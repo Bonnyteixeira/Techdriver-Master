@@ -6,19 +6,25 @@ interface MainContentProps {
 
 const MainContent: React.FC<MainContentProps> = ({ children }) => {
   return (
-    <main className="flex-1 bg-[#0a0a0a] relative overflow-hidden flex flex-col items-center justify-center p-12">
+    <main
+      className="
+        flex-1 bg-[#0a0a0a] relative overflow-y-auto
+        flex flex-col p-12 
+        pt-28     /* 🔵 espaço para não ficar atrás do Header */
+      "
+    >
       
       {/* Background Decor (Subtle dark glow) */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-blue-900/10 rounded-full blur-[100px] pointer-events-none opacity-50"></div>
 
       {/* 🔵 Renderiza conteúdo das rotas */}
       {children ? (
-        <div className="relative z-10 w-full h-full flex flex-col">
+        <div className="relative z-10 w-full flex flex-col">
           {children}
         </div>
       ) : (
         /* Tela inicial */
-        <div className="relative z-10 text-center max-w-2xl space-y-6">
+        <div className="relative z-10 text-center max-w-2xl mx-auto space-y-6">
 
           {/* 🔵 INDICADOR TURQUESA PREMIUM */}
           <div className="inline-flex items-center justify-center p-3 rounded-2xl bg-neutral-900/50 border border-neutral-800 mb-4 shadow-sm backdrop-blur-sm">

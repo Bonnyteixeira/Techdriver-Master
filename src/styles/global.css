@@ -1,0 +1,51 @@
+/* ============================================
+   SCROLLBAR PREMIUM – TECHDRIVER
+   ============================================ */
+
+.custom-scrollbar {
+  scrollbar-width: thin;                           /* Firefox */
+  scrollbar-color: #0055FF #0f0f0f;
+}
+
+/* ===== Chrome, Edge, Safari ===== */
+
+/* Barra vertical */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+
+/* Trilha */
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: #0f0f0f;
+  border-radius: 4px;
+}
+
+/* Thumb (botão do scroll) */
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #0055FF;
+  border-radius: 4px;
+  transition: all 0.2s ease-in-out;
+}
+
+/* Hover */
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #1A6BFF;
+}
+
+/* Click ativo (efeito premium) */
+.custom-scrollbar::-webkit-scrollbar-thumb:active {
+  background: #3C82FF;
+  box-shadow: 0 0 10px #3C82FF80;
+}
+
+/* ===== Seleção Premium ===== */
+::selection {
+  background: rgba(0, 149, 255, 0.35);
+  color: #e0f4ff;
+}
+
+/* Suavização das fontes */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

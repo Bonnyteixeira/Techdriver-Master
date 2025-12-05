@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Menu, Building2 } from 'lucide-react';
+import { Menu, Building2, TrendingUp, Layers, Wallet } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 const Sidebar: React.FC = () => {
@@ -10,7 +10,7 @@ const Sidebar: React.FC = () => {
     <aside 
       className={`
         ${isCollapsed ? 'w-20' : 'w-72'} 
-        bg-neutral-200                       /* 🎨 FUNDO CINZA DO PAINEL */
+        bg-neutral-200
         flex flex-col h-full sticky top-0 shadow-xl z-[60]
         transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)]
         relative
@@ -23,7 +23,7 @@ const Sidebar: React.FC = () => {
         {/* Logo Wrapper */}
         <div className={`flex items-center overflow-hidden w-full transition-all duration-300 ${isCollapsed ? 'justify-center gap-0' : 'justify-start gap-3'}`}>
 
-          {/* Logomarca TechDriver */}
+          {/* Logomarca */}
           <div className="h-10 w-10 min-w-[40px] flex items-center justify-center shrink-0 relative">
             <svg viewBox="0 0 24 24" fill="none" className="w-10 h-10 text-[#0055FF]">
               <path 
@@ -61,7 +61,6 @@ const Sidebar: React.FC = () => {
             transition-all duration-500 ease-in-out
             z-50 cursor-pointer outline-none pointer-events-auto
           "
-          aria-label={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
         >
           <Menu size={28} strokeWidth={3} />
         </button>
@@ -70,18 +69,17 @@ const Sidebar: React.FC = () => {
       {/* Navigation Area */}
       <div className="flex-1 py-8 px-3 space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar">
 
-        {/* 🔵 BOTÃO PRINCIPAL — AGORA COM O AZUL DO SISTEMA (#0055FF) */}
+        {/* 🔵 BOTÃO 1 — Dashboard Corporativo */}
         <button
-          onClick={() => navigate('/gestao-empresa')}
+          onClick={() => navigate('/dashboard-corporativo')}
           className="
-            group flex items-center gap-3 w-full px-4 py-3 rounded-xl
-            bg-[#0055FF]                 /* azul oficial sólido */
+            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
+            bg-[#0055FF]
             text-white
             font-semibold
-            border border-[#0047DD]       /* azul escuro */
+            border border-[#0047DD]
             shadow-md
-
-            hover:bg-[#1A6BFF]            /* azul mais claro no hover */
+            hover:bg-[#1A6BFF]
             hover:border-[#3C82FF]
             hover:shadow-[0_0_14px_#3C82FFAA]
             transition-all duration-200
@@ -91,7 +89,82 @@ const Sidebar: React.FC = () => {
 
           {!isCollapsed && (
             <span className="text-sm font-semibold tracking-wide">
-              Gestão da Empresa
+              Dashboard Corporativo
+            </span>
+          )}
+        </button>
+
+        {/* 🔵 BOTÃO 2 — Expansão & Vendas */}
+        <button
+          onClick={() => navigate('/expansao-vendas')}
+          className="
+            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
+            bg-[#0055FF]
+            text-white
+            font-semibold
+            border border-[#0047DD]
+            shadow-md
+            hover:bg-[#1A6BFF]
+            hover:border-[#3C82FF]
+            hover:shadow-[0_0_14px_#3C82FFAA]
+            transition-all duration-200
+          "
+        >
+          <TrendingUp className="w-5 h-5 text-white" />
+
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Expansão & Vendas
+            </span>
+          )}
+        </button>
+
+        {/* 🔵 BOTÃO 3 — Operações & Unidades */}
+        <button
+          onClick={() => navigate('/operacoes-unidades')}
+          className="
+            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
+            bg-[#0055FF]
+            text-white
+            font-semibold
+            border border-[#0047DD]
+            shadow-md
+            hover:bg-[#1A6BFF]
+            hover:border-[#3C82FF]
+            hover:shadow-[0_0_14px_#3C82FFAA]
+            transition-all duration-200
+          "
+        >
+          <Layers className="w-5 h-5 text-white" />
+
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Operações & Unidades
+            </span>
+          )}
+        </button>
+
+        {/* 🔵 BOTÃO 4 — Financeiro & Fiscal (NOVO) */}
+        <button
+          onClick={() => navigate('/financeiro-fiscal')}
+          className="
+            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
+            bg-[#0055FF]
+            text-white
+            font-semibold
+            border border-[#0047DD]
+            shadow-md
+            hover:bg-[#1A6BFF]
+            hover:border-[#3C82FF]
+            hover:shadow-[0_0_14px_#3C82FFAA]
+            transition-all duration-200
+          "
+        >
+          <Wallet className="w-5 h-5 text-white" />
+
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Financeiro & Fiscal
             </span>
           )}
         </button>
