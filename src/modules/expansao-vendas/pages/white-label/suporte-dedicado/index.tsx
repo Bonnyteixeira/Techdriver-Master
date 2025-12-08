@@ -1,20 +1,47 @@
 import React from "react";
+import { ArrowLeft } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 const SuporteDedicado: React.FC = () => {
+  const navigate = useNavigate();
+
   return (
-    <div className="space-y-6">
+    <div className="p-8 text-white flex flex-col gap-8">
 
-      <h2 className="text-2xl font-bold text-white">Suporte Dedicado</h2>
+      {/* 🔙 BOTÃO VOLTAR */}
+      <button
+        onClick={() => navigate(-1)}
+        className="
+          flex items-center gap-2 w-fit
+          px-4 py-2 rounded-xl text-sm font-semibold
+          bg-neutral-900 text-neutral-300
+          border border-neutral-700
+          hover:bg-blue-700 hover:text-white hover:border-blue-600
+          transition-all duration-200
+        "
+      >
+        <ArrowLeft size={20} />
+        Voltar
+      </button>
 
-      <p className="text-neutral-400 text-base leading-relaxed">
+      {/* TÍTULO */}
+      <h2 className="text-3xl font-bold tracking-tight">
+        Suporte Dedicado
+      </h2>
+
+      {/* DESCRIÇÃO */}
+      <p className="text-neutral-300 leading-relaxed max-w-2xl">
         Nesta seção você gerencia as demandas de suporte técnico para clientes White Label,
         incluindo SLA, tickets abertos, indicadores de atendimento e relatórios.
       </p>
 
-      <div className="
-        w-full bg-neutral-900 border border-neutral-700 
-        p-8 rounded-2xl shadow-xl text-neutral-300
-      ">
+      {/* CARD PRINCIPAL */}
+      <div
+        className="
+          w-full bg-neutral-900 border border-neutral-700 
+          p-8 rounded-2xl shadow-xl text-neutral-300
+        "
+      >
         <h3 className="text-xl font-semibold mb-4 text-white">
           Status dos Atendimentos
         </h3>

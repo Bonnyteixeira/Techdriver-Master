@@ -1,5 +1,16 @@
 import React, { useState } from 'react';
-import { Menu, Building2, TrendingUp, Layers, Wallet } from 'lucide-react';
+import { 
+  Menu, 
+  Building2, 
+  TrendingUp, 
+  Layers, 
+  Wallet, 
+  Users, 
+  Scale, 
+  ServerCog,
+  Activity,
+  Car
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 const Sidebar: React.FC = () => {
@@ -86,7 +97,6 @@ const Sidebar: React.FC = () => {
           "
         >
           <Building2 className="w-5 h-5 text-white" />
-
           {!isCollapsed && (
             <span className="text-sm font-semibold tracking-wide">
               Dashboard Corporativo
@@ -111,7 +121,6 @@ const Sidebar: React.FC = () => {
           "
         >
           <TrendingUp className="w-5 h-5 text-white" />
-
           {!isCollapsed && (
             <span className="text-sm font-semibold tracking-wide">
               Expansão & Vendas
@@ -136,7 +145,6 @@ const Sidebar: React.FC = () => {
           "
         >
           <Layers className="w-5 h-5 text-white" />
-
           {!isCollapsed && (
             <span className="text-sm font-semibold tracking-wide">
               Operações & Unidades
@@ -144,7 +152,7 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        {/* 🔵 BOTÃO 4 — Financeiro & Fiscal (NOVO) */}
+        {/* 🔵 BOTÃO 4 — Financeiro & Fiscal */}
         <button
           onClick={() => navigate('/financeiro-fiscal')}
           className="
@@ -161,10 +169,129 @@ const Sidebar: React.FC = () => {
           "
         >
           <Wallet className="w-5 h-5 text-white" />
-
           {!isCollapsed && (
             <span className="text-sm font-semibold tracking-wide">
               Financeiro & Fiscal
+            </span>
+          )}
+        </button>
+
+        {/* 🔵 BOTÃO 5 — Recursos Humanos */}
+        <button
+          onClick={() => navigate('/recursos-humanos')}
+          className="
+            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
+            bg-[#0055FF]
+            text-white
+            font-semibold
+            border border-[#0047DD]
+            shadow-md
+            hover:bg-[#1A6BFF]
+            hover:border-[#3C82FF]
+            hover:shadow-[0_0_14px_#3C82FFAA]
+            transition-all duration-200
+          "
+        >
+          <Users className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Recursos Humanos
+            </span>
+          )}
+        </button>
+
+        {/* 🔵 BOTÃO 6 — Jurídico & Contratos */}
+        <button
+          onClick={() => navigate('/juridico-contratos')}
+          className="
+            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
+            bg-[#0055FF]
+            text-white
+            font-semibold
+            border border-[#0047DD]
+            shadow-md
+            hover:bg-[#1A6BFF]
+            hover:border-[#3C82FF]
+            hover:shadow-[0_0_14px_#3C82FFAA]
+            transition-all duration-200
+          "
+        >
+          <Scale className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Jurídico & Contratos
+            </span>
+          )}
+        </button>
+
+        {/* ⭐ BOTÃO 7 — Central Operacional Live */}
+        <button
+          onClick={() => navigate('/central-operacional-live')}
+          className="
+            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
+            bg-[#0055FF]
+            text-white
+            font-semibold
+            border border-[#0047DD]
+            shadow-md
+            hover:bg-[#1A6BFF]
+            hover:border-[#3C82FF]
+            hover:shadow-[0_0_14px_#3C82FFAA]
+            transition-all duration-200
+          "
+        >
+          <Activity className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Central Operacional Live
+            </span>
+          )}
+        </button>
+
+        {/* ⭐ BOTÃO 8 — Motoristas */}
+        <button
+          onClick={() => navigate('/motoristas')}
+          className="
+            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
+            bg-[#0055FF]
+            text-white
+            font-semibold
+            border border-[#0047DD]
+            shadow-md
+            hover:bg-[#1A6BFF]
+            hover:border-[#3C82FF]
+            hover:shadow-[0_0_14px_#3C82FFAA]
+            transition-all duration-200
+          "
+        >
+          <Car className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Motoristas
+            </span>
+          )}
+        </button>
+
+        {/* 🔵 BOTÃO 9 — Sistema & Configurações */}
+        <button
+          onClick={() => navigate('/sistema-configuracoes')}
+          className="
+            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
+            bg-[#0055FF]
+            text-white
+            font-semibold
+            border border-[#0047DD]
+            shadow-md
+            hover:bg-[#1A6BFF]
+            hover:border-[#3C82FF]
+            hover:shadow-[0_0_14px_#3C82FFAA]
+            transition-all duration-200
+          "
+        >
+          <ServerCog className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Sistema & Configurações
             </span>
           )}
         </button>
