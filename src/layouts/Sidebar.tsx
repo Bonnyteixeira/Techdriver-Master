@@ -1,67 +1,81 @@
-import React, { useState } from 'react';
-import { 
-  Menu, 
-  Building2, 
-  TrendingUp, 
-  Layers, 
-  Wallet, 
-  Users, 
-  Scale, 
+import React, { useState } from "react";
+import {
+  Menu,
+  Building2,
+  TrendingUp,
+  Layers,
+  Wallet,
+  Users,
+  Scale,
   ServerCog,
   Activity,
-  Car
-} from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+  Car,
+  UserCircle,
+  CarFront,
+  Flame,
+  Clock4,
+} from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 const Sidebar: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const navigate = useNavigate();
 
+  // 🔵 Classe base para TODOS os botões do menu (inclusive Sistema & Configurações)
+  const buttonClass =
+    "group flex items-center gap-3 w-full px-4 py-2 rounded-xl " +
+    "bg-[#0055FF] text-white font-semibold border border-[#0047DD] shadow-md " +
+    "hover:bg-[#1A6BFF] hover:border-[#3C82FF] " +
+    "hover:shadow-[0_0_14px_#3C82FFAA] transition-all duration-200";
+
   return (
-    <aside 
+    <aside
       className={`
-        ${isCollapsed ? 'w-20' : 'w-72'} 
+        ${isCollapsed ? "w-20" : "w-72"}
         bg-neutral-200
-        flex flex-col h-full sticky top-0 shadow-xl z-[60]
+        flex flex-col h-screen sticky top-0 shadow-xl z-[60]
         transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)]
         relative
       `}
     >
-      
-      {/* Brand / Logo Area */}
-      <div className={`h-24 flex items-center ${isCollapsed ? 'justify-center' : 'px-6'} relative group transition-all duration-300`}>
-
-        {/* Logo Wrapper */}
-        <div className={`flex items-center overflow-hidden w-full transition-all duration-300 ${isCollapsed ? 'justify-center gap-0' : 'justify-start gap-3'}`}>
-
+      {/* ===================== LOGO ===================== */}
+      <div
+        className={`h-24 flex items-center ${
+          isCollapsed ? "justify-center" : "px-6"
+        } relative group transition-all duration-300`}
+      >
+        <div
+          className={`flex items-center overflow-hidden w-full transition-all duration-300 ${
+            isCollapsed ? "justify-center gap-0" : "justify-start gap-3"
+          }`}
+        >
           {/* Logomarca */}
-          <div className="h-10 w-10 min-w-[40px] flex items-center justify-center shrink-0 relative">
+          <div className="h-10 w-10 min-w-[40px] flex items-center justify-center shrink-0">
             <svg viewBox="0 0 24 24" fill="none" className="w-10 h-10 text-[#0055FF]">
-              <path 
-                d="M12 2C7.58172 2 4 5.58172 4 10C4 14.4183 12 22 12 22C12 22 20 14.4183 20 10C20 5.58172 16.4183 2 12 2Z" 
-                fill="currentColor" 
+              <path
+                d="M12 2C7.58 2 4 5.58 4 10c0 4.42 8 12 8 12s8-7.58 8-12c0-4.42-3.58-8-8-8z"
+                fill="currentColor"
               />
               <circle cx="12" cy="10" r="3" fill="#e5e7eb" />
-              <path 
-                d="M3 12C3 12 6.5 17 12 17C17.5 17 21 12 21 12" 
-                stroke="#000000"
+              <path
+                d="M3 12s3.5 5 9 5 9-5 9-5"
+                stroke="#000"
                 strokeWidth="2"
                 strokeLinecap="round"
-                className="opacity-90"
               />
             </svg>
           </div>
 
           {/* Texto da Logo */}
-          <div className={`flex flex-col overflow-hidden transition-all duration-300 ${isCollapsed ? 'opacity-0 w-0' : 'opacity-100 w-auto'}`}>
+          {!isCollapsed && (
             <h1 className="text-2xl font-bold text-neutral-800 tracking-tight leading-none whitespace-nowrap">
               Tech<span className="text-[#0055FF]">Driver</span>
             </h1>
-          </div>
+          )}
         </div>
 
         {/* Toggle Button */}
-        <button 
+        <button
           onClick={() => setIsCollapsed(!isCollapsed)}
           className="
             absolute -right-5 top-1/2 -translate-y-1/2 
@@ -77,24 +91,12 @@ const Sidebar: React.FC = () => {
         </button>
       </div>
 
-      {/* Navigation Area */}
+      {/* ===================== MENU ===================== */}
       <div className="flex-1 py-8 px-3 space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar">
-
-        {/* 🔵 BOTÃO 1 — Dashboard Corporativo */}
+        {/* Dashboard Corporativo */}
         <button
-          onClick={() => navigate('/dashboard-corporativo')}
-          className="
-            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
-            bg-[#0055FF]
-            text-white
-            font-semibold
-            border border-[#0047DD]
-            shadow-md
-            hover:bg-[#1A6BFF]
-            hover:border-[#3C82FF]
-            hover:shadow-[0_0_14px_#3C82FFAA]
-            transition-all duration-200
-          "
+          onClick={() => navigate("/dashboard-corporativo")}
+          className={buttonClass}
         >
           <Building2 className="w-5 h-5 text-white" />
           {!isCollapsed && (
@@ -104,21 +106,10 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        {/* 🔵 BOTÃO 2 — Expansão & Vendas */}
+        {/* Expansão & Vendas */}
         <button
-          onClick={() => navigate('/expansao-vendas')}
-          className="
-            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
-            bg-[#0055FF]
-            text-white
-            font-semibold
-            border border-[#0047DD]
-            shadow-md
-            hover:bg-[#1A6BFF]
-            hover:border-[#3C82FF]
-            hover:shadow-[0_0_14px_#3C82FFAA]
-            transition-all duration-200
-          "
+          onClick={() => navigate("/expansao-vendas")}
+          className={buttonClass}
         >
           <TrendingUp className="w-5 h-5 text-white" />
           {!isCollapsed && (
@@ -128,21 +119,10 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        {/* 🔵 BOTÃO 3 — Operações & Unidades */}
+        {/* Operações & Unidades */}
         <button
-          onClick={() => navigate('/operacoes-unidades')}
-          className="
-            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
-            bg-[#0055FF]
-            text-white
-            font-semibold
-            border border-[#0047DD]
-            shadow-md
-            hover:bg-[#1A6BFF]
-            hover:border-[#3C82FF]
-            hover:shadow-[0_0_14px_#3C82FFAA]
-            transition-all duration-200
-          "
+          onClick={() => navigate("/operacoes-unidades")}
+          className={buttonClass}
         >
           <Layers className="w-5 h-5 text-white" />
           {!isCollapsed && (
@@ -152,21 +132,10 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        {/* 🔵 BOTÃO 4 — Financeiro & Fiscal */}
+        {/* Financeiro & Fiscal */}
         <button
-          onClick={() => navigate('/financeiro-fiscal')}
-          className="
-            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
-            bg-[#0055FF]
-            text-white
-            font-semibold
-            border border-[#0047DD]
-            shadow-md
-            hover:bg-[#1A6BFF]
-            hover:border-[#3C82FF]
-            hover:shadow-[0_0_14px_#3C82FFAA]
-            transition-all duration-200
-          "
+          onClick={() => navigate("/financeiro-fiscal")}
+          className={buttonClass}
         >
           <Wallet className="w-5 h-5 text-white" />
           {!isCollapsed && (
@@ -176,21 +145,10 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        {/* 🔵 BOTÃO 5 — Recursos Humanos */}
+        {/* Recursos Humanos */}
         <button
-          onClick={() => navigate('/recursos-humanos')}
-          className="
-            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
-            bg-[#0055FF]
-            text-white
-            font-semibold
-            border border-[#0047DD]
-            shadow-md
-            hover:bg-[#1A6BFF]
-            hover:border-[#3C82FF]
-            hover:shadow-[0_0_14px_#3C82FFAA]
-            transition-all duration-200
-          "
+          onClick={() => navigate("/recursos-humanos")}
+          className={buttonClass}
         >
           <Users className="w-5 h-5 text-white" />
           {!isCollapsed && (
@@ -200,21 +158,10 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        {/* 🔵 BOTÃO 6 — Jurídico & Contratos */}
+        {/* Jurídico & Contratos */}
         <button
-          onClick={() => navigate('/juridico-contratos')}
-          className="
-            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
-            bg-[#0055FF]
-            text-white
-            font-semibold
-            border border-[#0047DD]
-            shadow-md
-            hover:bg-[#1A6BFF]
-            hover:border-[#3C82FF]
-            hover:shadow-[0_0_14px_#3C82FFAA]
-            transition-all duration-200
-          "
+          onClick={() => navigate("/juridico-contratos")}
+          className={buttonClass}
         >
           <Scale className="w-5 h-5 text-white" />
           {!isCollapsed && (
@@ -224,21 +171,10 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        {/* ⭐ BOTÃO 7 — Central Operacional Live */}
+        {/* Central Operacional Live */}
         <button
-          onClick={() => navigate('/central-operacional-live')}
-          className="
-            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
-            bg-[#0055FF]
-            text-white
-            font-semibold
-            border border-[#0047DD]
-            shadow-md
-            hover:bg-[#1A6BFF]
-            hover:border-[#3C82FF]
-            hover:shadow-[0_0_14px_#3C82FFAA]
-            transition-all duration-200
-          "
+          onClick={() => navigate("/central-operacional-live")}
+          className={buttonClass}
         >
           <Activity className="w-5 h-5 text-white" />
           {!isCollapsed && (
@@ -248,21 +184,10 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        {/* ⭐ BOTÃO 8 — Motoristas */}
+        {/* Motoristas */}
         <button
-          onClick={() => navigate('/motoristas')}
-          className="
-            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
-            bg-[#0055FF]
-            text-white
-            font-semibold
-            border border-[#0047DD]
-            shadow-md
-            hover:bg-[#1A6BFF]
-            hover:border-[#3C82FF]
-            hover:shadow-[0_0_14px_#3C82FFAA]
-            transition-all duration-200
-          "
+          onClick={() => navigate("/motoristas")}
+          className={buttonClass}
         >
           <Car className="w-5 h-5 text-white" />
           {!isCollapsed && (
@@ -272,21 +197,88 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        {/* 🔵 BOTÃO 9 — Sistema & Configurações */}
+        {/* Passageiros */}
         <button
-          onClick={() => navigate('/sistema-configuracoes')}
-          className="
-            group flex items-center gap-3 w-full px-4 py-2 rounded-xl
-            bg-[#0055FF]
-            text-white
-            font-semibold
-            border border-[#0047DD]
-            shadow-md
-            hover:bg-[#1A6BFF]
-            hover:border-[#3C82FF]
-            hover:shadow-[0_0_14px_#3C82FFAA]
-            transition-all duration-200
-          "
+          onClick={() => navigate("/passageiros")}
+          className={buttonClass}
+        >
+          <UserCircle className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Passageiros
+            </span>
+          )}
+        </button>
+
+        {/* Veículos */}
+        <button
+          onClick={() => navigate("/veiculos")}
+          className={buttonClass}
+        >
+          <CarFront className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Veículos
+            </span>
+          )}
+        </button>
+
+        {/* Categorias */}
+        <button
+          onClick={() => navigate("/categorias")}
+          className={buttonClass}
+        >
+          <Layers className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Categorias
+            </span>
+          )}
+        </button>
+
+        {/* Tarifas & Preços */}
+        <button
+          onClick={() => navigate("/tarifas-precos")}
+          className={buttonClass}
+        >
+          <Wallet className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Tarifas & Preços
+            </span>
+          )}
+        </button>
+
+        {/* Dinâmica */}
+        <button
+          onClick={() => navigate("/dinamica")}
+          className={buttonClass}
+        >
+          <Flame className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Dinâmica
+            </span>
+          )}
+        </button>
+
+        {/* Corridas em Tempo Real */}
+        <button
+          onClick={() => navigate("/corridas-tempo-real")}
+          className={buttonClass}
+        >
+          <Clock4 className="w-5 h-5 text-white" />
+          {!isCollapsed && (
+            <span className="text-sm font-semibold tracking-wide">
+              Corridas em Tempo Real
+            </span>
+          )}
+        </button>
+
+        {/* Sistema & Configurações – MESMO PADRÃO QUE OS OUTROS */}
+        <button
+          onClick={() => navigate("/sistema-configuracoes")}
+          className={buttonClass}
         >
           <ServerCog className="w-5 h-5 text-white" />
           {!isCollapsed && (
@@ -295,7 +287,6 @@ const Sidebar: React.FC = () => {
             </span>
           )}
         </button>
-
       </div>
     </aside>
   );

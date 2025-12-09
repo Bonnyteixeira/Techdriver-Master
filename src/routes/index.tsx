@@ -4,12 +4,12 @@ import { Routes, Route, Navigate } from "react-router-dom";
 
 /* ======================================================
    🔷 LAYOUT GLOBAL
-   ====================================================== */
+====================================================== */
 import App from "../App";
 
 /* ======================================================
    🔵 DASHBOARD CORPORATIVO
-   ====================================================== */
+====================================================== */
 import DashboardCorporativo from "../modules/dashboard-corporativo/pages/DashboardCorporativo";
 import ResumoFinanceiro from "../modules/dashboard-corporativo/pages/resumo-financeiro";
 import MapaExpansao from "../modules/dashboard-corporativo/pages/mapa-expansao";
@@ -19,7 +19,7 @@ import HeatmapResumido from "../modules/dashboard-corporativo/pages/heatmap-resu
 
 /* ======================================================
    🔵 CENTRAL OPERACIONAL LIVE
-   ====================================================== */
+====================================================== */
 import CentralOperacionalLive from "../modules/central-operacional-live/pages";
 
 import AcoesRapidas from "../modules/central-operacional-live/pages/acoes-rapidas";
@@ -45,9 +45,20 @@ import MotoristasOffline from "../modules/central-operacional-live/pages/mapa-ca
 import MotoristasOcupadosDisponiveis from "../modules/central-operacional-live/pages/mapa-calor-global/motoristas-ocupados-disponiveis";
 
 /* ======================================================
+   🔵 🚀 NOVO MÓDULO — CORRIDAS TEMPO REAL
+====================================================== */
+import CorridasTempoReal from "../modules/corridas-tempo-real/pages";
+import CorridasTempoRealBusca from "../modules/corridas-tempo-real/pages/corridas-em-busca";
+import CorridasTempoRealAndamento from "../modules/corridas-tempo-real/pages/corridas-em-andamento";
+import CorridasTempoRealCancelamentos from "../modules/corridas-tempo-real/pages/cancelamentos";
+import CorridasTempoRealTransferencias from "../modules/corridas-tempo-real/pages/transferencias";
+import CorridasTempoRealTrajeto from "../modules/corridas-tempo-real/pages/trajeto-ao-vivo";
+
+/* ======================================================
    🔵 EXPANSÃO & VENDAS
-   ====================================================== */
+====================================================== */
 import ExpansaoVendas from "../modules/expansao-vendas/pages/ExpansaoVendas";
+
 import Franquias from "../modules/expansao-vendas/pages/franquias";
 import FranquiasCadastro from "../modules/expansao-vendas/pages/franquias/cadastro";
 import FranquiasCobrancas from "../modules/expansao-vendas/pages/franquias/cobrancas";
@@ -64,7 +75,7 @@ import ProspecaoCorporativa from "../modules/expansao-vendas/pages/prospeccao-co
 
 /* ======================================================
    🔵 MOTORISTAS
-   ====================================================== */
+====================================================== */
 import Motoristas from "../modules/motoristas/pages";
 import MotoristasOnlinePage from "../modules/motoristas/pages/motoristas-online";
 import MotoristasOfflinePage from "../modules/motoristas/pages/motoristas-offline";
@@ -76,8 +87,64 @@ import PenalidadesMotorista from "../modules/motoristas/pages/penalidades";
 import AguardandoCorrida from "../modules/motoristas/pages/aguardando-corrida";
 
 /* ======================================================
+   🔵 PASSAGEIROS
+====================================================== */
+import Passageiros from "../modules/passageiros/pages";
+import ListaPassageiros from "../modules/passageiros/pages/lista-passageiros";
+import AvaliacaoExperiencia from "../modules/passageiros/pages/avaliacao-experiencia";
+import PassageirosBloqueados from "../modules/passageiros/pages/bloqueados";
+import HistoricoCorridasPassageiro from "../modules/passageiros/pages/historico-corridas";
+import ReembolsosCancelamentos from "../modules/passageiros/pages/reembolsos-cancelamentos";
+import SuporteSAC from "../modules/passageiros/pages/suporte-sac";
+
+/* ======================================================
+   🔵 🚗 VEÍCULOS — NOVO MÓDULO
+====================================================== */
+import Veiculos from "../modules/veiculos/pages";
+import CadastroGeral from "../modules/veiculos/pages/cadastro-geral";
+import CategoriasAssociadas from "../modules/veiculos/pages/categorias-associadas";
+import DocumentacaoVeiculo from "../modules/veiculos/pages/documentacao";
+import FotosVeiculo from "../modules/veiculos/pages/fotos";
+import SituacaoVeiculo from "../modules/veiculos/pages/situacao";
+import Vistorias from "../modules/veiculos/pages/vistorias";
+import HistoricoUso from "../modules/veiculos/pages/historico-uso";
+import SegurosProtecao from "../modules/veiculos/pages/seguros-protecao";
+import Incidentes from "../modules/veiculos/pages/incidentes";
+
+/* ======================================================
+   🔵 📂 CATEGORIAS
+====================================================== */
+import CategoriasMain from "../modules/categorias/pages";
+import CriarCategoriaMain from "../modules/categorias/pages/criar-categoria";
+import EditarCategoriaMain from "../modules/categorias/pages/editar-categoria";
+import ExcluirCategoriaMain from "../modules/categorias/pages/excluir-categoria";
+import AtributosCategoria from "../modules/categorias/pages/atributos";
+import AtivarDesativarCategoria from "../modules/categorias/pages/ativar-desativar";
+import AtribuirPrecoCategoria from "../modules/categorias/pages/atribuir-preco";
+import AtribuirCidadesCategoria from "../modules/categorias/pages/atribuir-cidades";
+
+/* ======================================================
+   🔵 💰 TARIFAS & PREÇOS
+====================================================== */
+import TarifasPrecos from "../modules/tarifas-precos/pages";
+import TarifasBase from "../modules/tarifas-precos/pages/tarifas-base";
+import TarifasCidade from "../modules/tarifas-precos/pages/tarifas-cidade";
+import TarifasRegiao from "../modules/tarifas-precos/pages/tarifas-regiao";
+import TarifasHorario from "../modules/tarifas-precos/pages/tarifas-horario";
+import TarifasEspeciais from "../modules/tarifas-precos/pages/tarifas-especiais";
+
+/* ======================================================
+   🔵 ⚡ DINÂMICA
+====================================================== */
+import Dinamica from "../modules/dinamica/pages";
+import HeatmapDemanda from "../modules/dinamica/pages/heatmap-demanda";
+import Multiplicadores from "../modules/dinamica/pages/multiplicadores";
+import RegrasAutomaticas from "../modules/dinamica/pages/regras-automaticas";
+import EventosEspeciais from "../modules/dinamica/pages/eventos-especiais";
+
+/* ======================================================
    🔵 OPERAÇÕES & UNIDADES
-   ====================================================== */
+====================================================== */
 import OperacoesUnidades from "../modules/operacoes-unidades/pages/OperacoesUnidades";
 
 import ConfiguracoesUnidade from "../modules/operacoes-unidades/pages/configuracoes-unidade";
@@ -99,7 +166,7 @@ import UnidadesComparativos from "../modules/operacoes-unidades/pages/unidades-p
 
 /* ======================================================
    🔵 FINANCEIRO & FISCAL
-   ====================================================== */
+====================================================== */
 import FinanceiroFiscal from "../modules/financeiro-fiscal/pages/FinanceiroFiscal";
 
 import Financeiro from "../modules/financeiro-fiscal/pages/financeiro";
@@ -124,7 +191,7 @@ import ObrigacoesAcessorias from "../modules/financeiro-fiscal/pages/fiscal-cont
 
 /* ======================================================
    🔵 JURÍDICO & CONTRATOS
-   ====================================================== */
+====================================================== */
 import JuridicoContratos from "../modules/juridico-contratos/pages/JuridicoContratos";
 
 import Juridico from "../modules/juridico-contratos/pages/juridico";
@@ -138,7 +205,7 @@ import Compliance from "../modules/juridico-contratos/pages/compliance";
 
 /* ======================================================
    🔵 RECURSOS HUMANOS
-   ====================================================== */
+====================================================== */
 import RecursosHumanos from "../modules/recursos-humanos/pages";
 import Colaboradores from "../modules/recursos-humanos/pages/colaboradores";
 import ContratosRH from "../modules/recursos-humanos/pages/contratos";
@@ -149,7 +216,7 @@ import CompetenciasMetas from "../modules/recursos-humanos/pages/competencias-me
 
 /* ======================================================
    🔵 SISTEMA & CONFIGURAÇÕES
-   ====================================================== */
+====================================================== */
 import SistemaConfiguracoes from "../modules/sistema-configuracoes/pages/SistemaConfiguracoes";
 
 import AppsWebsite from "../modules/sistema-configuracoes/pages/apps-website";
@@ -184,17 +251,16 @@ import WLCores from "../modules/sistema-configuracoes/pages/personalizacao-white
 
 /* ======================================================
    🔴 INÍCIO DAS ROTAS
-   ====================================================== */
+====================================================== */
 const Router: React.FC = () => {
   return (
     <Routes>
+
       <Route path="/" element={<App />}>
-        
-        {/* REDIRECIONAMENTO */}
         <Route index element={<Navigate to="dashboard-corporativo" />} />
 
         {/* ======================================================
-           🔵 DASHBOARD CORPORATIVO
+           DASHBOARD
         ====================================================== */}
         <Route path="dashboard-corporativo" element={<DashboardCorporativo />} />
         <Route path="dashboard-corporativo/resumo-financeiro" element={<ResumoFinanceiro />} />
@@ -204,60 +270,63 @@ const Router: React.FC = () => {
         <Route path="dashboard-corporativo/heatmap-resumido" element={<HeatmapResumido />} />
 
         {/* ======================================================
-           🔵 CENTRAL OPERACIONAL LIVE
+           🔵 NOVO — CORRIDAS TEMPO REAL
+        ====================================================== */}
+        <Route path="corridas-tempo-real" element={<CorridasTempoReal />} />
+        <Route path="corridas-tempo-real/corridas-em-busca" element={<CorridasTempoRealBusca />} />
+        <Route path="corridas-tempo-real/corridas-em-andamento" element={<CorridasTempoRealAndamento />} />
+        <Route path="corridas-tempo-real/cancelamentos" element={<CorridasTempoRealCancelamentos />} />
+        <Route path="corridas-tempo-real/transferencias" element={<CorridasTempoRealTransferencias />} />
+        <Route path="corridas-tempo-real/trajeto-ao-vivo" element={<CorridasTempoRealTrajeto />} />
+
+        {/* ======================================================
+           CENTRAL OPERACIONAL LIVE
         ====================================================== */}
         <Route path="central-operacional-live" element={<CentralOperacionalLive />} />
 
-        {/* AÇÕES RÁPIDAS */}
         <Route path="central-operacional-live/acoes-rapidas" element={<AcoesRapidas />} />
         <Route path="central-operacional-live/acoes-rapidas/encerrar-corrida" element={<EncerrarCorrida />} />
         <Route path="central-operacional-live/acoes-rapidas/notificar-motoristas" element={<NotificarMotoristas />} />
         <Route path="central-operacional-live/acoes-rapidas/notificar-passageiros" element={<NotificarPassageiros />} />
         <Route path="central-operacional-live/acoes-rapidas/transferir-motorista" element={<TransferirMotorista />} />
 
-        {/* CORRIDAS AO VIVO */}
         <Route path="central-operacional-live/corridas-ao-vivo" element={<CorridasAoVivo />} />
         <Route path="central-operacional-live/corridas-ao-vivo/em-andamento" element={<CorridasEmAndamento />} />
         <Route path="central-operacional-live/corridas-ao-vivo/em-busca" element={<CorridasEmBusca />} />
         <Route path="central-operacional-live/corridas-ao-vivo/encerradas" element={<CorridasEncerradas />} />
         <Route path="central-operacional-live/corridas-ao-vivo/canceladas" element={<CorridasCanceladas />} />
 
-        {/* ESTATISTICAS TEMPO REAL */}
         <Route path="central-operacional-live/estatisticas-tempo-real" element={<EstatisticasTempoReal />} />
         <Route path="central-operacional-live/estatisticas-tempo-real/corridas-por-minuto" element={<CorridasPorMinuto />} />
-        <Route path="central-operacional-live/estatisticas-temo-real/demanda-regiao" element={<DemandaRegiao />} />
+        <Route path="central-operacional-live/estatisticas-tempo-real/demanda-regiao" element={<DemandaRegiao />} />
         <Route path="central-operacional-live/estatisticas-tempo-real/media-espera" element={<MediaEspera />} />
 
-        {/* MAPA CALOR GLOBAL */}
         <Route path="central-operacional-live/mapa-calor-global" element={<MapaCalorGlobal />} />
         <Route path="central-operacional-live/mapa-calor-global/motoristas-online" element={<MotoristasOnline />} />
         <Route path="central-operacional-live/mapa-calor-global/motoristas-offline" element={<MotoristasOffline />} />
         <Route path="central-operacional-live/mapa-calor-global/motoristas-ocupados-disponiveis" element={<MotoristasOcupadosDisponiveis />} />
 
         {/* ======================================================
-           🔵 EXPANSÃO & VENDAS
+            EXPANSÃO & VENDAS
         ====================================================== */}
         <Route path="expansao-vendas" element={<ExpansaoVendas />} />
 
-        {/* Franquias */}
         <Route path="expansao-vendas/franquias" element={<Franquias />} />
         <Route path="expansao-vendas/franquias/cadastro" element={<FranquiasCadastro />} />
         <Route path="expansao-vendas/franquias/cobrancas" element={<FranquiasCobrancas />} />
         <Route path="expansao-vendas/franquias/performance" element={<FranquiasPerformance />} />
         <Route path="expansao-vendas/franquias/pipeline-vendas" element={<PipelineVendas />} />
 
-        {/* White Label */}
         <Route path="expansao-vendas/white-label" element={<WhiteLabel />} />
         <Route path="expansao-vendas/white-label/clientes-ativos" element={<WhiteLabelClientesAtivos />} />
         <Route path="expansao-vendas/white-label/planos" element={<WhiteLabelPlanos />} />
         <Route path="expansao-vendas/white-label/suporte-dedicado" element={<WhiteLabelSuporteDedicado />} />
 
-        {/* Marketing */}
         <Route path="expansao-vendas/marketing-corporativo" element={<MarketingCorporativo />} />
         <Route path="expansao-vendas/prospeccao-corporativa" element={<ProspecaoCorporativa />} />
 
         {/* ======================================================
-           🔵 MOTORISTAS
+            MOTORISTAS
         ====================================================== */}
         <Route path="motoristas" element={<Motoristas />} />
         <Route path="motoristas/motoristas-online" element={<MotoristasOnlinePage />} />
@@ -270,36 +339,87 @@ const Router: React.FC = () => {
         <Route path="motoristas/aguardando-corrida" element={<AguardandoCorrida />} />
 
         {/* ======================================================
-           🔵 OPERAÇÕES & UNIDADES
+            PASSAGEIROS
+        ====================================================== */}
+        <Route path="passageiros" element={<Passageiros />} />
+        <Route path="passageiros/lista-passageiros" element={<ListaPassageiros />} />
+        <Route path="passageiros/avaliacao-experiencia" element={<AvaliacaoExperiencia />} />
+        <Route path="passageiros/bloqueados" element={<PassageirosBloqueados />} />
+        <Route path="passageiros/historico-corridas" element={<HistoricoCorridasPassageiro />} />
+        <Route path="passageiros/reembolsos-cancelamentos" element={<ReembolsosCancelamentos />} />
+        <Route path="passageiros/suporte-sac" element={<SuporteSAC />} />
+
+        {/* ======================================================
+            🚗 VEÍCULOS
+        ====================================================== */}
+        <Route path="veiculos" element={<Veiculos />} />
+        <Route path="veiculos/cadastro-geral" element={<CadastroGeral />} />
+        <Route path="veiculos/categorias-associadas" element={<CategoriasAssociadas />} />
+        <Route path="veiculos/documentacao" element={<DocumentacaoVeiculo />} />
+        <Route path="veiculos/fotos" element={<FotosVeiculo />} />
+        <Route path="veiculos/situacao" element={<SituacaoVeiculo />} />
+        <Route path="veiculos/vistorias" element={<Vistorias />} />
+        <Route path="veiculos/historico-uso" element={<HistoricoUso />} />
+        <Route path="veiculos/seguros-protecao" element={<SegurosProtecao />} />
+        <Route path="veiculos/incidentes" element={<Incidentes />} />
+
+        {/* ======================================================
+            📂 CATEGORIAS
+        ====================================================== */}
+        <Route path="categorias" element={<CategoriasMain />} />
+        <Route path="categorias/criar-categoria" element={<CriarCategoriaMain />} />
+        <Route path="categorias/editar-categoria" element={<EditarCategoriaMain />} />
+        <Route path="categorias/excluir-categoria" element={<ExcluirCategoriaMain />} />
+        <Route path="categorias/atributos" element={<AtributosCategoria />} />
+        <Route path="categorias/ativar-desativar" element={<AtivarDesativarCategoria />} />
+        <Route path="categorias/atribuir-preco" element={<AtribuirPrecoCategoria />} />
+        <Route path="categorias/atribuir-cidades" element={<AtribuirCidadesCategoria />} />
+
+        {/* ======================================================
+            💰 TARIFAS & PREÇOS
+        ====================================================== */}
+        <Route path="tarifas-precos" element={<TarifasPrecos />} />
+        <Route path="tarifas-precos/tarifas-base" element={<TarifasBase />} />
+        <Route path="tarifas-precos/tarifas-cidade" element={<TarifasCidade />} />
+        <Route path="tarifas-precos/tarifas-regiao" element={<TarifasRegiao />} />
+        <Route path="tarifas-precos/tarifas-horario" element={<TarifasHorario />} />
+        <Route path="tarifas-precos/tarifas-especiais" element={<TarifasEspeciais />} />
+
+        {/* ======================================================
+            ⚡ DINÂMICA
+        ====================================================== */}
+        <Route path="dinamica" element={<Dinamica />} />
+        <Route path="dinamica/heatmap-demanda" element={<HeatmapDemanda />} />
+        <Route path="dinamica/multiplicadores" element={<Multiplicadores />} />
+        <Route path="dinamica/regras-automaticas" element={<RegrasAutomaticas />} />
+        <Route path="dinamica/eventos-especiais" element={<EventosEspeciais />} />
+
+        {/* ======================================================
+            OPERAÇÕES & UNIDADES
         ====================================================== */}
         <Route path="operacoes-unidades" element={<OperacoesUnidades />} />
-
         <Route path="operacoes-unidades/configuracoes-unidade" element={<ConfiguracoesUnidade />} />
 
-        {/* Monitoramento */}
         <Route path="operacoes-unidades/monitoramento" element={<Monitoramento />} />
         <Route path="operacoes-unidades/monitoramento/alertas-tecnicos" element={<AlertasTecnicos />} />
         <Route path="operacoes-unidades/monitoramento/logs" element={<LogsMonitoramento />} />
         <Route path="operacoes-unidades/monitoramento/status-plataformas" element={<StatusPlataformas />} />
 
-        {/* Suporte Master */}
         <Route path="operacoes-unidades/suporte-master" element={<SuporteMaster />} />
         <Route path="operacoes-unidades/suporte-master/sla" element={<SuporteMasterSLA />} />
         <Route path="operacoes-unidades/suporte-master/tickets" element={<SuporteMasterTickets />} />
         <Route path="operacoes-unidades/suporte-master/base-conhecimento" element={<SuporteMasterBaseConhecimento />} />
 
-        {/* Unidades próprias */}
         <Route path="operacoes-unidades/unidades-proprias" element={<UnidadesProprias />} />
         <Route path="operacoes-unidades/unidades-proprias/painel" element={<UnidadesPainel />} />
         <Route path="operacoes-unidades/unidades-proprias/relatorios" element={<UnidadesRelatorios />} />
         <Route path="operacoes-unidades/unidades-proprias/comparativos" element={<UnidadesComparativos />} />
 
         {/* ======================================================
-           🔵 FINANCEIRO & FISCAL
+            FINANCEIRO & FISCAL
         ====================================================== */}
         <Route path="financeiro-fiscal" element={<FinanceiroFiscal />} />
 
-        {/* Financeiro */}
         <Route path="financeiro-fiscal/financeiro" element={<Financeiro />} />
         <Route path="financeiro-fiscal/financeiro/contas-pagar-receber" element={<ContasPagarReceber />} />
         <Route path="financeiro-fiscal/financeiro/dre-balanco" element={<DreBalanco />} />
@@ -307,24 +427,21 @@ const Router: React.FC = () => {
         <Route path="financeiro-fiscal/financeiro/fluxo-caixa" element={<FluxoCaixa />} />
         <Route path="financeiro-fiscal/financeiro/projecoes" element={<ProjecoesFinanceiras />} />
 
-        {/* Cobranca */}
         <Route path="financeiro-fiscal/cobranca" element={<Cobrancas />} />
 
-        {/* Repasses */}
         <Route path="financeiro-fiscal/repasses" element={<Repasses />} />
         <Route path="financeiro-fiscal/repasses/repasse-motoristas" element={<RepasseMotoristas />} />
         <Route path="financeiro-fiscal/repasses/repasse-franquias" element={<RepasseFranquias />} />
         <Route path="financeiro-fiscal/repasses/repasse-white-label" element={<RepasseWhiteLabel />} />
         <Route path="financeiro-fiscal/repasses/ajustes-automaticos" element={<AjustesAutomaticos />} />
 
-        {/* Fiscal Contábil */}
         <Route path="financeiro-fiscal/fiscal-contabil" element={<FiscalContabil />} />
         <Route path="financeiro-fiscal/fiscal-contabil/integracoes-contabeis" element={<IntegracoesContabeis />} />
         <Route path="financeiro-fiscal/fiscal-contabil/nfe" element={<NFE />} />
         <Route path="financeiro-fiscal/fiscal-contabil/obrigacoes-acessorias" element={<ObrigacoesAcessorias />} />
 
         {/* ======================================================
-           🔵 JURÍDICO & CONTRATOS
+            JURÍDICO & CONTRATOS
         ====================================================== */}
         <Route path="juridico-contratos" element={<JuridicoContratos />} />
         <Route path="juridico-contratos/juridico" element={<Juridico />} />
@@ -337,7 +454,7 @@ const Router: React.FC = () => {
         <Route path="juridico-contratos/compliance" element={<Compliance />} />
 
         {/* ======================================================
-           🔵 RECURSOS HUMANOS
+            RECURSOS HUMANOS
         ====================================================== */}
         <Route path="recursos-humanos" element={<RecursosHumanos />} />
         <Route path="recursos-humanos/colaboradores" element={<Colaboradores />} />
@@ -348,18 +465,16 @@ const Router: React.FC = () => {
         <Route path="recursos-humanos/competencias-metas" element={<CompetenciasMetas />} />
 
         {/* ======================================================
-           🔵 SISTEMA & CONFIGURAÇÕES
+            SISTEMA & CONFIGURAÇÕES
         ====================================================== */}
         <Route path="sistema-configuracoes" element={<SistemaConfiguracoes />} />
 
-        {/* Apps & Website */}
         <Route path="sistema-configuracoes/apps-website" element={<AppsWebsite />} />
         <Route path="sistema-configuracoes/apps-website/cms" element={<CMS />} />
         <Route path="sistema-configuracoes/apps-website/configs-app" element={<ConfigsApp />} />
         <Route path="sistema-configuracoes/apps-website/push-notifications" element={<PushNotifications />} />
         <Route path="sistema-configuracoes/apps-website/versoes" element={<VersoesApp />} />
 
-        {/* Categorias */}
         <Route path="sistema-configuracoes/categorias" element={<Categorias />} />
         <Route path="sistema-configuracoes/categorias/criar-categoria" element={<CriarCategoria />} />
         <Route path="sistema-configuracoes/categorias/editar-categoria" element={<EditarCategoria />} />
@@ -367,21 +482,18 @@ const Router: React.FC = () => {
         <Route path="sistema-configuracoes/categorias/atribuir-disponibilidade" element={<AtribuirDisponibilidade />} />
         <Route path="sistema-configuracoes/categorias/atribuir-tarifas" element={<AtribuirTarifas />} />
 
-        {/* Configurações Globais */}
         <Route path="sistema-configuracoes/configuracoes-globais" element={<ConfiguracoesGlobais />} />
         <Route path="sistema-configuracoes/configuracoes-globais/integracoes" element={<IntegracoesGlobais />} />
         <Route path="sistema-configuracoes/configuracoes-globais/parametrizacoes" element={<ParametrizacoesGlobais />} />
         <Route path="sistema-configuracoes/configuracoes-globais/regras-negocio" element={<RegrasNegocio />} />
         <Route path="sistema-configuracoes/configuracoes-globais/templates" element={<TemplatesGlobais />} />
 
-        {/* Gestão de Acesso */}
         <Route path="sistema-configuracoes/gestao-acesso" element={<GestaoAcesso />} />
         <Route path="sistema-configuracoes/gestao-acesso/usuarios" element={<UsuariosAcesso />} />
         <Route path="sistema-configuracoes/gestao-acesso/perfis" element={<PerfisAcesso />} />
         <Route path="sistema-configuracoes/gestao-acesso/auditoria" element={<AuditoriaAcesso />} />
         <Route path="sistema-configuracoes/gestao-acesso/seguranca" element={<SegurancaAcesso />} />
 
-        {/* White Label */}
         <Route path="sistema-configuracoes/personalizacao-white-label" element={<PersonalizacaoWhiteLabel />} />
         <Route path="sistema-configuracoes/personalizacao-white-label/logos" element={<WLLogos />} />
         <Route path="sistema-configuracoes/personalizacao-white-label/dominios" element={<WLDominios />} />

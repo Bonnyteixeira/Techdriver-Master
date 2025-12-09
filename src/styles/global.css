@@ -3,7 +3,7 @@
    ============================================ */
 
 .custom-scrollbar {
-  scrollbar-width: thin;                           /* Firefox */
+  scrollbar-width: thin;              /* Firefox */
   scrollbar-color: #0055FF #0f0f0f;
 }
 
