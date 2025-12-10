@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getFormattedDateTime } from '../utils/dateUtils';
-import { User, LogOut, ChevronDown, Settings, CreditCard, HelpCircle } from 'lucide-react';
+import { User, LogOut, ChevronDown } from 'lucide-react';
 
 const Header: React.FC = () => {
   const [currentDateTime, setCurrentDateTime] = useState<string>('');
@@ -76,31 +76,16 @@ const Header: React.FC = () => {
              <div className="p-2">
                 <div className="flex flex-col gap-1">
 
+                  {/* ✔ Meu Perfil */}
                   <a href="#" className="flex items-center gap-3 px-4 py-3 rounded-lg text-neutral-600 hover:text-[#0055FF] hover:bg-[#0055FF]/5 transition-all">
                     <User size={18} className="text-neutral-400" />
                     <span className="text-sm font-medium">Meu Perfil</span>
                   </a>
 
-                  <a href="#" className="flex items-center gap-3 px-4 py-3 rounded-lg text-neutral-600 hover:text-[#0055FF] hover:bg-[#0055FF]/5 transition-all">
-                    <Settings size={18} className="text-neutral-400" />
-                    <span className="text-sm font-medium">Configurações</span>
-                  </a>
-
-                  <a href="#" className="flex items-center gap-3 px-4 py-3 rounded-lg text-neutral-600 hover:text-[#0055FF] hover:bg-[#0055FF]/5 transition-all">
-                    <CreditCard size={18} className="text-neutral-400" />
-                    <span className="text-sm font-medium">Assinatura</span>
-                    <span className="ml-auto text-[10px] font-bold bg-[#0055FF]/10 text-[#0055FF] px-2 py-0.5 rounded-full">PRO</span>
-                  </a>
-
-                  <a href="#" className="flex items-center gap-3 px-4 py-3 rounded-lg text-neutral-600 hover:text-[#0055FF] hover:bg-[#0055FF]/5 transition-all">
-                    <HelpCircle size={18} className="text-neutral-400" />
-                    <span className="text-sm font-medium">Suporte</span>
-                  </a>
-
                 </div>
              </div>
 
-             {/* Footer */}
+             {/* Footer – ✔ Encerrar Sessão */}
              <div className="p-2 border-t border-neutral-100 bg-neutral-50/50">
                 <a href="#" className="flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 transition-all font-medium text-sm">
                   <LogOut size={16} />

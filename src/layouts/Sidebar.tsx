@@ -1,3 +1,4 @@
+// src/components/Sidebar.tsx
 import React, { useState } from "react";
 import {
   Menu,
@@ -14,6 +15,9 @@ import {
   CarFront,
   Flame,
   Clock4,
+  ShieldCheck,
+  Headset,    // Central de Atendimento
+  BarChart3,  // Relatórios de Mobilidade
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -21,12 +25,13 @@ const Sidebar: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const navigate = useNavigate();
 
-  // 🔵 Classe base para TODOS os botões do menu (inclusive Sistema & Configurações)
+  // 🔵 Classe base para TODOS os botões
   const buttonClass =
     "group flex items-center gap-3 w-full px-4 py-2 rounded-xl " +
     "bg-[#0055FF] text-white font-semibold border border-[#0047DD] shadow-md " +
     "hover:bg-[#1A6BFF] hover:border-[#3C82FF] " +
-    "hover:shadow-[0_0_14px_#3C82FFAA] transition-all duration-200";
+    "hover:shadow-[0_0_14px_#3C82FFAA] transition-all duration-200 " +
+    "whitespace-nowrap";
 
   return (
     <aside
@@ -66,7 +71,6 @@ const Sidebar: React.FC = () => {
             </svg>
           </div>
 
-          {/* Texto da Logo */}
           {!isCollapsed && (
             <h1 className="text-2xl font-bold text-neutral-800 tracking-tight leading-none whitespace-nowrap">
               Tech<span className="text-[#0055FF]">Driver</span>
@@ -74,13 +78,11 @@ const Sidebar: React.FC = () => {
           )}
         </div>
 
-        {/* Toggle Button */}
         <button
           onClick={() => setIsCollapsed(!isCollapsed)}
           className="
             absolute -right-5 top-1/2 -translate-y-1/2 
-            h-10 w-10 
-            flex items-center justify-center 
+            h-10 w-10 flex items-center justify-center 
             text-[#0055FF]
             hover:text-[#1A6BFF] hover:scale-110 hover:rotate-180
             transition-all duration-500 ease-in-out
@@ -93,199 +95,103 @@ const Sidebar: React.FC = () => {
 
       {/* ===================== MENU ===================== */}
       <div className="flex-1 py-8 px-3 space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar">
-        {/* Dashboard Corporativo */}
-        <button
-          onClick={() => navigate("/dashboard-corporativo")}
-          className={buttonClass}
-        >
+
+        <button onClick={() => navigate("/dashboard-corporativo")} className={buttonClass}>
           <Building2 className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Dashboard Corporativo
-            </span>
-          )}
+          {!isCollapsed && "Dashboard Corporativo"}
         </button>
 
-        {/* Expansão & Vendas */}
-        <button
-          onClick={() => navigate("/expansao-vendas")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/expansao-vendas")} className={buttonClass}>
           <TrendingUp className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Expansão & Vendas
-            </span>
-          )}
+          {!isCollapsed && "Expansão & Vendas"}
         </button>
 
-        {/* Operações & Unidades */}
-        <button
-          onClick={() => navigate("/operacoes-unidades")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/operacoes-unidades")} className={buttonClass}>
           <Layers className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Operações & Unidades
-            </span>
-          )}
+          {!isCollapsed && "Operações & Unidades"}
         </button>
 
-        {/* Financeiro & Fiscal */}
-        <button
-          onClick={() => navigate("/financeiro-fiscal")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/financeiro-fiscal")} className={buttonClass}>
           <Wallet className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Financeiro & Fiscal
-            </span>
-          )}
+          {!isCollapsed && "Financeiro & Fiscal"}
         </button>
 
-        {/* Recursos Humanos */}
-        <button
-          onClick={() => navigate("/recursos-humanos")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/recursos-humanos")} className={buttonClass}>
           <Users className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Recursos Humanos
-            </span>
-          )}
+          {!isCollapsed && "Recursos Humanos"}
         </button>
 
-        {/* Jurídico & Contratos */}
-        <button
-          onClick={() => navigate("/juridico-contratos")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
           <Scale className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Jurídico & Contratos
-            </span>
-          )}
+          {!isCollapsed && "Jurídico & Contratos"}
         </button>
 
-        {/* Central Operacional Live */}
-        <button
-          onClick={() => navigate("/central-operacional-live")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/central-operacional-live")} className={buttonClass}>
           <Activity className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Central Operacional Live
-            </span>
-          )}
+          {!isCollapsed && "Central Operacional Live"}
         </button>
 
-        {/* Motoristas */}
-        <button
-          onClick={() => navigate("/motoristas")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/motoristas")} className={buttonClass}>
           <Car className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Motoristas
-            </span>
-          )}
+          {!isCollapsed && "Motoristas"}
         </button>
 
-        {/* Passageiros */}
-        <button
-          onClick={() => navigate("/passageiros")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/passageiros")} className={buttonClass}>
           <UserCircle className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Passageiros
-            </span>
-          )}
+          {!isCollapsed && "Passageiros"}
         </button>
 
-        {/* Veículos */}
-        <button
-          onClick={() => navigate("/veiculos")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/veiculos")} className={buttonClass}>
           <CarFront className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Veículos
-            </span>
-          )}
+          {!isCollapsed && "Veículos"}
         </button>
 
-        {/* Categorias */}
-        <button
-          onClick={() => navigate("/categorias")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/categorias")} className={buttonClass}>
           <Layers className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Categorias
-            </span>
-          )}
+          {!isCollapsed && "Categorias"}
         </button>
 
-        {/* Tarifas & Preços */}
-        <button
-          onClick={() => navigate("/tarifas-precos")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/tarifas-precos")} className={buttonClass}>
           <Wallet className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Tarifas & Preços
-            </span>
-          )}
+          {!isCollapsed && "Tarifas & Preços"}
         </button>
 
-        {/* Dinâmica */}
-        <button
-          onClick={() => navigate("/dinamica")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/dinamica")} className={buttonClass}>
           <Flame className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Dinâmica
-            </span>
-          )}
+          {!isCollapsed && "Dinâmica"}
         </button>
 
-        {/* Corridas em Tempo Real */}
-        <button
-          onClick={() => navigate("/corridas-tempo-real")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/corridas-tempo-real")} className={buttonClass}>
           <Clock4 className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Corridas em Tempo Real
-            </span>
-          )}
+          {!isCollapsed && "Corridas em Tempo Real"}
         </button>
 
-        {/* Sistema & Configurações – MESMO PADRÃO QUE OS OUTROS */}
-        <button
-          onClick={() => navigate("/sistema-configuracoes")}
-          className={buttonClass}
-        >
+        <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
+          <ShieldCheck className="w-5 h-5 text-white" />
+          {!isCollapsed && "Segurança & Risco"}
+        </button>
+
+        {/* ⭐ AUDITORIA DE CORRIDAS */}
+        <button onClick={() => navigate("/auditoria-corridas")} className={buttonClass}>
+          <Activity className="w-5 h-5 text-white" />
+          {!isCollapsed && "Auditoria de Corridas"}
+        </button>
+
+        {/* ⭐ CENTRAL DE ATENDIMENTO */}
+        <button onClick={() => navigate("/central-atendimento")} className={buttonClass}>
+          <Headset className="w-5 h-5 text-white" />
+          {!isCollapsed && "Central de Atendimento"}
+        </button>
+
+        {/* ⭐ NOVO BOTÃO — RELATÓRIOS DE MOBILIDADE */}
+        <button onClick={() => navigate("/relatorios-mobilidade")} className={buttonClass}>
+          <BarChart3 className="w-5 h-5 text-white" />
+          {!isCollapsed && "Relatórios de Mobilidade"}
+        </button>
+
+        <button onClick={() => navigate("/sistema-configuracoes")} className={buttonClass}>
           <ServerCog className="w-5 h-5 text-white" />
-          {!isCollapsed && (
-            <span className="text-sm font-semibold tracking-wide">
-              Sistema & Configurações
-            </span>
-          )}
+          {!isCollapsed && "Sistema & Configurações"}
         </button>
       </div>
     </aside>
