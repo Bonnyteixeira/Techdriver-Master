@@ -12,13 +12,13 @@ const Monitoramento: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Verifica se está dentro de alguma subpágina
+  // Detecta se está em uma subpágina
   const isInSubpage = tabs.some((tab) => location.pathname.includes(tab.to));
 
   return (
     <div className="flex flex-col gap-8">
 
-      {/* 🔙 BOTÃO VOLTAR (somente subpáginas) */}
+      {/* 🔙 BOTÃO VOLTAR (somente dentro das subpáginas) */}
       {isInSubpage && (
         <button
           onClick={() => navigate("/operacoes-unidades/monitoramento")}
@@ -44,7 +44,7 @@ const Monitoramento: React.FC = () => {
         </p>
       </div>
 
-      {/* 🔵 TABS DAS SUBPÁGINAS */}
+      {/* 🔵 TABS DO MÓDULO */}
       <div className="flex flex-wrap gap-3">
         {tabs.map((tab) => (
           <NavLink
@@ -67,7 +67,7 @@ const Monitoramento: React.FC = () => {
         ))}
       </div>
 
-      {/* 🔵 ÁREA DINÂMICA PARA SUBPÁGINAS */}
+      {/* 🔵 ÁREA DINÂMICA */}
       <Outlet />
     </div>
   );

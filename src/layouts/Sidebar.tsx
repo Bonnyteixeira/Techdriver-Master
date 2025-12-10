@@ -16,8 +16,9 @@ import {
   Flame,
   Clock4,
   ShieldCheck,
-  Headset,    // Central de Atendimento
-  BarChart3,  // Relatórios de Mobilidade
+  Headset,      // Central de Atendimento
+  BarChart3,    // Relatórios de Mobilidade
+  Calculator,   // Contabilidade
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -25,7 +26,7 @@ const Sidebar: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const navigate = useNavigate();
 
-  // 🔵 Classe base para TODOS os botões
+  // Classe padrão dos botões
   const buttonClass =
     "group flex items-center gap-3 w-full px-4 py-2 rounded-xl " +
     "bg-[#0055FF] text-white font-semibold border border-[#0047DD] shadow-md " +
@@ -43,7 +44,7 @@ const Sidebar: React.FC = () => {
         relative
       `}
     >
-      {/* ===================== LOGO ===================== */}
+      {/* LOGO */}
       <div
         className={`h-24 flex items-center ${
           isCollapsed ? "justify-center" : "px-6"
@@ -54,7 +55,6 @@ const Sidebar: React.FC = () => {
             isCollapsed ? "justify-center gap-0" : "justify-start gap-3"
           }`}
         >
-          {/* Logomarca */}
           <div className="h-10 w-10 min-w-[40px] flex items-center justify-center shrink-0">
             <svg viewBox="0 0 24 24" fill="none" className="w-10 h-10 text-[#0055FF]">
               <path
@@ -93,7 +93,7 @@ const Sidebar: React.FC = () => {
         </button>
       </div>
 
-      {/* ===================== MENU ===================== */}
+      {/* MENU */}
       <div className="flex-1 py-8 px-3 space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar">
 
         <button onClick={() => navigate("/dashboard-corporativo")} className={buttonClass}>
@@ -171,28 +171,42 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Segurança & Risco"}
         </button>
 
-        {/* ⭐ AUDITORIA DE CORRIDAS */}
+        {/* Auditoria */}
         <button onClick={() => navigate("/auditoria-corridas")} className={buttonClass}>
           <Activity className="w-5 h-5 text-white" />
           {!isCollapsed && "Auditoria de Corridas"}
         </button>
 
-        {/* ⭐ CENTRAL DE ATENDIMENTO */}
+        {/* Central Atendimento */}
         <button onClick={() => navigate("/central-atendimento")} className={buttonClass}>
           <Headset className="w-5 h-5 text-white" />
           {!isCollapsed && "Central de Atendimento"}
         </button>
 
-        {/* ⭐ NOVO BOTÃO — RELATÓRIOS DE MOBILIDADE */}
+        {/* Relatórios */}
         <button onClick={() => navigate("/relatorios-mobilidade")} className={buttonClass}>
           <BarChart3 className="w-5 h-5 text-white" />
           {!isCollapsed && "Relatórios de Mobilidade"}
         </button>
 
+        {/* Contabilidade */}
+        <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
+          <Calculator className="w-5 h-5 text-white" />
+          {!isCollapsed && "Contabilidade"}
+        </button>
+
+        {/* MULTI-EMPRESA — corrigido */}
+        <button onClick={() => navigate("/multi-empresa")} className={buttonClass}>
+          <Layers className="w-5 h-5 text-white" />
+          {!isCollapsed && "Multi-Empresa"}
+        </button>
+
+        {/* Sistema */}
         <button onClick={() => navigate("/sistema-configuracoes")} className={buttonClass}>
           <ServerCog className="w-5 h-5 text-white" />
           {!isCollapsed && "Sistema & Configurações"}
         </button>
+
       </div>
     </aside>
   );

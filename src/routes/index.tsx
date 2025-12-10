@@ -1,4 +1,3 @@
-// src/routes/index.tsx
 import React from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 
@@ -74,7 +73,7 @@ import MarketingCorporativo from "../modules/expansao-vendas/pages/marketing-cor
 import ProspecaoCorporativa from "../modules/expansao-vendas/pages/prospeccao-corporativa";
 
 /* ======================================================
-   🎯 CENTRAL DE ATENDIMENTO
+   CENTRAL DE ATENDIMENTO
 ====================================================== */
 import CentralAtendimento from "../modules/central-atendimento/pages";
 
@@ -104,7 +103,7 @@ import OperadoresProdutividade from "../modules/central-atendimento/pages/operad
 import HistoricoChamadas from "../modules/central-atendimento/pages/historico-chamadas";
 
 /* ======================================================
-   🌍 RELATÓRIOS DE MOBILIDADE (NOVO)
+   RELATÓRIOS DE MOBILIDADE
 ====================================================== */
 import RelatoriosMobilidade from "../modules/relatorios-mobilidade/pages";
 import RM_MotoristasAtivos from "../modules/relatorios-mobilidade/pages/motoristas-ativos";
@@ -288,10 +287,10 @@ import ConfigsApp from "../modules/sistema-configuracoes/pages/apps-website/conf
 import PushNotifications from "../modules/sistema-configuracoes/pages/apps-website/push-notifications";
 import VersoesApp from "../modules/sistema-configuracoes/pages/apps-website/versoes";
 
-import Categorias from "../modules/sistema-configuracoes/pages/categorias";
-import CriarCategoria from "../modules/sistema-configuracoes/pages/categorias/criar-categoria";
-import EditarCategoria from "../modules/sistema-configuracoes/pages/categorias/editar-categoria";
-import ExcluirCategoria from "../modules/sistema-configuracoes/pages/categorias/excluir-categoria";
+import CategoriasSC from "../modules/sistema-configuracoes/pages/categorias";
+import CriarCategoriaSC from "../modules/sistema-configuracoes/pages/categorias/criar-categoria";
+import EditarCategoriaSC from "../modules/sistema-configuracoes/pages/categorias/editar-categoria";
+import ExcluirCategoriaSC from "../modules/sistema-configuracoes/pages/categorias/excluir-categoria";
 import AtribuirDisponibilidade from "../modules/sistema-configuracoes/pages/categorias/atribuir-disponibilidade";
 import AtribuirTarifas from "../modules/sistema-configuracoes/pages/categorias/atribuir-tarifas";
 
@@ -313,13 +312,34 @@ import WLDominios from "../modules/sistema-configuracoes/pages/personalizacao-wh
 import WLCores from "../modules/sistema-configuracoes/pages/personalizacao-white-label/cores";
 
 /* ======================================================
+   CONTABILIDADE (NOVO)
+====================================================== */
+import Contabilidade from "../modules/contabilidade/pages";
+import Contabilidade_ComprovantesPagamentos from "../modules/contabilidade/pages/comprovantes-pagamentos";
+import Contabilidade_DocumentosFiscais from "../modules/contabilidade/pages/documentos-fiscais";
+import Contabilidade_FaturamentoMensal from "../modules/contabilidade/pages/faturamento-mensal";
+import Contabilidade_RelatoriosImpostos from "../modules/contabilidade/pages/relatorios-impostos";
+import Contabilidade_Exportacoes from "../modules/contabilidade/pages/exportacoes";
+
+/* ======================================================
+   MULTI-EMPRESA (NOVO)
+====================================================== */
+import MultiEmpresa from "../modules/multi-empresa/pages";
+import MultiEmpresa_AcessosPermissoes from "../modules/multi-empresa/pages/acessos-permissoes";
+import MultiEmpresa_ConfiguracoesEmpresas from "../modules/multi-empresa/pages/configuracoes-empresas";
+import MultiEmpresa_EmpresasCadastradas from "../modules/multi-empresa/pages/empresas-cadastradas";
+import MultiEmpresa_IntegracoesMultiplas from "../modules/multi-empresa/pages/integracoes-multiplas";
+import MultiEmpresa_RelatoriosGerenciais from "../modules/multi-empresa/pages/relatorios-gerenciais";
+
+
+/* ======================================================
    ROTAS
 ====================================================== */
 const Router: React.FC = () => {
   return (
     <Routes>
       <Route path="/" element={<App />}>
-        
+
         {/* Redirecionamento padrão */}
         <Route index element={<Navigate to="dashboard-corporativo" />} />
 
@@ -330,14 +350,6 @@ const Router: React.FC = () => {
         <Route path="dashboard-corporativo/alertas-sistema" element={<AlertasSistema />} />
         <Route path="dashboard-corporativo/indicadores-mobilidade" element={<IndicadoresMobilidade />} />
         <Route path="dashboard-corporativo/heatmap-resumido" element={<HeatmapResumido />} />
-
-        {/* ===== CORRIDAS TEMPO REAL ===== */}
-        <Route path="corridas-tempo-real" element={<CorridasTempoReal />} />
-        <Route path="corridas-tempo-real/corridas-em-busca" element={<CorridasTempoRealBusca />} />
-        <Route path="corridas-tempo-real/corridas-em-andamento" element={<CorridasTempoRealAndamento />} />
-        <Route path="corridas-tempo-real/cancelamentos" element={<CorridasTempoRealCancelamentos />} />
-        <Route path="corridas-tempo-real/transferencias" element={<CorridasTempoRealTransferencias />} />
-        <Route path="corridas-tempo-real/trajeto-ao-vivo" element={<CorridasTempoRealTrajeto />} />
 
         {/* ===== CENTRAL OPERACIONAL LIVE ===== */}
         <Route path="central-operacional-live" element={<CentralOperacionalLive />} />
@@ -363,6 +375,14 @@ const Router: React.FC = () => {
         <Route path="central-operacional-live/mapa-calor-global/motoristas-offline" element={<MotoristasOffline />} />
         <Route path="central-operacional-live/mapa-calor-global/motoristas-ocupados-disponiveis" element={<MotoristasOcupadosDisponiveis />} />
 
+        {/* ===== CORRIDAS TEMPO REAL ===== */}
+        <Route path="corridas-tempo-real" element={<CorridasTempoReal />} />
+        <Route path="corridas-tempo-real/corridas-em-busca" element={<CorridasTempoRealBusca />} />
+        <Route path="corridas-tempo-real/corridas-em-andamento" element={<CorridasTempoRealAndamento />} />
+        <Route path="corridas-tempo-real/cancelamentos" element={<CorridasTempoRealCancelamentos />} />
+        <Route path="corridas-tempo-real/transferencias" element={<CorridasTempoRealTransferencias />} />
+        <Route path="corridas-tempo-real/trajeto-ao-vivo" element={<CorridasTempoRealTrajeto />} />
+
         {/* ===== EXPANSÃO & VENDAS ===== */}
         <Route path="expansao-vendas" element={<ExpansaoVendas />} />
         <Route path="expansao-vendas/franquias" element={<Franquias />} />
@@ -370,10 +390,12 @@ const Router: React.FC = () => {
         <Route path="expansao-vendas/franquias/cobrancas" element={<FranquiasCobrancas />} />
         <Route path="expansao-vendas/franquias/performance" element={<FranquiasPerformance />} />
         <Route path="expansao-vendas/franquias/pipeline-vendas" element={<PipelineVendas />} />
+
         <Route path="expansao-vendas/white-label" element={<WhiteLabel />} />
         <Route path="expansao-vendas/white-label/clientes-ativos" element={<WhiteLabelClientesAtivos />} />
         <Route path="expansao-vendas/white-label/planos" element={<WhiteLabelPlanos />} />
         <Route path="expansao-vendas/white-label/suporte-dedicado" element={<WhiteLabelSuporteDedicado />} />
+
         <Route path="expansao-vendas/marketing-corporativo" element={<MarketingCorporativo />} />
         <Route path="expansao-vendas/prospeccao-corporativa" element={<ProspecaoCorporativa />} />
 
@@ -405,7 +427,7 @@ const Router: React.FC = () => {
 
         <Route path="central-atendimento/historico-chamadas" element={<HistoricoChamadas />} />
 
-        {/* ===== RELATÓRIOS DE MOBILIDADE (NOVO MÓDULO) ===== */}
+        {/* ===== RELATÓRIOS DE MOBILIDADE ===== */}
         <Route path="relatorios-mobilidade" element={<RelatoriosMobilidade />} />
         <Route path="relatorios-mobilidade/motoristas-ativos" element={<RM_MotoristasAtivos />} />
         <Route path="relatorios-mobilidade/passageiros-ativos" element={<RM_PassageirosAtivos />} />
@@ -496,12 +518,15 @@ const Router: React.FC = () => {
         <Route path="financeiro-fiscal/financeiro/faturamento-geral" element={<FaturamentoGeral />} />
         <Route path="financeiro-fiscal/financeiro/fluxo-caixa" element={<FluxoCaixa />} />
         <Route path="financeiro-fiscal/financeiro/projecoes" element={<ProjecoesFinanceiras />} />
+
         <Route path="financeiro-fiscal/cobranca" element={<Cobrancas />} />
+
         <Route path="financeiro-fiscal/repasses" element={<Repasses />} />
         <Route path="financeiro-fiscal/repasses/repasse-motoristas" element={<RepasseMotoristas />} />
         <Route path="financeiro-fiscal/repasses/repasse-franquias" element={<RepasseFranquias />} />
         <Route path="financeiro-fiscal/repasses/repasse-white-label" element={<RepasseWhiteLabel />} />
         <Route path="financeiro-fiscal/repasses/ajustes-automaticos" element={<AjustesAutomaticos />} />
+
         <Route path="financeiro-fiscal/fiscal-contabil" element={<FiscalContabil />} />
         <Route path="financeiro-fiscal/fiscal-contabil/integracoes-contabeis" element={<IntegracoesContabeis />} />
         <Route path="financeiro-fiscal/fiscal-contabil/nfe" element={<NFE />} />
@@ -551,10 +576,10 @@ const Router: React.FC = () => {
         <Route path="sistema-configuracoes/apps-website/configs-app" element={<ConfigsApp />} />
         <Route path="sistema-configuracoes/apps-website/push-notifications" element={<PushNotifications />} />
         <Route path="sistema-configuracoes/apps-website/versoes" element={<VersoesApp />} />
-        <Route path="sistema-configuracoes/categorias" element={<Categorias />} />
-        <Route path="sistema-configuracoes/categorias/criar-categoria" element={<CriarCategoria />} />
-        <Route path="sistema-configuracoes/categorias/editar-categoria" element={<EditarCategoria />} />
-        <Route path="sistema-configuracoes/categorias/excluir-categoria" element={<ExcluirCategoria />} />
+        <Route path="sistema-configuracoes/categorias" element={<CategoriasSC />} />
+        <Route path="sistema-configuracoes/categorias/criar-categoria" element={<CriarCategoriaSC />} />
+        <Route path="sistema-configuracoes/categorias/editar-categoria" element={<EditarCategoriaSC />} />
+        <Route path="sistema-configuracoes/categorias/excluir-categoria" element={<ExcluirCategoriaSC />} />
         <Route path="sistema-configuracoes/categorias/atribuir-disponibilidade" element={<AtribuirDisponibilidade />} />
         <Route path="sistema-configuracoes/categorias/atribuir-tarifas" element={<AtribuirTarifas />} />
         <Route path="sistema-configuracoes/configuracoes-globais" element={<ConfiguracoesGlobais />} />
@@ -571,6 +596,22 @@ const Router: React.FC = () => {
         <Route path="sistema-configuracoes/personalizacao-white-label/logos" element={<WLLogos />} />
         <Route path="sistema-configuracoes/personalizacao-white-label/dominios" element={<WLDominios />} />
         <Route path="sistema-configuracoes/personalizacao-white-label/cores" element={<WLCores />} />
+
+        {/* ===== CONTABILIDADE ===== */}
+        <Route path="contabilidade" element={<Contabilidade />} />
+        <Route path="contabilidade/comprovantes-pagamentos" element={<Contabilidade_ComprovantesPagamentos />} />
+        <Route path="contabilidade/documentos-fiscais" element={<Contabilidade_DocumentosFiscais />} />
+        <Route path="contabilidade/faturamento-mensal" element={<Contabilidade_FaturamentoMensal />} />
+        <Route path="contabilidade/relatorios-impostos" element={<Contabilidade_RelatoriosImpostos />} />
+        <Route path="contabilidade/exportacoes" element={<Contabilidade_Exportacoes />} />
+
+        {/* ===== MULTI-EMPRESA ===== */}
+        <Route path="multi-empresa" element={<MultiEmpresa />} />
+        <Route path="multi-empresa/acessos-permissoes" element={<MultiEmpresa_AcessosPermissoes />} />
+        <Route path="multi-empresa/configuracoes-empresas" element={<MultiEmpresa_ConfiguracoesEmpresas />} />
+        <Route path="multi-empresa/empresas-cadastradas" element={<MultiEmpresa_EmpresasCadastradas />} />
+        <Route path="multi-empresa/integracoes-multiplas" element={<MultiEmpresa_IntegracoesMultiplas />} />
+        <Route path="multi-empresa/relatorios-gerenciais" element={<MultiEmpresa_RelatoriosGerenciais />} />
 
       </Route>
     </Routes>
