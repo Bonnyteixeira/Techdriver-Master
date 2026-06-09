@@ -1,0 +1,178 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
+import { UsersService } from './users.service';
+import { User, UserStatus } from './entities/user.entity';
+import { Role } from '../roles/roles.enum';
+
+const PASSWORD = 'Pass@123';
+const HASH = bcrypt.hashSync(PASSWORD, 10);
+
+const makeUser = (overrides: Partial<User> = {}): Partial<User> => ({
+  id: 'user-1',
+  name: 'Test User',
+  email: 'test@td.com',
+  role: Role.TENANT_ADMIN,
+  tenantId: 'tenant-A',
+  passwordHash: HASH,
+  status: UserStatus.ATIVO,
+  ...overrides,
+});
+
+const mockQueryBuilder: any = {
+  where: jest.fn().mockReturnThis(),
+  andWhere: jest.fn().mockReturnThis(),
+  addSelect: jest.fn().mockReturnThis(),
+  select: jest.fn().mockReturnThis(),
+  skip: jest.fn().mockReturnThis(),
+  take: jest.fn().mockReturnThis(),
+  orderBy: jest.fn().mockReturnThis(),
+  getCount: jest.fn().mockResolvedValue(1),
+  getMany: jest.fn().mockResolvedValue([makeUser()]),
+  getOne: jest.fn().mockResolvedValue(makeUser()),
+};
+
+const mockRepo = {
+  findOne: jest.fn(),
+  find: jest.fn(),
+  save: jest.fn(),
+  create: jest.fn(),
+  update: jest.fn(),
+  softDelete: jest.fn(),
+  createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
+};
+
+describe('UsersService', () => {
+  let service: UsersService;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        UsersService,
+        { provide: getRepositoryToken(User), useValue: mockRepo },
+      ],
+    }).compile();
+
+    service = module.get<UsersService>(UsersService);
+    jest.clearAllMocks();
+    mockRepo.createQueryBuilder.mockReturnValue(mockQueryBuilder);
+    Object.values(mockQueryBuilder).forEach((fn: any) => {
+      if (typeof fn === 'function' && fn.mockReturnThis) fn.mockReturnThis();
+    });
+    mockQueryBuilder.getCount.mockResolvedValue(1);
+    mockQueryBuilder.getMany.mockResolvedValue([makeUser()]);
+    mockQueryBuilder.getOne.mockResolvedValue(makeUser());
+    mockRepo.update.mockResolvedValue({ affected: 1 });
+    mockRepo.softDelete.mockResolvedValue({ affected: 1 });
+  });
+
+  describe('create', () => {
+    it('cria usuário com hash de senha (nunca plain text)', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      const captured: any = {};
+      mockRepo.create.mockImplementation((data: any) => { Object.assign(captured, data); return data; });
+      mockRepo.save.mockResolvedValue({ id: 'new-1', ...captured });
+
+      await service.create({ email: 'new@td.com', password: PASSWORD, name: 'New', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' } as any);
+
+      expect(captured.passwordHash).toBeDefined();
+      expect(captured.passwordHash).not.toBe(PASSWORD);
+      expect(await bcrypt.compare(PASSWORD, captured.passwordHash)).toBe(true);
+    });
+
+    it('lança ConflictException quando e-mail já existe', async () => {
+      mockRepo.findOne.mockResolvedValue(makeUser());
+      await expect(
+        service.create({ email: 'test@td.com', password: PASSWORD, name: 'Dup', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' } as any),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('não retorna passwordHash na resposta', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      const user: any = { id: 'new-1', email: 'new@td.com', passwordHash: HASH };
+      mockRepo.create.mockReturnValue(user);
+      mockRepo.save.mockResolvedValue(user);
+
+      const result = await service.create({ email: 'new@td.com', password: PASSWORD, name: 'U', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' } as any);
+
+      expect(result.passwordHash).toBeUndefined();
+    });
+  });
+
+  describe('findOne', () => {
+    it('lança NotFoundException quando usuário não existe', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(service.findOne('ghost')).rejects.toThrow(NotFoundException);
+    });
+
+    it('retorna usuário existente', async () => {
+      mockRepo.findOne.mockResolvedValue(makeUser());
+      const result = await service.findOne('user-1');
+      expect(result.id).toBe('user-1');
+    });
+  });
+
+  describe('softDelete', () => {
+    it('executa softDelete (não deleta fisicamente)', async () => {
+      mockRepo.findOne.mockResolvedValue(makeUser());
+      await service.softDelete('user-1');
+      expect(mockRepo.softDelete).toHaveBeenCalledWith('user-1');
+    });
+
+    it('lança NotFoundException para usuário inexistente', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(service.softDelete('ghost')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('updateRefreshToken', () => {
+    it('armazena hash do refreshToken (nunca plain text)', async () => {
+      let storedHash: string | null = null;
+      mockRepo.update.mockImplementation((_id: any, data: any) => {
+        storedHash = data.refreshToken;
+        return Promise.resolve({ affected: 1 });
+      });
+
+      await service.updateRefreshToken('user-1', 'raw-refresh-token');
+
+      expect(storedHash).not.toBe('raw-refresh-token');
+      expect(await bcrypt.compare('raw-refresh-token', storedHash!)).toBe(true);
+    });
+
+    it('armazena null quando token é null (logout)', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      await service.updateRefreshToken('user-1', null);
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { refreshToken: null });
+    });
+  });
+
+  describe('storeResetToken / clearResetToken', () => {
+    it('armazena token e expiry corretamente', async () => {
+      const expiry = new Date(Date.now() + 3_600_000);
+      await service.storeResetToken('user-1', 'tok-abc', expiry);
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', {
+        resetPasswordToken: 'tok-abc',
+        resetPasswordExpiry: expiry,
+      });
+    });
+
+    it('limpa token após uso', async () => {
+      await service.clearResetToken('user-1');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', {
+        resetPasswordToken: null,
+        resetPasswordExpiry: null,
+      });
+    });
+  });
+
+  describe('isolamento multi-tenant (RN-QA-006)', () => {
+    it('findAll filtra por tenantId na query', async () => {
+      await service.findAll('tenant-A');
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('tenant_id'),
+        { tenantId: 'tenant-A' },
+      );
+    });
+  });
+});

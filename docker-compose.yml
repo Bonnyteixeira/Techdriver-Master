@@ -1,0 +1,143 @@
+version: '3.8'
+
+# ─────────────────────────────────────────────────────────────
+#  TechDriver — Ambiente Completo
+#  Serviços: postgres · redis · backend (NestJS) · frontend (nginx)
+#
+#  Subir tudo:    docker compose up -d --build
+#  Ver logs:      docker compose logs -f
+#  Derrubar:      docker compose down
+#  Reset total:   docker compose down -v && docker compose up -d --build
+# ─────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Banco de dados ────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: techdriver_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: techdriver
+      POSTGRES_PASSWORD: techdriver_password
+      POSTGRES_DB: techdriver_db
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - techdriver_network
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U techdriver -d techdriver_db']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ── Cache / Filas ─────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: techdriver_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass techdriver_redis
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    networks:
+      - techdriver_network
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', 'techdriver_redis', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  # ── Backend NestJS ────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: techdriver_backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      API_PREFIX: api/v1
+
+      # Banco — usa o nome do serviço como host dentro da rede Docker
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: techdriver
+      DB_PASSWORD: techdriver_password
+      DB_NAME: techdriver_db
+
+      # JWT
+      JWT_SECRET: techdriver_jwt_secret_super_seguro_producao_2024
+      JWT_EXPIRES_IN: 15m
+      JWT_REFRESH_SECRET: techdriver_refresh_secret_super_seguro_producao_2024
+      JWT_REFRESH_EXPIRES_IN: 7d
+
+      # CORS — frontend servido pelo nginx na porta 3000
+      FRONTEND_URL: http://localhost:3000
+
+      # Redis
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: techdriver_redis
+
+      # E-mail (Resend) — substitua pela chave real em produção
+      RESEND_API_KEY: ${RESEND_API_KEY:-disabled}
+      EMAIL_FROM: ${EMAIL_FROM:-TechDriver <noreply@techdriver.com.br>}
+    ports:
+      - '3001:3001'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - techdriver_network
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://localhost:3001/api/v1/health || exit 1']
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  # ── Frontend nginx ────────────────────────────────────────
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Em Docker, o nginx faz proxy de /api/v1 → backend:3001
+        VITE_API_BASE_URL: /api/v1
+    container_name: techdriver_frontend
+    restart: unless-stopped
+    ports:
+      - '3000:80'
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - techdriver_network
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://localhost/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+# ── Volumes persistentes ──────────────────────────────────────
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+# ── Rede interna ──────────────────────────────────────────────
+networks:
+  techdriver_network:
+    driver: bridge

@@ -1,0 +1,69 @@
+import { Controller, Get, Post, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { PaymentsService } from './payments.service';
+import { CreatePaymentDto } from './dto/create-payment.dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { Role } from '../roles/roles.enum';
+import { IsString } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+
+class RefundDto {
+  @ApiProperty() @IsString() reason: string;
+}
+
+@ApiTags('Payments')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Controller('payments')
+export class PaymentsController {
+  constructor(private readonly paymentsService: PaymentsService) {}
+
+  @Post()
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Processar pagamento — POST /payments' })
+  async create(@Body() dto: CreatePaymentDto) {
+    const data = await this.paymentsService.create(dto);
+    return { success: true, message: 'Pagamento processado com sucesso', data };
+  }
+
+  @Get()
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
+  @ApiOperation({ summary: 'Listar pagamentos' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async findAll(
+    @Query('tenantId') tenantId?: string,
+    @Query('page') page = 1,
+    @Query('limit') limit = 20,
+  ) {
+    const result = await this.paymentsService.findAll(tenantId, +page, +limit);
+    return { success: true, ...result };
+  }
+
+  @Get('stats')
+  @Roles(Role.MASTER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
+  @ApiOperation({ summary: 'Estatísticas financeiras de pagamentos' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getStats(@Query('tenantId') tenantId?: string) {
+    const data = await this.paymentsService.getStats(tenantId);
+    return { success: true, data };
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Consultar pagamento — GET /payments/:id' })
+  async findOne(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.paymentsService.findOne(id);
+    return { success: true, data };
+  }
+
+  @Post(':id/refund')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Estornar pagamento — POST /payments/:id/refund (API-003)' })
+  async refund(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RefundDto) {
+    const data = await this.paymentsService.refund(id, dto.reason);
+    return { success: true, message: 'Pagamento estornado com sucesso', data };
+  }
+}

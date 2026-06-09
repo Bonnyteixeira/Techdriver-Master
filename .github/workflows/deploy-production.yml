@@ -1,0 +1,87 @@
+name: Deploy — Production
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false   # produção nunca cancela deploy em andamento
+
+jobs:
+  deploy:
+    name: Deploy to Production (VPS)
+    runs-on: ubuntu-latest
+    environment: production   # requer aprovação manual no GitHub
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── Testes obrigatórios (RN-INF-007) ────────────────────
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend deps
+        working-directory: backend
+        run: npm ci
+
+      - name: Run all tests
+        working-directory: backend
+        run: npm test -- --passWithNoTests
+
+      - name: Frontend build check
+        run: |
+          npm ci
+          npm run build
+        env:
+          VITE_API_BASE_URL: /api/v1
+          VITE_DEV_BYPASS_AUTH: 'false'
+
+      # ── Deploy por SSH ───────────────────────────────────────
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host:     ${{ secrets.PRODUCTION_HOST }}
+          username: ${{ secrets.PRODUCTION_USER }}
+          key:      ${{ secrets.PRODUCTION_SSH_KEY }}
+          port:     ${{ secrets.PRODUCTION_PORT || 22 }}
+          script: |
+            set -e
+            cd ${{ secrets.PRODUCTION_APP_DIR || '/opt/techdriver' }}
+
+            echo "📦 Atualizando código..."
+            git fetch origin main
+            git reset --hard origin/main
+
+            echo "🔑 Carregando variáveis de ambiente..."
+            if [ -f .env.production ]; then
+              cp .env.production .env.deploy
+            fi
+
+            echo "🐳 Rebuilding e reiniciando containers..."
+            docker compose pull postgres redis
+            docker compose up -d --build --remove-orphans
+
+            echo "⏳ Aguardando backend ficar saudável..."
+            timeout 180 bash -c 'until docker compose ps backend | grep -q "healthy"; do sleep 5; done'
+
+            echo "🧹 Limpando imagens antigas..."
+            docker image prune -f
+
+            echo "✅ Deploy Produção concluído!"
+            docker compose ps
+
+      - name: Notificar sucesso
+        if: success()
+        run: |
+          echo "::notice title=Deploy Produção::Deploy realizado com sucesso para produção — commit ${{ github.sha }}"
+
+      - name: Notificar falha
+        if: failure()
+        run: |
+          echo "::error title=Deploy Produção FALHOU::Verificar logs — commit ${{ github.sha }}"

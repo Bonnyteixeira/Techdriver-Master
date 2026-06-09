@@ -1,0 +1,63 @@
+import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+
+export enum PaymentMethod {
+  CARTAO_CREDITO = 'CARTAO_CREDITO',
+  CARTAO_DEBITO = 'CARTAO_DEBITO',
+  PIX = 'PIX',
+  DINHEIRO = 'DINHEIRO',
+  CARTEIRA = 'CARTEIRA',
+}
+
+export enum PaymentStatus {
+  PENDENTE = 'PENDENTE',
+  PROCESSANDO = 'PROCESSANDO',
+  APROVADO = 'APROVADO',
+  RECUSADO = 'RECUSADO',
+  ESTORNADO = 'ESTORNADO',
+  CANCELADO = 'CANCELADO',
+}
+
+@Entity('payments')
+export class Payment {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ name: 'ride_id' })
+  rideId: string;
+
+  @Column({ name: 'tenant_id' })
+  tenantId: string;
+
+  @Column({ name: 'passenger_id' })
+  passengerId: string;
+
+  @Column({ name: 'driver_id', nullable: true })
+  driverId: string;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2 })
+  amount: number;
+
+  @Column({ name: 'driver_amount', type: 'decimal', precision: 10, scale: 2, default: 0 })
+  driverAmount: number;
+
+  @Column({ name: 'platform_fee', type: 'decimal', precision: 10, scale: 2, default: 0 })
+  platformFee: number;
+
+  @Column({ type: 'enum', enum: PaymentMethod })
+  method: PaymentMethod;
+
+  @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDENTE })
+  status: PaymentStatus;
+
+  @Column({ name: 'external_id', nullable: true })
+  externalId: string;
+
+  @Column({ name: 'refund_reason', nullable: true })
+  refundReason: string;
+
+  @CreateDateColumn({ name: 'created_at' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ name: 'updated_at' })
+  updatedAt: Date;
+}

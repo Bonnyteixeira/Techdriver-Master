@@ -1,0 +1,157 @@
+import { Injectable, UnauthorizedException, BadRequestException, NotFoundException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
+import * as bcrypt from 'bcryptjs';
+import { randomBytes } from 'crypto';
+import { UsersService } from '../users/users.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { EmailService } from '../email/email.service';
+import { MfaService } from './mfa.service';
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
+    private readonly mfaService: MfaService,
+  ) {}
+
+  async validateUser(email: string, password: string) {
+    const user = await this.usersService.findByEmail(email);
+    if (!user) return null;
+    const isValid = await bcrypt.compare(password, user.passwordHash);
+    if (!isValid) return null;
+    return user;
+  }
+
+  async login(user: any) {
+    // RN-SEC-005: se MFA ativo, retorna temp token em vez dos tokens finais
+    if (user.mfaEnabled) {
+      const tempToken = await this.jwtService.signAsync(
+        { sub: user.id, type: 'mfa-pending' },
+        { secret: this.configService.get('JWT_SECRET'), expiresIn: '5m' },
+      );
+      return { mfaRequired: true, tempToken };
+    }
+
+    // RN-SEC-005: roles obrigatórios sem MFA configurado são bloqueados após login
+    if (this.mfaService.isMfaRequired(user.role) && !user.mfaEnabled) {
+      const tempToken = await this.jwtService.signAsync(
+        { sub: user.id, type: 'mfa-setup-required' },
+        { secret: this.configService.get('JWT_SECRET'), expiresIn: '10m' },
+      );
+      return { mfaSetupRequired: true, tempToken };
+    }
+
+    const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId);
+    await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
+    await this.usersService.updateLastLogin(user.id);
+    const userData = await this.usersService.findOne(user.id);
+    return { ...tokens, user: userData };
+  }
+
+  // Validar código MFA e trocar tempToken pelos tokens definitivos
+  async loginWithMfa(tempToken: string, mfaCode: string) {
+    let payload: any;
+    try {
+      payload = await this.jwtService.verifyAsync(tempToken, {
+        secret: this.configService.get('JWT_SECRET'),
+      });
+    } catch {
+      throw new UnauthorizedException('Token temporário inválido ou expirado');
+    }
+    if (payload.type !== 'mfa-pending') throw new UnauthorizedException('Token inválido');
+
+    const valid = await this.mfaService.validateCode(payload.sub, mfaCode);
+    if (!valid) throw new UnauthorizedException('Código MFA inválido');
+
+    const user = await this.usersService.findOne(payload.sub);
+    const tokens = await this.getTokens(user.id, user.email, user.role, (user as any).tenantId);
+    await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
+    await this.usersService.updateLastLogin(user.id);
+    return { ...tokens, user };
+  }
+
+  async refresh(userId: string, refreshToken: string) {
+    const user = await this.usersService.findByEmail(
+      (await this.usersService.findOne(userId)).email,
+    );
+    if (!user?.refreshToken) throw new UnauthorizedException('Acesso negado');
+    const matches = await bcrypt.compare(refreshToken, user.refreshToken);
+    if (!matches) throw new UnauthorizedException('Refresh token inválido');
+    const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId);
+    await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
+    return tokens;
+  }
+
+  async logout(userId: string) {
+    await this.usersService.updateRefreshToken(userId, null);
+    return { success: true, message: 'Sessão encerrada com sucesso' };
+  }
+
+  async me(userId: string) {
+    return this.usersService.findOne(userId);
+  }
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException('As senhas não coincidem');
+    }
+    const user = await this.usersService.findByEmail(
+      (await this.usersService.findOne(userId)).email,
+    );
+    const isValid = await bcrypt.compare(dto.currentPassword, user.passwordHash);
+    if (!isValid) throw new BadRequestException('Senha atual incorreta');
+    const hash = await bcrypt.hash(dto.newPassword, 12);
+    await this.usersService.updatePasswordHash(userId, hash);
+    return { success: true, message: 'Senha alterada com sucesso' };
+  }
+
+  async forgotPassword(email: string): Promise<{ success: boolean; message: string }> {
+    const user = await this.usersService.findByEmail(email);
+    // Resposta genérica independente de o e-mail existir (segurança contra enumeração)
+    if (!user) return { success: true, message: 'Se o e-mail existir, você receberá um link de redefinição.' };
+
+    const token   = randomBytes(32).toString('hex');
+    const expiry  = new Date(Date.now() + 60 * 60 * 1000); // 1 hora
+    await this.usersService.storeResetToken(user.id, token, expiry);
+
+    const resetUrl = `${this.configService.get('FRONTEND_URL', 'http://localhost:3000')}/reset-password?token=${token}`;
+    void this.emailService.resetSenha(user.email, user.name, resetUrl);
+
+    return { success: true, message: 'Se o e-mail existir, você receberá um link de redefinição.' };
+  }
+
+  async resetPassword(token: string, newPassword: string): Promise<{ success: boolean; message: string }> {
+    if (!token || !newPassword) throw new BadRequestException('Token e nova senha são obrigatórios');
+
+    const user = await this.usersService.findByResetToken(token);
+    if (!user) throw new BadRequestException('Token inválido ou expirado');
+    if (!user.resetPasswordExpiry || user.resetPasswordExpiry < new Date()) {
+      await this.usersService.clearResetToken(user.id);
+      throw new BadRequestException('Token expirado. Solicite um novo link.');
+    }
+
+    const hash = await bcrypt.hash(newPassword, 12);
+    await this.usersService.updatePasswordHash(user.id, hash);
+    await this.usersService.clearResetToken(user.id);
+    return { success: true, message: 'Senha redefinida com sucesso.' };
+  }
+
+  private async getTokens(userId: string, email: string, role: string, tenantId?: string) {
+    const payload = { sub: userId, email, role, tenantId };
+    const [access_token, refresh_token] = await Promise.all([
+      this.jwtService.signAsync(payload, {
+        secret: this.configService.get('JWT_SECRET'),
+        expiresIn: this.configService.get('JWT_EXPIRES_IN', '15m'),
+      }),
+      this.jwtService.signAsync(payload, {
+        secret: this.configService.get('JWT_REFRESH_SECRET'),
+        expiresIn: this.configService.get('JWT_REFRESH_EXPIRES_IN', '7d'),
+      }),
+    ]);
+    return { access_token, refresh_token };
+  }
+}

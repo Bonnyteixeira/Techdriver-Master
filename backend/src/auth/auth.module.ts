@@ -1,0 +1,34 @@
+import { Module } from '@nestjs/common';
+import { PassportModule } from '@nestjs/passport';
+import { JwtModule } from '@nestjs/jwt';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AuthService } from './auth.service';
+import { AuthController } from './auth.controller';
+import { MfaService } from './mfa.service';
+import { MfaController } from './mfa.controller';
+import { UsersModule } from '../users/users.module';
+import { User } from '../users/entities/user.entity';
+import { JwtStrategy } from './strategies/jwt.strategy';
+import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
+import { LocalStrategy } from './strategies/local.strategy';
+
+@Module({
+  imports: [
+    UsersModule,
+    TypeOrmModule.forFeature([User]),
+    PassportModule,
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      useFactory: (cfg: ConfigService) => ({
+        secret: cfg.get('JWT_SECRET'),
+        signOptions: { expiresIn: cfg.get('JWT_EXPIRES_IN', '15m') },
+      }),
+      inject: [ConfigService],
+    }),
+  ],
+  controllers: [AuthController, MfaController],
+  providers: [AuthService, MfaService, JwtStrategy, JwtRefreshStrategy, LocalStrategy],
+  exports: [AuthService, MfaService],
+})
+export class AuthModule {}

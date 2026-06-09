@@ -1,0 +1,209 @@
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { Role } from '../roles/roles.enum';
+import { TenantsService } from '../tenants/tenants.service';
+import { CitiesService } from '../cities/cities.service';
+import { MotoristasService } from '../motoristas/motoristas.service';
+import { PassageirosService } from '../passageiros/passageiros.service';
+import { CorridasService } from '../corridas/corridas.service';
+import { PaymentsService } from '../payments/payments.service';
+import { CreateTenantDto } from '../tenants/dto/create-tenant.dto';
+import { UpdateTenantDto } from '../tenants/dto/update-tenant.dto';
+import { CreateCityDto } from '../cities/dto/create-city.dto';
+import { TenantType } from '../tenants/entities/tenant.entity';
+
+@ApiTags('Master Panel')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.AUDITOR_ADMIN)
+@Controller('master')
+export class MasterController {
+  constructor(
+    private readonly tenantsService: TenantsService,
+    private readonly citiesService: CitiesService,
+    private readonly motoService: MotoristasService,
+    private readonly passService: PassageirosService,
+    private readonly corrService: CorridasService,
+    private readonly paymentsService: PaymentsService,
+  ) {}
+
+  @Get('dashboard')
+  @ApiOperation({ summary: 'Dashboard global — GET /master/dashboard' })
+  async dashboard() {
+    const [drivers, passengers, rides, financial, cities] = await Promise.all([
+      this.motoService.getStats(undefined),
+      this.passService.getStats(undefined),
+      this.corrService.getStats(undefined),
+      this.paymentsService.getStats(undefined),
+      this.citiesService.getStats(),
+    ]);
+    const tenants = await this.tenantsService.findAll(undefined, 1, 1);
+    return {
+      success: true,
+      data: {
+        totalOperations: tenants.meta.total,
+        drivers,
+        passengers,
+        rides,
+        financial,
+        cities,
+      },
+    };
+  }
+
+  // ─── Tenants (GET /master/tenants, POST /master/tenants, PUT /master/tenants/:id) ───
+
+  @Get('tenants')
+  @ApiOperation({ summary: 'Listar todos os tenants — GET /master/tenants' })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async tenants(
+    @Query('status') status?: any,
+    @Query('page') page = 1,
+    @Query('limit') limit = 20,
+  ) {
+    const result = await this.tenantsService.findAll(status, +page, +limit);
+    return { success: true, ...result };
+  }
+
+  @Post('tenants')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Criar operação/tenant — POST /master/tenants' })
+  async createTenant(@Body() dto: CreateTenantDto) {
+    const data = await this.tenantsService.create(dto);
+    return { success: true, message: 'Operação criada com sucesso', data };
+  }
+
+  @Patch('tenants/:id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Atualizar operação — PATCH /master/tenants/:id' })
+  async updateTenant(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTenantDto) {
+    const data = await this.tenantsService.update(id, dto);
+    return { success: true, message: 'Operação atualizada', data };
+  }
+
+  @Patch('tenants/:id/suspend')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Suspender operação — doc/9 §Funcionalidades' })
+  async suspendTenant(@Param('id', ParseUUIDPipe) id: string, @Body('reason') reason: string) {
+    const data = await this.tenantsService.suspend(id, reason);
+    return { success: true, message: 'Operação suspensa', data };
+  }
+
+  @Patch('tenants/:id/block')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Bloquear operação — doc/9 §Funcionalidades' })
+  async blockTenant(@Param('id', ParseUUIDPipe) id: string, @Body('reason') reason: string) {
+    const data = await this.tenantsService.block(id, reason);
+    return { success: true, message: 'Operação bloqueada', data };
+  }
+
+  @Patch('tenants/:id/activate')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Ativar/reativar operação — doc/9 §Funcionalidades' })
+  async activateTenant(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.tenantsService.activate(id);
+    return { success: true, message: 'Operação ativada', data };
+  }
+
+  @Delete('tenants/:id')
+  @Roles(Role.MASTER_ADMIN)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Encerrar operação (soft delete) — doc/9 §Funcionalidades' })
+  async deleteTenant(@Param('id', ParseUUIDPipe) id: string) {
+    await this.tenantsService.softDelete(id);
+  }
+
+  // ─── Franchises (GET /master/franchises, POST /master/franchises) ───
+
+  @Get('franchises')
+  @ApiOperation({ summary: 'Listar franquias — GET /master/franchises' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async franchises(@Query('page') page = 1, @Query('limit') limit = 20) {
+    const result = await this.tenantsService.findAll(undefined, +page, +limit);
+    const franquias = { ...result, data: result.data.filter(t => t.tenantType === TenantType.FRANQUIA) };
+    return { success: true, ...franquias };
+  }
+
+  @Post('franchises')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Cadastrar franquia — POST /master/franchises' })
+  async createFranchise(@Body() dto: CreateTenantDto) {
+    const data = await this.tenantsService.create({ ...dto, tenantType: TenantType.FRANQUIA } as any);
+    return { success: true, message: 'Franquia criada com sucesso', data };
+  }
+
+  // ─── White Labels (GET /master/whitelabels, POST /master/whitelabels) ───
+
+  @Get('whitelabels')
+  @ApiOperation({ summary: 'Listar White Labels — GET /master/whitelabels' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async whitelabels(@Query('page') page = 1, @Query('limit') limit = 20) {
+    const result = await this.tenantsService.findAll(undefined, +page, +limit);
+    const wl = { ...result, data: result.data.filter(t => t.tenantType === TenantType.WHITE_LABEL) };
+    return { success: true, ...wl };
+  }
+
+  @Post('whitelabels')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Cadastrar White Label — POST /master/whitelabels' })
+  async createWhiteLabel(@Body() dto: CreateTenantDto) {
+    const data = await this.tenantsService.create({ ...dto, tenantType: TenantType.WHITE_LABEL } as any);
+    return { success: true, message: 'White Label criado com sucesso', data };
+  }
+
+  // ─── Cities (GET /master/cities, POST /master/cities) ───
+
+  @Get('cities')
+  @ApiOperation({ summary: 'Listar cidades globais — GET /master/cities' })
+  @ApiQuery({ name: 'state', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async cities(
+    @Query('state') state?: string,
+    @Query('page') page = 1,
+    @Query('limit') limit = 50,
+  ) {
+    const result = await this.citiesService.findAll(state, undefined, undefined, +page, +limit);
+    return { success: true, ...result };
+  }
+
+  @Post('cities')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Criar cidade — POST /master/cities (RN-004)' })
+  async createCity(@Body() dto: CreateCityDto) {
+    const data = await this.citiesService.create(dto);
+    return { success: true, message: 'Cidade criada com sucesso', data };
+  }
+
+  // ─── Financial (GET /master/financial) ───
+
+  @Get('financial')
+  @Roles(Role.MASTER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
+  @ApiOperation({ summary: 'Financeiro global — GET /master/financial' })
+  async financial() {
+    const data = await this.paymentsService.getStats(undefined);
+    return { success: true, data };
+  }
+
+  // ─── Audit (GET /master/audit) ───
+
+  @Get('audit')
+  @Roles(Role.MASTER_ADMIN, Role.AUDITOR_ADMIN)
+  @ApiOperation({ summary: 'Auditoria global — GET /master/audit (RN-SEC-001)' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async audit(@Query('page') page = 1, @Query('limit') limit = 50) {
+    return {
+      success: true,
+      message: 'Auditoria completa disponível via módulo de logs. Integração com SIEM conforme doc/10.',
+      data: { page: +page, limit: +limit, generatedAt: new Date().toISOString() },
+    };
+  }
+}

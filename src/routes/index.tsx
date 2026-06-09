@@ -1,5 +1,7 @@
 import React from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
+import LoginPage from "../pages/login";
+import ProtectedRoute from "../components/ProtectedRoute";
 
 /* ======================================================
    LAYOUT GLOBAL
@@ -163,6 +165,8 @@ import AtributosCategoria from "../modules/categorias/pages/atributos";
 import AtivarDesativarCategoria from "../modules/categorias/pages/ativar-desativar";
 import AtribuirPrecoCategoria from "../modules/categorias/pages/atribuir-preco";
 import AtribuirCidadesCategoria from "../modules/categorias/pages/atribuir-cidades";
+import AtribuirDisponibilidadeCategoria from "../modules/categorias/pages/atribuir-disponibilidade";
+import AtribuirTarifasCategoria from "../modules/categorias/pages/atribuir-tarifas";
 
 /* ======================================================
    TARIFAS & PREÇOS
@@ -280,6 +284,7 @@ import RegioesMaisQuentes from "../modules/auditoria-corridas/pages/regioes-mais
    SISTEMA & CONFIGURAÇÕES
 ====================================================== */
 import SistemaConfiguracoes from "../modules/sistema-configuracoes/pages/SistemaConfiguracoes";
+import BackupRecuperacao from "../modules/sistema-configuracoes/pages/backup-recuperacao";
 
 import AppsWebsite from "../modules/sistema-configuracoes/pages/apps-website";
 import CMS from "../modules/sistema-configuracoes/pages/apps-website/cms";
@@ -287,12 +292,6 @@ import ConfigsApp from "../modules/sistema-configuracoes/pages/apps-website/conf
 import PushNotifications from "../modules/sistema-configuracoes/pages/apps-website/push-notifications";
 import VersoesApp from "../modules/sistema-configuracoes/pages/apps-website/versoes";
 
-import CategoriasSC from "../modules/sistema-configuracoes/pages/categorias";
-import CriarCategoriaSC from "../modules/sistema-configuracoes/pages/categorias/criar-categoria";
-import EditarCategoriaSC from "../modules/sistema-configuracoes/pages/categorias/editar-categoria";
-import ExcluirCategoriaSC from "../modules/sistema-configuracoes/pages/categorias/excluir-categoria";
-import AtribuirDisponibilidade from "../modules/sistema-configuracoes/pages/categorias/atribuir-disponibilidade";
-import AtribuirTarifas from "../modules/sistema-configuracoes/pages/categorias/atribuir-tarifas";
 
 import ConfiguracoesGlobais from "../modules/sistema-configuracoes/pages/configuracoes-globais";
 import IntegracoesGlobais from "../modules/sistema-configuracoes/pages/configuracoes-globais/integracoes";
@@ -322,6 +321,20 @@ import Contabilidade_RelatoriosImpostos from "../modules/contabilidade/pages/rel
 import Contabilidade_Exportacoes from "../modules/contabilidade/pages/exportacoes";
 
 /* ======================================================
+   CIDADES
+====================================================== */
+import CidadesIndex from "../modules/cidades/pages";
+import CriarCidade from "../modules/cidades/pages/criar";
+import EditarCidade from "../modules/cidades/pages/editar";
+import AtivarDesativarCidade from "../modules/cidades/pages/ativar-desativar";
+import TransferirCidade from "../modules/cidades/pages/transferir";
+
+/* ======================================================
+   CUPONS & PROMOÇÕES
+====================================================== */
+import CuponsPage from "../modules/cupons/pages";
+
+/* ======================================================
    MULTI-EMPRESA (NOVO)
 ====================================================== */
 import MultiEmpresa from "../modules/multi-empresa/pages";
@@ -338,8 +351,17 @@ import MultiEmpresa_RelatoriosGerenciais from "../modules/multi-empresa/pages/re
 const Router: React.FC = () => {
   return (
     <Routes>
-      <Route path="/" element={<App />}>
+      {/* Rota pública */}
+      <Route path="/login" element={<LoginPage />} />
 
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <App />
+          </ProtectedRoute>
+        }
+      >
         {/* Redirecionamento padrão */}
         <Route index element={<Navigate to="dashboard-corporativo" />} />
 
@@ -478,6 +500,8 @@ const Router: React.FC = () => {
         <Route path="categorias/ativar-desativar" element={<AtivarDesativarCategoria />} />
         <Route path="categorias/atribuir-preco" element={<AtribuirPrecoCategoria />} />
         <Route path="categorias/atribuir-cidades" element={<AtribuirCidadesCategoria />} />
+        <Route path="categorias/atribuir-disponibilidade" element={<AtribuirDisponibilidadeCategoria />} />
+        <Route path="categorias/atribuir-tarifas" element={<AtribuirTarifasCategoria />} />
 
         {/* ===== TARIFAS & PREÇOS ===== */}
         <Route path="tarifas-precos" element={<TarifasPrecos />} />
@@ -576,12 +600,6 @@ const Router: React.FC = () => {
         <Route path="sistema-configuracoes/apps-website/configs-app" element={<ConfigsApp />} />
         <Route path="sistema-configuracoes/apps-website/push-notifications" element={<PushNotifications />} />
         <Route path="sistema-configuracoes/apps-website/versoes" element={<VersoesApp />} />
-        <Route path="sistema-configuracoes/categorias" element={<CategoriasSC />} />
-        <Route path="sistema-configuracoes/categorias/criar-categoria" element={<CriarCategoriaSC />} />
-        <Route path="sistema-configuracoes/categorias/editar-categoria" element={<EditarCategoriaSC />} />
-        <Route path="sistema-configuracoes/categorias/excluir-categoria" element={<ExcluirCategoriaSC />} />
-        <Route path="sistema-configuracoes/categorias/atribuir-disponibilidade" element={<AtribuirDisponibilidade />} />
-        <Route path="sistema-configuracoes/categorias/atribuir-tarifas" element={<AtribuirTarifas />} />
         <Route path="sistema-configuracoes/configuracoes-globais" element={<ConfiguracoesGlobais />} />
         <Route path="sistema-configuracoes/configuracoes-globais/integracoes" element={<IntegracoesGlobais />} />
         <Route path="sistema-configuracoes/configuracoes-globais/parametrizacoes" element={<ParametrizacoesGlobais />} />
@@ -596,6 +614,7 @@ const Router: React.FC = () => {
         <Route path="sistema-configuracoes/personalizacao-white-label/logos" element={<WLLogos />} />
         <Route path="sistema-configuracoes/personalizacao-white-label/dominios" element={<WLDominios />} />
         <Route path="sistema-configuracoes/personalizacao-white-label/cores" element={<WLCores />} />
+        <Route path="sistema-configuracoes/backup-recuperacao" element={<BackupRecuperacao />} />
 
         {/* ===== CONTABILIDADE ===== */}
         <Route path="contabilidade" element={<Contabilidade />} />
@@ -604,6 +623,17 @@ const Router: React.FC = () => {
         <Route path="contabilidade/faturamento-mensal" element={<Contabilidade_FaturamentoMensal />} />
         <Route path="contabilidade/relatorios-impostos" element={<Contabilidade_RelatoriosImpostos />} />
         <Route path="contabilidade/exportacoes" element={<Contabilidade_Exportacoes />} />
+
+        {/* ===== CIDADES ===== */}
+        <Route path="cidades" element={<CidadesIndex />}>
+          <Route path="criar" element={<CriarCidade />} />
+          <Route path="editar" element={<EditarCidade />} />
+          <Route path="ativar-desativar" element={<AtivarDesativarCidade />} />
+          <Route path="transferir" element={<TransferirCidade />} />
+        </Route>
+
+        {/* ===== CUPONS & PROMOÇÕES ===== */}
+        <Route path="cupons" element={<CuponsPage />} />
 
         {/* ===== MULTI-EMPRESA ===== */}
         <Route path="multi-empresa" element={<MultiEmpresa />} />

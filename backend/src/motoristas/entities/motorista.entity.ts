@@ -1,0 +1,106 @@
+import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, DeleteDateColumn } from 'typeorm';
+
+export enum MotoristaSatus {
+  PENDENTE = 'PENDENTE',
+  EM_ANALISE = 'EM_ANALISE',
+  ATIVO = 'ATIVO',
+  SUSPENSO = 'SUSPENSO',
+  BLOQUEADO = 'BLOQUEADO',
+  INATIVO = 'INATIVO',
+}
+
+export enum CnhCategoria {
+  A = 'A',
+  B = 'B',
+  AB = 'AB',
+  C = 'C',
+  D = 'D',
+  E = 'E',
+}
+
+@Entity('motoristas')
+export class Motorista {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ name: 'tenant_id' })
+  tenantId: string;
+
+  @Column()
+  name: string;
+
+  @Column({ unique: true })
+  email: string;
+
+  @Column({ nullable: true })
+  phone: string;
+
+  @Column({ unique: true })
+  cpf: string;
+
+  @Column({ name: 'birth_date', type: 'date', nullable: true })
+  birthDate: Date;
+
+  @Column({ name: 'cnh_number', nullable: true })
+  cnhNumber: string;
+
+  @Column({ name: 'cnh_category', type: 'enum', enum: CnhCategoria, nullable: true })
+  cnhCategory: CnhCategoria;
+
+  @Column({ name: 'cnh_expiry', type: 'date', nullable: true })
+  cnhExpiry: Date;
+
+  @Column({ type: 'enum', enum: MotoristaSatus, default: MotoristaSatus.PENDENTE })
+  status: MotoristaSatus;
+
+  @Column({ name: 'profile_photo_url', nullable: true })
+  profilePhotoUrl: string;
+
+  @Column({ name: 'cnh_front_url', nullable: true })
+  cnhFrontUrl: string;
+
+  @Column({ name: 'cnh_back_url', nullable: true })
+  cnhBackUrl: string;
+
+  @Column({ name: 'address_proof_url', nullable: true })
+  addressProofUrl: string;
+
+  @Column({ type: 'decimal', precision: 3, scale: 2, default: 0, nullable: true })
+  rating: number;
+
+  @Column({ name: 'total_rides', default: 0 })
+  totalRides: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  balance: number;
+
+  @Column({ name: 'pix_key', nullable: true })
+  pixKey: string;
+
+  @Column({ name: 'pix_key_type', nullable: true })
+  pixKeyType: string;
+
+  @Column({ name: 'suspension_reason', nullable: true })
+  suspensionReason: string;
+
+  @Column({ nullable: true })
+  address: string;
+
+  @Column({ nullable: true })
+  city: string;
+
+  @Column({ nullable: true })
+  state: string;
+
+  @Column({ name: 'zip_code', nullable: true })
+  zipCode: string;
+
+  @CreateDateColumn({ name: 'created_at' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ name: 'updated_at' })
+  updatedAt: Date;
+
+  @DeleteDateColumn({ name: 'deleted_at' })
+  deletedAt: Date;
+}

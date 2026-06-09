@@ -10,7 +10,7 @@ const SistemaConfiguracoes: React.FC = () => {
     { label: "Configurações Globais", path: "/sistema-configuracoes/configuracoes-globais" },
     { label: "Personalização White Label", path: "/sistema-configuracoes/personalizacao-white-label" },
     { label: "Apps & Website", path: "/sistema-configuracoes/apps-website" },
-    { label: "Categorias", path: "/sistema-configuracoes/categorias" },
+    { label: "Backup e Recuperação", path: "/sistema-configuracoes/backup-recuperacao" },
   ];
 
   return (

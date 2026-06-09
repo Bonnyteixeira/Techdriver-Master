@@ -1,6 +1,9 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Outlet, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, TrendingUp, MapPinned, Bell, Activity, Flame } from "lucide-react";
+import { ArrowLeft, TrendingUp, MapPinned, Bell, Activity, Flame, Car, Users, MapPin } from "lucide-react";
+import { estatisticasMotoristas, type MotoristasStats } from "../../../services/motoristas.service";
+import { estatisticasPassageiros, type PassageirosStats } from "../../../services/passageiros.service";
+import { estatisticasCidades, type CidadesStats } from "../../../services/cities.service";
 
 const tabs = [
   { label: "Resumo Financeiro", to: "/dashboard-corporativo/resumo-financeiro" },
@@ -10,19 +13,86 @@ const tabs = [
   { label: "Heatmap Resumido", to: "/dashboard-corporativo/heatmap-resumido" },
 ];
 
+interface KPIState {
+  motoristas: MotoristasStats | null;
+  passageiros: PassageirosStats | null;
+  cidades: CidadesStats | null;
+  loading: boolean;
+}
+
+const KPISkeleton: React.FC = () => (
+  <div className="h-5 w-14 bg-neutral-700 rounded animate-pulse" />
+);
+
 const DashboardCorporativo: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [kpi, setKpi] = useState<KPIState>({
+    motoristas: null,
+    passageiros: null,
+    cidades: null,
+    loading: true,
+  });
 
   const isInSubpage = tabs.some((tab) => location.pathname.includes(tab.to));
 
-  // ============================
-  // DASHBOARD PRINCIPAL (Home)
-  // ============================
+  useEffect(() => {
+    Promise.allSettled([
+      estatisticasMotoristas(),
+      estatisticasPassageiros(),
+      estatisticasCidades(),
+    ]).then(([mot, pass, cid]) => {
+      setKpi({
+        motoristas: mot.status === "fulfilled" ? mot.value : null,
+        passageiros: pass.status === "fulfilled" ? pass.value : null,
+        cidades: cid.status === "fulfilled" ? cid.value : null,
+        loading: false,
+      });
+    });
+  }, []);
+
+  const kpiCards = [
+    {
+      icon: <Car size={18} className="text-[#00E5FF]" />,
+      label: "Motoristas Ativos",
+      value: kpi.loading ? null : (kpi.motoristas?.ativos ?? "—"),
+      sub: kpi.loading ? null : `${kpi.motoristas?.total ?? 0} total`,
+    },
+    {
+      icon: <Users size={18} className="text-violet-400" />,
+      label: "Passageiros Ativos",
+      value: kpi.loading ? null : (kpi.passageiros?.ativos ?? "—"),
+      sub: kpi.loading ? null : `${kpi.passageiros?.total ?? 0} total`,
+    },
+    {
+      icon: <MapPin size={18} className="text-emerald-400" />,
+      label: "Cidades Operando",
+      value: kpi.loading ? null : (kpi.cidades?.ativas ?? "—"),
+      sub: kpi.loading ? null : `${kpi.cidades?.total ?? 0} cadastradas`,
+    },
+    {
+      icon: <TrendingUp size={18} className="text-amber-400" />,
+      label: "Motoristas Pendentes",
+      value: kpi.loading ? null : (kpi.motoristas?.pendentes ?? "—"),
+      sub: "aguardando aprovação",
+    },
+    {
+      icon: <Activity size={18} className="text-rose-400" />,
+      label: "Suspensos",
+      value: kpi.loading ? null : (kpi.motoristas?.suspensos ?? "—"),
+      sub: "motoristas suspensos",
+    },
+    {
+      icon: <MapPinned size={18} className="text-sky-400" />,
+      label: "Franquias",
+      value: kpi.loading ? null : (kpi.cidades?.franquias ?? "—"),
+      sub: `${kpi.cidades?.proprias ?? "—"} próprias`,
+    },
+  ];
+
   const renderDashboardHome = () => (
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 mt-6">
 
-      {/* Card: Resumo Financeiro */}
       <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
         <div className="flex items-center gap-3 mb-3">
           <TrendingUp className="text-[#00E5FF]" size={26} />
@@ -39,7 +109,6 @@ const DashboardCorporativo: React.FC = () => {
         </button>
       </div>
 
-      {/* Card: Mapa de Expansão */}
       <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
         <div className="flex items-center gap-3 mb-3">
           <MapPinned className="text-[#00E5FF]" size={26} />
@@ -56,7 +125,6 @@ const DashboardCorporativo: React.FC = () => {
         </button>
       </div>
 
-      {/* Card: Alertas de Sistema */}
       <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
         <div className="flex items-center gap-3 mb-3">
           <Bell className="text-[#00E5FF]" size={26} />
@@ -73,7 +141,6 @@ const DashboardCorporativo: React.FC = () => {
         </button>
       </div>
 
-      {/* Card: Indicadores de Mobilidade */}
       <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
         <div className="flex items-center gap-3 mb-3">
           <Activity className="text-[#00E5FF]" size={26} />
@@ -90,7 +157,6 @@ const DashboardCorporativo: React.FC = () => {
         </button>
       </div>
 
-      {/* Card: Heatmap Operacional */}
       <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
         <div className="flex items-center gap-3 mb-3">
           <Flame className="text-[#00E5FF]" size={26} />
@@ -113,14 +179,13 @@ const DashboardCorporativo: React.FC = () => {
   return (
     <div className="flex flex-col gap-8">
 
-      {/* 🔵 BOTÃO VOLTAR (somente nas subpáginas) */}
       {isInSubpage && (
         <button
           onClick={() => navigate("/dashboard-corporativo")}
           className="
             flex items-center gap-2 w-fit
             px-4 py-2 rounded-xl text-sm font-semibold
-            bg-neutral-800 text-neutral-300 
+            bg-neutral-800 text-neutral-300
             border border-neutral-700
             hover:bg-neutral-700 hover:text-white
             transition-all duration-200
@@ -131,12 +196,31 @@ const DashboardCorporativo: React.FC = () => {
         </button>
       )}
 
-      {/* TÍTULO */}
       <h1 className="text-4xl font-bold tracking-tight">
         Dashboard Corporativo
       </h1>
 
-      {/* 🔵 TABS DE NAVEGAÇÃO */}
+      {/* KPI bar */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+        {kpiCards.map((card) => (
+          <div
+            key={card.label}
+            className="bg-neutral-900 border border-neutral-800 rounded-xl px-4 py-3"
+          >
+            <div className="flex items-center gap-2 mb-1">
+              {card.icon}
+              <p className="text-xs text-neutral-400 truncate">{card.label}</p>
+            </div>
+            <p className="text-2xl font-bold text-white">
+              {card.value === null ? <KPISkeleton /> : card.value}
+            </p>
+            <p className="text-xs text-neutral-500 mt-0.5">
+              {card.sub === null ? <span className="h-3 w-16 bg-neutral-700 rounded animate-pulse inline-block" /> : card.sub}
+            </p>
+          </div>
+        ))}
+      </div>
+
       <div className="flex flex-wrap gap-3">
         {tabs.map((tab) => (
           <NavLink
@@ -144,7 +228,7 @@ const DashboardCorporativo: React.FC = () => {
             to={tab.to}
             className={({ isActive }) =>
               `
-              px-5 py-2.5 rounded-xl text-sm font-semibold 
+              px-5 py-2.5 rounded-xl text-sm font-semibold
               border transition-all duration-200 shadow-md
               ${
                 isActive
@@ -159,7 +243,6 @@ const DashboardCorporativo: React.FC = () => {
         ))}
       </div>
 
-      {/* 🔵 CONTEÚDO PRINCIPAL */}
       <div className="mt-4">
         {isInSubpage ? <Outlet /> : renderDashboardHome()}
       </div>

@@ -1,0 +1,169 @@
+const base = (content: string) => `
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>TechDriver</title>
+  <style>
+    body  { margin:0; padding:0; background:#0f0f0f; font-family:'Segoe UI',Arial,sans-serif; color:#e5e7eb; }
+    .wrap { max-width:600px; margin:0 auto; padding:32px 16px; }
+    .card { background:#1a1a1a; border-radius:16px; border:1px solid #262626; overflow:hidden; }
+    .hdr  { background:#0055FF; padding:32px 40px; text-align:center; }
+    .hdr img{ height:36px; margin-bottom:8px; display:block; margin-left:auto; margin-right:auto; }
+    .hdr h1 { margin:0; font-size:22px; color:#ffffff; font-weight:700; letter-spacing:-0.5px; }
+    .body { padding:36px 40px; }
+    .body p { margin:0 0 16px; font-size:15px; line-height:1.6; color:#d1d5db; }
+    .body .hi{ font-size:18px; font-weight:600; color:#ffffff; margin-bottom:12px; }
+    .kpi  { background:#111; border:1px solid #333; border-radius:12px; padding:20px 24px; margin:24px 0; }
+    .kpi .label{ font-size:12px; color:#6b7280; text-transform:uppercase; letter-spacing:.08em; margin-bottom:4px; }
+    .kpi .value{ font-size:28px; font-weight:700; color:#0055FF; }
+    .btn  { display:inline-block; margin-top:24px; background:#0055FF; color:#fff; padding:14px 32px;
+            border-radius:10px; font-weight:700; font-size:15px; text-decoration:none; }
+    .ftr  { padding:24px 40px; border-top:1px solid #262626; text-align:center; }
+    .ftr p{ margin:0; font-size:12px; color:#4b5563; line-height:1.6; }
+    .badge{ display:inline-block; padding:6px 14px; border-radius:999px; font-size:13px; font-weight:600; }
+    .green{ background:#064e3b; color:#34d399; }
+    .blue { background:#1e3a8a; color:#93c5fd; }
+    .yellow{background:#78350f; color:#fcd34d; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="hdr">
+        <h1>Tech<span style="color:#93c5fd">Driver</span></h1>
+      </div>
+      ${content}
+      <div class="ftr">
+        <p>TechDriver Plataforma de Mobilidade Urbana<br/>
+        Este é um e-mail automático. Não responda a esta mensagem.</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+/* ─── Motorista aprovado ──────────────────────────────────── */
+export function templateMotoristaAprovado(nome: string): string {
+  return base(`
+    <div class="body">
+      <p class="hi">Olá, ${nome}!</p>
+      <p>Temos uma ótima notícia para você.</p>
+      <p>Seu cadastro como motorista na plataforma TechDriver foi <strong style="color:#34d399">aprovado</strong>!
+         A partir de agora você já pode receber corridas e começar a faturar.</p>
+      <div class="kpi">
+        <div class="label">Status da conta</div>
+        <span class="badge green">APROVADO</span>
+      </div>
+      <p>Acesse o aplicativo, faça login e coloque-se online para começar a receber solicitações de corrida.</p>
+      <p><strong>Dicas para sua primeira semana:</strong></p>
+      <ul style="color:#d1d5db;font-size:15px;line-height:1.8;padding-left:20px;">
+        <li>Mantenha seu perfil e documentos sempre atualizados</li>
+        <li>Avalie cada passageiro para construir sua reputação</li>
+        <li>Fique atento às zonas de alta demanda no mapa</li>
+      </ul>
+      <p>Qualquer dúvida entre em contato com nosso suporte.</p>
+      <p>Boas corridas!</p>
+    </div>`);
+}
+
+/* ─── Corrida finalizada ─────────────────────────────────── */
+export function templateCorridaFinalizada(
+  nome: string,
+  valor: number,
+  origem: string,
+  destino: string,
+  data: Date,
+): string {
+  const dataFmt = data.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
+  const horaFmt = data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const comissao = (valor * 0.2).toFixed(2);
+  const repasse  = (valor * 0.8).toFixed(2);
+
+  return base(`
+    <div class="body">
+      <p class="hi">Olá, ${nome}!</p>
+      <p>Sua corrida foi concluída com sucesso. Aqui está o resumo:</p>
+
+      <div class="kpi">
+        <div class="label">Valor total da corrida</div>
+        <div class="value">R$ ${valor.toFixed(2)}</div>
+      </div>
+
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+        <tr>
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Origem</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;text-align:right;">${origem}</td>
+        </tr>
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Destino</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;text-align:right;">${destino}</td>
+        </tr>
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Data / Hora</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;text-align:right;">${dataFmt} às ${horaFmt}</td>
+        </tr>
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Comissão TechDriver (20%)</td>
+          <td style="padding:8px 0;color:#f87171;font-size:13px;text-align:right;">- R$ ${comissao}</td>
+        </tr>
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;font-weight:600;">Seu repasse (80%)</td>
+          <td style="padding:8px 0;color:#34d399;font-size:15px;font-weight:700;text-align:right;">R$ ${repasse}</td>
+        </tr>
+      </table>
+
+      <p style="font-size:13px;color:#6b7280;">O valor será processado de acordo com o ciclo de repasse da sua operação.</p>
+    </div>`);
+}
+
+/* ─── Reset de senha ─────────────────────────────────────── */
+export function templateResetSenha(nome: string, resetUrl: string): string {
+  return base(`
+    <div class="body">
+      <p class="hi">Olá, ${nome}!</p>
+      <p>Recebemos uma solicitação para redefinir a senha da sua conta TechDriver.</p>
+      <p>Clique no botão abaixo para criar uma nova senha. Este link é válido por <strong>1 hora</strong>.</p>
+      <div style="text-align:center;margin:32px 0;">
+        <a href="${resetUrl}" class="btn">Redefinir Minha Senha</a>
+      </div>
+      <p style="font-size:13px;color:#6b7280;">Se o botão não funcionar, copie e cole este link no seu navegador:</p>
+      <p style="font-size:12px;color:#4b5563;word-break:break-all;font-family:monospace;">${resetUrl}</p>
+      <p style="margin-top:24px;font-size:13px;color:#6b7280;">
+        Se você não solicitou a redefinição de senha, ignore este e-mail. Sua senha permanece a mesma.
+      </p>
+    </div>`);
+}
+
+/* ─── Saque solicitado ───────────────────────────────────── */
+export function templateSaqueSolicitado(
+  nome: string,
+  valor: number,
+  protocolo: string,
+): string {
+  return base(`
+    <div class="body">
+      <p class="hi">Olá, ${nome}!</p>
+      <p>Recebemos a sua solicitação de saque. Aqui está a confirmação:</p>
+
+      <div class="kpi">
+        <div class="label">Valor solicitado</div>
+        <div class="value">R$ ${valor.toFixed(2)}</div>
+      </div>
+
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+        <tr>
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Protocolo</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;font-family:monospace;text-align:right;">${protocolo}</td>
+        </tr>
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Status</td>
+          <td style="padding:8px 0;text-align:right;"><span class="badge yellow">EM PROCESSAMENTO</span></td>
+        </tr>
+      </table>
+
+      <p>O prazo de processamento é de <strong>1 a 3 dias úteis</strong>. Você receberá uma confirmação assim que o valor for transferido para sua conta cadastrada.</p>
+      <p>Caso não tenha solicitado este saque, entre em contato com o suporte imediatamente.</p>
+    </div>`);
+}

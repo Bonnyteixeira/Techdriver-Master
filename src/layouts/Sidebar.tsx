@@ -16,9 +16,11 @@ import {
   Flame,
   Clock4,
   ShieldCheck,
-  Headset,      // Central de Atendimento
-  BarChart3,    // Relatórios de Mobilidade
-  Calculator,   // Contabilidade
+  Headset,
+  BarChart3,
+  Calculator,
+  MapPin,
+  Tag,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -104,6 +106,11 @@ const Sidebar: React.FC = () => {
         <button onClick={() => navigate("/expansao-vendas")} className={buttonClass}>
           <TrendingUp className="w-5 h-5 text-white" />
           {!isCollapsed && "Expansão & Vendas"}
+        </button>
+
+        <button onClick={() => navigate("/cidades")} className={buttonClass}>
+          <MapPin className="w-5 h-5 text-white" />
+          {!isCollapsed && "Cidades"}
         </button>
 
         <button onClick={() => navigate("/operacoes-unidades")} className={buttonClass}>
@@ -193,6 +200,11 @@ const Sidebar: React.FC = () => {
         <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
           <Calculator className="w-5 h-5 text-white" />
           {!isCollapsed && "Contabilidade"}
+        </button>
+
+        <button onClick={() => navigate("/cupons")} className={buttonClass}>
+          <Tag className="w-5 h-5 text-white" />
+          {!isCollapsed && "Cupons & Promoções"}
         </button>
 
         {/* MULTI-EMPRESA — corrigido */}

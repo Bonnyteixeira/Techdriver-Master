@@ -1,0 +1,100 @@
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import * as bcrypt from 'bcryptjs';
+import { User, UserStatus } from './entities/user.entity';
+import { CreateUserDto } from './dto/create-user.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
+import { Role } from '../roles/roles.enum';
+
+@Injectable()
+export class UsersService {
+  constructor(
+    @InjectRepository(User)
+    private readonly usersRepository: Repository<User>,
+  ) {}
+
+  async findAll(tenantId?: string, role?: Role, page = 1, limit = 20) {
+    const query = this.usersRepository.createQueryBuilder('user').where('user.deleted_at IS NULL');
+    if (tenantId) query.andWhere('user.tenant_id = :tenantId', { tenantId });
+    if (role) query.andWhere('user.role = :role', { role });
+    query.select(['user.id', 'user.name', 'user.email', 'user.phone', 'user.role', 'user.status', 'user.tenantId', 'user.lastLoginAt', 'user.mfaEnabled', 'user.createdAt']);
+    const total = await query.getCount();
+    const data = await query.skip((page - 1) * limit).take(limit).orderBy('user.created_at', 'DESC').getMany();
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+  }
+
+  async findOne(id: string): Promise<User> {
+    const user = await this.usersRepository.findOne({
+      where: { id },
+      select: ['id', 'name', 'email', 'phone', 'role', 'status', 'tenantId', 'lastLoginAt', 'mfaEnabled', 'createdAt', 'updatedAt'],
+    });
+    if (!user) throw new NotFoundException('Usuário não encontrado');
+    return user;
+  }
+
+  async findByEmail(email: string): Promise<User | null> {
+    return this.usersRepository
+      .createQueryBuilder('user')
+      .addSelect(['user.passwordHash', 'user.refreshToken'])
+      .where('user.email = :email', { email })
+      .andWhere('user.deleted_at IS NULL')
+      .getOne();
+  }
+
+  async create(dto: CreateUserDto): Promise<User> {
+    const existing = await this.usersRepository.findOne({ where: { email: dto.email } });
+    if (existing) throw new ConflictException('E-mail já cadastrado');
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const user = this.usersRepository.create({ ...dto, passwordHash });
+    const saved = await this.usersRepository.save(user);
+    delete saved.passwordHash;
+    return saved;
+  }
+
+  async update(id: string, dto: UpdateUserDto): Promise<User> {
+    await this.findOne(id);
+    await this.usersRepository.update(id, dto);
+    return this.findOne(id);
+  }
+
+  async softDelete(id: string): Promise<void> {
+    await this.findOne(id);
+    await this.usersRepository.softDelete(id);
+  }
+
+  async updateRefreshToken(id: string, refreshToken: string | null): Promise<void> {
+    const hash = refreshToken ? await bcrypt.hash(refreshToken, 10) : null;
+    await this.usersRepository.update(id, { refreshToken: hash });
+  }
+
+  async updateLastLogin(id: string): Promise<void> {
+    await this.usersRepository.update(id, { lastLoginAt: new Date() });
+  }
+
+  async updateStatus(id: string, status: UserStatus): Promise<User> {
+    await this.usersRepository.update(id, { status });
+    return this.findOne(id);
+  }
+
+  async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
+    await this.usersRepository.update(id, { passwordHash });
+  }
+
+  async storeResetToken(id: string, token: string, expiry: Date): Promise<void> {
+    await this.usersRepository.update(id, { resetPasswordToken: token, resetPasswordExpiry: expiry });
+  }
+
+  async findByResetToken(token: string): Promise<User | null> {
+    return this.usersRepository
+      .createQueryBuilder('user')
+      .addSelect(['user.resetPasswordToken', 'user.resetPasswordExpiry'])
+      .where('user.reset_password_token = :token', { token })
+      .andWhere('user.deleted_at IS NULL')
+      .getOne();
+  }
+
+  async clearResetToken(id: string): Promise<void> {
+    await this.usersRepository.update(id, { resetPasswordToken: null, resetPasswordExpiry: null });
+  }
+}

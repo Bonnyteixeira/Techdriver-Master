@@ -14,11 +14,11 @@ const subPages = [
 ];
 
 interface Props {
-  title: string;
-  currentId: string; // identifica qual botão deve ficar azul
+  title?: string;
+  currentId?: string;
 }
 
-const AuditoriaSubPage: React.FC<Props> = ({ title, currentId }) => {
+const AuditoriaSubPage: React.FC<Props> = ({ title = "Auditoria de Corridas", currentId = "" }) => {
   const navigate = useNavigate();
   const location = useLocation();
 

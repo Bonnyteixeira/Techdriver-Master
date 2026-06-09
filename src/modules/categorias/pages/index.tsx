@@ -13,6 +13,8 @@ const Categorias: React.FC = () => {
     { label: "Ativar / Desativar", path: "ativar-desativar" },
     { label: "Atribuir Preço", path: "atribuir-preco" },
     { label: "Atribuir Cidades", path: "atribuir-cidades" },
+    { label: "Atribuir Disponibilidade", path: "atribuir-disponibilidade" },
+    { label: "Atribuir Tarifas", path: "atribuir-tarifas" },
   ];
 
   const [activeTab, setActiveTab] = useState<string>("");

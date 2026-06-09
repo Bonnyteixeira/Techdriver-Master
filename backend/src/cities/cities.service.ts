@@ -1,0 +1,82 @@
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { City, CityStatus, CityType } from './entities/city.entity';
+import { CreateCityDto } from './dto/create-city.dto';
+import { UpdateCityDto } from './dto/update-city.dto';
+
+@Injectable()
+export class CitiesService {
+  constructor(
+    @InjectRepository(City)
+    private readonly repo: Repository<City>,
+  ) {}
+
+  async findAll(state?: string, cityType?: CityType, status?: CityStatus, page = 1, limit = 50) {
+    const q = this.repo.createQueryBuilder('city').where('city.deleted_at IS NULL');
+    if (state) q.andWhere('city.state = :state', { state: state.toUpperCase() });
+    if (cityType) q.andWhere('city.city_type = :cityType', { cityType });
+    if (status) q.andWhere('city.status = :status', { status });
+    const total = await q.getCount();
+    const data = await q.skip((page - 1) * limit).take(limit).orderBy('city.name', 'ASC').getMany();
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+  }
+
+  async findOne(id: string): Promise<City> {
+    const city = await this.repo.findOne({ where: { id } });
+    if (!city) throw new NotFoundException('Cidade não encontrada');
+    return city;
+  }
+
+  async findByState(uf: string): Promise<City[]> {
+    return this.repo.find({ where: { state: uf.toUpperCase(), status: CityStatus.ATIVA } });
+  }
+
+  async create(dto: CreateCityDto): Promise<City> {
+    const existing = await this.repo.findOne({ where: { name: dto.name, state: dto.state.toUpperCase() } });
+    if (existing) throw new ConflictException('Cidade já cadastrada neste estado');
+    const city = this.repo.create({ ...dto, state: dto.state.toUpperCase() });
+    return this.repo.save(city);
+  }
+
+  async update(id: string, dto: UpdateCityDto): Promise<City> {
+    await this.findOne(id);
+    await this.repo.update(id, dto);
+    return this.findOne(id);
+  }
+
+  async activate(id: string): Promise<City> {
+    await this.findOne(id);
+    await this.repo.update(id, { status: CityStatus.ATIVA, suspensionReason: null });
+    return this.findOne(id);
+  }
+
+  async deactivate(id: string, reason: string): Promise<City> {
+    await this.findOne(id);
+    await this.repo.update(id, { status: CityStatus.INATIVA, suspensionReason: reason });
+    return this.findOne(id);
+  }
+
+  async transfer(id: string, tenantId: string, reason: string): Promise<City> {
+    await this.findOne(id);
+    await this.repo.update(id, { tenantId });
+    return this.findOne(id);
+  }
+
+  async softDelete(id: string): Promise<void> {
+    await this.findOne(id);
+    await this.repo.softDelete(id);
+  }
+
+  async getStats() {
+    const total = await this.repo.count({ where: { status: CityStatus.ATIVA } });
+    const byType = await this.repo
+      .createQueryBuilder('city')
+      .select('city.city_type', 'type')
+      .addSelect('COUNT(*)', 'count')
+      .where('city.status = :status', { status: CityStatus.ATIVA })
+      .groupBy('city.city_type')
+      .getRawMany();
+    return { total, byType };
+  }
+}

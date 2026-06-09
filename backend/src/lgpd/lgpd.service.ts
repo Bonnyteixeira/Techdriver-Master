@@ -1,0 +1,126 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, DataSource } from 'typeorm';
+import { ConsentRecord } from './entities/consent-record.entity';
+import { LgpdRequest, LgpdRequestType, LgpdRequestStatus } from './entities/lgpd-request.entity';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+
+@Injectable()
+export class LgpdService {
+  constructor(
+    @InjectRepository(ConsentRecord)
+    private readonly consentRepo: Repository<ConsentRecord>,
+
+    @InjectRepository(LgpdRequest)
+    private readonly requestRepo: Repository<LgpdRequest>,
+
+    private readonly auditLogsService: AuditLogsService,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  // ─── RN-LGPD-001 / §Registro de Consentimento ──────────────────────────────
+
+  async recordConsent(params: {
+    userId: string;
+    tenantId?: string;
+    termVersion: string;
+    ip?: string;
+  }): Promise<ConsentRecord> {
+    const record = this.consentRepo.create({
+      ...params,
+      consentedAt: new Date(),
+    });
+    const saved = await this.consentRepo.save(record);
+    void this.auditLogsService.log({
+      tenantId: params.tenantId,
+      userId: params.userId,
+      action: 'CONSENT_RECORDED',
+      resource: 'consent_records',
+      resourceId: saved.id,
+      ip: params.ip,
+    });
+    return saved;
+  }
+
+  // ─── RN-LGPD-003 / §Direitos dos Titulares ─────────────────────────────────
+
+  async createRequest(params: {
+    userId: string;
+    tenantId?: string;
+    requestType: LgpdRequestType;
+    description?: string;
+    ip?: string;
+  }): Promise<LgpdRequest> {
+    const req = this.requestRepo.create(params);
+    const saved = await this.requestRepo.save(req);
+    void this.auditLogsService.log({
+      tenantId: params.tenantId,
+      userId: params.userId,
+      action: `LGPD_REQUEST_${params.requestType}`,
+      resource: 'lgpd_requests',
+      resourceId: saved.id,
+      ip: params.ip,
+    });
+    return saved;
+  }
+
+  async findRequests(userId?: string, tenantId?: string, page = 1, limit = 20) {
+    const query = this.requestRepo.createQueryBuilder('r');
+    if (userId) query.andWhere('r.user_id = :userId', { userId });
+    if (tenantId) query.andWhere('r.tenant_id = :tenantId', { tenantId });
+    const total = await query.getCount();
+    const data = await query
+      .orderBy('r.created_at', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getMany();
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+  }
+
+  // ─── §Portabilidade — RN-LGPD-004 ──────────────────────────────────────────
+
+  async exportUserData(userId: string, tenantId?: string): Promise<Record<string, unknown>> {
+    const [user, consents, requests] = await Promise.allSettled([
+      this.dataSource.query(
+        `SELECT id, name, email, phone, role, status, created_at FROM users WHERE id = $1`,
+        [userId],
+      ),
+      this.consentRepo.find({ where: { userId } }),
+      this.requestRepo.find({ where: { userId } }),
+    ]);
+
+    void this.auditLogsService.log({
+      tenantId,
+      userId,
+      action: 'DATA_EXPORT',
+      resource: 'users',
+      resourceId: userId,
+    });
+
+    return {
+      exportedAt: new Date().toISOString(),
+      user: user.status === 'fulfilled' ? user.value[0] ?? null : null,
+      consents: consents.status === 'fulfilled' ? consents.value : [],
+      lgpdRequests: requests.status === 'fulfilled' ? requests.value : [],
+    };
+  }
+
+  // ─── §Anonimização ──────────────────────────────────────────────────────────
+
+  async anonymizeUser(userId: string, tenantId?: string): Promise<void> {
+    const anon = `ANONIMIZADO_${userId.slice(0, 8)}`;
+    await this.dataSource.query(
+      `UPDATE users
+         SET name = $1, email = $2, phone = NULL
+       WHERE id = $3`,
+      [anon, `${anon}@excluido.invalid`, userId],
+    );
+    void this.auditLogsService.log({
+      tenantId,
+      userId,
+      action: 'USER_ANONYMIZED',
+      resource: 'users',
+      resourceId: userId,
+    });
+  }
+}

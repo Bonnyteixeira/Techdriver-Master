@@ -1,0 +1,114 @@
+import {
+  Controller, Get, Post, Patch, Delete, Body, Param, Query,
+  UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { VeiculosService } from './veiculos.service';
+import { CreateVeiculoDto } from './dto/create-veiculo.dto';
+import { UpdateVeiculoDto } from './dto/update-veiculo.dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { Role } from '../roles/roles.enum';
+import { VeiculoCategoria, VeiculoStatus } from './entities/veiculo.entity';
+
+@ApiTags('Veículos')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Controller('veiculos')
+export class VeiculosController {
+  constructor(private readonly veicService: VeiculosService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Listar veículos' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'motoristaId', required: false })
+  @ApiQuery({ name: 'categoria', required: false, enum: VeiculoCategoria })
+  @ApiQuery({ name: 'status', required: false, enum: VeiculoStatus })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async findAll(
+    @Query('tenantId') tenantId?: string,
+    @Query('motoristaId') motoristaId?: string,
+    @Query('categoria') categoria?: VeiculoCategoria,
+    @Query('status') status?: VeiculoStatus,
+    @Query('page') page = 1,
+    @Query('limit') limit = 20,
+  ) {
+    const result = await this.veicService.findAll(tenantId, motoristaId, categoria, status, +page, +limit);
+    return { success: true, ...result };
+  }
+
+  @Get('stats')
+  @ApiOperation({ summary: 'Estatísticas de veículos' })
+  async getStats(@Query('tenantId') tenantId?: string) {
+    const data = await this.veicService.getStats(tenantId);
+    return { success: true, data };
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Buscar veículo por ID' })
+  async findOne(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.veicService.findOne(id);
+    return { success: true, data };
+  }
+
+  @Post()
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Cadastrar veículo' })
+  async create(@Body() dto: CreateVeiculoDto) {
+    const data = await this.veicService.create(dto);
+    return { success: true, message: 'Veículo cadastrado com sucesso', data };
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Atualizar veículo' })
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateVeiculoDto) {
+    const data = await this.veicService.update(id, dto);
+    return { success: true, message: 'Veículo atualizado', data };
+  }
+
+  @Patch(':id/activate')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Ativar veículo' })
+  async activate(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.veicService.activate(id);
+    return { success: true, message: 'Veículo ativado', data };
+  }
+
+  @Patch(':id/manutencao')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Colocar veículo em manutenção' })
+  async manutencao(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.veicService.setManutencao(id);
+    return { success: true, message: 'Veículo em manutenção', data };
+  }
+
+  @Patch(':id/block')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Bloquear veículo' })
+  async block(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason: string }) {
+    const data = await this.veicService.block(id, body.reason);
+    return { success: true, message: 'Veículo bloqueado', data };
+  }
+
+  @Patch(':id/vincular/:motoristaId')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Vincular veículo a motorista' })
+  async vincular(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('motoristaId', ParseUUIDPipe) motoristaId: string,
+  ) {
+    const data = await this.veicService.vincularMotorista(id, motoristaId);
+    return { success: true, message: 'Veículo vinculado ao motorista', data };
+  }
+
+  @Delete(':id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Remover veículo (soft delete)' })
+  async remove(@Param('id', ParseUUIDPipe) id: string) {
+    await this.veicService.softDelete(id);
+    return { success: true, message: 'Veículo removido' };
+  }
+}
