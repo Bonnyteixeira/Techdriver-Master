@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { PaymentsService } from './payments.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -22,6 +23,7 @@ export class PaymentsController {
 
   @Post()
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Processar pagamento — POST /payments' })
   async create(@Body() dto: CreatePaymentDto) {
     const data = await this.paymentsService.create(dto);
@@ -61,6 +63,7 @@ export class PaymentsController {
 
   @Post(':id/refund')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Estornar pagamento — POST /payments/:id/refund (API-003)' })
   async refund(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RefundDto) {
     const data = await this.paymentsService.refund(id, dto.reason);

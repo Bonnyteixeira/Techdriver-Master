@@ -18,6 +18,7 @@ export class AuthController {
   @Post('login')
   @UseGuards(LocalAuthGuard)
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Login — retorna access_token e refresh_token' })
   async login(@Body() _dto: LoginDto, @CurrentUser() user: any) {
     const data = await this.authService.login(user);
@@ -70,6 +71,7 @@ export class AuthController {
 
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 3, ttl: 60000 } })
   @ApiOperation({ summary: 'Solicitar redefinição de senha' })
   async forgotPassword(@Body('email') email: string) {
     return this.authService.forgotPassword(email);
@@ -77,6 +79,7 @@ export class AuthController {
 
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Redefinir senha com token — POST /auth/reset-password' })
   async resetPassword(@Body() body: { token: string; newPassword: string }) {
     return this.authService.resetPassword(body.token, body.newPassword);

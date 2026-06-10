@@ -3,6 +3,7 @@ import {
   UseGuards, ParseUUIDPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { IsEnum, IsOptional, IsString, IsNumber, IsUUID } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { CorridasService } from './corridas.service';
@@ -73,6 +74,7 @@ export class CorridasController {
 
   @Post()
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: 'Solicitar corrida' })
   async create(@Body() dto: CreateCorridaDto) {
     const data = await this.corrService.create(dto);

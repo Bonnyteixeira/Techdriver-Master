@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Body, Query, UseGuards, Param, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { WalletsService } from './wallets.service';
 import { WithdrawDto } from './dto/withdraw.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -38,6 +39,7 @@ export class WalletsController {
 
   @Post('withdraw')
   @Roles(Role.DRIVER, Role.MASTER_ADMIN, Role.FINANCIAL_ADMIN)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Solicitar saque — POST /wallets/withdraw (RN-024)' })
   async withdraw(@Body() dto: WithdrawDto, @CurrentUser('tenantId') tenantId: string) {
     const data = await this.walletsService.withdraw(dto, tenantId ?? 'global');

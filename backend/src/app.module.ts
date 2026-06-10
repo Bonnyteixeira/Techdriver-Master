@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
@@ -25,6 +26,12 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { LgpdModule } from './lgpd/lgpd.module';
 import { PricingRulesModule } from './pricing-rules/pricing-rules.module';
 import { BillingPlansModule } from './billing-plans/billing-plans.module';
+import { BrandingModule } from './branding/branding.module';
+import { FranchiseesModule } from './franchisees/franchisees.module';
+import { AiModule } from './ai/ai.module';
+import { MarketplaceModule } from './marketplace/marketplace.module';
+import { I18nModule } from './i18n/i18n.module';
+import { SiemModule } from './siem/siem.module';
 import { EmailModule } from './email/email.module';
 
 @Module({
@@ -93,9 +100,30 @@ import { EmailModule } from './email/email.module';
     // Configurações por tenant
     SettingsModule,
 
+    // White Label — identidade visual dinâmica por tenant (doc/8)
+    BrandingModule,
+
+    // Franquias — entidade + royalty automático (doc/7 + RN-MON-004)
+    FranchiseesModule,
+
+    // IA — score de risco, precificação dinâmica, logs (doc/14)
+    AiModule,
+
+    // Marketplace — parceiros por categoria (doc/17 §Fase 7)
+    MarketplaceModule,
+
+    // Internacionalização — locale, moeda e fuso por tenant (doc/17 §Fase 8)
+    I18nModule,
+
+    // SIEM — eventos de segurança + exportação CEF (doc/10 §SIEM)
+    SiemModule,
+
     // Entidades de negócio (sem endpoints próprios — schema management)
     PricingRulesModule,
     BillingPlansModule,
   ],
+  // ThrottlerGuard global — padrão 100 req/min (ThrottlerModule.forRoot).
+  // Endpoints críticos sobrescrevem o limite com @Throttle() em cada controller.
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

@@ -53,14 +53,29 @@ export class Tenant {
   @Column({ default: 'BR' })
   country: string;
 
+  @Column({ name: 'app_name', nullable: true })
+  appName: string;
+
   @Column({ name: 'logo_url', nullable: true })
   logoUrl: string;
+
+  @Column({ name: 'icon_url', nullable: true })
+  iconUrl: string;
+
+  @Column({ name: 'splash_url', nullable: true })
+  splashUrl: string;
 
   @Column({ name: 'primary_color', default: '#0055FF' })
   primaryColor: string;
 
   @Column({ name: 'secondary_color', default: '#111111' })
   secondaryColor: string;
+
+  @Column({ name: 'accent_color', nullable: true })
+  accentColor: string;
+
+  @Column({ name: 'font_family', default: 'Inter' })
+  fontFamily: string;
 
   @Column({ name: 'suspension_reason', nullable: true })
   suspensionReason: string;
