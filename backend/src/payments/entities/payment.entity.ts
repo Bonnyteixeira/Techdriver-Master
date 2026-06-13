@@ -52,6 +52,18 @@ export class Payment {
   @Column({ name: 'external_id', nullable: true })
   externalId: string;
 
+  @Column({ name: 'asaas_payment_id', nullable: true })
+  asaasPaymentId: string;
+
+  @Column({ name: 'asaas_customer_id', nullable: true })
+  asaasCustomerId: string;
+
+  @Column({ name: 'pix_payload', type: 'text', nullable: true })
+  pixPayload: string;
+
+  @Column({ name: 'pix_qr_code', type: 'text', nullable: true })
+  pixQrCode: string;
+
   @Column({ name: 'refund_reason', nullable: true })
   refundReason: string;
 

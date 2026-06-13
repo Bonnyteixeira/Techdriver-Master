@@ -1,5 +1,5 @@
-import { Controller, Get, Patch, Post, Param, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Controller, Get, Patch, Post, Param, Query, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { FranchiseesService } from './franchisees.service';
 import { ConfigureRoyaltyDto } from './dto/configure-royalty.dto';
 import { CalculateRoyaltyDto } from './dto/calculate-royalty.dto';
@@ -44,6 +44,40 @@ export class FranchiseesController {
     @Body() dto: CalculateRoyaltyDto,
   ) {
     const data = await this.franchiseesService.calculate(tenantId, dto.faturamento);
+    return { success: true, data };
+  }
+
+  @Get(':tenantId/dashboard')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Dashboard resumido para o portal do franqueado' })
+  async getPortalDashboard(@Param('tenantId', ParseUUIDPipe) tenantId: string) {
+    const data = await this.franchiseesService.getPortalDashboard(tenantId);
+    return { success: true, data };
+  }
+
+  @Get(':tenantId/financial')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Resumo financeiro mensal para o portal do franqueado' })
+  @ApiQuery({ name: 'month', required: false })
+  @ApiQuery({ name: 'year', required: false })
+  async getFinancialSummary(
+    @Param('tenantId', ParseUUIDPipe) tenantId: string,
+    @Query('month') month?: string,
+    @Query('year') year?: string,
+  ) {
+    const data = await this.franchiseesService.getFinancialSummary(
+      tenantId,
+      month ? +month : undefined,
+      year ? +year : undefined,
+    );
+    return { success: true, data };
+  }
+
+  @Get(':tenantId/royalties')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Histórico de royalties do franqueado' })
+  async getRoyaltyHistory(@Param('tenantId', ParseUUIDPipe) tenantId: string) {
+    const data = await this.franchiseesService.getRoyaltyHistory(tenantId);
     return { success: true, data };
   }
 }

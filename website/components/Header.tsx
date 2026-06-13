@@ -14,6 +14,9 @@ const navItems: NavItem[] = [
   { label: 'Contato', href: '/contato' },
 ];
 
+const painelUrl = (import.meta as any).env.VITE_PAINEL_URL || 'http://localhost:5173';
+const loginUrl = `${painelUrl}/login`;
+
 const Header: React.FC = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -62,7 +65,7 @@ const Header: React.FC = () => {
 
         {/* CTA */}
         <div className="hidden md:block">
-          <Button variant="primary" size="sm" className="bg-tec-primary text-white">
+          <Button variant="primary" size="sm" className="bg-tec-primary text-white" onClick={() => { window.location.href = loginUrl; }}>
             <User className="w-4 h-4" />
             Área do Cliente
           </Button>
@@ -94,7 +97,7 @@ const Header: React.FC = () => {
               {item.label}
             </Link>
           ))}
-          <Button variant="primary" className="w-full justify-center mt-4">
+          <Button variant="primary" className="w-full justify-center mt-4" onClick={() => { window.location.href = loginUrl; }}>
             Área do Cliente
           </Button>
         </div>

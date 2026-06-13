@@ -33,6 +33,9 @@ import { MarketplaceModule } from './marketplace/marketplace.module';
 import { I18nModule } from './i18n/i18n.module';
 import { SiemModule } from './siem/siem.module';
 import { EmailModule } from './email/email.module';
+import { LeadsModule } from './leads/leads.module';
+import { WebsiteContentModule } from './website-content/website-content.module';
+import { WebhooksModule } from './webhooks/webhooks.module';
 
 @Module({
   imports: [
@@ -117,6 +120,15 @@ import { EmailModule } from './email/email.module';
 
     // SIEM — eventos de segurança + exportação CEF (doc/10 §SIEM)
     SiemModule,
+
+    // Leads — captura pública de contatos e candidaturas do site institucional
+    LeadsModule,
+
+    // CMS do site institucional — conteúdo editável via painel master
+    WebsiteContentModule,
+
+    // Webhooks externos — Asaas pagamentos
+    WebhooksModule,
 
     // Entidades de negócio (sem endpoints próprios — schema management)
     PricingRulesModule,

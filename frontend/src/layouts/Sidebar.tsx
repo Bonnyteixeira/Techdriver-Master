@@ -22,6 +22,8 @@ import {
   MapPin,
   Tag,
   Store,
+  Globe,
+  Handshake,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -206,6 +208,16 @@ const Sidebar: React.FC = () => {
         <button onClick={() => navigate("/cupons")} className={buttonClass}>
           <Tag className="w-5 h-5 text-white" />
           {!isCollapsed && "Cupons & Promoções"}
+        </button>
+
+        <button onClick={() => navigate("/leads")} className={buttonClass}>
+          <Globe className="w-5 h-5 text-white" />
+          {!isCollapsed && "Leads do Site"}
+        </button>
+
+        <button onClick={() => navigate("/portal-franqueado")} className={buttonClass}>
+          <Handshake className="w-5 h-5 text-white" />
+          {!isCollapsed && "Portal Franqueado"}
         </button>
 
         <button onClick={() => navigate("/marketplace")} className={buttonClass}>

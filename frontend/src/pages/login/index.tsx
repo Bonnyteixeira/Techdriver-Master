@@ -1,4 +1,4 @@
-import { useState, FormEvent } from "react";
+import { useState, useEffect, FormEvent } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   Eye, EyeOff, LogIn, AlertCircle, CheckCircle,
@@ -6,6 +6,7 @@ import {
   Globe, BarChart3, Bell, ChevronRight, Building2,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
+import api from "../../services/api";
 
 type Tab = "login" | "cadastro";
 
@@ -49,10 +50,14 @@ const EyeBtn = ({ show, toggle }: { show: boolean; toggle: () => void }) => (
 );
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string })?.from || "/dashboard-corporativo";
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) navigate(from, { replace: true });
+  }, [isAuthenticated, isLoading, navigate, from]);
 
   const [tab, setTab] = useState<Tab>("login");
 
@@ -100,10 +105,17 @@ export default function LoginPage() {
     if (cadSenha.length < 8) { setCadError("A senha deve ter pelo menos 8 caracteres."); return; }
     setCadLoading(true);
     try {
-      await new Promise((res) => setTimeout(res, 1200));
+      await api.post("/leads/contact", {
+        name: cadNome,
+        email: cadEmail,
+        whatsapp: cadTelefone,
+        city: cadCidade,
+        state: cadUF,
+        interest: `Acesso ao Painel: ${cadEmpresa}`.slice(0, 80),
+      });
       setCadSuccess(true);
     } catch {
-      setCadError("Não foi possível concluir o cadastro. Tente novamente.");
+      setCadError("Não foi possível enviar a solicitação. Tente novamente.");
     } finally {
       setCadLoading(false);
     }

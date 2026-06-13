@@ -5,6 +5,17 @@ import { FranchiseeRoyalty, RoyaltyType } from './entities/franchisee-royalty.en
 import { ConfigureRoyaltyDto } from './dto/configure-royalty.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
+export interface PortalDashboard {
+  tenantId: string;
+  totalCorridas: number;
+  corridasHoje: number;
+  faturamento: number;
+  faturamentoHoje: number;
+  royaltyEstimado: number;
+  motoristasAtivos: number;
+  avaliacaoMedia: number;
+}
+
 export interface RoyaltyResult {
   tenantId:           string;
   royaltyType:        RoyaltyType | 'DEFAULT';
@@ -89,5 +100,75 @@ export class FranchiseesService {
         return { tenantId, royaltyType: 'DEFAULT', faturamento, royaltyAmount: 0, breakdownPercentual: 0, breakdownFixed: 0 };
       }
     }
+  }
+
+  async getPortalDashboard(tenantId: string): Promise<PortalDashboard> {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    // Use raw queries against typeorm connection to avoid circular module dependencies
+    const conn = this.royaltyRepo.manager;
+
+    const [totalRow] = await conn.query(
+      `SELECT COUNT(*) as count, COALESCE(SUM(valor_total),0) as faturamento FROM corridas WHERE tenant_id = $1 AND status = 'FINALIZADA'`,
+      [tenantId],
+    );
+    const [hojeRow] = await conn.query(
+      `SELECT COUNT(*) as count, COALESCE(SUM(valor_total),0) as faturamento FROM corridas WHERE tenant_id = $1 AND status = 'FINALIZADA' AND created_at >= $2`,
+      [tenantId, today],
+    );
+    const [motRow] = await conn.query(
+      `SELECT COUNT(*) as count, COALESCE(AVG(rating),5) as rating FROM motoristas WHERE tenant_id = $1 AND status = 'ATIVO'`,
+      [tenantId],
+    );
+
+    const faturamento = Number(totalRow?.faturamento ?? 0);
+    const royaltyCalc = await this.calculate(tenantId, faturamento);
+
+    return {
+      tenantId,
+      totalCorridas: Number(totalRow?.count ?? 0),
+      corridasHoje: Number(hojeRow?.count ?? 0),
+      faturamento,
+      faturamentoHoje: Number(hojeRow?.faturamento ?? 0),
+      royaltyEstimado: royaltyCalc.royaltyAmount,
+      motoristasAtivos: Number(motRow?.count ?? 0),
+      avaliacaoMedia: Number(Number(motRow?.rating ?? 5).toFixed(2)),
+    };
+  }
+
+  async getFinancialSummary(tenantId: string, month?: number, year?: number) {
+    const now = new Date();
+    const m = month ?? now.getMonth() + 1;
+    const y = year ?? now.getFullYear();
+
+    const conn = this.royaltyRepo.manager;
+    const [row] = await conn.query(
+      `SELECT COUNT(*) as corridas, COALESCE(SUM(valor_total),0) as receita_bruta,
+              COALESCE(SUM(comissao_plataforma),0) as comissao,
+              COALESCE(SUM(valor_motorista),0) as pago_motoristas
+       FROM corridas
+       WHERE tenant_id = $1 AND status = 'FINALIZADA'
+         AND EXTRACT(MONTH FROM created_at) = $2
+         AND EXTRACT(YEAR FROM created_at) = $3`,
+      [tenantId, m, y],
+    );
+
+    const receitaBruta = Number(row?.receita_bruta ?? 0);
+    const royaltyCalc = await this.calculate(tenantId, receitaBruta);
+
+    return {
+      tenantId, month: m, year: y,
+      corridas: Number(row?.corridas ?? 0),
+      receitaBruta,
+      comissaoPlataforma: Number(row?.comissao ?? 0),
+      pagoMotoristas: Number(row?.pago_motoristas ?? 0),
+      royaltyEstimado: royaltyCalc.royaltyAmount,
+      receitaLiquida: receitaBruta - royaltyCalc.royaltyAmount - Number(row?.pago_motoristas ?? 0),
+    };
+  }
+
+  async getRoyaltyHistory(tenantId: string) {
+    return this.royaltyRepo.find({ where: { tenantId }, order: { createdAt: 'DESC' } as any });
   }
 }

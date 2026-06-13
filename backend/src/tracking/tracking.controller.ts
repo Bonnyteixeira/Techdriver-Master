@@ -43,4 +43,28 @@ export class TrackingController {
     const data = await this.trackingService.getLatestByDriver(driverId);
     return { success: true, data };
   }
+
+  @Get('drivers/online')
+  @ApiOperation({ summary: 'Motoristas online (últimos 5 min) — GET /tracking/drivers/online' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getDriversOnline(@Query('tenantId') tenantId?: string) {
+    const data = await this.trackingService.getDriversOnline(tenantId);
+    return { success: true, data };
+  }
+
+  @Get('route/calculate')
+  @ApiOperation({ summary: 'Calcular rota entre dois pontos' })
+  @ApiQuery({ name: 'originLat', required: true })
+  @ApiQuery({ name: 'originLng', required: true })
+  @ApiQuery({ name: 'destLat', required: true })
+  @ApiQuery({ name: 'destLng', required: true })
+  async calculateRoute(
+    @Query('originLat') originLat: string,
+    @Query('originLng') originLng: string,
+    @Query('destLat') destLat: string,
+    @Query('destLng') destLng: string,
+  ) {
+    const data = await this.trackingService.calculateRoute(+originLat, +originLng, +destLat, +destLng);
+    return { success: true, data };
+  }
 }

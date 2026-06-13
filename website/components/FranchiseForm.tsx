@@ -8,6 +8,7 @@ const FranchiseForm: React.FC = () => {
   });
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loadingCep, setLoadingCep] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
@@ -32,9 +33,21 @@ const FranchiseForm: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    await new Promise(r => setTimeout(r, 2000)); // Simulate API
-    setLoading(false);
-    setSuccess(true);
+    setErrorMsg(null);
+    try {
+      const apiUrl = (import.meta as any).env.VITE_API_URL || 'http://localhost:3001';
+      const res = await fetch(`${apiUrl}/api/v1/leads/franchise`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      if (!res.ok) throw new Error('Erro ao enviar');
+      setSuccess(true);
+    } catch {
+      setErrorMsg('Não foi possível enviar sua solicitação. Verifique sua conexão e tente novamente.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   if (success) {
@@ -113,6 +126,11 @@ const FranchiseForm: React.FC = () => {
               <textarea name="about" rows={3} onChange={handleChange} className="w-full bg-black border border-zinc-700 rounded-lg p-3 text-white focus:border-tec-primary outline-none transition-colors"></textarea>
            </div>
            
+           {errorMsg && (
+             <div className="rounded-lg bg-red-900/40 border border-red-700 text-red-300 text-sm px-4 py-3 mb-4">
+               {errorMsg}
+             </div>
+           )}
            <Button type="submit" variant="gold" className="w-full font-bold py-4">
              {loading ? <><Loader2 className="w-5 h-5 animate-spin mr-2" /> Enviando...</> : "Enviar Solicitação de Franquia"}
            </Button>

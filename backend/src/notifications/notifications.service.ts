@@ -2,17 +2,58 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Notification, NotificationChannel } from './entities/notification.entity';
+import { FcmService } from './fcm.service';
 
 @Injectable()
 export class NotificationsService {
   constructor(
     @InjectRepository(Notification)
     private readonly repo: Repository<Notification>,
+    private readonly fcm: FcmService,
   ) {}
 
   async create(userId: string, tenantId: string, title: string, body: string, channel = NotificationChannel.IN_APP, referenceId?: string, referenceType?: string): Promise<Notification> {
     const notification = this.repo.create({ userId, tenantId, title, body, channel, referenceId, referenceType });
     return this.repo.save(notification);
+  }
+
+  async sendPush(userId: string, tenantId: string, title: string, body: string, fcmToken?: string, data?: Record<string, string>): Promise<void> {
+    await this.create(userId, tenantId, title, body, NotificationChannel.PUSH);
+    if (fcmToken) {
+      await this.fcm.sendToToken(fcmToken, title, body, data);
+    }
+  }
+
+  async notifyNewRide(driverFcmToken: string, driverId: string, tenantId: string, rideId: string, origin: string): Promise<void> {
+    await this.sendPush(driverId, tenantId, 'Nova Corrida Disponível', `Partida: ${origin}`, driverFcmToken, { rideId, type: 'NEW_RIDE' });
+  }
+
+  async notifyRideAccepted(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string, driverName: string): Promise<void> {
+    await this.sendPush(passengerId, tenantId, 'Motorista Encontrado!', `${driverName} aceitou sua corrida`, passengerFcmToken, { rideId, type: 'RIDE_ACCEPTED' });
+  }
+
+  async notifyDriverArrived(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string): Promise<void> {
+    await this.sendPush(passengerId, tenantId, 'Motorista Chegou!', 'Seu motorista está aguardando', passengerFcmToken, { rideId, type: 'DRIVER_ARRIVED' });
+  }
+
+  async notifyRideStarted(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string): Promise<void> {
+    await this.sendPush(passengerId, tenantId, 'Corrida Iniciada', 'Boa viagem!', passengerFcmToken, { rideId, type: 'RIDE_STARTED' });
+  }
+
+  async notifyRideFinished(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string, value: string): Promise<void> {
+    await this.sendPush(passengerId, tenantId, 'Corrida Finalizada', `Total: R$ ${value}`, passengerFcmToken, { rideId, type: 'RIDE_FINISHED' });
+  }
+
+  async notifyRideCancelled(fcmToken: string, userId: string, tenantId: string, rideId: string, cancelledBy: string): Promise<void> {
+    await this.sendPush(userId, tenantId, 'Corrida Cancelada', `Cancelada por: ${cancelledBy}`, fcmToken, { rideId, type: 'RIDE_CANCELLED' });
+  }
+
+  async notifyPaymentApproved(passengerFcmToken: string, passengerId: string, tenantId: string, value: string): Promise<void> {
+    await this.sendPush(passengerId, tenantId, 'Pagamento Aprovado', `R$ ${value} processado com sucesso`, passengerFcmToken, { type: 'PAYMENT_APPROVED' });
+  }
+
+  async notifyEarnings(driverFcmToken: string, driverId: string, tenantId: string, value: string): Promise<void> {
+    await this.sendPush(driverId, tenantId, 'Corrida Concluída', `Você ganhou R$ ${value}`, driverFcmToken, { type: 'EARNINGS' });
   }
 
   async findAll(userId: string, tenantId: string, page = 1, limit = 30) {

@@ -287,7 +287,7 @@ import SistemaConfiguracoes from "../modules/sistema-configuracoes/pages/Sistema
 import BackupRecuperacao from "../modules/sistema-configuracoes/pages/backup-recuperacao";
 
 import AppsWebsite from "../modules/sistema-configuracoes/pages/apps-website";
-import CMS from "../modules/sistema-configuracoes/pages/apps-website/cms";
+import CMS from "../modules/sistema-configuracoes/pages/cms";
 import ConfigsApp from "../modules/sistema-configuracoes/pages/apps-website/configs-app";
 import PushNotifications from "../modules/sistema-configuracoes/pages/apps-website/push-notifications";
 import VersoesApp from "../modules/sistema-configuracoes/pages/apps-website/versoes";
@@ -377,6 +377,16 @@ import CarteiraSaques from "../modules/financeiro-fiscal/pages/carteiras/saques"
 ====================================================== */
 import MFAConfig from "../modules/sistema-configuracoes/pages/gestao-acesso/mfa";
 import Notificacoes from "../modules/sistema-configuracoes/pages/notificacoes";
+
+/* ======================================================
+   LEADS DO SITE INSTITUCIONAL
+====================================================== */
+import Leads from "../modules/leads/pages";
+
+/* ======================================================
+   PORTAL DO FRANQUEADO
+====================================================== */
+import PortalFranqueado from "../modules/portal-franqueado";
 
 /* ======================================================
    MULTI-EMPRESA (NOVO)
@@ -697,6 +707,13 @@ const Router: React.FC = () => {
         <Route path="marketplace/lista" element={<MarketplaceLista />} />
         <Route path="marketplace/cadastrar" element={<MarketplaceCadastrar />} />
         <Route path="marketplace/detalhes" element={<MarketplaceDetalhes />} />
+
+        {/* ===== LEADS DO SITE ===== */}
+        <Route path="leads" element={<Leads />} />
+
+        {/* ===== PORTAL DO FRANQUEADO ===== */}
+        <Route path="portal-franqueado" element={<PortalFranqueado />} />
+        <Route path="portal-franqueado/*" element={<PortalFranqueado />} />
 
         {/* ===== MULTI-EMPRESA ===== */}
         <Route path="multi-empresa" element={<MultiEmpresa />} />

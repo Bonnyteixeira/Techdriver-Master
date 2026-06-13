@@ -27,6 +27,7 @@ const SistemaConfiguracoes: React.FC = () => {
       <div className="flex flex-wrap gap-3 mb-8">
 
         {[
+          ["CMS do Site", "/sistema-configuracoes/apps-website/cms"],
           ["Gestão de Acesso", "/sistema-configuracoes/gestao-acesso"],
           ["Configurações Globais", "/sistema-configuracoes/configuracoes-globais"],
           ["Personalização White Label", "/sistema-configuracoes/personalizacao-white-label"],

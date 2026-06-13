@@ -3,12 +3,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Location } from './entities/location.entity';
 import { UpdateLocationDto } from './dto/update-location.dto';
+import { MapsService, RouteResult } from './maps.service';
 
 @Injectable()
 export class TrackingService {
   constructor(
     @InjectRepository(Location)
     private readonly repo: Repository<Location>,
+    private readonly mapsService: MapsService,
   ) {}
 
   async updateLocation(dto: UpdateLocationDto): Promise<Location> {
@@ -40,5 +42,26 @@ export class TrackingService {
       order: { recordedAt: 'ASC' },
       take: limit,
     });
+  }
+
+  async getDriversOnline(tenantId?: string): Promise<{ driverId: string; lat: number; lng: number; recordedAt: Date }[]> {
+    const cutoff = new Date(Date.now() - 5 * 60 * 1000); // last 5 min
+    const q = this.repo.createQueryBuilder('l')
+      .select('DISTINCT ON (l.driver_id) l.driver_id', 'driverId')
+      .addSelect('l.lat', 'lat')
+      .addSelect('l.lng', 'lng')
+      .addSelect('l.recorded_at', 'recordedAt')
+      .where('l.recorded_at >= :cutoff', { cutoff })
+      .orderBy('l.driver_id')
+      .addOrderBy('l.recorded_at', 'DESC');
+    if (tenantId) q.andWhere('l.tenant_id = :tenantId', { tenantId });
+    return q.getRawMany();
+  }
+
+  async calculateRoute(
+    originLat: number, originLng: number,
+    destLat: number, destLng: number,
+  ): Promise<RouteResult> {
+    return this.mapsService.getRoute(originLat, originLng, destLat, destLng);
   }
 }

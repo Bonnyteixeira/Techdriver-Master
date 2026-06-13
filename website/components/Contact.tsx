@@ -6,6 +6,7 @@ const Contact: React.FC = () => {
   const [loadingCep, setLoadingCep] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   
   const [formData, setFormData] = useState({
     name: '',
@@ -55,12 +56,21 @@ const Contact: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-
-    // Simulação de envio para API
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
-    setIsSubmitting(false);
-    setIsSuccess(true);
+    setErrorMsg(null);
+    try {
+      const apiUrl = (import.meta as any).env.VITE_API_URL || 'http://localhost:3001';
+      const res = await fetch(`${apiUrl}/api/v1/leads/contact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      if (!res.ok) throw new Error('Erro ao enviar');
+      setIsSuccess(true);
+    } catch {
+      setErrorMsg('Não foi possível enviar sua mensagem. Verifique sua conexão e tente novamente.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleReset = () => {
@@ -276,6 +286,11 @@ const Contact: React.FC = () => {
                   </select>
                 </div>
 
+                {errorMsg && (
+                  <div className="rounded-lg bg-red-900/40 border border-red-700 text-red-300 text-sm px-4 py-3">
+                    {errorMsg}
+                  </div>
+                )}
                 <Button type="submit" variant="primary" className="w-full mt-4" disabled={isSubmitting}>
                   {isSubmitting ? (
                     <><Loader2 className="w-4 h-4 animate-spin" /> Enviando...</>

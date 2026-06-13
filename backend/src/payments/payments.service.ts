@@ -1,8 +1,9 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Payment, PaymentStatus } from './entities/payment.entity';
+import { Payment, PaymentMethod, PaymentStatus } from './entities/payment.entity';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { AsaasService } from './asaas.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 
@@ -11,6 +12,7 @@ export class PaymentsService {
   constructor(
     @InjectRepository(Payment)
     private readonly repo: Repository<Payment>,
+    private readonly asaasService: AsaasService,
     private readonly auditLogsService: AuditLogsService,
     private readonly billingPlansService: BillingPlansService,
   ) {}
@@ -21,9 +23,31 @@ export class PaymentsService {
     // RN-MON-001/002: divisão dinâmica pelo BillingPlan do tenant
     const { comissaoPlataforma: platformFee, valorMotorista: driverAmount } =
       await this.billingPlansService.calculateCommission(dto.tenantId, dto.amount);
+
     const payment = this.repo.create({ ...dto, platformFee, driverAmount, status: PaymentStatus.PROCESSANDO });
     const saved = await this.repo.save(payment);
-    await this.repo.update(saved.id, { status: PaymentStatus.APROVADO });
+
+    if (dto.method === PaymentMethod.PIX) {
+      // Create Asaas PIX payment
+      const asaasPayment = await this.asaasService.createPayment({
+        customerId: dto.asaasCustomerId || `customer_${dto.passengerId}`,
+        billingType: 'PIX',
+        value: dto.amount,
+        dueDate: new Date().toISOString().split('T')[0],
+        description: `Corrida #${dto.rideId}`,
+        externalReference: saved.id,
+      });
+      const pixData = await this.asaasService.getPixQrCode(asaasPayment.id);
+      await this.repo.update(saved.id, {
+        asaasPaymentId: asaasPayment.id,
+        pixPayload: pixData.payload,
+        pixQrCode: pixData.encodedImage,
+        status: PaymentStatus.APROVADO,
+      });
+    } else {
+      await this.repo.update(saved.id, { status: PaymentStatus.APROVADO });
+    }
+
     // RN-BD-003: auditoria de movimentação financeira
     void this.auditLogsService.log({
       tenantId: dto.tenantId,
@@ -53,6 +77,9 @@ export class PaymentsService {
     const payment = await this.findOne(id);
     if (payment.status !== PaymentStatus.APROVADO) {
       throw new BadRequestException('Apenas pagamentos aprovados podem ser estornados');
+    }
+    if (payment.asaasPaymentId) {
+      await this.asaasService.refundPayment(payment.asaasPaymentId);
     }
     await this.repo.update(id, { status: PaymentStatus.ESTORNADO, refundReason: reason });
     // RN-BD-003: auditoria de estorno financeiro
