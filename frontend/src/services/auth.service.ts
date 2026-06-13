@@ -3,6 +3,7 @@ import api, { TOKEN_KEY, REFRESH_KEY } from "./api";
 export interface LoginResponse {
   access_token: string;
   refresh_token: string;
+  mfaSetupRequired?: boolean;
   user: {
     id: string;
     name: string;

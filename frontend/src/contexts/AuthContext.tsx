@@ -16,6 +16,7 @@ interface AuthContextValue {
   user: MeResponse | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  mfaSetupRequired: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -25,6 +26,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<MeResponse | null>(DEV_BYPASS ? DEV_MOCK_USER : null);
   const [isLoading, setIsLoading] = useState(!DEV_BYPASS);
+  const [mfaSetupRequired, setMfaSetupRequired] = useState(false);
 
   // On mount, try to restore session from localStorage (skipped in dev bypass mode)
   useEffect(() => {
@@ -49,6 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const response = await apiLogin(email, password);
     localStorage.setItem(TOKEN_KEY, response.access_token);
     localStorage.setItem(REFRESH_KEY, response.refresh_token);
+    if (response.mfaSetupRequired) setMfaSetupRequired(true);
     const profile = await me();
     setUser(profile);
   }, []);
@@ -57,10 +60,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (DEV_BYPASS) { setUser(null); return; }
     await apiLogout();
     setUser(null);
+    setMfaSetupRequired(false);
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, mfaSetupRequired, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

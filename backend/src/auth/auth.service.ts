@@ -27,7 +27,7 @@ export class AuthService {
   }
 
   async login(user: any) {
-    // RN-SEC-005: se MFA ativo, retorna temp token em vez dos tokens finais
+    // RN-SEC-005: se MFA ativo, exige código TOTP antes de emitir tokens
     if (user.mfaEnabled) {
       const tempToken = await this.jwtService.signAsync(
         { sub: user.id, type: 'mfa-pending' },
@@ -36,20 +36,14 @@ export class AuthService {
       return { mfaRequired: true, tempToken };
     }
 
-    // RN-SEC-005: roles obrigatórios sem MFA configurado são bloqueados após login
-    if (this.mfaService.isMfaRequired(user.role) && !user.mfaEnabled) {
-      const tempToken = await this.jwtService.signAsync(
-        { sub: user.id, type: 'mfa-setup-required' },
-        { secret: this.configService.get('JWT_SECRET'), expiresIn: '10m' },
-      );
-      return { mfaSetupRequired: true, tempToken };
-    }
-
     const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId);
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     await this.usersService.updateLastLogin(user.id);
     const userData = await this.usersService.findOne(user.id);
-    return { ...tokens, user: userData };
+
+    // Aviso não-bloqueante: role exige MFA mas ainda não foi configurado
+    const mfaSetupPending = this.mfaService.isMfaRequired(user.role) && !user.mfaEnabled;
+    return { ...tokens, user: userData, ...(mfaSetupPending && { mfaSetupRequired: true }) };
   }
 
   // Validar código MFA e trocar tempToken pelos tokens definitivos
