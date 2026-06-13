@@ -36,6 +36,7 @@ import { EmailModule } from './email/email.module';
 import { LeadsModule } from './leads/leads.module';
 import { WebsiteContentModule } from './website-content/website-content.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
+import { MessagingModule } from './messaging/messaging.module';
 
 @Module({
   imports: [
@@ -129,6 +130,9 @@ import { WebhooksModule } from './webhooks/webhooks.module';
 
     // Webhooks externos — Asaas pagamentos
     WebhooksModule,
+
+    // Sistema de mensagens internas (DM, grupos, suporte à franqueadora)
+    MessagingModule,
 
     // Entidades de negócio (sem endpoints próprios — schema management)
     PricingRulesModule,

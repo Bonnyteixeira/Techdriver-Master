@@ -389,6 +389,11 @@ import Leads from "../modules/leads/pages";
 import PortalFranqueado from "../modules/portal-franqueado";
 
 /* ======================================================
+   MENSAGENS INTERNAS
+====================================================== */
+import MensagensPage from "../modules/mensagens";
+
+/* ======================================================
    MULTI-EMPRESA (NOVO)
 ====================================================== */
 import MultiEmpresa from "../modules/multi-empresa/pages";
@@ -710,6 +715,9 @@ const Router: React.FC = () => {
 
         {/* ===== LEADS DO SITE ===== */}
         <Route path="leads" element={<Leads />} />
+
+        {/* ===== MENSAGENS INTERNAS ===== */}
+        <Route path="mensagens" element={<MensagensPage />} />
 
         {/* ===== PORTAL DO FRANQUEADO ===== */}
         <Route path="portal-franqueado" element={<PortalFranqueado />} />

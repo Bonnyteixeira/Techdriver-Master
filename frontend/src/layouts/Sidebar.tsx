@@ -1,5 +1,5 @@
 // src/components/Sidebar.tsx
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Menu,
   Building2,
@@ -24,12 +24,28 @@ import {
   Store,
   Globe,
   Handshake,
+  MessageSquare,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { getTotalUnread } from "../services/messaging.service";
 
 const Sidebar: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const count = await getTotalUnread();
+        if (!cancelled) setUnreadMessages(count);
+      } catch { /* silent if not authenticated yet */ }
+    };
+    void load();
+    const interval = setInterval(load, 30000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, []);
 
   // Classe padrão dos botões
   const buttonClass =
@@ -213,6 +229,16 @@ const Sidebar: React.FC = () => {
         <button onClick={() => navigate("/leads")} className={buttonClass}>
           <Globe className="w-5 h-5 text-white" />
           {!isCollapsed && "Leads do Site"}
+        </button>
+
+        <button onClick={() => navigate("/mensagens")} className={`${buttonClass} relative`}>
+          <MessageSquare className="w-5 h-5 text-white" />
+          {!isCollapsed && "Mensagens"}
+          {unreadMessages > 0 && (
+            <span className="absolute top-1 right-2 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
+              {unreadMessages > 99 ? '99+' : unreadMessages}
+            </span>
+          )}
         </button>
 
         <button onClick={() => navigate("/portal-franqueado")} className={buttonClass}>
