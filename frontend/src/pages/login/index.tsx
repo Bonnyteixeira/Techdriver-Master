@@ -91,8 +91,18 @@ export default function LoginPage() {
     try {
       await login(loginEmail, loginPassword);
       navigate(from, { replace: true });
-    } catch {
-      setLoginError("E-mail ou senha inválidos. Verifique suas credenciais.");
+    } catch (err: any) {
+      const status = err?.response?.status;
+      const msg = err?.response?.data?.message || err?.message || String(err);
+      if (status === 429) {
+        setLoginError("Muitas tentativas. Aguarde 1 minuto e tente novamente.");
+      } else if (status === 401 || status === 403) {
+        setLoginError("E-mail ou senha inválidos. Verifique suas credenciais.");
+      } else if (!status) {
+        setLoginError(`Erro de conexão: não foi possível alcançar o servidor (${msg}). Verifique se o backend está rodando.`);
+      } else {
+        setLoginError(`Erro ${status}: ${msg}`);
+      }
     } finally {
       setLoginLoading(false);
     }

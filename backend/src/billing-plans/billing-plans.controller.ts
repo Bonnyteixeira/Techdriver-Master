@@ -1,0 +1,89 @@
+import { Controller, Get, Post, Patch, Body, Param, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { BillingPlansService } from './billing-plans.service';
+import { CreateBillingPlanDto } from './dto/create-billing-plan.dto';
+import { CreateSubscriptionDto } from './dto/create-subscription.dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { Role } from '../roles/roles.enum';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DriverBillingPlan } from './entities/driver-billing-plan.entity';
+import { DriverSubscription } from './entities/driver-subscription.entity';
+import { Repository } from 'typeorm';
+
+@ApiTags('Billing Plans')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Controller('billing-plans')
+export class BillingPlansController {
+  constructor(
+    private readonly svc: BillingPlansService,
+    @InjectRepository(DriverBillingPlan) private readonly planRepo: Repository<DriverBillingPlan>,
+    @InjectRepository(DriverSubscription) private readonly subRepo: Repository<DriverSubscription>,
+  ) {}
+
+  @Get('tenant/:tenantId')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Listar planos de cobrança do tenant' })
+  async findByTenant(@Param('tenantId') tenantId: string) {
+    const data = await this.planRepo.find({ where: { tenantId }, order: { createdAt: 'DESC' } });
+    return { success: true, data };
+  }
+
+  @Get('tenant/:tenantId/active')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Plano ativo do tenant' })
+  async findActive(@Param('tenantId') tenantId: string) {
+    const data = await this.svc.findActivePlan(tenantId);
+    return { success: true, data };
+  }
+
+  @Post('tenant/:tenantId')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Criar plano de cobrança' })
+  async create(@Param('tenantId') tenantId: string, @Body() dto: CreateBillingPlanDto) {
+    const data = await this.svc.createPlan({ ...dto, tenantId });
+    return { success: true, message: 'Plano criado com sucesso', data };
+  }
+
+  @Patch(':planId/activate')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Ativar plano (desativa os outros do mesmo tenant)' })
+  async activate(@Param('planId') planId: string) {
+    const plan = await this.planRepo.findOne({ where: { id: planId } });
+    if (!plan) return { success: false, message: 'Plano não encontrado' };
+    await this.planRepo.update({ tenantId: plan.tenantId }, { active: false });
+    await this.planRepo.update(planId, { active: true });
+    return { success: true, message: 'Plano ativado com sucesso' };
+  }
+
+  @Post('subscriptions')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Assinar plano para motorista' })
+  async subscribe(@Body() dto: CreateSubscriptionDto) {
+    const data = await this.svc.createSubscription(
+      dto.driverId,
+      dto.planId,
+      dto.expiresAt ? new Date(dto.expiresAt) : undefined,
+    );
+    return { success: true, message: 'Assinatura criada', data };
+  }
+
+  @Get('subscriptions/driver/:driverId')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Assinaturas do motorista' })
+  async driverSubscriptions(@Param('driverId') driverId: string) {
+    const data = await this.subRepo.find({ where: { driverId }, order: { startedAt: 'DESC' } });
+    return { success: true, data };
+  }
+
+  @Post('tenant/:tenantId/simulate')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Simular divisão financeira de corrida' })
+  async simulate(@Param('tenantId') tenantId: string, @Body() body: { rideValue?: number; valorTotal?: number }) {
+    const value = body.rideValue ?? body.valorTotal ?? 0;
+    const data = await this.svc.calculateCommission(tenantId, value);
+    return { success: true, data };
+  }
+}

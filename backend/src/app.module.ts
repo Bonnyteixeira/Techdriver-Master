@@ -37,6 +37,10 @@ import { LeadsModule } from './leads/leads.module';
 import { WebsiteContentModule } from './website-content/website-content.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { MessagingModule } from './messaging/messaging.module';
+import { ContractsModule } from './contracts/contracts.module';
+import { SupportModule } from './support/support.module';
+import { ServiceCategoriesModule } from './service-categories/service-categories.module';
+import { RoyaltiesModule } from './royalties/royalties.module';
 
 @Module({
   imports: [
@@ -137,6 +141,18 @@ import { MessagingModule } from './messaging/messaging.module';
     // Entidades de negócio (sem endpoints próprios — schema management)
     PricingRulesModule,
     BillingPlansModule,
+
+    // Contratos — franquia, white-label, parceria (doc/7)
+    ContractsModule,
+
+    // Suporte / Help Desk — tickets com SLA (doc/9)
+    SupportModule,
+
+    // Categorias de serviço — mototáxi, entregas, agendado (doc/17 Fase 6)
+    ServiceCategoriesModule,
+
+    // Royalties — cálculo automático mensal para franqueadas
+    RoyaltiesModule,
   ],
   // ThrottlerGuard global — padrão 100 req/min (ThrottlerModule.forRoot).
   // Endpoints críticos sobrescrevem o limite com @Throttle() em cada controller.

@@ -2,13 +2,13 @@ import api from './api';
 
 export interface FranchiseeStats {
   tenantId: string;
-  tenantName: string;
   totalCorridas: number;
+  corridasHoje: number;
   faturamento: number;
-  royalty: number;
-  royaltyStatus: 'PENDENTE' | 'PAGO' | 'ATRASADO';
+  faturamentoHoje: number;
+  royaltyEstimado: number;
   motoristasAtivos: number;
-  driversSatisfaction: number;
+  avaliacaoMedia: number;
 }
 
 export interface FranchiseeRoyalty {

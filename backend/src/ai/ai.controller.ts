@@ -40,6 +40,15 @@ export class AiController {
     return { success: true, data };
   }
 
+  // Relatórios inteligentes — resumo consolidado com recomendações automáticas
+  @Get('insights')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.TENANT_ADMIN)
+  @ApiOperation({ summary: 'Dashboard de insights inteligentes com recomendações — doc/14 §Relatórios' })
+  async getInsights(@CurrentUser('tenantId') tenantId: string) {
+    const data = await this.aiService.getInsights(tenantId);
+    return { success: true, data };
+  }
+
   // RN-IA-001 + RN-IA-002: histórico auditável de todas as análises
   @Get('logs')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)

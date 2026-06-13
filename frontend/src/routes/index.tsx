@@ -177,6 +177,7 @@ import TarifasCidade from "../modules/tarifas-precos/pages/tarifas-cidade";
 import TarifasRegiao from "../modules/tarifas-precos/pages/tarifas-regiao";
 import TarifasHorario from "../modules/tarifas-precos/pages/tarifas-horario";
 import TarifasEspeciais from "../modules/tarifas-precos/pages/tarifas-especiais";
+import PlanosCobranca from "../modules/tarifas-precos/pages/planos-cobranca";
 
 /* ======================================================
    DINÂMICA
@@ -394,6 +395,21 @@ import PortalFranqueado from "../modules/portal-franqueado";
 import MensagensPage from "../modules/mensagens";
 
 /* ======================================================
+   CENTRAL DE SUPORTE
+====================================================== */
+import CentralSuporte from "../modules/central-suporte/pages";
+
+/* ======================================================
+   IA INSIGHTS
+====================================================== */
+import IaInsights from "../modules/ia-insights/pages";
+
+/* ======================================================
+   CATEGORIAS DE SERVIÇO
+====================================================== */
+import CategoriasServico from "../modules/categorias-servico/pages";
+
+/* ======================================================
    MULTI-EMPRESA (NOVO)
 ====================================================== */
 import MultiEmpresa from "../modules/multi-empresa/pages";
@@ -570,6 +586,7 @@ const Router: React.FC = () => {
         <Route path="tarifas-precos/tarifas-regiao" element={<TarifasRegiao />} />
         <Route path="tarifas-precos/tarifas-horario" element={<TarifasHorario />} />
         <Route path="tarifas-precos/tarifas-especiais" element={<TarifasEspeciais />} />
+        <Route path="tarifas-precos/planos-cobranca" element={<PlanosCobranca />} />
 
         {/* ===== DINÂMICA ===== */}
         <Route path="dinamica" element={<Dinamica />} />
@@ -722,6 +739,15 @@ const Router: React.FC = () => {
         {/* ===== PORTAL DO FRANQUEADO ===== */}
         <Route path="portal-franqueado" element={<PortalFranqueado />} />
         <Route path="portal-franqueado/*" element={<PortalFranqueado />} />
+
+        {/* ===== CENTRAL DE SUPORTE ===== */}
+        <Route path="central-suporte" element={<CentralSuporte />} />
+
+        {/* ===== IA INSIGHTS ===== */}
+        <Route path="ia-insights" element={<IaInsights />} />
+
+        {/* ===== CATEGORIAS DE SERVIÇO ===== */}
+        <Route path="categorias-servico" element={<CategoriasServico />} />
 
         {/* ===== MULTI-EMPRESA ===== */}
         <Route path="multi-empresa" element={<MultiEmpresa />} />

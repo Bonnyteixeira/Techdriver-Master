@@ -18,7 +18,7 @@ export class AuthController {
   @Post('login')
   @UseGuards(LocalAuthGuard)
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: 'Login — retorna access_token e refresh_token' })
   async login(@Body() _dto: LoginDto, @CurrentUser() user: any) {
     const data = await this.authService.login(user);

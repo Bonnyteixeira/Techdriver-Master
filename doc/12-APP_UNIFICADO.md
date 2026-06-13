@@ -600,3 +600,25 @@ Toda movimentação financeira deverá ser registrada e auditada.
 # Objetivo Estratégico
 
 Disponibilizar um aplicativo único, moderno, seguro e altamente escalável, permitindo que passageiros e motoristas utilizem a plataforma TechDriver em qualquer cidade atendida, independentemente de a operação ser própria, franquia ou White Label, mantendo uma experiência simples, consistente e profissional.
+
+
+
+# modelo de menu lateral
+
+![alt text](image.png)
+
+![alt text](image-1.png)
+
+
+# cores padrão 
+
+Sistema visual branco gel + roxo brilhante, 
+
+
+# tela de splach 
+
+![alt text](image-2.png)
+
+![alt text](image-4.png)
+
+que posa ser editado

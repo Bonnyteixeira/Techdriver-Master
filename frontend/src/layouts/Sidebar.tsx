@@ -25,6 +25,9 @@ import {
   Globe,
   Handshake,
   MessageSquare,
+  LifeBuoy,
+  Brain,
+  Zap,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
@@ -244,6 +247,21 @@ const Sidebar: React.FC = () => {
         <button onClick={() => navigate("/portal-franqueado")} className={buttonClass}>
           <Handshake className="w-5 h-5 text-white" />
           {!isCollapsed && "Portal Franqueado"}
+        </button>
+
+        <button onClick={() => navigate("/central-suporte")} className={buttonClass}>
+          <LifeBuoy className="w-5 h-5 text-white" />
+          {!isCollapsed && "Central de Suporte"}
+        </button>
+
+        <button onClick={() => navigate("/ia-insights")} className={buttonClass}>
+          <Brain className="w-5 h-5 text-white" />
+          {!isCollapsed && "IA Insights"}
+        </button>
+
+        <button onClick={() => navigate("/categorias-servico")} className={buttonClass}>
+          <Zap className="w-5 h-5 text-white" />
+          {!isCollapsed && "Categorias de Serviço"}
         </button>
 
         <button onClick={() => navigate("/marketplace")} className={buttonClass}>

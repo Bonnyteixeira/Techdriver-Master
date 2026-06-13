@@ -96,3 +96,23 @@ export async function editMessageREST(msgId: string, content: string): Promise<M
   const { data } = await api.patch(`/messaging/messages/${msgId}`, { content });
   return data.data;
 }
+
+export interface Contact {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  avatar?: string;
+}
+
+export async function getContacts(search?: string): Promise<Contact[]> {
+  const { data } = await api.get('/users', { params: { limit: 100, ...(search ? { search } : {}) } });
+  const rows: any[] = data.data ?? data.items ?? [];
+  return rows.map((u: any) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    avatar: u.avatar,
+  }));
+}

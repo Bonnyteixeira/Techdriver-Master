@@ -1,0 +1,110 @@
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { SupportService } from './support.service';
+import { CreateTicketDto } from './dto/create-ticket.dto';
+import { AddTicketMessageDto } from './dto/add-message.dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Role } from '../roles/roles.enum';
+import { TicketStatus, TicketPriority, TicketCategory } from './entities/support-ticket.entity';
+
+@ApiTags('Support')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Controller('support')
+export class SupportController {
+  constructor(private readonly svc: SupportService) {}
+
+  @Get('tickets')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Listar tickets de suporte' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'status', required: false, enum: TicketStatus })
+  @ApiQuery({ name: 'priority', required: false, enum: TicketPriority })
+  @ApiQuery({ name: 'category', required: false, enum: TicketCategory })
+  async findAll(
+    @Query('tenantId') tenantId?: string,
+    @Query('status') status?: TicketStatus,
+    @Query('priority') priority?: TicketPriority,
+    @Query('category') category?: TicketCategory,
+  ) {
+    const data = await this.svc.findAll({ tenantId, status, priority, category });
+    return { success: true, data };
+  }
+
+  @Get('tickets/stats')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN)
+  @ApiOperation({ summary: 'Estatísticas dos tickets' })
+  async stats(@Query('tenantId') tenantId?: string) {
+    const data = await this.svc.getStats(tenantId);
+    return { success: true, data };
+  }
+
+  @Get('tickets/:id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE)
+  @ApiOperation({ summary: 'Detalhes do ticket' })
+  async findOne(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.svc.findOne(id);
+    return { success: true, data };
+  }
+
+  @Get('tickets/:id/messages')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE)
+  @ApiOperation({ summary: 'Mensagens do ticket' })
+  async messages(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('internal') internal?: string,
+    @CurrentUser('role') role?: string,
+  ) {
+    const includeInternal = internal === 'true' && [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN].includes(role as Role);
+    const data = await this.svc.getMessages(id, includeInternal);
+    return { success: true, data };
+  }
+
+  @Post('tickets')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE)
+  @ApiOperation({ summary: 'Abrir ticket de suporte' })
+  async create(@Body() dto: CreateTicketDto, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.create(dto, userId);
+    return { success: true, message: 'Ticket aberto com sucesso', data };
+  }
+
+  @Post('tickets/:id/messages')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE)
+  @ApiOperation({ summary: 'Adicionar mensagem ao ticket' })
+  async addMessage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AddTicketMessageDto,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('name') userName: string,
+  ) {
+    const data = await this.svc.addMessage(id, dto, userId, userName ?? userId);
+    return { success: true, data };
+  }
+
+  @Patch('tickets/:id/assign')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN)
+  @ApiOperation({ summary: 'Atribuir ticket a atendente' })
+  async assign(@Param('id', ParseUUIDPipe) id: string, @Body('assignedTo') assignedTo: string) {
+    const data = await this.svc.assign(id, assignedTo);
+    return { success: true, data };
+  }
+
+  @Patch('tickets/:id/resolve')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN)
+  @ApiOperation({ summary: 'Resolver ticket' })
+  async resolve(@Param('id', ParseUUIDPipe) id: string, @Body('resolutionNotes') notes: string) {
+    const data = await this.svc.resolve(id, notes);
+    return { success: true, message: 'Ticket resolvido', data };
+  }
+
+  @Patch('tickets/:id/close')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN)
+  @ApiOperation({ summary: 'Fechar ticket' })
+  async close(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.svc.close(id);
+    return { success: true, message: 'Ticket fechado', data };
+  }
+}
