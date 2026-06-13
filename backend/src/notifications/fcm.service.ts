@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 @Injectable()
 export class FcmService implements OnModuleInit {
   private readonly logger = new Logger(FcmService.name);
-  private messaging: any;
+  private messaging: import('firebase-admin/messaging').Messaging | null = null;
   private readonly dryRun: boolean;
 
   constructor(private readonly config: ConfigService) {
@@ -18,17 +18,19 @@ export class FcmService implements OnModuleInit {
   async onModuleInit() {
     if (this.dryRun) return;
     try {
-      const admin = await import('firebase-admin');
-      if (!admin.default.apps.length) {
-        admin.default.initializeApp({
-          credential: admin.default.credential.cert({
+      const { initializeApp, getApps, cert } = await import('firebase-admin/app');
+      const { getMessaging } = await import('firebase-admin/messaging');
+
+      if (!getApps().length) {
+        initializeApp({
+          credential: cert({
             projectId: this.config.get('FCM_PROJECT_ID'),
             clientEmail: this.config.get('FCM_CLIENT_EMAIL'),
             privateKey: this.config.get<string>('FCM_PRIVATE_KEY', '').replace(/\\n/g, '\n'),
           }),
         });
       }
-      this.messaging = admin.default.messaging();
+      this.messaging = getMessaging();
       this.logger.log('Firebase Admin inicializado com sucesso');
     } catch (err) {
       this.logger.error('Falha ao inicializar Firebase Admin:', err.message);
@@ -41,7 +43,7 @@ export class FcmService implements OnModuleInit {
       return;
     }
     try {
-      await this.messaging.send({ token, notification: { title, body }, data: data || {} });
+      await this.messaging.send({ token, notification: { title, body }, data: data ?? {} });
     } catch (err) {
       this.logger.error(`FCM send error for token ${token.substring(0, 12)}: ${err.message}`);
     }
@@ -54,7 +56,7 @@ export class FcmService implements OnModuleInit {
       return;
     }
     try {
-      const response = await this.messaging.sendEachForMulticast({ tokens, notification: { title, body }, data: data || {} });
+      const response = await this.messaging.sendEachForMulticast({ tokens, notification: { title, body }, data: data ?? {} });
       if (response.failureCount > 0) {
         this.logger.warn(`FCM multicast: ${response.failureCount}/${tokens.length} tokens falharam`);
       }
