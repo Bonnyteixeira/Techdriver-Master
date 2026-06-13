@@ -3,7 +3,7 @@
 
 > Plataforma Inteligente de Mobilidade Urbana com arquitetura SaaS Multi-Tenant para operações próprias, franquias e White Label.
 
-![TechDriver Banner](docs/images/banner.png)
+![TechDriver Banner]![alt text](image.png)
 
 ---
 
