@@ -2,9 +2,9 @@
 
 # Painel Master Global - TechDriver
 
-Versão: 1.0
+Versão: 2.0
 
-Status: Oficial
+Status: Oficial — implementado em React/Vite (frontend/src/modules/)
 
 ---
 
@@ -373,33 +373,26 @@ WebSocket
 
 ---
 
-# Módulo Expansão
+# Módulo Expansão & Vendas (expansao-vendas)
 
-Ferramenta para crescimento da rede.
+Ferramenta para crescimento da rede. Módulo implementado no frontend.
 
----
+Sub-páginas:
 
-## Funcionalidades
-
-* Cadastro de interessados
-* Gestão de leads
-* Pipeline de franquias
-* Pipeline White Label
-
----
+* `franquias/` — cadastro, cobranças, performance, pipeline de vendas
+* `white-label/` — clientes ativos, planos, suporte dedicado
+* `marketing-corporativo/` — campanhas nacionais
+* `prospeccao-corporativa/` — leads e CRM
 
 ## CRM de Expansão
 
 Etapas:
 
 ```text
-Lead
-Contato
-Apresentação
-Negociação
-Contrato
-Ativação
+Lead → Contato → Apresentação → Negociação → Contrato → Ativação
 ```
+
+Backend: módulo `/api/v1/leads` e `/api/v1/contracts`.
 
 ---
 
@@ -445,31 +438,14 @@ Parâmetros globais.
 
 # Módulo Inteligência Artificial
 
-Recursos futuros.
+Módulo backend implementado em `/api/v1/ai`. Fase inicial — estrutura criada, lógica em desenvolvimento.
 
----
+Recursos planejados:
 
-## Previsão de Crescimento
-
-Análise de expansão.
-
----
-
-## Detecção de Fraudes
-
-Identificação automática.
-
----
-
-## Relatórios Inteligentes
-
-Insights operacionais.
-
----
-
-## Precificação Dinâmica
-
-Configurações globais.
+* Previsão de crescimento e demanda
+* Detecção de fraudes
+* Relatórios inteligentes com insights operacionais
+* Precificação dinâmica (multiplicador já implementado no campo `tarifa_dinamica_multiplicador` da corrida)
 
 ---
 

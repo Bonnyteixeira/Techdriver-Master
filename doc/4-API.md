@@ -2,25 +2,24 @@
 
 # Especificação da API Central - TechDriver
 
-Versão: 1.0
+Versão: 2.0
 
-Status: Planejamento
+Status: Implementado (em expansão)
 
 ---
 
 # Visão Geral
 
-A API Central do TechDriver será responsável por toda a comunicação entre:
+A API Central do TechDriver é responsável por toda a comunicação entre:
 
-* Aplicativo Unificado
-* Painel Administrativo Local
-* Painel Master Global
+* Aplicativo Unificado (mobile React Native / Expo)
+* Painel Administrativo Master (React + Vite)
 * Site Institucional
 * Serviços Externos
-* Gateways de Pagamento
-* Serviços de Geolocalização
+* Gateway de Pagamento (Asaas)
+* Firebase Cloud Messaging (push notifications)
 
-Toda regra de negócio deverá ser processada pela API.
+Toda regra de negócio é processada pela API.
 
 ---
 
@@ -28,9 +27,9 @@ Toda regra de negócio deverá ser processada pela API.
 
 ## Arquitetura
 
-REST API
+REST API — NestJS 10 rodando na porta 3001.
 
-Versão inicial:
+Base URL:
 
 ```http
 /api/v1
@@ -38,11 +37,9 @@ Versão inicial:
 
 ---
 
-## Formato de Dados
+## Formato de Resposta
 
-JSON
-
-Exemplo:
+JSON — todas as respostas seguem o envelope:
 
 ```json
 {
@@ -56,37 +53,38 @@ Exemplo:
 
 ## Autenticação
 
-JWT
-
-Headers:
+JWT via header:
 
 ```http
-Authorization: Bearer TOKEN
+Authorization: Bearer <access_token>
 ```
+
+Access token expira em 15 min. Refresh token expira em 7 dias.
 
 ---
 
 ## Controle de Tenant
 
-Toda requisição autenticada deverá identificar:
+O `tenant_id` do usuário autenticado é extraído do JWT — nunca enviado pelo cliente. O backend aplica o filtro automaticamente em toda consulta. `MASTER_ADMIN` e `SUPER_ADMIN` operam sem filtro de tenant (acesso global).
 
-```json
-{
-  "tenant_id": "uuid"
-}
+---
+
+## Rate Limiting Global
+
+100 requisições por minuto por IP (ThrottlerGuard global). Endpoints críticos possuem limites próprios:
+
+```text
+POST /auth/login           → 20 req/min
+POST /auth/mfa/validate    →  5 req/min
+POST /auth/forgot-password →  3 req/min
+POST /auth/reset-password  →  5 req/min
 ```
-
-O backend nunca deverá retornar dados de outro tenant.
 
 ---
 
 # Módulo Auth
 
-Base:
-
-```http
-/api/v1/auth
-```
+Base: `/api/v1/auth`
 
 ---
 
@@ -94,14 +92,29 @@ Base:
 
 ```http
 POST /auth/login
+Body: { "email": string, "password": string }
 ```
+
+Retorna `{ access_token, refresh_token, user }` ou `{ mfaRequired: true, tempToken }` se o usuário tiver MFA ativo.
 
 ---
 
-## Logout
+## Validar MFA
 
 ```http
-POST /auth/logout
+POST /auth/mfa/validate
+Body: { "tempToken": string, "code": string }
+```
+
+Troca o `tempToken` temporário pelos tokens definitivos após confirmação TOTP.
+
+---
+
+## Dados do Usuário Logado
+
+```http
+GET /auth/me
+Authorization: Bearer <token>
 ```
 
 ---
@@ -110,6 +123,25 @@ POST /auth/logout
 
 ```http
 POST /auth/refresh
+Body: { "refreshToken": string }
+```
+
+---
+
+## Logout
+
+```http
+POST /auth/logout
+Authorization: Bearer <token>
+```
+
+---
+
+## Alterar Senha
+
+```http
+PATCH /auth/change-password
+Body: { "currentPassword": string, "newPassword": string, "confirmPassword": string }
 ```
 
 ---
@@ -118,7 +150,10 @@ POST /auth/refresh
 
 ```http
 POST /auth/forgot-password
+Body: { "email": string }
 ```
+
+Resposta genérica independente de o e-mail existir (anti-enumeração).
 
 ---
 
@@ -126,572 +161,506 @@ POST /auth/forgot-password
 
 ```http
 POST /auth/reset-password
+Body: { "token": string, "newPassword": string }
+```
+
+---
+
+## MFA — Configuração (controller separado em /auth/mfa)
+
+```http
+POST /auth/mfa/setup      → gera QR Code e secret
+POST /auth/mfa/enable     → ativa MFA após confirmar código
+POST /auth/mfa/disable    → desativa MFA
 ```
 
 ---
 
 # Módulo Usuários
 
-Base:
+Base: `/api/v1/users`
 
 ```http
-/api/v1/users
-```
-
----
-
-## Criar Usuário
-
-```http
-POST /users
-```
-
----
-
-## Listar Usuários
-
-```http
-GET /users
-```
-
----
-
-## Buscar Usuário
-
-```http
-GET /users/:id
-```
-
----
-
-## Atualizar Usuário
-
-```http
-PUT /users/:id
-```
-
----
-
-## Excluir Usuário
-
-```http
-DELETE /users/:id
+GET    /users          → listar (requer role administrativa)
+GET    /users/:id      → buscar por ID
+POST   /users          → criar
+PATCH  /users/:id      → atualizar
+DELETE /users/:id      → soft delete
 ```
 
 ---
 
 # Módulo Passageiros
 
-Base:
+Base: `/api/v1/passageiros`
 
 ```http
-/api/v1/passengers
-```
-
----
-
-## Cadastro
-
-```http
-POST /passengers
-```
-
----
-
-## Perfil
-
-```http
-GET /passengers/profile
-```
-
----
-
-## Atualização
-
-```http
-PUT /passengers/profile
-```
-
----
-
-## Histórico de Corridas
-
-```http
-GET /passengers/rides
+GET    /passageiros          → listar
+GET    /passageiros/stats    → indicadores
+GET    /passageiros/:id      → buscar por ID
+POST   /passageiros          → cadastrar
+PATCH  /passageiros/:id      → atualizar
+PATCH  /passageiros/:id/activate → ativar
+PATCH  /passageiros/:id/block    → bloquear
+DELETE /passageiros/:id      → soft delete
 ```
 
 ---
 
 # Módulo Motoristas
 
-Base:
+Base: `/api/v1/motoristas`
 
 ```http
-/api/v1/drivers
+GET    /motoristas              → listar
+GET    /motoristas/stats        → indicadores
+GET    /motoristas/:id          → buscar por ID
+POST   /motoristas              → cadastrar
+PATCH  /motoristas/:id          → atualizar
+PATCH  /motoristas/:id/approve  → aprovar
+PATCH  /motoristas/:id/activate → ativar
+PATCH  /motoristas/:id/suspend  → suspender
+PATCH  /motoristas/:id/block    → bloquear
+POST   /motoristas/:id/status   → alterar status online/offline
+POST   /motoristas/:id/documents → enviar documentos
+DELETE /motoristas/:id          → soft delete
 ```
 
 ---
 
-## Cadastro
+# Módulo Veículos
+
+Base: `/api/v1/veiculos`
 
 ```http
-POST /drivers
-```
-
----
-
-## Perfil
-
-```http
-GET /drivers/profile
-```
-
----
-
-## Atualização
-
-```http
-PUT /drivers/profile
-```
-
----
-
-## Alterar Status
-
-```http
-POST /drivers/status
-```
-
-Status:
-
-```text
-ONLINE
-OFFLINE
-BUSY
-```
-
----
-
-## Envio de Documentos
-
-```http
-POST /drivers/documents
-```
-
----
-
-## Veículos
-
-```http
-GET /drivers/vehicles
-POST /drivers/vehicles
-PUT /drivers/vehicles/:id
-DELETE /drivers/vehicles/:id
+GET    /veiculos
+GET    /veiculos/:id
+POST   /veiculos
+PATCH  /veiculos/:id
+DELETE /veiculos/:id
 ```
 
 ---
 
 # Módulo Corridas
 
-Base:
+Base: `/api/v1/corridas`
 
 ```http
-/api/v1/rides
+GET    /corridas              → listar
+GET    /corridas/stats        → indicadores
+GET    /corridas/:id          → buscar por ID
+POST   /corridas              → solicitar corrida
+PATCH  /corridas/:id          → atualizar dados gerais
+PATCH  /corridas/:id/aceitar  → motorista aceita a corrida
+PATCH  /corridas/:id/iniciar  → iniciar corrida
+PATCH  /corridas/:id/status   → atualizar status intermediário
+PATCH  /corridas/:id/finalizar → finalizar corrida
+PATCH  /corridas/:id/cancelar  → cancelar corrida
 ```
 
----
+Status possíveis da corrida (em ordem de fluxo):
 
-## Solicitar Corrida
-
-```http
-POST /rides
-```
-
----
-
-## Buscar Corrida
-
-```http
-GET /rides/:id
-```
-
----
-
-## Cancelar Corrida
-
-```http
-POST /rides/:id/cancel
-```
-
----
-
-## Aceitar Corrida
-
-```http
-POST /rides/:id/accept
-```
-
----
-
-## Iniciar Corrida
-
-```http
-POST /rides/:id/start
-```
-
----
-
-## Finalizar Corrida
-
-```http
-POST /rides/:id/finish
-```
-
----
-
-## Histórico
-
-```http
-GET /rides/history
+```text
+SOLICITADA
+BUSCANDO_MOTORISTA
+MOTORISTA_ACEITO
+MOTORISTA_A_CAMINHO
+MOTORISTA_CHEGOU
+EM_ANDAMENTO
+FINALIZADA
+CANCELADA
 ```
 
 ---
 
 # Módulo Rastreamento
 
-Base:
+Base: `/api/v1/tracking`
 
 ```http
-/api/v1/tracking
-```
-
----
-
-## Atualizar Localização
-
-```http
-POST /tracking/location
-```
-
----
-
-## Localização Atual
-
-```http
-GET /tracking/:rideId
+POST /tracking/location                → atualizar localização do motorista
+GET  /tracking/:rideId                 → localização atual da corrida
+GET  /tracking/:rideId/history         → histórico de localizações
+GET  /tracking/driver/:driverId/latest → última localização do motorista
+GET  /tracking/drivers/online          → todos os motoristas online
+GET  /tracking/route/calculate         → calcular rota
 ```
 
 ---
 
 # Módulo Avaliações
 
-Base:
+Base: `/api/v1/ratings`
 
 ```http
-/api/v1/ratings
-```
-
----
-
-## Avaliar Corrida
-
-```http
-POST /ratings
-```
-
----
-
-## Consultar Avaliações
-
-```http
-GET /ratings
+POST /ratings          → registrar avaliação
+GET  /ratings          → listar avaliações
+GET  /ratings/average  → média geral
 ```
 
 ---
 
 # Módulo Carteira Digital
 
-Base:
+Base: `/api/v1/wallets`
 
 ```http
-/api/v1/wallets
-```
-
----
-
-## Saldo
-
-```http
-GET /wallets/balance
-```
-
----
-
-## Extrato
-
-```http
-GET /wallets/transactions
-```
-
----
-
-## Solicitar Saque
-
-```http
-POST /wallets/withdraw
+GET  /wallets/balance                    → saldo disponível
+GET  /wallets/:walletId/transactions     → extrato de transações
+POST /wallets/withdraw                   → solicitar saque
 ```
 
 ---
 
 # Módulo Pagamentos
 
-Base:
+Base: `/api/v1/payments`
 
 ```http
-/api/v1/payments
-```
-
----
-
-## Processar Pagamento
-
-```http
-POST /payments
-```
-
----
-
-## Consultar Pagamento
-
-```http
-GET /payments/:id
-```
-
----
-
-## Estorno
-
-```http
-POST /payments/:id/refund
+POST /payments           → processar pagamento
+GET  /payments           → listar pagamentos
+GET  /payments/stats     → indicadores financeiros
+GET  /payments/:id       → buscar por ID
+POST /payments/:id/refund → estornar pagamento
 ```
 
 ---
 
 # Módulo Cidades
 
-Base:
+Base: `/api/v1/cities`
 
 ```http
-/api/v1/cities
-```
-
----
-
-## Listar Cidades Disponíveis
-
-```http
-GET /cities
-```
-
----
-
-## Buscar Cidade
-
-```http
-GET /cities/:id
-```
-
----
-
-## Buscar por Estado
-
-```http
-GET /cities/state/:uf
+GET /cities          → listar cidades ativas
+GET /cities/:id      → buscar cidade
 ```
 
 ---
 
 # Módulo Configurações
 
-Base:
+Base: `/api/v1/settings`
 
 ```http
-/api/v1/settings
-```
-
----
-
-## Configurações do Tenant
-
-```http
-GET /settings
-PUT /settings
+GET   /settings       → configurações do tenant
+PATCH /settings/:key  → atualizar configuração
 ```
 
 ---
 
 # Módulo Notificações
 
-Base:
+Base: `/api/v1/notifications`
 
 ```http
-/api/v1/notifications
+GET  /notifications            → listar notificações do usuário
+POST /notifications/:id/read   → marcar como lida
+POST /notifications/read-all   → marcar todas como lidas
 ```
 
 ---
 
-## Listar
+# Módulo Cupons
+
+Base: `/api/v1/cupons`
 
 ```http
-GET /notifications
+GET    /cupons
+GET    /cupons/:id
+POST   /cupons
+PATCH  /cupons/:id
+DELETE /cupons/:id
 ```
 
 ---
 
-## Marcar como Lida
+# Módulo Categorias de Serviço
+
+Base: `/api/v1/service-categories`
 
 ```http
-POST /notifications/:id/read
+GET    /service-categories
+GET    /service-categories/:id
+POST   /service-categories
+PATCH  /service-categories/:id
+DELETE /service-categories/:id
 ```
 
 ---
 
-# Módulo Painel Administrativo
+# Módulo Regras de Tarifação
 
-Base:
+Base: `/api/v1/pricing-rules`
 
 ```http
-/api/v1/admin
+GET    /pricing-rules
+GET    /pricing-rules/:id
+POST   /pricing-rules
+PATCH  /pricing-rules/:id
+DELETE /pricing-rules/:id
 ```
 
 ---
 
-## Dashboard
+# Módulo Planos de Cobrança
+
+Base: `/api/v1/billing-plans`
+
+```http
+GET    /billing-plans
+GET    /billing-plans/:id
+POST   /billing-plans
+PATCH  /billing-plans/:id
+DELETE /billing-plans/:id
+```
+
+---
+
+# Módulo Franqueados
+
+Base: `/api/v1/franchisees`
+
+```http
+GET   /franchisees/royalty/:tenantId            → configuração de royalty
+PATCH /franchisees/royalty/:tenantId            → atualizar royalty
+POST  /franchisees/royalty/:tenantId/calculate  → calcular royalties do período
+GET   /franchisees/:tenantId/dashboard          → dashboard da franquia
+GET   /franchisees/:tenantId/financial          → financeiro da franquia
+GET   /franchisees/:tenantId/royalties          → histórico de royalties
+```
+
+---
+
+# Módulo Royalties
+
+Base: `/api/v1/royalties`
+
+```http
+GET    /royalties
+GET    /royalties/:id
+POST   /royalties
+PATCH  /royalties/:id
+DELETE /royalties/:id
+```
+
+---
+
+# Módulo Mensagens Internas
+
+Base: `/api/v1/messaging`
+
+```http
+GET    /messaging
+GET    /messaging/:id
+POST   /messaging
+PATCH  /messaging/:id
+DELETE /messaging/:id
+```
+
+DMs, grupos e suporte à franqueadora entre usuários administrativos.
+
+---
+
+# Módulo Contratos
+
+Base: `/api/v1/contracts`
+
+Tipos: `FRANQUIA`, `WHITE_LABEL`, `PARCERIA`
+
+```http
+GET    /contracts
+GET    /contracts/:id
+POST   /contracts
+PATCH  /contracts/:id
+DELETE /contracts/:id
+```
+
+---
+
+# Módulo Suporte / Help Desk
+
+Base: `/api/v1/support`
+
+```http
+GET    /support
+GET    /support/:id
+POST   /support
+PATCH  /support/:id
+DELETE /support/:id
+```
+
+---
+
+# Módulo Leads / CRM de Expansão
+
+Base: `/api/v1/leads`
+
+```http
+GET    /leads
+GET    /leads/:id
+POST   /leads/contact   → formulário público (sem autenticação)
+PATCH  /leads/:id
+DELETE /leads/:id
+```
+
+---
+
+# Módulo Branding (White Label)
+
+Base: `/api/v1/branding`
+
+```http
+GET    /branding
+GET    /branding/:id
+POST   /branding
+PATCH  /branding/:id
+DELETE /branding/:id
+```
+
+Campos configuráveis: `appName`, `logoUrl`, `iconUrl`, `splashUrl`, `primaryColor`, `secondaryColor`, `accentColor`, `fontFamily`.
+
+---
+
+# Módulo Marketplace
+
+Base: `/api/v1/marketplace/partners`
+
+```http
+GET    /marketplace/partners
+GET    /marketplace/partners/:id
+POST   /marketplace/partners
+PATCH  /marketplace/partners/:id
+DELETE /marketplace/partners/:id
+```
+
+---
+
+# Módulo IA
+
+Base: `/api/v1/ai`
+
+```http
+GET    /ai
+GET    /ai/:id
+POST   /ai
+PATCH  /ai/:id
+DELETE /ai/:id
+```
+
+Score de risco, precificação dinâmica e logs de IA.
+
+---
+
+# Módulo i18n
+
+Base: `/api/v1/i18n`
+
+```http
+GET    /i18n
+GET    /i18n/:id
+POST   /i18n
+PATCH  /i18n/:id
+DELETE /i18n/:id
+```
+
+Locale, moeda e fuso horário por tenant.
+
+---
+
+# Módulo SIEM
+
+Base: `/api/v1/siem`
+
+```http
+GET    /siem
+GET    /siem/:id
+POST   /siem
+PATCH  /siem/:id
+DELETE /siem/:id
+```
+
+Eventos de segurança com exportação em formato CEF.
+
+---
+
+# Módulo Tenants
+
+Base: `/api/v1/tenants`
+
+```http
+GET    /tenants
+GET    /tenants/:id
+POST   /tenants
+PATCH  /tenants/:id
+DELETE /tenants/:id
+```
+
+---
+
+# Módulo Admin (Painel Local)
+
+Base: `/api/v1/admin`
 
 ```http
 GET /admin/dashboard
-```
-
----
-
-## Motoristas
-
-```http
 GET /admin/drivers
-```
-
----
-
-## Passageiros
-
-```http
 GET /admin/passengers
-```
-
----
-
-## Corridas
-
-```http
 GET /admin/rides
-```
-
----
-
-## Financeiro
-
-```http
 GET /admin/financial
-```
-
----
-
-## Relatórios
-
-```http
 GET /admin/reports
 ```
 
 ---
 
-# Módulo Painel Master
+# Módulo Master (Painel Global)
 
-Base:
+Base: `/api/v1/master`
 
-```http
-/api/v1/master
-```
-
-Acesso exclusivo da TechDriver.
-
----
-
-## Dashboard Global
+Acesso exclusivo para roles `MASTER_ADMIN` e `SUPER_ADMIN`.
 
 ```http
 GET /master/dashboard
-```
-
----
-
-## Tenants
-
-```http
 GET /master/tenants
 POST /master/tenants
-PUT /master/tenants/:id
-```
-
----
-
-## Franquias
-
-```http
+PUT  /master/tenants/:id
 GET /master/franchises
 POST /master/franchises
-```
-
----
-
-## White Labels
-
-```http
 GET /master/whitelabels
 POST /master/whitelabels
-```
-
----
-
-## Cidades
-
-```http
 GET /master/cities
 POST /master/cities
-```
-
----
-
-## Financeiro Global
-
-```http
 GET /master/financial
+GET /master/audit
 ```
 
 ---
 
-## Auditoria
+# Módulo Webhooks
+
+Base: `/api/v1/webhooks`
 
 ```http
-GET /master/audit
+POST /webhooks          → entrada de webhooks externos (Asaas)
+GET  /webhooks
+GET  /webhooks/:id
+```
+
+---
+
+# Módulo Health
+
+Base: `/api/v1/health`
+
+```http
+GET /health   → status da API (PostgreSQL, Redis, memória)
 ```
 
 ---
 
 # WebSocket
 
-Canal de comunicação em tempo real.
-
----
+Implementado com `socket.io` via `@nestjs/websockets`. Conectar em `ws://host:3001` (ou via proxy Vite `/socket.io`).
 
 ## Eventos Motorista
 
@@ -700,8 +669,6 @@ driver.online
 driver.offline
 driver.location
 ```
-
----
 
 ## Eventos Corrida
 
@@ -713,8 +680,6 @@ ride.completed
 ride.cancelled
 ```
 
----
-
 ## Eventos Passageiro
 
 ```text
@@ -723,79 +688,32 @@ passenger.notification
 
 ---
 
-# Webhooks
-
-Integrações externas.
-
----
-
-## Pagamento Aprovado
-
-```http
-POST /webhooks/payment-approved
-```
-
----
-
-## Pagamento Recusado
-
-```http
-POST /webhooks/payment-failed
-```
-
----
-
-## Saque Processado
-
-```http
-POST /webhooks/withdraw-processed
-```
-
----
-
 # Segurança da API
 
-Obrigatório:
-
-* JWT
-* Refresh Token
-* HTTPS
-* Rate Limiting
-* Auditoria
-* Logs
-* Proteção contra ataques de força bruta
+* JWT + Refresh Token
+* HTTPS obrigatório em produção (TLS 1.3)
+* Rate Limiting via ThrottlerGuard global (100 req/min)
+* Proteção anti brute-force nos endpoints de login
+* Anti-enumeração: `forgot-password` sempre responde com sucesso
+* Validação de payload com `class-validator` e `class-transformer`
+* Helmet habilitado para headers de segurança
+* CORS restrito ao domínio configurado em `FRONTEND_URL`
 
 ---
 
 # Regras da API
 
-API-001
+**API-001** — O `tenant_id` é sempre extraído do JWT, nunca aceito pelo body/query.
 
-Toda requisição autenticada deve possuir tenant_id válido.
+**API-002** — Nenhum endpoint retorna dados de outro tenant.
 
----
+**API-003** — Toda operação financeira gera registro de auditoria em `audit_logs`.
 
-API-002
+**API-004** — Toda corrida mantém histórico completo e imutável.
 
-Nenhum endpoint pode retornar dados de outro tenant.
+**API-005** — Toda alteração administrativa gera log.
 
----
-
-API-003
-
-Toda operação financeira deve gerar auditoria.
-
----
-
-API-004
-
-Toda corrida deve gerar histórico completo.
-
----
-
-API-005
-
-Toda alteração administrativa deve gerar log.
+**API-006** — Roles `MASTER_ADMIN` e `SUPER_ADMIN` têm `tenantId: null` e operam globalmente.
 
 ---
 

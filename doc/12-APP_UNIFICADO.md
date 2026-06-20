@@ -2,9 +2,9 @@
 
 # Aplicativo Unificado TechDriver
 
-Versão: 2.0
+Versão: 3.0
 
-Status: Oficial
+Status: Oficial — em desenvolvimento (mobile/)
 
 Documento Classificado: Produto
 
@@ -40,8 +40,11 @@ Toda a operação será realizada através de um único aplicativo inteligente.
 Ao instalar o aplicativo, o usuário poderá escolher:
 
 ```text id="a1x2y3"
+Tela de boas vindas
 Entrar
 Criar Conta
+País
+selecionar Estado
 Selecionar Cidade
 ```
 
@@ -73,30 +76,46 @@ Android 10+
 Versão mínima:
 
 ```text id="h1i2j3"
-iOS 16+
+iOS 14+
 ```
 
 ---
 
-# Tecnologia Oficial
+# Tecnologia Implementada
 
-```text id="k4l5m6"
-React Native
-TypeScript
+```text
+Expo SDK 52
+React Native 0.76
+TypeScript 5.3
+Expo Router 4 (navegação file-based)
+```
+
+Dependências principais:
+
+```text
+expo-location        — geolocalização em tempo real
+expo-notifications   — push notifications (FCM)
+expo-secure-store    — armazenamento seguro de tokens
+expo-image-picker    — upload de documentos/fotos
+react-native-maps    — mapa e rastreamento
+socket.io-client 4   — comunicação em tempo real
+axios                — HTTP client (API REST)
 ```
 
 ---
 
 # Arquitetura Mobile
 
-```text id="n7o8p9"
-App
+```text
+App (Expo Router)
  ↓
-API Gateway
+axios → /api/v1 (REST)
+ ↓ ou
+socket.io-client → WebSocket
  ↓
-Backend TechDriver
+Backend NestJS (porta 3001)
  ↓
-Banco de Dados
+PostgreSQL + Redis
 ```
 
 ---
@@ -571,7 +590,7 @@ Toda movimentação financeira deverá ser registrada e auditada.
 
 ---
 
-# Roadmap Mobile Futuro
+# Roadmap Mobile 
 
 ## Fase 2
 
@@ -622,3 +641,6 @@ Sistema visual branco gel + roxo brilhante,
 ![alt text](image-4.png)
 
 que posa ser editado
+
+usar as skill frontend designer para desenvolver o melhor 
+designer de frontend do mundo

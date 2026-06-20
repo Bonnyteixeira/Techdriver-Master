@@ -202,10 +202,27 @@ Obrigatório para:
 
 # Docker Compose
 
-Utilizado para:
+Implementado na raiz do projeto (`docker-compose.yml`).
 
-* Ambiente local
-* Homologação
+Serviços:
+
+| Serviço | Imagem | Porta |
+|---|---|---|
+| postgres | postgres:16-alpine | 5432 |
+| redis | redis:7-alpine | 6379 |
+| backend | ./backend/Dockerfile | 3001 |
+| frontend | ./Dockerfile (nginx) | 3000 |
+
+Comandos:
+
+```bash
+docker compose up -d --build   # subir tudo
+docker compose logs -f         # acompanhar logs
+docker compose down            # derrubar
+docker compose down -v         # reset total (apaga volumes)
+```
+
+Em produção via Docker, o nginx faz proxy reverso de `/api/v1` para o container `backend:3001`.
 
 ---
 
@@ -226,39 +243,45 @@ Preparar estrutura para futura migração.
 
 # Backend
 
-Tecnologia oficial:
+Tecnologia implementada:
 
 ```text
-Node.js
-NestJS
+Node.js + NestJS 10 + TypeScript 5
+PostgreSQL 16 (TypeORM 0.3)
+Redis 7 (ioredis 5)
+Socket.io 4
 ```
+
+Porta padrão: **3001**
 
 ---
 
-# Frontend
+# Frontend / Painel Master
 
-Tecnologia oficial:
+Tecnologia implementada:
 
 ```text
-React
-Vite
-TailwindCSS
+React 19 + Vite 6 + TypeScript
 ```
+
+Dev: porta 5173 com proxy para o backend (`/api` e `/socket.io`)
+Produção: build estático servido por nginx na porta 3000
 
 ---
 
-# Aplicativo
+# Aplicativo Mobile
 
-Tecnologia oficial:
+Tecnologia implementada:
 
 ```text
-React Native
+Expo SDK 52 + React Native 0.76
+Expo Router 4 (file-based)
 ```
 
 Compatível com:
 
-* Android
-* iOS
+* Android 10+
+* iOS 14+
 
 ---
 

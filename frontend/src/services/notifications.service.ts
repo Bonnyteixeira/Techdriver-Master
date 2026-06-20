@@ -32,3 +32,5 @@ export async function marcarComoLida(id: string): Promise<Notification> {
 export async function marcarTodasComoLidas(): Promise<void> {
   await api.patch("/notifications/read-all");
 }
+
+export const notificacoesService = {};

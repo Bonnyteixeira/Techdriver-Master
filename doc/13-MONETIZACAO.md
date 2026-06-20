@@ -2,9 +2,9 @@
 
 # Estratégia de Monetização – TechDriver
 
-Versão: 2.0
+Versão: 2.1
 
-Status: Oficial
+Status: Oficial — modelos implementados no backend (billing-plans, royalties)
 
 Documento Classificado: Estratégico
 
@@ -182,15 +182,15 @@ Cobrada na entrada da franquia.
 
 # Royalties
 
-Cobrança recorrente.
+Implementado via módulo `franchisees` + `royalties`.
 
----
+Cálculo automático via endpoint `POST /franchisees/royalty/:tenantId/calculate`.
 
 ## Modelos
 
 ### Percentual
 
-Baseado no faturamento.
+Baseado no faturamento da franquia.
 
 ---
 
@@ -282,16 +282,30 @@ A TechDriver poderá operar cidades diretamente.
 
 ---
 
+# Gateway de Pagamento
+
+Implementado com **Asaas** (integração via módulo `webhooks`).
+
+Webhooks recebidos em `POST /webhooks`:
+
+* Pagamento aprovado
+* Pagamento recusado
+* Saque processado
+
+---
+
 # Receitas Financeiras
 
 Receitas relacionadas aos pagamentos.
 
----
+## Implementado
+
+* Carteira digital do motorista (módulo `wallets`)
+* Saque via PIX (solicitação registrada, processamento via Asaas)
 
 ## Possibilidades Futuras
 
 * Intermediação financeira
-* Carteira digital
 * Antecipação de recebíveis
 
 ---

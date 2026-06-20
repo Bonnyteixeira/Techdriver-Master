@@ -114,14 +114,15 @@ País
 
 # Status da Franquia
 
+O status da franquia é controlado pelo campo `status` da entidade `Tenant` (TenantStatus):
+
 ```text
-PENDENTE
-EM_ANALISE
-APROVADA
-ATIVA
-SUSPENSA
-BLOQUEADA
-ENCERRADA
+PENDENTE    — recém criada, aguardando aprovação
+EM_ANALISE  — documentação em análise
+ATIVO       — operando normalmente
+SUSPENSO    — operação temporariamente suspensa (motivo registrado em suspension_reason)
+BLOQUEADO   — bloqueada por descumprimento contratual
+ENCERRADO   — contrato encerrado (dados preservados, soft delete)
 ```
 
 ---
@@ -140,13 +141,12 @@ Configurável pela franqueadora.
 
 # Administradores da Franquia
 
-Perfis:
+Perfis disponíveis (implementados no sistema):
 
 ```text
-TENANT_ADMIN
-MANAGER
-SUPERVISOR
-OPERADOR
+TENANT_ADMIN  — administrador principal da franquia
+MANAGER       — gerente operacional
+FRANCHISEE    — acesso ao portal do franqueado (dashboard + royalties)
 ```
 
 ---
@@ -251,7 +251,18 @@ Combinação dos modelos.
 
 # Royalties
 
-A TechDriver poderá cobrar:
+Implementado no módulo `franchisees` + `royalties`.
+
+A TechDriver cobra via endpoints:
+
+```http
+GET   /franchisees/royalty/:tenantId           → ver configuração
+PATCH /franchisees/royalty/:tenantId           → atualizar %
+POST  /franchisees/royalty/:tenantId/calculate → calcular e registrar royalties do período
+GET   /franchisees/:tenantId/royalties         → histórico de cobranças
+```
+
+Modelos disponíveis:
 
 * Percentual sobre faturamento
 * Taxa fixa mensal

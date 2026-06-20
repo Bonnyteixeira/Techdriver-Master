@@ -34,7 +34,6 @@ import { I18nModule } from './i18n/i18n.module';
 import { SiemModule } from './siem/siem.module';
 import { EmailModule } from './email/email.module';
 import { LeadsModule } from './leads/leads.module';
-import { WebsiteContentModule } from './website-content/website-content.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { ContractsModule } from './contracts/contracts.module';
@@ -128,9 +127,6 @@ import { RoyaltiesModule } from './royalties/royalties.module';
 
     // Leads — captura pública de contatos e candidaturas do site institucional
     LeadsModule,
-
-    // CMS do site institucional — conteúdo editável via painel master
-    WebsiteContentModule,
 
     // Webhooks externos — Asaas pagamentos
     WebhooksModule,

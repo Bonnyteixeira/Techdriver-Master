@@ -179,7 +179,9 @@ Configurável.
 
 # MFA
 
-Obrigatório para:
+Implementado com TOTP via **speakeasy** + QR Code via **qrcode**.
+
+Obrigatório para (sistema emite aviso `mfaSetupRequired` no login):
 
 ```text
 MASTER_ADMIN
@@ -187,15 +189,7 @@ SUPER_ADMIN
 FINANCIAL_ADMIN
 ```
 
----
-
-Opcional para:
-
-```text
-TENANT_ADMIN
-DRIVER
-PASSENGER
-```
+Opcional para os demais roles. O login de `MASTER_ADMIN` sem MFA configurado é permitido (não bloqueia o acesso, apenas sinaliza que o setup é necessário).
 
 ---
 
@@ -215,17 +209,13 @@ Requisitos mínimos:
 
 # Hash de Senhas
 
-Obrigatório:
+Implementado com **bcryptjs** (fator de custo 12):
 
 ```text
-Argon2id
+bcryptjs — cost factor 12
 ```
 
-Alternativa:
-
-```text
-bcrypt
-```
+> Argon2id está no roadmap para versões futuras mas não está implementado.
 
 ---
 
@@ -241,20 +231,28 @@ Permitir:
 
 # RBAC
 
-Controle de acesso baseado em papéis.
+Controle de acesso baseado em papéis. Implementado via `RolesGuard` + decorator `@Roles()` em cada endpoint.
 
 Perfis:
 
 ```text
-MASTER_ADMIN
-SUPER_ADMIN
-FINANCIAL_ADMIN
-SUPPORT_ADMIN
-AUDITOR_ADMIN
-TENANT_ADMIN
-MANAGER
-DRIVER
-PASSENGER
+MASTER_ADMIN     — acesso total global, sem restrição de tenant
+SUPER_ADMIN      — acesso global com restrições configuráveis
+FINANCIAL_ADMIN  — módulos financeiros globais
+SUPPORT_ADMIN    — operacional e suporte
+AUDITOR_ADMIN    — somente leitura e auditoria
+TENANT_ADMIN     — administração completa do próprio tenant
+MANAGER          — gerência dentro do tenant
+FRANCHISEE       — portal do franqueado (dados do próprio tenant)
+DRIVER           — motorista no app mobile
+PASSENGER        — passageiro no app mobile
+```
+
+Constantes auxiliares disponíveis em `roles.enum.ts`:
+
+```typescript
+MASTER_ROLES = [MASTER_ADMIN, SUPER_ADMIN]
+ADMIN_ROLES  = [MASTER_ADMIN, SUPER_ADMIN, FINANCIAL_ADMIN, SUPPORT_ADMIN, AUDITOR_ADMIN]
 ```
 
 ---
@@ -431,7 +429,9 @@ Monitorar:
 
 # SIEM
 
-Preparar integração futura com:
+Módulo SIEM implementado (`/api/v1/siem`) com exportação de eventos de segurança em formato CEF.
+
+Integração futura planejada com:
 
 ```text
 Wazuh

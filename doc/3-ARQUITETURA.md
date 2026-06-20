@@ -2,9 +2,9 @@
 
 # Arquitetura do Sistema TechDriver
 
-Versão: 1.0
+Versão: 2.0
 
-Status: Planejamento Arquitetural
+Status: Implementado (em desenvolvimento contínuo)
 
 ---
 
@@ -240,16 +240,21 @@ Refresh Token
 
 # Controle de Permissões
 
-RBAC
+RBAC implementado via `RolesGuard` + decorator `@Roles()`.
 
 Perfis:
 
 ```text
-MASTER_ADMIN
-TENANT_ADMIN
-MANAGER
-DRIVER
-PASSENGER
+MASTER_ADMIN     (tenant_id: null — global)
+SUPER_ADMIN      (tenant_id: null — global)
+FINANCIAL_ADMIN  (tenant_id: null — global)
+SUPPORT_ADMIN    (tenant_id: null — global)
+AUDITOR_ADMIN    (tenant_id: null — global)
+TENANT_ADMIN     (scoped ao tenant)
+MANAGER          (scoped ao tenant)
+FRANCHISEE       (scoped ao tenant)
+DRIVER           (app mobile)
+PASSENGER        (app mobile)
 ```
 
 ---
@@ -485,59 +490,84 @@ Sem necessidade de reestruturação arquitetural.
 
 ---
 
-# Stack Recomendada
+# Stack Implementada
 
-## Frontend
+## Painel Master (frontend/)
 
-* React
-* Vite
-* TailwindCSS
+* React 19 + Vite 6
+* TypeScript
+* React Router DOM 6
+* Lucide React (ícones)
+* Axios (HTTP client)
+* Socket.io-client (WebSocket)
+* Dev server: porta 5173 (`npm run dev` na raiz)
+* Build: `npm run build` → `dist/`
 
 ---
 
-## Aplicativo
+## Aplicativo Mobile (mobile/)
 
-* React Native
+* Expo SDK 52
+* React Native 0.76
+* Expo Router 4 (file-based routing)
+* react-native-maps
+* expo-location, expo-notifications, expo-secure-store
+* Socket.io-client 4
+* Axios
 
 ---
 
-## Backend
+## Backend (backend/)
 
-* Node.js
-* NestJS
+* Node.js + NestJS 10
+* TypeScript 5
+* TypeORM 0.3 + PostgreSQL 16
+* Passport + JWT (access 15min + refresh 7d)
+* speakeasy + qrcode (MFA/TOTP)
+* bcryptjs (hash de senhas, cost 12)
+* Socket.io + @nestjs/websockets (tempo real)
+* firebase-admin (FCM — push notifications)
+* ioredis (cache + filas)
+* Resend (e-mail transacional)
+* @nestjs/swagger (documentação automática)
+* helmet + ThrottlerGuard (segurança)
+* Porta: 3001
 
 ---
 
 ## Banco de Dados
 
-* PostgreSQL
+* PostgreSQL 16
+* Estratégia: banco único com `tenant_id` em todas as tabelas operacionais
+* `synchronize: false` em produção — alterações via migrations TypeORM
+* Soft delete (`DeleteDateColumn`) em todas as entidades críticas
 
 ---
 
-## Cache
+## Cache / Filas
 
-* Redis
+* Redis 7
+* Usado via ioredis para sessões, blacklist de tokens e filas de processamento
 
 ---
 
 ## Tempo Real
 
-* WebSocket
+* Socket.io (servidor no backend NestJS)
+* Frontend conecta via proxy Vite em dev (`/socket.io → localhost:3001`)
 
 ---
 
-## Armazenamento
+## Infraestrutura (docker-compose.yml na raiz)
 
-* S3 Compatible Storage
+```text
+postgres:16-alpine   → porta 5432
+redis:7-alpine       → porta 6379
+backend (NestJS)     → porta 3001
+frontend (nginx)     → porta 3000 (build de produção)
+```
 
----
-
-## Infraestrutura
-
-* Docker
-* Docker Compose
-* CI/CD
-* Cloud Provider
+Subir tudo: `docker compose up -d --build`
 
 ---
 

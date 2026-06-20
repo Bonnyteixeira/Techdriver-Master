@@ -2,9 +2,9 @@
 
 # Modelagem de Banco de Dados - TechDriver
 
-Versão: 1.0
+Versão: 2.0
 
-Status: Planejamento
+Status: Implementado
 
 ---
 
@@ -105,43 +105,28 @@ updated_at
 
 ---
 
-# Entidade: Roles
+# Roles (enum na tabela users)
 
-Perfis de acesso.
+Não existe tabela separada de roles. O campo `role` é um enum direto na entidade `users`.
 
-Campos:
-
-```text
-id
-name
-description
-```
-
-Perfis padrão:
+Cada usuário possui exatamente **um** role:
 
 ```text
-MASTER_ADMIN
-TENANT_ADMIN
-MANAGER
-DRIVER
-PASSENGER
+MASTER_ADMIN     — controle total global (sem tenant_id)
+SUPER_ADMIN      — acesso global com restrições configuráveis (sem tenant_id)
+FINANCIAL_ADMIN  — acesso apenas ao financeiro global (sem tenant_id)
+SUPPORT_ADMIN    — acesso operacional e suporte (sem tenant_id)
+AUDITOR_ADMIN    — leitura e auditoria global (sem tenant_id)
+TENANT_ADMIN     — administrador de uma operação/franquia/white-label
+MANAGER          — gerente dentro de um tenant
+FRANCHISEE       — portal do franqueado
+DRIVER           — motorista (app mobile)
+PASSENGER        — passageiro (app mobile)
 ```
 
----
+Roles de nível global (`MASTER_ADMIN`, `SUPER_ADMIN`, `FINANCIAL_ADMIN`, `SUPPORT_ADMIN`, `AUDITOR_ADMIN`) têm `tenant_id = null`.
 
-# Entidade: UserRoles
-
-Relacionamento.
-
-Campos:
-
-```text
-id
-user_id
-role_id
-```
-
-Permite múltiplos perfis por usuário.
+> **Nota sobre multi-perfil (RN-006):** O app mobile suporta que o mesmo e-mail atue como passageiro e motorista, porém através de dois registros separados: a entidade `passageiros` e a entidade `motoristas`, ambas referenciando o mesmo `user_id`. A troca de perfil no app alterna a visão, não o role do usuário.
 
 ---
 
@@ -275,32 +260,48 @@ created_at
 
 ---
 
-# Entidade: Rides
+# Entidade: Corridas
 
-Corridas.
+Tabela: `corridas`
 
 Campos:
 
 ```text
-id
-tenant_id
-passenger_id
-driver_id
-origin_address
-destination_address
-origin_lat
-origin_lng
-destination_lat
-destination_lng
-distance
-duration
-fare
-status
-requested_at
-started_at
-finished_at
-created_at
-updated_at
+id                          uuid PK
+tenant_id                   uuid — isolamento por operação
+passageiro_id               uuid
+motorista_id                uuid (nullable — ainda não atribuído)
+veiculo_id                  uuid (nullable)
+status                      enum CorridaStatus
+origem_endereco             text
+origem_lat / origem_lng     decimal(10,7)
+destino_endereco            text
+destino_lat / destino_lng   decimal(10,7)
+distancia_km                decimal(8,2)
+duracao_minutos             int
+tarifa_base                 decimal(10,2)
+tarifa_dinamica_multiplicador decimal(4,2) default 1
+valor_total                 decimal(10,2)
+comissao_plataforma         decimal(10,2)
+valor_motorista             decimal(10,2)
+pagamento_metodo            enum PagamentoMetodo
+pagamento_status            enum PagamentoStatus
+rating_passageiro           decimal(2,1)
+rating_motorista            decimal(2,1)
+comentario_passageiro       text
+cancelamento_motivo         enum CancelamentoMotivo
+cancelamento_descricao      text
+aceito_at / iniciado_at / finalizado_at / cancelado_at  timestamps
+created_at / updated_at
+```
+
+Enums relacionados:
+
+```text
+PagamentoMetodo: PIX | CARTAO_CREDITO | CARTAO_DEBITO | CARTEIRA_DIGITAL | DINHEIRO
+PagamentoStatus: PENDENTE | APROVADO | RECUSADO | ESTORNADO
+CancelamentoMotivo: PASSAGEIRO_CANCELOU | MOTORISTA_CANCELOU | TEMPO_ESGOTADO |
+                    PROBLEMA_TECNICO | MOTORISTA_NAO_ENCONTRADO
 ```
 
 ---
@@ -308,13 +309,14 @@ updated_at
 # Status das Corridas
 
 ```text
-REQUESTED
-SEARCHING_DRIVER
-DRIVER_ASSIGNED
-DRIVER_ARRIVING
-IN_PROGRESS
-COMPLETED
-CANCELLED
+SOLICITADA          — corrida criada pelo passageiro
+BUSCANDO_MOTORISTA  — sistema procurando motorista disponível
+MOTORISTA_ACEITO    — motorista aceitou a corrida
+MOTORISTA_A_CAMINHO — motorista se deslocando até o passageiro
+MOTORISTA_CHEGOU    — motorista chegou ao ponto de embarque
+EM_ANDAMENTO        — corrida em execução
+FINALIZADA          — corrida concluída com sucesso
+CANCELADA           — cancelada pelo passageiro, motorista ou sistema
 ```
 
 ---

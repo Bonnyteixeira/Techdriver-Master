@@ -2,9 +2,9 @@
 
 # TechDriver – Product Requirements Document
 
-Versão: 1.0
+Versão: 2.0
 
-Status: Em Desenvolvimento
+Status: Em Desenvolvimento — backend e Painel Master implementados, mobile em desenvolvimento
 
 ---
 
@@ -114,7 +114,7 @@ Compatível com:
 
 ## Etapa 1
 
-Selecionar cidade de operação.
+Selecionar, País, Estado e cidade de operação.
 
 Exemplo:
 
@@ -147,11 +147,9 @@ Cadastro
 
 ---
 
-# 8. Perfis de Usuário
+# 8. Perfis de Usuário (Roles)
 
-## Passageiro
-
-Permissões:
+## Passageiro (PASSENGER)
 
 * Solicitar corridas
 * Agendar corridas
@@ -160,28 +158,41 @@ Permissões:
 
 ---
 
-## Motorista
+## Motorista (DRIVER)
 
-Permissões:
-
-* Receber corridas
-* Aceitar corridas
-* Gerenciar ganhos
+* Receber e aceitar corridas
+* Gerenciar ganhos e carteira digital
 * Solicitar saques
 
 ---
 
-## Administrador Local
+## Gerente da Operação (MANAGER)
 
-Permissões:
-
-* Gestão operacional da cidade
+* Gestão operacional do tenant
 
 ---
 
-## Administrador Master
+## Administrador do Tenant (TENANT_ADMIN)
 
-Permissões totais sobre a plataforma.
+* Administração completa da própria operação/franquia/white-label
+
+---
+
+## Franqueado (FRANCHISEE)
+
+* Acesso ao portal do franqueado: dashboard, financeiro e royalties da própria franquia
+
+---
+
+## Administradores Globais (sem tenant_id)
+
+| Role | Acesso |
+|---|---|
+| MASTER_ADMIN | Total — sem restrições |
+| SUPER_ADMIN | Total com restrições configuráveis |
+| FINANCIAL_ADMIN | Módulos financeiros globais |
+| SUPPORT_ADMIN | Operacional e suporte |
+| AUDITOR_ADMIN | Somente leitura e auditoria |
 
 ---
 

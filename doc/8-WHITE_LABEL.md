@@ -132,13 +132,15 @@ País
 
 # Status do White Label
 
+Controlado pelo campo `status` da entidade `Tenant` (mesmo enum usado pelas franquias):
+
 ```text
-EM_ANALISE
-APROVADO
-ATIVO
-SUSPENSO
-BLOQUEADO
-ENCERRADO
+PENDENTE    — recém provisionado, aguardando aprovação
+EM_ANALISE  — documentação em revisão
+ATIVO       — operando normalmente
+SUSPENSO    — suspenso temporariamente (motivo em suspension_reason)
+BLOQUEADO   — bloqueado por descumprimento contratual
+ENCERRADO   — encerrado (dados históricos preservados)
 ```
 
 ---
@@ -185,21 +187,27 @@ Tela inicial personalizada.
 
 ---
 
-## Cores
+## Cores e Tipografia
 
-Configurações:
+Campos implementados na entidade `Tenant` e gerenciados pelo módulo `branding` (`/api/v1/branding`):
 
 ```text
-Cor Primária
-Cor Secundária
-Cor de Destaque
+primaryColor    — cor primária (default: #0055FF)
+secondaryColor  — cor secundária (default: #111111)
+accentColor     — cor de destaque
+fontFamily      — família tipográfica (default: Inter)
 ```
 
 ---
 
-## Tipografia
+## Identidade Visual Completa
 
-Seleção de fontes homologadas.
+```text
+appName    — nome do aplicativo
+logoUrl    — URL do logotipo
+iconUrl    — URL do ícone do app
+splashUrl  — URL da splash screen
+```
 
 ---
 

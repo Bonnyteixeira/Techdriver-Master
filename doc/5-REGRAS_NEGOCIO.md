@@ -2,9 +2,9 @@
 
 # Regras de Negócio - TechDriver
 
-Versão: 1.0
+Versão: 2.0
 
-Status: Oficial
+Status: Oficial — atualizado com implementação real
 
 ---
 
@@ -95,25 +95,20 @@ Compatível com:
 
 # RN-006 — Multi Perfil
 
-O mesmo usuário poderá possuir:
+O mesmo e-mail (mesmo `user_id`) poderá estar associado a:
 
-* Perfil Passageiro
-* Perfil Motorista
+* Um registro na tabela `passageiros`
+* Um registro na tabela `motoristas`
 
-Utilizando a mesma conta.
+Ambos apontando para o mesmo usuário. O `role` na tabela `users` é único (ex.: `DRIVER`), mas as entidades separadas permitem que o usuário acumule histórico nos dois modos.
 
 ---
 
 # RN-007 — Alternância de Perfil
 
-O usuário poderá alternar entre perfis sem necessidade de novo login.
+O app mobile alterna entre **Modo Passageiro** e **Modo Motorista** sem novo login.
 
-Exemplo:
-
-```text
-Modo Passageiro
-Modo Motorista
-```
+A troca é feita no lado do cliente — o token JWT permanece o mesmo. O backend valida as entidades `passageiros` ou `motoristas` conforme o contexto da requisição.
 
 ---
 
@@ -147,15 +142,15 @@ Campos obrigatórios:
 
 Nenhum motorista poderá operar sem aprovação.
 
-Status válidos:
+Status válidos (implementados na entidade `motoristas`):
 
 ```text
-PENDENTE
-EM_ANALISE
-APROVADO
-REJEITADO
-SUSPENSO
-BLOQUEADO
+PENDENTE    — recém cadastrado, aguardando análise
+EM_ANALISE  — documentos em revisão
+APROVADO    — aprovado, pode receber corridas
+REJEITADO   — cadastro recusado
+SUSPENSO    — temporariamente impedido de operar
+BLOQUEADO   — impedido permanentemente
 ```
 
 ---
