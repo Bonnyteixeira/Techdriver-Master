@@ -120,7 +120,7 @@ const Sidebar: React.FC = () => {
       {/* MENU */}
       <div className="flex-1 py-8 px-3 space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar">
 
-        <button onClick={() => navigate("/dashboard-corporativo")} className={buttonClass}>
+        <button onClick={() => navigate("/dashboard-corporativo/visao-geral")} className={buttonClass}>
           <Building2 className="w-5 h-5 text-white" />
           {!isCollapsed && "Dashboard Corporativo"}
         </button>
