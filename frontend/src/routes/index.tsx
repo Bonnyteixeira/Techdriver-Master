@@ -12,11 +12,11 @@ import App from "../App";
    DASHBOARD CORPORATIVO
 ====================================================== */
 import DashboardCorporativo from "../modules/dashboard-corporativo/pages/DashboardCorporativo";
-import VisaoGeral from "../modules/dashboard-corporativo/pages/VisaoGeral";
-import DashboardOperacional from "../modules/dashboard-corporativo/pages/DashboardOperacional";
-import DashboardFinanceiro from "../modules/dashboard-corporativo/pages/DashboardFinanceiro";
-import DashboardExpansao from "../modules/dashboard-corporativo/pages/DashboardExpansao";
-import DashboardInteligencia from "../modules/dashboard-corporativo/pages/DashboardInteligencia";
+import ResumoFinanceiro from "../modules/dashboard-corporativo/pages/resumo-financeiro";
+import MapaExpansao from "../modules/dashboard-corporativo/pages/mapa-expansao";
+import AlertasSistema from "../modules/dashboard-corporativo/pages/alertas-sistema";
+import IndicadoresMobilidade from "../modules/dashboard-corporativo/pages/indicadores-mobilidade";
+import HeatmapResumido from "../modules/dashboard-corporativo/pages/heatmap-resumido";
 
 /* ======================================================
    CENTRAL OPERACIONAL LIVE
@@ -59,16 +59,20 @@ import CorridasTempoRealTrajeto from "../modules/corridas-tempo-real/pages/traje
    EXPANSÃO & VENDAS
 ====================================================== */
 import ExpansaoVendas from "../modules/expansao-vendas/pages/ExpansaoVendas";
-import DashboardComercial from "../modules/expansao-vendas/pages/DashboardComercial";
-import Leads from "../modules/expansao-vendas/pages/Leads";
-import PipelineComercial from "../modules/expansao-vendas/pages/PipelineComercial";
-import Propostas from "../modules/expansao-vendas/pages/Propostas";
-import Contratos from "../modules/expansao-vendas/pages/Contratos";
-import Implantacao from "../modules/expansao-vendas/pages/Implantacao";
-import FranquiasImplantacao from "../modules/expansao-vendas/pages/FranquiasImplantacao";
-import MetasComerciais from "../modules/expansao-vendas/pages/MetasComerciais";
-import AgendaComercial from "../modules/expansao-vendas/pages/AgendaComercial";
-import SimuladorFranquia from "../modules/expansao-vendas/pages/SimuladorFranquia";
+
+import Franquias from "../modules/expansao-vendas/pages/franquias";
+import FranquiasCadastro from "../modules/expansao-vendas/pages/franquias/cadastro";
+import FranquiasCobrancas from "../modules/expansao-vendas/pages/franquias/cobrancas";
+import FranquiasPerformance from "../modules/expansao-vendas/pages/franquias/performance";
+import PipelineVendas from "../modules/expansao-vendas/pages/franquias/pipeline-vendas";
+
+import WhiteLabel from "../modules/expansao-vendas/pages/white-label";
+import WhiteLabelClientesAtivos from "../modules/expansao-vendas/pages/white-label/clientes-ativos";
+import WhiteLabelPlanos from "../modules/expansao-vendas/pages/white-label/planos";
+import WhiteLabelSuporteDedicado from "../modules/expansao-vendas/pages/white-label/suporte-dedicado";
+
+import MarketingCorporativo from "../modules/expansao-vendas/pages/marketing-corporativo";
+import ProspecaoCorporativa from "../modules/expansao-vendas/pages/prospeccao-corporativa";
 
 /* ======================================================
    CENTRAL DE ATENDIMENTO
@@ -350,6 +354,10 @@ import SiemDashboard from "../modules/seguranca-risco/pages/siem-dashboard";
 ====================================================== */
 import IaLogs from "../modules/dinamica/pages/ia-logs";
 
+/* ======================================================
+   ROYALTY (em franquias)
+====================================================== */
+import RoyaltyFranquias from "../modules/expansao-vendas/pages/franquias/royalty";
 
 /* ======================================================
    INTERNACIONALIZAÇÃO
@@ -374,7 +382,7 @@ import Notificacoes from "../modules/sistema-configuracoes/pages/notificacoes";
 /* ======================================================
    LEADS DO SITE INSTITUCIONAL
 ====================================================== */
-import LeadsSite from "../modules/leads/pages";
+import Leads from "../modules/leads/pages";
 
 /* ======================================================
    PORTAL DO FRANQUEADO
@@ -433,13 +441,12 @@ const Router: React.FC = () => {
         <Route index element={<Navigate to="dashboard-corporativo" />} />
 
         {/* ===== DASHBOARD ===== */}
-        <Route path="dashboard-corporativo" element={<DashboardCorporativo />}>
-          <Route path="visao-geral"  element={<VisaoGeral />} />
-          <Route path="operacional"  element={<DashboardOperacional />} />
-          <Route path="financeiro"   element={<DashboardFinanceiro />} />
-          <Route path="expansao"     element={<DashboardExpansao />} />
-          <Route path="inteligencia" element={<DashboardInteligencia />} />
-        </Route>
+        <Route path="dashboard-corporativo" element={<DashboardCorporativo />} />
+        <Route path="dashboard-corporativo/resumo-financeiro" element={<ResumoFinanceiro />} />
+        <Route path="dashboard-corporativo/mapa-expansao" element={<MapaExpansao />} />
+        <Route path="dashboard-corporativo/alertas-sistema" element={<AlertasSistema />} />
+        <Route path="dashboard-corporativo/indicadores-mobilidade" element={<IndicadoresMobilidade />} />
+        <Route path="dashboard-corporativo/heatmap-resumido" element={<HeatmapResumido />} />
 
         {/* ===== CENTRAL OPERACIONAL LIVE ===== */}
         <Route path="central-operacional-live" element={<CentralOperacionalLive />} />
@@ -475,16 +482,20 @@ const Router: React.FC = () => {
 
         {/* ===== EXPANSÃO & VENDAS ===== */}
         <Route path="expansao-vendas" element={<ExpansaoVendas />} />
-        <Route path="expansao-vendas/dashboard-comercial" element={<DashboardComercial />} />
-        <Route path="expansao-vendas/leads" element={<Leads />} />
-        <Route path="expansao-vendas/pipeline-comercial" element={<PipelineComercial />} />
-        <Route path="expansao-vendas/propostas" element={<Propostas />} />
-        <Route path="expansao-vendas/contratos" element={<Contratos />} />
-        <Route path="expansao-vendas/implantacao" element={<Implantacao />} />
-        <Route path="expansao-vendas/franquias-implantacao" element={<FranquiasImplantacao />} />
-        <Route path="expansao-vendas/metas-comerciais" element={<MetasComerciais />} />
-        <Route path="expansao-vendas/agenda-comercial" element={<AgendaComercial />} />
-        <Route path="expansao-vendas/simulador-franquia" element={<SimuladorFranquia />} />
+        <Route path="expansao-vendas/franquias" element={<Franquias />} />
+        <Route path="expansao-vendas/franquias/cadastro" element={<FranquiasCadastro />} />
+        <Route path="expansao-vendas/franquias/cobrancas" element={<FranquiasCobrancas />} />
+        <Route path="expansao-vendas/franquias/performance" element={<FranquiasPerformance />} />
+        <Route path="expansao-vendas/franquias/pipeline-vendas" element={<PipelineVendas />} />
+        <Route path="expansao-vendas/franquias/royalty" element={<RoyaltyFranquias />} />
+
+        <Route path="expansao-vendas/white-label" element={<WhiteLabel />} />
+        <Route path="expansao-vendas/white-label/clientes-ativos" element={<WhiteLabelClientesAtivos />} />
+        <Route path="expansao-vendas/white-label/planos" element={<WhiteLabelPlanos />} />
+        <Route path="expansao-vendas/white-label/suporte-dedicado" element={<WhiteLabelSuporteDedicado />} />
+
+        <Route path="expansao-vendas/marketing-corporativo" element={<MarketingCorporativo />} />
+        <Route path="expansao-vendas/prospeccao-corporativa" element={<ProspecaoCorporativa />} />
 
         {/* ===== CENTRAL DE ATENDIMENTO ===== */}
         <Route path="central-atendimento" element={<CentralAtendimento />} />
@@ -720,7 +731,7 @@ const Router: React.FC = () => {
         <Route path="marketplace/detalhes" element={<MarketplaceDetalhes />} />
 
         {/* ===== LEADS DO SITE ===== */}
-        <Route path="leads" element={<LeadsSite />} />
+        <Route path="leads" element={<Leads />} />
 
         {/* ===== MENSAGENS INTERNAS ===== */}
         <Route path="mensagens" element={<MensagensPage />} />
