@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 **/*.local.ts
+*.tsbuildinfo
 
 # Variáveis de ambiente — NUNCA commitar arquivos .env com segredos
 .env
