@@ -52,8 +52,9 @@ const Sidebar: React.FC = () => {
 
   // Classe padrão dos botões
   const buttonClass =
-    "group flex items-center gap-3 w-full px-4 py-2 rounded-xl " +
-    "bg-[#0055FF] text-white font-semibold border border-[#0047DD] shadow-md " +
+    `group flex items-center w-full py-1.5 rounded-xl ` +
+    `${isCollapsed ? "justify-center px-0" : "gap-2 px-3"} ` +
+    "bg-[#0055FF] text-white font-semibold text-xs border border-[#0047DD] shadow-md " +
     "hover:bg-[#1A6BFF] hover:border-[#3C82FF] " +
     "hover:shadow-[0_0_14px_#3C82FFAA] transition-all duration-200 " +
     "whitespace-nowrap";
@@ -61,8 +62,8 @@ const Sidebar: React.FC = () => {
   return (
     <aside
       className={`
-        ${isCollapsed ? "w-20" : "w-72"}
-        bg-neutral-200
+        ${isCollapsed ? "w-16" : "w-56"}
+        bg-neutral-200 dark:bg-neutral-950
         flex flex-col h-screen sticky top-0 shadow-xl z-[60]
         transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)]
         relative
@@ -96,7 +97,7 @@ const Sidebar: React.FC = () => {
           </div>
 
           {!isCollapsed && (
-            <h1 className="text-2xl font-bold text-neutral-800 tracking-tight leading-none whitespace-nowrap">
+            <h1 className="text-2xl font-bold text-neutral-800 dark:text-white tracking-tight leading-none whitespace-nowrap">
               Tech<span className="text-[#0055FF]">Driver</span>
             </h1>
           )}
@@ -118,7 +119,7 @@ const Sidebar: React.FC = () => {
       </div>
 
       {/* MENU */}
-      <div className="flex-1 py-8 px-3 space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar">
+      <div className={`flex-1 py-8 ${isCollapsed ? "px-2" : "px-3"} space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar`}>
 
         <button onClick={() => navigate("/dashboard-corporativo")} className={buttonClass}>
           <Building2 className="w-5 h-5 text-white" />

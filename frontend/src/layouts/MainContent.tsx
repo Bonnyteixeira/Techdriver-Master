@@ -8,8 +8,8 @@ const MainContent: React.FC<MainContentProps> = ({ children }) => {
   return (
     <main
       className="
-        flex-1 bg-[#0a0a0a] relative overflow-y-auto
-        flex flex-col p-12 
+        flex-1 bg-[#0a0a0a] relative overflow-y-auto custom-scrollbar
+        flex flex-col p-12
         pt-28     /* 🔵 espaço para não ficar atrás do Header */
       "
     >

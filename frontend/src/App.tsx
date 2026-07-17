@@ -4,8 +4,6 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from './layouts/Sidebar';
 import Header from './layouts/Header';
 import MainContent from './layouts/MainContent';
-import LeadNotificationFAB from './components/LeadNotificationFAB';
-import DriverNotificationFAB from './components/DriverNotificationFAB';
 
 const App: React.FC = () => {
   return (
@@ -27,10 +25,6 @@ const App: React.FC = () => {
         </MainContent>
 
       </div>
-
-      {/* FABs flutuantes — notificações em tempo real */}
-      <DriverNotificationFAB />
-      <LeadNotificationFAB />
 
     </div>
   );
