@@ -4,7 +4,7 @@
 
 Versão: 3.0
 
-Status: Oficial — em desenvolvimento (mobile/)
+Status: Oficial — planejado, implementação não iniciada (scaffold anterior em `mobile/` foi removido)
 
 Documento Classificado: Produto
 
@@ -81,16 +81,16 @@ iOS 14+
 
 ---
 
-# Tecnologia Implementada
+# Tecnologia Planejada
 
 ```text
-Expo SDK 52
-React Native 0.76
-TypeScript 5.3
-Expo Router 4 (navegação file-based)
+Expo (versão a definir)
+React Native
+TypeScript
+Expo Router (navegação file-based)
 ```
 
-Dependências principais:
+Dependências principais previstas:
 
 ```text
 expo-location        — geolocalização em tempo real

@@ -4,7 +4,7 @@
 
 Versão: 2.0
 
-Status: Em Desenvolvimento — backend e Painel Master implementados, mobile em desenvolvimento
+Status: Em Desenvolvimento — backend e Painel Master implementados, aplicativo mobile planejado (implementação não iniciada)
 
 ---
 

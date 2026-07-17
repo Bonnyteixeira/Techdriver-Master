@@ -6,10 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 TechDriver is a SaaS Multi-Tenant urban mobility platform. A single codebase serves multiple operation modes: own units, franchises, and White Label partners. Each city/operation is a **Tenant** — fully isolated data via `tenant_id` column on every operational table.
 
-The monorepo has four deployable apps:
+The monorepo has two deployable apps:
 - `backend/` — NestJS REST API + WebSocket (port 3001)
 - `frontend/` (root `vite.config.ts`) — React admin panel / Painel Master (port 5173)
-- `mobile/` — Expo/React Native unified passenger+driver app
+
+A unified Expo/React Native mobile app (passenger + driver) is planned but not yet started — the previous `mobile/` scaffold was removed.
 
 ---
 
@@ -40,15 +41,6 @@ npm run seed:prod          # from dist/ (prod)
 npm run dev                # Vite dev server — port 5173
 npm run build              # TypeScript compile + Vite bundle → dist/
 npm run preview            # preview the production build
-```
-
-### Mobile (Expo)
-```bash
-cd mobile
-npm start                  # Expo dev server
-npm run android
-npm run ios
-npm run type-check         # tsc --noEmit
 ```
 
 ### Full stack via Docker
@@ -86,7 +78,7 @@ Defined in `backend/src/roles/roles.enum.ts`:
 - `FINANCIAL_ADMIN`, `SUPPORT_ADMIN`, `AUDITOR_ADMIN` — master-level functional roles
 - `TENANT_ADMIN`, `MANAGER` — per-tenant administration
 - `FRANCHISEE` — franchise portal access
-- `DRIVER`, `PASSENGER` — end-user mobile roles
+- `DRIVER`, `PASSENGER` — end-user roles
 
 Guards: `RolesGuard` (`backend/src/common/guards/roles.guard.ts`) checks `@Roles()` decorator metadata.
 

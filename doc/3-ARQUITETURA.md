@@ -253,8 +253,8 @@ AUDITOR_ADMIN    (tenant_id: null — global)
 TENANT_ADMIN     (scoped ao tenant)
 MANAGER          (scoped ao tenant)
 FRANCHISEE       (scoped ao tenant)
-DRIVER           (app mobile)
-PASSENGER        (app mobile)
+DRIVER           (usuário final)
+PASSENGER        (usuário final)
 ```
 
 ---
@@ -505,15 +505,11 @@ Sem necessidade de reestruturação arquitetural.
 
 ---
 
-## Aplicativo Mobile (mobile/)
+## Aplicativo Mobile
 
-* Expo SDK 52
-* React Native 0.76
-* Expo Router 4 (file-based routing)
-* react-native-maps
-* expo-location, expo-notifications, expo-secure-store
-* Socket.io-client 4
-* Axios
+Status: planejado — implementação não iniciada (o scaffold anterior em `mobile/` foi removido).
+
+Stack prevista: Expo + React Native, react-native-maps, expo-location, expo-notifications, expo-secure-store, Socket.io-client, Axios.
 
 ---
 
