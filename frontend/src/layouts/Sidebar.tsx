@@ -139,9 +139,9 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Tarifas Dinâmicas"}
         </button>
 
-        <button onClick={() => navigate("/cidades")} className={buttonClass}>
+        <button onClick={() => navigate("/mapa-calor")} className={buttonClass}>
           <MapPin className="w-5 h-5 text-white" />
-          {!isCollapsed && "Cidades"}
+          {!isCollapsed && "Mapa de Calor"}
         </button>
 
         <button onClick={() => navigate("/operacoes-unidades")} className={buttonClass}>

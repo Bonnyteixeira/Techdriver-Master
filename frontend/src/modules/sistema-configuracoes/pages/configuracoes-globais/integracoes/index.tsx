@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { ArrowLeft, RefreshCw, CheckCircle, XCircle, AlertTriangle } from "lucide-react";
+import { ArrowLeft, RefreshCw, CheckCircle, XCircle, AlertTriangle, Save, Eye, EyeOff } from "lucide-react";
+import { settingsService } from "../../../../../services/settings.service";
 
 const TopNav = ({ pathname, navigate }: { pathname: string; navigate: (p: string) => void }) => {
   const buttons = [
@@ -60,6 +61,35 @@ const ConfigGlobaisIntegracoes: React.FC = () => {
   const { pathname } = useLocation();
   const [sincronizando, setSincronizando] = useState<string | null>(null);
 
+  const [mapsApiKey, setMapsApiKey] = useState("");
+  const [mapsKeyCarregada, setMapsKeyCarregada] = useState(false);
+  const [mapsKeyVisivel, setMapsKeyVisivel] = useState(false);
+  const [salvandoMapsKey, setSalvandoMapsKey] = useState(false);
+  const [mapsKeySalva, setMapsKeySalva] = useState(false);
+  const [mapsKeyErro, setMapsKeyErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    settingsService
+      .getAll()
+      .then((settings) => setMapsApiKey(settings.GOOGLE_MAPS_API_KEY ?? ""))
+      .catch(() => setMapsKeyErro("Não foi possível carregar as configurações."))
+      .finally(() => setMapsKeyCarregada(true));
+  }, []);
+
+  const salvarMapsApiKey = async () => {
+    setSalvandoMapsKey(true);
+    setMapsKeyErro(null);
+    try {
+      await settingsService.update({ GOOGLE_MAPS_API_KEY: mapsApiKey.trim() });
+      setMapsKeySalva(true);
+      setTimeout(() => setMapsKeySalva(false), 2000);
+    } catch {
+      setMapsKeyErro("Falha ao salvar a chave. Tente novamente.");
+    } finally {
+      setSalvandoMapsKey(false);
+    }
+  };
+
   const sincronizar = (id: string) => {
     setSincronizando(id);
     setTimeout(() => setSincronizando(null), 1200);
@@ -72,6 +102,43 @@ const ConfigGlobaisIntegracoes: React.FC = () => {
       <button onClick={() => navigate(-1)} className="flex items-center gap-2 mb-6 text-neutral-300 hover:text-white transition-all"><ArrowLeft size={22} /><span className="text-sm font-medium">Voltar</span></button>
       <h1 className="text-3xl font-bold mb-8">Configurações Globais — Integrações</h1>
       <TopNav pathname={pathname} navigate={navigate} />
+
+      <div className="mb-6 bg-neutral-900 border border-neutral-800 rounded-xl p-5">
+        <div className="flex items-center justify-between mb-1">
+          <h2 className="text-sm font-semibold text-white">Google Maps — Chave de API</h2>
+          {mapsKeySalva && <span className="flex items-center gap-1 text-green-400 text-xs"><CheckCircle size={12} /> Salvo com sucesso!</span>}
+        </div>
+        <p className="text-xs text-neutral-500 mb-4">
+          Chave usada pelo Mapa de Calor e demais recursos de mapa do painel. Necessária para exibir a distribuição geográfica da demanda.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[260px]">
+            <input
+              type={mapsKeyVisivel ? "text" : "password"}
+              value={mapsApiKey}
+              onChange={(e) => setMapsApiKey(e.target.value)}
+              placeholder={mapsKeyCarregada ? "Cole a chave da API do Google Maps" : "Carregando..."}
+              disabled={!mapsKeyCarregada}
+              className="w-full bg-neutral-800 border border-neutral-700 rounded-lg pl-3.5 pr-10 py-2.5 text-sm text-white font-mono outline-none focus:border-[#0055FF] disabled:opacity-50"
+            />
+            <button
+              type="button"
+              onClick={() => setMapsKeyVisivel((v) => !v)}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-white transition"
+            >
+              {mapsKeyVisivel ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </div>
+          <button
+            onClick={salvarMapsApiKey}
+            disabled={!mapsKeyCarregada || salvandoMapsKey}
+            className="flex items-center gap-2 px-5 py-2.5 bg-[#0055FF] text-white rounded-xl text-sm font-semibold hover:bg-[#1A6BFF] disabled:opacity-50 transition-all"
+          >
+            <Save size={14} /> {salvandoMapsKey ? "Salvando..." : "Salvar"}
+          </button>
+        </div>
+        {mapsKeyErro && <p className="mt-2 text-xs text-red-400 flex items-center gap-1"><XCircle size={12} /> {mapsKeyErro}</p>}
+      </div>
 
       {comErro > 0 && (
         <div className="mb-6 bg-red-900/20 border border-red-800/50 rounded-xl px-4 py-3 flex items-center gap-2 text-red-400 text-sm">

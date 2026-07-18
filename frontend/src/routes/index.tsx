@@ -294,11 +294,7 @@ import Contabilidade_Exportacoes from "../modules/contabilidade/pages/exportacoe
 /* ======================================================
    CIDADES
 ====================================================== */
-import CidadesIndex from "../modules/cidades/pages";
-import CriarCidade from "../modules/cidades/pages/criar";
-import EditarCidade from "../modules/cidades/pages/editar";
-import AtivarDesativarCidade from "../modules/cidades/pages/ativar-desativar";
-import TransferirCidade from "../modules/cidades/pages/transferir";
+import MapaCalor from "../modules/mapa-calor/pages";
 
 /* ======================================================
    CUPONS & PROMOÇÕES
@@ -639,13 +635,8 @@ const Router: React.FC = () => {
         <Route path="contabilidade/relatorios-impostos" element={<Contabilidade_RelatoriosImpostos />} />
         <Route path="contabilidade/exportacoes" element={<Contabilidade_Exportacoes />} />
 
-        {/* ===== CIDADES ===== */}
-        <Route path="cidades" element={<CidadesIndex />}>
-          <Route path="criar" element={<CriarCidade />} />
-          <Route path="editar" element={<EditarCidade />} />
-          <Route path="ativar-desativar" element={<AtivarDesativarCidade />} />
-          <Route path="transferir" element={<TransferirCidade />} />
-        </Route>
+        {/* ===== MAPA DE CALOR ===== */}
+        <Route path="mapa-calor" element={<MapaCalor />} />
 
         {/* ===== CUPONS & PROMOÇÕES ===== */}
         <Route path="cupons" element={<CuponsPage />} />
