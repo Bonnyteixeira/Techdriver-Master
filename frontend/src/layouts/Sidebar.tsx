@@ -26,6 +26,7 @@ import {
   LifeBuoy,
   Brain,
   Zap,
+  Hexagon,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
@@ -144,9 +145,9 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Mapa de Calor"}
         </button>
 
-        <button onClick={() => navigate("/operacoes-unidades")} className={buttonClass}>
-          <Layers className="w-5 h-5 text-white" />
-          {!isCollapsed && "Operações & Unidades"}
+        <button onClick={() => navigate("/cercas-geograficas")} className={buttonClass}>
+          <Hexagon className="w-5 h-5 text-white" />
+          {!isCollapsed && "Cercas Geográficas"}
         </button>
 
         <button onClick={() => navigate("/financeiro-fiscal")} className={buttonClass}>

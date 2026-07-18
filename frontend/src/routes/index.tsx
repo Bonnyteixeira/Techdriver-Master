@@ -159,26 +159,13 @@ import EditarTarifaDinamica from "../modules/tarifas-dinamicas/pages/Editar";
 import VisualizarTarifaDinamica from "../modules/tarifas-dinamicas/pages/Visualizar";
 
 /* ======================================================
-   OPERAÇÕES & UNIDADES
+   CERCAS GEOGRÁFICAS
 ====================================================== */
-import OperacoesUnidades from "../modules/operacoes-unidades/pages/OperacoesUnidades";
-
-import ConfiguracoesUnidade from "../modules/operacoes-unidades/pages/configuracoes-unidade";
-
-import Monitoramento from "../modules/operacoes-unidades/pages/monitoramento";
-import AlertasTecnicos from "../modules/operacoes-unidades/pages/monitoramento/alertas-tecnicos";
-import LogsMonitoramento from "../modules/operacoes-unidades/pages/monitoramento/logs";
-import StatusPlataformas from "../modules/operacoes-unidades/pages/monitoramento/status-plataformas";
-
-import SuporteMaster from "../modules/operacoes-unidades/pages/suporte-master";
-import SuporteMasterSLA from "../modules/operacoes-unidades/pages/suporte-master/sla";
-import SuporteMasterTickets from "../modules/operacoes-unidades/pages/suporte-master/tickets";
-import SuporteMasterBaseConhecimento from "../modules/operacoes-unidades/pages/suporte-master/base-conhecimento";
-
-import UnidadesProprias from "../modules/operacoes-unidades/pages/unidades-proprias";
-import UnidadesPainel from "../modules/operacoes-unidades/pages/unidades-proprias/painel";
-import UnidadesRelatorios from "../modules/operacoes-unidades/pages/unidades-proprias/relatorios";
-import UnidadesComparativos from "../modules/operacoes-unidades/pages/unidades-proprias/comparativos";
+import CercasDashboard from "../modules/cercas-geograficas/pages/Dashboard";
+import CercasListagem from "../modules/cercas-geograficas/pages/Listagem";
+import NovaCerca from "../modules/cercas-geograficas/pages/criar";
+import EditarCerca from "../modules/cercas-geograficas/pages/editar";
+import VisualizarCerca from "../modules/cercas-geograficas/pages/visualizar";
 
 /* ======================================================
    FINANCEIRO & FISCAL
@@ -518,21 +505,12 @@ const Router: React.FC = () => {
         <Route path="tarifas-dinamicas/:id" element={<VisualizarTarifaDinamica />} />
         <Route path="tarifas-dinamicas/:id/editar" element={<EditarTarifaDinamica />} />
 
-        {/* ===== OPERAÇÕES & UNIDADES ===== */}
-        <Route path="operacoes-unidades" element={<OperacoesUnidades />} />
-        <Route path="operacoes-unidades/configuracoes-unidade" element={<ConfiguracoesUnidade />} />
-        <Route path="operacoes-unidades/monitoramento" element={<Monitoramento />} />
-        <Route path="operacoes-unidades/monitoramento/alertas-tecnicos" element={<AlertasTecnicos />} />
-        <Route path="operacoes-unidades/monitoramento/logs" element={<LogsMonitoramento />} />
-        <Route path="operacoes-unidades/monitoramento/status-plataformas" element={<StatusPlataformas />} />
-        <Route path="operacoes-unidades/suporte-master" element={<SuporteMaster />} />
-        <Route path="operacoes-unidades/suporte-master/sla" element={<SuporteMasterSLA />} />
-        <Route path="operacoes-unidades/suporte-master/tickets" element={<SuporteMasterTickets />} />
-        <Route path="operacoes-unidades/suporte-master/base-conhecimento" element={<SuporteMasterBaseConhecimento />} />
-        <Route path="operacoes-unidades/unidades-proprias" element={<UnidadesProprias />} />
-        <Route path="operacoes-unidades/unidades-proprias/painel" element={<UnidadesPainel />} />
-        <Route path="operacoes-unidades/unidades-proprias/relatorios" element={<UnidadesRelatorios />} />
-        <Route path="operacoes-unidades/unidades-proprias/comparativos" element={<UnidadesComparativos />} />
+        {/* ===== CERCAS GEOGRÁFICAS ===== */}
+        <Route path="cercas-geograficas" element={<CercasDashboard />} />
+        <Route path="cercas-geograficas/listagem" element={<CercasListagem />} />
+        <Route path="cercas-geograficas/novo" element={<NovaCerca />} />
+        <Route path="cercas-geograficas/:id" element={<VisualizarCerca />} />
+        <Route path="cercas-geograficas/:id/editar" element={<EditarCerca />} />
 
         {/* ===== FINANCEIRO & FISCAL ===== */}
         <Route path="financeiro-fiscal" element={<FinanceiroFiscal />} />

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Circle, GoogleMap, HeatmapLayer, InfoWindow, useJsApiLoader } from '@react-google-maps/api';
 import { RegiaoStats } from './data';
+import { GOOGLE_MAPS_LIBRARIES } from '../../../lib/googleMapsLibraries';
 
 const MAP_CONTAINER_STYLE: React.CSSProperties = { width: '100%', height: '100%' };
 
@@ -33,7 +34,7 @@ const GRADIENT = [
 const HeatMapView: React.FC<HeatMapViewProps> = ({ apiKey, center, zoom, heatPoints, regioes, onSelectRegiao }) => {
   const { isLoaded, loadError } = useJsApiLoader({
     googleMapsApiKey: apiKey,
-    libraries: ['visualization'],
+    libraries: GOOGLE_MAPS_LIBRARIES,
   });
   const [hovered, setHovered] = useState<RegiaoStats | null>(null);
 
