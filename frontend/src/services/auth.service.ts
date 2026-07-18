@@ -1,10 +1,12 @@
 import api, { TOKEN_KEY, REFRESH_KEY } from "./api";
 
 export interface LoginResponse {
-  access_token: string;
-  refresh_token: string;
+  access_token?: string;
+  refresh_token?: string;
+  mfaRequired?: boolean;
+  tempToken?: string;
   mfaSetupRequired?: boolean;
-  user: {
+  user?: {
     id: string;
     name: string;
     email: string;
@@ -23,6 +25,11 @@ export interface MeResponse {
 
 export async function login(email: string, password: string): Promise<LoginResponse> {
   const { data } = await api.post("/auth/login", { email, password });
+  return data.data as LoginResponse;
+}
+
+export async function validateMfa(tempToken: string, code: string): Promise<LoginResponse> {
+  const { data } = await api.post("/auth/mfa/validate", { tempToken, code });
   return data.data as LoginResponse;
 }
 

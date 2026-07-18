@@ -1,38 +1,27 @@
-import { useState, useEffect, FormEvent } from "react";
+import { useState, useEffect, FormEvent, ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import {
-  Eye, EyeOff, LogIn, AlertCircle,
-  Car, Shield, Zap,
-  Globe, BarChart3, Bell,
-} from "lucide-react";
+import { Eye, EyeOff, LogIn, AlertCircle, ShieldCheck, ArrowLeft, Car } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
+import { useTheme } from "../../contexts/ThemeContext";
+import loginDark from "../../../assets/login-dark.png";
+import loginLight from "../../../assets/login-light.png";
 
-const Feature = ({ icon: Icon, title, desc }: { icon: React.ElementType; title: string; desc: string }) => (
-  <div className="flex items-start gap-2.5">
-    <div className="mt-0.5 flex-shrink-0 w-7 h-7 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center">
-      <Icon className="w-3.5 h-3.5 text-blue-400" />
-    </div>
-    <div>
-      <p className="text-xs font-semibold text-neutral-100">{title}</p>
-      <p className="text-[11px] text-neutral-500 mt-0.5 leading-relaxed">{desc}</p>
-    </div>
-  </div>
-);
+const REMEMBER_EMAIL_KEY = "techdriver-remember-email";
 
-/* input compacto */
 const Field = ({
-  label, type = "text", value, onChange, placeholder, autoComplete, required = true, children,
+  label, type = "text", value, onChange, placeholder, autoComplete, required = true, inputMode, children,
 }: {
   label: string; type?: string; value: string; onChange: (v: string) => void;
-  placeholder?: string; autoComplete?: string; required?: boolean; children?: React.ReactNode;
+  placeholder?: string; autoComplete?: string; required?: boolean;
+  inputMode?: "text" | "numeric"; children?: ReactNode;
 }) => (
   <div>
-    <label className="block text-[11px] font-medium text-neutral-400 mb-1">{label}</label>
+    <label className="mb-1.5 block text-xs font-medium text-neutral-500 dark:text-neutral-400">{label}</label>
     <div className="relative">
       <input
         type={type} value={value} onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder} autoComplete={autoComplete} required={required}
-        className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 pr-9 text-sm text-neutral-100 placeholder-neutral-600 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
+        placeholder={placeholder} autoComplete={autoComplete} required={required} inputMode={inputMode}
+        className="w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-neutral-900 placeholder-neutral-400 outline-none transition focus:border-[#0055FF] focus:ring-2 focus:ring-[#0055FF]/20 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder-neutral-600"
       />
       {children}
     </div>
@@ -40,14 +29,31 @@ const Field = ({
 );
 
 const EyeBtn = ({ show, toggle }: { show: boolean; toggle: () => void }) => (
-  <button type="button" onClick={toggle}
-    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-300 transition">
-    {show ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+  <button type="button" tabIndex={-1} onClick={toggle}
+    className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 transition hover:text-neutral-600 dark:text-neutral-500 dark:hover:text-neutral-300">
+    {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
   </button>
 );
 
+const ErrorBanner = ({ message }: { message: string }) => (
+  <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-600 dark:border-red-800/50 dark:bg-red-950/40 dark:text-red-400">
+    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+    <span>{message}</span>
+  </div>
+);
+
+function resolveErrorMessage(err: any): string {
+  const status = err?.response?.status;
+  const msg = err?.response?.data?.message || err?.message || String(err);
+  if (status === 429) return "Muitas tentativas. Aguarde 1 minuto e tente novamente.";
+  if (status === 401 || status === 403) return "E-mail ou senha inválidos. Verifique suas credenciais.";
+  if (!status) return `Erro de conexão: não foi possível alcançar o servidor (${msg}). Verifique se o backend está rodando.`;
+  return `Erro ${status}: ${msg}`;
+}
+
 export default function LoginPage() {
-  const { login, isAuthenticated, isLoading } = useAuth();
+  const { login, confirmMfa, isAuthenticated, isLoading } = useAuth();
+  const { theme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string })?.from || "/dashboard-corporativo";
@@ -56,157 +62,174 @@ export default function LoginPage() {
     if (!isLoading && isAuthenticated) navigate(from, { replace: true });
   }, [isAuthenticated, isLoading, navigate, from]);
 
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [showLoginPwd, setShowLoginPwd] = useState(false);
-  const [loginError, setLoginError] = useState("");
-  const [loginLoading, setLoginLoading] = useState(false);
+  const [email, setEmail] = useState(() => localStorage.getItem(REMEMBER_EMAIL_KEY) || "");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(() => !!localStorage.getItem(REMEMBER_EMAIL_KEY));
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  async function handleLogin(e: FormEvent) {
+  // Etapa 2 — Google Authenticator (MFA), exigida quando o backend retorna mfaRequired
+  const [mfaTempToken, setMfaTempToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+
+  async function handleSubmitCredentials(e: FormEvent) {
     e.preventDefault();
-    setLoginError("");
-    setLoginLoading(true);
+    setError("");
+    setSubmitting(true);
     try {
-      await login(loginEmail, loginPassword);
-      navigate(from, { replace: true });
-    } catch (err: any) {
-      const status = err?.response?.status;
-      const msg = err?.response?.data?.message || err?.message || String(err);
-      if (status === 429) {
-        setLoginError("Muitas tentativas. Aguarde 1 minuto e tente novamente.");
-      } else if (status === 401 || status === 403) {
-        setLoginError("E-mail ou senha inválidos. Verifique suas credenciais.");
-      } else if (!status) {
-        setLoginError(`Erro de conexão: não foi possível alcançar o servidor (${msg}). Verifique se o backend está rodando.`);
+      if (rememberMe) localStorage.setItem(REMEMBER_EMAIL_KEY, email);
+      else localStorage.removeItem(REMEMBER_EMAIL_KEY);
+
+      const result = await login(email, password);
+      if (result.mfaRequired && result.tempToken) {
+        setMfaTempToken(result.tempToken);
       } else {
-        setLoginError(`Erro ${status}: ${msg}`);
+        navigate(from, { replace: true });
       }
+    } catch (err: any) {
+      setError(resolveErrorMessage(err));
     } finally {
-      setLoginLoading(false);
+      setSubmitting(false);
     }
   }
 
+  async function handleSubmitMfa(e: FormEvent) {
+    e.preventDefault();
+    if (!mfaTempToken) return;
+    setError("");
+    setSubmitting(true);
+    try {
+      await confirmMfa(mfaTempToken, mfaCode);
+      navigate(from, { replace: true });
+    } catch {
+      setError("Código inválido. Verifique o Google Authenticator e tente novamente.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  // Evita o "flash" do formulário enquanto uma sessão já salva (token no localStorage) é validada.
+  if (isLoading || isAuthenticated) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-white dark:bg-[#0a0a0a]">
+        <span className="h-8 w-8 animate-spin rounded-full border-2 border-neutral-300 border-t-[#0055FF] dark:border-neutral-700" />
+      </div>
+    );
+  }
+
   return (
-    /* h-screen + overflow-hidden = sem scroll em nenhuma situação */
-    <div className="h-screen w-screen flex overflow-hidden bg-[#0a0a0a]">
+    <div className="flex h-screen w-screen overflow-hidden bg-white dark:bg-[#0a0a0a]">
 
-      {/* ══════════════ ESQUERDO 50% — showcase ══════════════ */}
-      <div className="hidden lg:flex w-1/2 h-full flex-col relative overflow-hidden">
-        {/* grade */}
-        <div className="absolute inset-0 opacity-[0.03]"
-          style={{ backgroundImage: "linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px)", backgroundSize: "40px 40px" }} />
-        {/* brilho */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[480px] h-[480px] rounded-full bg-blue-600/10 blur-[100px] pointer-events-none" />
-        {/* separador */}
-        <div className="absolute inset-y-0 right-0 w-px bg-gradient-to-b from-transparent via-neutral-800 to-transparent" />
-
-        <div className="relative z-10 flex flex-col h-full px-10 py-8 justify-between">
-          {/* logo */}
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/40">
-              <Car className="w-4.5 h-4.5 text-white" style={{ width: 18, height: 18 }} />
-            </div>
-            <div>
-              <p className="text-base font-bold text-white tracking-tight leading-none">TechDriver</p>
-              <p className="text-[9px] text-neutral-500 uppercase tracking-widest">Painel Master</p>
-            </div>
-          </div>
-
-          {/* headline */}
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-600/15 border border-blue-500/30 text-blue-400 text-[11px] font-medium mb-3">
-              <Zap className="w-3 h-3" /> Plataforma SaaS Multi-Tenant
-            </div>
-            <h1 className="text-3xl font-extrabold text-white leading-tight tracking-tight">
-              Gerencie toda a sua operação de{" "}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-blue-600">
-                mobilidade urbana
-              </span>
-            </h1>
-            <p className="text-neutral-400 text-xs mt-3 leading-relaxed max-w-xs">
-              Dashboard completo para franquias, motoristas, passageiros, finanças e rastreamento em tempo real.
-            </p>
-          </div>
-
-          {/* features */}
-          <div className="grid grid-cols-1 gap-3">
-            <Feature icon={Globe}     title="Multi-Empresa & Franquias"  desc="Múltiplas unidades com isolamento total de dados por tenant." />
-            <Feature icon={BarChart3} title="Analytics em Tempo Real"    desc="Corridas, receita, heatmap e avaliações ao vivo." />
-            <Feature icon={Shield}    title="Segurança & Conformidade"   desc="RBAC com 9 perfis, JWT, MFA e auditoria completa." />
-            <Feature icon={Bell}      title="Notificações Multicanal"    desc="Push, e-mail, SMS e in-app. Alertas automáticos por evento." />
-          </div>
-
-          {/* stats */}
-          <div className="border-t border-neutral-800 pt-5">
-            <div className="grid grid-cols-3 gap-4 text-center">
-              {[["180+", "Cidades"], ["12k+", "Motoristas"], ["2M+", "Corridas/mês"]].map(([v, l]) => (
-                <div key={l}>
-                  <p className="text-xl font-extrabold text-white">{v}</p>
-                  <p className="text-[10px] text-neutral-500 mt-0.5">{l}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* rodapé esquerdo */}
-          <p className="text-[10px] text-neutral-700">
-            © {new Date().getFullYear()} TechDriver · v1.0 · Todos os direitos reservados
-          </p>
-        </div>
+      {/* ══════════════ ESQUERDO 50% — imagem institucional ══════════════ */}
+      <div className="relative hidden h-full w-1/2 lg:block">
+        <img
+          src={theme === "dark" ? loginDark : loginLight}
+          alt="TechDriver — Mobilidade e Confiança"
+          className="h-full w-full object-cover"
+        />
       </div>
 
       {/* ══════════════ DIREITO 50% — formulário ══════════════ */}
-      <div className="w-full lg:w-1/2 h-full flex flex-col items-center justify-center px-6 overflow-hidden">
+      <div className="flex h-full w-full flex-col items-center justify-center overflow-y-auto px-6 py-10 lg:w-1/2">
 
-        {/* logo mobile */}
-        <div className="lg:hidden flex items-center gap-2 mb-5">
-          <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center">
-            <Car className="w-4 h-4 text-white" />
+        {/* logo mobile (o painel esquerdo com o wordmark fica oculto abaixo de lg) */}
+        <div className="mb-6 flex items-center gap-2 lg:hidden">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0055FF]">
+            <Car className="h-[18px] w-[18px] text-white" />
           </div>
-          <span className="text-base font-bold text-white">TechDriver</span>
+          <span className="text-base font-bold text-neutral-900 dark:text-white">TechDriver</span>
         </div>
 
-        <div className="w-full max-w-md">
-          <p className="text-neutral-500 text-xs mb-0.5">Bem-vindo de volta</p>
-          <h2 className="text-xl font-bold text-white mb-4">Acesse sua conta</h2>
+        <div className="w-full max-w-sm">
+          {!mfaTempToken ? (
+            <>
+              <p className="mb-0.5 text-xs text-neutral-500">Bem-vindo de volta</p>
+              <h2 className="mb-6 text-2xl font-bold text-neutral-900 dark:text-white">Acesse sua conta</h2>
 
-          <form onSubmit={handleLogin} className="space-y-3">
-            <Field label="E-mail" type="email" value={loginEmail} onChange={setLoginEmail}
-              placeholder="admin@techdriver.com.br" autoComplete="email" />
+              <form onSubmit={handleSubmitCredentials} className="space-y-4">
+                <Field label="E-mail" type="email" value={email} onChange={setEmail}
+                  placeholder="admin@techdriver.com.br" autoComplete="username" />
 
-            <Field label="Senha" type={showLoginPwd ? "text" : "password"} value={loginPassword}
-              onChange={setLoginPassword} placeholder="••••••••" autoComplete="current-password">
-              <EyeBtn show={showLoginPwd} toggle={() => setShowLoginPwd((v) => !v)} />
-            </Field>
+                <Field label="Senha" type={showPassword ? "text" : "password"} value={password}
+                  onChange={setPassword} placeholder="••••••••" autoComplete="current-password">
+                  <EyeBtn show={showPassword} toggle={() => setShowPassword((v) => !v)} />
+                </Field>
 
-            <div className="flex justify-end -mt-1">
-              <button type="button" className="text-[11px] text-blue-400 hover:text-blue-300 transition">
-                Esqueci minha senha
+                <div className="flex items-center justify-between">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-neutral-300 text-[#0055FF] focus:ring-[#0055FF]/30 dark:border-neutral-700 dark:bg-neutral-800"
+                    />
+                    Salvar senha
+                  </label>
+                  <button type="button" className="text-xs font-medium text-[#0055FF] transition hover:text-[#1A6BFF]">
+                    Esqueci minha senha
+                  </button>
+                </div>
+
+                {error && <ErrorBanner message={error} />}
+
+                <button type="submit" disabled={submitting || !email || !password}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-[#0055FF]/30 transition hover:bg-[#1A6BFF] disabled:cursor-not-allowed disabled:opacity-50">
+                  {submitting
+                    ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                    : <LogIn className="h-4 w-4" />}
+                  {submitting ? "Entrando..." : "Entrar"}
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => { setMfaTempToken(null); setMfaCode(""); setError(""); }}
+                className="mb-4 flex items-center gap-1.5 text-xs text-neutral-500 transition hover:text-neutral-700 dark:hover:text-neutral-300"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" /> Voltar
               </button>
-            </div>
 
-            {loginError && (
-              <div className="flex items-start gap-2 p-2.5 bg-red-950/40 border border-red-800/50 rounded-lg text-red-400 text-xs">
-                <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                <span>{loginError}</span>
+              <div className="mb-6 flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0055FF]/10 text-[#0055FF]">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-neutral-900 dark:text-white">Verificação em duas etapas</h2>
+                  <p className="text-xs text-neutral-500">Digite o código do Google Authenticator</p>
+                </div>
               </div>
-            )}
 
-            <button type="submit" disabled={loginLoading || !loginEmail || !loginPassword}
-              className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-lg px-4 py-2.5 text-sm transition shadow-md shadow-blue-600/30">
-              {loginLoading
-                ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                : <LogIn className="w-4 h-4" />}
-              {loginLoading ? "Entrando..." : "Entrar"}
-            </button>
-          </form>
+              <form onSubmit={handleSubmitMfa} className="space-y-4">
+                <Field
+                  label="Código de verificação"
+                  value={mfaCode}
+                  onChange={(v) => setMfaCode(v.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="000000"
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                />
 
-          {/* rodapé direito */}
-          <p className="text-center text-[10px] text-neutral-700 mt-4">
+                {error && <ErrorBanner message={error} />}
+
+                <button type="submit" disabled={submitting || mfaCode.length !== 6}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-[#0055FF]/30 transition hover:bg-[#1A6BFF] disabled:cursor-not-allowed disabled:opacity-50">
+                  {submitting
+                    ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                    : <ShieldCheck className="h-4 w-4" />}
+                  {submitting ? "Verificando..." : "Verificar"}
+                </button>
+              </form>
+            </>
+          )}
+
+          <p className="mt-8 text-center text-[10px] text-neutral-400 dark:text-neutral-700">
             Ao continuar você concorda com nossos{" "}
-            <span className="text-neutral-500 cursor-pointer hover:text-neutral-400">Termos de Uso</span>
+            <span className="cursor-pointer text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-400">Termos de Uso</span>
             {" "}e{" "}
-            <span className="text-neutral-500 cursor-pointer hover:text-neutral-400">Política de Privacidade</span>
+            <span className="cursor-pointer text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-400">Política de Privacidade</span>
           </p>
         </div>
       </div>
