@@ -13,7 +13,7 @@ const App: React.FC = () => {
       <Sidebar />
 
       {/* Área direita: Header + Conteúdo */}
-      <div className="flex flex-col flex-1 h-full w-full relative">
+      <div className="flex flex-col flex-1 min-w-0 h-full w-full relative">
 
         {/* Cabeçalho fixo */}
         <Header />

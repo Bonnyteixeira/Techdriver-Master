@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import Router from './routes';
 import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import EnterKeyNavigation from './components/EnterKeyNavigation';
 
 import './styles/global.css';
 
@@ -19,6 +20,7 @@ root.render(
     <BrowserRouter>
       <ThemeProvider>
         <AuthProvider>
+          <EnterKeyNavigation />
           <Router />
         </AuthProvider>
       </ThemeProvider>

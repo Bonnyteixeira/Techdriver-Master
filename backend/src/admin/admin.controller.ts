@@ -8,7 +8,6 @@ import { MotoristasService } from '../motoristas/motoristas.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { CorridasService } from '../corridas/corridas.service';
 import { PaymentsService } from '../payments/payments.service';
-import { LeadsService } from '../leads/leads.service';
 import { MotoristaSatus } from '../motoristas/entities/motorista.entity';
 
 @ApiTags('Admin Panel')
@@ -22,17 +21,12 @@ export class AdminController {
     private readonly passService: PassageirosService,
     private readonly corrService: CorridasService,
     private readonly paymentsService: PaymentsService,
-    private readonly leadsService: LeadsService,
   ) {}
 
   @Get('notifications')
-  @ApiOperation({ summary: 'Resumo de notificações do painel — motoristas pendentes + leads recentes' })
+  @ApiOperation({ summary: 'Resumo de notificações do painel — motoristas pendentes' })
   async notifications() {
-    const [pendingResult, recentLeads, totalLeads] = await Promise.all([
-      this.motoService.findAll(undefined, MotoristaSatus.PENDENTE, 1, 5),
-      this.leadsService.findRecent(5),
-      this.leadsService.countAll(),
-    ]);
+    const pendingResult = await this.motoService.findAll(undefined, MotoristaSatus.PENDENTE, 1, 5);
 
     return {
       success: true,
@@ -47,20 +41,6 @@ export class AdminController {
             state: d.state,
             cnhCategory: d.cnhCategory,
             createdAt: d.createdAt,
-          })),
-        },
-        recentLeads: {
-          count: totalLeads,
-          items: recentLeads.map((l) => ({
-            id: l.id,
-            type: l.type,
-            name: l.name,
-            email: l.email,
-            phone: l.phone,
-            city: l.city,
-            state: l.state,
-            interest: l.interest,
-            createdAt: l.createdAt,
           })),
         },
       },

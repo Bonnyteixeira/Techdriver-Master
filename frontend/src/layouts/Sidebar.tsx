@@ -13,7 +13,6 @@ import {
   Car,
   UserCircle,
   CarFront,
-  Flame,
   Clock4,
   ShieldCheck,
   Headset,
@@ -22,7 +21,6 @@ import {
   MapPin,
   Tag,
   Store,
-  Globe,
   Handshake,
   MessageSquare,
   LifeBuoy,
@@ -126,9 +124,19 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Dashboard Corporativo"}
         </button>
 
-        <button onClick={() => navigate("/expansao-vendas")} className={buttonClass}>
+        <button onClick={() => navigate("/franquias")} className={buttonClass}>
           <TrendingUp className="w-5 h-5 text-white" />
-          {!isCollapsed && "Expansão & Vendas"}
+          {!isCollapsed && "Franquias"}
+        </button>
+
+        <button onClick={() => navigate("/categorias")} className={buttonClass}>
+          <Layers className="w-5 h-5 text-white" />
+          {!isCollapsed && "Categorias"}
+        </button>
+
+        <button onClick={() => navigate("/tarifas-dinamicas")} className={buttonClass}>
+          <Wallet className="w-5 h-5 text-white" />
+          {!isCollapsed && "Tarifas Dinâmicas"}
         </button>
 
         <button onClick={() => navigate("/cidades")} className={buttonClass}>
@@ -176,21 +184,6 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Veículos"}
         </button>
 
-        <button onClick={() => navigate("/categorias")} className={buttonClass}>
-          <Layers className="w-5 h-5 text-white" />
-          {!isCollapsed && "Categorias"}
-        </button>
-
-        <button onClick={() => navigate("/tarifas-precos")} className={buttonClass}>
-          <Wallet className="w-5 h-5 text-white" />
-          {!isCollapsed && "Tarifas & Preços"}
-        </button>
-
-        <button onClick={() => navigate("/dinamica")} className={buttonClass}>
-          <Flame className="w-5 h-5 text-white" />
-          {!isCollapsed && "Dinâmica"}
-        </button>
-
         <button onClick={() => navigate("/corridas-tempo-real")} className={buttonClass}>
           <Clock4 className="w-5 h-5 text-white" />
           {!isCollapsed && "Corridas em Tempo Real"}
@@ -230,10 +223,6 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Cupons & Promoções"}
         </button>
 
-        <button onClick={() => navigate("/leads")} className={buttonClass}>
-          <Globe className="w-5 h-5 text-white" />
-          {!isCollapsed && "Leads do Site"}
-        </button>
 
         <button onClick={() => navigate("/mensagens")} className={`${buttonClass} relative`}>
           <MessageSquare className="w-5 h-5 text-white" />

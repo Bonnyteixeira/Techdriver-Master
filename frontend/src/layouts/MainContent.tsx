@@ -8,7 +8,7 @@ const MainContent: React.FC<MainContentProps> = ({ children }) => {
   return (
     <main
       className="
-        flex-1 bg-[#0a0a0a] relative overflow-y-auto custom-scrollbar
+        flex-1 min-w-0 bg-[#0a0a0a] relative overflow-y-auto custom-scrollbar
         flex flex-col p-12
         pt-28     /* 🔵 espaço para não ficar atrás do Header */
       "
@@ -19,7 +19,7 @@ const MainContent: React.FC<MainContentProps> = ({ children }) => {
 
       {/* 🔵 Renderiza conteúdo das rotas */}
       {children ? (
-        <div className="relative z-10 w-full flex flex-col">
+        <div className="relative z-10 w-full min-w-0 flex flex-col">
           {children}
         </div>
       ) : (

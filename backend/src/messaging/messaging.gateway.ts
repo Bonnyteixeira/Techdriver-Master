@@ -35,9 +35,13 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
     await client.join(`user:${payload.sub}`);
     if (payload.tenantId) await client.join(`tenant:${payload.tenantId}`);
 
-    // Auto-join all conversation rooms
-    const convs = await this.messagingService.getMyConversations(payload.sub);
-    for (const c of convs) await client.join(`conv:${c.id}`);
+    // Auto-join all conversation rooms — nunca deve derrubar a conexão (ou o servidor) se falhar
+    try {
+      const convs = await this.messagingService.getMyConversations(payload.sub);
+      for (const c of convs) await client.join(`conv:${c.id}`);
+    } catch (err) {
+      this.logger.error(`[chat connect] falha ao carregar conversas de user=${payload.sub}: ${err.message}`);
+    }
 
     this.logger.log(`[chat connect] user=${payload.sub}`);
     client.emit('chat.connected', { userId: payload.sub });

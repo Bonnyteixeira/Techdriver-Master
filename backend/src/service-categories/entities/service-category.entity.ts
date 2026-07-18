@@ -8,6 +8,16 @@ export enum ServiceType {
   SCHEDULED = 'SCHEDULED',
 }
 
+export enum VehicleType {
+  CARRO = 'CARRO',
+  MOTO = 'MOTO',
+  SUV = 'SUV',
+  VAN = 'VAN',
+  TAXI = 'TAXI',
+  UTILITARIO = 'UTILITARIO',
+  OUTRO = 'OUTRO',
+}
+
 @Entity('service_categories')
 export class ServiceCategory {
   @PrimaryGeneratedColumn('uuid')
@@ -25,6 +35,9 @@ export class ServiceCategory {
   @Column({ name: 'service_type', type: 'enum', enum: ServiceType, default: ServiceType.PASSENGER })
   serviceType: ServiceType;
 
+  @Column({ name: 'vehicle_type', type: 'enum', enum: VehicleType, default: VehicleType.CARRO })
+  vehicleType: VehicleType;
+
   @Column({ name: 'base_fare', type: 'decimal', precision: 10, scale: 2, default: 0 })
   baseFare: number;
 
@@ -37,8 +50,53 @@ export class ServiceCategory {
   @Column({ name: 'minimum_fare', type: 'decimal', precision: 10, scale: 2, default: 0 })
   minimumFare: number;
 
+  @Column({ name: 'included_distance_km', type: 'decimal', precision: 10, scale: 2, default: 0 })
+  includedDistanceKm: number;
+
+  @Column({ name: 'included_time_minutes', type: 'int', default: 0 })
+  includedTimeMinutes: number;
+
   @Column({ name: 'icon_url', nullable: true })
   iconUrl: string;
+
+  @Column({ name: 'image_url', nullable: true })
+  imageUrl: string;
+
+  @Column({ name: 'main_image_url', nullable: true })
+  mainImageUrl: string;
+
+  @Column({ name: 'gallery_images', type: 'jsonb', nullable: true })
+  galleryImages: string[];
+
+  @Column({ name: 'primary_color', nullable: true })
+  primaryColor: string;
+
+  @Column({ name: 'secondary_color', nullable: true })
+  secondaryColor: string;
+
+  @Column({ name: 'tolerance_minutes', type: 'int', default: 0 })
+  toleranceMinutes: number;
+
+  @Column({ name: 'wait_fee_per_minute', type: 'decimal', precision: 10, scale: 2, default: 0 })
+  waitFeePerMinute: number;
+
+  @Column({ name: 'max_wait_minutes', type: 'int', default: 0 })
+  maxWaitMinutes: number;
+
+  @Column({ name: 'cancellation_fee', type: 'decimal', precision: 10, scale: 2, default: 0 })
+  cancellationFee: number;
+
+  @Column({ name: 'free_cancellation_minutes', type: 'int', default: 0 })
+  freeCancellationMinutes: number;
+
+  @Column({ name: 'allows_intercity', default: false })
+  allowsIntercity: boolean;
+
+  @Column({ name: 'allows_interstate', default: false })
+  allowsInterstate: boolean;
+
+  @Column({ name: 'requires_manual_approval', default: false })
+  requiresManualApproval: boolean;
 
   @Column({ default: true })
   active: boolean;

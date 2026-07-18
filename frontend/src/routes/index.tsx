@@ -58,21 +58,9 @@ import CorridasTempoRealTrajeto from "../modules/corridas-tempo-real/pages/traje
 /* ======================================================
    EXPANSÃO & VENDAS
 ====================================================== */
-import ExpansaoVendas from "../modules/expansao-vendas/pages/ExpansaoVendas";
-
-import Franquias from "../modules/expansao-vendas/pages/franquias";
-import FranquiasCadastro from "../modules/expansao-vendas/pages/franquias/cadastro";
-import FranquiasCobrancas from "../modules/expansao-vendas/pages/franquias/cobrancas";
-import FranquiasPerformance from "../modules/expansao-vendas/pages/franquias/performance";
-import PipelineVendas from "../modules/expansao-vendas/pages/franquias/pipeline-vendas";
-
-import WhiteLabel from "../modules/expansao-vendas/pages/white-label";
-import WhiteLabelClientesAtivos from "../modules/expansao-vendas/pages/white-label/clientes-ativos";
-import WhiteLabelPlanos from "../modules/expansao-vendas/pages/white-label/planos";
-import WhiteLabelSuporteDedicado from "../modules/expansao-vendas/pages/white-label/suporte-dedicado";
-
-import MarketingCorporativo from "../modules/expansao-vendas/pages/marketing-corporativo";
-import ProspecaoCorporativa from "../modules/expansao-vendas/pages/prospeccao-corporativa";
+import ListagemFranquias from "../modules/franquias/pages/Listagem";
+import CadastroFranquia from "../modules/franquias/pages/Cadastro";
+import DetalhesFranquia from "../modules/franquias/pages/Detalhes";
 
 /* ======================================================
    CENTRAL DE ATENDIMENTO
@@ -160,33 +148,15 @@ import Incidentes from "../modules/veiculos/pages/incidentes";
 import CategoriasMain from "../modules/categorias/pages";
 import CriarCategoriaMain from "../modules/categorias/pages/criar-categoria";
 import EditarCategoriaMain from "../modules/categorias/pages/editar-categoria";
-import ExcluirCategoriaMain from "../modules/categorias/pages/excluir-categoria";
-import AtributosCategoria from "../modules/categorias/pages/atributos";
-import AtivarDesativarCategoria from "../modules/categorias/pages/ativar-desativar";
-import AtribuirPrecoCategoria from "../modules/categorias/pages/atribuir-preco";
-import AtribuirCidadesCategoria from "../modules/categorias/pages/atribuir-cidades";
-import AtribuirDisponibilidadeCategoria from "../modules/categorias/pages/atribuir-disponibilidade";
-import AtribuirTarifasCategoria from "../modules/categorias/pages/atribuir-tarifas";
+import VisualizarCategoriaMain from "../modules/categorias/pages/visualizar-categoria";
 
 /* ======================================================
    TARIFAS & PREÇOS
 ====================================================== */
-import TarifasPrecos from "../modules/tarifas-precos/pages";
-import TarifasBase from "../modules/tarifas-precos/pages/tarifas-base";
-import TarifasCidade from "../modules/tarifas-precos/pages/tarifas-cidade";
-import TarifasRegiao from "../modules/tarifas-precos/pages/tarifas-regiao";
-import TarifasHorario from "../modules/tarifas-precos/pages/tarifas-horario";
-import TarifasEspeciais from "../modules/tarifas-precos/pages/tarifas-especiais";
-import PlanosCobranca from "../modules/tarifas-precos/pages/planos-cobranca";
-
-/* ======================================================
-   DINÂMICA
-====================================================== */
-import Dinamica from "../modules/dinamica/pages";
-import HeatmapDemanda from "../modules/dinamica/pages/heatmap-demanda";
-import Multiplicadores from "../modules/dinamica/pages/multiplicadores";
-import RegrasAutomaticas from "../modules/dinamica/pages/regras-automaticas";
-import EventosEspeciais from "../modules/dinamica/pages/eventos-especiais";
+import TarifasDinamicas from "../modules/tarifas-dinamicas/pages";
+import NovaTarifaDinamica from "../modules/tarifas-dinamicas/pages/Nova";
+import EditarTarifaDinamica from "../modules/tarifas-dinamicas/pages/Editar";
+import VisualizarTarifaDinamica from "../modules/tarifas-dinamicas/pages/Visualizar";
 
 /* ======================================================
    OPERAÇÕES & UNIDADES
@@ -350,16 +320,6 @@ import SiemEventos from "../modules/seguranca-risco/pages/siem-eventos";
 import SiemDashboard from "../modules/seguranca-risco/pages/siem-dashboard";
 
 /* ======================================================
-   IA LOGS (em dinamica)
-====================================================== */
-import IaLogs from "../modules/dinamica/pages/ia-logs";
-
-/* ======================================================
-   ROYALTY (em franquias)
-====================================================== */
-import RoyaltyFranquias from "../modules/expansao-vendas/pages/franquias/royalty";
-
-/* ======================================================
    INTERNACIONALIZAÇÃO
 ====================================================== */
 import Internacionalizacao from "../modules/sistema-configuracoes/pages/internacionalizacao";
@@ -378,11 +338,6 @@ import CarteiraSaques from "../modules/financeiro-fiscal/pages/carteiras/saques"
 ====================================================== */
 import MFAConfig from "../modules/sistema-configuracoes/pages/gestao-acesso/mfa";
 import Notificacoes from "../modules/sistema-configuracoes/pages/notificacoes";
-
-/* ======================================================
-   LEADS DO SITE INSTITUCIONAL
-====================================================== */
-import Leads from "../modules/leads/pages";
 
 /* ======================================================
    PORTAL DO FRANQUEADO
@@ -481,21 +436,9 @@ const Router: React.FC = () => {
         <Route path="corridas-tempo-real/trajeto-ao-vivo" element={<CorridasTempoRealTrajeto />} />
 
         {/* ===== EXPANSÃO & VENDAS ===== */}
-        <Route path="expansao-vendas" element={<ExpansaoVendas />} />
-        <Route path="expansao-vendas/franquias" element={<Franquias />} />
-        <Route path="expansao-vendas/franquias/cadastro" element={<FranquiasCadastro />} />
-        <Route path="expansao-vendas/franquias/cobrancas" element={<FranquiasCobrancas />} />
-        <Route path="expansao-vendas/franquias/performance" element={<FranquiasPerformance />} />
-        <Route path="expansao-vendas/franquias/pipeline-vendas" element={<PipelineVendas />} />
-        <Route path="expansao-vendas/franquias/royalty" element={<RoyaltyFranquias />} />
-
-        <Route path="expansao-vendas/white-label" element={<WhiteLabel />} />
-        <Route path="expansao-vendas/white-label/clientes-ativos" element={<WhiteLabelClientesAtivos />} />
-        <Route path="expansao-vendas/white-label/planos" element={<WhiteLabelPlanos />} />
-        <Route path="expansao-vendas/white-label/suporte-dedicado" element={<WhiteLabelSuporteDedicado />} />
-
-        <Route path="expansao-vendas/marketing-corporativo" element={<MarketingCorporativo />} />
-        <Route path="expansao-vendas/prospeccao-corporativa" element={<ProspecaoCorporativa />} />
+        <Route path="franquias" element={<ListagemFranquias />} />
+        <Route path="franquias/novo" element={<CadastroFranquia />} />
+        <Route path="franquias/:id" element={<DetalhesFranquia />} />
 
         {/* ===== CENTRAL DE ATENDIMENTO ===== */}
         <Route path="central-atendimento" element={<CentralAtendimento />} />
@@ -569,32 +512,15 @@ const Router: React.FC = () => {
 
         {/* ===== CATEGORIAS ===== */}
         <Route path="categorias" element={<CategoriasMain />} />
-        <Route path="categorias/criar-categoria" element={<CriarCategoriaMain />} />
-        <Route path="categorias/editar-categoria" element={<EditarCategoriaMain />} />
-        <Route path="categorias/excluir-categoria" element={<ExcluirCategoriaMain />} />
-        <Route path="categorias/atributos" element={<AtributosCategoria />} />
-        <Route path="categorias/ativar-desativar" element={<AtivarDesativarCategoria />} />
-        <Route path="categorias/atribuir-preco" element={<AtribuirPrecoCategoria />} />
-        <Route path="categorias/atribuir-cidades" element={<AtribuirCidadesCategoria />} />
-        <Route path="categorias/atribuir-disponibilidade" element={<AtribuirDisponibilidadeCategoria />} />
-        <Route path="categorias/atribuir-tarifas" element={<AtribuirTarifasCategoria />} />
+        <Route path="categorias/novo" element={<CriarCategoriaMain />} />
+        <Route path="categorias/:id" element={<VisualizarCategoriaMain />} />
+        <Route path="categorias/:id/editar" element={<EditarCategoriaMain />} />
 
         {/* ===== TARIFAS & PREÇOS ===== */}
-        <Route path="tarifas-precos" element={<TarifasPrecos />} />
-        <Route path="tarifas-precos/tarifas-base" element={<TarifasBase />} />
-        <Route path="tarifas-precos/tarifas-cidade" element={<TarifasCidade />} />
-        <Route path="tarifas-precos/tarifas-regiao" element={<TarifasRegiao />} />
-        <Route path="tarifas-precos/tarifas-horario" element={<TarifasHorario />} />
-        <Route path="tarifas-precos/tarifas-especiais" element={<TarifasEspeciais />} />
-        <Route path="tarifas-precos/planos-cobranca" element={<PlanosCobranca />} />
-
-        {/* ===== DINÂMICA ===== */}
-        <Route path="dinamica" element={<Dinamica />} />
-        <Route path="dinamica/heatmap-demanda" element={<HeatmapDemanda />} />
-        <Route path="dinamica/multiplicadores" element={<Multiplicadores />} />
-        <Route path="dinamica/regras-automaticas" element={<RegrasAutomaticas />} />
-        <Route path="dinamica/eventos-especiais" element={<EventosEspeciais />} />
-        <Route path="dinamica/ia-logs" element={<IaLogs />} />
+        <Route path="tarifas-dinamicas" element={<TarifasDinamicas />} />
+        <Route path="tarifas-dinamicas/novo" element={<NovaTarifaDinamica />} />
+        <Route path="tarifas-dinamicas/:id" element={<VisualizarTarifaDinamica />} />
+        <Route path="tarifas-dinamicas/:id/editar" element={<EditarTarifaDinamica />} />
 
         {/* ===== OPERAÇÕES & UNIDADES ===== */}
         <Route path="operacoes-unidades" element={<OperacoesUnidades />} />
@@ -729,9 +655,6 @@ const Router: React.FC = () => {
         <Route path="marketplace/lista" element={<MarketplaceLista />} />
         <Route path="marketplace/cadastrar" element={<MarketplaceCadastrar />} />
         <Route path="marketplace/detalhes" element={<MarketplaceDetalhes />} />
-
-        {/* ===== LEADS DO SITE ===== */}
-        <Route path="leads" element={<Leads />} />
 
         {/* ===== MENSAGENS INTERNAS ===== */}
         <Route path="mensagens" element={<MensagensPage />} />

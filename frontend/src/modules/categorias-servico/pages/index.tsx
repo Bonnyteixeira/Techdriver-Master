@@ -63,7 +63,7 @@ export default function CategoriasServico() {
   const filtered = filterType ? categories.filter(c => c.serviceType === filterType) : categories;
 
   return (
-    <div className="p-8 text-white space-y-6">
+    <div className="p-8 text-white space-y-6 max-w-4xl mx-auto">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold">Categorias de Serviço</h1>

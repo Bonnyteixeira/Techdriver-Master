@@ -33,7 +33,6 @@ import { MarketplaceModule } from './marketplace/marketplace.module';
 import { I18nModule } from './i18n/i18n.module';
 import { SiemModule } from './siem/siem.module';
 import { EmailModule } from './email/email.module';
-import { LeadsModule } from './leads/leads.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { ContractsModule } from './contracts/contracts.module';
@@ -58,7 +57,7 @@ import { RoyaltiesModule } from './royalties/royalties.module';
         migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
         synchronize: false,
         logging: false,
-        ssl: cfg.get('NODE_ENV') === 'production' ? { rejectUnauthorized: false } : false,
+        ssl: cfg.get('DB_SSL') === 'true' ? { rejectUnauthorized: false } : false,
         retryAttempts: 5,
         retryDelay: 3000,
       }),
@@ -124,9 +123,6 @@ import { RoyaltiesModule } from './royalties/royalties.module';
 
     // SIEM — eventos de segurança + exportação CEF (doc/10 §SIEM)
     SiemModule,
-
-    // Leads — captura pública de contatos e candidaturas do site institucional
-    LeadsModule,
 
     // Webhooks externos — Asaas pagamentos
     WebhooksModule,
