@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, Flame, MapPin, TrendingUp, Users } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Flame, MapPin, TrendingUp, Users } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { serviceCategoriesService, ServiceCategory } from '../../../services/service-categories.service';
 import { settingsService } from '../../../services/settings.service';
@@ -46,7 +46,6 @@ const MapaCalor: React.FC = () => {
   const [dataFinal, setDataFinal] = useState('');
   const [tipoVisualizacao, setTipoVisualizacao] = useState<TipoVisualizacao>('Todas as Corridas');
   const [categoriaFiltro, setCategoriaFiltro] = useState('Todas');
-  const [painelAberto, setPainelAberto] = useState(true);
   const [regiaoSelecionada, setRegiaoSelecionada] = useState<RegiaoStats | null>(null);
 
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
@@ -137,25 +136,29 @@ const MapaCalor: React.FC = () => {
 
   const zoom = visualizacao === 'Franquia Específica' || isFranchisee ? 12 : 4;
 
+  const inputClass = 'w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-center text-white outline-none focus:border-blue-500';
+  const labelClass = 'block text-xs uppercase tracking-[0.15em] text-neutral-400';
+  const fieldWrapClass = 'space-y-2 w-full sm:w-40';
+
   return (
-    <div className="p-6 text-white space-y-5">
-      <div className="max-w-2xl space-y-1">
+    <div className="p-6 text-white space-y-3">
+      <div className="max-w-2xl space-y-0.5">
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <Flame className="text-orange-400" size={22} /> Mapa de Calor
         </h1>
         <p className="text-sm text-neutral-400">Visualize a distribuição geográfica da demanda da plataforma.</p>
       </div>
 
-      {/* PAINEL DE FILTROS */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-        <div className="flex flex-wrap items-end gap-3">
+      {/* BARRA DE FILTROS COMPACTA */}
+      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">
+        <div className="flex flex-wrap items-end gap-2.5">
           {!isFranchisee && (
-            <div className="space-y-1.5">
-              <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Visualização</label>
+            <div className={fieldWrapClass}>
+              <label className={labelClass}>Visualização</label>
               <select
                 value={visualizacao}
                 onChange={(e) => setVisualizacao(e.target.value as Visualizacao)}
-                className="rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+                className={inputClass}
               >
                 <option value="Toda a Rede">Toda a Rede</option>
                 <option value="Franquia Específica">Franquia Específica</option>
@@ -164,8 +167,8 @@ const MapaCalor: React.FC = () => {
           )}
 
           {!isFranchisee && visualizacao === 'Franquia Específica' && (
-            <div className="space-y-1.5">
-              <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Franquia</label>
+            <div className="space-y-2 w-full sm:w-48">
+              <label className={labelClass}>Franquia</label>
               <input
                 list="franquias-list"
                 value={buscaFranquia || FRANQUIAS.find((f) => f.id === franquiaId)?.nome || ''}
@@ -175,7 +178,7 @@ const MapaCalor: React.FC = () => {
                   if (match) setFranquiaId(match.id);
                 }}
                 placeholder="Buscar franquia..."
-                className="rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500 min-w-[220px]"
+                className={inputClass}
               />
               <datalist id="franquias-list">
                 {franquiasFiltradas.map((f) => (
@@ -185,12 +188,12 @@ const MapaCalor: React.FC = () => {
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Período</label>
+          <div className={fieldWrapClass}>
+            <label className={labelClass}>Período</label>
             <select
               value={periodo}
               onChange={(e) => setPeriodo(e.target.value as PeriodoFiltro)}
-              className="rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+              className={inputClass}
             >
               {PERIODOS.map((p) => (
                 <option key={p} value={p}>{p}</option>
@@ -200,23 +203,23 @@ const MapaCalor: React.FC = () => {
 
           {periodo === 'Personalizado' && (
             <>
-              <div className="space-y-1.5">
-                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Data Inicial</label>
-                <input type="date" value={dataInicial} onChange={(e) => setDataInicial(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <div className={fieldWrapClass}>
+                <label className={labelClass}>Data Inicial</label>
+                <input type="date" value={dataInicial} onChange={(e) => setDataInicial(e.target.value)} className={inputClass} />
               </div>
-              <div className="space-y-1.5">
-                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Data Final</label>
-                <input type="date" value={dataFinal} onChange={(e) => setDataFinal(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <div className={fieldWrapClass}>
+                <label className={labelClass}>Data Final</label>
+                <input type="date" value={dataFinal} onChange={(e) => setDataFinal(e.target.value)} className={inputClass} />
               </div>
             </>
           )}
 
-          <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tipo de Visualização</label>
+          <div className={fieldWrapClass}>
+            <label className={labelClass}>Tipo de Visualização</label>
             <select
               value={tipoVisualizacao}
               onChange={(e) => setTipoVisualizacao(e.target.value as TipoVisualizacao)}
-              className="rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+              className={inputClass}
             >
               {TIPOS_VISUALIZACAO.map((t) => (
                 <option key={t} value={t}>{t}</option>
@@ -224,12 +227,12 @@ const MapaCalor: React.FC = () => {
             </select>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Categoria</label>
+          <div className={fieldWrapClass}>
+            <label className={labelClass}>Categoria</label>
             <select
               value={categoriaFiltro}
               onChange={(e) => setCategoriaFiltro(e.target.value)}
-              className="rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+              className={inputClass}
             >
               <option value="Todas">Todas</option>
               {categoryOptions(categories)}
@@ -238,102 +241,88 @@ const MapaCalor: React.FC = () => {
         </div>
       </div>
 
-      {/* MAPA + PAINEL LATERAL */}
-      <div className="relative flex h-[640px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
-        {/* PAINEL LATERAL RECOLHÍVEL */}
-        <div className={`relative h-full shrink-0 overflow-y-auto border-r border-neutral-800 bg-neutral-900 transition-all duration-300 ${painelAberto ? 'w-80' : 'w-0'}`}>
-          {painelAberto && (
-            <div className="w-80 p-4 space-y-5">
-              <div>
-                <h2 className="text-sm font-semibold text-neutral-200 mb-3">Resumo Operacional</h2>
-                <div className="grid grid-cols-2 gap-2">
-                  <ResumoCard icon={<TrendingUp size={14} />} label="Total de Corridas" value={resumo.totalCorridas.toLocaleString('pt-BR')} />
-                  <ResumoCard icon={<Users size={14} />} label="Passageiros" value={resumo.totalPassageiros.toLocaleString('pt-BR')} />
-                  <ResumoCard icon={<Users size={14} />} label="Motoristas" value={resumo.totalMotoristas.toLocaleString('pt-BR')} />
-                  <ResumoCard icon={<MapPin size={14} />} label="Regiões Ativas" value={String(regioes.length)} />
-                </div>
-                <div className="mt-2 space-y-2">
-                  <div className="rounded-lg border border-emerald-800/40 bg-emerald-950/30 p-3">
-                    <p className="text-[11px] uppercase tracking-wide text-emerald-400">Região Mais Movimentada</p>
-                    <p className="text-sm font-semibold text-white mt-0.5">{resumo.maisMovimentada?.nome} · {resumo.maisMovimentada?.franquiaNome}</p>
-                  </div>
-                  <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
-                    <p className="text-[11px] uppercase tracking-wide text-neutral-500">Região Menos Movimentada</p>
-                    <p className="text-sm font-semibold text-white mt-0.5">{resumo.menosMovimentada?.nome} · {resumo.menosMovimentada?.franquiaNome}</p>
-                  </div>
-                </div>
-              </div>
+      {/* MAPA — ELEMENTO PRINCIPAL DA TELA */}
+      <div className="relative h-[70vh] min-h-[460px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+        {apiKey === undefined && (
+          <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>
+        )}
 
-              <div>
-                <h2 className="text-sm font-semibold text-neutral-200 mb-3">Top Regiões</h2>
-                <div className="space-y-2">
-                  {top5.map((r, idx) => (
-                    <button
-                      key={r.nome}
-                      onClick={() => setRegiaoSelecionada(r.representante)}
-                      className="w-full flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-left text-sm hover:border-blue-500 transition"
-                    >
-                      <span className="text-neutral-300">{idx + 1}º {r.nome}</span>
-                      <span className="font-semibold text-white">{r.corridas.toLocaleString('pt-BR')}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+        {apiKey === null && (
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
+            <AlertTriangle className="text-amber-400" size={32} />
+            <p className="text-sm font-semibold text-neutral-200">Chave do Google Maps não configurada</p>
+            <p className="max-w-sm text-xs text-neutral-500">
+              Configure a chave <code className="rounded bg-neutral-800 px-1.5 py-0.5">GOOGLE_MAPS_API_KEY</code> em Configurações Globais → Integrações para ativar o Mapa de Calor.
+            </p>
+            <button
+              onClick={() => navigate('/sistema-configuracoes/configuracoes-globais/integracoes')}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition"
+            >
+              Ir para Integrações <ExternalLink size={14} />
+            </button>
+          </div>
+        )}
 
-              <div>
-                <h2 className="text-sm font-semibold text-neutral-200 mb-3">Estatísticas Visuais</h2>
-                <div className="space-y-2">
-                  <InfoRow label="Maior Pico de Demanda" value={`${resumo.maisMovimentada?.nome} (${resumo.maisMovimentada?.corridas.toLocaleString('pt-BR')})`} />
-                  <InfoRow label="Horário de Maior Movimento" value="17h às 20h" />
-                  <InfoRow label="Dia Mais Movimentado" value="Sexta-feira" />
-                  <InfoRow label="Categoria Mais Utilizada" value={catMaisUsada} />
-                </div>
-              </div>
-            </div>
-          )}
+        {apiKey && (
+          <HeatMapView
+            apiKey={apiKey}
+            center={centro}
+            zoom={zoom}
+            heatPoints={heatPoints}
+            regioes={regioes}
+            onSelectRegiao={setRegiaoSelecionada}
+          />
+        )}
 
-          <button
-            onClick={() => setPainelAberto((v) => !v)}
-            className="absolute -right-4 top-4 z-30 flex h-8 w-8 items-center justify-center rounded-full border border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-blue-500 hover:text-white transition shadow-md"
-          >
-            {painelAberto ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
-          </button>
+        {regiaoSelecionada && <DetalhesRegiao regiao={regiaoSelecionada} onClose={() => setRegiaoSelecionada(null)} />}
+      </div>
+
+      {/* RESUMO OPERACIONAL — abaixo do mapa, compacto */}
+      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
+        <h2 className="text-sm font-semibold text-neutral-200 mb-3">Resumo Operacional</h2>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <ResumoCard icon={<TrendingUp size={14} />} label="Total de Corridas" value={resumo.totalCorridas.toLocaleString('pt-BR')} />
+          <ResumoCard icon={<Users size={14} />} label="Passageiros" value={resumo.totalPassageiros.toLocaleString('pt-BR')} />
+          <ResumoCard icon={<Users size={14} />} label="Motoristas" value={resumo.totalMotoristas.toLocaleString('pt-BR')} />
+          <ResumoCard icon={<MapPin size={14} />} label="Regiões Ativas" value={String(regioes.length)} />
         </div>
 
-        {/* MAPA */}
-        <div className="relative flex-1">
-          {apiKey === undefined && (
-            <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>
-          )}
-
-          {apiKey === null && (
-            <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-              <AlertTriangle className="text-amber-400" size={32} />
-              <p className="text-sm font-semibold text-neutral-200">Chave do Google Maps não configurada</p>
-              <p className="max-w-sm text-xs text-neutral-500">
-                Configure a chave <code className="rounded bg-neutral-800 px-1.5 py-0.5">GOOGLE_MAPS_API_KEY</code> em Configurações Globais → Integrações para ativar o Mapa de Calor.
-              </p>
-              <button
-                onClick={() => navigate('/sistema-configuracoes/configuracoes-globais/integracoes')}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition"
-              >
-                Ir para Integrações <ExternalLink size={14} />
-              </button>
+        <div className="mt-3 grid gap-3 lg:grid-cols-3">
+          <div className="space-y-2">
+            <div className="rounded-lg border border-emerald-800/40 bg-emerald-950/30 px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wide text-emerald-400">Região Mais Movimentada</p>
+              <p className="text-sm font-semibold text-white">{resumo.maisMovimentada?.nome} · {resumo.maisMovimentada?.franquiaNome}</p>
             </div>
-          )}
+            <div className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wide text-neutral-500">Região Menos Movimentada</p>
+              <p className="text-sm font-semibold text-white">{resumo.menosMovimentada?.nome} · {resumo.menosMovimentada?.franquiaNome}</p>
+            </div>
+          </div>
 
-          {apiKey && (
-            <HeatMapView
-              apiKey={apiKey}
-              center={centro}
-              zoom={zoom}
-              heatPoints={heatPoints}
-              regioes={regioes}
-              onSelectRegiao={setRegiaoSelecionada}
-            />
-          )}
+          <div>
+            <p className="text-[10px] uppercase tracking-wide text-neutral-500 mb-2">Top Regiões</p>
+            <div className="flex flex-wrap gap-1.5">
+              {top5.map((r, idx) => (
+                <button
+                  key={r.nome}
+                  onClick={() => setRegiaoSelecionada(r.representante)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-neutral-800 bg-neutral-950 px-3 py-1.5 text-xs hover:border-blue-500 transition"
+                >
+                  <span className="text-neutral-400">{idx + 1}º</span>
+                  <span className="text-neutral-200">{r.nome}</span>
+                  <span className="font-semibold text-white">{r.corridas.toLocaleString('pt-BR')}</span>
+                </button>
+              ))}
+            </div>
+          </div>
 
-          {regiaoSelecionada && <DetalhesRegiao regiao={regiaoSelecionada} onClose={() => setRegiaoSelecionada(null)} />}
+          <div className="grid grid-cols-2 gap-2">
+            <InfoRow label="Maior Pico" value={`${resumo.maisMovimentada?.nome ?? '—'} (${resumo.maisMovimentada?.corridas.toLocaleString('pt-BR') ?? 0})`} />
+            <InfoRow label="Horário de Pico" value="17h às 20h" />
+            <InfoRow label="Dia Mais Movimentado" value="Sexta-feira" />
+            <InfoRow label="Categoria Mais Usada" value={catMaisUsada} />
+          </div>
         </div>
       </div>
     </div>
@@ -348,16 +337,16 @@ function categoryOptions(categories: ServiceCategory[]) {
 }
 
 const ResumoCard = ({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) => (
-  <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
+  <div className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2">
     <div className="flex items-center gap-1.5 text-neutral-500">{icon}<span className="text-[10px] uppercase tracking-wide">{label}</span></div>
-    <p className="mt-1 text-lg font-bold text-white">{value}</p>
+    <p className="mt-0.5 text-lg font-bold text-white">{value}</p>
   </div>
 );
 
 const InfoRow = ({ label, value }: { label: string; value: string }) => (
-  <div className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2.5">
-    <p className="text-[11px] uppercase tracking-wide text-neutral-500">{label}</p>
-    <p className="mt-0.5 text-sm font-semibold text-white">{value}</p>
+  <div className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2">
+    <p className="text-[10px] uppercase tracking-wide text-neutral-500">{label}</p>
+    <p className="mt-0.5 text-sm font-semibold text-white truncate">{value}</p>
   </div>
 );
 
