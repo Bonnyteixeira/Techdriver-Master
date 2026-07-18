@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle, AlertCircle, XCircle, Loader2 } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
@@ -8,6 +8,218 @@ import { Progress } from "../../../components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 
 const estados = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+
+type MeiosPagamento = {
+  pix: boolean;
+  credito: boolean;
+  debito: boolean;
+  boleto: boolean;
+};
+
+const METODOS_PAGAMENTO_LABELS: Record<keyof MeiosPagamento, string> = {
+  pix: "PIX",
+  credito: "Cartão de Crédito",
+  debito: "Cartão de Débito",
+  boleto: "Boleto Bancário",
+};
+
+const GATEWAY_METODOS_SUPORTADOS: Record<string, (keyof MeiosPagamento)[]> = {
+  "Mercado Pago": ["pix", "credito", "debito", "boleto"],
+  "Asaas": ["pix", "credito", "boleto"],
+  "Pagar.me": ["pix", "credito", "debito"],
+  "Stripe": ["credito", "debito"],
+  "Outro": ["pix", "credito", "debito", "boleto"],
+};
+
+type ParcelasOpcao = "1" | "2" | "3" | "4";
+
+const PARCELAS_OPCOES: ParcelasOpcao[] = ["1", "2", "3", "4"];
+
+const parseValor = (valor: string): number => Number(valor.replace(",", ".")) || 0;
+
+const calcularSemanal = (valorMensal: string, parcelas: ParcelasOpcao): number => {
+  const valor = parseValor(valorMensal);
+  const n = Number(parcelas);
+  return n > 0 ? valor / n : 0;
+};
+
+const formatarMoeda = (valor: number): string =>
+  valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+const resumoMeiosPagamento = (
+  meios: MeiosPagamento,
+  creditoParcelas: ParcelasOpcao,
+  boletoParcelas: ParcelasOpcao
+): string => {
+  const partes: string[] = [];
+  if (meios.pix) partes.push("PIX");
+  if (meios.credito) partes.push(`Crédito até ${creditoParcelas}x`);
+  if (meios.debito) partes.push("Débito");
+  if (meios.boleto) partes.push(`Boleto até ${boletoParcelas}x`);
+  return partes.length > 0 ? partes.join(" · ") : "Nenhum meio selecionado";
+};
+
+const ParcelasSelect: React.FC<{
+  label: string;
+  value: ParcelasOpcao;
+  onChange: (value: ParcelasOpcao) => void;
+}> = ({ label, value, onChange }) => (
+  <Select value={value} onValueChange={(v) => onChange(v as ParcelasOpcao)}>
+    <SelectTrigger label={label}>
+      <SelectValue />
+    </SelectTrigger>
+    <SelectContent>
+      {PARCELAS_OPCOES.map((p) => (
+        <SelectItem key={p} value={p}>{p}x</SelectItem>
+      ))}
+    </SelectContent>
+  </Select>
+);
+
+const MeiosPagamentoBloco: React.FC<{
+  meios: MeiosPagamento;
+  onToggleMeio: (meio: keyof MeiosPagamento, value: boolean) => void;
+  creditoMaxParcelas: ParcelasOpcao;
+  onCreditoMaxParcelas: (value: ParcelasOpcao) => void;
+  creditoJuros: boolean;
+  onCreditoJuros: (value: boolean) => void;
+  boletoMaxParcelas: ParcelasOpcao;
+  onBoletoMaxParcelas: (value: ParcelasOpcao) => void;
+  boletoRepasse: boolean;
+  onBoletoRepasse: (value: boolean) => void;
+}> = ({
+  meios, onToggleMeio,
+  creditoMaxParcelas, onCreditoMaxParcelas, creditoJuros, onCreditoJuros,
+  boletoMaxParcelas, onBoletoMaxParcelas, boletoRepasse, onBoletoRepasse,
+}) => (
+  <div className="space-y-4">
+    <p className="text-sm font-medium text-neutral-300">Meios de Pagamento Aceitos</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      {([
+        { key: "pix", label: "PIX" },
+        { key: "credito", label: "Cartão de Crédito" },
+        { key: "debito", label: "Cartão de Débito" },
+        { key: "boleto", label: "Boleto Bancário" },
+      ] as { key: keyof MeiosPagamento; label: string }[]).map((item) => (
+        <label key={item.key} className="flex items-center gap-3 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
+          <input
+            type="checkbox"
+            checked={meios[item.key]}
+            onChange={(event) => onToggleMeio(item.key, event.target.checked)}
+            className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
+          />
+          {item.label}
+        </label>
+      ))}
+    </div>
+
+    {meios.pix && (
+      <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4 text-sm text-neutral-400">
+        Pagamento à vista via PIX. Sem parcelamento.
+      </div>
+    )}
+
+    {meios.credito && (
+      <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4 space-y-3">
+        <p className="text-sm font-medium text-neutral-300">Cartão de Crédito</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <ParcelasSelect label="Parcelamento Máximo" value={creditoMaxParcelas} onChange={onCreditoMaxParcelas} />
+          <label className="flex items-center gap-3 self-end rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-3 text-sm">
+            <input type="checkbox" checked={creditoJuros} onChange={(e) => onCreditoJuros(e.target.checked)} className="h-4 w-4 rounded border-neutral-700 bg-neutral-800" />
+            Repassar juros ao motorista
+          </label>
+        </div>
+        <p className="text-xs text-neutral-500">Todas as taxas e juros do parcelamento serão adicionados ao valor cobrado do motorista.</p>
+      </div>
+    )}
+
+    {meios.debito && (
+      <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4 text-sm text-neutral-400">
+        Pagamento à vista no débito. Sem parcelamento.
+      </div>
+    )}
+
+    {meios.boleto && (
+      <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4 space-y-3">
+        <p className="text-sm font-medium text-neutral-300">Boleto Bancário</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <ParcelasSelect label="Permitir Parcelamento" value={boletoMaxParcelas} onChange={onBoletoMaxParcelas} />
+          <label className="flex items-center gap-3 self-end rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-3 text-sm">
+            <input type="checkbox" checked={boletoRepasse} onChange={(e) => onBoletoRepasse(e.target.checked)} className="h-4 w-4 rounded border-neutral-700 bg-neutral-800" />
+            Repassar custos operacionais
+          </label>
+        </div>
+        <p className="text-xs text-neutral-500">Custos de emissão e parcelamento do boleto serão repassados ao motorista.</p>
+      </div>
+    )}
+  </div>
+);
+
+type StatusIntegracao = "NAO_TESTADA" | "TESTANDO" | "CONECTADA" | "ERRO";
+type StatusWhatsApp = "Desconectado" | "Conectando" | "Conectado";
+
+const maskApiKey = (chave: string): string => {
+  const valor = chave.trim();
+  if (valor.length <= 8) return "*".repeat(valor.length || 8);
+  return `${valor.slice(0, 4)}${"*".repeat(Math.max(valor.length - 7, 4))}${valor.slice(-3)}`;
+};
+
+const STATUS_INTEGRACAO_CFG: Record<StatusIntegracao, { label: string; cls: string; icon: React.ReactNode }> = {
+  NAO_TESTADA: { label: "Não Testada", cls: "text-neutral-400 bg-neutral-800 border-neutral-700", icon: <AlertCircle size={12} /> },
+  TESTANDO: { label: "Testando...", cls: "text-blue-400 bg-blue-900/20 border-blue-800/40", icon: <Loader2 size={12} className="animate-spin" /> },
+  CONECTADA: { label: "Conectada", cls: "text-green-400 bg-green-900/20 border-green-800/40", icon: <CheckCircle size={12} /> },
+  ERRO: { label: "Erro de Conexão", cls: "text-red-400 bg-red-900/20 border-red-800/40", icon: <XCircle size={12} /> },
+};
+
+const StatusIntegracaoBadge: React.FC<{ status: StatusIntegracao }> = ({ status }) => {
+  const cfg = STATUS_INTEGRACAO_CFG[status];
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${cfg.cls}`}>
+      {cfg.icon} {cfg.label}
+    </span>
+  );
+};
+
+const STATUS_WHATSAPP_CFG: Record<StatusWhatsApp, { label: string; cls: string; icon: React.ReactNode }> = {
+  Desconectado: { label: "Desconectado", cls: "text-neutral-400 bg-neutral-800 border-neutral-700", icon: <AlertCircle size={12} /> },
+  Conectando: { label: "Conectando", cls: "text-blue-400 bg-blue-900/20 border-blue-800/40", icon: <Loader2 size={12} className="animate-spin" /> },
+  Conectado: { label: "Conectado", cls: "text-green-400 bg-green-900/20 border-green-800/40", icon: <CheckCircle size={12} /> },
+};
+
+const StatusWhatsAppBadge: React.FC<{ status: StatusWhatsApp }> = ({ status }) => {
+  const cfg = STATUS_WHATSAPP_CFG[status];
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${cfg.cls}`}>
+      {cfg.icon} {cfg.label}
+    </span>
+  );
+};
+
+const IntegracaoCardHeader: React.FC<{ titulo: string; subtitulo: string }> = ({ titulo, subtitulo }) => (
+  <div>
+    <p className="text-sm font-semibold text-white">{titulo}</p>
+    <p className="mt-0.5 text-xs text-neutral-500">{subtitulo}</p>
+  </div>
+);
+
+const IntegracaoFeedback: React.FC<{ status: StatusIntegracao }> = ({ status }) => {
+  if (status === "TESTANDO") return <p className="text-xs text-blue-400">Testando conexão...</p>;
+  if (status === "CONECTADA") return <p className="text-xs text-emerald-400">Integração conectada com sucesso.</p>;
+  if (status === "ERRO") return <p className="text-xs text-red-400">Falha ao conectar. Verifique as credenciais informadas.</p>;
+  return null;
+};
+
+const ChaveSalva: React.FC<{ label: string; valorMascarado: string; onEditar: () => void }> = ({ label, valorMascarado, onEditar }) => (
+  <div className="w-full">
+    <label className="mb-1.5 block text-sm font-medium text-neutral-400">{label}</label>
+    <div className="flex items-center gap-2">
+      <div className="flex h-9 w-full items-center rounded-lg border border-neutral-700 bg-neutral-800 px-3 font-mono text-sm text-neutral-300">
+        {valorMascarado}
+      </div>
+      <Button type="button" variant="ghost" size="sm" onClick={onEditar}>Atualizar</Button>
+    </div>
+  </div>
+);
 
 const STEPS = [
   "Tipo de Unidade",
@@ -49,22 +261,50 @@ type FormState = {
   dataInicio: string;
   dataRenovacao: string;
   renovacaoAutomatica: boolean;
-  modeloOperacao: "Assinatura" | "Diária" | "Percentual" | "Híbrido" | "";
-  valorMensal: string;
-  diaVencimento: string;
-  valorDiaria: string;
-  percentualCorrida: string;
-  assinaturaPercentual: boolean;
-  diariaPercentual: boolean;
-  assinaturaDiaria: boolean;
-  integracaoGoogleMaps: boolean;
-  integracaoGooglePlaces: boolean;
-  integracaoGoogleRoutes: boolean;
-  gateway: string;
-  gatewayKey: string;
-  integracaoWhatsApp: boolean;
-  integracaoSMS: boolean;
-  integracaoEmail: boolean;
+  modeloOperacao: "Assinatura" | "Porcentagem" | "Diária" | "Híbrido" | "";
+  assinaturaValorMensal: string;
+  assinaturaMaxParcelas: ParcelasOpcao;
+  assinaturaMeios: MeiosPagamento;
+  assinaturaCreditoMaxParcelas: ParcelasOpcao;
+  assinaturaCreditoJurosMotorista: boolean;
+  assinaturaBoletoMaxParcelas: ParcelasOpcao;
+  assinaturaBoletoRepasseCustos: boolean;
+  diariaValor: string;
+  diariaLiberacaoAutomatica: boolean;
+  percentualPlataforma: string;
+  hibridoValorMensal: string;
+  hibridoPercentual: string;
+  hibridoMaxParcelas: ParcelasOpcao;
+  hibridoMeios: MeiosPagamento;
+  hibridoCreditoMaxParcelas: ParcelasOpcao;
+  hibridoCreditoJurosMotorista: boolean;
+  hibridoBoletoMaxParcelas: ParcelasOpcao;
+  hibridoBoletoRepasseCustos: boolean;
+  mapsApiKey: string;
+  mapsStatus: StatusIntegracao;
+  mapsSalvo: boolean;
+  gatewayProvedor: "Mercado Pago" | "Asaas" | "Pagar.me" | "Stripe" | "Outro" | "";
+  gatewayApiKeyProducao: string;
+  gatewayApiKeySandbox: string;
+  gatewayAmbiente: "Sandbox" | "Produção";
+  gatewayMeiosPagamento: MeiosPagamento;
+  gatewayStatus: StatusIntegracao;
+  gatewaySalvo: boolean;
+  whatsappMetodo: "API Key" | "QR Code";
+  whatsappProvedor: "Evolution API" | "Z-API" | "Meta Cloud API" | "Outro" | "";
+  whatsappUrlBase: string;
+  whatsappApiKey: string;
+  whatsappNumero: string;
+  whatsappStatusApiKey: StatusIntegracao;
+  whatsappSalvo: boolean;
+  whatsappQrGerado: boolean;
+  whatsappStatusQr: StatusWhatsApp;
+  iaProvedor: "OpenAI" | "Anthropic" | "Google Gemini" | "OpenRouter" | "Outro" | "";
+  iaApiKey: string;
+  iaModelo: string;
+  iaLimiteMensal: string;
+  iaStatus: StatusIntegracao;
+  iaSalvo: boolean;
   modulos: Record<string, boolean>;
   whiteLabelAppName: string;
   whiteLabelLogo: string;
@@ -105,21 +345,49 @@ const initialState: FormState = {
   dataRenovacao: "",
   renovacaoAutomatica: true,
   modeloOperacao: "",
-  valorMensal: "",
-  diaVencimento: "",
-  valorDiaria: "",
-  percentualCorrida: "",
-  assinaturaPercentual: false,
-  diariaPercentual: false,
-  assinaturaDiaria: false,
-  integracaoGoogleMaps: false,
-  integracaoGooglePlaces: false,
-  integracaoGoogleRoutes: false,
-  gateway: "",
-  gatewayKey: "",
-  integracaoWhatsApp: false,
-  integracaoSMS: false,
-  integracaoEmail: false,
+  assinaturaValorMensal: "",
+  assinaturaMaxParcelas: "1",
+  assinaturaMeios: { pix: false, credito: false, debito: false, boleto: false },
+  assinaturaCreditoMaxParcelas: "1",
+  assinaturaCreditoJurosMotorista: true,
+  assinaturaBoletoMaxParcelas: "1",
+  assinaturaBoletoRepasseCustos: true,
+  diariaValor: "",
+  diariaLiberacaoAutomatica: true,
+  percentualPlataforma: "",
+  hibridoValorMensal: "",
+  hibridoPercentual: "",
+  hibridoMaxParcelas: "1",
+  hibridoMeios: { pix: false, credito: false, debito: false, boleto: false },
+  hibridoCreditoMaxParcelas: "1",
+  hibridoCreditoJurosMotorista: true,
+  hibridoBoletoMaxParcelas: "1",
+  hibridoBoletoRepasseCustos: true,
+  mapsApiKey: "",
+  mapsStatus: "NAO_TESTADA",
+  mapsSalvo: false,
+  gatewayProvedor: "",
+  gatewayApiKeyProducao: "",
+  gatewayApiKeySandbox: "",
+  gatewayAmbiente: "Sandbox",
+  gatewayMeiosPagamento: { pix: false, credito: false, debito: false, boleto: false },
+  gatewayStatus: "NAO_TESTADA",
+  gatewaySalvo: false,
+  whatsappMetodo: "API Key",
+  whatsappProvedor: "",
+  whatsappUrlBase: "",
+  whatsappApiKey: "",
+  whatsappNumero: "",
+  whatsappStatusApiKey: "NAO_TESTADA",
+  whatsappSalvo: false,
+  whatsappQrGerado: false,
+  whatsappStatusQr: "Desconectado",
+  iaProvedor: "",
+  iaApiKey: "",
+  iaModelo: "",
+  iaLimiteMensal: "",
+  iaStatus: "NAO_TESTADA",
+  iaSalvo: false,
   modulos: {
     corridas: true,
     motoristas: true,
@@ -155,8 +423,8 @@ const stepFields: Record<number, (state: FormState) => boolean> = {
   2: (state) => !!state.responsavelNome && state.responsavelCPF.length >= 14 && !!state.responsavelEmail,
   3: (state) => !!state.cep && !!state.rua && !!state.numero && !!state.bairro && !!state.cidade && !!state.estado,
   4: (state) => !!state.valorSetup && !!state.valorMensalidade && !!state.percentualRoyalties && !!state.prazoContratual && !!state.dataInicio && !!state.dataRenovacao,
-  5: (state) => !!state.modeloOperacao && ((state.modeloOperacao === "Assinatura" && !!state.valorMensal && !!state.diaVencimento) || (state.modeloOperacao === "Diária" && !!state.valorDiaria) || (state.modeloOperacao === "Percentual" && !!state.percentualCorrida) || (state.modeloOperacao === "Híbrido" && (state.assinaturaPercentual || state.diariaPercentual || state.assinaturaDiaria))),
-  6: (state) => !!state.gateway && !!state.gatewayKey,
+  5: (state) => !!state.modeloOperacao && ((state.modeloOperacao === "Assinatura" && !!state.assinaturaValorMensal) || (state.modeloOperacao === "Diária" && !!state.diariaValor) || (state.modeloOperacao === "Porcentagem" && !!state.percentualPlataforma) || (state.modeloOperacao === "Híbrido" && !!state.hibridoValorMensal && !!state.hibridoPercentual)),
+  6: () => true,
   7: (state) => true,
   8: (state) => state.unitType !== "Franquia" ? true : true,
   9: (state) => !!state.adminNome && !!state.adminEmail && !!state.adminTelefone && !!state.adminLogin,
@@ -192,6 +460,79 @@ const CadastroFranquia: React.FC = () => {
         [module]: value,
       },
     }));
+  };
+
+  const updateMeioPagamento = (
+    campo: "assinaturaMeios" | "hibridoMeios" | "gatewayMeiosPagamento",
+    meio: keyof MeiosPagamento,
+    value: boolean
+  ) => {
+    setForm((current) => ({
+      ...current,
+      [campo]: { ...current[campo], [meio]: value },
+    }));
+  };
+
+  const testarIntegracao = (
+    campoStatus: "mapsStatus" | "gatewayStatus" | "whatsappStatusApiKey" | "iaStatus",
+    valido: boolean
+  ) => {
+    handleChange(campoStatus, "TESTANDO");
+    setTimeout(() => {
+      handleChange(campoStatus, valido ? "CONECTADA" : "ERRO");
+    }, 1200);
+  };
+
+  const handleWhatsAppNumero = (value: string) => {
+    const formatted = value
+      .replace(/\D/g, "")
+      .slice(0, 11)
+      .replace(/^(\d{2})(\d)/, "($1) $2")
+      .replace(/(\d{4,5})(\d{4})$/, "$1-$2");
+    handleChange("whatsappNumero", formatted);
+  };
+
+  const testarGoogleMaps = () => testarIntegracao("mapsStatus", form.mapsApiKey.trim().length >= 10);
+  const salvarGoogleMaps = () => handleChange("mapsSalvo", true);
+  const editarGoogleMaps = () => {
+    handleChange("mapsSalvo", false);
+    handleChange("mapsApiKey", "");
+    handleChange("mapsStatus", "NAO_TESTADA");
+  };
+
+  const gatewayChaveAtual = form.gatewayAmbiente === "Produção" ? form.gatewayApiKeyProducao : form.gatewayApiKeySandbox;
+  const testarGateway = () => testarIntegracao("gatewayStatus", !!form.gatewayProvedor && gatewayChaveAtual.trim().length >= 8);
+  const salvarGateway = () => handleChange("gatewaySalvo", true);
+  const editarGateway = () => {
+    handleChange("gatewaySalvo", false);
+    handleChange("gatewayApiKeyProducao", "");
+    handleChange("gatewayApiKeySandbox", "");
+    handleChange("gatewayStatus", "NAO_TESTADA");
+  };
+
+  const testarWhatsAppApiKey = () =>
+    testarIntegracao(
+      "whatsappStatusApiKey",
+      !!form.whatsappProvedor && /^https?:\/\//.test(form.whatsappUrlBase) && form.whatsappApiKey.trim().length >= 8 && form.whatsappNumero.trim().length >= 8
+    );
+  const salvarWhatsApp = () => handleChange("whatsappSalvo", true);
+  const editarWhatsApp = () => {
+    handleChange("whatsappSalvo", false);
+    handleChange("whatsappApiKey", "");
+    handleChange("whatsappStatusApiKey", "NAO_TESTADA");
+  };
+  const gerarQrCode = () => {
+    handleChange("whatsappQrGerado", true);
+    handleChange("whatsappStatusQr", "Conectando");
+    setTimeout(() => handleChange("whatsappStatusQr", "Conectado"), 2500);
+  };
+
+  const testarIA = () => testarIntegracao("iaStatus", !!form.iaProvedor && form.iaApiKey.trim().length >= 8 && !!form.iaModelo.trim());
+  const salvarIA = () => handleChange("iaSalvo", true);
+  const editarIA = () => {
+    handleChange("iaSalvo", false);
+    handleChange("iaApiKey", "");
+    handleChange("iaStatus", "NAO_TESTADA");
   };
 
   const canAdvance = useMemo(() => stepFields[activeStep]?.(form), [activeStep, form]);
@@ -439,94 +780,454 @@ const CadastroFranquia: React.FC = () => {
         )}
 
         {activeStep === 5 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Select value={form.modeloOperacao} onValueChange={(value) => handleChange("modeloOperacao", value as FormState["modeloOperacao"])}>
-              <SelectTrigger>
-                <SelectValue placeholder="Modelo de Operação" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Assinatura">Assinatura</SelectItem>
-                <SelectItem value="Diária">Diária</SelectItem>
-                <SelectItem value="Percentual">Percentual</SelectItem>
-                <SelectItem value="Híbrido">Híbrido</SelectItem>
-              </SelectContent>
-            </Select>
+          <div className="space-y-6">
+            <div className="space-y-2">
+              <p className="text-sm text-neutral-400">Modelo de Operação</p>
+              <div className="grid gap-3 sm:grid-cols-4">
+                {(["Assinatura", "Porcentagem", "Diária", "Híbrido"] as const).map((modelo) => (
+                  <label
+                    key={modelo}
+                    className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm cursor-pointer transition ${
+                      form.modeloOperacao === modelo
+                        ? "border-blue-500 bg-blue-500/10 text-white"
+                        : "border-neutral-700 bg-neutral-950 text-neutral-300"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="modeloOperacao"
+                      value={modelo}
+                      checked={form.modeloOperacao === modelo}
+                      onChange={() => handleChange("modeloOperacao", modelo)}
+                      className="h-4 w-4 border-neutral-700 bg-neutral-800 text-blue-500"
+                    />
+                    {modelo}
+                  </label>
+                ))}
+              </div>
+            </div>
+
             {form.modeloOperacao === "Assinatura" && (
-              <>
-                <Input label="Valor mensal" type="number" value={form.valorMensal} onChange={(event) => handleChange("valorMensal", event.target.value)} required />
-                <Input label="Dia de vencimento" type="number" min="1" max="31" value={form.diaVencimento} onChange={(event) => handleChange("diaVencimento", event.target.value)} required />
-              </>
+              <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+                <p className="text-sm font-semibold text-white">Configuração da Assinatura</p>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input label="Valor Mensal da Assinatura (R$)" type="number" value={form.assinaturaValorMensal} onChange={(event) => handleChange("assinaturaValorMensal", event.target.value)} required />
+                  <ParcelasSelect label="Quantidade Máxima de Parcelas" value={form.assinaturaMaxParcelas} onChange={(value) => handleChange("assinaturaMaxParcelas", value)} />
+                </div>
+
+                {parseValor(form.assinaturaValorMensal) > 0 && (
+                  <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4">
+                    <p className="mb-2 text-xs uppercase tracking-[0.15em] text-neutral-500">Simulação de Parcelamento Semanal</p>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {PARCELAS_OPCOES.map((p) => (
+                        <div key={p} className="rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm">
+                          <span className="text-neutral-400">{p}x = </span>
+                          <span className="font-semibold text-white">{formatarMoeda(calcularSemanal(form.assinaturaValorMensal, p))}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4 text-sm text-neutral-400">
+                  O parcelamento representa a divisão da mensalidade em cobranças semanais dentro do mesmo mês operacional.
+                </div>
+
+                <MeiosPagamentoBloco
+                  meios={form.assinaturaMeios}
+                  onToggleMeio={(meio, value) => updateMeioPagamento("assinaturaMeios", meio, value)}
+                  creditoMaxParcelas={form.assinaturaCreditoMaxParcelas}
+                  onCreditoMaxParcelas={(value) => handleChange("assinaturaCreditoMaxParcelas", value)}
+                  creditoJuros={form.assinaturaCreditoJurosMotorista}
+                  onCreditoJuros={(value) => handleChange("assinaturaCreditoJurosMotorista", value)}
+                  boletoMaxParcelas={form.assinaturaBoletoMaxParcelas}
+                  onBoletoMaxParcelas={(value) => handleChange("assinaturaBoletoMaxParcelas", value)}
+                  boletoRepasse={form.assinaturaBoletoRepasseCustos}
+                  onBoletoRepasse={(value) => handleChange("assinaturaBoletoRepasseCustos", value)}
+                />
+
+                <div className="rounded-2xl border border-emerald-800/40 bg-emerald-950/20 p-4">
+                  <p className="mb-2 text-xs uppercase tracking-[0.15em] text-emerald-400">Resumo</p>
+                  <ul className="space-y-1 text-sm text-neutral-300">
+                    <li>Modelo: <span className="font-semibold text-white">Assinatura</span></li>
+                    <li>Valor Mensal: <span className="font-semibold text-white">{formatarMoeda(parseValor(form.assinaturaValorMensal))}</span></li>
+                    <li>Parcelamento Máximo: <span className="font-semibold text-white">{form.assinaturaMaxParcelas}x</span></li>
+                    <li>Valor Semanal: <span className="font-semibold text-white">{formatarMoeda(calcularSemanal(form.assinaturaValorMensal, form.assinaturaMaxParcelas))}</span></li>
+                    <li>Pagamentos: <span className="font-semibold text-white">{resumoMeiosPagamento(form.assinaturaMeios, form.assinaturaCreditoMaxParcelas, form.assinaturaBoletoMaxParcelas)}</span></li>
+                    <li>Juros: <span className="font-semibold text-white">{form.assinaturaCreditoJurosMotorista ? "Repassados ao motorista" : "Absorvidos pela franquia"}</span></li>
+                  </ul>
+                </div>
+              </div>
             )}
+
             {form.modeloOperacao === "Diária" && (
-              <Input label="Valor diário" type="number" value={form.valorDiaria} onChange={(event) => handleChange("valorDiaria", event.target.value)} required />
+              <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+                <p className="text-sm font-semibold text-white">Configuração da Diária</p>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input label="Valor da Diária (R$)" type="number" value={form.diariaValor} onChange={(event) => handleChange("diariaValor", event.target.value)} required />
+                  <div className="w-full">
+                    <label className="mb-1.5 block text-sm font-medium text-neutral-400">Forma de Pagamento</label>
+                    <div className="flex h-9 w-full items-center rounded-lg border border-neutral-700 bg-neutral-800 px-3 text-sm text-neutral-400">PIX (fixo)</div>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-3 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.diariaLiberacaoAutomatica}
+                    onChange={(event) => handleChange("diariaLiberacaoAutomatica", event.target.checked)}
+                    className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
+                  />
+                  Liberar motorista automaticamente após confirmação do PIX
+                </label>
+
+                <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4 text-sm text-neutral-400">
+                  O motorista somente poderá operar após a confirmação automática do pagamento da diária.
+                </div>
+              </div>
             )}
-            {form.modeloOperacao === "Percentual" && (
-              <Input label="Percentual por corrida" type="number" value={form.percentualCorrida} onChange={(event) => handleChange("percentualCorrida", event.target.value)} required />
+
+            {form.modeloOperacao === "Porcentagem" && (
+              <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+                <p className="text-sm font-semibold text-white">Configuração de Porcentagem</p>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input label="Percentual da Plataforma (%)" type="number" value={form.percentualPlataforma} onChange={(event) => handleChange("percentualPlataforma", event.target.value)} required />
+                  <Input label="Método de Cobrança" value="Desconto automático por corrida concluída." readOnly disabled />
+                </div>
+
+                <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4 text-sm text-neutral-400">
+                  O percentual será descontado automaticamente do valor de cada corrida finalizada.
+                </div>
+              </div>
             )}
+
             {form.modeloOperacao === "Híbrido" && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
-                  <input type="checkbox" checked={form.assinaturaPercentual} onChange={(event) => handleChange("assinaturaPercentual", event.target.checked)} className="h-4 w-4 rounded border-neutral-700 bg-neutral-800" />
-                  Assinatura + Percentual
-                </label>
-                <label className="flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
-                  <input type="checkbox" checked={form.diariaPercentual} onChange={(event) => handleChange("diariaPercentual", event.target.checked)} className="h-4 w-4 rounded border-neutral-700 bg-neutral-800" />
-                  Diária + Percentual
-                </label>
-                <label className="flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
-                  <input type="checkbox" checked={form.assinaturaDiaria} onChange={(event) => handleChange("assinaturaDiaria", event.target.checked)} className="h-4 w-4 rounded border-neutral-700 bg-neutral-800" />
-                  Assinatura + Diária
-                </label>
-                <label className="flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
-                  <input type="checkbox" checked={form.assinaturaPercentual && form.diariaPercentual} readOnly className="h-4 w-4 rounded border-neutral-700 bg-neutral-800" />
-                  Assinatura + Diária + Percentual
-                </label>
+              <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+                <p className="text-sm font-semibold text-white">Configuração Híbrida</p>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Input label="Valor Mensal da Assinatura (R$)" type="number" value={form.hibridoValorMensal} onChange={(event) => handleChange("hibridoValorMensal", event.target.value)} required />
+                  <Input label="Percentual da Plataforma (%)" type="number" value={form.hibridoPercentual} onChange={(event) => handleChange("hibridoPercentual", event.target.value)} required />
+                  <ParcelasSelect label="Parcelamento da Assinatura" value={form.hibridoMaxParcelas} onChange={(value) => handleChange("hibridoMaxParcelas", value)} />
+                </div>
+
+                {parseValor(form.hibridoValorMensal) > 0 && (
+                  <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4">
+                    <p className="mb-1 text-xs uppercase tracking-[0.15em] text-neutral-500">Valor Semanal Calculado</p>
+                    <p className="text-sm text-neutral-400">Mensalidade: {formatarMoeda(parseValor(form.hibridoValorMensal))} · {form.hibridoMaxParcelas}x</p>
+                    <p className="mt-1 text-lg font-semibold text-white">{formatarMoeda(calcularSemanal(form.hibridoValorMensal, form.hibridoMaxParcelas))} / semana</p>
+                  </div>
+                )}
+
+                <MeiosPagamentoBloco
+                  meios={form.hibridoMeios}
+                  onToggleMeio={(meio, value) => updateMeioPagamento("hibridoMeios", meio, value)}
+                  creditoMaxParcelas={form.hibridoCreditoMaxParcelas}
+                  onCreditoMaxParcelas={(value) => handleChange("hibridoCreditoMaxParcelas", value)}
+                  creditoJuros={form.hibridoCreditoJurosMotorista}
+                  onCreditoJuros={(value) => handleChange("hibridoCreditoJurosMotorista", value)}
+                  boletoMaxParcelas={form.hibridoBoletoMaxParcelas}
+                  onBoletoMaxParcelas={(value) => handleChange("hibridoBoletoMaxParcelas", value)}
+                  boletoRepasse={form.hibridoBoletoRepasseCustos}
+                  onBoletoRepasse={(value) => handleChange("hibridoBoletoRepasseCustos", value)}
+                />
+
+                <div className="rounded-2xl border border-emerald-800/40 bg-emerald-950/20 p-4">
+                  <p className="mb-2 text-xs uppercase tracking-[0.15em] text-emerald-400">Resumo</p>
+                  <ul className="space-y-1 text-sm text-neutral-300">
+                    <li>Assinatura: <span className="font-semibold text-white">{formatarMoeda(parseValor(form.hibridoValorMensal))}</span></li>
+                    <li>Parcelamento: <span className="font-semibold text-white">{form.hibridoMaxParcelas}x</span></li>
+                    <li>Valor Semanal: <span className="font-semibold text-white">{formatarMoeda(calcularSemanal(form.hibridoValorMensal, form.hibridoMaxParcelas))}</span></li>
+                    <li>Comissão: <span className="font-semibold text-white">{form.hibridoPercentual || 0}%</span></li>
+                    <li>Pagamentos: <span className="font-semibold text-white">{resumoMeiosPagamento(form.hibridoMeios, form.hibridoCreditoMaxParcelas, form.hibridoBoletoMaxParcelas)}</span></li>
+                    <li>Juros: <span className="font-semibold text-white">{form.hibridoCreditoJurosMotorista ? "Repassados ao motorista" : "Absorvidos pela franquia"}</span></li>
+                  </ul>
+                </div>
               </div>
             )}
           </div>
         )}
 
         {activeStep === 6 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block text-sm text-neutral-400">Mapas</label>
-            <div className="grid gap-3">
-              {[
-                { label: "Google Maps API", field: "integracaoGoogleMaps" },
-                { label: "Google Places API", field: "integracaoGooglePlaces" },
-                { label: "Google Routes API", field: "integracaoGoogleRoutes" },
-              ].map((item) => (
-                <label key={item.field} className="flex items-center gap-3 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={form[item.field as keyof typeof form] as boolean}
-                    onChange={(event) => handleChange(item.field as keyof FormState, event.target.checked)}
-                    className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
-                  />
-                  {item.label}
-                </label>
-              ))}
+          <div className="space-y-6">
+            {/* CARD 01 — GOOGLE MAPS */}
+            <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+              <IntegracaoCardHeader titulo="Google Maps" subtitulo="Configure os serviços de mapas e geolocalização da franquia." />
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                {form.mapsSalvo ? (
+                  <ChaveSalva label="API Key" valorMascarado={maskApiKey(form.mapsApiKey)} onEditar={editarGoogleMaps} />
+                ) : (
+                  <Input label="API Key" value={form.mapsApiKey} onChange={(event) => handleChange("mapsApiKey", event.target.value)} placeholder="AIzaSyxxxxxxxxxxxxxxxxxxxx" />
+                )}
+                <div className="w-full">
+                  <label className="mb-1.5 block text-sm font-medium text-neutral-400">Status da Integração</label>
+                  <StatusIntegracaoBadge status={form.mapsStatus} />
+                </div>
+              </div>
+
+              <IntegracaoFeedback status={form.mapsStatus} />
+
+              <div className="flex flex-wrap gap-3">
+                <Button type="button" variant="secondary" size="sm" onClick={testarGoogleMaps} disabled={!form.mapsApiKey || form.mapsStatus === "TESTANDO"}>Testar Conexão</Button>
+                <Button type="button" size="sm" onClick={salvarGoogleMaps} disabled={!form.mapsApiKey}>Salvar Configuração</Button>
+              </div>
             </div>
-            <div className="grid gap-3">
-              <Input label="Gateway escolhido" value={form.gateway} onChange={(event) => handleChange("gateway", event.target.value)} required />
-              <Input label="Chave API" value={form.gatewayKey} onChange={(event) => handleChange("gatewayKey", event.target.value)} required />
+
+            {/* CARD 02 — GATEWAY DE PAGAMENTO */}
+            <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+              <IntegracaoCardHeader titulo="Gateway de Pagamento" subtitulo="Configure o gateway responsável pelos recebimentos da franquia." />
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Select
+                  value={form.gatewayProvedor}
+                  onValueChange={(value) => {
+                    const provedor = value as FormState["gatewayProvedor"];
+                    const suportados = GATEWAY_METODOS_SUPORTADOS[provedor] ?? [];
+                    setForm((current) => ({
+                      ...current,
+                      gatewayProvedor: provedor,
+                      gatewayMeiosPagamento: {
+                        pix: suportados.includes("pix") && current.gatewayMeiosPagamento.pix,
+                        credito: suportados.includes("credito") && current.gatewayMeiosPagamento.credito,
+                        debito: suportados.includes("debito") && current.gatewayMeiosPagamento.debito,
+                        boleto: suportados.includes("boleto") && current.gatewayMeiosPagamento.boleto,
+                      },
+                    }));
+                  }}
+                >
+                  <SelectTrigger label="Gateway">
+                    <SelectValue placeholder="Selecione o gateway" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Mercado Pago">Mercado Pago</SelectItem>
+                    <SelectItem value="Asaas">Asaas</SelectItem>
+                    <SelectItem value="Pagar.me">Pagar.me</SelectItem>
+                    <SelectItem value="Stripe">Stripe</SelectItem>
+                    <SelectItem value="Outro">Outro</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <div className="w-full">
+                  <label className="mb-1.5 block text-sm font-medium text-neutral-400">Ambiente</label>
+                  <div className="flex gap-3">
+                    {(["Sandbox", "Produção"] as const).map((ambiente) => (
+                      <label
+                        key={ambiente}
+                        className={`flex flex-1 items-center gap-2 rounded-xl border px-4 py-2 text-sm cursor-pointer transition ${
+                          form.gatewayAmbiente === ambiente ? "border-blue-500 bg-blue-500/10 text-white" : "border-neutral-700 bg-neutral-950 text-neutral-300"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="gatewayAmbiente"
+                          checked={form.gatewayAmbiente === ambiente}
+                          onChange={() => handleChange("gatewayAmbiente", ambiente)}
+                          className="h-4 w-4 border-neutral-700 bg-neutral-800 text-blue-500"
+                        />
+                        {ambiente}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {form.gatewaySalvo ? (
+                  <ChaveSalva label="API Key Produção" valorMascarado={maskApiKey(form.gatewayApiKeyProducao)} onEditar={editarGateway} />
+                ) : (
+                  <Input label="API Key Produção" value={form.gatewayApiKeyProducao} onChange={(event) => handleChange("gatewayApiKeyProducao", event.target.value)} />
+                )}
+
+                {form.gatewaySalvo ? (
+                  <ChaveSalva label="API Key Sandbox" valorMascarado={maskApiKey(form.gatewayApiKeySandbox)} onEditar={editarGateway} />
+                ) : (
+                  <Input label="API Key Sandbox" value={form.gatewayApiKeySandbox} onChange={(event) => handleChange("gatewayApiKeySandbox", event.target.value)} />
+                )}
+
+                <div className="w-full">
+                  <label className="mb-1.5 block text-sm font-medium text-neutral-400">Status</label>
+                  <StatusIntegracaoBadge status={form.gatewayStatus} />
+                </div>
+              </div>
+
+              {form.gatewayProvedor && (
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-neutral-400">
+                    Formas de Pagamento Disponíveis ({form.gatewayProvedor})
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(GATEWAY_METODOS_SUPORTADOS[form.gatewayProvedor] ?? []).map((metodo) => (
+                      <label key={metodo} className="flex items-center gap-3 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={form.gatewayMeiosPagamento[metodo]}
+                          onChange={(event) => updateMeioPagamento("gatewayMeiosPagamento", metodo, event.target.checked)}
+                          className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
+                        />
+                        {METODOS_PAGAMENTO_LABELS[metodo]}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-xs text-neutral-500">Disponibilidade de acordo com os métodos suportados pela API do gateway selecionado.</p>
+                </div>
+              )}
+
+              <IntegracaoFeedback status={form.gatewayStatus} />
+
+              <div className="flex flex-wrap gap-3">
+                <Button type="button" variant="secondary" size="sm" onClick={testarGateway} disabled={!form.gatewayProvedor || form.gatewayStatus === "TESTANDO"}>Testar Conexão</Button>
+                <Button type="button" size="sm" onClick={salvarGateway} disabled={!form.gatewayProvedor}>Salvar Configuração</Button>
+              </div>
             </div>
-            <div className="grid gap-3 sm:col-span-2">
-              <label className="block text-sm text-neutral-400">Comunicação</label>
-              {[
-                { label: "WhatsApp", field: "integracaoWhatsApp" },
-                { label: "SMS", field: "integracaoSMS" },
-                { label: "E-mail", field: "integracaoEmail" },
-              ].map((item) => (
-                <label key={item.field} className="flex items-center gap-3 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={form[item.field as keyof typeof form] as boolean}
-                    onChange={(event) => handleChange(item.field as keyof FormState, event.target.checked)}
-                    className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
-                  />
-                  {item.label}
-                </label>
-              ))}
+
+            {/* CARD 03 — WHATSAPP */}
+            <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+              <IntegracaoCardHeader titulo="WhatsApp" subtitulo="Configure o canal oficial de comunicação da franquia." />
+
+              <div className="space-y-1.5">
+                <label className="block text-sm font-medium text-neutral-400">Método de Conexão</label>
+                <div className="flex gap-3">
+                  {(["API Key", "QR Code"] as const).map((metodo) => (
+                    <label
+                      key={metodo}
+                      className={`flex flex-1 items-center gap-2 rounded-xl border px-4 py-2 text-sm cursor-pointer transition ${
+                        form.whatsappMetodo === metodo ? "border-blue-500 bg-blue-500/10 text-white" : "border-neutral-700 bg-neutral-950 text-neutral-300"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="whatsappMetodo"
+                        checked={form.whatsappMetodo === metodo}
+                        onChange={() => handleChange("whatsappMetodo", metodo)}
+                        className="h-4 w-4 border-neutral-700 bg-neutral-800 text-blue-500"
+                      />
+                      {metodo}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {form.whatsappMetodo === "API Key" && (
+                <div className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Select value={form.whatsappProvedor} onValueChange={(value) => handleChange("whatsappProvedor", value as FormState["whatsappProvedor"])}>
+                      <SelectTrigger label="Provedor">
+                        <SelectValue placeholder="Selecione o provedor" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Evolution API">Evolution API</SelectItem>
+                        <SelectItem value="Z-API">Z-API</SelectItem>
+                        <SelectItem value="Meta Cloud API">Meta Cloud API</SelectItem>
+                        <SelectItem value="Outro">Outro</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Input label="Número Vinculado" value={form.whatsappNumero} onChange={(event) => handleWhatsAppNumero(event.target.value)} placeholder="(17) 98806-3384" />
+                    <Input label="URL Base" value={form.whatsappUrlBase} onChange={(event) => handleChange("whatsappUrlBase", event.target.value)} placeholder="https://api.exemplo.com" />
+                    {form.whatsappSalvo ? (
+                      <ChaveSalva label="API Key" valorMascarado={maskApiKey(form.whatsappApiKey)} onEditar={editarWhatsApp} />
+                    ) : (
+                      <Input label="API Key" value={form.whatsappApiKey} onChange={(event) => handleChange("whatsappApiKey", event.target.value)} />
+                    )}
+                  </div>
+
+                  <div className="w-full sm:w-auto">
+                    <label className="mb-1.5 block text-sm font-medium text-neutral-400">Status</label>
+                    <StatusIntegracaoBadge status={form.whatsappStatusApiKey} />
+                  </div>
+
+                  <IntegracaoFeedback status={form.whatsappStatusApiKey} />
+
+                  <div className="flex flex-wrap gap-3">
+                    <Button type="button" variant="secondary" size="sm" onClick={testarWhatsAppApiKey} disabled={!form.whatsappProvedor || form.whatsappStatusApiKey === "TESTANDO"}>Testar Conexão</Button>
+                    <Button type="button" size="sm" onClick={salvarWhatsApp} disabled={!form.whatsappProvedor}>Salvar Configuração</Button>
+                  </div>
+                </div>
+              )}
+
+              {form.whatsappMetodo === "QR Code" && (
+                <div className="space-y-4">
+                  <Button type="button" variant="secondary" size="sm" onClick={gerarQrCode} disabled={form.whatsappStatusQr === "Conectando"}>Gerar QR Code</Button>
+
+                  {form.whatsappQrGerado && (
+                    <div className="flex flex-col items-center gap-3 rounded-2xl border border-neutral-800 bg-neutral-950 p-6">
+                      <div className="grid h-40 w-40 grid-cols-8 grid-rows-8 gap-0.5 rounded-lg bg-white p-2">
+                        {Array.from({ length: 64 }).map((_, i) => (
+                          <span key={i} className={(i * 37) % 5 === 0 ? "bg-black" : "bg-white"} />
+                        ))}
+                      </div>
+                      <p className="text-xs text-neutral-500">Escaneie o QR Code pelo aplicativo WhatsApp da franquia.</p>
+                    </div>
+                  )}
+
+                  <div className="w-full sm:w-auto">
+                    <label className="mb-1.5 block text-sm font-medium text-neutral-400">Status</label>
+                    <StatusWhatsAppBadge status={form.whatsappStatusQr} />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* CARD 04 — IA */}
+            <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+              <IntegracaoCardHeader titulo="Inteligência Artificial" subtitulo="Configure o provedor de IA utilizado pela franquia." />
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Select value={form.iaProvedor} onValueChange={(value) => handleChange("iaProvedor", value as FormState["iaProvedor"])}>
+                  <SelectTrigger label="Provedor">
+                    <SelectValue placeholder="Selecione o provedor" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="OpenAI">OpenAI</SelectItem>
+                    <SelectItem value="Anthropic">Anthropic</SelectItem>
+                    <SelectItem value="Google Gemini">Google Gemini</SelectItem>
+                    <SelectItem value="OpenRouter">OpenRouter</SelectItem>
+                    <SelectItem value="Outro">Outro</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Input label="Modelo" value={form.iaModelo} onChange={(event) => handleChange("iaModelo", event.target.value)} placeholder="gpt-5.5, claude-opus, gemini-pro" />
+
+                {form.iaSalvo ? (
+                  <ChaveSalva label="API Key" valorMascarado={maskApiKey(form.iaApiKey)} onEditar={editarIA} />
+                ) : (
+                  <Input label="API Key" value={form.iaApiKey} onChange={(event) => handleChange("iaApiKey", event.target.value)} />
+                )}
+
+                <Input label="Limite Mensal (Tokens)" type="number" value={form.iaLimiteMensal} onChange={(event) => handleChange("iaLimiteMensal", event.target.value)} placeholder="1000000" />
+              </div>
+
+              <div className="w-full sm:w-auto">
+                <label className="mb-1.5 block text-sm font-medium text-neutral-400">Status</label>
+                <StatusIntegracaoBadge status={form.iaStatus} />
+              </div>
+
+              <IntegracaoFeedback status={form.iaStatus} />
+
+              <div className="flex flex-wrap gap-3">
+                <Button type="button" variant="secondary" size="sm" onClick={testarIA} disabled={!form.iaProvedor || form.iaStatus === "TESTANDO"}>Testar Conexão</Button>
+                <Button type="button" size="sm" onClick={salvarIA} disabled={!form.iaProvedor}>Salvar Configuração</Button>
+              </div>
+            </div>
+
+            {/* RESUMO DAS INTEGRAÇÕES */}
+            <div className="rounded-2xl border border-neutral-800 bg-neutral-950 p-5">
+              <p className="mb-3 text-sm font-semibold text-white">Resumo das Integrações</p>
+              <div className="grid gap-3 sm:grid-cols-4">
+                {[
+                  { label: "Google Maps", conectado: form.mapsStatus === "CONECTADA" },
+                  { label: "Gateway de Pagamento", conectado: form.gatewayStatus === "CONECTADA" },
+                  { label: "WhatsApp", conectado: form.whatsappMetodo === "API Key" ? form.whatsappStatusApiKey === "CONECTADA" : form.whatsappStatusQr === "Conectado" },
+                  { label: "IA", conectado: form.iaStatus === "CONECTADA" },
+                ].map((item) => (
+                  <div key={item.label} className="rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2.5">
+                    <p className="text-xs text-neutral-400">{item.label}</p>
+                    <p className={`mt-1 flex items-center gap-1.5 text-sm font-semibold ${item.conectado ? "text-emerald-400" : "text-neutral-500"}`}>
+                      {item.conectado ? <CheckCircle size={14} /> : <XCircle size={14} />} {item.conectado ? "Conectado" : "Pendente"}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
