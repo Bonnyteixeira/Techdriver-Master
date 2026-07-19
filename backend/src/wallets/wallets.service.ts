@@ -42,6 +42,40 @@ export class WalletsService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
+  // Extrato financeiro em rede (multi-tenant) — usado pelo módulo Financeiro para
+  // Repasses / Extrato / Fluxo de Caixa, que precisam ver transações de toda a
+  // franquia (ou de toda a rede), não apenas de UMA carteira específica.
+  async listTransactionsByTenant(tenantId?: string, type?: TransactionType, page = 1, limit = 20) {
+    const q = this.txRepo.createQueryBuilder('tx').orderBy('tx.created_at', 'DESC');
+    if (tenantId) q.andWhere('tx.tenant_id = :tenantId', { tenantId });
+    if (type) q.andWhere('tx.type = :type', { type });
+    const total = await q.getCount();
+    const data = await q.skip((page - 1) * limit).take(limit).getMany();
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+  }
+
+  async getStats(tenantId?: string) {
+    const q = this.txRepo.createQueryBuilder('tx')
+      .select('tx.type', 'type')
+      .addSelect('SUM(tx.amount)', 'total')
+      .addSelect('COUNT(*)', 'count')
+      .where('tx.status = :status', { status: TransactionStatus.CONCLUIDO });
+    if (tenantId) q.andWhere('tx.tenant_id = :tenantId', { tenantId });
+    q.groupBy('tx.type');
+    const rows: { type: TransactionType; total: string; count: string }[] = await q.getRawMany();
+
+    const porTipo: Record<string, number> = {};
+    let entradas = 0;
+    let saidas = 0;
+    for (const row of rows) {
+      const valor = Number(row.total) || 0;
+      porTipo[row.type] = valor;
+      if (row.type === TransactionType.CREDITO || row.type === TransactionType.COMISSAO) entradas += valor;
+      if (row.type === TransactionType.DEBITO || row.type === TransactionType.SAQUE || row.type === TransactionType.ROYALTY || row.type === TransactionType.ESTORNO) saidas += valor;
+    }
+    return { entradas, saidas, saldoLiquido: entradas - saidas, porTipo };
+  }
+
   async credit(walletId: string, tenantId: string, amount: number, referenceId: string, description: string): Promise<WalletTransaction> {
     const wallet = await this.walletRepo.findOne({ where: { id: walletId } });
     if (!wallet) throw new NotFoundException('Carteira não encontrada');

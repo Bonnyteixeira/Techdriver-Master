@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { connectChatSocket, disconnectChatSocket, getChatSocket } from '../services/chat.socket';
 import {
   getConversations, getMessages, markRead, getTotalUnread,
-  Conversation, Message,
+  Conversation, Message, MessageType,
 } from '../services/messaging.service';
 
 export interface TypingUser {
@@ -20,6 +20,7 @@ export function useMessaging() {
   const [loadingConvs, setLoadingConvs] = useState(false);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const typingTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // ─── Load conversations ──────────────────────────────────────────────────
@@ -48,11 +49,11 @@ export function useMessaging() {
     s.emit('chat.join', { conversationId: convId });
   }, []);
 
-  // ─── Send message via socket ─────────────────────────────────────────────
-  const sendMessage = useCallback((content: string, replyToId?: string) => {
-    if (!activeConvId || !content.trim()) return;
+  // ─── Send message via socket (texto, ou arquivo/imagem/áudio em base64) ──
+  const sendMessage = useCallback((content: string, replyToId?: string, fileUrl?: string, fileName?: string, type?: MessageType) => {
+    if (!activeConvId || (!content.trim() && !fileUrl)) return;
     const s = getChatSocket();
-    s.emit('chat.send', { conversationId: activeConvId, content: content.trim(), replyToId });
+    s.emit('chat.send', { conversationId: activeConvId, content: content.trim(), replyToId, fileUrl, fileName, type });
   }, [activeConvId]);
 
   // ─── Send typing indicator ────────────────────────────────────────────────
@@ -66,8 +67,21 @@ export function useMessaging() {
   useEffect(() => {
     const s = connectChatSocket();
 
-    s.on('connect', () => setConnected(true));
+    s.on('connect', () => {
+      setConnected(true);
+      s.emit('presence.snapshot', {}, (ack: { data?: { onlineUserIds: string[] } }) => {
+        if (ack?.data) setOnlineUserIds(new Set(ack.data.onlineUserIds));
+      });
+    });
     s.on('disconnect', () => setConnected(false));
+
+    s.on('presence.update', ({ userId, online }: { userId: string; online: boolean }) => {
+      setOnlineUserIds((prev) => {
+        const next = new Set(prev);
+        if (online) next.add(userId); else next.delete(userId);
+        return next;
+      });
+    });
 
     s.on('chat.message', (msg: Message) => {
       setMessages(prev => {
@@ -117,6 +131,7 @@ export function useMessaging() {
       s.off('disconnect');
       s.off('chat.message');
       s.off('chat.typing');
+      s.off('presence.update');
       disconnectChatSocket();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -132,6 +147,7 @@ export function useMessaging() {
     loadingConvs,
     loadingMsgs,
     connected,
+    onlineUserIds,
     openConversation,
     sendMessage,
     sendTyping,

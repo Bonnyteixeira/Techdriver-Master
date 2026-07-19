@@ -27,6 +27,7 @@ import {
   Brain,
   Zap,
   Hexagon,
+  CreditCard,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
@@ -150,26 +151,6 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Cercas Geográficas"}
         </button>
 
-        <button onClick={() => navigate("/financeiro-fiscal")} className={buttonClass}>
-          <Wallet className="w-5 h-5 text-white" />
-          {!isCollapsed && "Financeiro & Fiscal"}
-        </button>
-
-        <button onClick={() => navigate("/recursos-humanos")} className={buttonClass}>
-          <Users className="w-5 h-5 text-white" />
-          {!isCollapsed && "Recursos Humanos"}
-        </button>
-
-        <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
-          <Scale className="w-5 h-5 text-white" />
-          {!isCollapsed && "Jurídico & Contratos"}
-        </button>
-
-        <button onClick={() => navigate("/central-operacional-live")} className={buttonClass}>
-          <Activity className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central Operacional Live"}
-        </button>
-
         <button onClick={() => navigate("/motoristas")} className={buttonClass}>
           <Car className="w-5 h-5 text-white" />
           {!isCollapsed && "Motoristas"}
@@ -190,21 +171,49 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Corridas em Tempo Real"}
         </button>
 
-        <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
-          <ShieldCheck className="w-5 h-5 text-white" />
-          {!isCollapsed && "Segurança & Risco"}
-        </button>
-
-        {/* Auditoria */}
-        <button onClick={() => navigate("/auditoria-corridas")} className={buttonClass}>
+        <button onClick={() => navigate("/central-operacional-live")} className={buttonClass}>
           <Activity className="w-5 h-5 text-white" />
-          {!isCollapsed && "Auditoria de Corridas"}
+          {!isCollapsed && "Central Operacional Live"}
         </button>
 
-        {/* Central Atendimento */}
+        <button onClick={() => navigate("/financeiro")} className={buttonClass}>
+          <Wallet className="w-5 h-5 text-white" />
+          {!isCollapsed && "Financeiro"}
+        </button>
+
+        <button onClick={() => navigate("/pagamentos")} className={buttonClass}>
+          <CreditCard className="w-5 h-5 text-white" />
+          {!isCollapsed && "Pagamentos"}
+        </button>
+
         <button onClick={() => navigate("/central-atendimento")} className={buttonClass}>
           <Headset className="w-5 h-5 text-white" />
           {!isCollapsed && "Central de Atendimento"}
+        </button>
+
+        <button onClick={() => navigate("/central-comunicacao")} className={`${buttonClass} relative`}>
+          <MessageSquare className="w-5 h-5 text-white" />
+          {!isCollapsed && "Central de Comunicação"}
+          {unreadMessages > 0 && (
+            <span className="absolute top-1 right-2 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
+              {unreadMessages > 99 ? '99+' : unreadMessages}
+            </span>
+          )}
+        </button>
+
+        <button onClick={() => navigate("/recursos-humanos")} className={buttonClass}>
+          <Users className="w-5 h-5 text-white" />
+          {!isCollapsed && "Recursos Humanos"}
+        </button>
+
+        <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
+          <Scale className="w-5 h-5 text-white" />
+          {!isCollapsed && "Jurídico & Contratos"}
+        </button>
+
+        <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
+          <ShieldCheck className="w-5 h-5 text-white" />
+          {!isCollapsed && "Segurança & Risco"}
         </button>
 
         {/* Relatórios */}
@@ -224,16 +233,6 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Cupons & Promoções"}
         </button>
 
-
-        <button onClick={() => navigate("/mensagens")} className={`${buttonClass} relative`}>
-          <MessageSquare className="w-5 h-5 text-white" />
-          {!isCollapsed && "Mensagens"}
-          {unreadMessages > 0 && (
-            <span className="absolute top-1 right-2 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
-              {unreadMessages > 99 ? '99+' : unreadMessages}
-            </span>
-          )}
-        </button>
 
         <button onClick={() => navigate("/portal-franqueado")} className={buttonClass}>
           <Handshake className="w-5 h-5 text-white" />

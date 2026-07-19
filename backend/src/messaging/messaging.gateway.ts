@@ -20,6 +20,8 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
   @WebSocketServer() server: Server;
   private readonly logger = new Logger(MessagingGateway.name);
   private readonly typingTimers = new Map<string, NodeJS.Timeout>();
+  // userId -> nº de sockets ativos (mesma pessoa pode ter mais de uma aba aberta)
+  private readonly onlineCounts = new Map<string, number>();
 
   constructor(
     private readonly jwtService: JwtService,
@@ -43,12 +45,32 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
       this.logger.error(`[chat connect] falha ao carregar conversas de user=${payload.sub}: ${err.message}`);
     }
 
+    this.onlineCounts.set(payload.sub, (this.onlineCounts.get(payload.sub) ?? 0) + 1);
+    if (this.onlineCounts.get(payload.sub) === 1) {
+      this.server.emit('presence.update', { userId: payload.sub, online: true });
+    }
+
     this.logger.log(`[chat connect] user=${payload.sub}`);
     client.emit('chat.connected', { userId: payload.sub });
   }
 
   handleDisconnect(client: Socket) {
-    this.logger.log(`[chat disconnect] user=${client.data?.userId}`);
+    const userId = client.data?.userId;
+    if (userId) {
+      const remaining = (this.onlineCounts.get(userId) ?? 1) - 1;
+      if (remaining <= 0) {
+        this.onlineCounts.delete(userId);
+        this.server.emit('presence.update', { userId, online: false });
+      } else {
+        this.onlineCounts.set(userId, remaining);
+      }
+    }
+    this.logger.log(`[chat disconnect] user=${userId}`);
+  }
+
+  @SubscribeMessage('presence.snapshot')
+  handlePresenceSnapshot() {
+    return { success: true, data: { onlineUserIds: Array.from(this.onlineCounts.keys()) } };
   }
 
   // ─── Join a conversation room ─────────────────────────────────────────
@@ -70,19 +92,24 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
   @SubscribeMessage('chat.send')
   async handleSend(
     @ConnectedSocket() client: Socket,
-    @MessageBody() payload: { conversationId: string; content: string; replyToId?: string },
+    @MessageBody() payload: {
+      conversationId: string; content: string; replyToId?: string;
+      fileUrl?: string; fileName?: string; type?: 'TEXT' | 'IMAGE' | 'FILE';
+    },
   ) {
-    const { userId, name } = client.data;
-    if (!payload.content?.trim()) throw new WsException('Mensagem vazia');
+    const { userId } = client.data;
+    if (!payload.content?.trim() && !payload.fileUrl) throw new WsException('Mensagem vazia');
 
     const msg = await this.messagingService.sendMessage(payload.conversationId, userId, {
-      content: payload.content.trim(),
+      content: payload.content?.trim() || payload.fileName || 'Arquivo',
       replyToId: payload.replyToId,
+      fileUrl: payload.fileUrl,
+      fileName: payload.fileName,
+      type: payload.type as any,
     });
 
-    const event = { ...msg, senderName: name };
-    this.server.to(`conv:${payload.conversationId}`).emit('chat.message', event);
-    return { success: true, data: event };
+    this.server.to(`conv:${payload.conversationId}`).emit('chat.message', msg);
+    return { success: true, data: msg };
   }
 
   // ─── Typing indicator ─────────────────────────────────────────────────

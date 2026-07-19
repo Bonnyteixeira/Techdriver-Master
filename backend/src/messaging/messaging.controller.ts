@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { MessagingService } from './messaging.service';
+import { MessagingGateway } from './messaging.gateway';
 import {
   CreateDirectConversationDto, CreateGroupDto, CreateSupportConversationDto,
   SendMessageDto, AddMemberDto, UpdateGroupDto,
@@ -16,7 +17,10 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 @UseGuards(JwtAuthGuard)
 @Controller('messaging')
 export class MessagingController {
-  constructor(private readonly svc: MessagingService) {}
+  constructor(
+    private readonly svc: MessagingService,
+    private readonly gateway: MessagingGateway,
+  ) {}
 
   // ─── Conversations ──────────────────────────────────────────────────────
 
@@ -132,6 +136,9 @@ export class MessagingController {
     @Body() dto: SendMessageDto,
   ) {
     const data = await this.svc.sendMessage(id, userId, dto);
+    // Garante entrega em tempo real também para quem enviou via REST (upload
+    // de arquivo/imagem/áudio usa REST; texto puro normalmente usa o socket).
+    this.gateway.broadcastMessage(id, data);
     return { success: true, data };
   }
 

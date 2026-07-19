@@ -25,7 +25,7 @@ export interface WalletTransaction {
 }
 
 export async function buscarCarteira(ownerId: string): Promise<Wallet> {
-  const { data } = await api.get(`/wallets/${ownerId}`);
+  const { data } = await api.get("/wallets/balance", { params: { ownerId } });
   return data.data as Wallet;
 }
 
@@ -37,7 +37,35 @@ export async function listarTransacoes(walletId: string, params?: {
   return data;
 }
 
-export async function solicitarSaque(walletId: string, amount: number, pixKey: string): Promise<WalletTransaction> {
-  const { data } = await api.post(`/wallets/${walletId}/withdraw`, { amount, pixKey });
+export async function solicitarSaque(walletId: string, amount: number, pixKey: string, description?: string): Promise<WalletTransaction> {
+  const { data } = await api.post("/wallets/withdraw", { walletId, amount, pixKey, description });
   return data.data as WalletTransaction;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  meta: { total: number; page: number; limit: number; totalPages: number };
+}
+
+/** Extrato financeiro em rede (multi-tenant) — Repasses / Extrato / Fluxo de Caixa do módulo Financeiro. */
+export async function listarTransacoesRede(params?: {
+  tenantId?: string;
+  type?: WalletTransaction["type"];
+  page?: number;
+  limit?: number;
+}): Promise<PaginatedResponse<WalletTransaction>> {
+  const { data } = await api.get("/wallets/transactions", { params });
+  return data as PaginatedResponse<WalletTransaction>;
+}
+
+export interface WalletStats {
+  entradas: number;
+  saidas: number;
+  saldoLiquido: number;
+  porTipo: Record<string, number>;
+}
+
+export async function estatisticasCarteiras(tenantId?: string): Promise<WalletStats> {
+  const { data } = await api.get("/wallets/stats", { params: { tenantId } });
+  return data.data as WalletStats;
 }

@@ -13,13 +13,23 @@ export interface BillingPlan {
   updatedAt?: string;
 }
 
+export type SubscriptionStatus = "ATIVO" | "INATIVO" | "EXPIRADO" | "CANCELADO";
+
 export interface DriverSubscription {
   id: string;
   driverId: string;
   planId: string;
-  plan?: BillingPlan;
-  expiresAt?: string;
-  createdAt: string;
+  startedAt: string;
+  expiresAt: string | null;
+  status: SubscriptionStatus;
+}
+
+export interface SubscriptionWithDetails extends DriverSubscription {
+  motoristaNome: string;
+  tenantId: string;
+  planoNome: string;
+  planoValor: number;
+  billingType: BillingType;
 }
 
 export const billingPlansService = {
@@ -46,5 +56,20 @@ export const billingPlansService = {
   async simulate(tenantId: string, rideValue: number, driverId?: string) {
     const { data } = await api.post(`/billing-plans/tenant/${tenantId}/simulate`, { rideValue, driverId });
     return data.data;
+  },
+
+  async criarAssinatura(driverId: string, planId: string, expiresAt?: string): Promise<DriverSubscription> {
+    const { data } = await api.post(`/billing-plans/subscriptions`, { driverId, planId, expiresAt });
+    return data.data;
+  },
+
+  async assinaturasPorMotorista(driverId: string): Promise<DriverSubscription[]> {
+    const { data } = await api.get(`/billing-plans/subscriptions/driver/${driverId}`);
+    return data.data ?? [];
+  },
+
+  async listarAssinaturas(tenantId?: string): Promise<SubscriptionWithDetails[]> {
+    const { data } = await api.get(`/billing-plans/subscriptions`, { params: { tenantId } });
+    return data.data ?? [];
   },
 };

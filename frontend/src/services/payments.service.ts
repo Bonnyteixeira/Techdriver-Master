@@ -19,14 +19,18 @@ export interface Payment {
   id: string;
   rideId: string;
   tenantId: string;
-  passageiroId: string;
-  motoristaId: string;
+  passengerId: string;
+  driverId: string | null;
   amount: number;
   driverAmount: number;
   platformFee: number;
   method: PaymentMethod;
   status: PaymentStatus;
   externalId: string | null;
+  asaasPaymentId: string | null;
+  asaasCustomerId: string | null;
+  pixPayload: string | null;
+  pixQrCode: string | null;
   refundReason: string | null;
   createdAt: string;
   updatedAt: string;
@@ -50,6 +54,21 @@ export async function buscarPagamento(id: string): Promise<Payment> {
 export async function estornarPagamento(id: string, reason: string): Promise<Payment> {
   const { data } = await api.post(`/payments/${id}/refund`, { reason });
   return data.data as Payment;
+}
+
+export async function reprocessarPagamento(id: string): Promise<Payment> {
+  const { data } = await api.post(`/payments/${id}/reprocess`);
+  return data.data as Payment;
+}
+
+export interface GatewayStatus {
+  gatewayStatus: string;
+  gatewayValue: number;
+}
+
+export async function consultarGateway(id: string): Promise<GatewayStatus | null> {
+  const { data } = await api.get(`/payments/${id}/gateway-status`);
+  return data.data as GatewayStatus | null;
 }
 
 export interface PaymentsStats {

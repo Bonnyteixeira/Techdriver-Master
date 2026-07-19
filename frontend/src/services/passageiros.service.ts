@@ -9,8 +9,14 @@ export interface Passageiro {
   email: string;
   phone: string | null;
   cpf: string | null;
+  birthDate?: string | null;
+  profilePhotoUrl?: string | null;
+  address?: string | null;
   city: string | null;
   state: string | null;
+  zipCode?: string | null;
+  referralCode?: string | null;
+  referredBy?: string | null;
   status: PassageiroStatus;
   rating: number;
   totalRides: number;
@@ -32,6 +38,15 @@ export interface PassageirosStats {
   bloqueados: number;
 }
 
+function normalizePassageiro(raw: Passageiro): Passageiro {
+  return {
+    ...raw,
+    rating: Number(raw.rating) || 0,
+    totalRides: Number(raw.totalRides) || 0,
+    balance: Number(raw.balance) || 0,
+  };
+}
+
 export async function listarPassageiros(params?: {
   tenantId?: string;
   status?: PassageiroStatus;
@@ -39,12 +54,12 @@ export async function listarPassageiros(params?: {
   limit?: number;
 }): Promise<PaginatedResponse<Passageiro>> {
   const { data } = await api.get("/passageiros", { params });
-  return data as PaginatedResponse<Passageiro>;
+  return { ...data, data: (data.data ?? []).map(normalizePassageiro) } as PaginatedResponse<Passageiro>;
 }
 
 export async function buscarPassageiro(id: string): Promise<Passageiro> {
   const { data } = await api.get(`/passageiros/${id}`);
-  return data.data as Passageiro;
+  return normalizePassageiro(data.data as Passageiro);
 }
 
 export async function estatisticasPassageiros(tenantId?: string): Promise<PassageirosStats> {
@@ -52,12 +67,26 @@ export async function estatisticasPassageiros(tenantId?: string): Promise<Passag
   return data.data as PassageirosStats;
 }
 
+export async function criarPassageiro(payload: Partial<Passageiro> & { tenantId: string; name: string; email: string }): Promise<Passageiro> {
+  const { data } = await api.post("/passageiros", payload);
+  return normalizePassageiro(data.data as Passageiro);
+}
+
+export async function atualizarPassageiro(id: string, payload: Partial<Passageiro>): Promise<Passageiro> {
+  const { data } = await api.patch(`/passageiros/${id}`, payload);
+  return normalizePassageiro(data.data as Passageiro);
+}
+
 export async function bloquearPassageiro(id: string, reason: string): Promise<Passageiro> {
   const { data } = await api.patch(`/passageiros/${id}/block`, { reason });
-  return data.data as Passageiro;
+  return normalizePassageiro(data.data as Passageiro);
 }
 
 export async function ativarPassageiro(id: string): Promise<Passageiro> {
   const { data } = await api.patch(`/passageiros/${id}/activate`);
-  return data.data as Passageiro;
+  return normalizePassageiro(data.data as Passageiro);
+}
+
+export async function removerPassageiro(id: string): Promise<void> {
+  await api.delete(`/passageiros/${id}`);
 }

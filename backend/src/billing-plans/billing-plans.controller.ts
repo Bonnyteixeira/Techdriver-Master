@@ -1,5 +1,5 @@
-import { Controller, Get, Post, Patch, Body, Param, UseGuards } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { BillingPlansService } from './billing-plans.service';
 import { CreateBillingPlanDto } from './dto/create-billing-plan.dto';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
@@ -68,6 +68,15 @@ export class BillingPlansController {
       dto.expiresAt ? new Date(dto.expiresAt) : undefined,
     );
     return { success: true, message: 'Assinatura criada', data };
+  }
+
+  @Get('subscriptions')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN, Role.FRANCHISEE)
+  @ApiOperation({ summary: 'Listar assinaturas em rede (multi-tenant), com dados do motorista e do plano' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  async findSubscriptions(@Query('tenantId') tenantId?: string) {
+    const data = await this.svc.findSubscriptionsByTenant(tenantId);
+    return { success: true, data };
   }
 
   @Get('subscriptions/driver/:driverId')

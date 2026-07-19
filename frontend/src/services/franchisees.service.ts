@@ -26,8 +26,22 @@ export async function getDashboardFranqueado(tenantId: string): Promise<Franchis
   return data.data;
 }
 
-export async function getRoyaltyConfig(tenantId: string): Promise<FranchiseeRoyalty> {
-  const { data } = await api.get(`/franchisees/${tenantId}/royalty`);
+export async function getRoyaltyConfig(tenantId: string): Promise<FranchiseeRoyalty | null> {
+  try {
+    const { data } = await api.get(`/franchisees/royalty/${tenantId}`);
+    return data.data;
+  } catch {
+    return null;
+  }
+}
+
+export async function configurarRoyalty(tenantId: string, payload: {
+  royaltyType: "PERCENTUAL" | "FIXED" | "HYBRID";
+  percentual?: number;
+  fixedAmount?: number;
+  active?: boolean;
+}): Promise<FranchiseeRoyalty> {
+  const { data } = await api.patch(`/franchisees/royalty/${tenantId}`, payload);
   return data.data;
 }
 

@@ -1,0 +1,150 @@
+import React, { useState } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
+import { VeiculoStatus } from "../../../services/veiculos.service";
+
+/* ─── Navegação entre as telas do módulo ───────────────────────────────── */
+
+const TABS = [
+  { label: "Dashboard", to: "/veiculos", end: true },
+  { label: "Veículos", to: "/veiculos/lista" },
+  { label: "Novo Veículo", to: "/veiculos/novo" },
+  { label: "Aprovações", to: "/veiculos/aprovacoes" },
+  { label: "Categorias Permitidas", to: "/veiculos/categorias-permitidas" },
+  { label: "Bloqueios e Suspensões", to: "/veiculos/bloqueios-suspensoes" },
+  { label: "Histórico de Atividades", to: "/veiculos/historico-atividades" },
+  { label: "Configurações", to: "/veiculos/configuracoes" },
+];
+
+export const VeiculosTopNav: React.FC = () => (
+  <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1">
+    {TABS.map((tab) => (
+      <NavLink
+        key={tab.to}
+        to={tab.to}
+        end={tab.end}
+        className={({ isActive }) =>
+          `shrink-0 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
+            isActive
+              ? "bg-[#0055FF] text-white border-[#0047DD] shadow-[0_0_10px_#3C82FFAA]"
+              : "bg-neutral-800 text-neutral-300 border-neutral-700 hover:bg-[#0055FF] hover:text-white hover:border-[#0047DD]"
+          }`
+        }
+      >
+        {tab.label}
+      </NavLink>
+    ))}
+  </div>
+);
+
+/* ─── Cabeçalho padrão das subpáginas ───────────────────────────────────── */
+
+export const VeiculosPageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode }> = ({ title, subtitle, back, actions }) => {
+  const navigate = useNavigate();
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="max-w-2xl space-y-1">
+        {back && (
+          <button onClick={() => navigate(-1)} className="mb-1 flex items-center gap-1.5 text-xs text-neutral-500 transition hover:text-neutral-300">
+            <ArrowLeft size={14} /> Voltar
+          </button>
+        )}
+        <h1 className="text-2xl font-bold text-white">{title}</h1>
+        {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+};
+
+/* ─── Card de seção (formulários) ──────────────────────────────────────── */
+
+export const SectionCard: React.FC<{ title: string; description?: string; children: React.ReactNode }> = ({ title, description, children }) => (
+  <section className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
+    <h2 className="text-lg font-semibold text-white">{title}</h2>
+    {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
+    <div className="mt-3.5">{children}</div>
+  </section>
+);
+
+/* ─── Tile compacto de estatística ─────────────────────────────────────── */
+
+export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string }> = ({ icon, label, value, accent = "text-[#0055FF]" }) => (
+  <div className="rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
+    <div className="flex items-center gap-2 text-neutral-500">
+      <span className={accent}>{icon}</span>
+      <p className="truncate text-xs uppercase tracking-[0.15em]">{label}</p>
+    </div>
+    <p className="mt-1 text-2xl font-bold text-white">{value}</p>
+  </div>
+);
+
+/* ─── Badge de status do veículo ───────────────────────────────────────── */
+
+const STATUS_CFG: Record<VeiculoStatus, { label: string; cls: string }> = {
+  ATIVO: { label: "Ativo", cls: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" },
+  INATIVO: { label: "Inativo", cls: "text-neutral-500 bg-neutral-800 border-neutral-700" },
+  EM_MANUTENCAO: { label: "Em Manutenção", cls: "text-amber-300 bg-amber-500/10 border-amber-800/40" },
+  BLOQUEADO: { label: "Bloqueado", cls: "text-red-300 bg-red-500/10 border-red-800/40" },
+};
+
+export const VeiculoStatusBadge: React.FC<{ status: VeiculoStatus }> = ({ status }) => {
+  const cfg = STATUS_CFG[status] ?? STATUS_CFG.ATIVO;
+  return <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cfg.cls}`}>{cfg.label}</span>;
+};
+
+/* ─── Modal de motivo (bloqueio / suspensão / reprovação) ──────────────── */
+
+export const MotivoDialog: React.FC<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  onConfirm: (motivo: string) => void | Promise<void>;
+}> = ({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm }) => {
+  const [motivo, setMotivo] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  const handleConfirm = async () => {
+    if (!motivo.trim()) return;
+    setEnviando(true);
+    await onConfirm(motivo.trim());
+    setEnviando(false);
+    setMotivo("");
+    onOpenChange(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <textarea
+          value={motivo}
+          onChange={(e) => setMotivo(e.target.value)}
+          rows={4}
+          placeholder="Descreva o motivo..."
+          className="w-full resize-none rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+        />
+        <DialogFooter>
+          <button type="button" onClick={() => onOpenChange(false)} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 transition">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleConfirm()}
+            disabled={!motivo.trim() || enviando}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50 ${destructive ? "bg-red-600 hover:bg-red-500" : "bg-[#0055FF] hover:bg-[#1A6BFF]"}`}
+          >
+            {enviando ? "Enviando..." : confirmLabel}
+          </button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};

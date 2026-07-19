@@ -2,22 +2,62 @@ import api from "./api";
 
 export type CorridaStatus =
   | "SOLICITADA"
-  | "ACEITA"
+  | "BUSCANDO_MOTORISTA"
+  | "MOTORISTA_ACEITO"
+  | "MOTORISTA_A_CAMINHO"
+  | "MOTORISTA_CHEGOU"
   | "EM_ANDAMENTO"
-  | "CONCLUIDA"
-  | "CANCELADA"
-  | "NAO_ENCONTRADO";
+  | "FINALIZADA"
+  | "CANCELADA";
+
+export type PagamentoMetodo = "PIX" | "CARTAO_CREDITO" | "CARTAO_DEBITO" | "CARTEIRA_DIGITAL" | "DINHEIRO";
+export type PagamentoStatusCorrida = "PENDENTE" | "APROVADO" | "RECUSADO" | "ESTORNADO";
+
+export type CancelamentoMotivo =
+  | "PASSAGEIRO_CANCELOU"
+  | "MOTORISTA_CANCELOU"
+  | "TEMPO_ESGOTADO"
+  | "PROBLEMA_TECNICO"
+  | "MOTORISTA_NAO_ENCONTRADO";
 
 export interface Corrida {
   id: string;
   tenantId: string;
   passageiroId: string;
   motoristaId: string | null;
-  origem: string;
-  destino: string;
-  distancia: number;
+  veiculoId: string | null;
   status: CorridaStatus;
-  valor: number;
+
+  origemEndereco: string;
+  origemLat: number | null;
+  origemLng: number | null;
+  destinoEndereco: string;
+  destinoLat: number | null;
+  destinoLng: number | null;
+
+  distanciaKm: number | null;
+  duracaoMinutos: number | null;
+
+  tarifaBase: number | null;
+  tarifaDinamicaMultiplicador: number;
+  valorTotal: number | null;
+  comissaoPlataforma: number | null;
+  valorMotorista: number | null;
+  pagamentoMetodo: PagamentoMetodo | null;
+  pagamentoStatus: PagamentoStatusCorrida;
+
+  ratingPassageiro: number | null;
+  ratingMotorista: number | null;
+  comentarioPassageiro: string | null;
+
+  cancelamentoMotivo: CancelamentoMotivo | null;
+  cancelamentoDescricao: string | null;
+
+  aceitoAt: string | null;
+  iniciadoAt: string | null;
+  finalizadoAt: string | null;
+  canceladoAt: string | null;
+
   createdAt: string;
   updatedAt: string;
 }
@@ -29,6 +69,8 @@ export interface PaginatedResponse<T> {
 
 export async function listarCorridas(params?: {
   tenantId?: string;
+  passageiroId?: string;
+  motoristaId?: string;
   status?: CorridaStatus;
   page?: number;
   limit?: number;
@@ -55,7 +97,35 @@ export async function estatisticasCorridas(tenantId?: string): Promise<CorridasS
   return data.data as CorridasStats;
 }
 
-export async function cancelarCorrida(id: string, motivo: string): Promise<Corrida> {
-  const { data } = await api.patch(`/corridas/${id}/cancel`, { motivo });
+export async function cancelarCorrida(id: string, motivo: CancelamentoMotivo, descricao?: string): Promise<Corrida> {
+  const { data } = await api.patch(`/corridas/${id}/cancelar`, { motivo, descricao });
+  return data.data as Corrida;
+}
+
+export async function criarCorrida(payload: {
+  tenantId: string;
+  passageiroId: string;
+  origemEndereco: string;
+  origemLat?: number;
+  origemLng?: number;
+  destinoEndereco: string;
+  destinoLat?: number;
+  destinoLng?: number;
+  pagamentoMetodo?: PagamentoMetodo;
+}): Promise<Corrida> {
+  const { data } = await api.post("/corridas", payload);
+  return data.data as Corrida;
+}
+
+export async function aceitarCorrida(id: string, motoristaId: string, veiculoId: string): Promise<Corrida> {
+  const { data } = await api.patch(`/corridas/${id}/aceitar`, { motoristaId, veiculoId });
+  return data.data as Corrida;
+}
+
+export async function atualizarCorrida(id: string, payload: Partial<{
+  motoristaId: string; veiculoId: string; distanciaKm: number; duracaoMinutos: number;
+  valorTotal: number; pagamentoMetodo: PagamentoMetodo;
+}>): Promise<Corrida> {
+  const { data } = await api.patch(`/corridas/${id}`, payload);
   return data.data as Corrida;
 }

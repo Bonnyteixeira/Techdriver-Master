@@ -4,6 +4,8 @@ export interface Conversation {
   id: string;
   type: 'DIRECT' | 'GROUP' | 'SUPPORT';
   name?: string;
+  avatarUrl?: string;
+  description?: string;
   tenantId?: string;
   createdBy: string;
   lastMessageAt?: string;
@@ -12,6 +14,7 @@ export interface Conversation {
   memberCount: number;
   unreadCount: number;
   myRole: 'ADMIN' | 'MEMBER';
+  otherMember?: { id: string; name: string } | null;
 }
 
 export interface ConversationMember {
@@ -23,14 +26,18 @@ export interface ConversationMember {
   isMuted: boolean;
 }
 
+export type MessageType = 'TEXT' | 'IMAGE' | 'FILE' | 'SYSTEM';
+
 export interface Message {
   id: string;
   conversationId: string;
   senderId: string;
   senderName?: string;
   senderAvatar?: string;
+  senderRole?: string;
+  senderTenantId?: string | null;
   content: string;
-  type: 'TEXT' | 'IMAGE' | 'FILE' | 'SYSTEM';
+  type: MessageType;
   replyToId?: string;
   fileUrl?: string;
   fileName?: string;
@@ -69,6 +76,19 @@ export async function createSupportConversation(subject: string): Promise<Conver
   return data.data;
 }
 
+export async function updateGroup(id: string, payload: { name?: string; description?: string; avatarUrl?: string }): Promise<Conversation> {
+  const { data } = await api.patch(`/messaging/conversations/${id}`, payload);
+  return data.data;
+}
+
+export async function addMember(conversationId: string, userId: string): Promise<void> {
+  await api.post(`/messaging/conversations/${conversationId}/members`, { userId });
+}
+
+export async function removeMember(conversationId: string, memberId: string): Promise<void> {
+  await api.delete(`/messaging/conversations/${conversationId}/members/${memberId}`);
+}
+
 export async function getConversationDetails(id: string): Promise<ConversationDetails> {
   const { data } = await api.get(`/messaging/conversations/${id}`);
   return data.data;
@@ -79,8 +99,15 @@ export async function getMessages(id: string, page = 1, limit = 50): Promise<{ d
   return { data: data.data, meta: data.meta };
 }
 
-export async function sendMessageREST(conversationId: string, content: string, replyToId?: string): Promise<Message> {
-  const { data } = await api.post(`/messaging/conversations/${conversationId}/messages`, { content, replyToId });
+export async function sendMessageREST(
+  conversationId: string,
+  content: string,
+  replyToId?: string,
+  fileUrl?: string,
+  fileName?: string,
+  type?: MessageType
+): Promise<Message> {
+  const { data } = await api.post(`/messaging/conversations/${conversationId}/messages`, { content, replyToId, fileUrl, fileName, type });
   return data.data;
 }
 
@@ -103,10 +130,11 @@ export interface Contact {
   email: string;
   role: string;
   avatar?: string;
+  tenantId?: string | null;
 }
 
-export async function getContacts(search?: string): Promise<Contact[]> {
-  const { data } = await api.get('/users', { params: { limit: 100, ...(search ? { search } : {}) } });
+export async function getContacts(): Promise<Contact[]> {
+  const { data } = await api.get('/users', { params: { limit: 200 } });
   const rows: any[] = data.data ?? data.items ?? [];
   return rows.map((u: any) => ({
     id: u.id,
@@ -114,5 +142,6 @@ export async function getContacts(search?: string): Promise<Contact[]> {
     email: u.email,
     role: u.role,
     avatar: u.avatar,
+    tenantId: u.tenantId ?? null,
   }));
 }

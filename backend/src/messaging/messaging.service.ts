@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import { Conversation, ConversationType } from './entities/conversation.entity';
 import { ConversationMember, MemberRole } from './entities/conversation-member.entity';
-import { Message } from './entities/message.entity';
+import { Message, MessageType } from './entities/message.entity';
 import { CreateGroupDto, SendMessageDto, UpdateGroupDto } from './dto/messaging.dto';
 
 @Injectable()
@@ -39,7 +39,18 @@ export class MessagingService {
         .andWhere('m.deleted_at IS NULL')
         .getCount();
 
-      return { ...conv, memberCount: members.length, unreadCount, myRole: myMembership?.role };
+      // Conversas DIRECT não têm "name" próprio — a UI precisa saber quem é o
+      // outro participante para exibir como título na lista lateral.
+      let otherMember: { id: string; name: string } | null = null;
+      if (conv.type === ConversationType.DIRECT) {
+        const otherId = members.find(m => m.userId !== userId)?.userId;
+        if (otherId) {
+          const [row] = await this.convRepo.manager.query('SELECT id, name FROM users WHERE id = $1', [otherId]);
+          otherMember = row ? { id: row.id, name: row.name } : null;
+        }
+      }
+
+      return { ...conv, memberCount: members.length, unreadCount, myRole: myMembership?.role, otherMember };
     }));
   }
 
@@ -145,7 +156,8 @@ export class MessagingService {
     });
 
     await this.markRead(convId, userId);
-    return { data: data.reverse(), meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+    const enriched = await this.attachSenderInfo(data.reverse());
+    return { data: enriched, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
   async sendMessage(convId: string, senderId: string, dto: SendMessageDto): Promise<Message> {
@@ -158,13 +170,29 @@ export class MessagingService {
       replyToId: dto.replyToId,
       fileUrl: dto.fileUrl,
       fileName: dto.fileName,
+      type: dto.type ?? MessageType.TEXT,
     }));
 
     const preview = dto.content.length > 80 ? dto.content.slice(0, 77) + '…' : dto.content;
     await this.convRepo.update(convId, { lastMessageAt: new Date(), lastMessagePreview: preview });
     await this.markRead(convId, senderId);
 
-    return msg;
+    const [enriched] = await this.attachSenderInfo([msg]);
+    return enriched;
+  }
+
+  // Message não guarda nome/cargo/franquia do remetente — resolve em lote via
+  // join manual (evita N+1 por mensagem) para exibir Nome/Cargo/Franquia no chat.
+  private async attachSenderInfo(messages: Message[]): Promise<Message[]> {
+    if (!messages.length) return messages;
+    const senderIds = Array.from(new Set(messages.map(m => m.senderId)));
+    const rows: { id: string; name: string; role: string; tenant_id: string | null }[] =
+      await this.convRepo.manager.query('SELECT id, name, role, tenant_id FROM users WHERE id = ANY($1)', [senderIds]);
+    const byId = new Map(rows.map(r => [r.id, r]));
+    return messages.map(m => {
+      const info = byId.get(m.senderId);
+      return { ...m, senderName: info?.name, senderRole: info?.role, senderTenantId: info?.tenant_id } as Message;
+    });
   }
 
   async editMessage(msgId: string, userId: string, content: string): Promise<Message> {

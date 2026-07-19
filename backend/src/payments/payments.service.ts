@@ -99,4 +99,53 @@ export class PaymentsService {
     q.andWhere('p.status = :status', { status: PaymentStatus.APROVADO });
     return q.getRawOne();
   }
+
+  // Módulo Pagamentos — Tela "Falhas e Pendências": reenvia ao gateway um
+  // pagamento que falhou/foi recusado/cancelado, repetindo o mesmo fluxo do
+  // create() sem recalcular a divisão de comissão (já definida na tentativa original).
+  async reprocess(id: string): Promise<Payment> {
+    const payment = await this.findOne(id);
+    if (![PaymentStatus.RECUSADO, PaymentStatus.CANCELADO, PaymentStatus.PENDENTE].includes(payment.status)) {
+      throw new BadRequestException('Apenas pagamentos recusados, cancelados ou pendentes podem ser reprocessados');
+    }
+    await this.repo.update(id, { status: PaymentStatus.PROCESSANDO });
+
+    if (payment.method === PaymentMethod.PIX) {
+      const asaasPayment = await this.asaasService.createPayment({
+        customerId: payment.asaasCustomerId || `customer_${payment.passengerId}`,
+        billingType: 'PIX',
+        value: Number(payment.amount),
+        dueDate: new Date().toISOString().split('T')[0],
+        description: `Reprocessamento — Corrida #${payment.rideId}`,
+        externalReference: payment.id,
+      });
+      const pixData = await this.asaasService.getPixQrCode(asaasPayment.id);
+      await this.repo.update(id, {
+        asaasPaymentId: asaasPayment.id,
+        pixPayload: pixData.payload,
+        pixQrCode: pixData.encodedImage,
+        status: PaymentStatus.APROVADO,
+      });
+    } else {
+      await this.repo.update(id, { status: PaymentStatus.APROVADO });
+    }
+
+    void this.auditLogsService.log({
+      tenantId: payment.tenantId,
+      userId: payment.passengerId,
+      action: 'PAYMENT_REPROCESSED',
+      resource: 'payments',
+      resourceId: id,
+    });
+    return this.findOne(id);
+  }
+
+  // Tela "Conciliação": compara o registro local com o status/valor reportado
+  // pelo gateway (Asaas) em tempo real.
+  async getGatewayStatus(id: string): Promise<{ gatewayStatus: string; gatewayValue: number } | null> {
+    const payment = await this.findOne(id);
+    if (!payment.asaasPaymentId) return null;
+    const remote = await this.asaasService.getPayment(payment.asaasPaymentId);
+    return { gatewayStatus: remote.status, gatewayValue: Number(remote.value) };
+  }
 }

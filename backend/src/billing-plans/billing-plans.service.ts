@@ -3,6 +3,21 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DriverBillingPlan, BillingType } from './entities/driver-billing-plan.entity';
 import { DriverSubscription, SubscriptionStatus } from './entities/driver-subscription.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+
+export interface SubscriptionWithDetails {
+  id: string;
+  driverId: string;
+  planId: string;
+  startedAt: Date;
+  expiresAt: Date | null;
+  status: SubscriptionStatus;
+  motoristaNome: string;
+  tenantId: string;
+  planoNome: string;
+  planoValor: number;
+  billingType: BillingType;
+}
 
 export interface CommissionResult {
   comissaoPlataforma: number;
@@ -76,6 +91,31 @@ export class BillingPlansService {
         };
       }
     }
+  }
+
+  // Tela "Assinaturas" do módulo Financeiro precisa listar todas as assinaturas
+  // da rede (ou de uma franquia), não apenas por motorista — a entidade
+  // DriverSubscription não tem tenantId próprio, então o filtro é feito via
+  // join com o motorista dono da assinatura.
+  async findSubscriptionsByTenant(tenantId?: string): Promise<SubscriptionWithDetails[]> {
+    const q = this.subscriptionRepo
+      .createQueryBuilder('sub')
+      .innerJoin(Motorista, 'mot', 'mot.id = sub.driver_id')
+      .innerJoin(DriverBillingPlan, 'plan', 'plan.id = sub.plan_id')
+      .select('sub.id', 'id')
+      .addSelect('sub.driverId', 'driverId')
+      .addSelect('sub.planId', 'planId')
+      .addSelect('sub.startedAt', 'startedAt')
+      .addSelect('sub.expiresAt', 'expiresAt')
+      .addSelect('sub.status', 'status')
+      .addSelect('mot.name', 'motoristaNome')
+      .addSelect('mot.tenantId', 'tenantId')
+      .addSelect('plan.name', 'planoNome')
+      .addSelect('plan.value', 'planoValor')
+      .addSelect('plan.billingType', 'billingType')
+      .orderBy('sub.startedAt', 'DESC');
+    if (tenantId) q.andWhere('mot.tenant_id = :tenantId', { tenantId });
+    return q.getRawMany();
   }
 
   async createPlan(dto: Partial<DriverBillingPlan>): Promise<DriverBillingPlan> {

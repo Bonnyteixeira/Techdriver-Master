@@ -25,4 +25,6 @@ export class Message {
   // populated from JOIN in service
   senderName?: string;
   senderAvatar?: string;
+  senderRole?: string;
+  senderTenantId?: string | null;
 }

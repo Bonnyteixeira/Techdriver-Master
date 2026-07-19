@@ -1,79 +1,302 @@
-import React from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { Maximize2, Minimize2, Radio } from "lucide-react";
+import { listarMotoristas, Motorista } from "../../../services/motoristas.service";
+import { listarPassageiros, Passageiro } from "../../../services/passageiros.service";
+import { listarVeiculos, Veiculo } from "../../../services/veiculos.service";
+import { listarCorridas, Corrida, CorridaStatus } from "../../../services/corridas.service";
+import { cercasGeograficasService, CercaGeografica } from "../../../services/cercas-geograficas.service";
+import { statusOnlineMock } from "../../../services/motoristas-mock.service";
+import { settingsService } from "../../../services/settings.service";
+import { simulatedPosition, hashSeed } from "../../../lib/cityCoords";
+import RedeVisaoBar from "../../../components/RedeVisaoBar";
+import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import CentralLiveMap from "../components/CentralLiveMap";
+import CamadasPainel from "../components/CamadasPainel";
+import DetalhePainel from "../components/DetalhePainel";
+import ResumoOperacional from "../components/ResumoOperacional";
+import {
+  CAMADAS_INICIAL, CamadasState, FILTROS_INICIAL, MapCorrida, MapMotorista, MapPassageiro,
+  SelecaoMapa, StatusPassageiroLive, CategoriaCerca,
+} from "../components/types";
+
+const REFRESH_MS = 15000;
+
+const ATIVAS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
+
+const CORRIDA_STATUS_PARA_CAMADA: Partial<Record<CorridaStatus, keyof CamadasState["corridas"]>> = {
+  SOLICITADA: "solicitadas",
+  BUSCANDO_MOTORISTA: "solicitadas",
+  MOTORISTA_ACEITO: "aceitas",
+  MOTORISTA_A_CAMINHO: "aCaminho",
+  MOTORISTA_CHEGOU: "noLocal",
+  EM_ANDAMENTO: "emViagem",
+  FINALIZADA: "finalizadas",
+};
+
+function classificarCerca(cerca: CercaGeografica): CategoriaCerca {
+  if (cerca.tipoCobertura === "CIDADE_INTEIRA") return "TODA_CIDADE";
+  if (!cerca.regras.permitirInicioCorrida || !cerca.regras.permitirFinalizacaoCorrida) return "AREA_RESTRITA";
+  if (!cerca.categoriasTodas) return "AREA_PRIORITARIA";
+  return "BAIRROS";
+}
+
+const CATEGORIA_CAMADA_KEY: Record<CategoriaCerca, keyof CamadasState["cercas"]> = {
+  TODA_CIDADE: "todaCidade",
+  BAIRROS: "bairros",
+  AREA_RESTRITA: "areasRestritas",
+  AREA_PRIORITARIA: "areasPrioritarias",
+  AREA_PROMOCIONAL: "areasPromocionais",
+};
 
 const CentralOperacionalLive: React.FC = () => {
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const rede = useRedeVisao();
 
-  const buttons = [
-    {
-      label: "Mapa de Calor Global",
-      path: "/central-operacional-live/mapa-calor-global",
-    },
-    {
-      label: "Corridas ao Vivo",
-      path: "/central-operacional-live/corridas-ao-vivo",
-    },
-    {
-      label: "Estatísticas em Tempo Real",
-      path: "/central-operacional-live/estatisticas-tempo-real",
-    },
-    {
-      label: "Ações Rápidas",
-      path: "/central-operacional-live/acoes-rapidas",
-    },
-  ];
+  const [motoristas, setMotoristas] = useState<Motorista[]>([]);
+  const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
+  const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
+  const [corridas, setCorridas] = useState<Corrida[]>([]);
+  const [cercas, setCercas] = useState<CercaGeografica[]>([]);
+  const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
 
-  const isActive = (path: string) =>
-    pathname === path || pathname.startsWith(path + "/");
+  const [camadas, setCamadas] = useState<CamadasState>(CAMADAS_INICIAL);
+  const [filtros, setFiltros] = useState(FILTROS_INICIAL);
+  const [painelColapsado, setPainelColapsado] = useState(false);
+  const [selecao, setSelecao] = useState<SelecaoMapa>(null);
+  const [mapaExpandido, setMapaExpandido] = useState(false);
+
+  useEffect(() => {
+    if (!mapaExpandido) return;
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") setMapaExpandido(false); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mapaExpandido]);
+
+  useEffect(() => {
+    settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
+  }, []);
+
+  useEffect(() => {
+    const carregar = () => {
+      Promise.all([
+        listarMotoristas({ tenantId: rede.tenantId, limit: 300 }),
+        listarPassageiros({ tenantId: rede.tenantId, limit: 300 }),
+        listarVeiculos({ tenantId: rede.tenantId, limit: 300 }),
+        listarCorridas({ tenantId: rede.tenantId, limit: 300 }),
+        cercasGeograficasService.list(rede.tenantId),
+      ]).then(([m, p, v, c, cer]) => {
+        setMotoristas(m.data); setPassageiros(p.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer);
+      });
+    };
+    carregar();
+    const t = setInterval(carregar, REFRESH_MS);
+    return () => clearInterval(t);
+  }, [rede.tenantId]);
+
+  const veiculoPorMotoristaId = useMemo(() => {
+    const map = new Map<string, Veiculo>();
+    veiculos.forEach((v) => { if (v.motoristaId) map.set(v.motoristaId, v); });
+    return map;
+  }, [veiculos]);
+  const veiculoPorId = useMemo(() => new Map(veiculos.map((v) => [v.id, v])), [veiculos]);
+  const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);
+  const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);
+
+  const cidades = useMemo(
+    () => Array.from(new Set(motoristas.map((m) => m.city).filter((c): c is string => !!c))).sort(),
+    [motoristas]
+  );
+
+  /* ─── Motoristas ativos (status ATIVO) com posição simulada e status online determinístico ─── */
+  const todosMotoristasLive: MapMotorista[] = useMemo(() => {
+    const now = Date.now();
+    return motoristas.filter((m) => m.status === "ATIVO").map((m) => {
+      const veic = veiculoPorMotoristaId.get(m.id);
+      return {
+        id: m.id,
+        nome: m.name,
+        fotoUrl: m.profilePhotoUrl,
+        telefone: m.phone,
+        cidade: m.city,
+        categoria: veic?.categoria ?? null,
+        veiculoDescricao: veic ? `${veic.marca} ${veic.modelo} · ${veic.placa}` : null,
+        statusOnline: statusOnlineMock(m.id),
+        tempoOnlineMinutos: 5 + (hashSeed(m.id) % 480),
+        posicao: simulatedPosition(m.id, m.city, now),
+      };
+    });
+  }, [motoristas, veiculoPorMotoristaId]);
+
+  const motoristasMapa: MapMotorista[] = useMemo(() => {
+    const c = camadas.motoristas;
+    return todosMotoristasLive.filter((m) => {
+      if (filtros.statusMotorista !== "TODOS" && m.statusOnline !== filtros.statusMotorista) return false;
+      if (filtros.cidade !== "TODAS" && m.cidade !== filtros.cidade) return false;
+      if (filtros.categoria !== "TODAS" && m.categoria !== filtros.categoria) return false;
+      if (m.statusOnline === "OFFLINE") return c.offline;
+      if (m.statusOnline === "ONLINE") return c.online && c.disponivel;
+      return c.online && (c.ocupado || c.emCorrida);
+    });
+  }, [todosMotoristasLive, camadas.motoristas, filtros]);
+
+  /* ─── Corridas ativas com coordenadas reais de origem ─── */
+  const corridasAtivasComCoord = useMemo(
+    () => corridas.filter((c) => ATIVAS.includes(c.status) && c.origemLat != null && c.origemLng != null),
+    [corridas]
+  );
+
+  const corridasMapa: MapCorrida[] = useMemo(() => {
+    return corridas
+      .filter((c) => c.origemLat != null && c.origemLng != null && c.status !== "CANCELADA")
+      .filter((c) => {
+        const camadaKey = CORRIDA_STATUS_PARA_CAMADA[c.status];
+        if (!camadaKey) return false;
+        if (!camadas.corridas[camadaKey]) return false;
+        if (filtros.statusCorrida !== "TODOS" && c.status !== filtros.statusCorrida) return false;
+        if (filtros.cidade !== "TODAS" && !`${c.origemEndereco} ${c.destinoEndereco}`.toLowerCase().includes(filtros.cidade.toLowerCase())) return false;
+        if (filtros.categoria !== "TODAS") {
+          const veic = c.veiculoId ? veiculoPorId.get(c.veiculoId) : null;
+          if (!veic || veic.categoria !== filtros.categoria) return false;
+        }
+        return true;
+      })
+      .map((c) => ({
+        id: c.id,
+        status: c.status,
+        passageiroNome: passageiroPorId.get(c.passageiroId)?.name ?? "Passageiro",
+        motoristaNome: c.motoristaId ? motoristaPorId.get(c.motoristaId)?.name ?? null : null,
+        origemEndereco: c.origemEndereco,
+        destinoEndereco: c.destinoEndereco,
+        distanciaKm: c.distanciaKm,
+        duracaoMinutos: c.duracaoMinutos,
+        posicao: { lat: c.origemLat as number, lng: c.origemLng as number },
+      }));
+  }, [corridas, camadas.corridas, filtros, veiculoPorId, passageiroPorId, motoristaPorId]);
+
+  /* ─── Passageiros em corrida ativa (derivado das corridas — sem GPS próprio) ─── */
+  const passageirosMapa: MapPassageiro[] = useMemo(() => {
+    return corridasAtivasComCoord
+      .map((c) => {
+        const statusLive: StatusPassageiroLive =
+          c.status === "EM_ANDAMENTO" ? "EM_CORRIDA" : c.status === "MOTORISTA_CHEGOU" ? "EMBARCADO" : "AGUARDANDO";
+        const p = passageiroPorId.get(c.passageiroId);
+        return {
+          id: c.passageiroId,
+          nome: p?.name ?? "Passageiro",
+          telefone: p?.phone,
+          cidade: p?.city,
+          statusLive,
+          posicao: { lat: c.origemLat as number, lng: c.origemLng as number },
+        };
+      })
+      .filter((p) => {
+        const c = camadas.passageiros;
+        if (p.statusLive === "AGUARDANDO" && !c.aguardando) return false;
+        if (p.statusLive === "EMBARCADO" && !c.embarcados) return false;
+        if (p.statusLive === "EM_CORRIDA" && !c.emCorrida) return false;
+        if (filtros.cidade !== "TODAS" && p.cidade !== filtros.cidade) return false;
+        return true;
+      });
+  }, [corridasAtivasComCoord, passageiroPorId, camadas.passageiros, filtros.cidade]);
+
+  /* ─── Cercas: visibilidade por categoria classificada heuristicamente ─── */
+  const cercasClassificadas = useMemo(() => {
+    const map = new Map<string, boolean>();
+    cercas.forEach((cerca) => {
+      if (cerca.status !== "Ativa") { map.set(cerca.id, false); return; }
+      const categoria = classificarCerca(cerca);
+      map.set(cerca.id, camadas.cercas[CATEGORIA_CAMADA_KEY[categoria]]);
+    });
+    return map;
+  }, [cercas, camadas.cercas]);
+
+  /* ─── Hotspots: densidade de corridas por recência (Alta ≤30min · Média ≤6h · Baixa ≤24h) ─── */
+  const heatPoints = useMemo(() => {
+    const now = Date.now();
+    const pontos: { lat: number; lng: number; weight: number }[] = [];
+    corridas.forEach((c) => {
+      if (c.origemLat == null || c.origemLng == null) return;
+      const idadeMin = (now - new Date(c.createdAt).getTime()) / 60000;
+      if (idadeMin <= 30 && camadas.hotspots.alta) pontos.push({ lat: c.origemLat, lng: c.origemLng, weight: 3 });
+      else if (idadeMin <= 360 && camadas.hotspots.media) pontos.push({ lat: c.origemLat, lng: c.origemLng, weight: 2 });
+      else if (idadeMin <= 1440 && camadas.hotspots.baixa) pontos.push({ lat: c.origemLat, lng: c.origemLng, weight: 1 });
+    });
+    return pontos;
+  }, [corridas, camadas.hotspots]);
+
+  /* ─── Resumo operacional (KPIs globais — independentes dos filtros de exibição) ─── */
+  const resumo = useMemo(() => {
+    const online = todosMotoristasLive.filter((m) => m.statusOnline === "ONLINE").length;
+    const ocupados = todosMotoristasLive.filter((m) => m.statusOnline === "EM_CORRIDA").length;
+    const totalConectados = online + ocupados;
+    const hojeInicio = new Date(); hojeInicio.setHours(0, 0, 0, 0);
+    const corridasHoje = corridas.filter((c) => new Date(c.createdAt) >= hojeInicio).length;
+    const corridasAtivas = corridas.filter((c) => ATIVAS.includes(c.status)).length;
+    const passageirosAtivos = new Set(corridasAtivasComCoord.map((c) => c.passageiroId)).size;
+    return {
+      motoristasOnline: totalConectados,
+      motoristasDisponiveis: online,
+      motoristasOcupados: ocupados,
+      corridasAtivas,
+      corridasHoje,
+      passageirosAtivos,
+      taxaOcupacao: totalConectados > 0 ? (ocupados / totalConectados) * 100 : 0,
+    };
+  }, [todosMotoristasLive, corridas, corridasAtivasComCoord]);
 
   return (
-    <div className="p-8 text-white">
+    <div className="space-y-3 text-white">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Central Operacional Live</h1>
+          <p className="text-sm text-neutral-400">Centro de comando operacional em tempo real da rede TechDriver.</p>
+        </div>
+        <span className="inline-flex items-center gap-2 rounded-full border border-emerald-800/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300">
+          <Radio size={13} className="animate-pulse" /> Ao vivo · atualizado a cada 15s
+        </span>
+      </div>
 
-      {/* 🔙 VOLTAR (somente dentro do módulo) */}
-      <button
-        onClick={() => navigate(-1)}
-        className="flex items-center gap-2 mb-6 text-neutral-300 hover:text-white transition-all"
+      <RedeVisaoBar />
+
+      <div
+        className={
+          mapaExpandido
+            ? "fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-neutral-950"
+            : "relative h-[80vh] min-h-[560px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950"
+        }
       >
-        <ArrowLeft size={22} />
-        Voltar
-      </button>
-
-      {/* TÍTULO */}
-      <h1 className="text-3xl font-bold mb-8">Central Operacional Live</h1>
-
-      {/* 🔵 BOTÕES DO TOPO */}
-      <div className="flex flex-wrap gap-3 mb-10">
-        {buttons.map((btn) => {
-          const active = isActive(btn.path);
-          return (
-            <button
-              key={btn.path}
-              onClick={() => navigate(btn.path)}
-              className={`
-                px-5 py-2 rounded-lg font-semibold text-sm transition-all
-                border
-                ${
-                  active
-                    ? "bg-blue-600 border-blue-500 text-white shadow-md"
-                    : "bg-neutral-900 border-neutral-700 text-neutral-300 hover:bg-blue-700 hover:text-white hover:border-blue-600"
-                }
-              `}
-            >
-              {btn.label}
-            </button>
-          );
-        })}
+        <CentralLiveMap
+          apiKey={apiKey}
+          motoristas={motoristasMapa}
+          corridas={corridasMapa}
+          passageiros={passageirosMapa}
+          cercas={cercas}
+          cercasClassificadas={cercasClassificadas}
+          heatPoints={heatPoints}
+          camadas={camadas}
+          selecionado={selecao}
+          onSelect={setSelecao}
+        />
+        <DetalhePainel selecao={selecao} onClose={() => setSelecao(null)} />
+        <button
+          onClick={() => setMapaExpandido((v) => !v)}
+          title={mapaExpandido ? "Sair da tela cheia" : "Ver mapa em tela cheia"}
+          className="absolute bottom-3 right-3 z-10 flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/95 text-neutral-300 backdrop-blur transition hover:border-[#0055FF] hover:text-white"
+        >
+          {mapaExpandido ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+        </button>
       </div>
 
-      {/* CONTEÚDO PRINCIPAL */}
-      <div className="bg-neutral-900 border border-neutral-700 rounded-xl p-6">
-        <p className="text-neutral-300">
-          Selecione uma área acima para monitorar a operação em tempo real.
-        </p>
-      </div>
+      <CamadasPainel
+        camadas={camadas}
+        setCamadas={setCamadas}
+        filtros={filtros}
+        setFiltros={setFiltros}
+        cidades={cidades}
+        colapsado={painelColapsado}
+        onToggleColapsado={() => setPainelColapsado((v) => !v)}
+      />
 
+      <ResumoOperacional {...resumo} />
     </div>
   );
 };

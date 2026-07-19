@@ -5,11 +5,18 @@ import { useEffect } from 'react';
 const FOCUSABLE_SELECTOR = 'input:not([type="hidden"]):not([disabled]), select:not([disabled])';
 
 /**
- * Faz a tecla Enter navegar para o próximo campo do formulário (como Tab),
- * e submeter o formulário quando pressionada no último campo.
- * Escopo: qualquer elemento dentro de uma tag <form>. Inputs fora de formulário
- * (ex: caixas de busca, chat) e handlers de Enter já existentes (que chamam
- * preventDefault) não são afetados.
+ * Faz a tecla Enter navegar para o próximo campo (como Tab), e submeter/confirmar
+ * quando pressionada no último campo.
+ *
+ * Escopo do "próximo campo": a tag <form> mais próxima, se existir; senão o modal
+ * (Radix Dialog, role="dialog") mais próximo, se o campo estiver dentro de um;
+ * senão a página inteira. A maioria das telas do painel (Nova Solicitação,
+ * cadastros em cards, etc.) não usa <form>/<button type="submit"> — são divs com
+ * onClick — por isso o fallback por página é o caminho comum, não a exceção.
+ *
+ * Campos fora desse fluxo (ex.: autocomplete do Google Places, que usa Enter para
+ * confirmar a sugestão selecionada) não são afetados: qualquer handler existente
+ * que já chame preventDefault() faz este listener ignorar o evento.
  */
 export default function EnterKeyNavigation() {
   useEffect(() => {
@@ -20,9 +27,9 @@ export default function EnterKeyNavigation() {
       if (!target) return;
 
       const form = target.closest('form');
-      if (!form) return;
+      const scope = form ?? target.closest<HTMLElement>('[role="dialog"]') ?? document.body;
 
-      const fields = Array.from(form.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+      const fields = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
         (el) => el.offsetParent !== null
       );
       const currentIndex = fields.indexOf(target);
@@ -33,10 +40,14 @@ export default function EnterKeyNavigation() {
       const next = fields[currentIndex + 1];
       if (next) {
         next.focus();
+        if (next instanceof HTMLInputElement) next.select();
         return;
       }
 
-      const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]:not([disabled])');
+      // Último campo: só aciona um envio automático se houver um botão de
+      // submit explícito — nunca "adivinha" qual botão clicar num grupo de
+      // type="button" (evita disparar ações destrutivas por engano).
+      const submitButton = scope.querySelector<HTMLButtonElement>('button[type="submit"]:not([disabled])');
       submitButton?.click();
     };
 

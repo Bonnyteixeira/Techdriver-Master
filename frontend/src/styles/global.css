@@ -49,3 +49,49 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+/* ============================================
+   GOOGLE PLACES AUTOCOMPLETE – TEMA ESCURO
+   O dropdown de sugestões é injetado pelo Google
+   direto no <body>, fora do fluxo do Tailwind, e
+   vem com fundo branco por padrão — sem este
+   override ele aparece como uma faixa clara sobre
+   o tema escuro do painel.
+   ============================================ */
+.pac-container {
+  background-color: #171717;
+  border: 1px solid #262626;
+  border-radius: 0.75rem;
+  margin-top: 4px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  font-family: inherit;
+}
+
+.pac-item {
+  background-color: transparent;
+  border-top: 1px solid #262626;
+  color: #d4d4d4;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.pac-item:first-child {
+  border-top: none;
+}
+
+.pac-item:hover,
+.pac-item-selected {
+  background-color: #0055FF1A;
+}
+
+.pac-item-query {
+  color: #ffffff;
+}
+
+.pac-matched {
+  color: #3C82FF;
+}
+
+.pac-icon {
+  filter: invert(1) grayscale(1) brightness(1.6);
+}

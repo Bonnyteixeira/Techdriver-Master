@@ -69,4 +69,21 @@ export class PaymentsController {
     const data = await this.paymentsService.refund(id, dto.reason);
     return { success: true, message: 'Pagamento estornado com sucesso', data };
   }
+
+  @Post(':id/reprocess')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Reprocessar pagamento falho/pendente — POST /payments/:id/reprocess' })
+  async reprocess(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.paymentsService.reprocess(id);
+    return { success: true, message: 'Pagamento reprocessado com sucesso', data };
+  }
+
+  @Get(':id/gateway-status')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
+  @ApiOperation({ summary: 'Status em tempo real no gateway — GET /payments/:id/gateway-status' })
+  async gatewayStatus(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.paymentsService.getGatewayStatus(id);
+    return { success: true, data };
+  }
 }
