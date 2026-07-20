@@ -131,6 +131,11 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Franquias"}
         </button>
 
+        <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
+          <Scale className="w-5 h-5 text-white" />
+          {!isCollapsed && "Jurídico & Contratos"}
+        </button>
+
         <button onClick={() => navigate("/categorias")} className={buttonClass}>
           <Layers className="w-5 h-5 text-white" />
           {!isCollapsed && "Categorias"}
@@ -181,6 +186,12 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Financeiro"}
         </button>
 
+        {/* Controladoria */}
+        <button onClick={() => navigate("/controladoria")} className={buttonClass}>
+          <BarChart3 className="w-5 h-5 text-white" />
+          {!isCollapsed && "Controladoria"}
+        </button>
+
         <button onClick={() => navigate("/pagamentos")} className={buttonClass}>
           <CreditCard className="w-5 h-5 text-white" />
           {!isCollapsed && "Pagamentos"}
@@ -206,9 +217,10 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Recursos Humanos"}
         </button>
 
-        <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
-          <Scale className="w-5 h-5 text-white" />
-          {!isCollapsed && "Jurídico & Contratos"}
+        {/* Contabilidade */}
+        <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
+          <Calculator className="w-5 h-5 text-white" />
+          {!isCollapsed && "Contabilidade"}
         </button>
 
         <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
@@ -216,17 +228,6 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Segurança & Risco"}
         </button>
 
-        {/* Relatórios */}
-        <button onClick={() => navigate("/relatorios-mobilidade")} className={buttonClass}>
-          <BarChart3 className="w-5 h-5 text-white" />
-          {!isCollapsed && "Relatórios de Mobilidade"}
-        </button>
-
-        {/* Contabilidade */}
-        <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
-          <Calculator className="w-5 h-5 text-white" />
-          {!isCollapsed && "Contabilidade"}
-        </button>
 
         <button onClick={() => navigate("/cupons")} className={buttonClass}>
           <Tag className="w-5 h-5 text-white" />

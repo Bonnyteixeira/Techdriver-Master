@@ -51,7 +51,7 @@ export class MfaService {
       secret: user.mfaSecret,
       encoding: 'base32',
       token: code,
-      window: 1,
+      window: 2,
     });
     if (!valid) throw new BadRequestException('Código MFA inválido');
 
@@ -71,7 +71,7 @@ export class MfaService {
       secret: user.mfaSecret,
       encoding: 'base32',
       token: code,
-      window: 1,
+      window: 2,
     });
   }
 

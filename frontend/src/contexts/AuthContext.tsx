@@ -5,6 +5,7 @@ import { login as apiLogin, logout as apiLogout, validateMfa as apiValidateMfa, 
 export interface LoginResult {
   mfaRequired: boolean;
   tempToken?: string;
+  mfaSetupRequired?: boolean;
 }
 
 // Em dev, defina VITE_DEV_BYPASS_AUTH=true no .env para acessar sem backend.
@@ -63,7 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (response.mfaSetupRequired) setMfaSetupRequired(true);
     const profile = await me();
     setUser(profile);
-    return { mfaRequired: false };
+    return { mfaRequired: false, mfaSetupRequired: !!response.mfaSetupRequired };
   }, []);
 
   const confirmMfa = useCallback(async (tempToken: string, code: string) => {

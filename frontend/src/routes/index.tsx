@@ -58,14 +58,15 @@ import CAConfiguracoes from "../modules/central-atendimento/pages/configuracoes"
 /* ======================================================
    RELATÓRIOS DE MOBILIDADE
 ====================================================== */
-import RelatoriosMobilidade from "../modules/relatorios-mobilidade/pages";
-import RM_MotoristasAtivos from "../modules/relatorios-mobilidade/pages/motoristas-ativos";
-import RM_PassageirosAtivos from "../modules/relatorios-mobilidade/pages/passageiros-ativos";
-import RM_TempoEspera from "../modules/relatorios-mobilidade/pages/tempo-espera";
-import RM_OfertaDemanda from "../modules/relatorios-mobilidade/pages/oferta-demanda";
-import RM_Dinamica from "../modules/relatorios-mobilidade/pages/dinamica";
-import RM_CategoriasMaisUsadas from "../modules/relatorios-mobilidade/pages/categorias-mais-usadas";
-import RM_RegioesMaisQuentes from "../modules/relatorios-mobilidade/pages/regioes-mais-quentes";
+import ControladoriaDashboard from "../modules/controladoria/pages/Dashboard";
+import ControladoriaReceitas from "../modules/controladoria/pages/receitas";
+import ControladoriaDespesas from "../modules/controladoria/pages/despesas";
+import ControladoriaCentrosCusto from "../modules/controladoria/pages/centros-custo";
+import ControladoriaDre from "../modules/controladoria/pages/dre";
+import ControladoriaFluxoCaixa from "../modules/controladoria/pages/fluxo-caixa";
+import ControladoriaIndicadores from "../modules/controladoria/pages/indicadores";
+import ControladoriaRelatorios from "../modules/controladoria/pages/relatorios";
+import ControladoriaConfiguracoes from "../modules/controladoria/pages/configuracoes";
 
 /* ======================================================
    MOTORISTAS
@@ -153,27 +154,31 @@ import FinanceiroConfiguracoes from "../modules/financeiro/pages/configuracoes";
 /* ======================================================
    JURÍDICO & CONTRATOS
 ====================================================== */
-import JuridicoContratos from "../modules/juridico-contratos/pages/JuridicoContratos";
-
-import Juridico from "../modules/juridico-contratos/pages/juridico";
-import ModelosContrato from "../modules/juridico-contratos/pages/modelos-contrato";
-import ContratosAssinados from "../modules/juridico-contratos/pages/contratos-assinados";
-import DocumentosOficiais from "../modules/juridico-contratos/pages/documentos-oficiais";
-import ProcessosJudiciais from "../modules/juridico-contratos/pages/processos";
-import Aditivos from "../modules/juridico-contratos/pages/aditivos";
-import Inpi from "../modules/juridico-contratos/pages/inpi";
-import Compliance from "../modules/juridico-contratos/pages/compliance";
+import JuridicoDashboard from "../modules/juridico-contratos/pages/Dashboard";
+import JuridicoContratosLista from "../modules/juridico-contratos/pages/contratos";
+import JuridicoLicencasAutorizacoes from "../modules/juridico-contratos/pages/licencas-autorizacoes";
+import JuridicoAssinaturas from "../modules/juridico-contratos/pages/assinaturas";
+import JuridicoDocumentosJuridicos from "../modules/juridico-contratos/pages/documentos-juridicos";
+import JuridicoProcuracoes from "../modules/juridico-contratos/pages/procuracoes";
+import JuridicoTermosPoliticas from "../modules/juridico-contratos/pages/termos-politicas";
+import JuridicoComplianceRede from "../modules/juridico-contratos/pages/compliance-rede";
+import JuridicoPendencias from "../modules/juridico-contratos/pages/pendencias";
+import JuridicoAuditoria from "../modules/juridico-contratos/pages/auditoria";
+import JuridicoConfiguracoes from "../modules/juridico-contratos/pages/configuracoes";
 
 /* ======================================================
    RECURSOS HUMANOS
 ====================================================== */
-import RecursosHumanos from "../modules/recursos-humanos/pages";
-import Colaboradores from "../modules/recursos-humanos/pages/colaboradores";
-import ContratosRH from "../modules/recursos-humanos/pages/contratos";
-import FolhaPagamento from "../modules/recursos-humanos/pages/folha-pagamento";
-import PontoFerias from "../modules/recursos-humanos/pages/ponto-ferias";
-import Organograma from "../modules/recursos-humanos/pages/organograma";
-import CompetenciasMetas from "../modules/recursos-humanos/pages/competencias-metas";
+import RHDashboard from "../modules/recursos-humanos/pages/Dashboard";
+import RHFuncionarios from "../modules/recursos-humanos/pages/funcionarios";
+import RHFuncionarioFormulario from "../modules/recursos-humanos/pages/funcionarios/Formulario";
+import RHFuncoesCargos from "../modules/recursos-humanos/pages/funcoes-cargos";
+import RHDepartamentos from "../modules/recursos-humanos/pages/departamentos";
+import RHPermissoes from "../modules/recursos-humanos/pages/permissoes";
+import RHOrganograma from "../modules/recursos-humanos/pages/organograma";
+import RHControleAcessos from "../modules/recursos-humanos/pages/controle-acessos";
+import RHAuditoria from "../modules/recursos-humanos/pages/auditoria";
+import RHConfiguracoes from "../modules/recursos-humanos/pages/configuracoes";
 
 /* ======================================================
    SEGURANÇA & RISCO
@@ -231,12 +236,16 @@ import WLCores from "../modules/sistema-configuracoes/pages/personalizacao-white
 /* ======================================================
    CONTABILIDADE (NOVO)
 ====================================================== */
-import Contabilidade from "../modules/contabilidade/pages";
-import Contabilidade_ComprovantesPagamentos from "../modules/contabilidade/pages/comprovantes-pagamentos";
-import Contabilidade_DocumentosFiscais from "../modules/contabilidade/pages/documentos-fiscais";
-import Contabilidade_FaturamentoMensal from "../modules/contabilidade/pages/faturamento-mensal";
-import Contabilidade_RelatoriosImpostos from "../modules/contabilidade/pages/relatorios-impostos";
-import Contabilidade_Exportacoes from "../modules/contabilidade/pages/exportacoes";
+import ContabDashboard from "../modules/contabilidade/pages/Dashboard";
+import ContabEscritorios from "../modules/contabilidade/pages/escritorios";
+import ContabEscritorioFormulario from "../modules/contabilidade/pages/escritorios/Formulario";
+import ContabUsuariosContabeis from "../modules/contabilidade/pages/usuarios-contabeis";
+import ContabDocumentos from "../modules/contabilidade/pages/documentos";
+import ContabObrigacoesFiscais from "../modules/contabilidade/pages/obrigacoes-fiscais";
+import ContabFolhaPagamento from "../modules/contabilidade/pages/folha-pagamento";
+import ContabRelatorios from "../modules/contabilidade/pages/relatorios";
+import ContabAuditoria from "../modules/contabilidade/pages/auditoria";
+import ContabConfiguracoes from "../modules/contabilidade/pages/configuracoes";
 
 /* ======================================================
    CIDADES
@@ -373,14 +382,15 @@ const Router: React.FC = () => {
         <Route path="central-atendimento/configuracoes" element={<CAConfiguracoes />} />
 
         {/* ===== RELATÓRIOS DE MOBILIDADE ===== */}
-        <Route path="relatorios-mobilidade" element={<RelatoriosMobilidade />} />
-        <Route path="relatorios-mobilidade/motoristas-ativos" element={<RM_MotoristasAtivos />} />
-        <Route path="relatorios-mobilidade/passageiros-ativos" element={<RM_PassageirosAtivos />} />
-        <Route path="relatorios-mobilidade/tempo-espera" element={<RM_TempoEspera />} />
-        <Route path="relatorios-mobilidade/oferta-demanda" element={<RM_OfertaDemanda />} />
-        <Route path="relatorios-mobilidade/dinamica" element={<RM_Dinamica />} />
-        <Route path="relatorios-mobilidade/categorias-mais-usadas" element={<RM_CategoriasMaisUsadas />} />
-        <Route path="relatorios-mobilidade/regioes-mais-quentes" element={<RM_RegioesMaisQuentes />} />
+        <Route path="controladoria" element={<ControladoriaDashboard />} />
+        <Route path="controladoria/receitas" element={<ControladoriaReceitas />} />
+        <Route path="controladoria/despesas" element={<ControladoriaDespesas />} />
+        <Route path="controladoria/centros-custo" element={<ControladoriaCentrosCusto />} />
+        <Route path="controladoria/dre" element={<ControladoriaDre />} />
+        <Route path="controladoria/fluxo-caixa" element={<ControladoriaFluxoCaixa />} />
+        <Route path="controladoria/indicadores" element={<ControladoriaIndicadores />} />
+        <Route path="controladoria/relatorios" element={<ControladoriaRelatorios />} />
+        <Route path="controladoria/configuracoes" element={<ControladoriaConfiguracoes />} />
 
         {/* ===== MOTORISTAS ===== */}
         <Route path="motoristas" element={<MotoristasDashboard />} />
@@ -452,24 +462,31 @@ const Router: React.FC = () => {
         <Route path="financeiro/configuracoes" element={<FinanceiroConfiguracoes />} />
 
         {/* ===== JURÍDICO & CONTRATOS ===== */}
-        <Route path="juridico-contratos" element={<JuridicoContratos />} />
-        <Route path="juridico-contratos/juridico" element={<Juridico />} />
-        <Route path="juridico-contratos/modelos-contrato" element={<ModelosContrato />} />
-        <Route path="juridico-contratos/contratos-assinados" element={<ContratosAssinados />} />
-        <Route path="juridico-contratos/documentos-oficiais" element={<DocumentosOficiais />} />
-        <Route path="juridico-contratos/processos" element={<ProcessosJudiciais />} />
-        <Route path="juridico-contratos/aditivos" element={<Aditivos />} />
-        <Route path="juridico-contratos/inpi" element={<Inpi />} />
-        <Route path="juridico-contratos/compliance" element={<Compliance />} />
+        <Route path="juridico-contratos" element={<JuridicoDashboard />} />
+        <Route path="juridico-contratos/contratos" element={<JuridicoContratosLista />} />
+        <Route path="juridico-contratos/licencas-autorizacoes" element={<JuridicoLicencasAutorizacoes />} />
+        <Route path="juridico-contratos/assinaturas" element={<JuridicoAssinaturas />} />
+        <Route path="juridico-contratos/documentos-juridicos" element={<JuridicoDocumentosJuridicos />} />
+        <Route path="juridico-contratos/procuracoes" element={<JuridicoProcuracoes />} />
+        <Route path="juridico-contratos/termos-politicas" element={<JuridicoTermosPoliticas />} />
+        <Route path="juridico-contratos/compliance-rede" element={<JuridicoComplianceRede />} />
+        <Route path="juridico-contratos/pendencias" element={<JuridicoPendencias />} />
+        <Route path="juridico-contratos/auditoria" element={<JuridicoAuditoria />} />
+        <Route path="juridico-contratos/configuracoes" element={<JuridicoConfiguracoes />} />
 
         {/* ===== RECURSOS HUMANOS ===== */}
-        <Route path="recursos-humanos" element={<RecursosHumanos />} />
-        <Route path="recursos-humanos/colaboradores" element={<Colaboradores />} />
-        <Route path="recursos-humanos/contratos" element={<ContratosRH />} />
-        <Route path="recursos-humanos/folha-pagamento" element={<FolhaPagamento />} />
-        <Route path="recursos-humanos/ponto-ferias" element={<PontoFerias />} />
-        <Route path="recursos-humanos/organograma" element={<Organograma />} />
-        <Route path="recursos-humanos/competencias-metas" element={<CompetenciasMetas />} />
+        <Route path="recursos-humanos" element={<RHDashboard />} />
+        <Route path="recursos-humanos/funcionarios" element={<RHFuncionarios />} />
+        <Route path="recursos-humanos/funcionarios/novo" element={<RHFuncionarioFormulario modo="novo" />} />
+        <Route path="recursos-humanos/funcionarios/:id" element={<RHFuncionarioFormulario modo="visualizar" />} />
+        <Route path="recursos-humanos/funcionarios/:id/editar" element={<RHFuncionarioFormulario modo="editar" />} />
+        <Route path="recursos-humanos/funcoes-cargos" element={<RHFuncoesCargos />} />
+        <Route path="recursos-humanos/departamentos" element={<RHDepartamentos />} />
+        <Route path="recursos-humanos/permissoes" element={<RHPermissoes />} />
+        <Route path="recursos-humanos/organograma" element={<RHOrganograma />} />
+        <Route path="recursos-humanos/controle-acessos" element={<RHControleAcessos />} />
+        <Route path="recursos-humanos/auditoria" element={<RHAuditoria />} />
+        <Route path="recursos-humanos/configuracoes" element={<RHConfiguracoes />} />
 
         {/* ===== SEGURANÇA & RISCO ===== */}
         <Route path="seguranca-risco" element={<SegurancaRisco />} />
@@ -519,12 +536,18 @@ const Router: React.FC = () => {
         <Route path="sistema-configuracoes/notificacoes" element={<Notificacoes />} />
 
         {/* ===== CONTABILIDADE ===== */}
-        <Route path="contabilidade" element={<Contabilidade />} />
-        <Route path="contabilidade/comprovantes-pagamentos" element={<Contabilidade_ComprovantesPagamentos />} />
-        <Route path="contabilidade/documentos-fiscais" element={<Contabilidade_DocumentosFiscais />} />
-        <Route path="contabilidade/faturamento-mensal" element={<Contabilidade_FaturamentoMensal />} />
-        <Route path="contabilidade/relatorios-impostos" element={<Contabilidade_RelatoriosImpostos />} />
-        <Route path="contabilidade/exportacoes" element={<Contabilidade_Exportacoes />} />
+        <Route path="contabilidade" element={<ContabDashboard />} />
+        <Route path="contabilidade/escritorios" element={<ContabEscritorios />} />
+        <Route path="contabilidade/escritorios/novo" element={<ContabEscritorioFormulario modo="novo" />} />
+        <Route path="contabilidade/escritorios/:id" element={<ContabEscritorioFormulario modo="visualizar" />} />
+        <Route path="contabilidade/escritorios/:id/editar" element={<ContabEscritorioFormulario modo="editar" />} />
+        <Route path="contabilidade/usuarios-contabeis" element={<ContabUsuariosContabeis />} />
+        <Route path="contabilidade/documentos" element={<ContabDocumentos />} />
+        <Route path="contabilidade/obrigacoes-fiscais" element={<ContabObrigacoesFiscais />} />
+        <Route path="contabilidade/folha-pagamento" element={<ContabFolhaPagamento />} />
+        <Route path="contabilidade/relatorios" element={<ContabRelatorios />} />
+        <Route path="contabilidade/auditoria" element={<ContabAuditoria />} />
+        <Route path="contabilidade/configuracoes" element={<ContabConfiguracoes />} />
 
         {/* ===== MAPA DE CALOR ===== */}
         <Route path="mapa-calor" element={<MapaCalor />} />

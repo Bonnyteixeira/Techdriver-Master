@@ -1,0 +1,108 @@
+import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Plus, Building2, Phone, Mail, MoreVertical, Eye, Pencil, Power, PowerOff, Trash2 } from "lucide-react";
+import { escritoriosContabeisService, EscritorioContabil } from "../../../../services/contabilidade-mock.service";
+import { useAuth } from "../../../../contexts/AuthContext";
+import RedeVisaoBar from "../../../../components/RedeVisaoBar";
+import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { ContabPageHeader, ContabTopNav, StatusEscritorioBadge } from "../../components/shared";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../../components/ui/dropdown-menu";
+
+const Escritorios: React.FC = () => {
+  const navigate = useNavigate();
+  const rede = useRedeVisao();
+  const { user } = useAuth();
+  const autor = user?.name ?? "Sistema";
+
+  const [escritorios, setEscritorios] = useState<EscritorioContabil[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [mensagem, setMensagem] = useState<string | null>(null);
+
+  const carregar = () => {
+    setLoading(true);
+    escritoriosContabeisService.list(rede.tenantId).then(setEscritorios).finally(() => setLoading(false));
+  };
+
+  useEffect(carregar, [rede.tenantId]);
+
+  const ativar = async (e: EscritorioContabil) => { await escritoriosContabeisService.ativar(e.id, autor); setMensagem(`Escritório ${e.nomeFantasia} ativado.`); carregar(); };
+  const desativar = async (e: EscritorioContabil) => { await escritoriosContabeisService.desativar(e.id, autor); setMensagem(`Escritório ${e.nomeFantasia} desativado.`); carregar(); };
+  const excluir = async (e: EscritorioContabil) => {
+    if (!window.confirm(`Excluir o escritório "${e.nomeFantasia}"? Esta ação não pode ser desfeita.`)) return;
+    await escritoriosContabeisService.remove(e.id, autor);
+    setMensagem(`Escritório ${e.nomeFantasia} excluído.`);
+    carregar();
+  };
+
+  return (
+    <div className="space-y-4 p-6 text-white">
+      <ContabPageHeader
+        title="Escritórios Contábeis"
+        subtitle="Cadastro dos escritórios de contabilidade que atendem a Matriz e as Franquias."
+        actions={<button onClick={() => navigate("/contabilidade/escritorios/novo")} className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={16} /> Novo Escritório Contábil</button>}
+      />
+      <ContabTopNav />
+      <RedeVisaoBar />
+
+      {mensagem && <div className="rounded-xl border border-emerald-800/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300">{mensagem}</div>}
+
+      <div className="overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-950">
+        <table className="min-w-full text-left text-sm">
+          <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
+            <tr>
+              <th className="px-4 py-3">Razão Social</th>
+              <th className="px-4 py-3">Nome Fantasia</th>
+              <th className="px-4 py-3">CNPJ</th>
+              <th className="px-4 py-3">Responsável</th>
+              <th className="px-4 py-3">Contato</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
+            ) : escritorios.length === 0 ? (
+              <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-400">Nenhum escritório contábil cadastrado.</td></tr>
+            ) : escritorios.map((e) => (
+              <tr key={e.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
+                <td className="px-4 py-2.5 align-middle text-neutral-300">{e.razaoSocial}</td>
+                <td className="px-4 py-2.5 align-middle"><span className="flex items-center gap-1.5 font-semibold text-white"><Building2 size={13} className="text-neutral-500" /> {e.nomeFantasia}</span></td>
+                <td className="px-4 py-2.5 align-middle text-neutral-400">{e.cnpj}</td>
+                <td className="px-4 py-2.5 align-middle text-neutral-400">{e.responsavelNome}</td>
+                <td className="px-4 py-2.5 align-middle text-neutral-400">
+                  <div className="flex flex-col gap-0.5 text-xs">
+                    <span className="flex items-center gap-1.5"><Phone size={11} /> {e.telefoneComercial}</span>
+                    <span className="flex items-center gap-1.5"><Mail size={11} /> {e.emailPrincipal}</span>
+                  </div>
+                </td>
+                <td className="px-4 py-2.5 align-middle"><StatusEscritorioBadge status={e.status} /></td>
+                <td className="px-4 py-2.5 align-middle">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white"><MoreVertical size={14} /></button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => navigate(`/contabilidade/escritorios/${e.id}`)}><Eye size={14} /> Visualizar</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => navigate(`/contabilidade/escritorios/${e.id}/editar`)}><Pencil size={14} /> Editar</DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      {e.status === "ATIVO" ? (
+                        <DropdownMenuItem onClick={() => void desativar(e)}><PowerOff size={14} /> Desativar</DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem onClick={() => void ativar(e)}><Power size={14} /> Ativar</DropdownMenuItem>
+                      )}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem destructive onClick={() => void excluir(e)}><Trash2 size={14} /> Excluir</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
+export default Escritorios;

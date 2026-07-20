@@ -21,6 +21,13 @@ export interface MeResponse {
   email: string;
   role: string;
   tenantId: string | null;
+  mfaEnabled?: boolean;
+}
+
+export interface MfaSetupResponse {
+  otpauthUrl: string;
+  qrCode: string;
+  secret: string;
 }
 
 export async function login(email: string, password: string): Promise<LoginResponse> {
@@ -49,4 +56,17 @@ export async function me(): Promise<MeResponse> {
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
   await api.patch("/auth/change-password", { currentPassword, newPassword });
+}
+
+export async function setupMfa(): Promise<MfaSetupResponse> {
+  const { data } = await api.post("/auth/mfa/setup");
+  return data.data as MfaSetupResponse;
+}
+
+export async function verifySetupMfa(code: string): Promise<void> {
+  await api.post("/auth/mfa/verify-setup", { code });
+}
+
+export async function disableMfa(password: string): Promise<void> {
+  await api.post("/auth/mfa/disable", { password });
 }

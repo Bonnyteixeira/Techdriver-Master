@@ -1,8 +1,9 @@
 import { useState, useEffect, FormEvent, ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Eye, EyeOff, LogIn, AlertCircle, ShieldCheck, ArrowLeft, Car } from "lucide-react";
+import { Eye, EyeOff, LogIn, AlertCircle, ShieldCheck, ArrowLeft, Car, Copy, Loader2 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useTheme } from "../../contexts/ThemeContext";
+import { setupMfa, verifySetupMfa, MfaSetupResponse } from "../../services/auth.service";
 import loginDark from "../../../assets/login-dark.png";
 import loginLight from "../../../assets/login-light.png";
 
@@ -58,9 +59,16 @@ export default function LoginPage() {
   const location = useLocation();
   const from = (location.state as { from?: string })?.from || "/dashboard-corporativo";
 
+  // Etapa 3 — configuração automática do MFA (só dispara quando o backend
+  // sinaliza que o perfil exige MFA e ainda não foi configurado).
+  const [showMfaSetup, setShowMfaSetup] = useState(false);
+  const [mfaSetupData, setMfaSetupData] = useState<MfaSetupResponse | null>(null);
+  const [loadingQr, setLoadingQr] = useState(false);
+  const [mfaSetupCode, setMfaSetupCode] = useState("");
+
   useEffect(() => {
-    if (!isLoading && isAuthenticated) navigate(from, { replace: true });
-  }, [isAuthenticated, isLoading, navigate, from]);
+    if (!isLoading && isAuthenticated && !showMfaSetup) navigate(from, { replace: true });
+  }, [isAuthenticated, isLoading, navigate, from, showMfaSetup]);
 
   const [email, setEmail] = useState(() => localStorage.getItem(REMEMBER_EMAIL_KEY) || "");
   const [password, setPassword] = useState("");
@@ -73,6 +81,19 @@ export default function LoginPage() {
   const [mfaTempToken, setMfaTempToken] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
 
+  async function iniciarConfiguracaoMfa() {
+    setShowMfaSetup(true);
+    setLoadingQr(true);
+    try {
+      const data = await setupMfa();
+      setMfaSetupData(data);
+    } catch (err: any) {
+      setError(resolveErrorMessage(err));
+    } finally {
+      setLoadingQr(false);
+    }
+  }
+
   async function handleSubmitCredentials(e: FormEvent) {
     e.preventDefault();
     setError("");
@@ -84,6 +105,8 @@ export default function LoginPage() {
       const result = await login(email, password);
       if (result.mfaRequired && result.tempToken) {
         setMfaTempToken(result.tempToken);
+      } else if (result.mfaSetupRequired) {
+        await iniciarConfiguracaoMfa();
       } else {
         navigate(from, { replace: true });
       }
@@ -109,8 +132,25 @@ export default function LoginPage() {
     }
   }
 
+  async function handleConfirmMfaSetup(e: FormEvent) {
+    e.preventDefault();
+    if (mfaSetupCode.length !== 6) return;
+    setError("");
+    setSubmitting(true);
+    try {
+      await verifySetupMfa(mfaSetupCode);
+      setShowMfaSetup(false);
+      navigate(from, { replace: true });
+    } catch {
+      setError("Código inválido. Verifique o app autenticador e tente novamente.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   // Evita o "flash" do formulário enquanto uma sessão já salva (token no localStorage) é validada.
-  if (isLoading || isAuthenticated) {
+  // (mas não durante a configuração automática do MFA, que já ocorre autenticado)
+  if (isLoading || (isAuthenticated && !showMfaSetup)) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-white dark:bg-[#0a0a0a]">
         <span className="h-8 w-8 animate-spin rounded-full border-2 border-neutral-300 border-t-[#0055FF] dark:border-neutral-700" />
@@ -122,19 +162,19 @@ export default function LoginPage() {
     <div className="flex h-screen w-screen overflow-hidden bg-white dark:bg-[#0a0a0a]">
 
       {/* ══════════════ ESQUERDO 50% — imagem institucional ══════════════ */}
-      <div className="relative hidden h-full w-1/2 lg:block">
+      <div className="relative hidden h-full w-1/2 overflow-hidden md:block">
         <img
           src={theme === "dark" ? loginDark : loginLight}
           alt="TechDriver — Mobilidade e Confiança"
-          className="h-full w-full object-cover"
+          className="h-[112%] w-full -translate-y-[7%] object-cover object-top"
         />
       </div>
 
       {/* ══════════════ DIREITO 50% — formulário ══════════════ */}
-      <div className="flex h-full w-full flex-col items-center justify-center overflow-y-auto px-6 py-10 lg:w-1/2">
+      <div className="flex h-full w-full flex-col items-center justify-center overflow-y-auto px-6 py-10 md:w-1/2">
 
-        {/* logo mobile (o painel esquerdo com o wordmark fica oculto abaixo de lg) */}
-        <div className="mb-6 flex items-center gap-2 lg:hidden">
+        {/* logo mobile (o painel esquerdo com o wordmark fica oculto abaixo de md) */}
+        <div className="mb-6 flex items-center gap-2 md:hidden">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0055FF]">
             <Car className="h-[18px] w-[18px] text-white" />
           </div>
@@ -142,7 +182,69 @@ export default function LoginPage() {
         </div>
 
         <div className="w-full max-w-sm">
-          {!mfaTempToken ? (
+          {showMfaSetup ? (
+            <>
+              <div className="mb-6 flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0055FF]/10 text-[#0055FF]">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-neutral-900 dark:text-white">Escaneie para ativar o MFA</h2>
+                  <p className="text-xs text-neutral-500">Seu perfil exige verificação em duas etapas.</p>
+                </div>
+              </div>
+
+              {loadingQr ? (
+                <div className="flex justify-center py-10">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#0055FF]" />
+                </div>
+              ) : mfaSetupData ? (
+                <form onSubmit={handleConfirmMfaSetup} className="space-y-4">
+                  <div className="flex flex-col items-center gap-3">
+                    <img src={mfaSetupData.qrCode} alt="QR Code do MFA" className="h-40 w-40 rounded-lg border border-neutral-200 bg-white p-2 dark:border-neutral-700" />
+                    <p className="text-center text-xs text-neutral-500">Abra o Google Authenticator (ou Authy/Microsoft Authenticator) e escaneie o código acima.</p>
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard.writeText(mfaSetupData.secret)}
+                      className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-neutral-50 px-2.5 py-1 font-mono text-[11px] text-neutral-600 transition hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
+                      title="Copiar código manual"
+                    >
+                      <Copy className="h-3 w-3" /> {mfaSetupData.secret}
+                    </button>
+                  </div>
+
+                  <Field
+                    label="Código de verificação"
+                    value={mfaSetupCode}
+                    onChange={(v) => setMfaSetupCode(v.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="000000"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                  />
+
+                  {error && <ErrorBanner message={error} />}
+
+                  <button type="submit" disabled={submitting || mfaSetupCode.length !== 6}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-[#0055FF]/30 transition hover:bg-[#1A6BFF] disabled:cursor-not-allowed disabled:opacity-50">
+                    {submitting
+                      ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                      : <ShieldCheck className="h-4 w-4" />}
+                    {submitting ? "Confirmando..." : "Confirmar e Entrar"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => { setShowMfaSetup(false); navigate(from, { replace: true }); }}
+                    className="w-full text-center text-xs font-medium text-neutral-500 transition hover:text-neutral-700 dark:hover:text-neutral-300"
+                  >
+                    Configurar depois
+                  </button>
+                </form>
+              ) : (
+                error && <ErrorBanner message={error} />
+              )}
+            </>
+          ) : !mfaTempToken ? (
             <>
               <p className="mb-0.5 text-xs text-neutral-500">Bem-vindo de volta</p>
               <h2 className="mb-6 text-2xl font-bold text-neutral-900 dark:text-white">Acesse sua conta</h2>
