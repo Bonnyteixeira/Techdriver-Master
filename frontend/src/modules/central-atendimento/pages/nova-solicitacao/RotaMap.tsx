@@ -12,12 +12,33 @@ export interface RotaMapProps {
   onRotaCalculada: (distanciaKm: number, duracaoMinutos: number) => void;
 }
 
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 const RotaMap: React.FC<RotaMapProps> = ({ isLoaded, origem, destino, onRotaCalculada }) => {
   const [directions, setDirections] = useState<google.maps.DirectionsResult | null>(null);
   const temAmbos = origem.lat != null && origem.lng != null && destino.lat != null && destino.lng != null;
   const chave = `${origem.lat},${origem.lng}-${destino.lat},${destino.lng}`;
 
   useEffect(() => { setDirections(null); }, [chave]);
+
+  // Fallback sem Google: quando o mapa/Directions não está disponível, estima
+  // distância (Haversine × fator de trajeto urbano) e tempo (~28 km/h médios),
+  // para que o card "Estimativa Automática" funcione mesmo sem a chave do Maps.
+  useEffect(() => {
+    if (isLoaded || !temAmbos) return;
+    const kmReta = haversineKm(origem.lat as number, origem.lng as number, destino.lat as number, destino.lng as number);
+    const distanciaKm = Math.max(0.5, kmReta * 1.35); // fator de sinuosidade das vias
+    const duracaoMinutos = Math.max(1, Math.round((distanciaKm / 28) * 60));
+    onRotaCalculada(distanciaKm, duracaoMinutos);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chave, isLoaded, temAmbos]);
 
   const options = useMemo(() => {
     if (!temAmbos || !isLoaded) return null;
@@ -47,6 +68,11 @@ const RotaMap: React.FC<RotaMapProps> = ({ isLoaded, origem, destino, onRotaCalc
               setDirections(result);
               const leg = result.routes[0]?.legs[0];
               if (leg) onRotaCalculada((leg.distance?.value ?? 0) / 1000, Math.ceil((leg.duration?.value ?? 0) / 60));
+            } else {
+              // Directions falhou (rota não encontrada / quota) — estima por Haversine.
+              const kmReta = haversineKm(origem.lat as number, origem.lng as number, destino.lat as number, destino.lng as number);
+              const distanciaKm = Math.max(0.5, kmReta * 1.35);
+              onRotaCalculada(distanciaKm, Math.max(1, Math.round((distanciaKm / 28) * 60)));
             }
           }}
         />

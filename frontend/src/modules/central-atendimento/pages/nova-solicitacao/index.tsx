@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useJsApiLoader } from "@react-google-maps/api";
-import { CheckCircle2, Save, XCircle, Send } from "lucide-react";
+import { CheckCircle2, Save, XCircle, Send, X } from "lucide-react";
 import { listarPassageiros, criarPassageiro, Passageiro } from "../../../../services/passageiros.service";
 import { listarCorridas, criarCorrida, aceitarCorrida, Corrida } from "../../../../services/corridas.service";
 import { serviceCategoriesService, ServiceCategory } from "../../../../services/service-categories.service";
@@ -165,12 +165,6 @@ const NovaSolicitacao: React.FC = () => {
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
 
-      {mensagem && (
-        <div className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm ${mensagem.tipo === "sucesso" ? "border-emerald-800/40 bg-emerald-500/10 text-emerald-200" : "border-red-800/40 bg-red-500/10 text-red-200"}`}>
-          {mensagem.tipo === "sucesso" ? <CheckCircle2 size={16} /> : <XCircle size={16} />} {mensagem.texto}
-        </div>
-      )}
-
       {carregandoBase ? (
         <p className="py-10 text-center text-sm text-neutral-500">Carregando dados operacionais...</p>
       ) : (
@@ -219,16 +213,39 @@ const NovaSolicitacao: React.FC = () => {
 
           <AgendamentoCard form={form} setForm={setForm} />
 
-          <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2.5 rounded-xl border border-neutral-800 bg-neutral-950/95 p-4 backdrop-blur">
-            <button type="button" onClick={resetForm} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-neutral-300 transition hover:bg-neutral-800">
-              <XCircle size={15} /> Cancelar
-            </button>
-            <button type="button" onClick={() => void salvarRascunho()} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-neutral-300 transition hover:bg-neutral-800">
-              <Save size={15} /> Salvar Rascunho
-            </button>
-            <button type="button" onClick={() => void solicitarCorrida()} disabled={enviando} className="inline-flex items-center gap-1.5 rounded-lg bg-[#0055FF] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">
-              <Send size={15} /> {enviando ? "Enviando..." : "Solicitar Corrida"}
-            </button>
+          <div className="sticky bottom-0 space-y-3 rounded-xl border border-neutral-800 bg-neutral-950/95 p-4 backdrop-blur">
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <button type="button" onClick={resetForm} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-neutral-300 transition hover:bg-neutral-800">
+                <XCircle size={15} /> Cancelar
+              </button>
+              <button type="button" onClick={() => void salvarRascunho()} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-neutral-300 transition hover:bg-neutral-800">
+                <Save size={15} /> Salvar Rascunho
+              </button>
+              <button type="button" onClick={() => void solicitarCorrida()} disabled={enviando} className="inline-flex items-center gap-1.5 rounded-lg bg-[#0055FF] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">
+                <Send size={15} /> {enviando ? "Enviando..." : "Solicitar Corrida"}
+              </button>
+            </div>
+
+            {mensagem && (
+              <div className="flex justify-end">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs animate-fade-in ${mensagem.tipo === "sucesso" ? "border-emerald-700/50 bg-emerald-500/10 text-emerald-200" : "border-red-700/50 bg-red-500/10 text-red-200"}`}
+                >
+                  {mensagem.tipo === "sucesso" ? <CheckCircle2 size={13} className="shrink-0" /> : <XCircle size={13} className="shrink-0" />}
+                  <span>{mensagem.texto}</span>
+                  <button
+                    type="button"
+                    onClick={() => setMensagem(null)}
+                    className="shrink-0 rounded p-0.5 text-current/70 transition hover:bg-white/10"
+                    aria-label="Fechar"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

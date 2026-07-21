@@ -8,7 +8,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
-import { TicketStatus, TicketPriority, TicketCategory } from './entities/support-ticket.entity';
+import { TicketStatus, TicketPriority, TicketCategory, TicketTipo, IncidentStage } from './entities/support-ticket.entity';
 
 @ApiTags('Support')
 @ApiBearerAuth('JWT')
@@ -24,13 +24,15 @@ export class SupportController {
   @ApiQuery({ name: 'status', required: false, enum: TicketStatus })
   @ApiQuery({ name: 'priority', required: false, enum: TicketPriority })
   @ApiQuery({ name: 'category', required: false, enum: TicketCategory })
+  @ApiQuery({ name: 'tipo', required: false, enum: TicketTipo })
   async findAll(
     @Query('tenantId') tenantId?: string,
     @Query('status') status?: TicketStatus,
     @Query('priority') priority?: TicketPriority,
     @Query('category') category?: TicketCategory,
+    @Query('tipo') tipo?: TicketTipo,
   ) {
-    const data = await this.svc.findAll({ tenantId, status, priority, category });
+    const data = await this.svc.findAll({ tenantId, status, priority, category, tipo });
     return { success: true, data };
   }
 
@@ -106,5 +108,33 @@ export class SupportController {
   async close(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.svc.close(id);
     return { success: true, message: 'Ticket fechado', data };
+  }
+
+  @Patch('tickets/:id/reopen')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE)
+  @ApiOperation({ summary: 'Reabrir ticket' })
+  async reopen(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.svc.reopen(id);
+    return { success: true, message: 'Ticket reaberto', data };
+  }
+
+  @Patch('tickets/:id/rate')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE)
+  @ApiOperation({ summary: 'Avaliar atendimento do ticket (satisfação)' })
+  async rate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body('rating') rating: number,
+    @Body('comment') comment?: string,
+  ) {
+    const data = await this.svc.rate(id, rating, comment);
+    return { success: true, message: 'Avaliação registrada', data };
+  }
+
+  @Patch('tickets/:id/incident-stage')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Atualizar etapa do fluxo de incidente' })
+  async updateIncidentStage(@Param('id', ParseUUIDPipe) id: string, @Body('stage') stage: IncidentStage) {
+    const data = await this.svc.updateIncidentStage(id, stage);
+    return { success: true, message: 'Etapa atualizada', data };
   }
 }

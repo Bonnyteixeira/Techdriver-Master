@@ -10,6 +10,7 @@ import { CorridasPageHeader, CorridasTopNav, CorridaStatusBadge } from "../../co
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import CorridasFrotaMap from "../../components/CorridasFrotaMap";
+import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
 import VisualizarCorridaModal from "../../components/VisualizarCorridaModal";
 
 const ATIVOS: CorridaStatus[] = ["BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
@@ -87,7 +88,7 @@ const CentralMonitoramento: React.FC = () => {
       </div>
 
       {/* MAPA AMPLIADO */}
-      <div className="relative h-[70vh] min-h-[460px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <FullscreenMapContainer>
         <CorridasFrotaMap apiKey={apiKey} corridas={corridas} selecionadaId={selecionada?.id} onSelect={setSelecionada} />
 
         {/* PAINEL FLUTUANTE */}
@@ -111,7 +112,7 @@ const CentralMonitoramento: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
+      </FullscreenMapContainer>
 
       <VisualizarCorridaModal corridaId={visualizandoId} onClose={() => setVisualizandoId(null)} />
     </div>

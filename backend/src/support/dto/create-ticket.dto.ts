@@ -1,6 +1,6 @@
 import { IsString, IsEnum, IsOptional } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { TicketCategory, TicketPriority } from '../entities/support-ticket.entity';
+import { TicketCategory, TicketPriority, TicketTipo, RelacionadoTipo } from '../entities/support-ticket.entity';
 
 export class CreateTicketDto {
   @ApiProperty({ example: 'Problema no processamento de pagamento' })
@@ -25,4 +25,24 @@ export class CreateTicketDto {
   @IsOptional()
   @IsString()
   tenantId?: string;
+
+  @ApiProperty({ enum: TicketTipo, default: TicketTipo.CHAMADO, required: false })
+  @IsOptional()
+  @IsEnum(TicketTipo)
+  tipo?: TicketTipo;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  subcategoria?: string;
+
+  @ApiProperty({ enum: RelacionadoTipo, required: false })
+  @IsOptional()
+  @IsEnum(RelacionadoTipo)
+  relacionadoTipo?: RelacionadoTipo;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  relacionadoId?: string;
 }

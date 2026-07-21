@@ -9,6 +9,7 @@ import { CorridasPageHeader, CorridasTopNav, CorridaStatusBadge } from "../../co
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import CorridasFrotaMap from "../../components/CorridasFrotaMap";
+import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
 
 const ATIVOS: CorridaStatus[] = ["MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 const CATEGORIA_LABEL: Record<VeiculoCategoria, string> = {
@@ -70,7 +71,7 @@ const CorridasAoVivo: React.FC = () => {
       <RedeVisaoBar permitirTodas={false} />
 
       {/* MAPA */}
-      <div className="relative h-[55vh] min-h-[380px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <FullscreenMapContainer className="relative h-[55vh] min-h-[380px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
         {aguardandoFranquia ? (
           <p className="flex h-full items-center justify-center text-sm text-neutral-500">Selecione uma franquia em "Visualização da Rede" para acompanhar o mapa ao vivo.</p>
         ) : (
@@ -81,7 +82,7 @@ const CorridasAoVivo: React.FC = () => {
             </div>
           </>
         )}
-      </div>
+      </FullscreenMapContainer>
 
       {/* CORRIDAS ATIVAS — abaixo do mapa */}
       <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">

@@ -12,6 +12,7 @@ import {
 import VisualizarPassageiroModal from "../components/VisualizarPassageiroModal";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { useToast } from "../../../components/ui/toast";
 
 const STATUS_FILTROS: { value: PassageiroStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -25,6 +26,7 @@ const PAGE_SIZE = 10;
 
 const PassageirosListagem: React.FC = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const rede = useRedeVisao();
 
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
@@ -40,7 +42,6 @@ const PassageirosListagem: React.FC = () => {
   const [acaoPassageiro, setAcaoPassageiro] = useState<Passageiro | null>(null);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
   const [processando, setProcessando] = useState(false);
-  const [feedback, setFeedback] = useState("");
 
   const load = () => {
     setLoading(true);
@@ -65,16 +66,21 @@ const PassageirosListagem: React.FC = () => {
   const pageItems = filtrados.slice((paginaSegura - 1) * PAGE_SIZE, paginaSegura * PAGE_SIZE);
 
   const handleReenviarCredenciais = (p: Passageiro) => {
-    setFeedback(`Credenciais reenviadas para ${p.name} (${p.email}).`);
-    setTimeout(() => setFeedback(""), 3000);
+    toast({ variant: "success", title: "Credenciais reenviadas", description: `Enviadas para ${p.name} (${p.email}).` });
   };
 
   const handleExcluir = async (p: Passageiro) => {
     if (!window.confirm(`Deseja excluir o passageiro "${p.name}"? Esta ação não pode ser desfeita.`)) return;
     setProcessando(true);
-    await removerPassageiro(p.id).catch(() => null);
-    setPassageiros((prev) => prev.filter((x) => x.id !== p.id));
-    setProcessando(false);
+    try {
+      await removerPassageiro(p.id);
+      setPassageiros((prev) => prev.filter((x) => x.id !== p.id));
+      toast({ variant: "success", title: "Passageiro excluído", description: `${p.name} foi removido.` });
+    } catch {
+      toast({ variant: "destructive", title: "Erro ao excluir", description: "Não foi possível excluir o passageiro." });
+    } finally {
+      setProcessando(false);
+    }
   };
 
   const abrirAcao = (p: Passageiro, tipo: "BLOQUEAR" | "SUSPENDER") => {
@@ -84,18 +90,27 @@ const PassageirosListagem: React.FC = () => {
 
   const confirmarAcao = async (motivo: string) => {
     if (!acaoPassageiro || !tipoAcao) return;
+    const alvo = acaoPassageiro;
     if (tipoAcao === "BLOQUEAR") {
-      const atualizado = await bloquearPassageiro(acaoPassageiro.id, motivo).catch(() => null);
-      if (atualizado) setPassageiros((prev) => prev.map((p) => (p.id === atualizado.id ? atualizado : p)));
+      const atualizado = await bloquearPassageiro(alvo.id, motivo).catch(() => null);
+      if (atualizado) {
+        setPassageiros((prev) => prev.map((p) => (p.id === atualizado.id ? atualizado : p)));
+        toast({ variant: "success", title: "Passageiro bloqueado", description: `${alvo.name} — motivo registrado.` });
+      } else {
+        toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível bloquear o passageiro." });
+      }
     } else {
       // Não há status de suspensão no backend de passageiros — fica registrado
       // como ação disciplinar (Tela 07), sem alterar o status real do cadastro.
-      await disciplinaPassageirosService.create({
-        passageiroId: acaoPassageiro.id, passageiroNome: acaoPassageiro.name, tipo: "SUSPENSAO",
+      const ok = await disciplinaPassageirosService.create({
+        passageiroId: alvo.id, passageiroNome: alvo.name, tipo: "SUSPENSAO",
         motivo, observacoes: "", dataInicial: new Date().toISOString().slice(0, 10), dataFinal: null,
-      });
-      setFeedback(`${acaoPassageiro.name} suspenso — registrado em Bloqueios e Suspensões.`);
-      setTimeout(() => setFeedback(""), 3000);
+      }).then(() => true).catch(() => false);
+      if (ok) {
+        toast({ variant: "success", title: "Passageiro suspenso", description: `${alvo.name} — registrado em Bloqueios e Suspensões.` });
+      } else {
+        toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível registrar a suspensão." });
+      }
     }
   };
 
@@ -108,8 +123,6 @@ const PassageirosListagem: React.FC = () => {
       />
       <PassageirosTopNav />
       <RedeVisaoBar />
-
-      {feedback && <div className="rounded-lg border border-emerald-700 bg-emerald-900/20 p-3 text-sm text-emerald-200">{feedback}</div>}
 
       {/* FILTROS */}
       <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">

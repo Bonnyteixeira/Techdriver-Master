@@ -15,19 +15,23 @@ export class MarketplaceService {
   ) {}
 
   async findAll(
-    tenantId: string,
+    tenantId?: string,
     category?: PartnerCategory,
     status?: PartnerStatus,
+    cidade?: string,
+    estado?: string,
     page = 1,
     limit = 20,
   ) {
     const qb = this.partnerRepo
       .createQueryBuilder('p')
-      .where('p.tenant_id = :tenantId', { tenantId })
-      .andWhere('p.deleted_at IS NULL');
+      .where('p.deleted_at IS NULL');
 
+    if (tenantId) qb.andWhere('p.tenant_id = :tenantId', { tenantId });
     if (category) qb.andWhere('p.category = :category', { category });
     if (status)   qb.andWhere('p.status = :status', { status });
+    if (cidade)   qb.andWhere('p.cidade = :cidade', { cidade });
+    if (estado)   qb.andWhere('p.estado = :estado', { estado });
 
     const total = await qb.getCount();
     const data  = await qb

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
+import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesControladoriaService, ConfiguracoesControladoria } from "../../../../services/controladoria-mock.service";
 import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard } from "../../components/shared";
 
@@ -66,7 +67,7 @@ const Configuracoes: React.FC = () => {
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Alíquota Padrão" descricao="Usada no cálculo de impostos da DRE.">
               <div className="flex items-center gap-1">
-                <input type="number" min={0} max={100} step="0.5" value={config.aliquotaPadrao} onChange={(e) => set("aliquotaPadrao", Number(e.target.value))} className={`${selectCls} w-20 text-center`} />
+                <NumberInput value={config.aliquotaPadrao} onChange={(n) => set("aliquotaPadrao", n)} className={`${selectCls} w-20 text-center`} />
                 <span className="text-sm text-neutral-400">%</span>
               </div>
             </Linha>
@@ -113,13 +114,13 @@ const Configuracoes: React.FC = () => {
             <Linha titulo="Taxa de Implantação" descricao="Cobrada da franquia ao aderir à plataforma.">
               <div className="flex items-center gap-1">
                 <span className="text-sm text-neutral-400">R$</span>
-                <input type="number" min={0} step="50" value={config.taxaImplantacaoPadrao} onChange={(e) => set("taxaImplantacaoPadrao", Number(e.target.value))} className={`${selectCls} w-28 text-center`} />
+                <NumberInput value={config.taxaImplantacaoPadrao} onChange={(n) => set("taxaImplantacaoPadrao", n)} className={`${selectCls} w-28 text-center`} />
               </div>
             </Linha>
             <Linha titulo="Taxa de Suporte (Mensalidade)" descricao="Cobrada mensalmente de cada franquia ativa.">
               <div className="flex items-center gap-1">
                 <span className="text-sm text-neutral-400">R$</span>
-                <input type="number" min={0} step="10" value={config.taxaSuporteMensal} onChange={(e) => set("taxaSuporteMensal", Number(e.target.value))} className={`${selectCls} w-28 text-center`} />
+                <NumberInput value={config.taxaSuporteMensal} onChange={(n) => set("taxaSuporteMensal", n)} className={`${selectCls} w-28 text-center`} />
               </div>
             </Linha>
           </div>

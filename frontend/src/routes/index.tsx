@@ -56,6 +56,23 @@ import CAHistorico from "../modules/central-atendimento/pages/historico";
 import CAConfiguracoes from "../modules/central-atendimento/pages/configuracoes";
 
 /* ======================================================
+   SERVIÇOS PERSONALIZADOS
+====================================================== */
+import ServicosDashboard from "../modules/servicos-personalizados/pages/Dashboard";
+import ServicosLista from "../modules/servicos-personalizados/pages/servicos";
+import ServicoFormPage from "../modules/servicos-personalizados/pages/servicos/ServicoForm";
+import ServicosCategorias from "../modules/servicos-personalizados/pages/categorias";
+import ServicosTemplates from "../modules/servicos-personalizados/pages/templates";
+import ServicosPrecificacao from "../modules/servicos-personalizados/pages/precificacao";
+import ServicosCompatibilidades from "../modules/servicos-personalizados/pages/compatibilidades";
+import ServicosElegibilidade from "../modules/servicos-personalizados/pages/elegibilidade";
+import ServicosDistribuicao from "../modules/servicos-personalizados/pages/distribuicao-financeira";
+import ServicosRegras from "../modules/servicos-personalizados/pages/regras-operacionais";
+import ServicosGeografica from "../modules/servicos-personalizados/pages/disponibilidade-geografica";
+import ServicosRelatorios from "../modules/servicos-personalizados/pages/relatorios";
+import ServicosAuditoria from "../modules/servicos-personalizados/pages/auditoria";
+
+/* ======================================================
    RELATÓRIOS DE MOBILIDADE
 ====================================================== */
 import ControladoriaDashboard from "../modules/controladoria/pages/Dashboard";
@@ -181,13 +198,22 @@ import RHAuditoria from "../modules/recursos-humanos/pages/auditoria";
 import RHConfiguracoes from "../modules/recursos-humanos/pages/configuracoes";
 
 /* ======================================================
-   SEGURANÇA & RISCO
+   SEGURANÇA & GESTÃO DE RISCOS
 ====================================================== */
-import SegurancaRisco from "../modules/seguranca-risco/pages";
-import VerificacaoFacial from "../modules/seguranca-risco/pages/verificacao-facial";
-import Fraude from "../modules/seguranca-risco/pages/fraude";
-import Riscos from "../modules/seguranca-risco/pages/riscos";
-import RelatoriosIncidentes from "../modules/seguranca-risco/pages/relatorios-incidentes";
+import SegurancaRiscoDashboard from "../modules/seguranca-risco/pages/Dashboard";
+import SegurancaOcorrencias from "../modules/seguranca-risco/pages/ocorrencias";
+import SegurancaIncidentes from "../modules/seguranca-risco/pages/incidentes";
+import SegurancaMotoristasRisco from "../modules/seguranca-risco/pages/motoristas-risco";
+import SegurancaPassageirosRisco from "../modules/seguranca-risco/pages/passageiros-risco";
+import SegurancaVeiculosRisco from "../modules/seguranca-risco/pages/veiculos-risco";
+import SegurancaFraudes from "../modules/seguranca-risco/pages/fraudes";
+import SegurancaBloqueios from "../modules/seguranca-risco/pages/bloqueios";
+import SegurancaPanico from "../modules/seguranca-risco/pages/panico";
+import SegurancaMonitoramento from "../modules/seguranca-risco/pages/monitoramento";
+import SegurancaAreasRisco from "../modules/seguranca-risco/pages/areas-risco";
+import SegurancaRegras from "../modules/seguranca-risco/pages/regras";
+import SegurancaRelatorios from "../modules/seguranca-risco/pages/relatorios";
+import SegurancaAuditoria from "../modules/seguranca-risco/pages/auditoria";
 
 /* ======================================================
    PAGAMENTOS
@@ -204,34 +230,19 @@ import PagamentosLogs from "../modules/pagamentos/pages/logs";
 import PagamentosConfiguracoes from "../modules/pagamentos/pages/configuracoes";
 
 /* ======================================================
-   SISTEMA & CONFIGURAÇÕES
+   PLATAFORMA & INTEGRAÇÕES
 ====================================================== */
-import SistemaConfiguracoes from "../modules/sistema-configuracoes/pages/SistemaConfiguracoes";
-import BackupRecuperacao from "../modules/sistema-configuracoes/pages/backup-recuperacao";
-
-import AppsWebsite from "../modules/sistema-configuracoes/pages/apps-website";
-import CMS from "../modules/sistema-configuracoes/pages/cms";
-import ConfigsApp from "../modules/sistema-configuracoes/pages/apps-website/configs-app";
-import PushNotifications from "../modules/sistema-configuracoes/pages/apps-website/push-notifications";
-import VersoesApp from "../modules/sistema-configuracoes/pages/apps-website/versoes";
-
-
-import ConfiguracoesGlobais from "../modules/sistema-configuracoes/pages/configuracoes-globais";
-import IntegracoesGlobais from "../modules/sistema-configuracoes/pages/configuracoes-globais/integracoes";
-import ParametrizacoesGlobais from "../modules/sistema-configuracoes/pages/configuracoes-globais/parametrizacoes";
-import RegrasNegocio from "../modules/sistema-configuracoes/pages/configuracoes-globais/regras-negocio";
-import TemplatesGlobais from "../modules/sistema-configuracoes/pages/configuracoes-globais/templates";
-
-import GestaoAcesso from "../modules/sistema-configuracoes/pages/gestao-acesso";
-import UsuariosAcesso from "../modules/sistema-configuracoes/pages/gestao-acesso/usuarios";
-import PerfisAcesso from "../modules/sistema-configuracoes/pages/gestao-acesso/perfis";
-import AuditoriaAcesso from "../modules/sistema-configuracoes/pages/gestao-acesso/auditoria";
-import SegurancaAcesso from "../modules/sistema-configuracoes/pages/gestao-acesso/seguranca";
-
-import PersonalizacaoWhiteLabel from "../modules/sistema-configuracoes/pages/personalizacao-white-label";
-import WLLogos from "../modules/sistema-configuracoes/pages/personalizacao-white-label/logos";
-import WLDominios from "../modules/sistema-configuracoes/pages/personalizacao-white-label/dominios";
-import WLCores from "../modules/sistema-configuracoes/pages/personalizacao-white-label/cores";
+import PlataformaDashboard from "../modules/plataforma-integracoes/pages/Dashboard";
+import PlataformaAplicativoMobile from "../modules/plataforma-integracoes/pages/aplicativo-mobile";
+import PlataformaGoogleMaps from "../modules/plataforma-integracoes/pages/google-maps";
+import PlataformaWhatsApp from "../modules/plataforma-integracoes/pages/whatsapp";
+import PlataformaGateways from "../modules/plataforma-integracoes/pages/gateways";
+import PlataformaRoteamentoFinanceiro from "../modules/plataforma-integracoes/pages/roteamento-financeiro";
+import PlataformaIA from "../modules/plataforma-integracoes/pages/ia";
+import PlataformaWhiteLabel from "../modules/plataforma-integracoes/pages/white-label";
+import PlataformaMonitoramento from "../modules/plataforma-integracoes/pages/monitoramento";
+import PlataformaConfiguracoes from "../modules/plataforma-integracoes/pages/configuracoes";
+import PlataformaAuditoria from "../modules/plataforma-integracoes/pages/auditoria";
 
 /* ======================================================
    CONTABILIDADE (NOVO)
@@ -253,39 +264,49 @@ import ContabConfiguracoes from "../modules/contabilidade/pages/configuracoes";
 import MapaCalor from "../modules/mapa-calor/pages";
 
 /* ======================================================
-   CUPONS & PROMOÇÕES
+   MARKETING & PROMOÇÕES
 ====================================================== */
-import CuponsPage from "../modules/cupons/pages";
+import MarketingDashboard from "../modules/cupons/pages/Dashboard";
+import MarketingCampanhas from "../modules/cupons/pages/campanhas";
+import MarketingCupons from "../modules/cupons/pages/cupons";
+import MarketingCashback from "../modules/cupons/pages/cashback";
+import MarketingFidelidade from "../modules/cupons/pages/fidelidade";
+import MarketingIndiqueGanhe from "../modules/cupons/pages/indique-e-ganhe";
+import MarketingPromocoesAutomaticas from "../modules/cupons/pages/promocoes-automaticas";
+import MarketingBonusMotoristas from "../modules/cupons/pages/bonus-motoristas";
+import MarketingSegmentacao from "../modules/cupons/pages/segmentacao";
+import MarketingCalendario from "../modules/cupons/pages/calendario";
+import MarketingRelatorios from "../modules/cupons/pages/relatorios";
+import MarketingAuditoria from "../modules/cupons/pages/auditoria";
 
 /* ======================================================
    MARKETPLACE
 ====================================================== */
-import Marketplace from "../modules/marketplace/pages";
-import MarketplaceLista from "../modules/marketplace/pages/lista";
-import MarketplaceCadastrar from "../modules/marketplace/pages/cadastrar";
-import MarketplaceDetalhes from "../modules/marketplace/pages/detalhes";
+import MarketplaceDashboard from "../modules/marketplace/pages/Dashboard";
+import MarketplaceProdutos from "../modules/marketplace/pages/produtos";
+import MarketplaceServicos from "../modules/marketplace/pages/servicos";
+import MarketplaceParceiros from "../modules/marketplace/pages/parceiros";
+import MarketplaceBeneficios from "../modules/marketplace/pages/beneficios";
+import MarketplaceConvenios from "../modules/marketplace/pages/convenios";
+import MarketplaceSeguros from "../modules/marketplace/pages/seguros";
+import MarketplaceCursos from "../modules/marketplace/pages/cursos";
+import MarketplaceAssinaturas from "../modules/marketplace/pages/assinaturas";
+import MarketplaceOfertas from "../modules/marketplace/pages/ofertas";
+import MarketplacePedidos from "../modules/marketplace/pages/pedidos";
+import MarketplaceComissoes from "../modules/marketplace/pages/comissoes";
+import MarketplaceRelatorios from "../modules/marketplace/pages/relatorios";
+import MarketplaceAuditoria from "../modules/marketplace/pages/auditoria";
 
 /* ======================================================
-   SIEM (em seguranca-risco)
+   CENTRAL DE DESPACHO
 ====================================================== */
-import SiemEventos from "../modules/seguranca-risco/pages/siem-eventos";
-import SiemDashboard from "../modules/seguranca-risco/pages/siem-dashboard";
-
-/* ======================================================
-   INTERNACIONALIZAÇÃO
-====================================================== */
-import Internacionalizacao from "../modules/sistema-configuracoes/pages/internacionalizacao";
-
-/* ======================================================
-   MFA + NOTIFICAÇÕES
-====================================================== */
-import MFAConfig from "../modules/sistema-configuracoes/pages/gestao-acesso/mfa";
-import Notificacoes from "../modules/sistema-configuracoes/pages/notificacoes";
-
-/* ======================================================
-   PORTAL DO FRANQUEADO
-====================================================== */
-import PortalFranqueado from "../modules/portal-franqueado";
+import CentralDespachoDashboard from "../modules/central-despacho/pages/Dashboard";
+import CentralDespachoMetodos from "../modules/central-despacho/pages/metodos";
+import CentralDespachoCategorias from "../modules/central-despacho/pages/categorias";
+import CentralDespachoRaio from "../modules/central-despacho/pages/raio";
+import CentralDespachoExcecoes from "../modules/central-despacho/pages/excecoes";
+import CentralDespachoModelos from "../modules/central-despacho/pages/modelos";
+import CentralDespachoConfiguracoes from "../modules/central-despacho/pages/configuracoes";
 
 /* ======================================================
    CENTRAL DE COMUNICAÇÃO
@@ -301,27 +322,56 @@ import CentralComunicacaoConfiguracoes from "../modules/central-comunicacao/page
 /* ======================================================
    CENTRAL DE SUPORTE
 ====================================================== */
-import CentralSuporte from "../modules/central-suporte/pages";
+import CentralSuporteDashboard from "../modules/central-suporte/pages/Dashboard";
+import CentralSuporteChamados from "../modules/central-suporte/pages/chamados";
+import CentralSuporteSolicitacoes from "../modules/central-suporte/pages/solicitacoes";
+import CentralSuporteIncidentes from "../modules/central-suporte/pages/incidentes";
+import CentralSuporteSla from "../modules/central-suporte/pages/sla";
+import CentralSuporteEquipes from "../modules/central-suporte/pages/equipes";
+import CentralSuporteBaseConhecimento from "../modules/central-suporte/pages/base-conhecimento";
+import CentralSuporteFaq from "../modules/central-suporte/pages/faq";
+import CentralSuporteRelatorios from "../modules/central-suporte/pages/relatorios";
+import CentralSuporteAuditoria from "../modules/central-suporte/pages/auditoria";
 
 /* ======================================================
-   IA INSIGHTS
+   IA & INSIGHTS
 ====================================================== */
-import IaInsights from "../modules/ia-insights/pages";
+import IaInsightsDashboard from "../modules/ia-insights/pages/Dashboard";
+import IaInsightsOperacionais from "../modules/ia-insights/pages/operacionais";
+import IaInsightsFinanceiros from "../modules/ia-insights/pages/financeiros";
+import IaInsightsComerciais from "../modules/ia-insights/pages/comerciais";
+import IaInsightsMotoristas from "../modules/ia-insights/pages/motoristas";
+import IaInsightsPassageiros from "../modules/ia-insights/pages/passageiros";
+import IaInsightsJuridicos from "../modules/ia-insights/pages/juridicos";
+import IaInsightsAlertas from "../modules/ia-insights/pages/alertas";
+import IaInsightsOportunidades from "../modules/ia-insights/pages/oportunidades";
+import IaInsightsConfiguracoes from "../modules/ia-insights/pages/configuracoes";
 
 /* ======================================================
-   CATEGORIAS DE SERVIÇO
+   CENTRAL DE NOTIFICAÇÕES
 ====================================================== */
-import CategoriasServico from "../modules/categorias-servico/pages";
+import CentralNotifDashboard from "../modules/central-notificacoes/pages/Dashboard";
+import CentralNotifNova from "../modules/central-notificacoes/pages/nova";
+import CentralNotifAgendamentos from "../modules/central-notificacoes/pages/agendamentos";
+import CentralNotifHistorico from "../modules/central-notificacoes/pages/historico";
+import CentralNotifModelos from "../modules/central-notificacoes/pages/modelos";
+import CentralNotifSegmentacoes from "../modules/central-notificacoes/pages/segmentacoes";
+import CentralNotifConfiguracoes from "../modules/central-notificacoes/pages/configuracoes";
 
 /* ======================================================
-   MULTI-EMPRESA (NOVO)
+   CORPORATIVO (ex-Multi-Empresa)
 ====================================================== */
-import MultiEmpresa from "../modules/multi-empresa/pages";
-import MultiEmpresa_AcessosPermissoes from "../modules/multi-empresa/pages/acessos-permissoes";
-import MultiEmpresa_ConfiguracoesEmpresas from "../modules/multi-empresa/pages/configuracoes-empresas";
-import MultiEmpresa_EmpresasCadastradas from "../modules/multi-empresa/pages/empresas-cadastradas";
-import MultiEmpresa_IntegracoesMultiplas from "../modules/multi-empresa/pages/integracoes-multiplas";
-import MultiEmpresa_RelatoriosGerenciais from "../modules/multi-empresa/pages/relatorios-gerenciais";
+import CorporativoDashboard from "../modules/multi-empresa/pages/Dashboard";
+import CorporativoEmpresas from "../modules/multi-empresa/pages/empresas";
+import CorporativoContratos from "../modules/multi-empresa/pages/contratos";
+import CorporativoFuncionarios from "../modules/multi-empresa/pages/funcionarios";
+import CorporativoCentrosCusto from "../modules/multi-empresa/pages/centros-custo";
+import CorporativoRegrasUtilizacao from "../modules/multi-empresa/pages/regras-utilizacao";
+import CorporativoSolicitacoes from "../modules/multi-empresa/pages/solicitacoes";
+import CorporativoCorridasCorporativas from "../modules/multi-empresa/pages/corridas-corporativas";
+import CorporativoFaturamento from "../modules/multi-empresa/pages/faturamento";
+import CorporativoRelatorios from "../modules/multi-empresa/pages/relatorios";
+import CorporativoAuditoria from "../modules/multi-empresa/pages/auditoria";
 
 
 /* ======================================================
@@ -380,6 +430,22 @@ const Router: React.FC = () => {
         <Route path="central-atendimento/convenios" element={<CAConvenios />} />
         <Route path="central-atendimento/historico" element={<CAHistorico />} />
         <Route path="central-atendimento/configuracoes" element={<CAConfiguracoes />} />
+
+        {/* ===== SERVIÇOS PERSONALIZADOS ===== */}
+        <Route path="servicos-personalizados" element={<ServicosDashboard />} />
+        <Route path="servicos-personalizados/servicos" element={<ServicosLista />} />
+        <Route path="servicos-personalizados/servicos/novo" element={<ServicoFormPage />} />
+        <Route path="servicos-personalizados/servicos/:id" element={<ServicoFormPage />} />
+        <Route path="servicos-personalizados/categorias" element={<ServicosCategorias />} />
+        <Route path="servicos-personalizados/templates" element={<ServicosTemplates />} />
+        <Route path="servicos-personalizados/precificacao" element={<ServicosPrecificacao />} />
+        <Route path="servicos-personalizados/compatibilidades" element={<ServicosCompatibilidades />} />
+        <Route path="servicos-personalizados/elegibilidade" element={<ServicosElegibilidade />} />
+        <Route path="servicos-personalizados/distribuicao-financeira" element={<ServicosDistribuicao />} />
+        <Route path="servicos-personalizados/regras-operacionais" element={<ServicosRegras />} />
+        <Route path="servicos-personalizados/disponibilidade-geografica" element={<ServicosGeografica />} />
+        <Route path="servicos-personalizados/relatorios" element={<ServicosRelatorios />} />
+        <Route path="servicos-personalizados/auditoria" element={<ServicosAuditoria />} />
 
         {/* ===== RELATÓRIOS DE MOBILIDADE ===== */}
         <Route path="controladoria" element={<ControladoriaDashboard />} />
@@ -488,14 +554,21 @@ const Router: React.FC = () => {
         <Route path="recursos-humanos/auditoria" element={<RHAuditoria />} />
         <Route path="recursos-humanos/configuracoes" element={<RHConfiguracoes />} />
 
-        {/* ===== SEGURANÇA & RISCO ===== */}
-        <Route path="seguranca-risco" element={<SegurancaRisco />} />
-        <Route path="seguranca-risco/verificacao-facial" element={<VerificacaoFacial />} />
-        <Route path="seguranca-risco/fraude" element={<Fraude />} />
-        <Route path="seguranca-risco/riscos" element={<Riscos />} />
-        <Route path="seguranca-risco/relatorios-incidentes" element={<RelatoriosIncidentes />} />
-        <Route path="seguranca-risco/siem-eventos" element={<SiemEventos />} />
-        <Route path="seguranca-risco/siem-dashboard" element={<SiemDashboard />} />
+        {/* ===== SEGURANÇA & GESTÃO DE RISCOS ===== */}
+        <Route path="seguranca-risco" element={<SegurancaRiscoDashboard />} />
+        <Route path="seguranca-risco/ocorrencias" element={<SegurancaOcorrencias />} />
+        <Route path="seguranca-risco/incidentes" element={<SegurancaIncidentes />} />
+        <Route path="seguranca-risco/motoristas-risco" element={<SegurancaMotoristasRisco />} />
+        <Route path="seguranca-risco/passageiros-risco" element={<SegurancaPassageirosRisco />} />
+        <Route path="seguranca-risco/veiculos-risco" element={<SegurancaVeiculosRisco />} />
+        <Route path="seguranca-risco/fraudes" element={<SegurancaFraudes />} />
+        <Route path="seguranca-risco/bloqueios" element={<SegurancaBloqueios />} />
+        <Route path="seguranca-risco/panico" element={<SegurancaPanico />} />
+        <Route path="seguranca-risco/monitoramento" element={<SegurancaMonitoramento />} />
+        <Route path="seguranca-risco/areas-risco" element={<SegurancaAreasRisco />} />
+        <Route path="seguranca-risco/regras" element={<SegurancaRegras />} />
+        <Route path="seguranca-risco/relatorios" element={<SegurancaRelatorios />} />
+        <Route path="seguranca-risco/auditoria" element={<SegurancaAuditoria />} />
 
         {/* ===== PAGAMENTOS ===== */}
         <Route path="pagamentos" element={<PagamentosDashboard />} />
@@ -509,31 +582,18 @@ const Router: React.FC = () => {
         <Route path="pagamentos/logs" element={<PagamentosLogs />} />
         <Route path="pagamentos/configuracoes" element={<PagamentosConfiguracoes />} />
 
-        {/* ===== SISTEMA & CONFIGURAÇÕES ===== */}
-        <Route path="sistema-configuracoes" element={<SistemaConfiguracoes />} />
-        <Route path="sistema-configuracoes/apps-website" element={<AppsWebsite />} />
-        <Route path="sistema-configuracoes/apps-website/cms" element={<CMS />} />
-        <Route path="sistema-configuracoes/apps-website/configs-app" element={<ConfigsApp />} />
-        <Route path="sistema-configuracoes/apps-website/push-notifications" element={<PushNotifications />} />
-        <Route path="sistema-configuracoes/apps-website/versoes" element={<VersoesApp />} />
-        <Route path="sistema-configuracoes/configuracoes-globais" element={<ConfiguracoesGlobais />} />
-        <Route path="sistema-configuracoes/configuracoes-globais/integracoes" element={<IntegracoesGlobais />} />
-        <Route path="sistema-configuracoes/configuracoes-globais/parametrizacoes" element={<ParametrizacoesGlobais />} />
-        <Route path="sistema-configuracoes/configuracoes-globais/regras-negocio" element={<RegrasNegocio />} />
-        <Route path="sistema-configuracoes/configuracoes-globais/templates" element={<TemplatesGlobais />} />
-        <Route path="sistema-configuracoes/gestao-acesso" element={<GestaoAcesso />} />
-        <Route path="sistema-configuracoes/gestao-acesso/usuarios" element={<UsuariosAcesso />} />
-        <Route path="sistema-configuracoes/gestao-acesso/perfis" element={<PerfisAcesso />} />
-        <Route path="sistema-configuracoes/gestao-acesso/auditoria" element={<AuditoriaAcesso />} />
-        <Route path="sistema-configuracoes/gestao-acesso/seguranca" element={<SegurancaAcesso />} />
-        <Route path="sistema-configuracoes/gestao-acesso/mfa" element={<MFAConfig />} />
-        <Route path="sistema-configuracoes/personalizacao-white-label" element={<PersonalizacaoWhiteLabel />} />
-        <Route path="sistema-configuracoes/personalizacao-white-label/logos" element={<WLLogos />} />
-        <Route path="sistema-configuracoes/personalizacao-white-label/dominios" element={<WLDominios />} />
-        <Route path="sistema-configuracoes/personalizacao-white-label/cores" element={<WLCores />} />
-        <Route path="sistema-configuracoes/backup-recuperacao" element={<BackupRecuperacao />} />
-        <Route path="sistema-configuracoes/internacionalizacao" element={<Internacionalizacao />} />
-        <Route path="sistema-configuracoes/notificacoes" element={<Notificacoes />} />
+        {/* ===== PLATAFORMA & INTEGRAÇÕES ===== */}
+        <Route path="plataforma-integracoes" element={<PlataformaDashboard />} />
+        <Route path="plataforma-integracoes/aplicativo-mobile" element={<PlataformaAplicativoMobile />} />
+        <Route path="plataforma-integracoes/google-maps" element={<PlataformaGoogleMaps />} />
+        <Route path="plataforma-integracoes/whatsapp" element={<PlataformaWhatsApp />} />
+        <Route path="plataforma-integracoes/gateways" element={<PlataformaGateways />} />
+        <Route path="plataforma-integracoes/roteamento-financeiro" element={<PlataformaRoteamentoFinanceiro />} />
+        <Route path="plataforma-integracoes/ia" element={<PlataformaIA />} />
+        <Route path="plataforma-integracoes/white-label" element={<PlataformaWhiteLabel />} />
+        <Route path="plataforma-integracoes/monitoramento" element={<PlataformaMonitoramento />} />
+        <Route path="plataforma-integracoes/configuracoes" element={<PlataformaConfiguracoes />} />
+        <Route path="plataforma-integracoes/auditoria" element={<PlataformaAuditoria />} />
 
         {/* ===== CONTABILIDADE ===== */}
         <Route path="contabilidade" element={<ContabDashboard />} />
@@ -552,14 +612,35 @@ const Router: React.FC = () => {
         {/* ===== MAPA DE CALOR ===== */}
         <Route path="mapa-calor" element={<MapaCalor />} />
 
-        {/* ===== CUPONS & PROMOÇÕES ===== */}
-        <Route path="cupons" element={<CuponsPage />} />
+        {/* ===== MARKETING & PROMOÇÕES ===== */}
+        <Route path="cupons" element={<MarketingDashboard />} />
+        <Route path="cupons/campanhas" element={<MarketingCampanhas />} />
+        <Route path="cupons/cupons" element={<MarketingCupons />} />
+        <Route path="cupons/cashback" element={<MarketingCashback />} />
+        <Route path="cupons/fidelidade" element={<MarketingFidelidade />} />
+        <Route path="cupons/indique-e-ganhe" element={<MarketingIndiqueGanhe />} />
+        <Route path="cupons/promocoes-automaticas" element={<MarketingPromocoesAutomaticas />} />
+        <Route path="cupons/bonus-motoristas" element={<MarketingBonusMotoristas />} />
+        <Route path="cupons/segmentacao" element={<MarketingSegmentacao />} />
+        <Route path="cupons/calendario" element={<MarketingCalendario />} />
+        <Route path="cupons/relatorios" element={<MarketingRelatorios />} />
+        <Route path="cupons/auditoria" element={<MarketingAuditoria />} />
 
         {/* ===== MARKETPLACE ===== */}
-        <Route path="marketplace" element={<Marketplace />} />
-        <Route path="marketplace/lista" element={<MarketplaceLista />} />
-        <Route path="marketplace/cadastrar" element={<MarketplaceCadastrar />} />
-        <Route path="marketplace/detalhes" element={<MarketplaceDetalhes />} />
+        <Route path="marketplace" element={<MarketplaceDashboard />} />
+        <Route path="marketplace/produtos" element={<MarketplaceProdutos />} />
+        <Route path="marketplace/servicos" element={<MarketplaceServicos />} />
+        <Route path="marketplace/parceiros" element={<MarketplaceParceiros />} />
+        <Route path="marketplace/beneficios" element={<MarketplaceBeneficios />} />
+        <Route path="marketplace/convenios" element={<MarketplaceConvenios />} />
+        <Route path="marketplace/seguros" element={<MarketplaceSeguros />} />
+        <Route path="marketplace/cursos" element={<MarketplaceCursos />} />
+        <Route path="marketplace/assinaturas" element={<MarketplaceAssinaturas />} />
+        <Route path="marketplace/ofertas" element={<MarketplaceOfertas />} />
+        <Route path="marketplace/pedidos" element={<MarketplacePedidos />} />
+        <Route path="marketplace/comissoes" element={<MarketplaceComissoes />} />
+        <Route path="marketplace/relatorios" element={<MarketplaceRelatorios />} />
+        <Route path="marketplace/auditoria" element={<MarketplaceAuditoria />} />
 
         {/* ===== CENTRAL DE COMUNICAÇÃO ===== */}
         <Route path="central-comunicacao" element={<CentralComunicacaoDashboard />} />
@@ -570,26 +651,60 @@ const Router: React.FC = () => {
         <Route path="central-comunicacao/historico" element={<CentralComunicacaoHistorico />} />
         <Route path="central-comunicacao/configuracoes" element={<CentralComunicacaoConfiguracoes />} />
 
-        {/* ===== PORTAL DO FRANQUEADO ===== */}
-        <Route path="portal-franqueado" element={<PortalFranqueado />} />
-        <Route path="portal-franqueado/*" element={<PortalFranqueado />} />
+        {/* ===== CENTRAL DE DESPACHO ===== */}
+        <Route path="central-despacho" element={<CentralDespachoDashboard />} />
+        <Route path="central-despacho/metodos" element={<CentralDespachoMetodos />} />
+        <Route path="central-despacho/categorias" element={<CentralDespachoCategorias />} />
+        <Route path="central-despacho/raio" element={<CentralDespachoRaio />} />
+        <Route path="central-despacho/excecoes" element={<CentralDespachoExcecoes />} />
+        <Route path="central-despacho/modelos" element={<CentralDespachoModelos />} />
+        <Route path="central-despacho/configuracoes" element={<CentralDespachoConfiguracoes />} />
 
         {/* ===== CENTRAL DE SUPORTE ===== */}
-        <Route path="central-suporte" element={<CentralSuporte />} />
+        <Route path="central-suporte" element={<CentralSuporteDashboard />} />
+        <Route path="central-suporte/chamados" element={<CentralSuporteChamados />} />
+        <Route path="central-suporte/solicitacoes" element={<CentralSuporteSolicitacoes />} />
+        <Route path="central-suporte/incidentes" element={<CentralSuporteIncidentes />} />
+        <Route path="central-suporte/sla" element={<CentralSuporteSla />} />
+        <Route path="central-suporte/equipes" element={<CentralSuporteEquipes />} />
+        <Route path="central-suporte/base-conhecimento" element={<CentralSuporteBaseConhecimento />} />
+        <Route path="central-suporte/faq" element={<CentralSuporteFaq />} />
+        <Route path="central-suporte/relatorios" element={<CentralSuporteRelatorios />} />
+        <Route path="central-suporte/auditoria" element={<CentralSuporteAuditoria />} />
 
-        {/* ===== IA INSIGHTS ===== */}
-        <Route path="ia-insights" element={<IaInsights />} />
+        {/* ===== IA & INSIGHTS ===== */}
+        <Route path="ia-insights" element={<IaInsightsDashboard />} />
+        <Route path="ia-insights/operacionais" element={<IaInsightsOperacionais />} />
+        <Route path="ia-insights/financeiros" element={<IaInsightsFinanceiros />} />
+        <Route path="ia-insights/comerciais" element={<IaInsightsComerciais />} />
+        <Route path="ia-insights/motoristas" element={<IaInsightsMotoristas />} />
+        <Route path="ia-insights/passageiros" element={<IaInsightsPassageiros />} />
+        <Route path="ia-insights/juridicos" element={<IaInsightsJuridicos />} />
+        <Route path="ia-insights/alertas" element={<IaInsightsAlertas />} />
+        <Route path="ia-insights/oportunidades" element={<IaInsightsOportunidades />} />
+        <Route path="ia-insights/configuracoes" element={<IaInsightsConfiguracoes />} />
 
-        {/* ===== CATEGORIAS DE SERVIÇO ===== */}
-        <Route path="categorias-servico" element={<CategoriasServico />} />
+        {/* ===== CENTRAL DE NOTIFICAÇÕES ===== */}
+        <Route path="central-notificacoes" element={<CentralNotifDashboard />} />
+        <Route path="central-notificacoes/nova" element={<CentralNotifNova />} />
+        <Route path="central-notificacoes/agendamentos" element={<CentralNotifAgendamentos />} />
+        <Route path="central-notificacoes/historico" element={<CentralNotifHistorico />} />
+        <Route path="central-notificacoes/modelos" element={<CentralNotifModelos />} />
+        <Route path="central-notificacoes/segmentacoes" element={<CentralNotifSegmentacoes />} />
+        <Route path="central-notificacoes/configuracoes" element={<CentralNotifConfiguracoes />} />
 
         {/* ===== MULTI-EMPRESA ===== */}
-        <Route path="multi-empresa" element={<MultiEmpresa />} />
-        <Route path="multi-empresa/acessos-permissoes" element={<MultiEmpresa_AcessosPermissoes />} />
-        <Route path="multi-empresa/configuracoes-empresas" element={<MultiEmpresa_ConfiguracoesEmpresas />} />
-        <Route path="multi-empresa/empresas-cadastradas" element={<MultiEmpresa_EmpresasCadastradas />} />
-        <Route path="multi-empresa/integracoes-multiplas" element={<MultiEmpresa_IntegracoesMultiplas />} />
-        <Route path="multi-empresa/relatorios-gerenciais" element={<MultiEmpresa_RelatoriosGerenciais />} />
+        <Route path="multi-empresa" element={<CorporativoDashboard />} />
+        <Route path="multi-empresa/empresas" element={<CorporativoEmpresas />} />
+        <Route path="multi-empresa/contratos" element={<CorporativoContratos />} />
+        <Route path="multi-empresa/funcionarios" element={<CorporativoFuncionarios />} />
+        <Route path="multi-empresa/centros-custo" element={<CorporativoCentrosCusto />} />
+        <Route path="multi-empresa/regras-utilizacao" element={<CorporativoRegrasUtilizacao />} />
+        <Route path="multi-empresa/solicitacoes" element={<CorporativoSolicitacoes />} />
+        <Route path="multi-empresa/corridas-corporativas" element={<CorporativoCorridasCorporativas />} />
+        <Route path="multi-empresa/faturamento" element={<CorporativoFaturamento />} />
+        <Route path="multi-empresa/relatorios" element={<CorporativoRelatorios />} />
+        <Route path="multi-empresa/auditoria" element={<CorporativoAuditoria />} />
 
       </Route>
     </Routes>

@@ -1,10 +1,16 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { SupportTicket, TicketStatus, TicketPriority, TicketCategory } from './entities/support-ticket.entity';
+import { SupportTicket, TicketStatus, TicketPriority, TicketCategory, TicketTipo, IncidentStage } from './entities/support-ticket.entity';
 import { TicketMessage } from './entities/ticket-message.entity';
 import { CreateTicketDto } from './dto/create-ticket.dto';
 import { AddTicketMessageDto } from './dto/add-message.dto';
+
+const PROTOCOLO_PREFIXO: Record<TicketTipo, string> = {
+  [TicketTipo.CHAMADO]: 'CH',
+  [TicketTipo.SOLICITACAO]: 'SO',
+  [TicketTipo.INCIDENTE]: 'IN',
+};
 
 @Injectable()
 export class SupportService {
@@ -21,6 +27,7 @@ export class SupportService {
     priority?: TicketPriority;
     category?: TicketCategory;
     assignedTo?: string;
+    tipo?: TicketTipo;
   }): Promise<SupportTicket[]> {
     const where: any = {};
     if (filters?.tenantId) where.tenantId = filters.tenantId;
@@ -28,6 +35,7 @@ export class SupportService {
     if (filters?.priority) where.priority = filters.priority;
     if (filters?.category) where.category = filters.category;
     if (filters?.assignedTo) where.assignedTo = filters.assignedTo;
+    if (filters?.tipo) where.tipo = filters.tipo;
     return this.ticketRepo.find({ where, order: { createdAt: 'DESC' } });
   }
 
@@ -52,14 +60,23 @@ export class SupportService {
       [TicketPriority.BAIXA]: 72,
       [TicketPriority.MEDIA]: 24,
       [TicketPriority.ALTA]: 8,
+      [TicketPriority.URGENTE]: 4,
       [TicketPriority.CRITICA]: 2,
     };
     slaDeadline.setHours(slaDeadline.getHours() + (hoursMap[dto.priority ?? TicketPriority.MEDIA] ?? 24));
 
+    const tipo = dto.tipo ?? TicketTipo.CHAMADO;
+    const ano = new Date().getFullYear();
+    const totalDoTipo = await this.ticketRepo.count({ where: { tipo } });
+    const protocolo = `${PROTOCOLO_PREFIXO[tipo]}-${ano}-${String(totalDoTipo + 1).padStart(5, '0')}`;
+
     const ticket = this.ticketRepo.create({
       ...dto,
+      tipo,
+      protocolo,
       openedBy,
       status: TicketStatus.ABERTO,
+      incidentStage: tipo === TicketTipo.INCIDENTE ? IncidentStage.ABERTO : null,
       slaDeadline,
     });
     return this.ticketRepo.save(ticket);
@@ -94,6 +111,34 @@ export class SupportService {
 
   async close(ticketId: string): Promise<SupportTicket> {
     await this.ticketRepo.update(ticketId, { status: TicketStatus.FECHADO });
+    return this.findOne(ticketId);
+  }
+
+  async reopen(ticketId: string): Promise<SupportTicket> {
+    await this.ticketRepo.update(ticketId, {
+      status: TicketStatus.ABERTO,
+      resolvedAt: null,
+      resolutionNotes: null,
+    });
+    return this.findOne(ticketId);
+  }
+
+  async rate(ticketId: string, rating: number, comment?: string): Promise<SupportTicket> {
+    const ticket = await this.findOne(ticketId);
+    if (ticket.status !== TicketStatus.RESOLVIDO && ticket.status !== TicketStatus.FECHADO) {
+      throw new BadRequestException('Só é possível avaliar chamados resolvidos ou fechados');
+    }
+    await this.ticketRepo.update(ticketId, { satisfactionRating: rating, satisfactionComment: comment });
+    return this.findOne(ticketId);
+  }
+
+  async updateIncidentStage(ticketId: string, stage: IncidentStage): Promise<SupportTicket> {
+    const ticket = await this.findOne(ticketId);
+    if (ticket.tipo !== TicketTipo.INCIDENTE) {
+      throw new BadRequestException('Etapa de incidente só se aplica a tickets do tipo INCIDENTE');
+    }
+    const status = stage === IncidentStage.RESOLVIDO ? TicketStatus.RESOLVIDO : TicketStatus.EM_ATENDIMENTO;
+    await this.ticketRepo.update(ticketId, { incidentStage: stage, status });
     return this.findOne(ticketId);
   }
 

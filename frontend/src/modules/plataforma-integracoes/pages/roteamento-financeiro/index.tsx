@@ -1,0 +1,87 @@
+import React, { useEffect, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
+import {
+  gatewaysService, roteamentoFinanceiroService, Gateway, RoteamentoFinanceiro,
+} from "../../../../services/plataforma-integracoes-mock.service";
+import { PlataformaPageHeader, PlataformaTopNav, SectionCard } from "../../components/shared";
+
+const OPERACOES: { key: keyof RoteamentoFinanceiro; label: string }[] = [
+  { key: "cobrancaFranquias", label: "Cobrança de Franquias" },
+  { key: "assinaturasMotoristas", label: "Assinaturas de Motoristas" },
+  { key: "pix", label: "PIX" },
+  { key: "cartaoCredito", label: "Cartão de Crédito" },
+  { key: "parcelamento", label: "Parcelamento" },
+  { key: "boleto", label: "Boleto" },
+  { key: "diarias", label: "Diárias" },
+  { key: "pagamentosFuturos", label: "Pagamentos Futuros" },
+];
+
+const RoteamentoFinanceiroPage: React.FC = () => {
+  const [gateways, setGateways] = useState<Gateway[]>([]);
+  const [roteamento, setRoteamento] = useState<RoteamentoFinanceiro | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [salvo, setSalvo] = useState(false);
+
+  useEffect(() => {
+    gatewaysService.list().then(setGateways);
+    roteamentoFinanceiroService.get().then(setRoteamento);
+  }, []);
+
+  const salvar = async () => {
+    if (!roteamento) return;
+    setSalvando(true);
+    const novo = await roteamentoFinanceiroService.update(roteamento);
+    setRoteamento(novo);
+    setSalvando(false);
+    setSalvo(true);
+    setTimeout(() => setSalvo(false), 2500);
+  };
+
+  if (!roteamento) {
+    return (
+      <div className="space-y-4 p-6 text-white">
+        <PlataformaPageHeader title="Roteamento Financeiro" />
+        <PlataformaTopNav />
+        <p className="py-10 text-center text-neutral-500">Carregando...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 p-6 text-white">
+      <PlataformaPageHeader title="Roteamento Financeiro" subtitle="Define qual gateway será utilizado para cada operação financeira da plataforma." />
+      <PlataformaTopNav />
+
+      {gateways.length === 0 && (
+        <div className="rounded-lg border border-amber-800/40 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-300">
+          Nenhum gateway cadastrado ainda — cadastre pelo menos um em Gateways de Pagamento antes de configurar o roteamento.
+        </div>
+      )}
+
+      <SectionCard title="Roteamento por Operação" description="A plataforma realiza o roteamento automaticamente conforme configurado abaixo.">
+        <div className="grid gap-4 sm:grid-cols-2">
+          {OPERACOES.map((op) => (
+            <div key={op.key}>
+              <label className="mb-1.5 block text-sm font-medium text-neutral-400">{op.label}</label>
+              <Select value={roteamento[op.key] ?? "NENHUM"} onValueChange={(v) => setRoteamento({ ...roteamento, [op.key]: v === "NENHUM" ? null : v })}>
+                <SelectTrigger><SelectValue placeholder="Selecionar Gateway" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NENHUM">Nenhum gateway selecionado</SelectItem>
+                  {gateways.map((g) => <SelectItem key={g.id} value={g.id}>{g.nome} ({g.fornecedor})</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          ))}
+        </div>
+      </SectionCard>
+
+      <div className="flex items-center gap-3">
+        <button onClick={() => void salvar()} disabled={salvando} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar Roteamento"}</button>
+        {salvo && <span className="flex items-center gap-1.5 text-sm text-emerald-400"><CheckCircle2 size={16} /> Roteamento salvo.</span>}
+      </div>
+    </div>
+  );
+};
+
+export default RoteamentoFinanceiroPage;

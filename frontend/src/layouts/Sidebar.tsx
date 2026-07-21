@@ -5,6 +5,7 @@ import {
   Building2,
   TrendingUp,
   Layers,
+  Briefcase,
   Wallet,
   Users,
   Scale,
@@ -19,15 +20,16 @@ import {
   BarChart3,
   Calculator,
   MapPin,
-  Tag,
+  Megaphone,
   Store,
-  Handshake,
+  Radar,
   MessageSquare,
   LifeBuoy,
   Brain,
-  Zap,
+  BellRing,
   Hexagon,
   CreditCard,
+  Gift,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
@@ -141,6 +143,16 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Categorias"}
         </button>
 
+        <button onClick={() => navigate("/servicos-personalizados")} className={buttonClass}>
+          <Gift className="w-5 h-5 text-white" />
+          {!isCollapsed && "Serviços Personalizados"}
+        </button>
+
+        <button onClick={() => navigate("/central-despacho")} className={buttonClass}>
+          <Radar className="w-5 h-5 text-white" />
+          {!isCollapsed && "Central de Despacho"}
+        </button>
+
         <button onClick={() => navigate("/tarifas-dinamicas")} className={buttonClass}>
           <Wallet className="w-5 h-5 text-white" />
           {!isCollapsed && "Tarifas Dinâmicas"}
@@ -179,6 +191,11 @@ const Sidebar: React.FC = () => {
         <button onClick={() => navigate("/central-operacional-live")} className={buttonClass}>
           <Activity className="w-5 h-5 text-white" />
           {!isCollapsed && "Central Operacional Live"}
+        </button>
+
+        <button onClick={() => navigate("/central-notificacoes")} className={buttonClass}>
+          <BellRing className="w-5 h-5 text-white" />
+          {!isCollapsed && "Central de Notificações"}
         </button>
 
         <button onClick={() => navigate("/financeiro")} className={buttonClass}>
@@ -223,36 +240,26 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Contabilidade"}
         </button>
 
+        <button onClick={() => navigate("/ia-insights")} className={buttonClass}>
+          <Brain className="w-5 h-5 text-white" />
+          {!isCollapsed && "IA & Insights"}
+        </button>
+
         <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
           <ShieldCheck className="w-5 h-5 text-white" />
-          {!isCollapsed && "Segurança & Risco"}
+          {!isCollapsed && "Segurança"}
         </button>
 
 
         <button onClick={() => navigate("/cupons")} className={buttonClass}>
-          <Tag className="w-5 h-5 text-white" />
-          {!isCollapsed && "Cupons & Promoções"}
+          <Megaphone className="w-5 h-5 text-white" />
+          {!isCollapsed && "Marketing & Promoções"}
         </button>
 
-
-        <button onClick={() => navigate("/portal-franqueado")} className={buttonClass}>
-          <Handshake className="w-5 h-5 text-white" />
-          {!isCollapsed && "Portal Franqueado"}
-        </button>
 
         <button onClick={() => navigate("/central-suporte")} className={buttonClass}>
           <LifeBuoy className="w-5 h-5 text-white" />
           {!isCollapsed && "Central de Suporte"}
-        </button>
-
-        <button onClick={() => navigate("/ia-insights")} className={buttonClass}>
-          <Brain className="w-5 h-5 text-white" />
-          {!isCollapsed && "IA Insights"}
-        </button>
-
-        <button onClick={() => navigate("/categorias-servico")} className={buttonClass}>
-          <Zap className="w-5 h-5 text-white" />
-          {!isCollapsed && "Categorias de Serviço"}
         </button>
 
         <button onClick={() => navigate("/marketplace")} className={buttonClass}>
@@ -260,16 +267,15 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Marketplace"}
         </button>
 
-        {/* MULTI-EMPRESA — corrigido */}
         <button onClick={() => navigate("/multi-empresa")} className={buttonClass}>
-          <Layers className="w-5 h-5 text-white" />
-          {!isCollapsed && "Multi-Empresa"}
+          <Briefcase className="w-5 h-5 text-white" />
+          {!isCollapsed && "Corporativo"}
         </button>
 
-        {/* Sistema */}
-        <button onClick={() => navigate("/sistema-configuracoes")} className={buttonClass}>
+        {/* Plataforma & Integrações */}
+        <button onClick={() => navigate("/plataforma-integracoes")} className={buttonClass}>
           <ServerCog className="w-5 h-5 text-white" />
-          {!isCollapsed && "Sistema & Configurações"}
+          {!isCollapsed && "Plataforma & Integrações"}
         </button>
 
       </div>

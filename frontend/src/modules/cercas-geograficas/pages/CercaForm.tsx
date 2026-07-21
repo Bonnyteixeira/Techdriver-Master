@@ -10,6 +10,7 @@ import {
   CercaGeografica, LatLng, RegrasOperacionais, StatusCerca, TipoCobertura, TipoDesenho,
 } from "../../../services/cercas-geograficas.service";
 import CercaMapEditor from "../components/CercaMapEditor";
+import { FullscreenMapContainer } from "../../../components/FullscreenMapContainer";
 
 export interface CercaFormValues {
   nome: string;
@@ -312,7 +313,7 @@ const CercaForm: React.FC<CercaFormProps> = ({ initialValue, onSubmit, onCancel,
           </div>
         )}
 
-        <div className="mt-4 h-[420px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+        <FullscreenMapContainer className="relative mt-4 h-[420px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
           <CercaMapEditor
             apiKey={apiKey}
             center={form.centro}
@@ -329,7 +330,7 @@ const CercaForm: React.FC<CercaFormProps> = ({ initialValue, onSubmit, onCancel,
             onAreaChange={(area) => handleChange("areaKm2", area)}
             onClear={handleLimparDesenho}
           />
-        </div>
+        </FullscreenMapContainer>
       </SectionCard>
 
       {/* SEÇÃO 04 — CATEGORIAS PERMITIDAS */}

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CheckCircle2, ShieldCheck, ShieldX, Trash2 } from "lucide-react";
+import { ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import MotoristaForm, { MotoristaFormValues } from "../MotoristaForm";
 import {
   atualizarMotorista, ativarMotorista, aprovarMotorista, bloquearMotorista, buscarMotorista,
@@ -8,14 +8,15 @@ import {
 } from "../../../../services/motoristas.service";
 import { categoriasHabilitadasService, atividadesService } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, MotivoDialog } from "../../components/shared";
+import { useToast } from "../../../../components/ui/toast";
 
 const EditarMotorista: React.FC = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const { id } = useParams<{ id: string }>();
   const [motorista, setMotorista] = useState<Motorista | null>(null);
   const [initialValue, setInitialValue] = useState<Partial<MotoristaFormValues> | null>(null);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
 
   const carregar = () => {
@@ -46,10 +47,14 @@ const EditarMotorista: React.FC = () => {
       cnhCategory: values.cnhCategory || undefined, address: enderecoCompleto || undefined,
       city: values.city || undefined, state: values.state || undefined, zipCode: values.zipCode || undefined,
     }).catch(() => null);
-    if (atualizado) setMotorista(atualizado);
+    if (!atualizado) {
+      toast({ variant: "destructive", title: "Erro ao salvar", description: "Não foi possível atualizar o motorista. Tente novamente." });
+      return;
+    }
+    setMotorista(atualizado);
     await categoriasHabilitadasService.update(id, values.categorias);
     await atividadesService.registrar({ motoristaId: id, motoristaNome: values.name, tipo: "ALTERACAO_CADASTRAL", descricao: "Dados cadastrais atualizados." });
-    setMessage("Motorista atualizado com sucesso.");
+    toast({ variant: "success", title: "Motorista atualizado", description: "As alterações foram salvas com sucesso." });
   };
 
   const handleAprovarAtivar = async () => {
@@ -57,7 +62,12 @@ const EditarMotorista: React.FC = () => {
     const atualizado = motorista.status === "PENDENTE" || motorista.status === "EM_ANALISE"
       ? await aprovarMotorista(motorista.id).catch(() => null)
       : await ativarMotorista(motorista.id).catch(() => null);
-    if (atualizado) { setMotorista(atualizado); setMessage("Motorista aprovado/ativado."); }
+    if (atualizado) {
+      setMotorista(atualizado);
+      toast({ variant: "success", title: "Motorista aprovado/ativado", description: `${atualizado.name} agora está ativo.` });
+    } else {
+      toast({ variant: "destructive", title: "Não foi possível aprovar/ativar", description: "Tente novamente em instantes." });
+    }
   };
 
   const confirmarAcao = async (motivo: string) => {
@@ -68,13 +78,21 @@ const EditarMotorista: React.FC = () => {
     if (atualizado) {
       setMotorista(atualizado);
       await atividadesService.registrar({ motoristaId: motorista.id, motoristaNome: motorista.name, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO" : "SUSPENSAO", descricao: motivo });
+      toast({ variant: "success", title: tipoAcao === "BLOQUEAR" ? "Motorista bloqueado" : "Motorista suspenso", description: `${atualizado.name} — motivo registrado.` });
+    } else {
+      toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível atualizar o status do motorista." });
     }
   };
 
   const handleExcluir = async () => {
     if (!motorista || !window.confirm(`Excluir o motorista "${motorista.name}"? Esta ação não pode ser desfeita.`)) return;
-    await removerMotorista(motorista.id).catch(() => null);
-    navigate("/motoristas/lista");
+    try {
+      await removerMotorista(motorista.id);
+      toast({ variant: "success", title: "Motorista excluído", description: `${motorista.name} foi removido.` });
+      navigate("/motoristas/lista");
+    } catch {
+      toast({ variant: "destructive", title: "Erro ao excluir", description: "Não foi possível excluir o motorista." });
+    }
   };
 
   if (loading) return <div className="p-6 text-white">Carregando motorista...</div>;
@@ -98,8 +116,6 @@ const EditarMotorista: React.FC = () => {
         }
       />
       <MotoristasTopNav />
-
-      {message && <div className="flex items-center gap-2 rounded-lg border border-emerald-700 bg-emerald-900/20 p-3 text-sm text-emerald-200"><CheckCircle2 size={15} /> {message}</div>}
 
       <div className="mx-auto max-w-5xl">
         <MotoristaForm initialValue={initialValue} onSubmit={handleSubmit} onCancel={() => navigate("/motoristas/lista")} submitLabel="Salvar Alterações" isEdit />

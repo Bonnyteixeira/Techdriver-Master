@@ -2,7 +2,23 @@ import React, { useRef } from "react";
 import { Autocomplete } from "@react-google-maps/api";
 import { MapPin, CheckCircle2, Loader2 } from "lucide-react";
 import { SectionCard } from "../../components/shared";
+import { coordsForCity, hashSeed } from "../../../../lib/cityCoords";
 import { EnderecoState } from "./types";
+
+// Coordenada aproximada e ESTÁVEL para um endereço, sem depender do Google.
+// Ancorada no centro da cidade + deslocamento determinístico (mesma seed →
+// sempre o mesmo ponto), para que endereços diferentes na mesma cidade não
+// caiam exatamente no mesmo ponto (o que zeraria a distância da estimativa).
+function coordsAproxEndereco(cidade: string, seed: string): { lat: number; lng: number } {
+  const base = coordsForCity(cidade);
+  if (!seed) return base;
+  const h = hashSeed(seed);
+  const spread = 0.05; // ~5km de raio ao redor do centro da cidade
+  return {
+    lat: base.lat + (((h % 200) / 200 - 0.5) * spread),
+    lng: base.lng + ((((h * 7) % 200) / 200 - 0.5) * spread),
+  };
+}
 
 function parseComponents(
   comps: google.maps.GeocoderAddressComponent[] | undefined,
@@ -69,18 +85,24 @@ const EnderecoCard: React.FC<EnderecoCardProps> = ({ titulo, descricao, valor, o
         setCepNaoEncontrado(true);
         return;
       }
+      // Coordenadas aproximadas do centro da cidade — garante lat/lng mesmo sem
+      // a chave do Google Maps, o que destrava o despacho ("Buscar Motoristas").
+      // Quando o Geocoding do Google estiver disponível, é refinado logo abaixo.
+      const aprox = coordsAproxEndereco(data.localidade, cepDigits);
       const novoEndereco: EnderecoState = {
         ...valor,
         cep: formatarCep(cepDigits),
         endereco: data.logradouro || valor.endereco,
         bairro: data.bairro || valor.bairro,
         cidade: data.localidade || valor.cidade,
+        lat: aprox.lat,
+        lng: aprox.lng,
       };
       onChange(novoEndereco);
       setBuscaTexto([data.logradouro, data.bairro, data.localidade, data.uf].filter(Boolean).join(", "));
 
-      // Coordenadas (lat/lng) em segundo plano via Google, se disponível — não
-      // bloqueia nem exibe erro caso falhe, pois o endereço já foi preenchido.
+      // Coordenadas (lat/lng) exatas em segundo plano via Google, se disponível —
+      // não bloqueia nem exibe erro caso falhe, pois já há coordenadas aproximadas.
       if (isLoaded && data.logradouro) {
         if (!geocoderRef.current) geocoderRef.current = new google.maps.Geocoder();
         geocoderRef.current.geocode(
@@ -168,7 +190,19 @@ const EnderecoCard: React.FC<EnderecoCardProps> = ({ titulo, descricao, valor, o
           </div>
           <div className="space-y-1">
             <label className="text-[10px] uppercase tracking-[0.15em] text-neutral-500">Cidade</label>
-            <input value={valor.cidade} onChange={(e) => onChange({ ...valor, cidade: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-2 text-xs text-white outline-none focus:border-blue-500" />
+            <input
+              value={valor.cidade}
+              onChange={(e) => {
+                const cidade = e.target.value;
+                // Sem CEP/Google, ainda garante coordenadas aproximadas pela cidade
+                // digitada, mantendo o despacho ("Buscar Motoristas") e a estimativa
+                // habilitados. Usa o próprio endereço como seed para não colidir com
+                // a origem/destino na mesma cidade.
+                const aprox = valor.lat == null ? coordsAproxEndereco(cidade, valor.endereco || valor.cep || cidade) : null;
+                onChange({ ...valor, cidade, ...(aprox ? { lat: aprox.lat, lng: aprox.lng } : {}) });
+              }}
+              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-2 text-xs text-white outline-none focus:border-blue-500"
+            />
           </div>
         </div>
       </div>

@@ -13,6 +13,7 @@ export enum TicketPriority {
   BAIXA = 'BAIXA',
   MEDIA = 'MEDIA',
   ALTA = 'ALTA',
+  URGENTE = 'URGENTE',
   CRITICA = 'CRITICA',
 }
 
@@ -22,6 +23,29 @@ export enum TicketStatus {
   AGUARDANDO_CLIENTE = 'AGUARDANDO_CLIENTE',
   RESOLVIDO = 'RESOLVIDO',
   FECHADO = 'FECHADO',
+}
+
+export enum TicketTipo {
+  CHAMADO = 'CHAMADO',
+  SOLICITACAO = 'SOLICITACAO',
+  INCIDENTE = 'INCIDENTE',
+}
+
+export enum IncidentStage {
+  ABERTO = 'ABERTO',
+  INVESTIGANDO = 'INVESTIGANDO',
+  CORRIGINDO = 'CORRIGINDO',
+  MONITORANDO = 'MONITORANDO',
+  RESOLVIDO = 'RESOLVIDO',
+}
+
+export enum RelacionadoTipo {
+  MOTORISTA = 'MOTORISTA',
+  PASSAGEIRO = 'PASSAGEIRO',
+  CORRIDA = 'CORRIDA',
+  FRANQUIA = 'FRANQUIA',
+  FUNCIONARIO = 'FUNCIONARIO',
+  MODULO = 'MODULO',
 }
 
 @Entity('support_tickets')
@@ -61,6 +85,30 @@ export class SupportTicket {
 
   @Column({ name: 'sla_deadline', nullable: true })
   slaDeadline: Date;
+
+  @Column({ type: 'enum', enum: TicketTipo, default: TicketTipo.CHAMADO })
+  tipo: TicketTipo;
+
+  @Column({ nullable: true })
+  protocolo: string;
+
+  @Column({ nullable: true })
+  subcategoria: string;
+
+  @Column({ name: 'relacionado_tipo', type: 'enum', enum: RelacionadoTipo, nullable: true })
+  relacionadoTipo: RelacionadoTipo | null;
+
+  @Column({ name: 'relacionado_id', nullable: true })
+  relacionadoId: string;
+
+  @Column({ name: 'incident_stage', type: 'enum', enum: IncidentStage, nullable: true })
+  incidentStage: IncidentStage | null;
+
+  @Column({ name: 'satisfaction_rating', type: 'int', nullable: true })
+  satisfactionRating: number | null;
+
+  @Column({ name: 'satisfaction_comment', type: 'text', nullable: true })
+  satisfactionComment: string;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

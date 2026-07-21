@@ -3,6 +3,7 @@ import { ImagePlus, X } from "lucide-react";
 import { VeiculoCategoria, VeiculoStatus } from "../../../services/veiculos.service";
 import { listarMotoristas, Motorista } from "../../../services/motoristas.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import NumberInput from "../../../components/ui/number-input";
 import { SectionCard } from "../components/shared";
 
 export interface VeiculoFormValues {
@@ -174,10 +175,10 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
       <SectionCard title="Características">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <Field label="Quantidade de Portas">
-            <input type="number" min={2} max={5} value={form.quantidadePortas} onChange={(e) => handleChange("quantidadePortas", Number(e.target.value))} className={inputCls} />
+            <NumberInput decimal={false} value={form.quantidadePortas} onChange={(n) => handleChange("quantidadePortas", n)} className={inputCls} />
           </Field>
           <Field label="Quantidade de Lugares">
-            <input type="number" min={1} max={20} value={form.quantidadeLugares} onChange={(e) => handleChange("quantidadeLugares", Number(e.target.value))} className={inputCls} />
+            <NumberInput decimal={false} value={form.quantidadeLugares} onChange={(n) => handleChange("quantidadeLugares", n)} className={inputCls} />
           </Field>
           <label className="mt-6 flex items-center gap-2.5 rounded-lg border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-300">
             <input type="checkbox" checked={form.arCondicionado} onChange={(e) => handleChange("arCondicionado", e.target.checked)} className="h-4 w-4 rounded border-neutral-700 bg-neutral-800" /> Ar Condicionado

@@ -5,6 +5,7 @@ import { cercasGeograficasService, CercaGeografica } from "../../../services/cer
 import { settingsService } from "../../../services/settings.service";
 import { useAuth } from "../../../contexts/AuthContext";
 import CercasResumoMap from "../components/CercasResumoMap";
+import { FullscreenMapContainer } from "../../../components/FullscreenMapContainer";
 
 const StatCard = ({ icon, label, value, accent }: { icon: React.ReactNode; label: string; value: React.ReactNode; accent: string }) => (
   <div className="rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
@@ -78,9 +79,9 @@ const CercasDashboard: React.FC = () => {
       <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-4">
         <h2 className="text-lg font-semibold text-white">Mapa das Cercas Cadastradas</h2>
         <p className="mt-1 text-sm text-neutral-400">Cada cerca é exibida com uma cor distinta. Clique em uma área para visualizar os detalhes.</p>
-        <div className="mt-4 h-[420px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+        <FullscreenMapContainer className="relative mt-4 h-[420px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
           <CercasResumoMap apiKey={apiKey} cercas={cercas} />
-        </div>
+        </FullscreenMapContainer>
       </div>
 
       {/* ÚLTIMAS CERCAS CRIADAS */}

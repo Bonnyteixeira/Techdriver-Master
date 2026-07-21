@@ -6,6 +6,7 @@ import { serviceCategoriesService, ServiceCategory } from "../../../../services/
 import { settingsService } from "../../../../services/settings.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import CercaMapEditor from "../../components/CercaMapEditor";
+import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
 
 const InfoCard = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3.5">
@@ -91,7 +92,7 @@ const VisualizarCerca: React.FC = () => {
       {/* MAPA */}
       <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
         <h2 className="text-lg font-semibold text-white">Mapa</h2>
-        <div className="mt-4 h-[420px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+        <FullscreenMapContainer className="relative mt-4 h-[420px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
           <CercaMapEditor
             apiKey={apiKey}
             center={cerca.centro}
@@ -105,7 +106,7 @@ const VisualizarCerca: React.FC = () => {
             transparencia={cerca.transparencia}
             readOnly
           />
-        </div>
+        </FullscreenMapContainer>
       </div>
 
       {/* CATEGORIAS */}

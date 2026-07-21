@@ -9,6 +9,7 @@ import { VeiculosPageHeader, VeiculosTopNav, VeiculoStatusBadge, MotivoDialog } 
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import VisualizarVeiculoModal from "../components/VisualizarVeiculoModal";
+import { useToast } from "../../../components/ui/toast";
 
 const STATUS_FILTROS: { value: VeiculoStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -32,6 +33,7 @@ const PAGE_SIZE = 10;
 
 const VeiculosListagem: React.FC = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const rede = useRedeVisao();
 
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
@@ -48,7 +50,6 @@ const VeiculosListagem: React.FC = () => {
   const [acaoVeiculo, setAcaoVeiculo] = useState<Veiculo | null>(null);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
   const [processando, setProcessando] = useState(false);
-  const [feedback, setFeedback] = useState("");
 
   const load = () => {
     setLoading(true);
@@ -80,9 +81,15 @@ const VeiculosListagem: React.FC = () => {
   const handleExcluir = async (v: Veiculo) => {
     if (!window.confirm(`Deseja excluir o veículo "${v.placa}"? Esta ação não pode ser desfeita.`)) return;
     setProcessando(true);
-    await removerVeiculo(v.id).catch(() => null);
-    setVeiculos((prev) => prev.filter((x) => x.id !== v.id));
-    setProcessando(false);
+    try {
+      await removerVeiculo(v.id);
+      setVeiculos((prev) => prev.filter((x) => x.id !== v.id));
+      toast({ variant: "success", title: "Veículo excluído", description: `${v.placa} foi removido.` });
+    } catch {
+      toast({ variant: "destructive", title: "Erro ao excluir", description: "Não foi possível excluir o veículo." });
+    } finally {
+      setProcessando(false);
+    }
   };
 
   const abrirAcao = (v: Veiculo, tipo: "BLOQUEAR" | "SUSPENDER") => {
@@ -92,16 +99,25 @@ const VeiculosListagem: React.FC = () => {
 
   const confirmarAcao = async (motivo: string) => {
     if (!acaoVeiculo || !tipoAcao) return;
+    const alvo = acaoVeiculo;
     if (tipoAcao === "BLOQUEAR") {
-      const atualizado = await bloquearVeiculo(acaoVeiculo.id, motivo).catch(() => null);
-      if (atualizado) setVeiculos((prev) => prev.map((v) => (v.id === atualizado.id ? atualizado : v)));
+      const atualizado = await bloquearVeiculo(alvo.id, motivo).catch(() => null);
+      if (atualizado) {
+        setVeiculos((prev) => prev.map((v) => (v.id === atualizado.id ? atualizado : v)));
+        toast({ variant: "success", title: "Veículo bloqueado", description: `${alvo.placa} — motivo registrado.` });
+      } else {
+        toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível bloquear o veículo." });
+      }
     } else {
-      await disciplinaVeiculoService.create({
-        veiculoId: acaoVeiculo.id, veiculoPlaca: acaoVeiculo.placa, tipo: "SUSPENSAO",
+      const ok = await disciplinaVeiculoService.create({
+        veiculoId: alvo.id, veiculoPlaca: alvo.placa, tipo: "SUSPENSAO",
         motivo, observacoes: "", dataInicial: new Date().toISOString().slice(0, 10), dataFinal: null,
-      });
-      setFeedback(`${acaoVeiculo.placa} suspenso — registrado em Bloqueios e Suspensões.`);
-      setTimeout(() => setFeedback(""), 3000);
+      }).then(() => true).catch(() => false);
+      if (ok) {
+        toast({ variant: "success", title: "Veículo suspenso", description: `${alvo.placa} — registrado em Bloqueios e Suspensões.` });
+      } else {
+        toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível registrar a suspensão." });
+      }
     }
   };
 
@@ -114,8 +130,6 @@ const VeiculosListagem: React.FC = () => {
       />
       <VeiculosTopNav />
       <RedeVisaoBar />
-
-      {feedback && <div className="rounded-lg border border-emerald-700 bg-emerald-900/20 p-3 text-sm text-emerald-200">{feedback}</div>}
 
       {/* FILTROS */}
       <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">

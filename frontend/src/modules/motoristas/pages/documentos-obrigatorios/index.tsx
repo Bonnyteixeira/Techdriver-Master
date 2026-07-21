@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, Edit3, FileText, Plus, Trash2, XCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
+import NumberInput from "../../../../components/ui/number-input";
 import { tiposDocumentoService, TipoDocumento } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav } from "../../components/shared";
 
@@ -152,15 +153,15 @@ const DocumentosObrigatorios: React.FC = () => {
             </div>
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Qtd. de Arquivos</label>
-              <input type="number" min={1} value={form.quantidadeArquivos} onChange={(e) => setForm({ ...form, quantidadeArquivos: Number(e.target.value) })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <NumberInput decimal={false} value={form.quantidadeArquivos} onChange={(n) => setForm({ ...form, quantidadeArquivos: n })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tamanho Máximo (MB)</label>
-              <input type="number" min={1} value={form.tamanhoMaximoMb} onChange={(e) => setForm({ ...form, tamanhoMaximoMb: Number(e.target.value) })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <NumberInput decimal={false} value={form.tamanhoMaximoMb} onChange={(n) => setForm({ ...form, tamanhoMaximoMb: n })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Ordem de Exibição</label>
-              <input type="number" min={1} value={form.ordem} onChange={(e) => setForm({ ...form, ordem: Number(e.target.value) })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <NumberInput decimal={false} value={form.ordem} onChange={(n) => setForm({ ...form, ordem: n })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
             </div>
             <div className="sm:col-span-2 grid grid-cols-2 gap-2 pt-1">
               {([

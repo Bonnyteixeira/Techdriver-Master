@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
+import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesRHService, ConfiguracoesRH } from "../../../../services/recursos-humanos-mock.service";
 import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
 
@@ -70,7 +71,7 @@ const Configuracoes: React.FC = () => {
               <Toggle ativo={config.autenticacaoDoisFatores} onChange={(v) => set("autenticacaoDoisFatores", v)} />
             </Linha>
             <Linha titulo="Tempo de Sessão" descricao="Minutos até expirar a sessão inativa.">
-              <input type="number" min={5} value={config.tempoSessaoMinutos} onChange={(e) => set("tempoSessaoMinutos", Number(e.target.value))} className={`${selectCls} w-20 text-center`} />
+              <NumberInput decimal={false} value={config.tempoSessaoMinutos} onChange={(n) => set("tempoSessaoMinutos", n)} className={`${selectCls} w-20 text-center`} />
             </Linha>
             <Linha titulo="Política de Senhas" descricao="Nível de complexidade exigido.">
               <select value={config.politicaSenha} onChange={(e) => set("politicaSenha", e.target.value as ConfiguracoesRH["politicaSenha"])} className={selectCls}>
@@ -91,7 +92,7 @@ const Configuracoes: React.FC = () => {
               <Toggle ativo={config.bloqueioAutomatico} onChange={(v) => set("bloqueioAutomatico", v)} />
             </Linha>
             <Linha titulo="Tentativas de Login" descricao="Máximo de tentativas antes do bloqueio.">
-              <input type="number" min={1} value={config.tentativasLogin} onChange={(e) => set("tentativasLogin", Number(e.target.value))} className={`${selectCls} w-20 text-center`} />
+              <NumberInput decimal={false} value={config.tentativasLogin} onChange={(n) => set("tentativasLogin", n)} className={`${selectCls} w-20 text-center`} />
             </Linha>
           </div>
         </SectionCard>

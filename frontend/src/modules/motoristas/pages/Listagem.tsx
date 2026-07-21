@@ -9,6 +9,7 @@ import { categoriasHabilitadasService, CategoriasHabilitadas } from "../../../se
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, StarRating, MotivoDialog } from "../components/shared";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { useToast } from "../../../components/ui/toast";
 
 const STATUS_FILTROS: { value: MotoristaStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -38,6 +39,7 @@ function situacaoDocumental(m: Motorista): typeof SITUACAO_DOC_FILTROS[number] {
 
 const MotoristasListagem: React.FC = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const rede = useRedeVisao();
   const tenantId = rede.tenantId;
 
@@ -55,7 +57,6 @@ const MotoristasListagem: React.FC = () => {
   const [acaoMotorista, setAcaoMotorista] = useState<Motorista | null>(null);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
   const [processando, setProcessando] = useState(false);
-  const [feedback, setFeedback] = useState("");
 
   const load = () => {
     setLoading(true);
@@ -105,16 +106,21 @@ const MotoristasListagem: React.FC = () => {
   const pageItems = filtrados.slice((paginaSegura - 1) * PAGE_SIZE, paginaSegura * PAGE_SIZE);
 
   const handleReenviarCredenciais = (m: Motorista) => {
-    setFeedback(`Credenciais reenviadas para ${m.name} (${m.email}).`);
-    setTimeout(() => setFeedback(""), 3000);
+    toast({ variant: "success", title: "Credenciais reenviadas", description: `Enviadas para ${m.name} (${m.email}).` });
   };
 
   const handleExcluir = async (m: Motorista) => {
     if (!window.confirm(`Deseja excluir o motorista "${m.name}"? Esta ação não pode ser desfeita.`)) return;
     setProcessando(true);
-    await removerMotorista(m.id).catch(() => null);
-    setMotoristas((prev) => prev.filter((x) => x.id !== m.id));
-    setProcessando(false);
+    try {
+      await removerMotorista(m.id);
+      setMotoristas((prev) => prev.filter((x) => x.id !== m.id));
+      toast({ variant: "success", title: "Motorista excluído", description: `${m.name} foi removido.` });
+    } catch {
+      toast({ variant: "destructive", title: "Erro ao excluir", description: "Não foi possível excluir o motorista." });
+    } finally {
+      setProcessando(false);
+    }
   };
 
   const abrirAcao = (m: Motorista, tipo: "BLOQUEAR" | "SUSPENDER") => {
@@ -124,10 +130,16 @@ const MotoristasListagem: React.FC = () => {
 
   const confirmarAcao = async (motivo: string) => {
     if (!acaoMotorista || !tipoAcao) return;
+    const alvo = acaoMotorista;
     const atualizado = tipoAcao === "BLOQUEAR"
-      ? await bloquearMotorista(acaoMotorista.id, motivo).catch(() => null)
-      : await suspenderMotorista(acaoMotorista.id, motivo).catch(() => null);
-    if (atualizado) setMotoristas((prev) => prev.map((m) => (m.id === atualizado.id ? atualizado : m)));
+      ? await bloquearMotorista(alvo.id, motivo).catch(() => null)
+      : await suspenderMotorista(alvo.id, motivo).catch(() => null);
+    if (atualizado) {
+      setMotoristas((prev) => prev.map((m) => (m.id === atualizado.id ? atualizado : m)));
+      toast({ variant: "success", title: tipoAcao === "BLOQUEAR" ? "Motorista bloqueado" : "Motorista suspenso", description: `${alvo.name} — motivo registrado.` });
+    } else {
+      toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível atualizar o status do motorista." });
+    }
   };
 
   return (
@@ -143,8 +155,6 @@ const MotoristasListagem: React.FC = () => {
       />
       <MotoristasTopNav />
       <RedeVisaoBar />
-
-      {feedback && <div className="rounded-lg border border-emerald-700 bg-emerald-900/20 p-3 text-sm text-emerald-200">{feedback}</div>}
 
       {/* FILTROS */}
       <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">

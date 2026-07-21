@@ -1,8 +1,11 @@
 import api from './api';
 
 export type TicketCategory = 'OPERACIONAL' | 'FINANCEIRO' | 'TECNICO' | 'JURIDICO' | 'MARKETING' | 'OUTRO';
-export type TicketPriority = 'BAIXA' | 'MEDIA' | 'ALTA' | 'CRITICA';
+export type TicketPriority = 'BAIXA' | 'MEDIA' | 'ALTA' | 'URGENTE' | 'CRITICA';
 export type TicketStatus = 'ABERTO' | 'EM_ATENDIMENTO' | 'AGUARDANDO_CLIENTE' | 'RESOLVIDO' | 'FECHADO';
+export type TicketTipo = 'CHAMADO' | 'SOLICITACAO' | 'INCIDENTE';
+export type IncidentStage = 'ABERTO' | 'INVESTIGANDO' | 'CORRIGINDO' | 'MONITORANDO' | 'RESOLVIDO';
+export type RelacionadoTipo = 'MOTORISTA' | 'PASSAGEIRO' | 'CORRIDA' | 'FRANQUIA' | 'FUNCIONARIO' | 'MODULO';
 
 export interface SupportTicket {
   id: string;
@@ -17,6 +20,14 @@ export interface SupportTicket {
   slaDeadline?: string;
   resolvedAt?: string;
   resolutionNotes?: string;
+  tipo: TicketTipo;
+  protocolo?: string;
+  subcategoria?: string;
+  relacionadoTipo?: RelacionadoTipo | null;
+  relacionadoId?: string;
+  incidentStage?: IncidentStage | null;
+  satisfactionRating?: number | null;
+  satisfactionComment?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -41,7 +52,7 @@ export interface TicketStats {
 }
 
 export const supportService = {
-  async list(filters?: { tenantId?: string; status?: TicketStatus; priority?: TicketPriority; category?: TicketCategory }): Promise<SupportTicket[]> {
+  async list(filters?: { tenantId?: string; status?: TicketStatus; priority?: TicketPriority; category?: TicketCategory; tipo?: TicketTipo }): Promise<SupportTicket[]> {
     const { data } = await api.get('/support/tickets', { params: filters });
     return data.data ?? [];
   },
@@ -61,13 +72,21 @@ export const supportService = {
     return data.data ?? [];
   },
 
-  async create(payload: { subject: string; description: string; category?: TicketCategory; priority?: TicketPriority; tenantId?: string }): Promise<SupportTicket> {
+  async create(payload: {
+    subject: string; description: string; category?: TicketCategory; priority?: TicketPriority; tenantId?: string;
+    tipo?: TicketTipo; subcategoria?: string; relacionadoTipo?: RelacionadoTipo; relacionadoId?: string;
+  }): Promise<SupportTicket> {
     const { data } = await api.post('/support/tickets', payload);
     return data.data;
   },
 
-  async addMessage(ticketId: string, content: string, isInternal = false): Promise<TicketMessage> {
-    const { data } = await api.post(`/support/tickets/${ticketId}/messages`, { content, isInternal });
+  async addMessage(ticketId: string, content: string, isInternal = false, attachmentUrl?: string): Promise<TicketMessage> {
+    const { data } = await api.post(`/support/tickets/${ticketId}/messages`, { content, isInternal, attachmentUrl });
+    return data.data;
+  },
+
+  async assign(ticketId: string, assignedTo: string): Promise<SupportTicket> {
+    const { data } = await api.patch(`/support/tickets/${ticketId}/assign`, { assignedTo });
     return data.data;
   },
 
@@ -78,6 +97,21 @@ export const supportService = {
 
   async close(ticketId: string): Promise<SupportTicket> {
     const { data } = await api.patch(`/support/tickets/${ticketId}/close`);
+    return data.data;
+  },
+
+  async reopen(ticketId: string): Promise<SupportTicket> {
+    const { data } = await api.patch(`/support/tickets/${ticketId}/reopen`);
+    return data.data;
+  },
+
+  async rate(ticketId: string, rating: number, comment?: string): Promise<SupportTicket> {
+    const { data } = await api.patch(`/support/tickets/${ticketId}/rate`, { rating, comment });
+    return data.data;
+  },
+
+  async updateIncidentStage(ticketId: string, stage: IncidentStage): Promise<SupportTicket> {
+    const { data } = await api.patch(`/support/tickets/${ticketId}/incident-stage`, { stage });
     return data.data;
   },
 };

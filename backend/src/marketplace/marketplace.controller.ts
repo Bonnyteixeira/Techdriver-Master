@@ -11,7 +11,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Role } from '../roles/roles.enum';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
 
 @ApiTags('Marketplace — Parceiros')
 @ApiBearerAuth('JWT')
@@ -22,18 +22,29 @@ export class MarketplaceController {
 
   @Get()
   @ApiOperation({ summary: 'Listar parceiros do marketplace — doc/17 §Fase 7' })
+  @ApiQuery({ name: 'tenantId', required: false, description: 'Somente Matriz pode filtrar por franquia específica ou omitir para ver toda a rede' })
   @ApiQuery({ name: 'category', required: false, enum: PartnerCategory })
   @ApiQuery({ name: 'status',   required: false, enum: PartnerStatus })
+  @ApiQuery({ name: 'cidade',   required: false })
+  @ApiQuery({ name: 'estado',   required: false })
   @ApiQuery({ name: 'page',     required: false })
   @ApiQuery({ name: 'limit',    required: false })
   async findAll(
-    @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('tenantId') callerTenantId: string,
+    @CurrentUser('role') role: string,
+    @Query('tenantId') queryTenantId?: string,
     @Query('category') category?: PartnerCategory,
     @Query('status')   status?: PartnerStatus,
+    @Query('cidade')   cidade?: string,
+    @Query('estado')   estado?: string,
     @Query('page')     page  = 1,
     @Query('limit')    limit = 20,
   ) {
-    const result = await this.marketplaceService.findAll(tenantId, category, status, +page, +limit);
+    const isMaster = MASTER_ROLES.includes(role as Role);
+    // Franquia/demais papéis nunca escapam do próprio tenant; Matriz pode
+    // filtrar por uma franquia específica ou ver toda a rede (sem filtro).
+    const tenantId = isMaster ? (queryTenantId || undefined) : callerTenantId;
+    const result = await this.marketplaceService.findAll(tenantId, category, status, cidade, estado, +page, +limit);
     return { success: true, ...result };
   }
 
@@ -51,10 +62,13 @@ export class MarketplaceController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN)
   @ApiOperation({ summary: 'Cadastrar parceiro no marketplace' })
   async create(
-    @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('tenantId') callerTenantId: string,
+    @CurrentUser('role')     role:     string,
     @CurrentUser('sub')      userId:   string,
     @Body() dto: CreatePartnerDto,
   ) {
+    const isMaster = MASTER_ROLES.includes(role as Role);
+    const tenantId = isMaster && dto.tenantId ? dto.tenantId : callerTenantId;
     const data = await this.marketplaceService.create(tenantId, userId, dto);
     return { success: true, message: 'Parceiro cadastrado com sucesso', data };
   }

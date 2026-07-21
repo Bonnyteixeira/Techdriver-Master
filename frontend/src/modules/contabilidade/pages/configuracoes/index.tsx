@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, Clock } from "lucide-react";
+import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesContabilidadeService, ConfiguracoesContabilidade } from "../../../../services/contabilidade-mock.service";
 import { ContabPageHeader, ContabTopNav, SectionCard } from "../../components/shared";
 
@@ -71,7 +72,7 @@ const Configuracoes: React.FC = () => {
               <Toggle ativo={config.autenticacaoDoisFatores} onChange={(v) => set("autenticacaoDoisFatores", v)} />
             </Linha>
             <Linha titulo="Tempo de Sessão" descricao="Minutos até expirar a sessão inativa.">
-              <input type="number" min={5} value={config.tempoSessaoMinutos} onChange={(e) => set("tempoSessaoMinutos", Number(e.target.value))} className={`${selectCls} w-20 text-center`} />
+              <NumberInput decimal={false} value={config.tempoSessaoMinutos} onChange={(n) => set("tempoSessaoMinutos", n)} className={`${selectCls} w-20 text-center`} />
             </Linha>
           </div>
         </SectionCard>

@@ -1,5 +1,5 @@
-import { IsString, IsEnum, IsEmail, IsOptional } from 'class-validator';
-import { PartnerCategory, PartnerStatus } from '../entities/marketplace-partner.entity';
+import { IsString, IsEnum, IsEmail, IsOptional, IsArray } from 'class-validator';
+import { BeneficioOferecido, PartnerCategory, PartnerStatus } from '../entities/marketplace-partner.entity';
 
 export class UpdatePartnerDto {
   @IsOptional() @IsString()
@@ -22,4 +22,46 @@ export class UpdatePartnerDto {
 
   @IsOptional() @IsEnum(PartnerStatus)
   status?: PartnerStatus;
+
+  @IsOptional() @IsString()
+  cnpj?: string;
+
+  @IsOptional() @IsString()
+  razaoSocial?: string;
+
+  @IsOptional() @IsString()
+  inscricaoEstadual?: string;
+
+  @IsOptional() @IsString()
+  responsavel?: string;
+
+  @IsOptional() @IsString()
+  ddd?: string;
+
+  @IsOptional() @IsString()
+  whatsapp?: string;
+
+  @IsOptional() @IsString()
+  cep?: string;
+
+  @IsOptional() @IsString()
+  endereco?: string;
+
+  @IsOptional() @IsString()
+  numero?: string;
+
+  @IsOptional() @IsString()
+  complemento?: string;
+
+  @IsOptional() @IsString()
+  bairro?: string;
+
+  @IsOptional() @IsString()
+  cidade?: string;
+
+  @IsOptional() @IsString()
+  estado?: string;
+
+  @IsOptional() @IsArray()
+  beneficios?: BeneficioOferecido[];
 }

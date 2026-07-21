@@ -41,7 +41,7 @@ const CercasResumoMap: React.FC<CercasResumoMapProps> = ({ apiKey, cercas }) => 
         <AlertTriangle className="text-amber-400" size={28} />
         <p className="text-sm font-semibold text-neutral-200">Chave do Google Maps não configurada</p>
         <button
-          onClick={() => navigate("/sistema-configuracoes/configuracoes-globais/integracoes")}
+          onClick={() => navigate("/plataforma-integracoes/google-maps")}
           className="inline-flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition"
         >
           Ir para Integrações <ExternalLink size={14} />

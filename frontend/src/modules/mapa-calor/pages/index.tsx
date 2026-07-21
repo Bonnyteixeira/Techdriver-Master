@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ExternalLink, Flame, MapPin, TrendingUp, Users } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Flame, Maximize2, MapPin, Minimize2, TrendingUp, Users } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { serviceCategoriesService, ServiceCategory } from '../../../services/service-categories.service';
 import { settingsService } from '../../../services/settings.service';
@@ -47,9 +47,17 @@ const MapaCalor: React.FC = () => {
   const [tipoVisualizacao, setTipoVisualizacao] = useState<TipoVisualizacao>('Todas as Corridas');
   const [categoriaFiltro, setCategoriaFiltro] = useState('Todas');
   const [regiaoSelecionada, setRegiaoSelecionada] = useState<RegiaoStats | null>(null);
+  const [mapaExpandido, setMapaExpandido] = useState(false);
 
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!mapaExpandido) return;
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setMapaExpandido(false); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mapaExpandido]);
 
   useEffect(() => {
     serviceCategoriesService.list(user?.tenantId ?? undefined, true).then(setCategories).catch(() => setCategories([]));
@@ -242,7 +250,13 @@ const MapaCalor: React.FC = () => {
       </div>
 
       {/* MAPA — ELEMENTO PRINCIPAL DA TELA */}
-      <div className="relative h-[70vh] min-h-[460px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <div
+        className={
+          mapaExpandido
+            ? 'fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-neutral-950'
+            : 'relative h-[70vh] min-h-[460px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950'
+        }
+      >
         {apiKey === undefined && (
           <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>
         )}
@@ -255,7 +269,7 @@ const MapaCalor: React.FC = () => {
               Configure a chave <code className="rounded bg-neutral-800 px-1.5 py-0.5">GOOGLE_MAPS_API_KEY</code> em Configurações Globais → Integrações para ativar o Mapa de Calor.
             </p>
             <button
-              onClick={() => navigate('/sistema-configuracoes/configuracoes-globais/integracoes')}
+              onClick={() => navigate('/plataforma-integracoes/google-maps')}
               className="inline-flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition"
             >
               Ir para Integrações <ExternalLink size={14} />
@@ -275,6 +289,14 @@ const MapaCalor: React.FC = () => {
         )}
 
         {regiaoSelecionada && <DetalhesRegiao regiao={regiaoSelecionada} onClose={() => setRegiaoSelecionada(null)} />}
+
+        <button
+          onClick={() => setMapaExpandido((v) => !v)}
+          title={mapaExpandido ? 'Sair da tela cheia' : 'Ver mapa em tela cheia'}
+          className="absolute bottom-3 right-3 z-10 flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/95 text-neutral-300 backdrop-blur transition hover:border-[#0055FF] hover:text-white"
+        >
+          {mapaExpandido ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+        </button>
       </div>
 
       {/* RESUMO OPERACIONAL — abaixo do mapa, compacto */}

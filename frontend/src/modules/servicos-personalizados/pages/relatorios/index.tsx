@@ -1,0 +1,110 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { Download } from "lucide-react";
+import { fmtBRL } from "../../../../lib/utils";
+import RedeVisaoBar from "../../../../components/RedeVisaoBar";
+import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useToast } from "../../../../components/ui/toast";
+import MiniBarChart, { BarDatum } from "../../../financeiro/components/MiniBarChart";
+import { ServicosPageHeader, ServicosTopNav, SectionCard, StatTile, exportarCsv } from "../../components/shared";
+import { servicosPersonalizadosService, resumoServicos, Servico } from "../../../../services/servicos-personalizados-mock.service";
+
+type Aba = "UTILIZACAO" | "FINANCEIRO" | "OPERACIONAL";
+
+const ABAS: { value: Aba; label: string }[] = [
+  { value: "UTILIZACAO", label: "Utilização" },
+  { value: "FINANCEIRO", label: "Financeiro" },
+  { value: "OPERACIONAL", label: "Operacional" },
+];
+
+// Métricas operacionais determinísticas (mock estável por serviço).
+function opMetrics(s: Servico) {
+  const seed = s.id.split("").reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0);
+  const aceitacao = 70 + (seed % 30);
+  const cancelamentos = seed % 12;
+  const reclamacoes = seed % 5;
+  return { aceitacao, cancelamentos, reclamacoes };
+}
+
+const RelatoriosPage: React.FC = () => {
+  const rede = useRedeVisao();
+  const { toast } = useToast();
+  const [servicos, setServicos] = useState<Servico[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [aba, setAba] = useState<Aba>("UTILIZACAO");
+
+  useEffect(() => {
+    setLoading(true);
+    servicosPersonalizadosService.list(rede.tenantId).then(setServicos).finally(() => setLoading(false));
+  }, [rede.tenantId]);
+
+  const resumo = useMemo(() => resumoServicos(servicos), [servicos]);
+  const maisVendidos: BarDatum[] = useMemo(() => [...servicos].sort((a, b) => b.utilizacao - a.utilizacao).slice(0, 8).map((s) => ({ label: s.nome, value: s.utilizacao, color: s.cor })), [servicos]);
+  const receitaPorServico: BarDatum[] = useMemo(() => [...servicos].sort((a, b) => b.receita - a.receita).slice(0, 8).map((s) => ({ label: s.nome, value: s.receita, color: s.cor })), [servicos]);
+
+  const exportar = () => {
+    exportarCsv(`relatorio-${aba.toLowerCase()}`, ["Serviço", "Utilização", "Receita", "Aceitação", "Cancelamentos", "Reclamações"],
+      servicos.map((s) => { const o = opMetrics(s); return [s.nome, s.utilizacao, s.receita, `${o.aceitacao}%`, o.cancelamentos, o.reclamacoes]; }));
+    toast({ variant: "success", title: "Relatório exportado" });
+  };
+
+  return (
+    <div className="space-y-4 p-6 text-white">
+      <ServicosPageHeader
+        title="Relatórios"
+        subtitle="Análises de utilização, financeiro e operacional dos serviços."
+        actions={<button onClick={exportar} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-sm font-semibold text-neutral-300 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
+      />
+      <ServicosTopNav />
+      <RedeVisaoBar />
+
+      <div className="flex gap-2">
+        {ABAS.map((a) => (
+          <button key={a.value} onClick={() => setAba(a.value)} className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${aba === a.value ? "border-[#0055FF] bg-[#0055FF]/15 text-white" : "border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-neutral-600"}`}>{a.label}</button>
+        ))}
+      </div>
+
+      {loading ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p> : aba === "UTILIZACAO" ? (
+        <div className="grid gap-4 xl:grid-cols-2">
+          <SectionCard title="Serviços Mais Vendidos"><MiniBarChart data={maisVendidos} formatValue={(v) => `${v} corridas`} emptyLabel="Sem utilização registrada." /></SectionCard>
+          <SectionCard title="Utilização por Serviço"><MiniBarChart data={maisVendidos} formatValue={(v) => `${v} corridas`} emptyLabel="Sem dados." /></SectionCard>
+        </div>
+      ) : aba === "FINANCEIRO" ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <StatTile icon={<Download size={16} />} label="Receita da Rede" value={fmtBRL(resumo.receitaTotal)} accent="text-emerald-400" />
+            <StatTile icon={<Download size={16} />} label="Receita Motoristas" value={fmtBRL(resumo.receitaMotoristas)} accent="text-sky-400" />
+            <StatTile icon={<Download size={16} />} label="Receita Franquias" value={fmtBRL(resumo.receitaFranquias)} accent="text-purple-400" />
+            <StatTile icon={<Download size={16} />} label="Receita Matriz" value={fmtBRL(resumo.receitaMatriz)} accent="text-amber-400" />
+            <StatTile icon={<Download size={16} />} label="Corridas c/ Serviços" value={resumo.corridasComServicos} />
+          </div>
+          <SectionCard title="Receita por Serviço"><MiniBarChart data={receitaPorServico} emptyLabel="Sem receita registrada." /></SectionCard>
+        </>
+      ) : (
+        <SectionCard title="Desempenho Operacional" description="Aceitação, cancelamentos e reclamações por serviço.">
+          <div className="overflow-hidden rounded-lg border border-neutral-800">
+            <table className="min-w-full text-left text-sm">
+              <thead className="bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
+                <tr><th className="px-4 py-2.5">Serviço</th><th className="px-4 py-2.5">Taxa de Aceitação</th><th className="px-4 py-2.5">Cancelamentos</th><th className="px-4 py-2.5">Reclamações</th><th className="px-4 py-2.5">Corridas</th></tr>
+              </thead>
+              <tbody>
+                {servicos.length === 0 ? (
+                  <tr><td colSpan={5} className="px-4 py-8 text-center text-neutral-400">Nenhum serviço cadastrado.</td></tr>
+                ) : servicos.map((s) => { const o = opMetrics(s); return (
+                  <tr key={s.id} className="border-t border-neutral-800">
+                    <td className="px-4 py-2.5 font-semibold text-white">{s.nome}</td>
+                    <td className="px-4 py-2.5 text-emerald-300">{o.aceitacao}%</td>
+                    <td className="px-4 py-2.5 text-amber-300">{o.cancelamentos}</td>
+                    <td className="px-4 py-2.5 text-rose-300">{o.reclamacoes}</td>
+                    <td className="px-4 py-2.5 text-neutral-300">{s.utilizacao}</td>
+                  </tr>
+                ); })}
+              </tbody>
+            </table>
+          </div>
+        </SectionCard>
+      )}
+    </div>
+  );
+};
+
+export default RelatoriosPage;

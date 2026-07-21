@@ -1,20 +1,21 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CheckCircle2, ShieldCheck, ShieldX, Trash2 } from "lucide-react";
+import { ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import VeiculoForm, { VeiculoFormValues, CATEGORIA_BACKEND } from "../VeiculoForm";
 import {
   ativarVeiculo, atualizarVeiculo, bloquearVeiculo, buscarVeiculo, removerVeiculo, vincularMotorista, Veiculo,
 } from "../../../../services/veiculos.service";
 import { categoriasPermitidasVeiculoService, detalhesExtrasVeiculoService, atividadesVeiculoService, disciplinaVeiculoService } from "../../../../services/veiculos-mock.service";
 import { VeiculosPageHeader, VeiculosTopNav, VeiculoStatusBadge, MotivoDialog } from "../../components/shared";
+import { useToast } from "../../../../components/ui/toast";
 
 const EditarVeiculo: React.FC = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const { id } = useParams<{ id: string }>();
   const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
   const [initialValue, setInitialValue] = useState<Partial<VeiculoFormValues> | null>(null);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
 
   const carregar = () => {
@@ -47,7 +48,11 @@ const EditarVeiculo: React.FC = () => {
       cor: values.cor, renavam: values.renavam || undefined, chassi: values.chassi || undefined,
       categoria: CATEGORIA_BACKEND[categoriaChave], fotoUrl: values.fotoFrontal || undefined,
     }).catch(() => null);
-    if (atualizado) setVeiculo(atualizado);
+    if (!atualizado) {
+      toast({ variant: "destructive", title: "Erro ao salvar", description: "Não foi possível atualizar o veículo. Tente novamente." });
+      return;
+    }
+    setVeiculo(atualizado);
 
     if (values.motoristaId && values.motoristaId !== veiculo?.motoristaId) {
       await vincularMotorista(id, values.motoristaId).catch(() => null);
@@ -62,32 +67,50 @@ const EditarVeiculo: React.FC = () => {
       fotoLateralEsquerda: values.fotoLateralEsquerda, fotoInterna: values.fotoInterna,
     });
     await atividadesVeiculoService.registrar({ veiculoId: id, veiculoPlaca: values.placa, tipo: "ALTERACAO", descricao: "Dados cadastrais atualizados." });
-    setMessage("Veículo atualizado com sucesso.");
+    toast({ variant: "success", title: "Veículo atualizado", description: "As alterações foram salvas com sucesso." });
   };
 
   const handleAtivar = async () => {
     if (!veiculo) return;
     const atualizado = await ativarVeiculo(veiculo.id).catch(() => null);
-    if (atualizado) { setVeiculo(atualizado); setMessage("Veículo ativado."); }
+    if (atualizado) {
+      setVeiculo(atualizado);
+      toast({ variant: "success", title: "Veículo ativado", description: `${atualizado.placa} agora está ativo.` });
+    } else {
+      toast({ variant: "destructive", title: "Não foi possível ativar", description: "Tente novamente em instantes." });
+    }
   };
 
   const confirmarAcao = async (motivo: string) => {
     if (!veiculo || !tipoAcao) return;
+    const alvo = veiculo;
+    let ok = true;
     if (tipoAcao === "BLOQUEAR") {
-      const atualizado = await bloquearVeiculo(veiculo.id, motivo).catch(() => null);
+      const atualizado = await bloquearVeiculo(alvo.id, motivo).catch(() => null);
       if (atualizado) setVeiculo(atualizado);
+      else ok = false;
     }
-    await disciplinaVeiculoService.create({
-      veiculoId: veiculo.id, veiculoPlaca: veiculo.placa, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO_PERMANENTE" : "SUSPENSAO",
-      motivo, observacoes: "", dataInicial: new Date().toISOString().slice(0, 10), dataFinal: null,
-    });
-    await atividadesVeiculoService.registrar({ veiculoId: veiculo.id, veiculoPlaca: veiculo.placa, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO" : "SUSPENSAO", descricao: motivo });
+    if (ok) {
+      await disciplinaVeiculoService.create({
+        veiculoId: alvo.id, veiculoPlaca: alvo.placa, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO_PERMANENTE" : "SUSPENSAO",
+        motivo, observacoes: "", dataInicial: new Date().toISOString().slice(0, 10), dataFinal: null,
+      });
+      await atividadesVeiculoService.registrar({ veiculoId: alvo.id, veiculoPlaca: alvo.placa, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO" : "SUSPENSAO", descricao: motivo });
+      toast({ variant: "success", title: tipoAcao === "BLOQUEAR" ? "Veículo bloqueado" : "Veículo suspenso", description: `${alvo.placa} — motivo registrado.` });
+    } else {
+      toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível atualizar o status do veículo." });
+    }
   };
 
   const handleExcluir = async () => {
     if (!veiculo || !window.confirm(`Excluir o veículo "${veiculo.placa}"? Esta ação não pode ser desfeita.`)) return;
-    await removerVeiculo(veiculo.id).catch(() => null);
-    navigate("/veiculos/lista");
+    try {
+      await removerVeiculo(veiculo.id);
+      toast({ variant: "success", title: "Veículo excluído", description: `${veiculo.placa} foi removido.` });
+      navigate("/veiculos/lista");
+    } catch {
+      toast({ variant: "destructive", title: "Erro ao excluir", description: "Não foi possível excluir o veículo." });
+    }
   };
 
   if (loading) return <div className="p-6 text-white">Carregando veículo...</div>;
@@ -111,8 +134,6 @@ const EditarVeiculo: React.FC = () => {
         }
       />
       <VeiculosTopNav />
-
-      {message && <div className="flex items-center gap-2 rounded-lg border border-emerald-700 bg-emerald-900/20 p-3 text-sm text-emerald-200"><CheckCircle2 size={15} /> {message}</div>}
 
       <div className="mx-auto max-w-5xl">
         <VeiculoForm initialValue={initialValue} onSubmit={handleSubmit} onCancel={() => navigate("/veiculos/lista")} submitLabel="Salvar Alterações" />

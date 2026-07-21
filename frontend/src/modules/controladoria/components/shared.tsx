@@ -81,9 +81,9 @@ export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: R
   <div className="rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
     <div className="flex items-center gap-2 text-neutral-500">
       <span className={accent}>{icon}</span>
-      <p className="truncate text-xs uppercase tracking-[0.15em]">{label}</p>
+      <p className="text-[11px] uppercase leading-tight tracking-[0.1em]">{label}</p>
     </div>
-    <p className="mt-1 text-2xl font-bold text-white">{value}</p>
+    <p className="mt-1 break-words text-base font-bold leading-snug text-white">{value}</p>
   </div>
 );
 

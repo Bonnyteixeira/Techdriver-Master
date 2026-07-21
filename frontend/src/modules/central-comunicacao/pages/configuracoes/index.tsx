@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Switch } from "../../../../components/ui/switch";
+import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesComunicacaoService, ConfiguracoesComunicacao } from "../../../../services/comunicacao-mock.service";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, SectionCard } from "../../components/shared";
 
@@ -62,15 +63,15 @@ const ConfiguracoesComunicacaoPage: React.FC = () => {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tempo de Armazenamento (dias)</label>
-              <input type="number" min={1} value={config.tempoArmazenamentoDias} onChange={(e) => update("tempoArmazenamentoDias", Number(e.target.value))} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+              <NumberInput decimal={false} value={config.tempoArmazenamentoDias} onChange={(n) => update("tempoArmazenamentoDias", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Limite de Arquivos por Conversa</label>
-              <input type="number" min={1} value={config.limiteArquivosPorConversa} onChange={(e) => update("limiteArquivosPorConversa", Number(e.target.value))} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+              <NumberInput decimal={false} value={config.limiteArquivosPorConversa} onChange={(n) => update("limiteArquivosPorConversa", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Limite de Upload (MB)</label>
-              <input type="number" min={1} max={8} value={config.limiteUploadMb} onChange={(e) => update("limiteUploadMb", Number(e.target.value))} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+              <NumberInput decimal={false} value={config.limiteUploadMb} onChange={(n) => update("limiteUploadMb", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
               <p className="text-[10px] text-neutral-600">O envio de arquivos usa armazenamento embutido na própria mensagem — limite prático de 8 MB por arquivo.</p>
             </div>
           </div>

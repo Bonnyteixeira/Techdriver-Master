@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Save } from "lucide-react";
+import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesJuridicoService, ConfiguracoesJuridico } from "../../../../services/juridico-mock.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard } from "../../components/shared";
@@ -60,11 +61,11 @@ const Configuracoes: React.FC = () => {
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tamanho Máximo (MB)</label>
-            <input type="number" min={1} value={config.uploadTamanhoMaximoMB} onChange={(e) => setConfig({ ...config, uploadTamanhoMaximoMB: Number(e.target.value) })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+            <NumberInput decimal={false} value={config.uploadTamanhoMaximoMB} onChange={(n) => setConfig({ ...config, uploadTamanhoMaximoMB: n })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
           </div>
           <div className="space-y-1.5">
             <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Retenção de Arquivos (dias)</label>
-            <input type="number" min={1} value={config.retencaoArquivosDias} onChange={(e) => setConfig({ ...config, retencaoArquivosDias: Number(e.target.value) })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+            <NumberInput decimal={false} value={config.retencaoArquivosDias} onChange={(n) => setConfig({ ...config, retencaoArquivosDias: n })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
           </div>
           <div className="sm:col-span-2 space-y-1.5">
             <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tipos de Arquivo Permitidos</label>

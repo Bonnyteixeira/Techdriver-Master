@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Switch } from "../../../../components/ui/switch";
+import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesCorridasService, ConfiguracoesModuloCorridas } from "../../../../services/corridas-mock.service";
 import { CorridasPageHeader, CorridasTopNav, SectionCard } from "../../components/shared";
 
@@ -46,7 +47,7 @@ const ConfiguracoesCorridas: React.FC = () => {
             <CheckRow label="Permitir Corridas Agendadas" checked={config.permitirCorridasAgendadas} onChange={(v) => update("permitirCorridasAgendadas", v)} />
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tempo Máximo de Espera (min)</label>
-              <input type="number" min={1} value={config.tempoMaximoEsperaMinutos} onChange={(e) => update("tempoMaximoEsperaMinutos", Number(e.target.value))} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+              <NumberInput decimal={false} value={config.tempoMaximoEsperaMinutos} onChange={(n) => update("tempoMaximoEsperaMinutos", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
             </div>
             <CheckRow label="Cancelamento Automático" checked={config.cancelamentoAutomatico} onChange={(v) => update("cancelamentoAutomatico", v)} />
           </div>

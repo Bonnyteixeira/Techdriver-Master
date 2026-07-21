@@ -1,20 +1,21 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CheckCircle2, ShieldCheck, ShieldX, Trash2 } from "lucide-react";
+import { ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import PassageiroForm, { PassageiroFormValues } from "../PassageiroForm";
 import {
   ativarPassageiro, atualizarPassageiro, bloquearPassageiro, buscarPassageiro, Passageiro, removerPassageiro,
 } from "../../../../services/passageiros.service";
 import { atividadesPassageirosService, disciplinaPassageirosService } from "../../../../services/passageiros-mock.service";
 import { PassageirosPageHeader, PassageirosTopNav, PassageiroStatusBadge, MotivoDialog } from "../../components/shared";
+import { useToast } from "../../../../components/ui/toast";
 
 const EditarPassageiro: React.FC = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const { id } = useParams<{ id: string }>();
   const [passageiro, setPassageiro] = useState<Passageiro | null>(null);
   const [initialValue, setInitialValue] = useState<Partial<PassageiroFormValues> | null>(null);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
 
   const carregar = () => {
@@ -42,35 +43,56 @@ const EditarPassageiro: React.FC = () => {
       birthDate: values.birthDate || undefined, address: enderecoCompleto || undefined,
       city: values.city || undefined, state: values.state || undefined, zipCode: values.zipCode || undefined,
     }).catch(() => null);
-    if (atualizado) setPassageiro(atualizado);
+    if (!atualizado) {
+      toast({ variant: "destructive", title: "Erro ao salvar", description: "Não foi possível atualizar o passageiro. Tente novamente." });
+      return;
+    }
+    setPassageiro(atualizado);
     await atividadesPassageirosService.registrar({ passageiroId: id, passageiroNome: values.name, tipo: "ALTERACAO_CADASTRAL", descricao: "Dados cadastrais atualizados." });
-    setMessage("Passageiro atualizado com sucesso.");
+    toast({ variant: "success", title: "Passageiro atualizado", description: "As alterações foram salvas com sucesso." });
   };
 
   const handleAtivar = async () => {
     if (!passageiro) return;
     const atualizado = await ativarPassageiro(passageiro.id).catch(() => null);
-    if (atualizado) { setPassageiro(atualizado); setMessage("Passageiro ativado."); }
+    if (atualizado) {
+      setPassageiro(atualizado);
+      toast({ variant: "success", title: "Passageiro ativado", description: `${atualizado.name} agora está ativo.` });
+    } else {
+      toast({ variant: "destructive", title: "Não foi possível ativar", description: "Tente novamente em instantes." });
+    }
   };
 
   const confirmarAcao = async (motivo: string) => {
     if (!passageiro || !tipoAcao) return;
+    const alvo = passageiro;
+    let ok = false;
     if (tipoAcao === "BLOQUEAR") {
-      const atualizado = await bloquearPassageiro(passageiro.id, motivo).catch(() => null);
-      if (atualizado) setPassageiro(atualizado);
+      const atualizado = await bloquearPassageiro(alvo.id, motivo).catch(() => null);
+      if (atualizado) { setPassageiro(atualizado); ok = true; }
     } else {
-      await disciplinaPassageirosService.create({
-        passageiroId: passageiro.id, passageiroNome: passageiro.name, tipo: "SUSPENSAO",
+      ok = await disciplinaPassageirosService.create({
+        passageiroId: alvo.id, passageiroNome: alvo.name, tipo: "SUSPENSAO",
         motivo, observacoes: "", dataInicial: new Date().toISOString().slice(0, 10), dataFinal: null,
-      });
+      }).then(() => true).catch(() => false);
     }
-    await atividadesPassageirosService.registrar({ passageiroId: passageiro.id, passageiroNome: passageiro.name, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO" : "SUSPENSAO", descricao: motivo });
+    if (ok) {
+      await atividadesPassageirosService.registrar({ passageiroId: alvo.id, passageiroNome: alvo.name, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO" : "SUSPENSAO", descricao: motivo });
+      toast({ variant: "success", title: tipoAcao === "BLOQUEAR" ? "Passageiro bloqueado" : "Passageiro suspenso", description: `${alvo.name} — motivo registrado.` });
+    } else {
+      toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível atualizar o status do passageiro." });
+    }
   };
 
   const handleExcluir = async () => {
     if (!passageiro || !window.confirm(`Excluir o passageiro "${passageiro.name}"? Esta ação não pode ser desfeita.`)) return;
-    await removerPassageiro(passageiro.id).catch(() => null);
-    navigate("/passageiros/lista");
+    try {
+      await removerPassageiro(passageiro.id);
+      toast({ variant: "success", title: "Passageiro excluído", description: `${passageiro.name} foi removido.` });
+      navigate("/passageiros/lista");
+    } catch {
+      toast({ variant: "destructive", title: "Erro ao excluir", description: "Não foi possível excluir o passageiro." });
+    }
   };
 
   if (loading) return <div className="p-6 text-white">Carregando passageiro...</div>;
@@ -94,8 +116,6 @@ const EditarPassageiro: React.FC = () => {
         }
       />
       <PassageirosTopNav />
-
-      {message && <div className="flex items-center gap-2 rounded-lg border border-emerald-700 bg-emerald-900/20 p-3 text-sm text-emerald-200"><CheckCircle2 size={15} /> {message}</div>}
 
       <div className="mx-auto max-w-5xl">
         <PassageiroForm initialValue={initialValue} onSubmit={handleSubmit} onCancel={() => navigate("/passageiros/lista")} submitLabel="Salvar Alterações" isEdit />

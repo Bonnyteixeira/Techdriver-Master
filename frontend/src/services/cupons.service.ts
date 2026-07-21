@@ -63,6 +63,11 @@ export async function criarCupom(payload: CreateCupomPayload): Promise<Cupom> {
   return res.data.data;
 }
 
+export async function atualizarCupom(id: string, payload: Partial<CreateCupomPayload>): Promise<Cupom> {
+  const res = await api.patch(`/cupons/${id}`, payload);
+  return res.data.data;
+}
+
 export async function ativarCupom(id: string): Promise<Cupom> {
   const res = await api.patch(`/cupons/${id}/ativar`);
   return res.data.data;

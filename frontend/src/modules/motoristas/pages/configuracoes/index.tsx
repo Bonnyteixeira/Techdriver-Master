@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Switch } from "../../../../components/ui/switch";
+import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesMotoristasService, ConfiguracoesModulo } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav, SectionCard } from "../../components/shared";
 
@@ -74,11 +75,11 @@ const ConfiguracoesMotoristas: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col space-y-1.5">
                 <label className="min-h-[2rem] text-xs uppercase leading-tight tracking-[0.15em] text-neutral-400">Nota Mínima Permitida</label>
-                <input type="number" min={0} max={5} step={0.1} value={config.notaMinimaPermitida} onChange={(e) => update("notaMinimaPermitida", Number(e.target.value))} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+                <NumberInput value={config.notaMinimaPermitida} onChange={(n) => update("notaMinimaPermitida", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
               </div>
               <div className="flex flex-col space-y-1.5">
                 <label className="min-h-[2rem] text-xs uppercase leading-tight tracking-[0.15em] text-neutral-400">Qtd. Mínima de Avaliações</label>
-                <input type="number" min={0} value={config.quantidadeMinimaAvaliacoes} onChange={(e) => update("quantidadeMinimaAvaliacoes", Number(e.target.value))} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+                <NumberInput decimal={false} value={config.quantidadeMinimaAvaliacoes} onChange={(n) => update("quantidadeMinimaAvaliacoes", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
               </div>
             </div>
             <CheckRow label="Bloqueio Automático por Nota Baixa" checked={config.bloqueioAutomaticoNotaBaixa} onChange={(v) => update("bloqueioAutomaticoNotaBaixa", v)} />

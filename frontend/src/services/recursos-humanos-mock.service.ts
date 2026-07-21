@@ -72,6 +72,20 @@ export const MODULOS_PERMISSAO: ModuloPermissao[] = [
   { key: "central-atendimento", label: "Central de Atendimento", acoes: CRUD_PADRAO },
   { key: "central-comunicacao", label: "Central de Comunicação", acoes: CRUD_PADRAO },
   { key: "recursos-humanos", label: "Recursos Humanos", acoes: CRUD_PADRAO },
+  {
+    key: "plataforma-integracoes", label: "Plataforma & Integrações", acoes: [
+      { key: "dashboard", label: "Dashboard" },
+      { key: "aplicativo-mobile", label: "Aplicativo Mobile" },
+      { key: "google-maps", label: "Google Maps" },
+      { key: "whatsapp", label: "WhatsApp" },
+      { key: "gateways-pagamento", label: "Gateways de Pagamento" },
+      { key: "roteamento-financeiro", label: "Roteamento Financeiro" },
+      { key: "inteligencia-artificial", label: "Inteligência Artificial" },
+      { key: "white-label", label: "White Label" },
+      { key: "monitoramento", label: "Monitoramento" },
+      { key: "auditoria", label: "Auditoria" },
+    ],
+  },
 ];
 
 export function permissoesVazias(): PermissoesState {
