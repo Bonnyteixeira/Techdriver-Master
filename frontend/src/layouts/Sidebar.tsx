@@ -30,6 +30,7 @@ import {
   Hexagon,
   CreditCard,
   Gift,
+  LineChart,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
@@ -68,7 +69,7 @@ const Sidebar: React.FC = () => {
         bg-neutral-200 dark:bg-neutral-950
         flex flex-col h-screen sticky top-0 shadow-xl z-[60]
         transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)]
-        relative
+        relative print:hidden
       `}
     >
       {/* LOGO */}
@@ -123,6 +124,7 @@ const Sidebar: React.FC = () => {
       {/* MENU */}
       <div className={`flex-1 py-8 ${isCollapsed ? "px-2" : "px-3"} space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar`}>
 
+        {/* Prioridade de uso */}
         <button onClick={() => navigate("/dashboard-corporativo")} className={buttonClass}>
           <Building2 className="w-5 h-5 text-white" />
           {!isCollapsed && "Dashboard Corporativo"}
@@ -133,39 +135,9 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Franquias"}
         </button>
 
-        <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
-          <Scale className="w-5 h-5 text-white" />
-          {!isCollapsed && "Jurídico & Contratos"}
-        </button>
-
         <button onClick={() => navigate("/categorias")} className={buttonClass}>
           <Layers className="w-5 h-5 text-white" />
           {!isCollapsed && "Categorias"}
-        </button>
-
-        <button onClick={() => navigate("/servicos-personalizados")} className={buttonClass}>
-          <Gift className="w-5 h-5 text-white" />
-          {!isCollapsed && "Serviços Personalizados"}
-        </button>
-
-        <button onClick={() => navigate("/central-despacho")} className={buttonClass}>
-          <Radar className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central de Despacho"}
-        </button>
-
-        <button onClick={() => navigate("/tarifas-dinamicas")} className={buttonClass}>
-          <Wallet className="w-5 h-5 text-white" />
-          {!isCollapsed && "Tarifas Dinâmicas"}
-        </button>
-
-        <button onClick={() => navigate("/mapa-calor")} className={buttonClass}>
-          <MapPin className="w-5 h-5 text-white" />
-          {!isCollapsed && "Mapa de Calor"}
-        </button>
-
-        <button onClick={() => navigate("/cercas-geograficas")} className={buttonClass}>
-          <Hexagon className="w-5 h-5 text-white" />
-          {!isCollapsed && "Cercas Geográficas"}
         </button>
 
         <button onClick={() => navigate("/motoristas")} className={buttonClass}>
@@ -185,33 +157,81 @@ const Sidebar: React.FC = () => {
 
         <button onClick={() => navigate("/corridas-tempo-real")} className={buttonClass}>
           <Clock4 className="w-5 h-5 text-white" />
-          {!isCollapsed && "Corridas em Tempo Real"}
+          {!isCollapsed && "Corridas"}
         </button>
 
-        <button onClick={() => navigate("/central-operacional-live")} className={buttonClass}>
-          <Activity className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central Operacional Live"}
-        </button>
-
-        <button onClick={() => navigate("/central-notificacoes")} className={buttonClass}>
-          <BellRing className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central de Notificações"}
-        </button>
-
+        {/* Gestão financeira */}
         <button onClick={() => navigate("/financeiro")} className={buttonClass}>
           <Wallet className="w-5 h-5 text-white" />
           {!isCollapsed && "Financeiro"}
         </button>
 
-        {/* Controladoria */}
+        <button onClick={() => navigate("/pagamentos")} className={buttonClass}>
+          <CreditCard className="w-5 h-5 text-white" />
+          {!isCollapsed && "Pagamentos"}
+        </button>
+
         <button onClick={() => navigate("/controladoria")} className={buttonClass}>
           <BarChart3 className="w-5 h-5 text-white" />
           {!isCollapsed && "Controladoria"}
         </button>
 
-        <button onClick={() => navigate("/pagamentos")} className={buttonClass}>
-          <CreditCard className="w-5 h-5 text-white" />
-          {!isCollapsed && "Pagamentos"}
+        <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
+          <Calculator className="w-5 h-5 text-white" />
+          {!isCollapsed && "Contabilidade"}
+        </button>
+
+        {/* Gestão empresarial */}
+        <button onClick={() => navigate("/multi-empresa")} className={buttonClass}>
+          <Briefcase className="w-5 h-5 text-white" />
+          {!isCollapsed && "Corporativo"}
+        </button>
+
+        <button onClick={() => navigate("/marketplace")} className={buttonClass}>
+          <Store className="w-5 h-5 text-white" />
+          {!isCollapsed && "Marketplace"}
+        </button>
+
+        <button onClick={() => navigate("/analytics")} className={buttonClass}>
+          <LineChart className="w-5 h-5 text-white" />
+          {!isCollapsed && "Analytics"}
+        </button>
+
+        <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
+          <ShieldCheck className="w-5 h-5 text-white" />
+          {!isCollapsed && "Segurança"}
+        </button>
+
+        <button onClick={() => navigate("/recursos-humanos")} className={buttonClass}>
+          <Users className="w-5 h-5 text-white" />
+          {!isCollapsed && "Recursos Humanos"}
+        </button>
+
+        <button onClick={() => navigate("/ia-insights")} className={buttonClass}>
+          <Brain className="w-5 h-5 text-white" />
+          {!isCollapsed && "IA & Insights"}
+        </button>
+
+        {/* Configurações operacionais avançadas */}
+        <button onClick={() => navigate("/mapa-calor")} className={buttonClass}>
+          <MapPin className="w-5 h-5 text-white" />
+          {!isCollapsed && "Mapa de Calor"}
+        </button>
+
+        <button onClick={() => navigate("/tarifas-dinamicas")} className={buttonClass}>
+          <Wallet className="w-5 h-5 text-white" />
+          {!isCollapsed && "Tarifas Dinâmicas"}
+        </button>
+
+        <button onClick={() => navigate("/cercas-geograficas")} className={buttonClass}>
+          <Hexagon className="w-5 h-5 text-white" />
+          {!isCollapsed && "Cercas Geográficas"}
+        </button>
+
+        {/* Centrais */}
+        <button onClick={() => navigate("/central-despacho")} className={buttonClass}>
+          <Radar className="w-5 h-5 text-white" />
+          {!isCollapsed && "Central de Despacho"}
         </button>
 
         <button onClick={() => navigate("/central-atendimento")} className={buttonClass}>
@@ -229,50 +249,38 @@ const Sidebar: React.FC = () => {
           )}
         </button>
 
-        <button onClick={() => navigate("/recursos-humanos")} className={buttonClass}>
-          <Users className="w-5 h-5 text-white" />
-          {!isCollapsed && "Recursos Humanos"}
+        <button onClick={() => navigate("/central-notificacoes")} className={buttonClass}>
+          <BellRing className="w-5 h-5 text-white" />
+          {!isCollapsed && "Central de Notificações"}
         </button>
-
-        {/* Contabilidade */}
-        <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
-          <Calculator className="w-5 h-5 text-white" />
-          {!isCollapsed && "Contabilidade"}
-        </button>
-
-        <button onClick={() => navigate("/ia-insights")} className={buttonClass}>
-          <Brain className="w-5 h-5 text-white" />
-          {!isCollapsed && "IA & Insights"}
-        </button>
-
-        <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
-          <ShieldCheck className="w-5 h-5 text-white" />
-          {!isCollapsed && "Segurança"}
-        </button>
-
-
-        <button onClick={() => navigate("/cupons")} className={buttonClass}>
-          <Megaphone className="w-5 h-5 text-white" />
-          {!isCollapsed && "Marketing & Promoções"}
-        </button>
-
 
         <button onClick={() => navigate("/central-suporte")} className={buttonClass}>
           <LifeBuoy className="w-5 h-5 text-white" />
           {!isCollapsed && "Central de Suporte"}
         </button>
 
-        <button onClick={() => navigate("/marketplace")} className={buttonClass}>
-          <Store className="w-5 h-5 text-white" />
-          {!isCollapsed && "Marketplace"}
+        <button onClick={() => navigate("/central-operacional-live")} className={buttonClass}>
+          <Activity className="w-5 h-5 text-white" />
+          {!isCollapsed && "Central Operacional Live"}
         </button>
 
-        <button onClick={() => navigate("/multi-empresa")} className={buttonClass}>
-          <Briefcase className="w-5 h-5 text-white" />
-          {!isCollapsed && "Corporativo"}
+        {/* Nomes extensos */}
+        <button onClick={() => navigate("/servicos-personalizados")} className={buttonClass}>
+          <Gift className="w-5 h-5 text-white" />
+          {!isCollapsed && "Serviços Personalizados"}
         </button>
 
-        {/* Plataforma & Integrações */}
+        <button onClick={() => navigate("/cupons")} className={buttonClass}>
+          <Megaphone className="w-5 h-5 text-white" />
+          {!isCollapsed && "Marketing & Promoções"}
+        </button>
+
+        <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
+          <Scale className="w-5 h-5 text-white" />
+          {!isCollapsed && "Jurídico & Contratos"}
+        </button>
+
+        {/* Plataforma & Integrações — deve permanecer sempre como último item */}
         <button onClick={() => navigate("/plataforma-integracoes")} className={buttonClass}>
           <ServerCog className="w-5 h-5 text-white" />
           {!isCollapsed && "Plataforma & Integrações"}
