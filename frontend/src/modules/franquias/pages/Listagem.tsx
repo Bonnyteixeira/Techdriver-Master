@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Eye, Copy, Lock, ShieldCheck, RefreshCw } from "lucide-react";
+import { Plus, Eye, Copy, Lock, ShieldCheck, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Badge } from "../../../components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
-import { franquias } from "../data";
+import { franquias as franquiasIniciais } from "../data";
+import type { Franquia } from "../data";
 
 const statusVariant = (status: string) => {
   switch (status) {
@@ -29,6 +31,14 @@ const formatCurrency = (value: number) =>
 const ListagemFranquias: React.FC = () => {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
+  const [franquias, setFranquias] = useState<Franquia[]>(franquiasIniciais);
+  const [franquiaParaExcluir, setFranquiaParaExcluir] = useState<Franquia | null>(null);
+
+  const confirmarExclusao = () => {
+    if (!franquiaParaExcluir) return;
+    setFranquias((current) => current.filter((f) => f.id !== franquiaParaExcluir.id));
+    setFranquiaParaExcluir(null);
+  };
 
   const filteredFranquias = useMemo(
     () =>
@@ -36,7 +46,7 @@ const ListagemFranquias: React.FC = () => {
         franquia.nome.toLowerCase().includes(search.toLowerCase()) ||
         franquia.cidade.toLowerCase().includes(search.toLowerCase())
       ),
-    [search]
+    [search, franquias]
   );
 
   const totals = useMemo(() => {
@@ -46,7 +56,7 @@ const ListagemFranquias: React.FC = () => {
     const receita = franquias.reduce((sum, item) => sum + item.receita, 0);
     const royalties = franquias.reduce((sum, item) => sum + item.royalties, 0);
     return { total: franquias.length, ativos, pendentes, suspensas, receita, royalties };
-  }, []);
+  }, [franquias]);
 
   return (
     <div className="px-6 pb-6 pt-2 text-white space-y-6">
@@ -163,6 +173,10 @@ const ListagemFranquias: React.FC = () => {
                           <DropdownMenuItem>
                             <Lock size={16} /> Suspender
                           </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onClick={() => setFranquiaParaExcluir(franquia)} className="text-red-400 focus:text-red-300">
+                            <Trash2 size={16} /> Excluir
+                          </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>
@@ -173,6 +187,23 @@ const ListagemFranquias: React.FC = () => {
           </Table>
         </CardContent>
       </Card>
+
+      <Dialog open={!!franquiaParaExcluir} onOpenChange={(open) => { if (!open) setFranquiaParaExcluir(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluir franquia</DialogTitle>
+            <DialogDescription>
+              Tem certeza que deseja excluir <span className="font-semibold text-white">{franquiaParaExcluir?.nome}</span>? Essa ação não pode ser desfeita.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setFranquiaParaExcluir(null)}>Cancelar</Button>
+            <Button variant="destructive" onClick={confirmarExclusao}>
+              <Trash2 size={16} /> Excluir
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

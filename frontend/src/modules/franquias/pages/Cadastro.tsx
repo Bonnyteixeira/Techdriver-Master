@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle, AlertCircle, XCircle, Loader2 } from "lucide-react";
+import { ArrowLeft, CheckCircle, AlertCircle, XCircle, Loader2, ChevronDown } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
@@ -229,11 +229,93 @@ const STEPS = [
   "Contrato Comercial",
   "Modelo de Operação",
   "Integrações",
-  "Módulos Liberados",
+  "Módulos & Permissões",
   "White Label",
   "Administrador da Franquia",
   "Revisão e Ativação",
 ];
+
+interface ModuloPermissaoDef {
+  id: string;
+  label: string;
+  itens: string[];
+}
+
+const MODULOS_PERMISSOES: ModuloPermissaoDef[] = [
+  { id: "dashboard-corporativo", label: "Dashboard Corporativo", itens: ["Dashboard Executivo", "Indicadores", "Mapa Operacional", "Alertas", "Ranking", "Resumo Financeiro"] },
+  { id: "categorias", label: "Categorias", itens: ["Visualizar", "Criar", "Editar", "Excluir"] },
+  { id: "motoristas", label: "Motoristas", itens: ["Visualizar", "Aprovar", "Bloquear", "Suspender", "Criar", "Editar", "Exportar"] },
+  { id: "passageiros", label: "Passageiros", itens: ["Visualizar", "Editar", "Bloquear", "Exportar"] },
+  { id: "veiculos", label: "Veículos", itens: ["Visualizar", "Aprovar", "Editar", "Excluir"] },
+  { id: "corridas", label: "Corridas", itens: ["Corridas em Tempo Real", "Histórico", "Reprocessamento", "Cancelamentos", "Relatórios"] },
+  { id: "financeiro", label: "Financeiro", itens: ["Contas a Receber", "Contas a Pagar", "Fluxo de Caixa", "Receitas", "Despesas"] },
+  { id: "pagamentos", label: "Pagamentos", itens: ["PIX", "Cartão", "Boleto", "Gateway", "Estornos"] },
+  { id: "controladoria", label: "Controladoria", itens: ["DRE", "Custos", "Margens", "Indicadores", "Relatórios"] },
+  { id: "contabilidade", label: "Contabilidade", itens: ["Escritório Contábil", "Documentos", "Obrigações", "Relatórios"] },
+  { id: "corporativo", label: "Corporativo", itens: ["Empresas", "Funcionários", "Centros de Custos", "Convênios"] },
+  { id: "marketplace", label: "Marketplace", itens: ["Parceiros", "Produtos", "Serviços", "Pedidos"] },
+  { id: "analytics", label: "Analytics", itens: ["Dashboard", "Gráficos", "Relatórios", "Exportações"] },
+  { id: "seguranca", label: "Segurança", itens: ["Ocorrências", "Fraudes", "Monitoramento", "Auditoria"] },
+  { id: "recursos-humanos", label: "Recursos Humanos", itens: ["Funcionários", "Cargos", "Permissões", "Acessos"] },
+  { id: "ia-insights", label: "IA & Insights", itens: ["Insights", "Alertas", "Previsões", "Recomendações"] },
+  { id: "mapa-calor", label: "Mapa de Calor", itens: ["Visualizar", "Exportar"] },
+  { id: "tarifas-dinamicas", label: "Tarifas Dinâmicas", itens: ["Configurar", "Editar", "Simular"] },
+  { id: "cercas-geograficas", label: "Cercas Geográficas", itens: ["Criar", "Editar", "Excluir"] },
+  { id: "central-despacho", label: "Central de Despacho", itens: ["Regras", "Modelos Operacionais", "Categorias", "Prioridades"] },
+  { id: "central-atendimento", label: "Central de Atendimento", itens: ["Chamados", "Reclamações", "Ocorrências"] },
+  { id: "central-comunicacao", label: "Central de Comunicação", itens: ["Mensagens", "Áudios", "Imagens", "Grupos"] },
+  { id: "central-notificacoes", label: "Central de Notificações", itens: ["Push", "Campanhas", "Agendamentos"] },
+  { id: "central-suporte", label: "Central de Suporte", itens: ["Tickets", "SLA", "Base de Conhecimento"] },
+  { id: "central-operacional-live", label: "Central Operação Live", itens: ["Monitoramento", "Corridas", "Motoristas", "Eventos"] },
+  { id: "servicos-personalizados", label: "Serviços Personalizados", itens: ["Criar", "Editar", "Excluir", "Precificação", "Distribuição Financeira", "Compatibilidades"] },
+  { id: "marketing-promocoes", label: "Marketing & Promoções", itens: ["Cupons", "Cashback", "Campanhas", "Promoções"] },
+  { id: "juridico-contratos", label: "Jurídico & Contratos", itens: ["Contratos", "Licenças", "Documentos", "Uploads"] },
+];
+
+const PERMISSOES_ADMINISTRATIVAS = [
+  "Criar Funcionários",
+  "Gerenciar Permissões",
+  "Gerenciar Categorias",
+  "Gerenciar Tarifas",
+  "Gerenciar Serviços",
+  "Gerenciar Empresas",
+  "Gerenciar Integrações Locais",
+];
+
+type PresetModelo = "BASICA" | "PROFISSIONAL" | "PREMIUM" | "PERSONALIZADO";
+
+const MODULOS_CORPORATIVOS_APENAS = ["corporativo", "contabilidade", "analytics", "recursos-humanos", "ia-insights", "juridico-contratos"];
+
+const PRESET_IDS: Record<Exclude<PresetModelo, "PERSONALIZADO">, string[]> = {
+  BASICA: ["motoristas", "passageiros", "veiculos", "corridas", "financeiro"],
+  PROFISSIONAL: MODULOS_PERMISSOES.filter((m) => !MODULOS_CORPORATIVOS_APENAS.includes(m.id)).map((m) => m.id),
+  PREMIUM: MODULOS_PERMISSOES.map((m) => m.id),
+};
+
+const PRESET_LABEL: Record<PresetModelo, string> = {
+  BASICA: "Franquia Básica",
+  PROFISSIONAL: "Franquia Profissional",
+  PREMIUM: "Franquia Premium",
+  PERSONALIZADO: "Personalizado",
+};
+
+const PRESET_DESCRICAO: Record<PresetModelo, string> = {
+  BASICA: "Somente o essencial para operar: Motoristas, Passageiros, Veículos, Corridas e Financeiro.",
+  PROFISSIONAL: "Todos os módulos operacionais da plataforma, sem os módulos corporativos/administrativos da Matriz.",
+  PREMIUM: "Acesso completo a todos os módulos, subpáginas e funcionalidades disponíveis.",
+  PERSONALIZADO: "Configuração manual — marque módulo a módulo conforme a necessidade desta franquia.",
+};
+
+function montarModulosPermissoes(idsHabilitados: string[]): FormState["modulosPermissoes"] {
+  const resultado: FormState["modulosPermissoes"] = {};
+  MODULOS_PERMISSOES.forEach((mod) => {
+    const habilitado = idsHabilitados.includes(mod.id);
+    const itens: Record<string, boolean> = {};
+    mod.itens.forEach((item) => { itens[item] = habilitado; });
+    resultado[mod.id] = { habilitado, itens };
+  });
+  return resultado;
+}
 
 type FormState = {
   unitType: "Franquia" | "Unidade Própria" | "White Label" | "";
@@ -305,7 +387,9 @@ type FormState = {
   iaLimiteMensal: string;
   iaStatus: StatusIntegracao;
   iaSalvo: boolean;
-  modulos: Record<string, boolean>;
+  modulosPermissoes: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
+  presetAtivo: PresetModelo;
+  permissoesAdministrativas: Record<string, boolean>;
   whiteLabelAppName: string;
   whiteLabelLogo: string;
   whiteLabelIcon: string;
@@ -388,21 +472,9 @@ const initialState: FormState = {
   iaLimiteMensal: "",
   iaStatus: "NAO_TESTADA",
   iaSalvo: false,
-  modulos: {
-    corridas: true,
-    motoristas: true,
-    passageiros: true,
-    veiculos: true,
-    financeiro: false,
-    pagamentos: false,
-    carteiraDigital: false,
-    analytics: false,
-    relatorios: false,
-    auditoria: false,
-    comunicacao: false,
-    marketing: false,
-    fidelizacao: false,
-  },
+  modulosPermissoes: montarModulosPermissoes(PRESET_IDS.BASICA),
+  presetAtivo: "BASICA",
+  permissoesAdministrativas: Object.fromEntries(PERMISSOES_ADMINISTRATIVAS.map((p) => [p, false])),
   whiteLabelAppName: "",
   whiteLabelLogo: "",
   whiteLabelIcon: "",
@@ -452,15 +524,71 @@ const CadastroFranquia: React.FC = () => {
     setForm((current) => ({ ...current, [field]: value }));
   };
 
-  const updateModule = (module: keyof FormState["modulos"], value: boolean) => {
+  const [modulosExpandidos, setModulosExpandidos] = useState<Set<string>>(new Set());
+
+  const toggleExpandidoModulo = (moduloId: string) => {
+    setModulosExpandidos((current) => {
+      const novo = new Set(current);
+      if (novo.has(moduloId)) novo.delete(moduloId); else novo.add(moduloId);
+      return novo;
+    });
+  };
+
+  const contarSelecionadosModulo = (moduloId: string): { selecionados: number; total: number } => {
+    const mod = form.modulosPermissoes[moduloId];
+    const itens = Object.values(mod?.itens ?? {});
+    return { selecionados: itens.filter(Boolean).length, total: itens.length };
+  };
+
+  const toggleModulo = (moduloId: string, habilitado: boolean) => {
+    setForm((current) => {
+      const def = MODULOS_PERMISSOES.find((m) => m.id === moduloId);
+      const itens: Record<string, boolean> = {};
+      def?.itens.forEach((item) => { itens[item] = habilitado; });
+      return {
+        ...current,
+        presetAtivo: "PERSONALIZADO",
+        modulosPermissoes: { ...current.modulosPermissoes, [moduloId]: { habilitado, itens } },
+      };
+    });
+  };
+
+  const toggleItemModulo = (moduloId: string, item: string, value: boolean) => {
+    setForm((current) => {
+      const atual = current.modulosPermissoes[moduloId];
+      const novosItens = { ...atual.itens, [item]: value };
+      const habilitado = Object.values(novosItens).some(Boolean);
+      return {
+        ...current,
+        presetAtivo: "PERSONALIZADO",
+        modulosPermissoes: { ...current.modulosPermissoes, [moduloId]: { habilitado, itens: novosItens } },
+      };
+    });
+  };
+
+  const togglePermissaoAdmin = (permissao: string, value: boolean) => {
     setForm((current) => ({
       ...current,
-      modulos: {
-        ...current.modulos,
-        [module]: value,
-      },
+      permissoesAdministrativas: { ...current.permissoesAdministrativas, [permissao]: value },
     }));
   };
+
+  const aplicarModelo = (modelo: PresetModelo) => {
+    if (modelo === "PERSONALIZADO") {
+      setForm((current) => ({ ...current, presetAtivo: "PERSONALIZADO" }));
+      return;
+    }
+    setForm((current) => ({
+      ...current,
+      presetAtivo: modelo,
+      modulosPermissoes: montarModulosPermissoes(PRESET_IDS[modelo]),
+    }));
+  };
+
+  const totalModulosHabilitados = useMemo(
+    () => MODULOS_PERMISSOES.filter((m) => form.modulosPermissoes[m.id]?.habilitado).length,
+    [form.modulosPermissoes]
+  );
 
   const updateMeioPagamento = (
     campo: "assinaturaMeios" | "hibridoMeios" | "gatewayMeiosPagamento",
@@ -1233,32 +1361,94 @@ const CadastroFranquia: React.FC = () => {
         )}
 
         {activeStep === 7 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {[
-              { label: "Corridas", field: "corridas" },
-              { label: "Motoristas", field: "motoristas" },
-              { label: "Passageiros", field: "passageiros" },
-              { label: "Veículos", field: "veiculos" },
-              { label: "Financeiro", field: "financeiro" },
-              { label: "Pagamentos", field: "pagamentos" },
-              { label: "Carteira Digital", field: "carteiraDigital" },
-              { label: "Analytics", field: "analytics" },
-              { label: "Relatórios", field: "relatorios" },
-              { label: "Auditoria", field: "auditoria" },
-              { label: "Comunicação", field: "comunicacao" },
-              { label: "Marketing", field: "marketing" },
-              { label: "Fidelização", field: "fidelizacao" },
-            ].map((item) => (
-              <label key={item.field} className="flex items-center gap-3 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.modulos[item.field]}
-                  onChange={(event) => updateModule(item.field as keyof FormState["modulos"], event.target.checked)}
-                  className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
-                />
-                {item.label}
-              </label>
-            ))}
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+              <p className="text-sm font-semibold text-white">Aplicar Modelo</p>
+              <p className="mt-1 text-xs text-neutral-500">Aplique um modelo pronto de acesso e ajuste manualmente o que precisar em seguida.</p>
+              <div className="mt-3 flex flex-wrap gap-3">
+                {(Object.keys(PRESET_LABEL) as PresetModelo[]).map((modelo) => (
+                  <button
+                    key={modelo}
+                    type="button"
+                    onClick={() => aplicarModelo(modelo)}
+                    className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
+                      form.presetAtivo === modelo ? "border-blue-500 bg-blue-500/10 text-white" : "border-neutral-700 bg-neutral-950 text-neutral-300 hover:border-neutral-600"
+                    }`}
+                  >
+                    {PRESET_LABEL[modelo]}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-3 text-xs text-neutral-500">{PRESET_DESCRICAO[form.presetAtivo]}</p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-sm text-neutral-400">
+              <span>{totalModulosHabilitados} de {MODULOS_PERMISSOES.length} módulos habilitados para esta franquia</span>
+              <div className="flex gap-4">
+                <button type="button" onClick={() => setModulosExpandidos(new Set(MODULOS_PERMISSOES.map((m) => m.id)))} className="text-xs font-semibold text-blue-400 hover:underline">Expandir todos</button>
+                <button type="button" onClick={() => setModulosExpandidos(new Set())} className="text-xs font-semibold text-blue-400 hover:underline">Recolher todos</button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {MODULOS_PERMISSOES.map((mod) => {
+                const { selecionados, total } = contarSelecionadosModulo(mod.id);
+                const expandido = modulosExpandidos.has(mod.id);
+                return (
+                  <div key={mod.id} className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900">
+                    <div className="flex items-center gap-3 px-4 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selecionados === total}
+                        ref={(el) => { if (el) el.indeterminate = selecionados > 0 && selecionados < total; }}
+                        onChange={(event) => toggleModulo(mod.id, event.target.checked)}
+                        className="h-4 w-4 shrink-0 rounded border-neutral-700 bg-neutral-800"
+                      />
+                      <button type="button" onClick={() => toggleExpandidoModulo(mod.id)} className="flex flex-1 items-center justify-between gap-2 text-left">
+                        <span className="text-sm font-semibold text-white">{mod.label}</span>
+                        <span className="flex items-center gap-2 text-xs text-neutral-500">
+                          {selecionados}/{total}
+                          <ChevronDown size={14} className={`transition-transform duration-200 ${expandido ? "rotate-180" : ""}`} />
+                        </span>
+                      </button>
+                    </div>
+                    {expandido && (
+                      <div className="grid gap-2 border-t border-neutral-800 bg-neutral-950 p-4 sm:grid-cols-2">
+                        {mod.itens.map((item) => (
+                          <label key={item} className="flex items-center gap-2.5 text-sm text-neutral-300">
+                            <input
+                              type="checkbox"
+                              checked={!!form.modulosPermissoes[mod.id]?.itens[item]}
+                              onChange={(event) => toggleItemModulo(mod.id, item, event.target.checked)}
+                              className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
+                            />
+                            {item}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+              <p className="text-sm font-semibold text-white">Permissões Administrativas</p>
+              <p className="mt-1 text-xs text-neutral-500">Ações de gestão que o administrador desta franquia poderá executar, independentemente dos módulos liberados acima.</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {PERMISSOES_ADMINISTRATIVAS.map((permissao) => (
+                  <label key={permissao} className="flex items-center gap-3 rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={!!form.permissoesAdministrativas[permissao]}
+                      onChange={(event) => togglePermissaoAdmin(permissao, event.target.checked)}
+                      className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
+                    />
+                    {permissao}
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1324,6 +1514,22 @@ const CadastroFranquia: React.FC = () => {
                 </CardContent>
               </Card>
             </div>
+            <Card className="border-neutral-800 bg-neutral-950">
+              <CardHeader>
+                <CardTitle>Módulos & Permissões</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <p className="text-sm text-neutral-400">
+                  Modelo aplicado: <span className="font-semibold text-white">{PRESET_LABEL[form.presetAtivo]}</span>
+                </p>
+                <p className="text-sm text-neutral-400">
+                  {totalModulosHabilitados} de {MODULOS_PERMISSOES.length} módulos habilitados
+                </p>
+                <p className="text-sm text-neutral-400">
+                  {Object.values(form.permissoesAdministrativas).filter(Boolean).length} de {PERMISSOES_ADMINISTRATIVAS.length} permissões administrativas concedidas
+                </p>
+              </CardContent>
+            </Card>
           </div>
         )}
 

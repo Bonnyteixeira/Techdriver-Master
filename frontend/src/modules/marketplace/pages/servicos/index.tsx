@@ -117,39 +117,39 @@ const ServicosPage: React.FC = () => {
             <TenantSelectField tenantId={form.tenantId} onChange={(v) => setForm({ ...form, tenantId: v })} />
             <div className="sm:col-span-2 space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Nome</label>
-              <input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
             </div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Categoria</label>
-              <input list="categorias-servico" value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <input list="categorias-servico" value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
               <datalist id="categorias-servico">{CATEGORIAS_SUGERIDAS.map((c) => <option key={c} value={c} />)}</datalist>
             </div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Status</label>
-              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as StatusItem })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as StatusItem })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500">
                 <option value="ATIVO">Ativo</option>
                 <option value="INATIVO">Inativo</option>
               </select>
             </div>
             <div className="sm:col-span-2 space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Descrição</label>
-              <textarea rows={3} value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} className="w-full resize-none rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <textarea rows={3} value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} className="w-full resize-none rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
             </div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Valor (R$)</label>
-              <input type="number" min={0} step="0.01" value={form.valor} onChange={(e) => setForm({ ...form, valor: +e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <input type="number" min={0} step="0.01" value={form.valor} onChange={(e) => setForm({ ...form, valor: +e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
             </div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tempo Médio (minutos)</label>
-              <input type="number" min={0} value={form.tempoMedioMinutos} onChange={(e) => setForm({ ...form, tempoMedioMinutos: +e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <input type="number" min={0} value={form.tempoMedioMinutos} onChange={(e) => setForm({ ...form, tempoMedioMinutos: +e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
             </div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Fornecedor</label>
-              <input value={form.fornecedor} onChange={(e) => setForm({ ...form, fornecedor: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <input value={form.fornecedor} onChange={(e) => setForm({ ...form, fornecedor: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
             </div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Contato</label>
-              <input value={form.contato} onChange={(e) => setForm({ ...form, contato: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <input value={form.contato} onChange={(e) => setForm({ ...form, contato: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
             </div>
           </div>
           <DialogFooter>

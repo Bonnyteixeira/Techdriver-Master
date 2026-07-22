@@ -123,35 +123,35 @@ const OfertasPage: React.FC = () => {
           <DialogHeader><DialogTitle>{editando ? "Editar Oferta" : "Nova Oferta"}</DialogTitle></DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
             <TenantSelectField tenantId={form.tenantId} onChange={(v) => setForm({ ...form, tenantId: v })} />
-            <div className="sm:col-span-2 space-y-2.5"><label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Nome da Oferta</label><input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" /></div>
-            <div className="sm:col-span-2 space-y-2.5"><label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Descrição</label><textarea rows={2} value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} className="w-full resize-none rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" /></div>
+            <div className="sm:col-span-2 space-y-1"><label className="text-[11px] uppercase tracking-[0.15em] text-neutral-400">Nome da Oferta</label><input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" /></div>
+            <div className="sm:col-span-2 space-y-1"><label className="text-[11px] uppercase tracking-[0.15em] text-neutral-400">Descrição</label><textarea rows={2} value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} className="w-full resize-none rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" /></div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Aplicar em</label>
-              <select value={form.tipoAlvo} onChange={(e) => setForm({ ...form, tipoAlvo: e.target.value as TipoAlvoOferta, itemId: "" })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+              <select value={form.tipoAlvo} onChange={(e) => setForm({ ...form, tipoAlvo: e.target.value as TipoAlvoOferta, itemId: "" })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500">
                 <option value="PRODUTO">Produto</option>
                 <option value="SERVICO">Serviço</option>
               </select>
             </div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">{form.tipoAlvo === "PRODUTO" ? "Produto" : "Serviço"}</label>
-              <select value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+              <select value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500">
                 <option value="">Selecione...</option>
                 {opcoesItem.map((i) => <option key={i.id} value={i.id}>{i.nome}</option>)}
               </select>
             </div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tipo de Desconto</label>
-              <select value={form.tipoDesconto} onChange={(e) => setForm({ ...form, tipoDesconto: e.target.value as TipoDescontoOferta })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+              <select value={form.tipoDesconto} onChange={(e) => setForm({ ...form, tipoDesconto: e.target.value as TipoDescontoOferta })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500">
                 <option value="PERCENTUAL">Percentual (%)</option>
                 <option value="VALOR_FIXO">Valor Fixo (R$)</option>
               </select>
             </div>
-            <div className="space-y-2.5"><label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Desconto</label><input type="number" min={0} step="0.01" value={form.desconto} onChange={(e) => setForm({ ...form, desconto: +e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" /></div>
-            <div className="space-y-2.5"><label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Validade</label><input type="date" value={form.validade} onChange={(e) => setForm({ ...form, validade: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" /></div>
-            <div className="space-y-2.5"><label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Quantidade Disponível</label><input type="number" min={0} placeholder="Ilimitada" value={form.quantidade} onChange={(e) => setForm({ ...form, quantidade: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" /></div>
+            <div className="space-y-1"><label className="text-[11px] uppercase tracking-[0.15em] text-neutral-400">Desconto</label><input type="number" min={0} step="0.01" value={form.desconto} onChange={(e) => setForm({ ...form, desconto: +e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" /></div>
+            <div className="space-y-1"><label className="text-[11px] uppercase tracking-[0.15em] text-neutral-400">Validade</label><input type="date" value={form.validade} onChange={(e) => setForm({ ...form, validade: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" /></div>
+            <div className="space-y-1"><label className="text-[11px] uppercase tracking-[0.15em] text-neutral-400">Quantidade Disponível</label><input type="number" min={0} placeholder="Ilimitada" value={form.quantidade} onChange={(e) => setForm({ ...form, quantidade: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" /></div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Disponibilidade</label>
-              <select value={form.disponibilidadeTipo} onChange={(e) => setForm({ ...form, disponibilidadeTipo: e.target.value as TipoDisponibilidade, disponibilidadeValor: "" })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+              <select value={form.disponibilidadeTipo} onChange={(e) => setForm({ ...form, disponibilidadeTipo: e.target.value as TipoDisponibilidade, disponibilidadeValor: "" })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500">
                 <option value="TODA_REDE">Toda Rede</option>
                 <option value="FRANQUIA">Franquia</option>
                 <option value="CIDADE">Cidade</option>
@@ -160,12 +160,12 @@ const OfertasPage: React.FC = () => {
             {form.disponibilidadeTipo !== "TODA_REDE" && (
               <div className="space-y-2.5">
                 <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">{form.disponibilidadeTipo === "FRANQUIA" ? "Tenant ID da Franquia" : "Cidade"}</label>
-                <input value={form.disponibilidadeValor} onChange={(e) => setForm({ ...form, disponibilidadeValor: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+                <input value={form.disponibilidadeValor} onChange={(e) => setForm({ ...form, disponibilidadeValor: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
               </div>
             )}
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Status</label>
-              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as StatusItem })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as StatusItem })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500">
                 <option value="ATIVO">Ativo</option>
                 <option value="INATIVO">Inativo</option>
               </select>

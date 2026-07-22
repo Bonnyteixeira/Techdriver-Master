@@ -32,61 +32,55 @@ export interface AcaoPermissao { key: string; label: string; }
 export interface ModuloPermissao { key: string; label: string; acoes: AcaoPermissao[]; }
 export type PermissoesState = Record<string, Record<string, boolean>>;
 
-const CRUD_PADRAO: AcaoPermissao[] = [
-  { key: "visualizar", label: "Visualizar" },
-  { key: "criar", label: "Criar" },
-  { key: "editar", label: "Editar" },
-  { key: "excluir", label: "Excluir" },
-  { key: "exportar", label: "Exportar" },
+// Lista idêntica à Etapa 06 (Módulos & Permissões) do Wizard de Cadastro de
+// Franquias (frontend/src/modules/franquias/pages/Cadastro.tsx) — os mesmos
+// 28 módulos e subpáginas/funcionalidades, para que o que a Matriz libera na
+// franquia e o que o RH libera para um funcionário sigam a mesma taxonomia.
+function slug(texto: string): string {
+  return texto
+    .normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/&/g, "e")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+}
+
+const MODULOS_E_ITENS: { id: string; label: string; itens: string[] }[] = [
+  { id: "dashboard-corporativo", label: "Dashboard Corporativo", itens: ["Dashboard Executivo", "Indicadores", "Mapa Operacional", "Alertas", "Ranking", "Resumo Financeiro"] },
+  { id: "categorias", label: "Categorias", itens: ["Visualizar", "Criar", "Editar", "Excluir"] },
+  { id: "motoristas", label: "Motoristas", itens: ["Visualizar", "Aprovar", "Bloquear", "Suspender", "Criar", "Editar", "Exportar"] },
+  { id: "passageiros", label: "Passageiros", itens: ["Visualizar", "Editar", "Bloquear", "Exportar"] },
+  { id: "veiculos", label: "Veículos", itens: ["Visualizar", "Aprovar", "Editar", "Excluir"] },
+  { id: "corridas", label: "Corridas", itens: ["Corridas em Tempo Real", "Histórico", "Reprocessamento", "Cancelamentos", "Relatórios"] },
+  { id: "financeiro", label: "Financeiro", itens: ["Contas a Receber", "Contas a Pagar", "Fluxo de Caixa", "Receitas", "Despesas"] },
+  { id: "pagamentos", label: "Pagamentos", itens: ["PIX", "Cartão", "Boleto", "Gateway", "Estornos"] },
+  { id: "controladoria", label: "Controladoria", itens: ["DRE", "Custos", "Margens", "Indicadores", "Relatórios"] },
+  { id: "contabilidade", label: "Contabilidade", itens: ["Escritório Contábil", "Documentos", "Obrigações", "Relatórios"] },
+  { id: "corporativo", label: "Corporativo", itens: ["Empresas", "Funcionários", "Centros de Custos", "Convênios"] },
+  { id: "marketplace", label: "Marketplace", itens: ["Parceiros", "Produtos", "Serviços", "Pedidos"] },
+  { id: "analytics", label: "Analytics", itens: ["Dashboard", "Gráficos", "Relatórios", "Exportações"] },
+  { id: "seguranca", label: "Segurança", itens: ["Ocorrências", "Fraudes", "Monitoramento", "Auditoria"] },
+  { id: "recursos-humanos", label: "Recursos Humanos", itens: ["Funcionários", "Cargos", "Permissões", "Acessos"] },
+  { id: "ia-insights", label: "IA & Insights", itens: ["Insights", "Alertas", "Previsões", "Recomendações"] },
+  { id: "mapa-calor", label: "Mapa de Calor", itens: ["Visualizar", "Exportar"] },
+  { id: "tarifas-dinamicas", label: "Tarifas Dinâmicas", itens: ["Configurar", "Editar", "Simular"] },
+  { id: "cercas-geograficas", label: "Cercas Geográficas", itens: ["Criar", "Editar", "Excluir"] },
+  { id: "central-despacho", label: "Central de Despacho", itens: ["Regras", "Modelos Operacionais", "Categorias", "Prioridades"] },
+  { id: "central-atendimento", label: "Central de Atendimento", itens: ["Chamados", "Reclamações", "Ocorrências"] },
+  { id: "central-comunicacao", label: "Central de Comunicação", itens: ["Mensagens", "Áudios", "Imagens", "Grupos"] },
+  { id: "central-notificacoes", label: "Central de Notificações", itens: ["Push", "Campanhas", "Agendamentos"] },
+  { id: "central-suporte", label: "Central de Suporte", itens: ["Tickets", "SLA", "Base de Conhecimento"] },
+  { id: "central-operacional-live", label: "Central Operação Live", itens: ["Monitoramento", "Corridas", "Motoristas", "Eventos"] },
+  { id: "servicos-personalizados", label: "Serviços Personalizados", itens: ["Criar", "Editar", "Excluir", "Precificação", "Distribuição Financeira", "Compatibilidades"] },
+  { id: "marketing-promocoes", label: "Marketing & Promoções", itens: ["Cupons", "Cashback", "Campanhas", "Promoções"] },
+  { id: "juridico-contratos", label: "Jurídico & Contratos", itens: ["Contratos", "Licenças", "Documentos", "Uploads"] },
 ];
 
-export const MODULOS_PERMISSAO: ModuloPermissao[] = [
-  { key: "dashboard", label: "Dashboard", acoes: [{ key: "visualizar", label: "Visualizar" }] },
-  { key: "franquias", label: "Franquias", acoes: CRUD_PADRAO },
-  { key: "categorias", label: "Categorias", acoes: CRUD_PADRAO },
-  { key: "tarifas-dinamicas", label: "Tarifas Dinâmicas", acoes: CRUD_PADRAO },
-  { key: "mapa-calor", label: "Mapa de Calor", acoes: [{ key: "visualizar", label: "Visualizar" }, { key: "configurar", label: "Configurar" }] },
-  {
-    key: "motoristas", label: "Motoristas", acoes: [
-      { key: "visualizar", label: "Visualizar" }, { key: "criar", label: "Criar" }, { key: "editar", label: "Editar" },
-      { key: "excluir", label: "Excluir" }, { key: "aprovar", label: "Aprovar Cadastro" }, { key: "bloquear", label: "Bloquear Motorista" },
-      { key: "exportar", label: "Exportar" },
-    ],
-  },
-  { key: "passageiros", label: "Passageiros", acoes: CRUD_PADRAO },
-  { key: "veiculos", label: "Veículos", acoes: CRUD_PADRAO },
-  {
-    key: "corridas", label: "Corridas", acoes: [
-      { key: "visualizar", label: "Visualizar" }, { key: "criar", label: "Criar" }, { key: "editar", label: "Editar" },
-      { key: "cancelar", label: "Cancelar" }, { key: "reatribuir", label: "Reatribuir" }, { key: "exportar", label: "Exportar" },
-    ],
-  },
-  { key: "central-operacional-live", label: "Central Operacional Live", acoes: [{ key: "visualizar", label: "Visualizar" }] },
-  {
-    key: "financeiro", label: "Financeiro", acoes: [
-      { key: "dashboard", label: "Dashboard" }, { key: "receitas", label: "Receitas" }, { key: "assinaturas", label: "Assinaturas" },
-      { key: "royalties", label: "Royalties" }, { key: "repasses", label: "Repasses" }, { key: "fluxo-caixa", label: "Fluxo de Caixa" },
-    ],
-  },
-  { key: "pagamentos", label: "Pagamentos", acoes: CRUD_PADRAO },
-  { key: "central-atendimento", label: "Central de Atendimento", acoes: CRUD_PADRAO },
-  { key: "central-comunicacao", label: "Central de Comunicação", acoes: CRUD_PADRAO },
-  { key: "recursos-humanos", label: "Recursos Humanos", acoes: CRUD_PADRAO },
-  {
-    key: "plataforma-integracoes", label: "Plataforma & Integrações", acoes: [
-      { key: "dashboard", label: "Dashboard" },
-      { key: "aplicativo-mobile", label: "Aplicativo Mobile" },
-      { key: "google-maps", label: "Google Maps" },
-      { key: "whatsapp", label: "WhatsApp" },
-      { key: "gateways-pagamento", label: "Gateways de Pagamento" },
-      { key: "roteamento-financeiro", label: "Roteamento Financeiro" },
-      { key: "inteligencia-artificial", label: "Inteligência Artificial" },
-      { key: "white-label", label: "White Label" },
-      { key: "monitoramento", label: "Monitoramento" },
-      { key: "auditoria", label: "Auditoria" },
-    ],
-  },
-];
+export const MODULOS_PERMISSAO: ModuloPermissao[] = MODULOS_E_ITENS.map((m) => ({
+  key: m.id,
+  label: m.label,
+  acoes: m.itens.map((item) => ({ key: slug(item), label: item })),
+}));
 
 export function permissoesVazias(): PermissoesState {
   const estado: PermissoesState = {};
