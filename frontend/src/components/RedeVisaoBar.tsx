@@ -21,7 +21,7 @@ const RedeVisaoBar: React.FC<RedeVisaoBarProps> = ({ permitirTodas = true }) => 
   if (!isMaster) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 print:hidden">
       <div className="flex flex-wrap items-center gap-6">
         <span className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Visualização da Rede</span>
         <div className="w-64">

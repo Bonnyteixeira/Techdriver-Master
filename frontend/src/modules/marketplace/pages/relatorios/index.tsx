@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Printer, Mail } from "lucide-react";
+import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL } from "../../../../lib/utils";
@@ -59,9 +61,35 @@ const RelatoriosPage: React.FC = () => {
     return Array.from(contagem.entries()).map(([nome, total]) => ({ nome, total })).sort((a, b) => b.total - a.total).slice(0, 10);
   }, [concluidos]);
 
+  const compartilharEmail = () => {
+    const corpo = [
+      "Relatórios — Marketplace",
+      `Gerado em ${new Date().toLocaleString("pt-BR")}`,
+      "",
+      `Vendas Concluídas: ${concluidos.length}`,
+      `Pedidos: ${pedidos.length}`,
+      `Conversão: ${conversao != null ? `${conversao.toFixed(1)}%` : "—"}`,
+      `Faturamento: ${fmtBRL(faturamento)}`,
+      `Comissões: ${fmtBRL(totalComissoes)}`,
+      `Receita Líquida: ${fmtBRL(faturamento - totalComissoes)}`,
+      `Margem: ${margem != null ? `${margem.toFixed(1)}%` : "—"}`,
+      `Rentabilidade: ${rentabilidade != null ? `${rentabilidade.toFixed(1)}%` : "—"}`,
+    ].join("\n");
+    compartilharRelatorioPorEmail("Relatórios — Marketplace", corpo);
+  };
+
   return (
     <div className="space-y-4 p-6 text-white">
-      <MarketplacePageHeader title="Relatórios" subtitle="Indicadores comerciais, financeiros e operacionais do Marketplace." />
+      <MarketplacePageHeader
+        title="Relatórios"
+        subtitle="Indicadores comerciais, financeiros e operacionais do Marketplace."
+        actions={(
+          <>
+            <button onClick={imprimirRelatorio} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Printer size={15} /> Imprimir</button>
+            <button onClick={compartilharEmail} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Mail size={15} /> Compartilhar por E-mail</button>
+          </>
+        )}
+      />
       <MarketplaceTopNav />
       <RedeVisaoBar />
 

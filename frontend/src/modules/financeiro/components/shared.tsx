@@ -19,7 +19,7 @@ const TABS = [
 ];
 
 export const FinanceiroTopNav: React.FC = () => (
-  <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1">
+  <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 print:hidden">
     {TABS.map((tab) => (
       <NavLink
         key={tab.to}
@@ -54,7 +54,7 @@ export const FinanceiroPageHeader: React.FC<{ title: string; subtitle?: React.Re
         <h1 className="text-2xl font-bold text-white">{title}</h1>
         {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2 print:hidden">{actions}</div>}
     </div>
   );
 };

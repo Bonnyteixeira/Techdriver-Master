@@ -12,11 +12,6 @@ import App from "../App";
    DASHBOARD CORPORATIVO
 ====================================================== */
 import DashboardCorporativo from "../modules/dashboard-corporativo/pages/DashboardCorporativo";
-import ResumoFinanceiro from "../modules/dashboard-corporativo/pages/resumo-financeiro";
-import MapaExpansao from "../modules/dashboard-corporativo/pages/mapa-expansao";
-import AlertasSistema from "../modules/dashboard-corporativo/pages/alertas-sistema";
-import IndicadoresMobilidade from "../modules/dashboard-corporativo/pages/indicadores-mobilidade";
-import HeatmapResumido from "../modules/dashboard-corporativo/pages/heatmap-resumido";
 
 /* ======================================================
    CENTRAL OPERACIONAL LIVE
@@ -375,6 +370,28 @@ import CorporativoAuditoria from "../modules/multi-empresa/pages/auditoria";
 
 
 /* ======================================================
+   ANALYTICS
+====================================================== */
+import AnalyticsDashboard from "../modules/analytics/pages/Dashboard";
+import AnalyticsOperacional from "../modules/analytics/pages/operacional";
+import AnalyticsFinanceiro from "../modules/analytics/pages/financeiro";
+import AnalyticsCorridas from "../modules/analytics/pages/corridas";
+import AnalyticsMotoristas from "../modules/analytics/pages/motoristas";
+import AnalyticsPassageiros from "../modules/analytics/pages/passageiros";
+import AnalyticsFranquias from "../modules/analytics/pages/franquias";
+import AnalyticsCorporativo from "../modules/analytics/pages/corporativo";
+import AnalyticsMarketing from "../modules/analytics/pages/marketing";
+import AnalyticsMarketplace from "../modules/analytics/pages/marketplace";
+import AnalyticsServicosPersonalizados from "../modules/analytics/pages/servicos-personalizados";
+import AnalyticsSeguranca from "../modules/analytics/pages/seguranca";
+import AnalyticsGeografico from "../modules/analytics/pages/geografico";
+import AnalyticsComparativos from "../modules/analytics/pages/comparativos";
+import AnalyticsConstrutorDashboards from "../modules/analytics/pages/construtor-dashboards";
+import AnalyticsExportacoes from "../modules/analytics/pages/exportacoes";
+import AnalyticsAuditoria from "../modules/analytics/pages/auditoria";
+
+
+/* ======================================================
    ROTAS
 ====================================================== */
 const Router: React.FC = () => {
@@ -396,11 +413,6 @@ const Router: React.FC = () => {
 
         {/* ===== DASHBOARD ===== */}
         <Route path="dashboard-corporativo" element={<DashboardCorporativo />} />
-        <Route path="dashboard-corporativo/resumo-financeiro" element={<ResumoFinanceiro />} />
-        <Route path="dashboard-corporativo/mapa-expansao" element={<MapaExpansao />} />
-        <Route path="dashboard-corporativo/alertas-sistema" element={<AlertasSistema />} />
-        <Route path="dashboard-corporativo/indicadores-mobilidade" element={<IndicadoresMobilidade />} />
-        <Route path="dashboard-corporativo/heatmap-resumido" element={<HeatmapResumido />} />
 
         {/* ===== CENTRAL OPERACIONAL LIVE ===== */}
         <Route path="central-operacional-live" element={<CentralOperacionalLive />} />
@@ -705,6 +717,25 @@ const Router: React.FC = () => {
         <Route path="multi-empresa/faturamento" element={<CorporativoFaturamento />} />
         <Route path="multi-empresa/relatorios" element={<CorporativoRelatorios />} />
         <Route path="multi-empresa/auditoria" element={<CorporativoAuditoria />} />
+
+        {/* ===== ANALYTICS ===== */}
+        <Route path="analytics" element={<AnalyticsDashboard />} />
+        <Route path="analytics/operacional" element={<AnalyticsOperacional />} />
+        <Route path="analytics/financeiro" element={<AnalyticsFinanceiro />} />
+        <Route path="analytics/corridas" element={<AnalyticsCorridas />} />
+        <Route path="analytics/motoristas" element={<AnalyticsMotoristas />} />
+        <Route path="analytics/passageiros" element={<AnalyticsPassageiros />} />
+        <Route path="analytics/franquias" element={<AnalyticsFranquias />} />
+        <Route path="analytics/corporativo" element={<AnalyticsCorporativo />} />
+        <Route path="analytics/marketing" element={<AnalyticsMarketing />} />
+        <Route path="analytics/marketplace" element={<AnalyticsMarketplace />} />
+        <Route path="analytics/servicos-personalizados" element={<AnalyticsServicosPersonalizados />} />
+        <Route path="analytics/seguranca" element={<AnalyticsSeguranca />} />
+        <Route path="analytics/geografico" element={<AnalyticsGeografico />} />
+        <Route path="analytics/comparativos" element={<AnalyticsComparativos />} />
+        <Route path="analytics/construtor-dashboards" element={<AnalyticsConstrutorDashboards />} />
+        <Route path="analytics/exportacoes" element={<AnalyticsExportacoes />} />
+        <Route path="analytics/auditoria" element={<AnalyticsAuditoria />} />
 
       </Route>
     </Routes>

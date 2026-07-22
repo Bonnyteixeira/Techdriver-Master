@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Printer, Mail } from "lucide-react";
+import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL } from "../../../../lib/utils";
@@ -50,9 +52,35 @@ const RelatoriosPage: React.FC = () => {
     return Array.from(contagem.entries()).map(([nome, total]) => ({ nome, total })).sort((a, b) => b.total - a.total).slice(0, 10);
   }, [concluidas]);
 
+  const compartilharEmail = () => {
+    const corpo = [
+      "Relatórios — Corporativo",
+      `Gerado em ${new Date().toLocaleString("pt-BR")}`,
+      "",
+      `Corridas: ${corridas.length}`,
+      `Funcionários: ${funcionarios.length}`,
+      `Centros de Custo: ${centrosCusto.length}`,
+      `Utilização Média: ${taxaUtilizacao != null ? `${taxaUtilizacao.toFixed(1)} corridas/func.` : "—"}`,
+      `Receita: ${fmtBRL(receitaTotal)}`,
+      `Faturamento Pago: ${fmtBRL(faturamentoPago)}`,
+      `Inadimplência: ${fmtBRL(inadimplencia)}`,
+      `Empresas: ${empresas.length}`,
+    ].join("\n");
+    compartilharRelatorioPorEmail("Relatórios — Corporativo", corpo);
+  };
+
   return (
     <div className="space-y-4 p-6 text-white">
-      <CorporativoPageHeader title="Relatórios" subtitle="Indicadores operacionais, financeiros e executivos da mobilidade corporativa." />
+      <CorporativoPageHeader
+        title="Relatórios"
+        subtitle="Indicadores operacionais, financeiros e executivos da mobilidade corporativa."
+        actions={(
+          <>
+            <button onClick={imprimirRelatorio} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Printer size={15} /> Imprimir</button>
+            <button onClick={compartilharEmail} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Mail size={15} /> Compartilhar por E-mail</button>
+          </>
+        )}
+      />
       <CorporativoTopNav />
       <RedeVisaoBar />
 

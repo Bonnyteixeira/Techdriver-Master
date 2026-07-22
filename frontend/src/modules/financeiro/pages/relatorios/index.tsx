@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { FileText, FileSpreadsheet, FileDown, Loader2 } from "lucide-react";
+import { FileText, FileSpreadsheet, FileDown, Loader2, Printer, Mail } from "lucide-react";
+import { imprimirRelatorio, compartilharRelatorioPorEmail, corpoEmailTabela } from "../../../../lib/reportShare";
 import { listarPagamentos } from "../../../../services/payments.service";
 import { listarCorridas } from "../../../../services/corridas.service";
 import { listarMotoristas } from "../../../../services/motoristas.service";
@@ -100,13 +101,14 @@ const Relatorios: React.FC = () => {
   const rede = useRedeVisao();
   const [gerando, setGerando] = useState<string | null>(null);
 
-  const exportar = async (rel: Relatorio, formato: "CSV" | "EXCEL" | "PDF") => {
+  const exportar = async (rel: Relatorio, formato: "CSV" | "EXCEL" | "PDF" | "EMAIL") => {
     setGerando(`${rel.id}-${formato}`);
     try {
       const { header, rows } = await rel.gerar(rede.tenantId, rede.tenants);
       if (formato === "CSV") exportarCsv(rel.id, header, rows);
       else if (formato === "EXCEL") exportarExcel(rel.id, header, rows);
-      else await exportarPdf(rel.id, rel.titulo, header, rows);
+      else if (formato === "PDF") await exportarPdf(rel.id, rel.titulo, header, rows);
+      else compartilharRelatorioPorEmail(rel.titulo, corpoEmailTabela(rel.titulo, header, rows));
     } finally {
       setGerando(null);
     }
@@ -114,7 +116,11 @@ const Relatorios: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <FinanceiroPageHeader title="Relatórios" subtitle="Exportação de relatórios financeiros em PDF, Excel ou CSV." />
+      <FinanceiroPageHeader
+        title="Relatórios"
+        subtitle="Exportação de relatórios financeiros em PDF, Excel ou CSV."
+        actions={<button onClick={imprimirRelatorio} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Printer size={13} /> Imprimir</button>}
+      />
       <FinanceiroTopNav />
       <RedeVisaoBar />
 
@@ -130,6 +136,9 @@ const Relatorios: React.FC = () => {
               </button>
               <button onClick={() => void exportar(rel, "CSV")} disabled={gerando !== null} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700 disabled:opacity-50">
                 {gerando === `${rel.id}-CSV` ? <Loader2 size={13} className="animate-spin" /> : <FileDown size={13} />} CSV
+              </button>
+              <button onClick={() => void exportar(rel, "EMAIL")} disabled={gerando !== null} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700 disabled:opacity-50">
+                {gerando === `${rel.id}-EMAIL` ? <Loader2 size={13} className="animate-spin" /> : <Mail size={13} />} E-mail
               </button>
             </div>
           </SectionCard>

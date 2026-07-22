@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Download, FileSpreadsheet, FileText, ArrowUpRight } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, ArrowUpRight, Printer, Mail } from "lucide-react";
+import { imprimirRelatorio, compartilharRelatorioPorEmail, corpoEmailTabela } from "../../../../lib/reportShare";
 import {
   obrigacoesFiscaisService, ObrigacaoFiscal,
   documentosContabeisService, DocumentoContabil,
@@ -63,7 +64,11 @@ const Relatorios: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <ContabPageHeader title="Relatórios" subtitle="Central de relatórios contábeis, fiscais e de auditoria." />
+      <ContabPageHeader
+        title="Relatórios"
+        subtitle="Central de relatórios contábeis, fiscais e de auditoria."
+        actions={<button onClick={imprimirRelatorio} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Printer size={13} /> Imprimir</button>}
+      />
       <ContabTopNav />
       <RedeVisaoBar />
 
@@ -85,6 +90,7 @@ const Relatorios: React.FC = () => {
           <button onClick={() => { registrarEmissao(); exportarCsv(relatorio.titulo, relatorio.header, relatorio.rows); }} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Download size={13} /> CSV</button>
           <button onClick={() => { registrarEmissao(); exportarExcel(relatorio.titulo, relatorio.header, relatorio.rows); }} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><FileSpreadsheet size={13} /> Excel</button>
           <button onClick={() => { registrarEmissao(); void exportarPdf(relatorio.titulo, relatorio.titulo, relatorio.header, relatorio.rows); }} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><FileText size={13} /> PDF</button>
+          <button onClick={() => { registrarEmissao(); compartilharRelatorioPorEmail(relatorio.titulo, corpoEmailTabela(relatorio.titulo, relatorio.header, relatorio.rows)); }} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Mail size={13} /> E-mail</button>
         </div>
 
         <div className="overflow-x-auto rounded-lg border border-neutral-800">

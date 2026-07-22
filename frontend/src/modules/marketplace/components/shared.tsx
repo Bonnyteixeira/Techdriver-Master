@@ -25,7 +25,7 @@ const TABS = [
 ];
 
 export const MarketplaceTopNav: React.FC = () => (
-  <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1">
+  <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 print:hidden">
     {TABS.map((tab) => (
       <NavLink
         key={tab.to}
@@ -60,7 +60,7 @@ export const MarketplacePageHeader: React.FC<{ title: string; subtitle?: React.R
         <h1 className="text-2xl font-bold text-white">{title}</h1>
         {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2 print:hidden">{actions}</div>}
     </div>
   );
 };
@@ -100,7 +100,7 @@ export const TenantSelectField: React.FC<{ tenantId: string; onChange: (tenantId
   return (
     <div className="space-y-2.5">
       <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">{label}</label>
-      <select value={tenantId} onChange={(e) => onChange(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+      <select value={tenantId} onChange={(e) => onChange(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-white outline-none focus:border-blue-500">
         <option value="">Selecione...</option>
         {rede.tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
       </select>

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Printer, Mail } from "lucide-react";
 import { fmtBRL } from "../../../../lib/utils";
+import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { useToast } from "../../../../components/ui/toast";
@@ -47,12 +48,32 @@ const RelatoriosPage: React.FC = () => {
     toast({ variant: "success", title: "Relatório exportado" });
   };
 
+  const compartilharEmail = () => {
+    const corpo = [
+      "Relatórios — Serviços Personalizados",
+      `Gerado em ${new Date().toLocaleString("pt-BR")}`,
+      "",
+      `Receita da Rede: ${fmtBRL(resumo.receitaTotal)}`,
+      `Receita Motoristas: ${fmtBRL(resumo.receitaMotoristas)}`,
+      `Receita Franquias: ${fmtBRL(resumo.receitaFranquias)}`,
+      `Receita Matriz: ${fmtBRL(resumo.receitaMatriz)}`,
+      `Corridas com Serviços: ${resumo.corridasComServicos}`,
+    ].join("\n");
+    compartilharRelatorioPorEmail("Relatórios — Serviços Personalizados", corpo);
+  };
+
   return (
     <div className="space-y-4 p-6 text-white">
       <ServicosPageHeader
         title="Relatórios"
         subtitle="Análises de utilização, financeiro e operacional dos serviços."
-        actions={<button onClick={exportar} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-sm font-semibold text-neutral-300 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
+        actions={(
+          <>
+            <button onClick={exportar} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-sm font-semibold text-neutral-300 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>
+            <button onClick={imprimirRelatorio} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-sm font-semibold text-neutral-300 transition hover:bg-neutral-800"><Printer size={15} /> Imprimir</button>
+            <button onClick={compartilharEmail} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-sm font-semibold text-neutral-300 transition hover:bg-neutral-800"><Mail size={15} /> Compartilhar por E-mail</button>
+          </>
+        )}
       />
       <ServicosTopNav />
       <RedeVisaoBar />

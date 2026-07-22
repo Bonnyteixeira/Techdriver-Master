@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Printer, Mail } from "lucide-react";
+import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { listarTenants, Tenant } from "../../../../services/tenants.service";
@@ -78,12 +79,32 @@ const RelatoriosPage: React.FC = () => {
     exportarCsv("relatorio-suporte-problemas", header, rows);
   };
 
+  const compartilharEmail = () => {
+    const corpo = [
+      "Relatórios — Central de Suporte",
+      `Gerado em ${new Date().toLocaleString("pt-BR")}`,
+      "",
+      `Chamados: ${chamados.length}`,
+      `Incidentes: ${incidentes.length}`,
+      `SLA Cumprido: ${percentualSlaCumprido != null ? `${percentualSlaCumprido.toFixed(0)}%` : "—"}`,
+      `Tempo Médio de Resolução: ${tempoMedioResolucao != null ? `${tempoMedioResolucao.toFixed(1)}h` : "—"}`,
+      `Total de Registros: ${tickets.length}`,
+    ].join("\n");
+    compartilharRelatorioPorEmail("Relatórios — Central de Suporte", corpo);
+  };
+
   return (
     <div className="space-y-4 p-6 text-white">
       <SuportePageHeader
         title="Relatórios"
         subtitle="Indicadores operacionais e executivos do Service Desk."
-        actions={<button onClick={exportar} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
+        actions={(
+          <>
+            <button onClick={exportar} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>
+            <button onClick={imprimirRelatorio} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Printer size={15} /> Imprimir</button>
+            <button onClick={compartilharEmail} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Mail size={15} /> Compartilhar por E-mail</button>
+          </>
+        )}
       />
       <SuporteTopNav />
       <RedeVisaoBar />

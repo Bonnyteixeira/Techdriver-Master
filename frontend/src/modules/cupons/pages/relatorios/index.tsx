@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Printer, Mail } from "lucide-react";
+import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { listarTenants, Tenant } from "../../../../services/tenants.service";
@@ -91,12 +92,37 @@ const RelatoriosPage: React.FC = () => {
     exportarCsv("relatorio-marketing-franquias", header, rows);
   };
 
+  const compartilharEmail = () => {
+    const corpo = [
+      "Relatórios — Marketing & Promoções",
+      `Gerado em ${new Date().toLocaleString("pt-BR")}`,
+      "",
+      `Campanhas: ${campanhas.length}`,
+      `Aquisição: ${aquisicao}`,
+      `Retenção: ${retencao}`,
+      `Reativação: ${reativacao}`,
+      `Receita Gerada: ${fmtBRL(receitaGerada)}`,
+      `Impacto dos Descontos: ${fmtBRL(impactoDescontos)}`,
+      `Cashback Utilizado: ${fmtBRL(cashbackUtilizado)}`,
+      `ROI das Campanhas: ${roi != null ? `${roi.toFixed(2)}x` : "—"}`,
+      `Novos Usuários: ${novosUsuarios}`,
+      `Usuários Reativados: ${usuariosReativados}`,
+    ].join("\n");
+    compartilharRelatorioPorEmail("Relatórios — Marketing & Promoções", corpo);
+  };
+
   return (
     <div className="space-y-4 p-6 text-white">
       <MarketingPageHeader
         title="Relatórios"
         subtitle="Indicadores consolidados de marketing, financeiro e operação da rede."
-        actions={rede.isMaster ? <button onClick={exportar} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button> : undefined}
+        actions={(
+          <>
+            {rede.isMaster && <button onClick={exportar} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
+            <button onClick={imprimirRelatorio} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Printer size={15} /> Imprimir</button>
+            <button onClick={compartilharEmail} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Mail size={15} /> Compartilhar por E-mail</button>
+          </>
+        )}
       />
       <MarketingTopNav />
       <RedeVisaoBar />

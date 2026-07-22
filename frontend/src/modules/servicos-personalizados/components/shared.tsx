@@ -26,7 +26,7 @@ const TABS = [
 ];
 
 export const ServicosTopNav: React.FC = () => (
-  <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1">
+  <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 print:hidden">
     {TABS.map((tab) => (
       <NavLink
         key={tab.to}
@@ -61,7 +61,7 @@ export const ServicosPageHeader: React.FC<{ title: string; subtitle?: React.Reac
         <h1 className="flex items-center gap-2 text-2xl font-bold text-white"><Gift size={22} className="text-[#0055FF]" /> {title}</h1>
         {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2 print:hidden">{actions}</div>}
     </div>
   );
 };

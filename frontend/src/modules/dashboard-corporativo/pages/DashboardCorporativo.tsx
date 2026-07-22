@@ -1,252 +1,400 @@
-import React, { useEffect, useState } from "react";
-import { Outlet, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, TrendingUp, MapPinned, Bell, Activity, Flame, Car, Users, MapPin } from "lucide-react";
-import { estatisticasMotoristas, type MotoristasStats } from "../../../services/motoristas.service";
-import { estatisticasPassageiros, type PassageirosStats } from "../../../services/passageiros.service";
-import { estatisticasCidades, type CidadesStats } from "../../../services/cities.service";
+import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  Car, Users, MapPin, Building2, Clock, DollarSign, TrendingUp, TrendingDown, Plus, BarChart3, ServerCog,
+  Receipt, Wallet, AlertTriangle, Bell, ShieldAlert, CreditCard,
+  UserPlus, Handshake, Megaphone, FileSignature, Rocket, Landmark,
+} from "lucide-react";
+import RedeVisaoBar from "../../../components/RedeVisaoBar";
+import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { getExecutivo, ExecutivoData } from "../../../services/analytics-mock.service";
+import { estatisticasMotoristas, MotoristasStats } from "../../../services/motoristas.service";
+import { estatisticasCidades, CidadesStats } from "../../../services/cities.service";
+import { estatisticasCorridas, CorridasStats } from "../../../services/corridas.service";
+import { VeiculoCategoria } from "../../../services/veiculos.service";
+import {
+  getEvolucaoRede, EvolucaoRedeData, PeriodoEvolucao,
+  getCorridasPorGranularidade, GranularidadeCorridas,
+  getReceitaPorGranularidade, GranularidadeReceita,
+  getCategoriasMaisUtilizadas, getRankingFranquias, FranquiaRanking, ModoRanking,
+  getCrescimentoRede, CrescimentoRedeData,
+  getAlertasInteligentes, AlertaInteligente,
+  getAtividadesRecentes, AtividadeRecente,
+  getResumoFinanceiro, ResumoFinanceiroData,
+} from "../../../services/dashboard-corporativo-mock.service";
+import { CATEGORIA_LABEL } from "../../central-operacional-live/components/types";
+import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { fmtBRL, fmtDateTime } from "../../../lib/utils";
+import { PageHeader, SectionCard, StatCardGrande, SomenteMatrizAviso, SeletorPeriodo } from "../components/shared";
+import MapaOperacional from "../components/MapaOperacional";
 
-const tabs = [
-  { label: "Resumo Financeiro", to: "/dashboard-corporativo/resumo-financeiro" },
-  { label: "Mapa de Expansão", to: "/dashboard-corporativo/mapa-expansao" },
-  { label: "Alertas de Sistema", to: "/dashboard-corporativo/alertas-sistema" },
-  { label: "Indicadores de Mobilidade", to: "/dashboard-corporativo/indicadores-mobilidade" },
-  { label: "Heatmap Resumido", to: "/dashboard-corporativo/heatmap-resumido" },
-];
+const Carregando: React.FC = () => <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>;
 
-interface KPIState {
-  motoristas: MotoristasStats | null;
-  passageiros: PassageirosStats | null;
-  cidades: CidadesStats | null;
-  loading: boolean;
-}
-
-const KPISkeleton: React.FC = () => (
-  <div className="h-5 w-14 bg-neutral-700 rounded animate-pulse" />
-);
+const ALERTA_ICONE: Record<AlertaInteligente["tipo"], React.ReactNode> = {
+  CRITICO: <ShieldAlert size={16} className="text-red-400" />,
+  ALTO: <AlertTriangle size={16} className="text-orange-400" />,
+  MEDIO: <Bell size={16} className="text-amber-400" />,
+};
+const ALERTA_ESTILO: Record<AlertaInteligente["tipo"], string> = {
+  CRITICO: "border-red-800/40 bg-red-500/10",
+  ALTO: "border-orange-800/40 bg-orange-500/10",
+  MEDIO: "border-amber-800/40 bg-amber-500/10",
+};
+const ATIVIDADE_ICONE: Record<string, React.ReactNode> = {
+  MOTORISTA: <Car size={15} className="text-sky-400" />,
+  CIDADE: <MapPin size={15} className="text-emerald-400" />,
+  FRANQUIA: <Building2 size={15} className="text-[#3C82FF]" />,
+  CONTRATO: <FileSignature size={15} className="text-purple-400" />,
+  CAMPANHA: <Megaphone size={15} className="text-amber-400" />,
+  INTEGRACAO: <ServerCog size={15} className="text-neutral-400" />,
+};
 
 const DashboardCorporativo: React.FC = () => {
   const navigate = useNavigate();
-  const location = useLocation();
-  const [kpi, setKpi] = useState<KPIState>({
-    motoristas: null,
-    passageiros: null,
-    cidades: null,
-    loading: true,
-  });
+  const rede = useRedeVisao();
 
-  const isInSubpage = tabs.some((tab) => location.pathname.includes(tab.to));
+  const [loadingPrincipal, setLoadingPrincipal] = useState(true);
+  const [dados, setDados] = useState<ExecutivoData | null>(null);
+  const [motStats, setMotStats] = useState<MotoristasStats | null>(null);
+  const [cidStats, setCidStats] = useState<CidadesStats | null>(null);
+  const [corridasStats, setCorridasStats] = useState<CorridasStats | null>(null);
+
+  const [crescimento, setCrescimento] = useState<CrescimentoRedeData | null>(null);
+
+  const [evolucaoPeriodo, setEvolucaoPeriodo] = useState<PeriodoEvolucao>("7D");
+  const [evolucao, setEvolucao] = useState<EvolucaoRedeData | null>(null);
+  const [loadingEvolucao, setLoadingEvolucao] = useState(true);
+
+  const [corridasGranularidade, setCorridasGranularidade] = useState<GranularidadeCorridas>("DIA");
+  const [corridasGranDados, setCorridasGranDados] = useState<BarDatum[]>([]);
+  const [loadingCorridasGran, setLoadingCorridasGran] = useState(true);
+
+  const [receitaGranularidade, setReceitaGranularidade] = useState<GranularidadeReceita | "FRANQUIA">("DIARIA");
+  const [receitaGranDados, setReceitaGranDados] = useState<BarDatum[]>([]);
+  const [loadingReceitaGran, setLoadingReceitaGran] = useState(true);
+
+  const [categorias, setCategorias] = useState<BarDatum[]>([]);
+  const [loadingCategorias, setLoadingCategorias] = useState(true);
+
+  const [rankingModo, setRankingModo] = useState<ModoRanking>("RECEITA");
+  const [ranking, setRanking] = useState<FranquiaRanking[]>([]);
+  const [loadingRanking, setLoadingRanking] = useState(true);
+
+  const [alertas, setAlertas] = useState<AlertaInteligente[]>([]);
+  const [atividades, setAtividades] = useState<AtividadeRecente[]>([]);
+  const [resumoFinanceiro, setResumoFinanceiro] = useState<ResumoFinanceiroData | null>(null);
+
+  const [filtroPeriodo, setFiltroPeriodo] = useState<PeriodoEvolucao>("7D");
+  const [filtroCidade, setFiltroCidade] = useState("TODAS");
+  const [filtroCategoria, setFiltroCategoria] = useState<VeiculoCategoria | "TODAS">("TODAS");
+  const [filtroModelo, setFiltroModelo] = useState<"TODOS" | "PROPRIA" | "FRANQUIA" | "WHITE_LABEL">("TODOS");
+
+  useEffect(() => { setEvolucaoPeriodo(filtroPeriodo); }, [filtroPeriodo]);
 
   useEffect(() => {
-    Promise.allSettled([
-      estatisticasMotoristas(),
-      estatisticasPassageiros(),
-      estatisticasCidades(),
-    ]).then(([mot, pass, cid]) => {
-      setKpi({
-        motoristas: mot.status === "fulfilled" ? mot.value : null,
-        passageiros: pass.status === "fulfilled" ? pass.value : null,
-        cidades: cid.status === "fulfilled" ? cid.value : null,
-        loading: false,
-      });
-    });
-  }, []);
+    let cancelado = false;
+    const carregar = () => {
+      Promise.all([
+        getExecutivo(rede.tenantId, rede.isMaster),
+        estatisticasMotoristas(rede.tenantId),
+        estatisticasCidades(rede.tenantId),
+        estatisticasCorridas(rede.tenantId),
+      ]).then(([exec, mot, cid, cor]) => {
+        if (cancelado) return;
+        setDados(exec); setMotStats(mot); setCidStats(cid); setCorridasStats(cor);
+      }).finally(() => { if (!cancelado) setLoadingPrincipal(false); });
+    };
+    carregar();
+    const t = setInterval(carregar, 30000);
+    return () => { cancelado = true; clearInterval(t); };
+  }, [rede.tenantId, rede.isMaster]);
 
-  const kpiCards = [
-    {
-      icon: <Car size={18} className="text-[#00E5FF]" />,
-      label: "Motoristas Ativos",
-      value: kpi.loading ? null : (kpi.motoristas?.ativos ?? "—"),
-      sub: kpi.loading ? null : `${kpi.motoristas?.total ?? 0} total`,
-    },
-    {
-      icon: <Users size={18} className="text-violet-400" />,
-      label: "Passageiros Ativos",
-      value: kpi.loading ? null : (kpi.passageiros?.ativos ?? "—"),
-      sub: kpi.loading ? null : `${kpi.passageiros?.total ?? 0} total`,
-    },
-    {
-      icon: <MapPin size={18} className="text-emerald-400" />,
-      label: "Cidades Operando",
-      value: kpi.loading ? null : (kpi.cidades?.ativas ?? "—"),
-      sub: kpi.loading ? null : `${kpi.cidades?.total ?? 0} cadastradas`,
-    },
-    {
-      icon: <TrendingUp size={18} className="text-amber-400" />,
-      label: "Motoristas Pendentes",
-      value: kpi.loading ? null : (kpi.motoristas?.pendentes ?? "—"),
-      sub: "aguardando aprovação",
-    },
-    {
-      icon: <Activity size={18} className="text-rose-400" />,
-      label: "Suspensos",
-      value: kpi.loading ? null : (kpi.motoristas?.suspensos ?? "—"),
-      sub: "motoristas suspensos",
-    },
-    {
-      icon: <MapPinned size={18} className="text-sky-400" />,
-      label: "Franquias",
-      value: kpi.loading ? null : (kpi.cidades?.franquias ?? "—"),
-      sub: `${kpi.cidades?.proprias ?? "—"} próprias`,
-    },
-  ];
+  useEffect(() => {
+    if (rede.isMaster && rede.tenantsLoading) return;
+    setCrescimento(null);
+    getCrescimentoRede(rede.tenantId, rede.isMaster, rede.tenants).then(setCrescimento).catch(() => setCrescimento(null));
+  }, [rede.tenantId, rede.isMaster, rede.tenants, rede.tenantsLoading]);
 
-  const renderDashboardHome = () => (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 mt-6">
+  useEffect(() => {
+    setLoadingEvolucao(true);
+    getEvolucaoRede(rede.tenantId, rede.isMaster, evolucaoPeriodo).then(setEvolucao).finally(() => setLoadingEvolucao(false));
+  }, [rede.tenantId, rede.isMaster, evolucaoPeriodo]);
 
-      <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
-        <div className="flex items-center gap-3 mb-3">
-          <TrendingUp className="text-[#00E5FF]" size={26} />
-          <h3 className="text-xl font-semibold text-white">Resumo Financeiro</h3>
-        </div>
-        <p className="text-neutral-400 text-sm leading-relaxed">
-          Receita total do mês, lucro líquido, CAC médio e evolução de faturamento.
-        </p>
-        <button
-          onClick={() => navigate("/dashboard-corporativo/resumo-financeiro")}
-          className="mt-4 text-sm text-[#0055FF] hover:underline"
-        >
-          Ver detalhes →
-        </button>
-      </div>
+  useEffect(() => {
+    setLoadingCorridasGran(true);
+    getCorridasPorGranularidade(rede.tenantId, corridasGranularidade).then(setCorridasGranDados).finally(() => setLoadingCorridasGran(false));
+  }, [rede.tenantId, corridasGranularidade]);
 
-      <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
-        <div className="flex items-center gap-3 mb-3">
-          <MapPinned className="text-[#00E5FF]" size={26} />
-          <h3 className="text-xl font-semibold text-white">Mapa de Expansão</h3>
-        </div>
-        <p className="text-neutral-400 text-sm">
-          Ranking de franquias, cidades com melhor desempenho e taxa de expansão mensal.
-        </p>
-        <button
-          onClick={() => navigate("/dashboard-corporativo/mapa-expansao")}
-          className="mt-4 text-sm text-[#0055FF] hover:underline"
-        >
-          Ver mapa →
-        </button>
-      </div>
+  useEffect(() => {
+    if (receitaGranularidade === "FRANQUIA") { setReceitaGranDados([]); setLoadingReceitaGran(false); return; }
+    setLoadingReceitaGran(true);
+    getReceitaPorGranularidade(rede.tenantId, receitaGranularidade).then(setReceitaGranDados).finally(() => setLoadingReceitaGran(false));
+  }, [rede.tenantId, receitaGranularidade]);
 
-      <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
-        <div className="flex items-center gap-3 mb-3">
-          <Bell className="text-[#00E5FF]" size={26} />
-          <h3 className="text-xl font-semibold text-white">Alertas de Sistema</h3>
-        </div>
-        <p className="text-neutral-400 text-sm">
-          Royalties atrasados, tickets críticos e notificações importantes da rede.
-        </p>
-        <button
-          onClick={() => navigate("/dashboard-corporativo/alertas-sistema")}
-          className="mt-4 text-sm text-[#0055FF] hover:underline"
-        >
-          Ver alertas →
-        </button>
-      </div>
+  useEffect(() => {
+    setLoadingCategorias(true);
+    getCategoriasMaisUtilizadas(rede.tenantId).then(setCategorias).finally(() => setLoadingCategorias(false));
+  }, [rede.tenantId]);
 
-      <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
-        <div className="flex items-center gap-3 mb-3">
-          <Activity className="text-[#00E5FF]" size={26} />
-          <h3 className="text-xl font-semibold text-white">Indicadores de Mobilidade</h3>
-        </div>
-        <p className="text-neutral-400 text-sm">
-          Corridas do dia, motoristas online/offline e ganhos totais da operação.
-        </p>
-        <button
-          onClick={() => navigate("/dashboard-corporativo/indicadores-mobilidade")}
-          className="mt-4 text-sm text-[#0055FF] hover:underline"
-        >
-          Ver indicadores →
-        </button>
-      </div>
+  useEffect(() => {
+    if (!rede.isMaster) { setRanking([]); setLoadingRanking(false); return; }
+    if (rede.tenantsLoading) return;
+    setLoadingRanking(true);
+    getRankingFranquias(rede.tenants, rankingModo).then(setRanking).finally(() => setLoadingRanking(false));
+  }, [rede.isMaster, rede.tenants, rede.tenantsLoading, rankingModo]);
 
-      <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-lg hover:shadow-blue-900/20 transition-all">
-        <div className="flex items-center gap-3 mb-3">
-          <Flame className="text-[#00E5FF]" size={26} />
-          <h3 className="text-xl font-semibold text-white">Heatmap Resumido</h3>
-        </div>
-        <p className="text-neutral-400 text-sm">
-          Visualização de regiões mais quentes da operação em tempo real.
-        </p>
-        <button
-          onClick={() => navigate("/dashboard-corporativo/heatmap-resumido")}
-          className="mt-4 text-sm text-[#0055FF] hover:underline"
-        >
-          Abrir heatmap →
-        </button>
-      </div>
+  useEffect(() => {
+    getAlertasInteligentes(rede.tenantId, rede.isMaster, rede.isMaster ? ranking : undefined).then(setAlertas).catch(() => setAlertas([]));
+  }, [rede.tenantId, rede.isMaster, ranking]);
 
-    </div>
+  useEffect(() => {
+    getAtividadesRecentes(rede.tenantId, rede.isMaster).then(setAtividades).catch(() => setAtividades([]));
+  }, [rede.tenantId, rede.isMaster]);
+
+  useEffect(() => {
+    getResumoFinanceiro(rede.tenantId).then(setResumoFinanceiro).catch(() => setResumoFinanceiro(null));
+  }, [rede.tenantId]);
+
+  const receitaPorFranquiaDados = dados?.receitaPorFranquia ?? [];
+  const categoriasFiltradas = useMemo(
+    () => filtroCategoria === "TODAS" ? categorias : categorias.filter((c) => c.label === CATEGORIA_LABEL[filtroCategoria]),
+    [categorias, filtroCategoria]
   );
 
-  return (
-    <div className="flex flex-col gap-8">
+  const cidadesOpcoes = useMemo(
+    () => Array.from(new Set(rede.tenants.map((t) => t.city).filter((c): c is string => !!c))).sort(),
+    [rede.tenants]
+  );
+  const tenantTypePorId = useMemo(() => new Map(rede.tenants.map((t) => [t.id, t.tenantType])), [rede.tenants]);
 
-      {isInSubpage && (
-        <button
-          onClick={() => navigate("/dashboard-corporativo")}
-          className="
-            flex items-center gap-2 w-fit
-            px-4 py-2 rounded-xl text-sm font-semibold
-            bg-neutral-800 text-neutral-300
-            border border-neutral-700
-            hover:bg-neutral-700 hover:text-white
-            transition-all duration-200
-          "
+  const rankingFiltrado = useMemo(() => ranking.filter((f) => {
+    if (filtroCidade !== "TODAS" && f.cidade !== filtroCidade) return false;
+    if (filtroModelo !== "TODOS" && tenantTypePorId.get(f.tenantId) !== filtroModelo) return false;
+    return true;
+  }), [ranking, filtroCidade, filtroModelo, tenantTypePorId]);
+
+  return (
+    <div className="space-y-4 text-white">
+      <PageHeader
+        title="Dashboard Corporativo"
+        subtitle="Centro de comando executivo da rede TechDriver — visão estratégica, operacional e financeira em tempo real."
+      />
+
+      <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 print:hidden">
+        <button onClick={() => navigate("/franquias/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Plus size={13} /> Nova Franquia</button>
+        <button onClick={() => navigate("/recursos-humanos/funcionarios/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><UserPlus size={13} /> Novo Funcionário</button>
+        <button onClick={() => navigate("/cupons/campanhas")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Megaphone size={13} /> Nova Campanha</button>
+        <button onClick={() => navigate("/marketplace/parceiros")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Handshake size={13} /> Novo Parceiro</button>
+        <button onClick={() => navigate("/analytics")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#0047DD] bg-[#0055FF] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1A6BFF]"><BarChart3 size={13} /> Abrir Analytics</button>
+        <button onClick={() => navigate("/plataforma-integracoes")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><ServerCog size={13} /> Plataforma & Integrações</button>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-neutral-800 bg-neutral-900 p-3 print:hidden">
+        <div className="shrink-0 space-y-2.5">
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Período</label>
+          <select value={filtroPeriodo} onChange={(e) => setFiltroPeriodo(e.target.value as PeriodoEvolucao)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-white outline-none focus:border-blue-500">
+            <option value="7D">7 dias</option>
+            <option value="30D">30 dias</option>
+            <option value="90D">90 dias</option>
+            <option value="12M">12 meses</option>
+          </select>
+        </div>
+        {rede.isMaster && (
+          <div className="shrink-0 space-y-2.5">
+            <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Cidade</label>
+            <select value={filtroCidade} onChange={(e) => setFiltroCidade(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-white outline-none focus:border-blue-500">
+              <option value="TODAS">Todas</option>
+              {cidadesOpcoes.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+        )}
+        <div className="shrink-0 space-y-2.5">
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Categoria</label>
+          <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value as VeiculoCategoria | "TODAS")} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-white outline-none focus:border-blue-500">
+            <option value="TODAS">Todas</option>
+            {(Object.keys(CATEGORIA_LABEL) as VeiculoCategoria[]).map((c) => <option key={c} value={c}>{CATEGORIA_LABEL[c]}</option>)}
+          </select>
+        </div>
+        {rede.isMaster && (
+          <div className="shrink-0 space-y-2.5">
+            <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Modelo Operacional</label>
+            <select value={filtroModelo} onChange={(e) => setFiltroModelo(e.target.value as typeof filtroModelo)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-white outline-none focus:border-blue-500">
+              <option value="TODOS">Todos</option>
+              <option value="PROPRIA">Própria</option>
+              <option value="FRANQUIA">Franquia</option>
+              <option value="WHITE_LABEL">White Label</option>
+            </select>
+          </div>
+        )}
+      </div>
+
+      <RedeVisaoBar />
+
+      {/* Cards Estratégicos */}
+      <div className={`grid grid-cols-2 gap-3 ${rede.isMaster ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
+        <StatCardGrande icon={<Car size={20} />} label="Motoristas Ativos" value={loadingPrincipal ? "—" : dados!.motoristasAtivos} sub={loadingPrincipal ? undefined : `${dados!.motoristasOnline} online agora`} accent="#0055FF" />
+        <StatCardGrande icon={<Users size={20} />} label="Passageiros Ativos" value={loadingPrincipal ? "—" : dados!.passageirosAtivos} accent="#A855F7" />
+        <StatCardGrande icon={<MapPin size={20} />} label="Cidades Operando" value={loadingPrincipal ? "—" : cidStats!.ativas} sub={loadingPrincipal ? undefined : `${cidStats!.total} cadastradas`} accent="#00C896" />
+        {rede.isMaster && (
+          <StatCardGrande icon={<Building2 size={20} />} label="Franquias Ativas" value={rede.tenantsLoading ? "—" : rede.tenants.filter((t) => t.status === "ATIVO").length} sub={`${rede.tenants.length} no total`} accent="#F59E0B" />
+        )}
+      </div>
+
+      {/* Cards Operacionais */}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatCardGrande
+          icon={<Clock size={20} />} label="Motoristas Pendentes" value={loadingPrincipal ? "—" : motStats!.pendentes} accent="#F59E0B"
+          actions={<button onClick={() => navigate("/motoristas/aprovacoes")} className="text-xs font-semibold text-[#3C82FF] hover:underline">Analisar Cadastros →</button>}
+        />
+        <StatCardGrande
+          icon={<Car size={20} />} label="Corridas Hoje" value={loadingPrincipal ? "—" : dados!.corridasHoje}
+          sub={loadingPrincipal ? undefined : `${corridasStats?.emAndamento ?? 0} em andamento agora`} accent="#0055FF"
+        />
+        <StatCardGrande icon={<DollarSign size={20} />} label="Faturamento Mensal" value={loadingPrincipal ? "—" : fmtBRL(dados!.receitaBruta)} accent="#22C55E" />
+        <StatCardGrande
+          icon={crescimento && crescimento.percentual != null && crescimento.percentual < 0 ? <TrendingDown size={20} /> : <TrendingUp size={20} />}
+          label="Crescimento da Rede" value={crescimento?.percentual != null ? `${crescimento.percentual >= 0 ? "+" : ""}${crescimento.percentual.toFixed(1)}%` : "—"}
+          sub="vs. mês anterior" trend={crescimento?.percentual != null ? { value: crescimento.percentual, positivo: crescimento.percentual >= 0 } : null}
+          accent={crescimento?.percentual != null && crescimento.percentual < 0 ? "#EF4444" : "#22C55E"}
+        />
+      </div>
+
+      {/* Gráficos Executivos */}
+      <SectionCard
+        title="Evolução da Rede"
+        description="Crescimento cumulativo de motoristas, passageiros, franquias e cidades."
+        collapsible
+        defaultOpen
+        actions={<SeletorPeriodo opcoes={[{ value: "7D", label: "7 dias" }, { value: "30D", label: "30 dias" }, { value: "90D", label: "90 dias" }, { value: "12M", label: "12 meses" }]} valor={evolucaoPeriodo} onChange={(v) => setEvolucaoPeriodo(v as PeriodoEvolucao)} />}
+      >
+        {loadingEvolucao ? <Carregando /> : (
+          <div className={`grid gap-4 ${rede.isMaster ? "xl:grid-cols-2" : "md:grid-cols-2"}`}>
+            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Motoristas</p><MiniBarChart data={evolucao!.motoristas} formatValue={(v) => `${v}`} /></div>
+            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Passageiros</p><MiniBarChart data={evolucao!.passageiros} formatValue={(v) => `${v}`} /></div>
+            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Cidades</p><MiniBarChart data={evolucao!.cidades} formatValue={(v) => `${v}`} /></div>
+            {rede.isMaster && <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Franquias</p><MiniBarChart data={evolucao!.franquias} formatValue={(v) => `${v}`} /></div>}
+          </div>
+        )}
+      </SectionCard>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <SectionCard
+          title="Corridas"
+          actions={<SeletorPeriodo opcoes={[{ value: "HORA", label: "Por Hora" }, { value: "DIA", label: "Por Dia" }, { value: "SEMANA", label: "Por Semana" }, { value: "MES", label: "Por Mês" }]} valor={corridasGranularidade} onChange={(v) => setCorridasGranularidade(v as GranularidadeCorridas)} />}
         >
-          <ArrowLeft size={18} />
-          Voltar
-        </button>
+          {loadingCorridasGran ? <Carregando /> : <MiniBarChart data={corridasGranDados} formatValue={(v) => `${v}`} />}
+        </SectionCard>
+
+        <SectionCard
+          title="Receita"
+          actions={<SeletorPeriodo opcoes={[{ value: "DIARIA", label: "Diária" }, { value: "SEMANAL", label: "Semanal" }, { value: "MENSAL", label: "Mensal" }, ...(rede.isMaster ? [{ value: "FRANQUIA", label: "Por Franquia" }] : [])]} valor={receitaGranularidade} onChange={(v) => setReceitaGranularidade(v as GranularidadeReceita | "FRANQUIA")} />}
+        >
+          {receitaGranularidade === "FRANQUIA"
+            ? (loadingPrincipal ? <Carregando /> : <MiniBarChart data={receitaPorFranquiaDados} />)
+            : (loadingReceitaGran ? <Carregando /> : <MiniBarChart data={receitaGranDados} />)}
+        </SectionCard>
+      </div>
+
+      <SectionCard title="Categorias Mais Utilizadas">
+        {loadingCategorias ? <Carregando /> : <MiniBarChart data={categoriasFiltradas} formatValue={(v) => `${v} corridas`} />}
+      </SectionCard>
+
+      {/* Mapa Operacional */}
+      <MapaOperacional />
+
+      {/* Ranking de Franquias */}
+      {rede.isMaster ? (
+        <SectionCard
+          title="Ranking de Franquias"
+          description="Posição, cidade, corridas, motoristas e receita de cada unidade da rede."
+          actions={<SeletorPeriodo opcoes={[{ value: "RECEITA", label: "Maior Receita" }, { value: "CRESCIMENTO", label: "Maior Crescimento" }, { value: "CORRIDAS", label: "Maior Nº Corridas" }, { value: "MOTORISTAS", label: "Maior Nº Motoristas" }]} valor={rankingModo} onChange={(v) => setRankingModo(v as ModoRanking)} />}
+        >
+          {loadingRanking ? <Carregando /> : (
+            <div className="overflow-x-auto rounded-lg border border-neutral-800">
+              <table className="min-w-full text-left text-sm">
+                <thead className="border-b border-neutral-800 bg-neutral-950 text-xs uppercase tracking-[0.1em] text-neutral-400">
+                  <tr>
+                    <th className="px-4 py-2.5">#</th>
+                    <th className="px-4 py-2.5">Franquia</th>
+                    <th className="px-4 py-2.5">Cidade</th>
+                    <th className="px-4 py-2.5 text-right">Corridas</th>
+                    <th className="px-4 py-2.5 text-right">Motoristas</th>
+                    <th className="px-4 py-2.5 text-right">Receita</th>
+                    {rankingModo === "CRESCIMENTO" && <th className="px-4 py-2.5 text-right">Crescimento</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rankingFiltrado.length === 0 ? (
+                    <tr><td colSpan={7} className="px-4 py-8 text-center text-neutral-500">Nenhuma franquia encontrada para o filtro selecionado.</td></tr>
+                  ) : rankingFiltrado.map((f, idx) => (
+                    <tr key={f.tenantId} className="border-b border-neutral-800 transition hover:bg-neutral-800/40">
+                      <td className="px-4 py-2.5 text-neutral-500">{idx + 1}º</td>
+                      <td className="px-4 py-2.5 font-semibold text-white">{f.nome}</td>
+                      <td className="px-4 py-2.5 text-neutral-400">{f.cidade ?? "—"}</td>
+                      <td className="px-4 py-2.5 text-right text-neutral-300">{f.corridas.toLocaleString("pt-BR")}</td>
+                      <td className="px-4 py-2.5 text-right text-neutral-300">{f.motoristas.toLocaleString("pt-BR")}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold text-emerald-400">{fmtBRL(f.receita)}</td>
+                      {rankingModo === "CRESCIMENTO" && <td className="px-4 py-2.5 text-right font-semibold text-white">{f.crescimento != null ? `${f.crescimento >= 0 ? "+" : ""}${f.crescimento.toFixed(1)}%` : "—"}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      ) : (
+        <SomenteMatrizAviso recurso="O Ranking de Franquias" />
       )}
 
-      <h1 className="text-4xl font-bold tracking-tight">
-        Dashboard Corporativo
-      </h1>
-
-      {/* Navegação das subpáginas — acima dos cards, padrão do sistema */}
-      <div className="flex flex-nowrap gap-2 overflow-x-auto">
-        {tabs.map((tab) => (
-          <NavLink
-            key={tab.to}
-            to={tab.to}
-            className={({ isActive }) =>
-              `
-              shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-semibold
-              border transition-all duration-200
-              ${
-                isActive
-                  ? "bg-[#0055FF] text-white border-[#0047DD] shadow-[0_0_10px_#3C82FFAA]"
-                  : "bg-neutral-800 text-neutral-300 border-neutral-700 hover:bg-[#0055FF] hover:text-white hover:border-[#0047DD]"
-              }
-              `
-            }
-          >
-            {tab.label}
-          </NavLink>
-        ))}
-      </div>
-
-      {/* KPI bar */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        {kpiCards.map((card) => (
-          <div
-            key={card.label}
-            className="bg-neutral-900 border border-neutral-800 rounded-xl px-4 py-3"
-          >
-            <div className="flex items-center gap-2 mb-1">
-              {card.icon}
-              <p className="text-xs text-neutral-400 truncate">{card.label}</p>
-            </div>
-            <p className="text-2xl font-bold text-white">
-              {card.value === null ? <KPISkeleton /> : card.value}
-            </p>
-            <p className="text-xs text-neutral-500 mt-0.5">
-              {card.sub === null ? <span className="h-3 w-16 bg-neutral-700 rounded animate-pulse inline-block" /> : card.sub}
-            </p>
+      {/* Alertas Inteligentes */}
+      <SectionCard title="Alertas Inteligentes" description="Sinais operacionais e financeiros que merecem atenção imediata.">
+        {alertas.length === 0 ? (
+          <p className="py-6 text-center text-sm text-neutral-500">Nenhum alerta ativo no momento.</p>
+        ) : (
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {alertas.map((a) => (
+              <div key={a.id} className={`flex items-start gap-2.5 rounded-lg border p-3 ${ALERTA_ESTILO[a.tipo]}`}>
+                {ALERTA_ICONE[a.tipo]}
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white">{a.titulo}</p>
+                  <p className="mt-0.5 text-xs text-neutral-300">{a.descricao}</p>
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        )}
+      </SectionCard>
 
-      <div className="mt-4">
-        {isInSubpage ? <Outlet /> : renderDashboardHome()}
-      </div>
+      {/* Atividades Recentes */}
+      <SectionCard title="Atividades Recentes" description="Linha do tempo dos últimos eventos reais da rede.">
+        {atividades.length === 0 ? (
+          <p className="py-6 text-center text-sm text-neutral-500">Nenhuma atividade recente encontrada.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {atividades.map((a) => (
+              <div key={a.id} className="flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-950 px-3.5 py-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-900">{ATIVIDADE_ICONE[a.tipo] ?? <Rocket size={15} className="text-neutral-400" />}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-white">{a.titulo}</p>
+                  <p className="truncate text-xs text-neutral-400">{a.descricao}</p>
+                </div>
+                <span className="shrink-0 text-xs text-neutral-500">{fmtDateTime(a.dataHora)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </SectionCard>
+
+      {/* Resumo Financeiro */}
+      <SectionCard title="Resumo Financeiro">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+          <StatCardGrande icon={<Landmark size={18} />} label="Receita do Mês" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaMes) : "—"} accent="#22C55E" />
+          <StatCardGrande icon={<Receipt size={18} />} label="Receita Ontem" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaOntem) : "—"} accent="#0055FF" />
+          <StatCardGrande icon={<Wallet size={18} />} label="Receita Hoje" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaHoje) : "—"} accent="#3C82FF" />
+          <StatCardGrande icon={<CreditCard size={18} />} label="Ticket Médio" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.ticketMedio) : "—"} accent="#A855F7" />
+          <StatCardGrande icon={<Car size={18} />} label="Receita por Corrida" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaPorCorrida) : "—"} accent="#F59E0B" />
+        </div>
+      </SectionCard>
     </div>
   );
 };

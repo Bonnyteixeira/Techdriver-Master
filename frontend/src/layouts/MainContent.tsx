@@ -11,11 +11,12 @@ const MainContent: React.FC<MainContentProps> = ({ children }) => {
         flex-1 min-w-0 bg-[#0a0a0a] relative overflow-y-auto custom-scrollbar
         flex flex-col p-12
         pt-28     /* 🔵 espaço para não ficar atrás do Header */
+        print:h-auto print:overflow-visible print:p-0
       "
     >
-      
+
       {/* Background Decor (Subtle dark glow) */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-blue-900/10 rounded-full blur-[100px] pointer-events-none opacity-50"></div>
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-blue-900/10 rounded-full blur-[100px] pointer-events-none opacity-50 print:hidden"></div>
 
       {/* 🔵 Renderiza conteúdo das rotas */}
       {children ? (
