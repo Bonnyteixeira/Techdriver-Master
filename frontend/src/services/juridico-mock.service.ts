@@ -1,7 +1,12 @@
 // Módulo Jurídico & Contratos: central de governança jurídica e compliance da
 // rede — contratos, licenças, autorizações, procurações, termos e políticas.
-// Não existe nenhum conceito jurídico no backend — tudo aqui é local/localStorage,
-// mesmo padrão já usado em Recursos Humanos, Contabilidade e Controladoria.
+// Só "Contratos" tem entidade real (backend/src/contracts, estendida para
+// caber o shape desta tela — ver migration 1700000023000). As outras 6
+// sub-telas (licenças, autorizações, assinaturas, documentos, procurações,
+// termos) não têm conceito equivalente no backend — continuam
+// local/localStorage, mesmo padrão já usado em Recursos Humanos, Contabilidade
+// e Controladoria.
+import api from "./api";
 
 function genId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -104,39 +109,57 @@ export interface Contrato {
   criadoEm: string;
 }
 
-const KEY_CONTRATOS = "techdriver-juridico-contratos";
+function contratoFromApi(row: any): Contrato {
+  return {
+    id: row.id, tenantId: row.tenantId ?? "", titulo: row.title, tipoContrato: row.contractType,
+    numeroContrato: row.numeroContrato ?? undefined, categoria: row.categoria ?? undefined, responsavel: row.responsavel ?? undefined,
+    contratanteNome: row.contratanteNome ?? "", contratadoNome: row.contratadoNome,
+    cpfCnpj: row.cpfCnpj ?? undefined, telefone: row.telefone ?? undefined, email: row.email ?? undefined,
+    dataInicial: row.startsAt ? String(row.startsAt).slice(0, 10) : "", dataFinal: row.expiresAt ? String(row.expiresAt).slice(0, 10) : "",
+    renovacaoAutomatica: !!row.renovacaoAutomatica,
+    valorContratual: row.contractValue != null ? Number(row.contractValue) : undefined, periodicidade: row.periodicidade ?? undefined,
+    observacoes: row.notes ?? undefined,
+    vinculacao: row.vinculacao ?? "Matriz", vinculoNome: row.vinculoNome ?? undefined,
+    arquivo: row.arquivoBase64 ?? null, arquivoNome: row.arquivoNome ?? null,
+    criadoEm: row.createdAt,
+  };
+}
+
+function contratoToApi(payload: Partial<Contrato>): Record<string, unknown> {
+  return {
+    title: payload.titulo, contractType: payload.tipoContrato,
+    numeroContrato: payload.numeroContrato, categoria: payload.categoria, responsavel: payload.responsavel,
+    contratanteNome: payload.contratanteNome, contratadoNome: payload.contratadoNome,
+    cpfCnpj: payload.cpfCnpj, telefone: payload.telefone, email: payload.email,
+    startsAt: payload.dataInicial, expiresAt: payload.dataFinal, renovacaoAutomatica: payload.renovacaoAutomatica,
+    contractValue: payload.valorContratual, periodicidade: payload.periodicidade,
+    notes: payload.observacoes, vinculacao: payload.vinculacao, vinculoNome: payload.vinculoNome,
+    arquivoBase64: payload.arquivo, arquivoNome: payload.arquivoNome,
+  };
+}
 
 export const contratosService = {
   async list(tenantId?: string): Promise<Contrato[]> {
-    await delay();
-    const all = readList<Contrato>(KEY_CONTRATOS);
-    return tenantId ? all.filter((c) => c.tenantId === tenantId) : all;
+    const { data } = await api.get("/contracts", { params: { tenantId } });
+    return (data.data ?? []).map(contratoFromApi);
   },
   async create(payload: Omit<Contrato, "id" | "criadoEm">, autor = "Sistema"): Promise<Contrato> {
-    await delay();
-    const novo: Contrato = { ...payload, id: genId("ctr"), criadoEm: new Date().toISOString() };
-    const all = readList<Contrato>(KEY_CONTRATOS);
-    all.unshift(novo);
-    writeList(KEY_CONTRATOS, all);
+    const { data } = await api.post("/contracts", { ...contratoToApi(payload), tenantId: payload.tenantId, status: "ATIVO" });
+    const novo = contratoFromApi(data.data);
     registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação", modulo: "Contratos", registroAfetado: novo.titulo });
     return novo;
   },
   async update(id: string, payload: Partial<Contrato>, autor = "Sistema"): Promise<Contrato | null> {
-    await delay();
-    const all = readList<Contrato>(KEY_CONTRATOS);
-    const idx = all.findIndex((c) => c.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_CONTRATOS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Edição", modulo: "Contratos", registroAfetado: all[idx].titulo });
-    return all[idx];
+    const { data } = await api.patch(`/contracts/${id}`, contratoToApi(payload));
+    const atualizado = contratoFromApi(data.data);
+    registrarAuditoria({ tenantId: atualizado.tenantId, autor, acao: "Edição", modulo: "Contratos", registroAfetado: atualizado.titulo });
+    return atualizado;
   },
   async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<Contrato>(KEY_CONTRATOS);
-    const alvo = all.find((c) => c.id === id);
-    writeList(KEY_CONTRATOS, all.filter((c) => c.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão", modulo: "Contratos", registroAfetado: alvo.titulo });
+    const { data } = await api.get(`/contracts/${id}`);
+    const alvo = contratoFromApi(data.data);
+    await api.delete(`/contracts/${id}`);
+    registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão", modulo: "Contratos", registroAfetado: alvo.titulo });
   },
 };
 

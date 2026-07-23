@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { ContractsService } from './contracts.service';
 import { CreateContractDto } from './dto/create-contract.dto';
@@ -9,7 +9,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
-import { ContractStatus, ContractType } from './entities/contract.entity';
+import { ContractStatus } from './entities/contract.entity';
 
 @ApiTags('Contracts')
 @ApiBearerAuth('JWT')
@@ -23,11 +23,11 @@ export class ContractsController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
   @ApiOperation({ summary: 'Listar contratos' })
   @ApiQuery({ name: 'tenantId', required: false })
-  @ApiQuery({ name: 'contractType', required: false, enum: ContractType })
+  @ApiQuery({ name: 'contractType', required: false })
   @ApiQuery({ name: 'status', required: false, enum: ContractStatus })
   async findAll(
     @Query('tenantId') tenantId?: string,
-    @Query('contractType') contractType?: ContractType,
+    @Query('contractType') contractType?: string,
     @Query('status') status?: ContractStatus,
   ) {
     const data = await this.svc.findAll({ tenantId, contractType, status });
@@ -89,5 +89,13 @@ export class ContractsController {
   async updateStatus(@Param('id', ParseUUIDPipe) id: string, @Body('status') status: ContractStatus) {
     const data = await this.svc.updateStatus(id, status);
     return { success: true, data };
+  }
+
+  @Delete(':id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Excluir contrato' })
+  async remove(@Param('id', ParseUUIDPipe) id: string) {
+    await this.svc.remove(id);
+    return { success: true, message: 'Contrato removido' };
   }
 }

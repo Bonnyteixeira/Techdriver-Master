@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Contract, ContractStatus, ContractType } from './entities/contract.entity';
+import { Contract, ContractStatus } from './entities/contract.entity';
 import { CreateContractDto } from './dto/create-contract.dto';
 
 @Injectable()
@@ -11,7 +11,7 @@ export class ContractsService {
     private readonly repo: Repository<Contract>,
   ) {}
 
-  async findAll(filters?: { tenantId?: string; contractType?: ContractType; status?: ContractStatus }): Promise<Contract[]> {
+  async findAll(filters?: { tenantId?: string; contractType?: string; status?: ContractStatus }): Promise<Contract[]> {
     const where: any = {};
     if (filters?.tenantId) where.tenantId = filters.tenantId;
     if (filters?.contractType) where.contractType = filters.contractType;
@@ -63,6 +63,11 @@ export class ContractsService {
   async updateStatus(id: string, status: ContractStatus): Promise<Contract> {
     await this.repo.update(id, { status });
     return this.findOne(id);
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.findOne(id);
+    await this.repo.delete(id);
   }
 
   async checkExpiring(daysAhead = 30): Promise<Contract[]> {

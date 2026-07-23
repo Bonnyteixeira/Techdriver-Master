@@ -1,29 +1,74 @@
-import { IsString, IsEnum, IsOptional, IsNumber, IsDateString, Min } from 'class-validator';
+import { IsString, IsEnum, IsOptional, IsNumber, IsBoolean, IsDateString, Min } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { ContractType, ContractStatus } from '../entities/contract.entity';
+import { ContractStatus } from '../entities/contract.entity';
 
 export class CreateContractDto {
-  @ApiProperty({ enum: ContractType })
-  @IsEnum(ContractType)
-  contractType: ContractType;
-
-  @ApiProperty({ example: 'Franquia Catanduva SP' })
+  @ApiProperty({ example: 'Contrato de Franquia', description: 'Texto livre — ver CONTRACT_TYPES_SUGERIDOS para a lista usada pelo frontend' })
   @IsString()
-  partyName: string;
+  contractType: string;
+
+  @ApiProperty({ example: 'Franquia Catanduva SP', description: 'Contratado (a outra parte do contrato)' })
+  @IsString()
+  contratadoNome: string;
+
+  @ApiProperty({ required: false, description: 'Contratante — quando omitido, assume-se a Matriz' })
+  @IsOptional()
+  @IsString()
+  contratanteNome?: string;
 
   @ApiProperty({ required: false, example: '12.345.678/0001-90' })
   @IsOptional()
   @IsString()
-  partyDocument?: string;
+  cpfCnpj?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  partyEmail?: string;
+  telefone?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  email?: string;
 
   @ApiProperty({ example: 'Contrato de Franquia — Catanduva/SP' })
   @IsString()
   title: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  numeroContrato?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  categoria?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  responsavel?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  periodicidade?: string;
+
+  @ApiProperty({ required: false, example: 'Matriz' })
+  @IsOptional()
+  @IsString()
+  vinculacao?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  vinculoNome?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsBoolean()
+  renovacaoAutomatica?: boolean;
 
   @ApiProperty({ required: false })
   @IsOptional()
@@ -35,6 +80,16 @@ export class CreateContractDto {
   @IsString()
   fileUrl?: string;
 
+  @ApiProperty({ required: false, description: 'Arquivo do contrato em base64 (mesmo padrão de upload usado no restante do módulo Jurídico)' })
+  @IsOptional()
+  @IsString()
+  arquivoBase64?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  arquivoNome?: string;
+
   @ApiProperty({ required: false })
   @IsOptional()
   @IsDateString()
@@ -45,11 +100,11 @@ export class CreateContractDto {
   @IsDateString()
   expiresAt?: string;
 
-  @ApiProperty({ required: false, description: 'Valor mensal do contrato (R$)' })
+  @ApiProperty({ required: false, description: 'Valor contratual (R$)' })
   @IsOptional()
   @IsNumber()
   @Min(0)
-  monthlyValue?: number;
+  contractValue?: number;
 
   @ApiProperty({ required: false, description: 'Percentual de royalty (%)' })
   @IsOptional()
