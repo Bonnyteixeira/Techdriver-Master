@@ -1,26 +1,9 @@
-// Dados do módulo Corporativo (mobilidade empresarial). Não existe nenhum
-// backend real para empresas conveniadas / contratos corporativos / centros
-// de custo — tudo aqui é local/localStorage, mesmo padrão dos módulos
-// Segurança, Marketing & Promoções, Central de Suporte e das partes mock do
-// Marketplace (genId/readList/writeList/delay/registrarAuditoria).
+// Módulo Corporativo (mobilidade empresarial) — real (backend/src/corporate).
+// Empresas conveniadas, contratos, centros de custo, funcionários, regras de
+// utilização, solicitações, corridas corporativas e faturamento.
+import api from "./api";
 
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
-
-/* ─── Auditoria (log central do módulo) ─────────────────────────────────── */
+/* ─── Auditoria (real, /audit-logs) ─────────────────────────────────────── */
 
 export interface LogAuditoriaCorporativo {
   id: string;
@@ -32,20 +15,38 @@ export interface LogAuditoriaCorporativo {
   dataHora: string;
 }
 
-const KEY_AUDITORIA = "techdriver-corporativo-auditoria";
+// Auditoria já é registrada pelo backend em toda mutação (AuditLogsService,
+// resource: 'corporate') — não há mais nada pra registrar manualmente aqui.
+export function registrarAuditoriaCorporativo(): void {}
 
-export function registrarAuditoriaCorporativo(entry: Omit<LogAuditoriaCorporativo, "id" | "dataHora">): void {
-  const all = readList<LogAuditoriaCorporativo>(KEY_AUDITORIA);
-  all.unshift({ ...entry, id: genId("audcorp"), dataHora: new Date().toISOString() });
-  writeList(KEY_AUDITORIA, all);
-}
+const ACAO_LABEL: Record<string, string> = {
+  CORPORATE_EMPRESA_CRIACAO: "Criação de Empresa", CORPORATE_EMPRESA_EDICAO: "Alteração de Empresa", CORPORATE_EMPRESA_EXCLUSAO: "Exclusão de Empresa",
+  CORPORATE_CONTRATO_CRIACAO: "Criação de Contrato", CORPORATE_CONTRATO_EDICAO: "Alteração de Contrato", CORPORATE_CONTRATO_EXCLUSAO: "Exclusão de Contrato",
+  CORPORATE_CENTRO_CUSTO_CRIACAO: "Criação de Centro de Custo", CORPORATE_CENTRO_CUSTO_EDICAO: "Alteração de Centro de Custo", CORPORATE_CENTRO_CUSTO_EXCLUSAO: "Exclusão de Centro de Custo",
+  CORPORATE_FUNCIONARIO_CRIACAO: "Criação de Funcionário", CORPORATE_FUNCIONARIO_EDICAO: "Alteração de limites/dados do Funcionário", CORPORATE_FUNCIONARIO_EXCLUSAO: "Exclusão de Funcionário",
+  CORPORATE_REGRAS_UTILIZACAO_EDICAO: "Atualização de Regras de Utilização",
+  CORPORATE_SOLICITACAO_CRIACAO: "Criação de Solicitação",
+  CORPORATE_CORRIDA_CRIACAO: "Registro de Corrida Corporativa",
+  CORPORATE_FATURA_CRIACAO: "Criação de Fatura",
+};
+const MODULO_POR_PREFIXO: [string, string][] = [
+  ["CORPORATE_EMPRESA", "Empresas"], ["CORPORATE_CONTRATO", "Contratos"], ["CORPORATE_CENTRO_CUSTO", "Centros de Custo"],
+  ["CORPORATE_FUNCIONARIO", "Funcionários"], ["CORPORATE_REGRAS_UTILIZACAO", "Regras de Utilização"],
+  ["CORPORATE_SOLICITACAO", "Solicitações"], ["CORPORATE_CORRIDA", "Corridas Corporativas"], ["CORPORATE_FATURA", "Faturamento"],
+];
 
 export const auditoriaCorporativoService = {
   async list(tenantId?: string): Promise<LogAuditoriaCorporativo[]> {
-    await delay();
-    const all = readList<LogAuditoriaCorporativo>(KEY_AUDITORIA);
-    return (tenantId ? all.filter((l) => l.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime());
+    const { data } = await api.get("/audit-logs", { params: { tenantId, limit: 200 } });
+    return (data.data ?? [])
+      .filter((l: any) => l.resource === "corporate")
+      .map((l: any) => ({
+        id: l.id, tenantId: l.tenantId ?? "", autor: l.userId ?? "—",
+        acao: ACAO_LABEL[l.action] ?? l.action,
+        modulo: MODULO_POR_PREFIXO.find(([p]) => l.action.startsWith(p))?.[1] ?? "Corporativo",
+        registroAfetado: l.resourceId ?? "—",
+        dataHora: l.createdAt,
+      }));
   },
 };
 
@@ -86,41 +87,26 @@ export interface Empresa {
   updatedAt: string;
 }
 
-const KEY_EMPRESAS = "techdriver-corporativo-empresas";
+function empresaFromApi(row: any): Empresa {
+  return { ...row, limiteCredito: Number(row.limiteCredito) };
+}
 
 export const empresasService = {
   async list(tenantId?: string): Promise<Empresa[]> {
-    await delay();
-    const all = readList<Empresa>(KEY_EMPRESAS);
-    return (tenantId ? all.filter((e) => e.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const { data } = await api.get("/corporate/companies", { params: { tenantId } });
+    return (data.data ?? []).map(empresaFromApi);
   },
-  async create(payload: Omit<Empresa, "id" | "createdAt" | "updatedAt">, autor: string): Promise<Empresa> {
-    await delay();
-    const agora = new Date().toISOString();
-    const nova: Empresa = { ...payload, id: genId("emp"), createdAt: agora, updatedAt: agora };
-    const all = readList<Empresa>(KEY_EMPRESAS);
-    all.unshift(nova);
-    writeList(KEY_EMPRESAS, all);
-    registrarAuditoriaCorporativo({ tenantId: nova.tenantId, autor, acao: "Criação de Empresa", modulo: "Empresas", registroAfetado: nova.nomeFantasia });
-    return nova;
+  async create(payload: Omit<Empresa, "id" | "createdAt" | "updatedAt">, _autor?: string): Promise<Empresa> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/corporate/${tenantId}/companies`, body);
+    return empresaFromApi(data.data);
   },
-  async update(id: string, payload: Partial<Empresa>, autor: string): Promise<Empresa | null> {
-    await delay();
-    const all = readList<Empresa>(KEY_EMPRESAS);
-    const idx = all.findIndex((e) => e.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload, updatedAt: new Date().toISOString() };
-    writeList(KEY_EMPRESAS, all);
-    registrarAuditoriaCorporativo({ tenantId: all[idx].tenantId, autor, acao: "Alteração de Empresa", modulo: "Empresas", registroAfetado: all[idx].nomeFantasia });
-    return all[idx];
+  async update(id: string, payload: Partial<Empresa>, _autor?: string): Promise<Empresa | null> {
+    const { data } = await api.patch(`/corporate/companies/${id}`, payload);
+    return empresaFromApi(data.data);
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<Empresa>(KEY_EMPRESAS);
-    const alvo = all.find((e) => e.id === id);
-    writeList(KEY_EMPRESAS, all.filter((e) => e.id !== id));
-    if (alvo) registrarAuditoriaCorporativo({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Empresa", modulo: "Empresas", registroAfetado: alvo.nomeFantasia });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/corporate/companies/${id}`);
   },
 };
 
@@ -147,39 +133,27 @@ export interface Contrato {
   createdAt: string;
 }
 
-const KEY_CONTRATOS = "techdriver-corporativo-contratos";
+function contratoFromApi(row: any): Contrato {
+  return { ...row, valorContratado: Number(row.valorContratado) };
+}
 
 export const contratosService = {
   async list(tenantId?: string): Promise<Contrato[]> {
-    await delay();
-    const all = readList<Contrato>(KEY_CONTRATOS);
-    return tenantId ? all.filter((c) => c.tenantId === tenantId) : all;
+    const { data } = await api.get("/corporate/contracts", { params: { tenantId } });
+    return (data.data ?? []).map(contratoFromApi);
   },
-  async create(payload: Omit<Contrato, "id" | "createdAt">, autor: string): Promise<Contrato> {
-    await delay();
-    const novo: Contrato = { ...payload, id: genId("ctr"), createdAt: new Date().toISOString() };
-    const all = readList<Contrato>(KEY_CONTRATOS);
-    all.unshift(novo);
-    writeList(KEY_CONTRATOS, all);
-    registrarAuditoriaCorporativo({ tenantId: novo.tenantId, autor, acao: "Criação de Contrato", modulo: "Contratos", registroAfetado: novo.numero });
-    return novo;
+  async create(payload: Omit<Contrato, "id" | "createdAt"> & { empresaNome?: string }, _autor?: string): Promise<Contrato> {
+    const { tenantId, empresaNome, ...body } = payload;
+    const { data } = await api.post(`/corporate/${tenantId}/contracts`, body);
+    return contratoFromApi(data.data);
   },
-  async update(id: string, payload: Partial<Contrato>, autor: string): Promise<Contrato | null> {
-    await delay();
-    const all = readList<Contrato>(KEY_CONTRATOS);
-    const idx = all.findIndex((c) => c.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_CONTRATOS, all);
-    registrarAuditoriaCorporativo({ tenantId: all[idx].tenantId, autor, acao: "Alteração de Contrato", modulo: "Contratos", registroAfetado: all[idx].numero });
-    return all[idx];
+  async update(id: string, payload: Partial<Contrato>, _autor?: string): Promise<Contrato | null> {
+    const { empresaNome, ...body } = payload as any;
+    const { data } = await api.patch(`/corporate/contracts/${id}`, body);
+    return contratoFromApi(data.data);
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<Contrato>(KEY_CONTRATOS);
-    const alvo = all.find((c) => c.id === id);
-    writeList(KEY_CONTRATOS, all.filter((c) => c.id !== id));
-    if (alvo) registrarAuditoriaCorporativo({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Contrato", modulo: "Contratos", registroAfetado: alvo.numero });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/corporate/contracts/${id}`);
   },
 };
 
@@ -200,39 +174,23 @@ export interface CentroCusto {
   createdAt: string;
 }
 
-const KEY_CENTROS_CUSTO = "techdriver-corporativo-centros-custo";
-
 export const centrosCustoService = {
   async list(tenantId?: string): Promise<CentroCusto[]> {
-    await delay();
-    const all = readList<CentroCusto>(KEY_CENTROS_CUSTO);
-    return tenantId ? all.filter((c) => c.tenantId === tenantId) : all;
+    const { data } = await api.get("/corporate/cost-centers", { params: { tenantId } });
+    return data.data ?? [];
   },
-  async create(payload: Omit<CentroCusto, "id" | "createdAt">, autor: string): Promise<CentroCusto> {
-    await delay();
-    const novo: CentroCusto = { ...payload, id: genId("cc"), createdAt: new Date().toISOString() };
-    const all = readList<CentroCusto>(KEY_CENTROS_CUSTO);
-    all.unshift(novo);
-    writeList(KEY_CENTROS_CUSTO, all);
-    registrarAuditoriaCorporativo({ tenantId: novo.tenantId, autor, acao: "Criação de Centro de Custo", modulo: "Centros de Custo", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<CentroCusto, "id" | "createdAt"> & { empresaNome?: string }, _autor?: string): Promise<CentroCusto> {
+    const { tenantId, empresaNome, ...body } = payload;
+    const { data } = await api.post(`/corporate/${tenantId}/cost-centers`, body);
+    return data.data;
   },
-  async update(id: string, payload: Partial<CentroCusto>, autor: string): Promise<CentroCusto | null> {
-    await delay();
-    const all = readList<CentroCusto>(KEY_CENTROS_CUSTO);
-    const idx = all.findIndex((c) => c.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_CENTROS_CUSTO, all);
-    registrarAuditoriaCorporativo({ tenantId: all[idx].tenantId, autor, acao: "Alteração de Centro de Custo", modulo: "Centros de Custo", registroAfetado: all[idx].nome });
-    return all[idx];
+  async update(id: string, payload: Partial<CentroCusto>, _autor?: string): Promise<CentroCusto | null> {
+    const { empresaNome, ...body } = payload as any;
+    const { data } = await api.patch(`/corporate/cost-centers/${id}`, body);
+    return data.data;
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<CentroCusto>(KEY_CENTROS_CUSTO);
-    const alvo = all.find((c) => c.id === id);
-    writeList(KEY_CENTROS_CUSTO, all.filter((c) => c.id !== id));
-    if (alvo) registrarAuditoriaCorporativo({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Centro de Custo", modulo: "Centros de Custo", registroAfetado: alvo.nome });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/corporate/cost-centers/${id}`);
   },
 };
 
@@ -260,39 +218,27 @@ export interface FuncionarioCorporativo {
   createdAt: string;
 }
 
-const KEY_FUNCIONARIOS = "techdriver-corporativo-funcionarios";
+function funcionarioFromApi(row: any): FuncionarioCorporativo {
+  return { ...row, limiteValorDiario: Number(row.limiteValorDiario), limiteValorMensal: Number(row.limiteValorMensal) };
+}
 
 export const funcionariosCorporativosService = {
   async list(tenantId?: string): Promise<FuncionarioCorporativo[]> {
-    await delay();
-    const all = readList<FuncionarioCorporativo>(KEY_FUNCIONARIOS);
-    return tenantId ? all.filter((f) => f.tenantId === tenantId) : all;
+    const { data } = await api.get("/corporate/employees", { params: { tenantId } });
+    return (data.data ?? []).map(funcionarioFromApi);
   },
-  async create(payload: Omit<FuncionarioCorporativo, "id" | "createdAt">, autor: string): Promise<FuncionarioCorporativo> {
-    await delay();
-    const novo: FuncionarioCorporativo = { ...payload, id: genId("func"), createdAt: new Date().toISOString() };
-    const all = readList<FuncionarioCorporativo>(KEY_FUNCIONARIOS);
-    all.unshift(novo);
-    writeList(KEY_FUNCIONARIOS, all);
-    registrarAuditoriaCorporativo({ tenantId: novo.tenantId, autor, acao: "Criação de Funcionário", modulo: "Funcionários", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<FuncionarioCorporativo, "id" | "createdAt"> & { empresaNome?: string; centroCustoNome?: string }, _autor?: string): Promise<FuncionarioCorporativo> {
+    const { tenantId, empresaNome, centroCustoNome, ...body } = payload;
+    const { data } = await api.post(`/corporate/${tenantId}/employees`, body);
+    return funcionarioFromApi(data.data);
   },
-  async update(id: string, payload: Partial<FuncionarioCorporativo>, autor: string): Promise<FuncionarioCorporativo | null> {
-    await delay();
-    const all = readList<FuncionarioCorporativo>(KEY_FUNCIONARIOS);
-    const idx = all.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_FUNCIONARIOS, all);
-    registrarAuditoriaCorporativo({ tenantId: all[idx].tenantId, autor, acao: "Alteração de limites/dados do Funcionário", modulo: "Funcionários", registroAfetado: all[idx].nome });
-    return all[idx];
+  async update(id: string, payload: Partial<FuncionarioCorporativo>, _autor?: string): Promise<FuncionarioCorporativo | null> {
+    const { empresaNome, centroCustoNome, ...body } = payload as any;
+    const { data } = await api.patch(`/corporate/employees/${id}`, body);
+    return funcionarioFromApi(data.data);
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<FuncionarioCorporativo>(KEY_FUNCIONARIOS);
-    const alvo = all.find((f) => f.id === id);
-    writeList(KEY_FUNCIONARIOS, all.filter((f) => f.id !== id));
-    if (alvo) registrarAuditoriaCorporativo({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Funcionário", modulo: "Funcionários", registroAfetado: alvo.nome });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/corporate/employees/${id}`);
   },
 };
 
@@ -329,22 +275,14 @@ export interface RegraUtilizacao {
   restricoes: RestricoesUtilizacao;
 }
 
-const KEY_REGRAS = "techdriver-corporativo-regras-utilizacao";
-
 export const regrasUtilizacaoService = {
   async get(empresaId: string, tenantId: string): Promise<RegraUtilizacao> {
-    await delay();
-    const all = readList<RegraUtilizacao>(KEY_REGRAS);
-    return all.find((r) => r.empresaId === empresaId) ?? { empresaId, tenantId, permissoes: { ...PERMISSOES_PADRAO }, restricoes: { ...RESTRICOES_PADRAO } };
+    const { data } = await api.get(`/corporate/usage-rules/${empresaId}`, { params: { tenantId } });
+    return data.data;
   },
-  async update(regra: RegraUtilizacao, autor: string): Promise<RegraUtilizacao> {
-    await delay();
-    const all = readList<RegraUtilizacao>(KEY_REGRAS);
-    const idx = all.findIndex((r) => r.empresaId === regra.empresaId);
-    if (idx === -1) all.push(regra); else all[idx] = regra;
-    writeList(KEY_REGRAS, all);
-    registrarAuditoriaCorporativo({ tenantId: regra.tenantId, autor, acao: "Atualização de Regras de Utilização", modulo: "Regras de Utilização", registroAfetado: regra.empresaId });
-    return regra;
+  async update(regra: RegraUtilizacao, _autor?: string): Promise<RegraUtilizacao> {
+    const { data } = await api.patch(`/corporate/usage-rules/${regra.empresaId}`, regra);
+    return data.data;
   },
 };
 
@@ -375,33 +313,19 @@ export interface Solicitacao {
   createdAt: string;
 }
 
-const KEY_SOLICITACOES = "techdriver-corporativo-solicitacoes";
-
 export const solicitacoesService = {
   async list(tenantId?: string): Promise<Solicitacao[]> {
-    await delay();
-    const all = readList<Solicitacao>(KEY_SOLICITACOES);
-    return (tenantId ? all.filter((s) => s.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const { data } = await api.get("/corporate/ride-requests", { params: { tenantId } });
+    return data.data ?? [];
   },
-  async create(payload: Omit<Solicitacao, "id" | "createdAt" | "status">, autor: string): Promise<Solicitacao> {
-    await delay();
-    const nova: Solicitacao = { ...payload, id: genId("sol"), status: "PENDENTE", createdAt: new Date().toISOString() };
-    const all = readList<Solicitacao>(KEY_SOLICITACOES);
-    all.unshift(nova);
-    writeList(KEY_SOLICITACOES, all);
-    registrarAuditoriaCorporativo({ tenantId: nova.tenantId, autor, acao: "Criação de Solicitação", modulo: "Solicitações", registroAfetado: `${nova.origem} → ${nova.destino}` });
-    return nova;
+  async create(payload: Omit<Solicitacao, "id" | "createdAt" | "status"> & { empresaNome?: string; funcionarioNome?: string }, _autor?: string): Promise<Solicitacao> {
+    const { tenantId, empresaNome, funcionarioNome, ...body } = payload;
+    const { data } = await api.post(`/corporate/${tenantId}/ride-requests`, body);
+    return data.data;
   },
-  async updateStatus(id: string, status: StatusSolicitacao, autor: string): Promise<Solicitacao | null> {
-    await delay();
-    const all = readList<Solicitacao>(KEY_SOLICITACOES);
-    const idx = all.findIndex((s) => s.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status };
-    writeList(KEY_SOLICITACOES, all);
-    registrarAuditoriaCorporativo({ tenantId: all[idx].tenantId, autor, acao: `Solicitação marcada como ${status}`, modulo: "Solicitações", registroAfetado: `${all[idx].origem} → ${all[idx].destino}` });
-    return all[idx];
+  async updateStatus(id: string, status: StatusSolicitacao, _autor?: string): Promise<Solicitacao | null> {
+    const { data } = await api.patch(`/corporate/ride-requests/${id}/status`, { status });
+    return data.data;
   },
 };
 
@@ -427,33 +351,23 @@ export interface CorridaCorporativa {
   createdAt: string;
 }
 
-const KEY_CORRIDAS = "techdriver-corporativo-corridas";
+function corridaFromApi(row: any): CorridaCorporativa {
+  return { ...row, valor: Number(row.valor) };
+}
 
 export const corridasCorporativasService = {
   async list(tenantId?: string): Promise<CorridaCorporativa[]> {
-    await delay();
-    const all = readList<CorridaCorporativa>(KEY_CORRIDAS);
-    return (tenantId ? all.filter((c) => c.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const { data } = await api.get("/corporate/rides", { params: { tenantId } });
+    return (data.data ?? []).map(corridaFromApi);
   },
-  async create(payload: Omit<CorridaCorporativa, "id" | "createdAt">, autor: string): Promise<CorridaCorporativa> {
-    await delay();
-    const nova: CorridaCorporativa = { ...payload, id: genId("ccorp"), createdAt: new Date().toISOString() };
-    const all = readList<CorridaCorporativa>(KEY_CORRIDAS);
-    all.unshift(nova);
-    writeList(KEY_CORRIDAS, all);
-    registrarAuditoriaCorporativo({ tenantId: nova.tenantId, autor, acao: "Registro de Corrida Corporativa", modulo: "Corridas Corporativas", registroAfetado: `${nova.origem} → ${nova.destino}` });
-    return nova;
+  async create(payload: Omit<CorridaCorporativa, "id" | "createdAt"> & { empresaNome?: string; funcionarioNome?: string; centroCustoNome?: string }, _autor?: string): Promise<CorridaCorporativa> {
+    const { tenantId, empresaNome, funcionarioNome, centroCustoNome, ...body } = payload;
+    const { data } = await api.post(`/corporate/${tenantId}/rides`, body);
+    return corridaFromApi(data.data);
   },
-  async updateStatus(id: string, status: StatusCorridaCorporativa, autor: string): Promise<CorridaCorporativa | null> {
-    await delay();
-    const all = readList<CorridaCorporativa>(KEY_CORRIDAS);
-    const idx = all.findIndex((c) => c.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status };
-    writeList(KEY_CORRIDAS, all);
-    registrarAuditoriaCorporativo({ tenantId: all[idx].tenantId, autor, acao: `Corrida corporativa marcada como ${status}`, modulo: "Corridas Corporativas", registroAfetado: `${all[idx].origem} → ${all[idx].destino}` });
-    return all[idx];
+  async updateStatus(id: string, status: StatusCorridaCorporativa, _autor?: string): Promise<CorridaCorporativa | null> {
+    const { data } = await api.patch(`/corporate/rides/${id}/status`, { status });
+    return corridaFromApi(data.data);
   },
 };
 
@@ -481,33 +395,22 @@ export interface Fatura {
   createdAt: string;
 }
 
-const KEY_FATURAS = "techdriver-corporativo-faturas";
+function faturaFromApi(row: any): Fatura {
+  return { ...row, valor: Number(row.valor) };
+}
 
 export const faturasService = {
   async list(tenantId?: string): Promise<Fatura[]> {
-    await delay();
-    const all = readList<Fatura>(KEY_FATURAS);
-    return (tenantId ? all.filter((f) => f.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const { data } = await api.get("/corporate/invoices", { params: { tenantId } });
+    return (data.data ?? []).map(faturaFromApi);
   },
-  async create(payload: Omit<Fatura, "id" | "numero" | "createdAt">, autor: string): Promise<Fatura> {
-    await delay();
-    const all = readList<Fatura>(KEY_FATURAS);
-    const numero = `FAT-${new Date().getFullYear()}-${String(all.length + 1).padStart(5, "0")}`;
-    const nova: Fatura = { ...payload, id: genId("fat"), numero, createdAt: new Date().toISOString() };
-    all.unshift(nova);
-    writeList(KEY_FATURAS, all);
-    registrarAuditoriaCorporativo({ tenantId: nova.tenantId, autor, acao: "Criação de Fatura", modulo: "Faturamento", registroAfetado: nova.numero });
-    return nova;
+  async create(payload: Omit<Fatura, "id" | "numero" | "createdAt"> & { empresaNome?: string }, _autor?: string): Promise<Fatura> {
+    const { tenantId, empresaNome, ...body } = payload;
+    const { data } = await api.post(`/corporate/${tenantId}/invoices`, body);
+    return faturaFromApi(data.data);
   },
-  async updateStatus(id: string, status: StatusFatura, autor: string): Promise<Fatura | null> {
-    await delay();
-    const all = readList<Fatura>(KEY_FATURAS);
-    const idx = all.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status };
-    writeList(KEY_FATURAS, all);
-    registrarAuditoriaCorporativo({ tenantId: all[idx].tenantId, autor, acao: `Fatura marcada como ${status}`, modulo: "Faturamento", registroAfetado: all[idx].numero });
-    return all[idx];
+  async updateStatus(id: string, status: StatusFatura, _autor?: string): Promise<Fatura | null> {
+    const { data } = await api.patch(`/corporate/invoices/${id}/status`, { status });
+    return faturaFromApi(data.data);
   },
 };
