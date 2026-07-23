@@ -7,12 +7,12 @@ import {
 } from "lucide-react";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
-import { getExecutivo, ExecutivoData } from "../../../services/analytics-mock.service";
 import { estatisticasMotoristas, MotoristasStats } from "../../../services/motoristas.service";
 import { estatisticasCidades, CidadesStats } from "../../../services/cities.service";
 import { estatisticasCorridas, CorridasStats } from "../../../services/corridas.service";
 import { VeiculoCategoria } from "../../../services/veiculos.service";
 import {
+  getExecutivo, ExecutivoData,
   getEvolucaoRede, EvolucaoRedeData, PeriodoEvolucao,
   getCorridasPorGranularidade, GranularidadeCorridas,
   getReceitaPorGranularidade, GranularidadeReceita,
@@ -21,7 +21,9 @@ import {
   getAlertasInteligentes, AlertaInteligente,
   getAtividadesRecentes, AtividadeRecente,
   getResumoFinanceiro, ResumoFinanceiroData,
-} from "../../../services/dashboard-corporativo-mock.service";
+} from "../../../services/dashboard-corporativo.service";
+import { gatewaysService, integracoesIaService, whatsappService } from "../../../services/plataforma-integracoes-mock.service";
+import { campanhasService } from "../../../services/marketing-mock.service";
 import { CATEGORIA_LABEL } from "../../central-operacional-live/components/types";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { fmtBRL, fmtDateTime } from "../../../lib/utils";
@@ -95,7 +97,7 @@ const DashboardCorporativo: React.FC = () => {
     let cancelado = false;
     const carregar = () => {
       Promise.all([
-        getExecutivo(rede.tenantId, rede.isMaster),
+        getExecutivo(rede.tenantId),
         estatisticasMotoristas(rede.tenantId),
         estatisticasCidades(rede.tenantId),
         estatisticasCorridas(rede.tenantId),
@@ -110,14 +112,13 @@ const DashboardCorporativo: React.FC = () => {
   }, [rede.tenantId, rede.isMaster]);
 
   useEffect(() => {
-    if (rede.isMaster && rede.tenantsLoading) return;
     setCrescimento(null);
-    getCrescimentoRede(rede.tenantId, rede.isMaster, rede.tenants).then(setCrescimento).catch(() => setCrescimento(null));
-  }, [rede.tenantId, rede.isMaster, rede.tenants, rede.tenantsLoading]);
+    getCrescimentoRede(rede.tenantId).then(setCrescimento).catch(() => setCrescimento(null));
+  }, [rede.tenantId]);
 
   useEffect(() => {
     setLoadingEvolucao(true);
-    getEvolucaoRede(rede.tenantId, rede.isMaster, evolucaoPeriodo).then(setEvolucao).finally(() => setLoadingEvolucao(false));
+    getEvolucaoRede(rede.tenantId, evolucaoPeriodo).then(setEvolucao).finally(() => setLoadingEvolucao(false));
   }, [rede.tenantId, rede.isMaster, evolucaoPeriodo]);
 
   useEffect(() => {
@@ -138,17 +139,40 @@ const DashboardCorporativo: React.FC = () => {
 
   useEffect(() => {
     if (!rede.isMaster) { setRanking([]); setLoadingRanking(false); return; }
-    if (rede.tenantsLoading) return;
     setLoadingRanking(true);
-    getRankingFranquias(rede.tenants, rankingModo).then(setRanking).finally(() => setLoadingRanking(false));
-  }, [rede.isMaster, rede.tenants, rede.tenantsLoading, rankingModo]);
+    getRankingFranquias(rankingModo).then(setRanking).finally(() => setLoadingRanking(false));
+  }, [rede.isMaster, rankingModo]);
+
+  // Alertas/Atividades reais vêm do backend (dashboard-corporativo.service). Os dois
+  // itens abaixo (integrações com erro / campanhas criadas) ainda dependem de módulos
+  // que continuam mock (Plataforma & Integrações, Marketing) — mesclados aqui só até
+  // esses módulos serem ligados a dados reais também.
+  useEffect(() => {
+    let cancelado = false;
+    getAlertasInteligentes(rede.tenantId).then(async (reais) => {
+      if (!rede.isMaster) return reais;
+      const [gateways, integracoesIa, whatsapp] = await Promise.all([gatewaysService.list(), integracoesIaService.list(), whatsappService.get()]);
+      const comErro = gateways.filter((g) => g.status === "ERRO").length + integracoesIa.filter((i) => i.status === "ERRO").length + (whatsapp.status === "ERRO" ? 1 : 0);
+      if (comErro === 0) return reais;
+      return [...reais, { id: "integracoes-erro", tipo: "CRITICO" as const, titulo: "Integrações com Erro", descricao: `${comErro} integração(ões) reportando erro em Plataforma & Integrações.` }];
+    }).then((lista) => { if (!cancelado) setAlertas(lista); }).catch(() => { if (!cancelado) setAlertas([]); });
+    return () => { cancelado = true; };
+  }, [rede.tenantId, rede.isMaster]);
 
   useEffect(() => {
-    getAlertasInteligentes(rede.tenantId, rede.isMaster, rede.isMaster ? ranking : undefined).then(setAlertas).catch(() => setAlertas([]));
-  }, [rede.tenantId, rede.isMaster, ranking]);
-
-  useEffect(() => {
-    getAtividadesRecentes(rede.tenantId, rede.isMaster).then(setAtividades).catch(() => setAtividades([]));
+    let cancelado = false;
+    getAtividadesRecentes(rede.tenantId).then(async (reais) => {
+      const campanhas = await campanhasService.list(rede.tenantId).catch(() => []);
+      const itens = [...reais, ...campanhas.slice(0, 5).map((c) => ({ id: `camp-${c.id}`, tipo: "CAMPANHA", titulo: "Campanha Criada", descricao: c.nome, dataHora: c.createdAt }))];
+      if (rede.isMaster) {
+        const [gateways, integracoesIa] = await Promise.all([gatewaysService.list(), integracoesIaService.list()]);
+        [...gateways.map((g) => ({ id: g.id, nome: g.nome, criadoEm: g.criadoEm })), ...integracoesIa.map((i) => ({ id: i.id, nome: i.nome, criadoEm: i.criadoEm }))]
+          .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()).slice(0, 5)
+          .forEach((i) => itens.push({ id: `int-${i.id}`, tipo: "INTEGRACAO", titulo: "Integração Configurada", descricao: i.nome, dataHora: i.criadoEm }));
+      }
+      return itens.sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime()).slice(0, 15);
+    }).then((lista) => { if (!cancelado) setAtividades(lista); }).catch(() => { if (!cancelado) setAtividades([]); });
+    return () => { cancelado = true; };
   }, [rede.tenantId, rede.isMaster]);
 
   useEffect(() => {

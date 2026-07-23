@@ -19,6 +19,7 @@ import { TrackingModule } from './tracking/tracking.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AdminModule } from './admin/admin.module';
 import { MasterModule } from './master/master.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { EventsModule } from './events/events.module';
 import { CuponsModule } from './cupons/cupons.module';
 import { SettingsModule } from './settings/settings.module';
@@ -99,6 +100,7 @@ import { AccessControlModule } from './common/access-control.module';
     // Painéis agregadores
     AdminModule,
     MasterModule,
+    DashboardModule,
 
     // Tempo real
     EventsModule,

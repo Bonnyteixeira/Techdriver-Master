@@ -84,15 +84,31 @@ export class CitiesService {
     await this.repo.softDelete(id);
   }
 
-  async getStats() {
-    const total = await this.repo.count({ where: { status: CityStatus.ATIVA } });
-    const byType = await this.repo
-      .createQueryBuilder('city')
-      .select('city.city_type', 'type')
-      .addSelect('COUNT(*)', 'count')
-      .where('city.status = :status', { status: CityStatus.ATIVA })
-      .groupBy('city.city_type')
-      .getRawMany();
-    return { total, byType };
+  // tenantId ausente = visão global (Matriz). O frontend (estatisticasCidades) sempre
+  // manda tenantId quando disponível — antes este método o ignorava e todo tenant via
+  // as mesmas contagens globais no card "Cidades Operando" do Dashboard Corporativo.
+  async getStats(tenantId?: string) {
+    const base = this.repo.createQueryBuilder('city').where('city.deleted_at IS NULL');
+    if (tenantId) base.andWhere('city.tenant_id = :tenantId', { tenantId });
+
+    const [total, ativas, byType] = await Promise.all([
+      base.clone().getCount(),
+      base.clone().andWhere('city.status = :status', { status: CityStatus.ATIVA }).getCount(),
+      base.clone()
+        .andWhere('city.status = :status', { status: CityStatus.ATIVA })
+        .select('city.city_type', 'type')
+        .addSelect('COUNT(*)', 'count')
+        .groupBy('city.city_type')
+        .getRawMany(),
+    ]);
+
+    const porTipo = Object.fromEntries(byType.map((r: any) => [r.type, Number(r.count)]));
+    return {
+      total,
+      ativas,
+      proprias: porTipo[CityType.PROPRIA] ?? 0,
+      franquias: porTipo[CityType.FRANQUIA] ?? 0,
+      whiteLabels: porTipo[CityType.WHITE_LABEL] ?? 0,
+    };
   }
 }

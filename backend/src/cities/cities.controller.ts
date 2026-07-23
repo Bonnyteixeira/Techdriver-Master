@@ -36,10 +36,10 @@ export class CitiesController {
   }
 
   @Get('stats')
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.AUDITOR_ADMIN)
   @ApiOperation({ summary: 'Estatísticas de cidades' })
-  async getStats() {
-    const data = await this.citiesService.getStats();
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getStats(@Query('tenantId') tenantId?: string) {
+    const data = await this.citiesService.getStats(tenantId);
     return { success: true, data };
   }
 
