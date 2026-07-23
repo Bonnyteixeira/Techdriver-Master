@@ -1,5 +1,6 @@
-import { IsUUID, IsOptional, IsDateString } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsUUID, IsOptional, IsDateString, IsEnum, IsInt, Min, Max } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { SubscriptionPaymentMethod } from '../entities/driver-subscription.entity';
 
 export class CreateSubscriptionDto {
   @ApiProperty()
@@ -14,4 +15,16 @@ export class CreateSubscriptionDto {
   @IsOptional()
   @IsDateString()
   expiresAt?: string;
+
+  @ApiPropertyOptional({ enum: SubscriptionPaymentMethod, default: SubscriptionPaymentMethod.A_VISTA })
+  @IsOptional()
+  @IsEnum(SubscriptionPaymentMethod)
+  paymentMethod?: SubscriptionPaymentMethod;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 4, default: 1, description: 'Só relevante quando paymentMethod = PARCELADO' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(4)
+  installments?: number;
 }

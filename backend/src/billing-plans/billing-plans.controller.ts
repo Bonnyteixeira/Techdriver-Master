@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { BillingPlansService } from './billing-plans.service';
 import { CreateBillingPlanDto } from './dto/create-billing-plan.dto';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
+import { CreateDailyPaymentDto } from './dto/create-daily-payment.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -10,6 +11,7 @@ import { Role } from '../roles/roles.enum';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DriverBillingPlan } from './entities/driver-billing-plan.entity';
 import { DriverSubscription } from './entities/driver-subscription.entity';
+import { DiariaStatus } from './entities/driver-daily-payment.entity';
 import { Repository } from 'typeorm';
 
 @ApiTags('Billing Plans')
@@ -66,6 +68,8 @@ export class BillingPlansController {
       dto.driverId,
       dto.planId,
       dto.expiresAt ? new Date(dto.expiresAt) : undefined,
+      dto.paymentMethod,
+      dto.installments,
     );
     return { success: true, message: 'Assinatura criada', data };
   }
@@ -94,5 +98,42 @@ export class BillingPlansController {
     const value = body.rideValue ?? body.valorTotal ?? 0;
     const data = await this.svc.calculateCommission(tenantId, value);
     return { success: true, data };
+  }
+
+  // ─── Diárias ──────────────────────────────────────────────────────────────
+
+  @Get('diarias')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN, Role.FRANCHISEE)
+  @ApiOperation({ summary: 'Listar pagamentos de diária (multi-tenant), com nome do motorista' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'status', required: false, enum: DiariaStatus })
+  async listDiarias(@Query('tenantId') tenantId?: string, @Query('status') status?: DiariaStatus) {
+    const data = await this.svc.listDiarias(tenantId, status);
+    return { success: true, data };
+  }
+
+  @Get('diarias/stats')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN, Role.FRANCHISEE)
+  @ApiOperation({ summary: 'Totais de diárias recebidas/pendentes' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  async diariaStats(@Query('tenantId') tenantId?: string) {
+    const data = await this.svc.diariaStats(tenantId);
+    return { success: true, data };
+  }
+
+  @Post('diarias')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Registrar pagamento de diária (confirmação manual, ex.: PIX recebido)' })
+  async registrarDiaria(@Body() dto: CreateDailyPaymentDto) {
+    const data = await this.svc.registrarDiaria(dto.driverId, dto.referenceDate, dto.value, dto.status);
+    return { success: true, message: 'Diária registrada com sucesso', data };
+  }
+
+  @Patch('diarias/:id/pagar')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Confirmar pagamento de uma diária pendente' })
+  async pagarDiaria(@Param('id') id: string) {
+    const data = await this.svc.marcarDiariaPaga(id);
+    return { success: true, message: 'Diária confirmada como paga', data };
   }
 }

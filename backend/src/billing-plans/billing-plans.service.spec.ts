@@ -3,11 +3,15 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { BillingPlansService } from './billing-plans.service';
 import { DriverBillingPlan, BillingType } from './entities/driver-billing-plan.entity';
 import { DriverSubscription } from './entities/driver-subscription.entity';
+import { DriverDailyPayment } from './entities/driver-daily-payment.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 
 // RN-QA-004: testes financeiros obrigatórios
 
 const mockPlanRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn() };
 const mockSubRepo  = { findOne: jest.fn(), save: jest.fn(), create: jest.fn() };
+const mockDiariaRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn() };
+const mockMotoristaRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn() };
 
 const makePlan = (billingType: BillingType, value: number) => ({
   id: 'plan-1',
@@ -26,6 +30,8 @@ describe('BillingPlansService — calculateCommission (RN-QA-004)', () => {
         BillingPlansService,
         { provide: getRepositoryToken(DriverBillingPlan), useValue: mockPlanRepo },
         { provide: getRepositoryToken(DriverSubscription), useValue: mockSubRepo },
+        { provide: getRepositoryToken(DriverDailyPayment), useValue: mockDiariaRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
       ],
     }).compile();
 

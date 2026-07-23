@@ -7,6 +7,13 @@ export enum SubscriptionStatus {
   CANCELADO = 'CANCELADO',
 }
 
+export enum SubscriptionPaymentMethod {
+  A_VISTA = 'A_VISTA',
+  DEBITO = 'DEBITO',
+  CREDITO = 'CREDITO',
+  PARCELADO = 'PARCELADO',
+}
+
 @Entity('driver_subscriptions')
 export class DriverSubscription {
   @PrimaryGeneratedColumn('uuid')
@@ -26,4 +33,10 @@ export class DriverSubscription {
 
   @Column({ type: 'enum', enum: SubscriptionStatus, default: SubscriptionStatus.ATIVO })
   status: SubscriptionStatus;
+
+  @Column({ name: 'payment_method', type: 'enum', enum: SubscriptionPaymentMethod, default: SubscriptionPaymentMethod.A_VISTA })
+  paymentMethod: SubscriptionPaymentMethod;
+
+  @Column({ type: 'smallint', default: 1 })
+  installments: number;
 }

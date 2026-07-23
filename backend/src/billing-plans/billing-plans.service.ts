@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DriverBillingPlan, BillingType } from './entities/driver-billing-plan.entity';
-import { DriverSubscription, SubscriptionStatus } from './entities/driver-subscription.entity';
+import { DriverSubscription, SubscriptionStatus, SubscriptionPaymentMethod } from './entities/driver-subscription.entity';
+import { DriverDailyPayment, DiariaStatus } from './entities/driver-daily-payment.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 
 export interface SubscriptionWithDetails {
@@ -12,11 +13,30 @@ export interface SubscriptionWithDetails {
   startedAt: Date;
   expiresAt: Date | null;
   status: SubscriptionStatus;
+  paymentMethod: SubscriptionPaymentMethod;
+  installments: number;
   motoristaNome: string;
   tenantId: string;
   planoNome: string;
   planoValor: number;
   billingType: BillingType;
+}
+
+export interface DiariaComMotorista {
+  id: string;
+  tenantId: string;
+  driverId: string;
+  motoristaNome: string;
+  referenceDate: string;
+  value: number;
+  status: DiariaStatus;
+  paidAt: Date | null;
+}
+
+export interface DiariaStats {
+  totalRecebido: number;
+  totalPendenteValor: number;
+  totalPendenteCount: number;
 }
 
 export interface CommissionResult {
@@ -34,6 +54,12 @@ export class BillingPlansService {
 
     @InjectRepository(DriverSubscription)
     private readonly subscriptionRepo: Repository<DriverSubscription>,
+
+    @InjectRepository(DriverDailyPayment)
+    private readonly diariaRepo: Repository<DriverDailyPayment>,
+
+    @InjectRepository(Motorista)
+    private readonly motoristaRepo: Repository<Motorista>,
   ) {}
 
   async findActivePlan(tenantId: string): Promise<DriverBillingPlan | null> {
@@ -108,6 +134,8 @@ export class BillingPlansService {
       .addSelect('sub.startedAt', 'startedAt')
       .addSelect('sub.expiresAt', 'expiresAt')
       .addSelect('sub.status', 'status')
+      .addSelect('sub.paymentMethod', 'paymentMethod')
+      .addSelect('sub.installments', 'installments')
       .addSelect('mot.name', 'motoristaNome')
       .addSelect('mot.tenantId', 'tenantId')
       .addSelect('plan.name', 'planoNome')
@@ -122,14 +150,100 @@ export class BillingPlansService {
     return this.planRepo.save(this.planRepo.create(dto));
   }
 
-  async createSubscription(driverId: string, planId: string, expiresAt?: Date): Promise<DriverSubscription> {
+  async createSubscription(
+    driverId: string,
+    planId: string,
+    expiresAt?: Date,
+    paymentMethod: SubscriptionPaymentMethod = SubscriptionPaymentMethod.A_VISTA,
+    installments = 1,
+  ): Promise<DriverSubscription> {
     const sub = this.subscriptionRepo.create({
       driverId,
       planId,
       startedAt: new Date(),
       expiresAt: expiresAt ?? null,
       status: SubscriptionStatus.ATIVO,
+      paymentMethod,
+      installments: paymentMethod === SubscriptionPaymentMethod.PARCELADO ? installments : 1,
     });
     return this.subscriptionRepo.save(sub);
+  }
+
+  // ─── Diárias (DriverDailyPayment) ────────────────────────────────────────
+  // Um motorista no modelo DAILY_FEE/HYBRID paga uma taxa fixa diária em vez de
+  // comissão por corrida. Não há webhook/gateway automático pra isso ainda —
+  // o registro é feito manualmente pela operação (ex.: confirmando um PIX
+  // recebido fora do sistema), o mesmo padrão usado hoje para conciliação manual
+  // em outras telas do Financeiro.
+  async listDiarias(tenantId?: string, status?: DiariaStatus): Promise<DiariaComMotorista[]> {
+    const q = this.diariaRepo
+      .createQueryBuilder('d')
+      .innerJoin(Motorista, 'mot', 'mot.id = d.driver_id')
+      .select('d.id', 'id')
+      .addSelect('d.tenantId', 'tenantId')
+      .addSelect('d.driverId', 'driverId')
+      .addSelect('mot.name', 'motoristaNome')
+      .addSelect('d.referenceDate', 'referenceDate')
+      .addSelect('d.value', 'value')
+      .addSelect('d.status', 'status')
+      .addSelect('d.paidAt', 'paidAt')
+      .orderBy('d.referenceDate', 'DESC');
+    if (tenantId) q.andWhere('d.tenant_id = :tenantId', { tenantId });
+    if (status) q.andWhere('d.status = :status', { status });
+    const rows = await q.getRawMany();
+    return rows.map((r) => ({ ...r, value: Number(r.value) }));
+  }
+
+  async diariaStats(tenantId?: string): Promise<DiariaStats> {
+    const base = this.diariaRepo.createQueryBuilder('d');
+    if (tenantId) base.where('d.tenant_id = :tenantId', { tenantId });
+
+    const [pagas, pendentes] = await Promise.all([
+      base.clone().andWhere('d.status = :s', { s: DiariaStatus.PAGA }).select('COALESCE(SUM(d.value),0)', 'total').getRawOne(),
+      base.clone().andWhere('d.status = :s', { s: DiariaStatus.PENDENTE }).select('COALESCE(SUM(d.value),0)', 'total').addSelect('COUNT(*)', 'count').getRawOne(),
+    ]);
+
+    return {
+      totalRecebido: Number(pagas?.total ?? 0),
+      totalPendenteValor: Number(pendentes?.total ?? 0),
+      totalPendenteCount: Number(pendentes?.count ?? 0),
+    };
+  }
+
+  async registrarDiaria(driverId: string, referenceDate?: string, value?: number, status: DiariaStatus = DiariaStatus.PENDENTE): Promise<DriverDailyPayment> {
+    const motorista = await this.motoristaRepo.findOne({ where: { id: driverId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado');
+
+    let valorFinal = value;
+    if (valorFinal == null) {
+      const plano = await this.findActivePlan(motorista.tenantId);
+      if (!plano || (plano.billingType !== BillingType.DAILY_FEE && plano.billingType !== BillingType.HYBRID)) {
+        throw new BadRequestException('Motorista não está em um plano de cobrança por diária (DAILY_FEE/HYBRID) — informe o valor manualmente.');
+      }
+      valorFinal = Number(plano.value);
+    }
+
+    const diaria = this.diariaRepo.create({
+      tenantId: motorista.tenantId,
+      driverId,
+      referenceDate: referenceDate ?? new Date().toISOString().slice(0, 10),
+      value: valorFinal,
+      status,
+      paidAt: status === DiariaStatus.PAGA ? new Date() : null,
+    });
+    try {
+      return await this.diariaRepo.save(diaria);
+    } catch (err: any) {
+      if (err.code === '23505') throw new BadRequestException('Já existe uma diária registrada para este motorista nesta data.');
+      throw err;
+    }
+  }
+
+  async marcarDiariaPaga(id: string): Promise<DriverDailyPayment> {
+    const diaria = await this.diariaRepo.findOne({ where: { id } });
+    if (!diaria) throw new NotFoundException('Diária não encontrada');
+    diaria.status = DiariaStatus.PAGA;
+    diaria.paidAt = new Date();
+    return this.diariaRepo.save(diaria);
   }
 }

@@ -3,12 +3,10 @@ import { FileText, FileSpreadsheet, FileDown, Loader2, Printer, Mail } from "luc
 import { imprimirRelatorio, compartilharRelatorioPorEmail, corpoEmailTabela } from "../../../../lib/reportShare";
 import { listarPagamentos } from "../../../../services/payments.service";
 import { listarCorridas } from "../../../../services/corridas.service";
-import { listarMotoristas } from "../../../../services/motoristas.service";
 import { billingPlansService } from "../../../../services/billing-plans.service";
 import { getRoyaltyConfig, getFinancialSummary } from "../../../../services/franchisees.service";
 import { listarTransacoesRede, estatisticasCarteiras } from "../../../../services/wallets.service";
 import { estatisticasCorridas } from "../../../../services/corridas.service";
-import { gerarDiarias } from "../../../../services/financeiro-mock.service";
 import { fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -43,11 +41,10 @@ const RELATORIOS: Relatorio[] = [
     },
   },
   {
-    id: "diarias", titulo: "Diárias", descricao: "Histórico de diárias (dados ilustrativos — sem entidade própria no backend).",
+    id: "diarias", titulo: "Diárias", descricao: "Histórico de pagamentos de diária.",
     gerar: async (tenantId) => {
-      const { data } = await listarMotoristas({ tenantId, status: "ATIVO", limit: 300 });
-      const diarias = gerarDiarias(data.map((m) => ({ id: m.id, name: m.name, tenantId: m.tenantId })), 25, 14);
-      return { header: ["Motorista", "Data", "Valor", "Status"], rows: diarias.map((d) => [d.motoristaNome, fmtDateTime(d.data), d.valor.toFixed(2), d.status]) };
+      const diarias = await billingPlansService.listarDiarias(tenantId);
+      return { header: ["Motorista", "Data", "Valor", "Status"], rows: diarias.map((d) => [d.motoristaNome, fmtDateTime(d.referenceDate), d.value.toFixed(2), d.status]) };
     },
   },
   {

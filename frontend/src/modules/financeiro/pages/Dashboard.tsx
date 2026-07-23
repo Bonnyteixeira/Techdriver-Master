@@ -2,11 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Banknote, Wallet as WalletIcon, TrendingUp, Landmark, Calendar, Percent, Clock, PiggyBank } from "lucide-react";
 import { listarCorridas, estatisticasCorridas, Corrida, CorridasStats } from "../../../services/corridas.service";
 import { listarVeiculos, Veiculo, VeiculoCategoria } from "../../../services/veiculos.service";
-import { listarMotoristas } from "../../../services/motoristas.service";
 import { billingPlansService, SubscriptionWithDetails } from "../../../services/billing-plans.service";
 import { getFinancialSummary } from "../../../services/franchisees.service";
 import { estatisticasCarteiras, listarTransacoesRede, WalletStats } from "../../../services/wallets.service";
-import { gerarDiarias } from "../../../services/financeiro-mock.service";
 import { fmtBRL } from "../../../lib/utils";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -62,8 +60,8 @@ const FinanceiroDashboard: React.FC = () => {
       estatisticasCorridas(tenantId),
       listarCorridas({ tenantId, status: "FINALIZADA", limit: 500 }),
       listarVeiculos({ tenantId, limit: 300 }),
-      listarMotoristas({ tenantId, status: "ATIVO", limit: 300 }),
       billingPlansService.listarAssinaturas(tenantId),
+      billingPlansService.diariaStats(tenantId),
       estatisticasCarteiras(tenantId),
       listarTransacoesRede({ tenantId, type: "SAQUE", limit: 200 }),
       tenantId
@@ -71,12 +69,12 @@ const FinanceiroDashboard: React.FC = () => {
         : rede.tenants.length > 0
           ? Promise.all(rede.tenants.map((t) => getFinancialSummary(t.id).then((r) => r.royaltyEstimado as number).catch(() => 0))).then((v) => v.reduce((s, x) => s + x, 0))
           : Promise.resolve(0),
-    ]).then(([st, cData, vData, mData, subs, wStats, saques, royalties]) => {
+    ]).then(([st, cData, vData, subs, diariaStats, wStats, saques, royalties]) => {
       setStats(st);
       setCorridas(cData.data);
       setVeiculos(vData.data);
       setAssinaturas(subs);
-      setDiariasReceita(gerarDiarias(mData.data.map((m) => ({ id: m.id, name: m.name, tenantId: m.tenantId })), 25, 30).filter((d) => d.status === "PAGA").reduce((s, d) => s + d.valor, 0));
+      setDiariasReceita(diariaStats.totalRecebido);
       setWalletStats(wStats);
       setRepassesPendentes(saques.data.filter((tx) => tx.status === "PENDENTE").length);
       setRoyaltiesRecebidos(royalties);

@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { listarPagamentos } from "../../services/payments.service";
 import { listarCorridas } from "../../services/corridas.service";
-import { listarMotoristas } from "../../services/motoristas.service";
 import { billingPlansService } from "../../services/billing-plans.service";
 import { getFinancialSummary } from "../../services/franchisees.service";
 import { serviceCategoriesService } from "../../services/service-categories.service";
-import { gerarDiarias } from "../../services/financeiro-mock.service";
 import { montarReceitasAutomaticas, LinhaReceitaAutomatica, configuracoesControladoriaService } from "../../services/controladoria-mock.service";
 
 /** Monta as "Receitas/Despesas Automáticas" (Pagamentos/Assinaturas/Royalties/
@@ -25,7 +23,7 @@ export function useReceitasAutomaticas(tenantId: string | undefined, isMaster: b
     Promise.all([
       listarPagamentos({ tenantId, status: "APROVADO", limit: 500 }).catch(() => vazioPaginado),
       billingPlansService.listarAssinaturas(tenantId).catch(() => []),
-      listarMotoristas({ tenantId, status: "ATIVO", limit: 300 }).catch(() => vazioPaginado),
+      billingPlansService.listarDiarias(tenantId).catch(() => []),
       listarCorridas({ tenantId, limit: 500 }).catch(() => vazioPaginado),
       serviceCategoriesService.list(tenantId).catch(() => []),
       configuracoesControladoriaService.get(),
@@ -34,8 +32,8 @@ export function useReceitasAutomaticas(tenantId: string | undefined, isMaster: b
         : isMaster && tenants.length > 0
           ? Promise.all(tenants.map((t) => getFinancialSummary(t.id).then((r) => ({ tenantId: t.id, nomeTenant: t.name, valor: Number(r.royaltyEstimado) || 0 })).catch(() => ({ tenantId: t.id, nomeTenant: t.name, valor: 0 }))))
           : Promise.resolve([]),
-    ]).then(([payRes, subs, motRes, corrRes, categorias, config, royaltiesPorTenant]) => {
-      const diarias = gerarDiarias(motRes.data.map((m) => ({ id: m.id, name: m.name, tenantId: m.tenantId })), 25, 30);
+    ]).then(([payRes, subs, diariasRes, corrRes, categorias, config, royaltiesPorTenant]) => {
+      const diarias = diariasRes.map((d) => ({ id: d.id, motoristaId: d.driverId, motoristaNome: d.motoristaNome, tenantId: d.tenantId, data: d.referenceDate, valor: d.value, status: d.status }));
 
       const taxasFranquiaPorTenant = tenantId
         ? [{ tenantId, nomeTenant: isMaster ? (tenants.find((t) => t.id === tenantId)?.name ?? "Franquia") : "Sua Franquia", taxaImplantacao: config.taxaImplantacaoPadrao, taxaSuporte: config.taxaSuporteMensal }]

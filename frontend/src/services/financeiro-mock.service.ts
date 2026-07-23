@@ -1,16 +1,12 @@
-// Dados auxiliares do módulo Financeiro que ainda não têm suporte no backend.
-// Receitas, Assinaturas (planos/vínculos), Comissões, Royalties, Repasses e
-// Extrato são 100% reais (payments, wallets, billing-plans, franchisees).
-// O que falta:
-//  - Diárias: o modelo de cobrança DAILY_FEE existe (DriverBillingPlan), mas não
-//    há uma entidade que registre cada pagamento de diária individualmente —
-//    por isso é gerado de forma determinística (mesmo motorista = mesmo
-//    histórico, sem dado aleatório a cada render).
-//  - Forma de pagamento/parcelas de uma assinatura: DriverSubscription não tem
-//    esses campos — também determinístico, derivado do id da assinatura.
-//  - Configurações do módulo: sem endpoint próprio — localStorage, mesmo
-//    padrão já usado em Motoristas/Passageiros/Veículos/Corridas.
+// Diárias e forma de pagamento de assinatura agora são reais (ver
+// billing-plans.service.ts — DriverDailyPayment/DriverSubscription no backend).
+// O que resta aqui é só a configuração do módulo Financeiro, que segue o mesmo
+// padrão já usado em Motoristas/Passageiros/Veículos/Corridas: sem endpoint
+// próprio, persistida em localStorage.
 
+// Mantido só pelo tipo — controladoria-mock.service.ts ainda usa esse shape
+// para montar as receitas/despesas automáticas a partir de DiariaPagamento
+// real (billing-plans.service.ts), mapeado em modules/controladoria/hooks.ts.
 export type StatusDiaria = "PAGA" | "PENDENTE";
 
 export interface DiariaPagamento {
@@ -21,52 +17,6 @@ export interface DiariaPagamento {
   data: string;
   valor: number;
   status: StatusDiaria;
-}
-
-function hashSeed(str: string): number {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
-  return h;
-}
-
-/** Histórico determinístico de diárias dos últimos `dias` dias para cada motorista informado. */
-export function gerarDiarias(
-  motoristas: { id: string; name: string; tenantId: string }[],
-  valorDiaria = 25,
-  dias = 14
-): DiariaPagamento[] {
-  const hoje = new Date();
-  const registros: DiariaPagamento[] = [];
-  for (const m of motoristas) {
-    const seed = hashSeed(m.id);
-    for (let i = 0; i < dias; i++) {
-      // nem todo motorista paga diária todos os dias (~78% de cobertura, determinístico)
-      const diaSeed = (seed + i * 131) % 100;
-      if (diaSeed < 22) continue;
-      const data = new Date(hoje); data.setDate(hoje.getDate() - i);
-      const pendente = i === 0 && diaSeed % 5 === 0;
-      registros.push({
-        id: `diaria-${m.id}-${i}`,
-        motoristaId: m.id,
-        motoristaNome: m.name,
-        tenantId: m.tenantId,
-        data: data.toISOString(),
-        valor: valorDiaria,
-        status: pendente ? "PENDENTE" : "PAGA",
-      });
-    }
-  }
-  return registros.sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
-}
-
-export type FormaPagamentoAssinatura = "A_VISTA" | "DEBITO" | "CREDITO" | "PARCELADO";
-
-export function detalhePagamentoAssinatura(subscriptionId: string): { forma: FormaPagamentoAssinatura; parcelas: 1 | 2 | 3 | 4 } {
-  const seed = hashSeed(subscriptionId);
-  const formas: FormaPagamentoAssinatura[] = ["A_VISTA", "DEBITO", "CREDITO", "PARCELADO"];
-  const forma = formas[seed % formas.length];
-  const parcelas = (forma === "PARCELADO" ? (1 + (seed % 4)) : 1) as 1 | 2 | 3 | 4;
-  return { forma, parcelas };
 }
 
 export interface ConfiguracoesFinanceiro {

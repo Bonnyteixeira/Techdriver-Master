@@ -16,6 +16,7 @@ export interface BillingPlan {
 }
 
 export type SubscriptionStatus = "ATIVO" | "INATIVO" | "EXPIRADO" | "CANCELADO";
+export type SubscriptionPaymentMethod = "A_VISTA" | "DEBITO" | "CREDITO" | "PARCELADO";
 
 export interface DriverSubscription {
   id: string;
@@ -24,6 +25,8 @@ export interface DriverSubscription {
   startedAt: string;
   expiresAt: string | null;
   status: SubscriptionStatus;
+  paymentMethod: SubscriptionPaymentMethod;
+  installments: number;
 }
 
 export interface SubscriptionWithDetails extends DriverSubscription {
@@ -32,6 +35,25 @@ export interface SubscriptionWithDetails extends DriverSubscription {
   planoNome: string;
   planoValor: number;
   billingType: BillingType;
+}
+
+export type DiariaStatus = "PAGA" | "PENDENTE";
+
+export interface DiariaPagamento {
+  id: string;
+  tenantId: string;
+  driverId: string;
+  motoristaNome: string;
+  referenceDate: string;
+  value: number;
+  status: DiariaStatus;
+  paidAt: string | null;
+}
+
+export interface DiariaStats {
+  totalRecebido: number;
+  totalPendenteValor: number;
+  totalPendenteCount: number;
 }
 
 export const billingPlansService = {
@@ -60,8 +82,14 @@ export const billingPlansService = {
     return data.data;
   },
 
-  async criarAssinatura(driverId: string, planId: string, expiresAt?: string): Promise<DriverSubscription> {
-    const { data } = await api.post(`/billing-plans/subscriptions`, { driverId, planId, expiresAt });
+  async criarAssinatura(
+    driverId: string,
+    planId: string,
+    expiresAt?: string,
+    paymentMethod?: SubscriptionPaymentMethod,
+    installments?: number,
+  ): Promise<DriverSubscription> {
+    const { data } = await api.post(`/billing-plans/subscriptions`, { driverId, planId, expiresAt, paymentMethod, installments });
     return data.data;
   },
 
@@ -73,5 +101,25 @@ export const billingPlansService = {
   async listarAssinaturas(tenantId?: string): Promise<SubscriptionWithDetails[]> {
     const { data } = await api.get(`/billing-plans/subscriptions`, { params: { tenantId } });
     return data.data ?? [];
+  },
+
+  async listarDiarias(tenantId?: string, status?: DiariaStatus): Promise<DiariaPagamento[]> {
+    const { data } = await api.get(`/billing-plans/diarias`, { params: { tenantId, status } });
+    return data.data ?? [];
+  },
+
+  async diariaStats(tenantId?: string): Promise<DiariaStats> {
+    const { data } = await api.get(`/billing-plans/diarias/stats`, { params: { tenantId } });
+    return data.data;
+  },
+
+  async registrarDiaria(driverId: string, referenceDate?: string, value?: number): Promise<DiariaPagamento> {
+    const { data } = await api.post(`/billing-plans/diarias`, { driverId, referenceDate, value });
+    return data.data;
+  },
+
+  async pagarDiaria(id: string): Promise<DiariaPagamento> {
+    const { data } = await api.patch(`/billing-plans/diarias/${id}/pagar`);
+    return data.data;
   },
 };
