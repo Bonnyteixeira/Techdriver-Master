@@ -2,18 +2,41 @@ import React, { useEffect, useState } from "react";
 import { Car, CheckCircle2, XCircle, CalendarClock, Briefcase, Gift } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { getCorridasAnalytics, CorridasAnalyticsData } from "../../../../services/analytics-mock.service";
+import { getCorridasReal, CorridasRealData } from "../../../../services/analytics.service";
+import { corridasAgendadasService } from "../../../../services/corridas-mock.service";
+import { corridasCorporativasService } from "../../../../services/corporativo-mock.service";
+import { servicosPersonalizadosService, resumoServicos } from "../../../../services/servicos-personalizados-mock.service";
 import MiniBarChart from "../../../financeiro/components/MiniBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+
+interface Extras {
+  agendadas: number;
+  corporativas: number;
+  comServicosPersonalizados: number;
+}
+
+// Agendadas/Corporativas/Serviços Personalizados ainda não têm entidade
+// própria no backend — únicas partes não-reais desta tela.
+async function carregarExtras(tenantId: string | undefined): Promise<Extras> {
+  const [agendadas, corporativas, resumoServ] = await Promise.all([
+    corridasAgendadasService.list(tenantId),
+    corridasCorporativasService.list(tenantId),
+    servicosPersonalizadosService.list(tenantId).then(resumoServicos),
+  ]);
+  return { agendadas: agendadas.length, corporativas: corporativas.length, comServicosPersonalizados: resumoServ.corridasComServicos };
+}
 
 const CorridasAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
   const [loading, setLoading] = useState(true);
-  const [dados, setDados] = useState<CorridasAnalyticsData | null>(null);
+  const [dados, setDados] = useState<CorridasRealData | null>(null);
+  const [extras, setExtras] = useState<Extras | null>(null);
 
   useEffect(() => {
     setLoading(true);
-    getCorridasAnalytics(rede.tenantId).then(setDados).finally(() => setLoading(false));
+    Promise.all([getCorridasReal(rede.tenantId), carregarExtras(rede.tenantId)])
+      .then(([real, ext]) => { setDados(real); setExtras(ext); })
+      .finally(() => setLoading(false));
   }, [rede.tenantId]);
 
   return (
@@ -26,9 +49,9 @@ const CorridasAnalyticsPage: React.FC = () => {
         <StatTile icon={<Car size={18} />} label="Total de Corridas" value={loading ? "—" : dados!.total} accent="text-[#3C82FF]" />
         <StatTile icon={<CheckCircle2 size={18} />} label="Concluídas" value={loading ? "—" : dados!.concluidas} accent="text-emerald-400" />
         <StatTile icon={<XCircle size={18} />} label="Canceladas" value={loading ? "—" : dados!.canceladas} accent="text-rose-400" />
-        <StatTile icon={<CalendarClock size={18} />} label="Agendadas" value={loading ? "—" : dados!.agendadas} accent="text-amber-400" />
-        <StatTile icon={<Briefcase size={18} />} label="Corporativas" value={loading ? "—" : dados!.corporativas} accent="text-purple-400" />
-        <StatTile icon={<Gift size={18} />} label="Com Serviços Personalizados" value={loading ? "—" : dados!.comServicosPersonalizados} accent="text-sky-400" />
+        <StatTile icon={<CalendarClock size={18} />} label="Agendadas" value={loading ? "—" : extras!.agendadas} accent="text-amber-400" />
+        <StatTile icon={<Briefcase size={18} />} label="Corporativas" value={loading ? "—" : extras!.corporativas} accent="text-purple-400" />
+        <StatTile icon={<Gift size={18} />} label="Com Serviços Personalizados" value={loading ? "—" : extras!.comServicosPersonalizados} accent="text-sky-400" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">

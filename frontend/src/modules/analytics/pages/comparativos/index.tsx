@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { getComparativos, ComparativoFranquia } from "../../../../services/analytics-mock.service";
+import { getComparativos, ComparativoFranquia } from "../../../../services/analytics.service";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, SomenteMatrizAviso } from "../../components/shared";
 

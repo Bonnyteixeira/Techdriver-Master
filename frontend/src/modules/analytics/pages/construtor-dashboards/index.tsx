@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Copy, LayoutDashboard, Plus, Save, X } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { getExecutivo, ExecutivoData } from "../../../../services/analytics-mock.service";
+import { getExecutivo, ExecutivoData } from "../../../../services/analytics.service";
 import MiniBarChart from "../../../financeiro/components/MiniBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
@@ -44,7 +44,7 @@ const ConstrutorDashboardsPage: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
-    getExecutivo(rede.tenantId, rede.isMaster).then(setDados).finally(() => setLoading(false));
+    getExecutivo(rede.tenantId).then(setDados).finally(() => setLoading(false));
   }, [rede.tenantId, rede.isMaster]);
 
   const catalogoDisponivel = useMemo(() => CATALOGO.filter((c) => !c.master || rede.isMaster), [rede.isMaster]);

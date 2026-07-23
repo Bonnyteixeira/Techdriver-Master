@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Users, UserCheck, Wifi, Percent, XCircle, Star } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { getMotoristasAnalytics, MotoristasAnalyticsData } from "../../../../services/analytics-mock.service";
+import { getMotoristasAnalytics, MotoristasAnalyticsData } from "../../../../services/analytics.service";
 import MiniBarChart from "../../../financeiro/components/MiniBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
 

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ListChecks, CheckCircle2, Flag, XCircle, Clock, Hourglass, Timer } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { getOperacional, OperacionalData } from "../../../../services/analytics-mock.service";
+import { getOperacional, OperacionalData } from "../../../../services/analytics.service";
 import MiniBarChart from "../../../financeiro/components/MiniBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
 

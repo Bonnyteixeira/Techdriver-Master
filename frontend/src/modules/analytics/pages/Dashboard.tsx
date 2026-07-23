@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
-import { getExecutivo, ExecutivoData } from "../../../services/analytics-mock.service";
+import { getExecutivo, ExecutivoData } from "../../../services/analytics.service";
 import MiniBarChart from "../../financeiro/components/MiniBarChart";
 import { fmtBRL } from "../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../components/shared";
@@ -16,7 +16,7 @@ const AnalyticsDashboard: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
-    getExecutivo(rede.tenantId, rede.isMaster).then(setDados).finally(() => setLoading(false));
+    getExecutivo(rede.tenantId).then(setDados).finally(() => setLoading(false));
   }, [rede.tenantId, rede.isMaster]);
 
   return (

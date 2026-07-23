@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { getFranquiasAnalytics, FranquiasAnalyticsData } from "../../../../services/analytics-mock.service";
+import { getFranquiasAnalytics, FranquiasAnalyticsData } from "../../../../services/analytics.service";
 import MiniBarChart from "../../../financeiro/components/MiniBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, SomenteMatrizAviso, StatTile } from "../../components/shared";
 
