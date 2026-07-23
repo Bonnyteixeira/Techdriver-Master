@@ -22,7 +22,7 @@ export class NotificationsController {
     @Query('page') page = 1,
     @Query('limit') limit = 30,
   ) {
-    const result = await this.notificationsService.findAll(userId, tenantId ?? 'global', +page, +limit);
+    const result = await this.notificationsService.findAll(userId, tenantId, +page, +limit);
     return { success: true, ...result };
   }
 
@@ -39,7 +39,7 @@ export class NotificationsController {
     @CurrentUser('sub') userId: string,
     @CurrentUser('tenantId') tenantId: string,
   ) {
-    await this.notificationsService.markAllAsRead(userId, tenantId ?? 'global');
+    await this.notificationsService.markAllAsRead(userId, tenantId);
     return { success: true, message: 'Todas as notificações marcadas como lidas' };
   }
 }

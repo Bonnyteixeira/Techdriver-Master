@@ -6,6 +6,7 @@ import { UpdateCityDto } from './dto/update-city.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { CityStatus, CityType } from './entities/city.entity';
 
@@ -95,8 +96,9 @@ export class CitiesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body('tenantId') tenantId: string,
     @Body('reason') reason: string,
+    @CurrentUser('sub') userId: string,
   ) {
-    const data = await this.citiesService.transfer(id, tenantId, reason);
+    const data = await this.citiesService.transfer(id, tenantId, reason, userId);
     return { success: true, message: 'Cidade transferida', data };
   }
 

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, FindManyOptions } from 'typeorm';
+import { Repository } from 'typeorm';
 import { Contract, ContractStatus, ContractType } from './entities/contract.entity';
 import { CreateContractDto } from './dto/create-contract.dto';
 

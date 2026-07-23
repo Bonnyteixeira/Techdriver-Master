@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsEmail, IsEnum, IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TenantType } from '../entities/tenant.entity';
 
@@ -7,6 +7,11 @@ export class CreateTenantDto {
   @IsNotEmpty()
   @IsString()
   name: string;
+
+  @ApiPropertyOptional({ example: 'Franquia Catanduva LTDA' })
+  @IsOptional()
+  @IsString()
+  legalName?: string;
 
   @ApiPropertyOptional({ enum: TenantType, default: TenantType.FRANQUIA })
   @IsOptional()
@@ -18,6 +23,16 @@ export class CreateTenantDto {
   @IsString()
   document?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  stateRegistration?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  municipalRegistration?: string;
+
   @ApiProperty({ example: 'contato@franquiacatanduva.com.br' })
   @IsEmail()
   @IsNotEmpty()
@@ -28,10 +43,57 @@ export class CreateTenantDto {
   @IsString()
   contactPhone?: string;
 
+  // ─── Responsável legal ───
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  legalRepName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  legalRepCpf?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  legalRepRg?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsEmail()
+  legalRepEmail?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  legalRepPhone?: string;
+
+  // ─── Endereço ───
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  zipCode?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   address?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  addressNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  addressComplement?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  neighborhood?: string;
 
   @ApiPropertyOptional({ example: 'Catanduva' })
   @IsOptional()
@@ -43,13 +105,50 @@ export class CreateTenantDto {
   @IsString()
   state?: string;
 
+  // ─── Módulos & Permissões (wizard etapa 8) ───
+  @ApiPropertyOptional({ description: 'Mapa de módulos/itens liberados para esta franquia' })
+  @IsOptional()
+  @IsObject()
+  enabledModules?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
+
+  // ─── White Label / branding ───
+  @ApiPropertyOptional({ example: 'Driver Paulista' })
+  @IsOptional()
+  @IsString()
+  appName?: string;
+
   @ApiPropertyOptional({ example: '#0055FF' })
   @IsOptional()
   @IsString()
   primaryColor?: string;
 
+  @ApiPropertyOptional({ example: '#111111' })
+  @IsOptional()
+  @IsString()
+  secondaryColor?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  accentColor?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  fontFamily?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   logoUrl?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  iconUrl?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  splashUrl?: string;
 }

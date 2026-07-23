@@ -5,8 +5,11 @@ export class Setting {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ name: 'tenant_id' })
-  tenantId: string;
+  // NULL = configuração global da plataforma (usada por MASTER_ADMIN/SUPER_ADMIN, que não
+  // pertencem a nenhum tenant). Uma franquia com tenantId próprio pode sobrepor uma chave
+  // global com seu próprio valor — ver SettingsService.findAll().
+  @Column({ name: 'tenant_id', nullable: true })
+  tenantId: string | null;
 
   @Column()
   key: string;

@@ -9,13 +9,16 @@ import { UpdatePartnerDto } from './dto/update-partner.dto';
 import { PartnerCategory, PartnerStatus } from './entities/marketplace-partner.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 
 @ApiTags('Marketplace — Parceiros')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('marketplace')
 @Controller('marketplace/partners')
 export class MarketplaceController {
   constructor(private readonly marketplaceService: MarketplaceService) {}

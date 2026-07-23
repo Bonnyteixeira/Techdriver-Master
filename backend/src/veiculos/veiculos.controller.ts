@@ -8,13 +8,16 @@ import { CreateVeiculoDto } from './dto/create-veiculo.dto';
 import { UpdateVeiculoDto } from './dto/update-veiculo.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Role } from '../roles/roles.enum';
 import { VeiculoCategoria, VeiculoStatus } from './entities/veiculo.entity';
 
 @ApiTags('Veículos')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('veiculos')
 @Controller('veiculos')
 export class VeiculosController {
   constructor(private readonly veicService: VeiculosService) {}

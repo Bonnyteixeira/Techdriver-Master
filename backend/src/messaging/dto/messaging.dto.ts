@@ -1,6 +1,5 @@
 import { IsString, IsEnum, IsOptional, IsUUID, IsArray, MinLength, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ConversationType } from '../entities/conversation.entity';
 import { MessageType } from '../entities/message.entity';
 
 export class CreateDirectConversationDto {

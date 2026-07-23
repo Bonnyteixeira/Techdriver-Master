@@ -9,13 +9,16 @@ import { UpdateCupomDto } from './dto/update-cupom.dto';
 import { ValidarCupomDto } from './dto/validar-cupom.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Role } from '../roles/roles.enum';
 import { CupomStatus } from './entities/cupom.entity';
 
 @ApiTags('Cupons')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('marketing-promocoes')
 @Controller('cupons')
 export class CuponsController {
   constructor(private readonly service: CuponsService) {}

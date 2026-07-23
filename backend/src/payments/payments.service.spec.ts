@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Payment, PaymentStatus } from './entities/payment.entity';
 import { PaymentsService } from './payments.service';
+import { AsaasService } from './asaas.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 
@@ -11,6 +12,12 @@ import { BillingPlansService } from '../billing-plans/billing-plans.service';
 const mockRepo         = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn(), createQueryBuilder: jest.fn() };
 const mockAuditLogs    = { log: jest.fn() };
 const mockBillingPlans = { calculateCommission: jest.fn() };
+const mockAsaas = {
+  createPayment: jest.fn().mockResolvedValue({ id: 'asaas-pay-1', status: 'PENDING' }),
+  getPixQrCode: jest.fn().mockResolvedValue({ encodedImage: 'base64-fake', payload: 'pix-copia-cola' }),
+  refundPayment: jest.fn().mockResolvedValue({ id: 'asaas-pay-1', status: 'REFUNDED' }),
+  getPayment: jest.fn().mockResolvedValue({ id: 'asaas-pay-1', status: 'CONFIRMED' }),
+};
 
 const makePayment = (status: PaymentStatus, tenantId = 'tenant-A'): Partial<Payment> => ({
   id: 'pay-1',
@@ -31,6 +38,7 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       providers: [
         PaymentsService,
         { provide: getRepositoryToken(Payment), useValue: mockRepo },
+        { provide: AsaasService, useValue: mockAsaas },
         { provide: AuditLogsService, useValue: mockAuditLogs },
         { provide: BillingPlansService, useValue: mockBillingPlans },
       ],

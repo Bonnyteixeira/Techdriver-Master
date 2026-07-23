@@ -23,6 +23,9 @@ export class Tenant {
   @Column()
   name: string;
 
+  @Column({ name: 'legal_name', nullable: true })
+  legalName: string;
+
   @Column({ unique: true })
   slug: string;
 
@@ -35,14 +38,48 @@ export class Tenant {
   @Column({ nullable: true })
   document: string;
 
+  @Column({ name: 'state_registration', nullable: true })
+  stateRegistration: string;
+
+  @Column({ name: 'municipal_registration', nullable: true })
+  municipalRegistration: string;
+
   @Column({ name: 'contact_email' })
   contactEmail: string;
 
   @Column({ name: 'contact_phone', nullable: true })
   contactPhone: string;
 
+  // Responsável legal da operação (RN-FRQ / wizard de implantação — doc/FRANCHISE_OPERATION_MANUAL.md)
+  @Column({ name: 'legal_rep_name', nullable: true })
+  legalRepName: string;
+
+  @Column({ name: 'legal_rep_cpf', nullable: true })
+  legalRepCpf: string;
+
+  @Column({ name: 'legal_rep_rg', nullable: true })
+  legalRepRg: string;
+
+  @Column({ name: 'legal_rep_email', nullable: true })
+  legalRepEmail: string;
+
+  @Column({ name: 'legal_rep_phone', nullable: true })
+  legalRepPhone: string;
+
+  @Column({ name: 'zip_code', nullable: true })
+  zipCode: string;
+
   @Column({ nullable: true })
   address: string;
+
+  @Column({ name: 'address_number', nullable: true })
+  addressNumber: string;
+
+  @Column({ name: 'address_complement', nullable: true })
+  addressComplement: string;
+
+  @Column({ nullable: true })
+  neighborhood: string;
 
   @Column({ nullable: true })
   city: string;
@@ -52,6 +89,10 @@ export class Tenant {
 
   @Column({ default: 'BR' })
   country: string;
+
+  // Módulos/subpáginas liberados para esta franquia — { [moduloId]: { habilitado, itens: { [item]: boolean } } }
+  @Column({ name: 'enabled_modules', type: 'jsonb', nullable: true, default: {} })
+  enabledModules: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
 
   @Column({ name: 'app_name', nullable: true })
   appName: string;

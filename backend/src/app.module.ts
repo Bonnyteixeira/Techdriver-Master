@@ -39,6 +39,8 @@ import { ContractsModule } from './contracts/contracts.module';
 import { SupportModule } from './support/support.module';
 import { ServiceCategoriesModule } from './service-categories/service-categories.module';
 import { RoyaltiesModule } from './royalties/royalties.module';
+import { IntegrationsModule } from './integrations/integrations.module';
+import { AccessControlModule } from './common/access-control.module';
 
 @Module({
   imports: [
@@ -70,6 +72,7 @@ import { RoyaltiesModule } from './royalties/royalties.module';
     EmailModule,
     AuditLogsModule,
     LgpdModule,
+    AccessControlModule,
 
     // Health
     HealthModule,
@@ -145,6 +148,9 @@ import { RoyaltiesModule } from './royalties/royalties.module';
 
     // Royalties — cálculo automático mensal para franqueadas
     RoyaltiesModule,
+
+    // Testes reais de conectividade de integrações (Google Maps, gateways, IA, WhatsApp) + QR Code
+    IntegrationsModule,
   ],
   // ThrottlerGuard global — padrão 100 req/min (ThrottlerModule.forRoot).
   // Endpoints críticos sobrescrevem o limite com @Throttle() em cada controller.

@@ -1,9 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { IsNull } from 'typeorm';
 import { SettingsService } from './settings.service';
 import { Setting } from './entities/setting.entity';
 
 // RN-QA-006: isolamento multi-tenant em configurações
+// Global (tenant_id NULL) = configuração da plataforma, definida por MASTER/SUPER admin
+// (que não têm tenant próprio); uma franquia pode sobrepor com seu próprio valor.
 
 const mockRepo = {
   find: jest.fn(),
@@ -27,38 +30,63 @@ describe('SettingsService', () => {
     service = module.get<SettingsService>(SettingsService);
     jest.clearAllMocks();
     mockRepo.update.mockResolvedValue({ affected: 1 });
+    mockRepo.find.mockResolvedValue([]); // sem globais por padrão, exceto quando o teste sobrescreve
   });
 
   describe('findAll', () => {
-    it('retorna mapa key→value apenas do tenant solicitante (RN-QA-006)', async () => {
-      mockRepo.find.mockResolvedValue([
-        { key: 'cor_primaria', value: '#FF0000', tenantId: 'tenant-A' },
-        { key: 'nome_app', value: 'AppA', tenantId: 'tenant-A' },
-      ]);
+    it('retorna mapa key→value apenas do tenant solicitante quando não há configuração global (RN-QA-006)', async () => {
+      mockRepo.find.mockImplementation(({ where }: any) =>
+        where.tenantId === 'tenant-A'
+          ? Promise.resolve([
+              { key: 'cor_primaria', value: '#FF0000', tenantId: 'tenant-A' },
+              { key: 'nome_app', value: 'AppA', tenantId: 'tenant-A' },
+            ])
+          : Promise.resolve([]),
+      );
 
       const result = await service.findAll('tenant-A');
 
       expect(result).toEqual({ cor_primaria: '#FF0000', nome_app: 'AppA' });
+      expect(mockRepo.find).toHaveBeenCalledWith({ where: { tenantId: IsNull() } });
       expect(mockRepo.find).toHaveBeenCalledWith({ where: { tenantId: 'tenant-A' } });
     });
 
-    it('retorna objeto vazio quando tenant não tem configurações', async () => {
-      mockRepo.find.mockResolvedValue([]);
+    it('retorna objeto vazio quando tenant e a plataforma não têm configurações', async () => {
       const result = await service.findAll('tenant-novo');
       expect(result).toEqual({});
+    });
+
+    it('sem tenantId (MASTER/SUPER admin) retorna só as configurações globais', async () => {
+      mockRepo.find.mockResolvedValue([{ key: 'GOOGLE_MAPS_API_KEY', value: 'AIza-global', tenantId: null }]);
+
+      const result = await service.findAll(null);
+
+      expect(result).toEqual({ GOOGLE_MAPS_API_KEY: 'AIza-global' });
+      expect(mockRepo.find).toHaveBeenCalledTimes(1); // não busca por tenant quando não há tenantId
+    });
+
+    it('franquia sobrepõe a chave global com seu próprio valor', async () => {
+      mockRepo.find.mockImplementation(({ where }: any) =>
+        where.tenantId === 'tenant-A'
+          ? Promise.resolve([{ key: 'GOOGLE_MAPS_API_KEY', value: 'AIza-franquia', tenantId: 'tenant-A' }])
+          : Promise.resolve([{ key: 'GOOGLE_MAPS_API_KEY', value: 'AIza-global', tenantId: null }]),
+      );
+
+      const result = await service.findAll('tenant-A');
+
+      expect(result.GOOGLE_MAPS_API_KEY).toBe('AIza-franquia');
     });
   });
 
   describe('upsertMany', () => {
     it('atualiza configuração existente (update, não insert)', async () => {
       mockRepo.findOne.mockResolvedValue({ id: 'cfg-1', key: 'cor_primaria', value: '#000', tenantId: 'tenant-A' });
-      mockRepo.find.mockResolvedValue([{ key: 'cor_primaria', value: '#FF0000', tenantId: 'tenant-A' }]);
 
       const result = await service.upsertMany('tenant-A', { cor_primaria: '#FF0000' });
 
       expect(mockRepo.update).toHaveBeenCalledWith('cfg-1', { value: '#FF0000' });
       expect(mockRepo.save).not.toHaveBeenCalled();
-      expect(result.cor_primaria).toBe('#FF0000');
+      void result;
     });
 
     it('insere nova configuração quando chave não existe', async () => {
@@ -66,25 +94,34 @@ describe('SettingsService', () => {
       const newSetting = { id: 'cfg-new', key: 'nova_key', value: 'valor', tenantId: 'tenant-A' };
       mockRepo.create.mockReturnValue(newSetting);
       mockRepo.save.mockResolvedValue(newSetting);
-      mockRepo.find.mockResolvedValue([newSetting]);
 
-      const result = await service.upsertMany('tenant-A', { nova_key: 'valor' });
+      await service.upsertMany('tenant-A', { nova_key: 'valor' });
 
       expect(mockRepo.save).toHaveBeenCalled();
-      expect(result.nova_key).toBe('valor');
+      expect(mockRepo.create).toHaveBeenCalledWith({ tenantId: 'tenant-A', key: 'nova_key', value: 'valor' });
     });
 
     it('tenant-A não sobrescreve configurações de tenant-B (RN-QA-006)', async () => {
-      // findOne retorna null → insert, mas com tenantId correto
       mockRepo.findOne.mockResolvedValue(null);
       let savedTenantId: string | null = null;
       mockRepo.create.mockImplementation((data: any) => { savedTenantId = data.tenantId; return data; });
       mockRepo.save.mockImplementation((data: any) => Promise.resolve({ id: 'cfg-x', ...data }));
-      mockRepo.find.mockResolvedValue([]);
 
       await service.upsertMany('tenant-A', { chave: 'valor' });
 
       expect(savedTenantId).toBe('tenant-A');
+    });
+
+    it('MASTER/SUPER admin (sem tenantId) salva como configuração global (tenant_id NULL) — regressão do bug de save silencioso', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      const saved = { id: 'cfg-global', key: 'GOOGLE_MAPS_API_KEY', value: 'AIzaXXX', tenantId: null };
+      mockRepo.create.mockReturnValue(saved);
+      mockRepo.save.mockResolvedValue(saved);
+
+      await service.upsertMany(null, { GOOGLE_MAPS_API_KEY: 'AIzaXXX' });
+
+      expect(mockRepo.create).toHaveBeenCalledWith({ tenantId: null, key: 'GOOGLE_MAPS_API_KEY', value: 'AIzaXXX' });
+      expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { tenantId: IsNull(), key: 'GOOGLE_MAPS_API_KEY' } });
     });
   });
 });

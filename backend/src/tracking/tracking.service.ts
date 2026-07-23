@@ -47,9 +47,10 @@ export class TrackingService {
   async getDriversOnline(tenantId?: string): Promise<{ driverId: string; lat: number; lng: number; recordedAt: Date }[]> {
     const cutoff = new Date(Date.now() - 5 * 60 * 1000); // last 5 min
     const q = this.repo.createQueryBuilder('l')
-      .select('DISTINCT ON (l.driver_id) l.driver_id', 'driverId')
-      .addSelect('l.lat', 'lat')
-      .addSelect('l.lng', 'lng')
+      .distinctOn(['l.driver_id'])
+      .select('l.driver_id', 'driverId')
+      .addSelect('l.latitude', 'lat')
+      .addSelect('l.longitude', 'lng')
       .addSelect('l.recorded_at', 'recordedAt')
       .where('l.recorded_at >= :cutoff', { cutoff })
       .orderBy('l.driver_id')

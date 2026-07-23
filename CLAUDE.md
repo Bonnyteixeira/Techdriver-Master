@@ -10,7 +10,27 @@ The monorepo has two deployable apps:
 - `backend/` — NestJS REST API + WebSocket (port 3001)
 - `frontend/` (root `vite.config.ts`) — React admin panel / Painel Master (port 5173)
 
-A unified Expo/React Native mobile app (passenger + driver) is planned but not yet started — the previous `mobile/` scaffold was removed.
+A unified Expo/React Native mobile app (passenger + driver) is planned but not yet started — the previous `mobile/` scaffold was removed. Mobile work is intentionally last on the roadmap (see `doc/ROADMAP.md`) — it depends on the admin-panel modules being wired to real APIs first.
+
+### Product documentation (`doc/`)
+
+`doc/` holds the authoritative **product/business** spec (PRD, architecture, business rules, DB schema, permissions matrix, integrations, financial rules, security, testing strategy, API spec, deploy, monitoring, mobile spec, master-panel spec, franchise manual, events catalog). Some filenames on disk are Windows-8.3-truncated (e.g. `DEPLOY~1.MD`, `MASTER~1.MD`) — open them to find the real title, don't guess from the filename.
+
+The product docs describe a broader/aspirational target than what's implemented today, and disagree with the actual code in a few places. **When code and `doc/` conflict, the code is authoritative** for engineering decisions — see the reconciliation checklist in `doc/ROADMAP.md` Fase 0 (ORM is TypeORM, not the Prisma the DB doc mentions; the roles enum below is canonical, not the three different role lists in the permissions docs; the ride-lifecycle enum below is canonical). Don't silently follow a doc detail that contradicts the running code — flag it and check `doc/ROADMAP.md` first.
+
+### Current implementation status (frontend ↔ backend)
+
+The admin panel ships **30 feature modules** (`frontend/src/modules/*`, routed in `frontend/src/routes/index.tsx`), but most are not yet wired to the real API:
+
+- **Real** (uses real backend services throughout): `categorias`, **`franquias`** (Listagem, Detalhes and the full 11-step Cadastro wizard are wired end-to-end — `/master/franchises`, `/tenants/:id`, `/franchisees/royalty/:tenantId`, `/master/tenants/:id/settings`, `/master/integrations/*`, `/users`, `/audit-logs`. The `Tenant`, `FranchiseeRoyalty` and `DriverBillingPlan` entities were extended — not the frontend cut down — to match what the wizard/doc actually need; see `doc/ROADMAP.md` Fase 2 item 1 for the full field list). Connectivity tests for every integration provider (Google Maps, Asaas/Mercado Pago/Pagar.me/Stripe, OpenAI/Anthropic/Gemini/OpenRouter, Evolution API/Z-API/Meta Cloud API) call the real provider API via `backend/src/integrations/` — no simulated success. WhatsApp QR pairing is real for Evolution API and Z-API (create/connect instance, poll connection state); Meta Cloud API and unlisted ("Outro") providers honestly report that QR/auto-test isn't applicable to them, since there's no generic way to validate an unspecified API. `Tenant.enabledModules` is enforced by `ModuleAccessGuard` (`backend/src/common/guards/module-access.guard.ts`) on every controller that maps 1:1 to a wizard module id and already exists (`motoristas`, `veiculos`, `passageiros`, `corridas`, `service-categories`→`categorias`, `payments`→`pagamentos`, `contracts`→`juridico-contratos`, `cupons`→`marketing-promocoes`, `marketplace`); Matrix-level roles always bypass it, and a tenant with no `enabledModules` configured (legacy/never ran the wizard) is left fully open rather than locked out. Wizard modules with no backend controller yet (RH, contabilidade, etc.) simply have nothing to guard — that's the Fase 3 backlog, not a permission gap.
+- **Misto** (core CRUD is real, advanced tabs still use a local `*-mock.service.ts`): `motoristas`, `veiculos`, `passageiros`, `corridas-tempo-real`, `financeiro`, `pagamentos`, `cupons`, `central-atendimento`, `central-comunicacao`, `central-suporte`, `central-operacional-live`, `dashboard-corporativo`, `controladoria`, `ia-insights`, `seguranca-risco`, `marketplace`.
+- **Mock/protótipo** (no real backend calls at all): `analytics`, `central-despacho`, `central-notificacoes`, `contabilidade`, `juridico-contratos`, `multi-empresa`, `plataforma-integracoes` (except the Google Maps key, see below), `recursos-humanos`, `servicos-personalizados`, `cercas-geograficas`, `tarifas-dinamicas`, `mapa-calor`.
+
+Several backend modules are fully implemented and migrated but still have **no (or only a partial) frontend consumer**: `master` (tenants/franchises/white-labels/financial CRUD now consumed by `franquias`; dashboard/financial-global endpoints still unused by `dashboard-corporativo`/`financeiro`), `contracts`, `pricing-rules`, `ratings`, `branding`, `ai`, `lgpd`, `siem`, `i18n`. `audit-logs` had a service+entity but **no controller** — a thin `AuditLogsController` (`GET /audit-logs?tenantId=`) was added to expose the existing `findAll` and is now consumed by the `franquias` Detalhes auditoria tab. Prefer wiring/exposing what already exists before writing new backend code for an equivalent feature — see `doc/ROADMAP.md` Fase 2 vs Fase 3.
+
+The Google Maps integration is the one exception inside `plataforma-integracoes`: the global-key form (`modules/plataforma-integracoes/pages/google-maps`) is fully real — it reads/writes `GOOGLE_MAPS_API_KEY` via `settingsService` → `GET/PUT /settings` (tenant-scoped `settings` table, already migrated), and every map-rendering page across the app reads that same key. No backend work is needed to use it — just start the stack and paste the key in that screen.
+
+For the full phased plan (reconciliation → wiring existing backend → new backend modules → mobile), see **`doc/ROADMAP.md`**.
 
 ---
 
@@ -101,4 +121,6 @@ WebSocket via `socket.io` / `@nestjs/websockets`. The frontend connects through 
 `TenantType` enum (in `backend/src/tenants/entities/tenant.entity.ts`): `PROPRIA` (own unit), `FRANQUIA` (franchise), `WHITE_LABEL`. White Label tenants carry branding fields (`appName`, `primaryColor`, `logoUrl`, etc.).
 
 ### Database
-PostgreSQL via TypeORM. `synchronize: false` — all schema changes go through migration files in `backend/src/database/migrations/`. Config at `backend/src/database/typeorm.config.ts`.
+PostgreSQL via TypeORM. `synchronize: false` — all schema changes go through migration files in `backend/src/database/migrations/`. Config at `backend/src/database/typeorm.config.ts`. **`backend/src/database/seeds/run-seeds.ts` reuses this same config** — it does not, and must never again, open its own `synchronize: true` DataSource (that's what silently drifted the schema away from the entities for a long time; see `doc/ROADMAP.md` "Saneamento do backend"). Always run `npm run migration:run` before `npm run seed`.
+
+As of 2026-07-23 the full schema was reconciled against every entity (0 divergences confirmed by an entity ↔ `information_schema.columns` scan) and the whole backend passes clean: `tsc`, `nest build`, all 22 test suites (282 tests), every GET route hit live, and a full controller route-order audit. If you add or rename a `@Column` on an entity, write the matching migration in the same change — don't rely on `synchronize` locally, since the actual runtime here never uses it.

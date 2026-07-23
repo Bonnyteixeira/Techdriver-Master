@@ -1,5 +1,168 @@
 import api from './api';
 
+export type TenantType = "PROPRIA" | "FRANQUIA" | "WHITE_LABEL";
+export type TenantStatus = "PENDENTE" | "EM_ANALISE" | "ATIVO" | "SUSPENSO" | "BLOQUEADO" | "ENCERRADO";
+
+export interface Tenant {
+  id: string;
+  name: string;
+  legalName?: string | null;
+  slug: string;
+  tenantType: TenantType;
+  status: TenantStatus;
+  document?: string | null;
+  stateRegistration?: string | null;
+  municipalRegistration?: string | null;
+  contactEmail: string;
+  contactPhone?: string | null;
+  legalRepName?: string | null;
+  legalRepCpf?: string | null;
+  legalRepRg?: string | null;
+  legalRepEmail?: string | null;
+  legalRepPhone?: string | null;
+  zipCode?: string | null;
+  address?: string | null;
+  addressNumber?: string | null;
+  addressComplement?: string | null;
+  neighborhood?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country: string;
+  enabledModules?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }> | null;
+  appName?: string | null;
+  logoUrl?: string | null;
+  iconUrl?: string | null;
+  splashUrl?: string | null;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor?: string | null;
+  fontFamily: string;
+  suspensionReason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  meta: { total: number; page: number; limit: number; totalPages: number };
+}
+
+export interface CreateTenantPayload {
+  name: string;
+  legalName?: string;
+  tenantType?: TenantType;
+  document?: string;
+  stateRegistration?: string;
+  municipalRegistration?: string;
+  contactEmail: string;
+  contactPhone?: string;
+  legalRepName?: string;
+  legalRepCpf?: string;
+  legalRepRg?: string;
+  legalRepEmail?: string;
+  legalRepPhone?: string;
+  zipCode?: string;
+  address?: string;
+  addressNumber?: string;
+  addressComplement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  enabledModules?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
+  appName?: string;
+  primaryColor?: string;
+  secondaryColor?: string;
+  accentColor?: string;
+  fontFamily?: string;
+  logoUrl?: string;
+  iconUrl?: string;
+  splashUrl?: string;
+}
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string | null;
+  role: string;
+  status: string;
+  tenantId?: string | null;
+  lastLoginAt?: string | null;
+  mfaEnabled: boolean;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  tenantId?: string | null;
+  userId?: string | null;
+  action: string;
+  resource?: string | null;
+  resourceId?: string | null;
+  ip?: string | null;
+  createdAt: string;
+}
+
+// ─── Tenants / Franquias (via /master, restrito a MASTER_ADMIN/SUPER_ADMIN/AUDITOR_ADMIN) ───
+
+export async function listFranchises(params?: { page?: number; limit?: number }): Promise<PaginatedResponse<Tenant>> {
+  const { data } = await api.get('/master/franchises', { params });
+  return data as PaginatedResponse<Tenant>;
+}
+
+export async function getTenant(id: string): Promise<Tenant> {
+  const { data } = await api.get(`/tenants/${id}`);
+  return data.data as Tenant;
+}
+
+export async function createFranchise(payload: CreateTenantPayload): Promise<Tenant> {
+  const { data } = await api.post('/master/franchises', payload);
+  return data.data as Tenant;
+}
+
+export async function updateTenant(id: string, payload: Partial<CreateTenantPayload>): Promise<Tenant> {
+  const { data } = await api.patch(`/master/tenants/${id}`, payload);
+  return data.data as Tenant;
+}
+
+export async function activateTenant(id: string): Promise<Tenant> {
+  const { data } = await api.patch(`/master/tenants/${id}/activate`);
+  return data.data as Tenant;
+}
+
+export async function suspendTenant(id: string, reason: string): Promise<Tenant> {
+  const { data } = await api.patch(`/master/tenants/${id}/suspend`, { reason });
+  return data.data as Tenant;
+}
+
+export async function blockTenant(id: string, reason: string): Promise<Tenant> {
+  const { data } = await api.patch(`/master/tenants/${id}/block`, { reason });
+  return data.data as Tenant;
+}
+
+export async function deleteTenant(id: string): Promise<void> {
+  await api.delete(`/master/tenants/${id}`);
+}
+
+// ─── Usuários administradores da franquia ───
+
+export async function listTenantUsers(tenantId: string): Promise<AdminUser[]> {
+  const { data } = await api.get('/users', { params: { tenantId, limit: 100 } });
+  return (data.data ?? []) as AdminUser[];
+}
+
+export async function createFranchiseAdmin(payload: { name: string; email: string; phone?: string; password: string; tenantId: string }): Promise<AdminUser> {
+  const { data } = await api.post('/users', { ...payload, role: 'FRANCHISEE' });
+  return data.data as AdminUser;
+}
+
+// ─── Auditoria ───
+
+export async function listAuditLogs(tenantId: string, page = 1, limit = 20): Promise<PaginatedResponse<AuditLogEntry>> {
+  const { data } = await api.get('/audit-logs', { params: { tenantId, page, limit } });
+  return data as PaginatedResponse<AuditLogEntry>;
+}
+
 export interface FranchiseeStats {
   tenantId: string;
   totalCorridas: number;
@@ -18,6 +181,12 @@ export interface FranchiseeRoyalty {
   percentual?: number;
   fixedAmount?: number;
   minAmount?: number;
+  setupFee?: number;
+  monthlyFee?: number;
+  contractTerm?: string | null;
+  startDate?: string | null;
+  renewalDate?: string | null;
+  autoRenew?: boolean;
   active: boolean;
 }
 
@@ -39,9 +208,64 @@ export async function configurarRoyalty(tenantId: string, payload: {
   royaltyType: "PERCENTUAL" | "FIXED" | "HYBRID";
   percentual?: number;
   fixedAmount?: number;
+  setupFee?: number;
+  monthlyFee?: number;
+  contractTerm?: string;
+  startDate?: string;
+  renewalDate?: string;
+  autoRenew?: boolean;
   active?: boolean;
 }): Promise<FranchiseeRoyalty> {
   const { data } = await api.patch(`/franchisees/royalty/${tenantId}`, payload);
+  return data.data;
+}
+
+// ─── Configurações/integrações por franquia (Matriz configurando qualquer tenant) ───
+
+export async function getTenantSettings(tenantId: string): Promise<Record<string, string>> {
+  const { data } = await api.get(`/master/tenants/${tenantId}/settings`);
+  return data.data ?? {};
+}
+
+export async function putTenantSettings(tenantId: string, updates: Record<string, string>): Promise<Record<string, string>> {
+  const { data } = await api.put(`/master/tenants/${tenantId}/settings`, updates);
+  return data.data ?? {};
+}
+
+export async function testGoogleMapsKey(apiKey: string): Promise<{ valid: boolean; message: string }> {
+  const { data } = await api.post('/master/integrations/google-maps/test', { apiKey });
+  return data.data;
+}
+
+export interface GoogleMapsApiCheck { name: string; valid: boolean; message: string }
+
+export async function testGoogleMapsApis(apiKey: string): Promise<GoogleMapsApiCheck[]> {
+  const { data } = await api.post('/master/integrations/google-maps/test-apis', { apiKey });
+  return data.data;
+}
+
+export async function testGatewayKey(provider: string, apiKey: string, ambiente: string): Promise<{ valid: boolean; message: string }> {
+  const { data } = await api.post('/master/integrations/gateway/test', { provider, apiKey, ambiente });
+  return data.data;
+}
+
+export async function testAIKey(provider: string, apiKey: string): Promise<{ valid: boolean; message: string }> {
+  const { data } = await api.post('/master/integrations/ai/test', { provider, apiKey });
+  return data.data;
+}
+
+export async function testWhatsAppKey(provider: string, urlBase: string, apiKey: string): Promise<{ valid: boolean; message: string }> {
+  const { data } = await api.post('/master/integrations/whatsapp/test', { provider, urlBase, apiKey });
+  return data.data;
+}
+
+export async function gerarWhatsAppQr(provider: string, urlBase: string, apiKey: string, instanceName: string): Promise<{ available: boolean; qrCodeBase64?: string; message: string }> {
+  const { data } = await api.post('/master/integrations/whatsapp/qr', { provider, urlBase, apiKey, instanceName });
+  return data.data;
+}
+
+export async function statusWhatsAppQr(provider: string, urlBase: string, apiKey: string, instanceName: string): Promise<{ connected: boolean; state: string }> {
+  const { data } = await api.get('/master/integrations/whatsapp/qr-status', { params: { provider, urlBase, apiKey, instanceName } });
   return data.data;
 }
 

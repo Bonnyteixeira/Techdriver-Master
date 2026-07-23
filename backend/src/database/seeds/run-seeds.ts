@@ -1,47 +1,24 @@
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
-import * as dotenv from 'dotenv';
 
 // Entities
 import { User } from '../../users/entities/user.entity';
 import { Tenant, TenantType, TenantStatus } from '../../tenants/entities/tenant.entity';
-import { Motorista } from '../../motoristas/entities/motorista.entity';
-import { Passageiro } from '../../passageiros/entities/passageiro.entity';
-import { Veiculo } from '../../veiculos/entities/veiculo.entity';
-import { Corrida } from '../../corridas/entities/corrida.entity';
-import { City } from '../../cities/entities/city.entity';
-import { Rating } from '../../ratings/entities/rating.entity';
-import { Wallet } from '../../wallets/entities/wallet.entity';
-import { WalletTransaction } from '../../wallets/entities/wallet-transaction.entity';
-import { Payment } from '../../payments/entities/payment.entity';
-import { Location } from '../../tracking/entities/location.entity';
-import { Notification } from '../../notifications/entities/notification.entity';
 import { Role } from '../../roles/roles.enum';
+import { typeOrmConfig } from '../typeorm.config';
 
-dotenv.config();
-
-const dataSource = new DataSource({
-  type: 'postgres',
-  host: process.env.DB_HOST || 'localhost',
-  port: parseInt(process.env.DB_PORT || '5432'),
-  username: process.env.DB_USERNAME || 'techdriver',
-  password: process.env.DB_PASSWORD || 'techdriver_password',
-  database: process.env.DB_NAME || 'techdriver_db',
-  // Registra TODAS as entidades para criar as tabelas via synchronize
-  entities: [
-    User, Tenant, Motorista, Passageiro, Veiculo, Corrida,
-    City, Rating, Wallet, WalletTransaction, Payment, Location, Notification,
-  ],
-  synchronize: true,
-  logging: false,
-});
+// Mesma config usada pelo app e pelas migrations (synchronize: false) — o seed depende de
+// `npm run migration:run` já ter criado o schema. Uma DataSource própria com
+// `synchronize: true` era usada aqui antes, o que alterava o schema por fora do histórico
+// de migrations e causava divergência de tipos de coluna (ex.: users.tenant_id
+// varchar vs. uuid) toda vez que o seed rodava — nunca mais.
+const dataSource = new DataSource(typeOrmConfig);
 
 async function runSeeds() {
   console.log('\n🌱 Iniciando seeds do TechDriver...\n');
 
   await dataSource.initialize();
-  console.log('✅ Banco de dados conectado');
-  console.log('✅ Tabelas sincronizadas (synchronize: true)\n');
+  console.log('✅ Banco de dados conectado (schema gerenciado por migrations, não por synchronize)\n');
 
   const tenantRepo = dataSource.getRepository(Tenant);
   const userRepo   = dataSource.getRepository(User);

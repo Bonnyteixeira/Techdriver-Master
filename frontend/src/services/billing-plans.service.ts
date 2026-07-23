@@ -8,6 +8,8 @@ export interface BillingPlan {
   name: string;
   billingType: BillingType;
   value: number;
+  secondaryValue?: number | null;
+  paymentConfig?: Record<string, unknown> | null;
   active: boolean;
   createdAt: string;
   updatedAt?: string;

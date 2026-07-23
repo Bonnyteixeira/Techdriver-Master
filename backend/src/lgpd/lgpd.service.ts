@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { ConsentRecord } from './entities/consent-record.entity';
-import { LgpdRequest, LgpdRequestType, LgpdRequestStatus } from './entities/lgpd-request.entity';
+import { LgpdRequest, LgpdRequestType } from './entities/lgpd-request.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 @Injectable()

@@ -31,6 +31,26 @@ export class FranchiseeRoyalty {
   @Column({ name: 'fixed_amount', type: 'decimal', precision: 10, scale: 2, default: 0 })
   fixedAmount: number;
 
+  // ─── Contrato comercial franquia <-> Matriz (wizard etapa "Contrato Comercial") ───
+  @Column({ name: 'setup_fee', type: 'decimal', precision: 10, scale: 2, default: 0 })
+  setupFee: number;
+
+  // Mensalidade de plataforma — distinta do fixedAmount do royalty (que é o componente fixo da fórmula de cálculo).
+  @Column({ name: 'monthly_fee', type: 'decimal', precision: 10, scale: 2, default: 0 })
+  monthlyFee: number;
+
+  @Column({ name: 'contract_term', nullable: true })
+  contractTerm: string;
+
+  @Column({ name: 'start_date', type: 'date', nullable: true })
+  startDate: string;
+
+  @Column({ name: 'renewal_date', type: 'date', nullable: true })
+  renewalDate: string;
+
+  @Column({ name: 'auto_renew', default: false })
+  autoRenew: boolean;
+
   @Column({ default: true })
   active: boolean;
 

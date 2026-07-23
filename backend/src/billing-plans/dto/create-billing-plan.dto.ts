@@ -1,5 +1,5 @@
-import { IsString, IsNumber, IsEnum, IsOptional, IsBoolean, Min } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsString, IsNumber, IsEnum, IsOptional, IsBoolean, IsObject, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BillingType } from '../entities/driver-billing-plan.entity';
 
 export class CreateBillingPlanDto {
@@ -15,6 +15,17 @@ export class CreateBillingPlanDto {
   @IsNumber()
   @Min(0)
   value: number;
+
+  @ApiPropertyOptional({ description: 'Segundo valor, usado apenas em HYBRID' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  secondaryValue?: number;
+
+  @ApiPropertyOptional({ description: 'Meios de pagamento, parcelamento e repasse de juros configurados no wizard' })
+  @IsOptional()
+  @IsObject()
+  paymentConfig?: Record<string, unknown>;
 
   @ApiProperty({ required: false, default: true })
   @IsOptional()

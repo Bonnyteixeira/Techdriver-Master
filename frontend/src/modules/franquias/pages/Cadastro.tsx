@@ -6,6 +6,13 @@ import { Input } from "../../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
 import { Progress } from "../../../components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
+import {
+  createFranchise, configurarRoyalty, putTenantSettings, testGoogleMapsKey, createFranchiseAdmin,
+  testGatewayKey, testAIKey, testWhatsAppKey, gerarWhatsAppQr, statusWhatsAppQr,
+} from "../../../services/franchisees.service";
+import type { CreateTenantPayload, TenantType } from "../../../services/franchisees.service";
+import { billingPlansService } from "../../../services/billing-plans.service";
+import type { BillingType } from "../../../services/billing-plans.service";
 
 const estados = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 
@@ -155,7 +162,7 @@ const MeiosPagamentoBloco: React.FC<{
   </div>
 );
 
-type StatusIntegracao = "NAO_TESTADA" | "TESTANDO" | "CONECTADA" | "ERRO";
+type StatusIntegracao = "NAO_TESTADA" | "TESTANDO" | "CONECTADA" | "ERRO" | "INDISPONIVEL";
 type StatusWhatsApp = "Desconectado" | "Conectando" | "Conectado";
 
 const maskApiKey = (chave: string): string => {
@@ -169,6 +176,7 @@ const STATUS_INTEGRACAO_CFG: Record<StatusIntegracao, { label: string; cls: stri
   TESTANDO: { label: "Testando...", cls: "text-blue-400 bg-blue-900/20 border-blue-800/40", icon: <Loader2 size={12} className="animate-spin" /> },
   CONECTADA: { label: "Conectada", cls: "text-green-400 bg-green-900/20 border-green-800/40", icon: <CheckCircle size={12} /> },
   ERRO: { label: "Erro de Conexão", cls: "text-red-400 bg-red-900/20 border-red-800/40", icon: <XCircle size={12} /> },
+  INDISPONIVEL: { label: "Teste automático indisponível", cls: "text-amber-400 bg-amber-900/20 border-amber-800/40", icon: <AlertCircle size={12} /> },
 };
 
 const StatusIntegracaoBadge: React.FC<{ status: StatusIntegracao }> = ({ status }) => {
@@ -202,10 +210,11 @@ const IntegracaoCardHeader: React.FC<{ titulo: string; subtitulo: string }> = ({
   </div>
 );
 
-const IntegracaoFeedback: React.FC<{ status: StatusIntegracao }> = ({ status }) => {
+const IntegracaoFeedback: React.FC<{ status: StatusIntegracao; mensagem?: string }> = ({ status, mensagem }) => {
   if (status === "TESTANDO") return <p className="text-xs text-blue-400">Testando conexão...</p>;
-  if (status === "CONECTADA") return <p className="text-xs text-emerald-400">Integração conectada com sucesso.</p>;
-  if (status === "ERRO") return <p className="text-xs text-red-400">Falha ao conectar. Verifique as credenciais informadas.</p>;
+  if (status === "CONECTADA") return <p className="text-xs text-emerald-400">{mensagem ?? "Integração conectada com sucesso."}</p>;
+  if (status === "ERRO") return <p className="text-xs text-red-400">{mensagem ?? "Falha ao conectar. Verifique as credenciais informadas."}</p>;
+  if (status === "INDISPONIVEL") return <p className="text-xs text-amber-400">Validação automática ainda não implementada para este provedor — a chave será salva sem teste de conectividade.</p>;
   return null;
 };
 
@@ -399,7 +408,8 @@ type FormState = {
   adminNome: string;
   adminEmail: string;
   adminTelefone: string;
-  adminLogin: string;
+  adminSenha: string;
+  adminConfirmarSenha: string;
 };
 
 const initialState: FormState = {
@@ -484,10 +494,15 @@ const initialState: FormState = {
   adminNome: "",
   adminEmail: "",
   adminTelefone: "",
-  adminLogin: "",
+  adminSenha: "",
+  adminConfirmarSenha: "",
 };
 
 const STORAGE_KEY = "techdriver-franquias-cadastro-draft";
+
+// Mesma regra do backend (CreateUserDto): mín. 8, maiúscula, minúscula, número e símbolo.
+const senhaValida = (senha: string): boolean =>
+  senha.length >= 8 && /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/.test(senha);
 
 const stepFields: Record<number, (state: FormState) => boolean> = {
   0: (state) => !!state.unitType,
@@ -499,7 +514,9 @@ const stepFields: Record<number, (state: FormState) => boolean> = {
   6: () => true,
   7: (state) => true,
   8: (state) => state.unitType !== "Franquia" ? true : true,
-  9: (state) => !!state.adminNome && !!state.adminEmail && !!state.adminTelefone && !!state.adminLogin,
+  9: (state) =>
+    !!state.adminNome && !!state.adminEmail && !!state.adminTelefone &&
+    senhaValida(state.adminSenha) && state.adminSenha === state.adminConfirmarSenha,
   10: () => true,
 };
 
@@ -512,6 +529,9 @@ const CadastroFranquia: React.FC = () => {
   const [draftFound, setDraftFound] = useState(false);
   const [cepLoading, setCepLoading] = useState(false);
   const [cepError, setCepError] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [erroEnvio, setErroEnvio] = useState<string | null>(null);
+  const [resultado, setResultado] = useState<{ tenantId: string; tenantName: string; adminEmail: string } | null>(null);
 
   useEffect(() => {
     const draft = localStorage.getItem(STORAGE_KEY);
@@ -601,15 +621,19 @@ const CadastroFranquia: React.FC = () => {
     }));
   };
 
-  const testarIntegracao = (
-    campoStatus: "mapsStatus" | "gatewayStatus" | "whatsappStatusApiKey" | "iaStatus",
-    valido: boolean
-  ) => {
-    handleChange(campoStatus, "TESTANDO");
-    setTimeout(() => {
-      handleChange(campoStatus, valido ? "CONECTADA" : "ERRO");
-    }, 1200);
-  };
+  const [mapsMensagem, setMapsMensagem] = useState<string | undefined>(undefined);
+  const [gatewayMensagem, setGatewayMensagem] = useState<string | undefined>(undefined);
+  const [iaMensagem, setIaMensagem] = useState<string | undefined>(undefined);
+  const [whatsappMensagem, setWhatsappMensagem] = useState<string | undefined>(undefined);
+  const [whatsappQrImagem, setWhatsappQrImagem] = useState<string | null>(null);
+  const [whatsappQrMensagem, setWhatsappQrMensagem] = useState<string | null>(null);
+  const [gerandoQr, setGerandoQr] = useState(false);
+
+  const whatsappInstanceName = useMemo(
+    () => (form.nomeFantasia || form.razaoSocial || "techdriver")
+      .toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "techdriver",
+    [form.nomeFantasia, form.razaoSocial]
+  );
 
   const handleWhatsAppNumero = (value: string) => {
     const formatted = value
@@ -620,7 +644,17 @@ const CadastroFranquia: React.FC = () => {
     handleChange("whatsappNumero", formatted);
   };
 
-  const testarGoogleMaps = () => testarIntegracao("mapsStatus", form.mapsApiKey.trim().length >= 10);
+  const testarGoogleMaps = async () => {
+    handleChange("mapsStatus", "TESTANDO");
+    try {
+      const resultado = await testGoogleMapsKey(form.mapsApiKey.trim());
+      setMapsMensagem(resultado.message);
+      handleChange("mapsStatus", resultado.valid ? "CONECTADA" : "ERRO");
+    } catch {
+      setMapsMensagem("Não foi possível validar a chave agora. Ela ainda será salva.");
+      handleChange("mapsStatus", "ERRO");
+    }
+  };
   const salvarGoogleMaps = () => handleChange("mapsSalvo", true);
   const editarGoogleMaps = () => {
     handleChange("mapsSalvo", false);
@@ -629,7 +663,17 @@ const CadastroFranquia: React.FC = () => {
   };
 
   const gatewayChaveAtual = form.gatewayAmbiente === "Produção" ? form.gatewayApiKeyProducao : form.gatewayApiKeySandbox;
-  const testarGateway = () => testarIntegracao("gatewayStatus", !!form.gatewayProvedor && gatewayChaveAtual.trim().length >= 8);
+  const testarGateway = async () => {
+    handleChange("gatewayStatus", "TESTANDO");
+    try {
+      const resultado = await testGatewayKey(form.gatewayProvedor, gatewayChaveAtual.trim(), form.gatewayAmbiente);
+      setGatewayMensagem(resultado.message);
+      handleChange("gatewayStatus", resultado.valid ? "CONECTADA" : (form.gatewayProvedor === "Outro" ? "INDISPONIVEL" : "ERRO"));
+    } catch {
+      setGatewayMensagem("Não foi possível validar agora. A chave ainda será salva.");
+      handleChange("gatewayStatus", "ERRO");
+    }
+  };
   const salvarGateway = () => handleChange("gatewaySalvo", true);
   const editarGateway = () => {
     handleChange("gatewaySalvo", false);
@@ -638,24 +682,73 @@ const CadastroFranquia: React.FC = () => {
     handleChange("gatewayStatus", "NAO_TESTADA");
   };
 
-  const testarWhatsAppApiKey = () =>
-    testarIntegracao(
-      "whatsappStatusApiKey",
-      !!form.whatsappProvedor && /^https?:\/\//.test(form.whatsappUrlBase) && form.whatsappApiKey.trim().length >= 8 && form.whatsappNumero.trim().length >= 8
-    );
+  const testarWhatsAppApiKey = async () => {
+    handleChange("whatsappStatusApiKey", "TESTANDO");
+    try {
+      const resultado = await testWhatsAppKey(form.whatsappProvedor, form.whatsappUrlBase.trim(), form.whatsappApiKey.trim());
+      setWhatsappMensagem(resultado.message);
+      handleChange("whatsappStatusApiKey", resultado.valid ? "CONECTADA" : "ERRO");
+    } catch {
+      setWhatsappMensagem("Não foi possível validar agora. A chave ainda será salva.");
+      handleChange("whatsappStatusApiKey", "ERRO");
+    }
+  };
   const salvarWhatsApp = () => handleChange("whatsappSalvo", true);
   const editarWhatsApp = () => {
     handleChange("whatsappSalvo", false);
     handleChange("whatsappApiKey", "");
     handleChange("whatsappStatusApiKey", "NAO_TESTADA");
   };
-  const gerarQrCode = () => {
-    handleChange("whatsappQrGerado", true);
+
+  const gerarQrCode = async () => {
+    setGerandoQr(true);
+    setWhatsappQrImagem(null);
+    setWhatsappQrMensagem(null);
     handleChange("whatsappStatusQr", "Conectando");
-    setTimeout(() => handleChange("whatsappStatusQr", "Conectado"), 2500);
+    try {
+      const resultado = await gerarWhatsAppQr(form.whatsappProvedor, form.whatsappUrlBase.trim(), form.whatsappApiKey.trim(), whatsappInstanceName);
+      setWhatsappQrMensagem(resultado.message);
+      if (resultado.available && resultado.qrCodeBase64) {
+        handleChange("whatsappQrGerado", true);
+        setWhatsappQrImagem(resultado.qrCodeBase64);
+      } else {
+        handleChange("whatsappStatusQr", "Desconectado");
+      }
+    } catch {
+      setWhatsappQrMensagem("Não foi possível gerar o QR Code agora.");
+      handleChange("whatsappStatusQr", "Desconectado");
+    } finally {
+      setGerandoQr(false);
+    }
   };
 
-  const testarIA = () => testarIntegracao("iaStatus", !!form.iaProvedor && form.iaApiKey.trim().length >= 8 && !!form.iaModelo.trim());
+  // Enquanto há um QR pendente de leitura, consulta o status real da sessão a cada 4s.
+  useEffect(() => {
+    if (form.whatsappStatusQr !== "Conectando" || !whatsappQrImagem) return;
+    const interval = setInterval(() => {
+      void statusWhatsAppQr(form.whatsappProvedor, form.whatsappUrlBase.trim(), form.whatsappApiKey.trim(), whatsappInstanceName)
+        .then((status) => {
+          if (status.connected) {
+            handleChange("whatsappStatusQr", "Conectado");
+            setWhatsappQrImagem(null);
+          }
+        })
+        .catch(() => undefined);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [form.whatsappStatusQr, whatsappQrImagem, form.whatsappProvedor, form.whatsappUrlBase, form.whatsappApiKey, whatsappInstanceName]);
+
+  const testarIA = async () => {
+    handleChange("iaStatus", "TESTANDO");
+    try {
+      const resultado = await testAIKey(form.iaProvedor, form.iaApiKey.trim());
+      setIaMensagem(resultado.message);
+      handleChange("iaStatus", resultado.valid ? "CONECTADA" : (form.iaProvedor === "Outro" ? "INDISPONIVEL" : "ERRO"));
+    } catch {
+      setIaMensagem("Não foi possível validar agora. A chave ainda será salva.");
+      handleChange("iaStatus", "ERRO");
+    }
+  };
   const salvarIA = () => handleChange("iaSalvo", true);
   const editarIA = () => {
     handleChange("iaSalvo", false);
@@ -685,6 +778,160 @@ const CadastroFranquia: React.FC = () => {
     setDraftFound(false);
   };
 
+  const TENANT_TYPE_MAP: Record<FormState["unitType"], TenantType | undefined> = {
+    "Franquia": "FRANQUIA",
+    "Unidade Própria": "PROPRIA",
+    "White Label": "WHITE_LABEL",
+    "": undefined,
+  };
+
+  const construirPlanoCobranca = (): { billingType: BillingType; value: number; secondaryValue?: number; name: string; paymentConfig: Record<string, unknown> } | null => {
+    const nomeBase = form.nomeFantasia || form.razaoSocial || "Franquia";
+    switch (form.modeloOperacao) {
+      case "Assinatura":
+        return {
+          billingType: "MONTHLY_SUBSCRIPTION",
+          value: parseValor(form.assinaturaValorMensal),
+          name: `${nomeBase} — Assinatura`,
+          paymentConfig: {
+            maxParcelas: form.assinaturaMaxParcelas, meios: form.assinaturaMeios,
+            creditoMaxParcelas: form.assinaturaCreditoMaxParcelas, creditoJurosMotorista: form.assinaturaCreditoJurosMotorista,
+            boletoMaxParcelas: form.assinaturaBoletoMaxParcelas, boletoRepasseCustos: form.assinaturaBoletoRepasseCustos,
+          },
+        };
+      case "Diária":
+        return {
+          billingType: "DAILY_FEE",
+          value: parseValor(form.diariaValor),
+          name: `${nomeBase} — Diária`,
+          paymentConfig: { liberacaoAutomatica: form.diariaLiberacaoAutomatica },
+        };
+      case "Porcentagem":
+        return {
+          billingType: "COMMISSION",
+          value: parseValor(form.percentualPlataforma),
+          name: `${nomeBase} — Comissão`,
+          paymentConfig: {},
+        };
+      case "Híbrido":
+        return {
+          billingType: "HYBRID",
+          value: parseValor(form.hibridoValorMensal),
+          secondaryValue: parseValor(form.hibridoPercentual),
+          name: `${nomeBase} — Híbrido`,
+          paymentConfig: {
+            maxParcelas: form.hibridoMaxParcelas, meios: form.hibridoMeios,
+            creditoMaxParcelas: form.hibridoCreditoMaxParcelas, creditoJurosMotorista: form.hibridoCreditoJurosMotorista,
+            boletoMaxParcelas: form.hibridoBoletoMaxParcelas, boletoRepasseCustos: form.hibridoBoletoRepasseCustos,
+          },
+        };
+      default:
+        return null;
+    }
+  };
+
+  const construirSettings = (): Record<string, string> => {
+    const settings: Record<string, string> = {};
+    if (form.mapsApiKey.trim()) settings.GOOGLE_MAPS_API_KEY = form.mapsApiKey.trim();
+    if (form.gatewayProvedor) {
+      settings.PAYMENT_GATEWAY_PROVIDER = form.gatewayProvedor;
+      settings.PAYMENT_GATEWAY_ENVIRONMENT = form.gatewayAmbiente;
+      if (form.gatewayApiKeyProducao.trim()) settings.PAYMENT_GATEWAY_API_KEY_PRODUCTION = form.gatewayApiKeyProducao.trim();
+      if (form.gatewayApiKeySandbox.trim()) settings.PAYMENT_GATEWAY_API_KEY_SANDBOX = form.gatewayApiKeySandbox.trim();
+    }
+    if (form.whatsappProvedor) {
+      settings.WHATSAPP_METHOD = form.whatsappMetodo;
+      settings.WHATSAPP_PROVIDER = form.whatsappProvedor;
+      if (form.whatsappApiKey.trim()) settings.WHATSAPP_API_KEY = form.whatsappApiKey.trim();
+      if (form.whatsappNumero.trim()) settings.WHATSAPP_NUMBER = form.whatsappNumero.trim();
+      if (form.whatsappUrlBase.trim()) settings.WHATSAPP_BASE_URL = form.whatsappUrlBase.trim();
+      if (form.whatsappMetodo === "QR Code") settings.WHATSAPP_INSTANCE_NAME = whatsappInstanceName;
+    }
+    if (form.iaProvedor) {
+      settings.AI_PROVIDER = form.iaProvedor;
+      if (form.iaApiKey.trim()) settings.AI_API_KEY = form.iaApiKey.trim();
+      if (form.iaModelo.trim()) settings.AI_MODEL = form.iaModelo.trim();
+      if (form.iaLimiteMensal.trim()) settings.AI_MONTHLY_TOKEN_LIMIT = form.iaLimiteMensal.trim();
+    }
+    return settings;
+  };
+
+  const ativarFranquia = async () => {
+    setEnviando(true);
+    setErroEnvio(null);
+    try {
+      const payload: CreateTenantPayload = {
+        name: form.nomeFantasia,
+        legalName: form.razaoSocial,
+        tenantType: TENANT_TYPE_MAP[form.unitType],
+        document: form.cnpj,
+        stateRegistration: form.inscricaoEstadual || undefined,
+        municipalRegistration: form.inscricaoMunicipal || undefined,
+        contactEmail: form.responsavelEmail,
+        contactPhone: form.responsavelTelefone,
+        legalRepName: form.responsavelNome,
+        legalRepCpf: form.responsavelCPF,
+        legalRepRg: form.responsavelRG,
+        legalRepEmail: form.responsavelEmail,
+        legalRepPhone: form.responsavelTelefone,
+        zipCode: form.cep,
+        address: form.rua,
+        addressNumber: form.numero,
+        addressComplement: form.complemento || undefined,
+        neighborhood: form.bairro,
+        city: form.cidade,
+        state: form.estado,
+        enabledModules: form.modulosPermissoes,
+        appName: form.whiteLabelAppName || undefined,
+        primaryColor: form.whiteLabelPrimaryColor,
+        secondaryColor: form.whiteLabelSecondaryColor,
+        logoUrl: form.whiteLabelLogo || undefined,
+        iconUrl: form.whiteLabelIcon || undefined,
+        splashUrl: form.whiteLabelSplash || undefined,
+      };
+
+      const tenant = await createFranchise(payload);
+
+      await configurarRoyalty(tenant.id, {
+        royaltyType: "PERCENTUAL",
+        percentual: Number(form.percentualRoyalties) || 0,
+        setupFee: parseValor(form.valorSetup),
+        monthlyFee: parseValor(form.valorMensalidade),
+        contractTerm: form.prazoContratual,
+        startDate: form.dataInicio || undefined,
+        renewalDate: form.dataRenovacao || undefined,
+        autoRenew: form.renovacaoAutomatica,
+        active: true,
+      });
+
+      const plano = construirPlanoCobranca();
+      if (plano) {
+        await billingPlansService.create(tenant.id, plano);
+      }
+
+      const settings = construirSettings();
+      if (Object.keys(settings).length > 0) {
+        await putTenantSettings(tenant.id, settings);
+      }
+
+      await createFranchiseAdmin({
+        name: form.adminNome,
+        email: form.adminEmail,
+        phone: form.adminTelefone,
+        password: form.adminSenha,
+        tenantId: tenant.id,
+      });
+
+      setResultado({ tenantId: tenant.id, tenantName: tenant.name, adminEmail: form.adminEmail });
+      clearDraft();
+      setSubmitted(true);
+    } catch (err: any) {
+      setErroEnvio(err?.response?.data?.message || err?.message || "Não foi possível concluir o cadastro da franquia. Tente novamente.");
+    } finally {
+      setEnviando(false);
+    }
+  };
+
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!stepFields[activeStep]?.(form)) {
@@ -694,8 +941,7 @@ const CadastroFranquia: React.FC = () => {
       setActiveStep((current) => current + 1);
       return;
     }
-    clearDraft();
-    setSubmitted(true);
+    void ativarFranquia();
   };
 
   const formatDocument = (value: string, mask: string) => {
@@ -771,15 +1017,15 @@ const CadastroFranquia: React.FC = () => {
         </div>
         <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-8 text-center">
           <CheckCircle size={48} className="mx-auto text-emerald-400" />
-          <h1 className="mt-4 text-2xl font-bold">Franquia ativada com sucesso</h1>
+          <h1 className="mt-4 text-2xl font-bold">Franquia criada com sucesso</h1>
           <p className="mt-3 text-sm text-neutral-300 max-w-2xl mx-auto">
-            O tenant, a franquia e o usuário administrador foram criados. O convite de acesso foi enviado automaticamente.
+            O tenant, o contrato de royalty, o plano de cobrança dos motoristas e o usuário administrador foram criados no backend. A franquia entra com status "Pendente" — ative-a na listagem quando a documentação for validada.
           </p>
           <div className="mt-10 grid gap-4 sm:grid-cols-3">
             {[
-              { label: "Tenant ID", value: "tnr-00X" },
-              { label: "Franquia ID", value: "frq-00X" },
-              { label: "Administrador", value: form.adminEmail },
+              { label: "Tenant ID", value: resultado?.tenantId ?? "—" },
+              { label: "Franquia", value: resultado?.tenantName ?? "—" },
+              { label: "Administrador", value: resultado?.adminEmail ?? form.adminEmail },
             ].map((item) => (
               <div key={item.label} className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5 text-left">
                 <p className="text-xs uppercase tracking-[0.24em] text-neutral-400">{item.label}</p>
@@ -1097,7 +1343,7 @@ const CadastroFranquia: React.FC = () => {
                 </div>
               </div>
 
-              <IntegracaoFeedback status={form.mapsStatus} />
+              <IntegracaoFeedback status={form.mapsStatus} mensagem={mapsMensagem} />
 
               <div className="flex flex-wrap gap-3">
                 <Button type="button" variant="secondary" size="sm" onClick={testarGoogleMaps} disabled={!form.mapsApiKey || form.mapsStatus === "TESTANDO"}>Testar Conexão</Button>
@@ -1202,7 +1448,7 @@ const CadastroFranquia: React.FC = () => {
                 </div>
               )}
 
-              <IntegracaoFeedback status={form.gatewayStatus} />
+              <IntegracaoFeedback status={form.gatewayStatus} mensagem={gatewayMensagem} />
 
               <div className="flex flex-wrap gap-3">
                 <Button type="button" variant="secondary" size="sm" onClick={testarGateway} disabled={!form.gatewayProvedor || form.gatewayStatus === "TESTANDO"}>Testar Conexão</Button>
@@ -1265,7 +1511,7 @@ const CadastroFranquia: React.FC = () => {
                     <StatusIntegracaoBadge status={form.whatsappStatusApiKey} />
                   </div>
 
-                  <IntegracaoFeedback status={form.whatsappStatusApiKey} />
+                  <IntegracaoFeedback status={form.whatsappStatusApiKey} mensagem={whatsappMensagem} />
 
                   <div className="flex flex-wrap gap-3">
                     <Button type="button" variant="secondary" size="sm" onClick={testarWhatsAppApiKey} disabled={!form.whatsappProvedor || form.whatsappStatusApiKey === "TESTANDO"}>Testar Conexão</Button>
@@ -1276,23 +1522,54 @@ const CadastroFranquia: React.FC = () => {
 
               {form.whatsappMetodo === "QR Code" && (
                 <div className="space-y-4">
-                  <Button type="button" variant="secondary" size="sm" onClick={gerarQrCode} disabled={form.whatsappStatusQr === "Conectando"}>Gerar QR Code</Button>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Select value={form.whatsappProvedor} onValueChange={(value) => handleChange("whatsappProvedor", value as FormState["whatsappProvedor"])}>
+                      <SelectTrigger label="Provedor (self-hosted, com suporte a QR Code)">
+                        <SelectValue placeholder="Selecione o provedor" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Evolution API">Evolution API</SelectItem>
+                        <SelectItem value="Z-API">Z-API</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Input label="URL Base do servidor" value={form.whatsappUrlBase} onChange={(event) => handleChange("whatsappUrlBase", event.target.value)} placeholder="https://sua-instancia.exemplo.com" />
+                    <Input label="API Key / Client-Token" value={form.whatsappApiKey} onChange={(event) => handleChange("whatsappApiKey", event.target.value)} />
+                    <Input label="Nome da instância (gerado automaticamente)" value={whatsappInstanceName} readOnly disabled />
+                  </div>
 
-                  {form.whatsappQrGerado && (
-                    <div className="flex flex-col items-center gap-3 rounded-2xl border border-neutral-800 bg-neutral-950 p-6">
-                      <div className="grid h-40 w-40 grid-cols-8 grid-rows-8 gap-0.5 rounded-lg bg-white p-2">
-                        {Array.from({ length: 64 }).map((_, i) => (
-                          <span key={i} className={(i * 37) % 5 === 0 ? "bg-black" : "bg-white"} />
-                        ))}
-                      </div>
-                      <p className="text-xs text-neutral-500">Escaneie o QR Code pelo aplicativo WhatsApp da franquia.</p>
+                  {(form.whatsappProvedor !== "Evolution API" && form.whatsappProvedor !== "Z-API") && (
+                    <div className="rounded-2xl border border-amber-800/40 bg-amber-950/10 p-4">
+                      <p className="text-sm text-amber-300">Pareamento por QR Code só é suportado pelos provedores Evolution API e Z-API (a Meta Cloud API não oferece esse método — use "API Key").</p>
                     </div>
                   )}
 
-                  <div className="w-full sm:w-auto">
-                    <label className="mb-1.5 block text-sm font-medium text-neutral-400">Status</label>
-                    <StatusWhatsAppBadge status={form.whatsappStatusQr} />
-                  </div>
+                  {(form.whatsappProvedor === "Evolution API" || form.whatsappProvedor === "Z-API") && (
+                    <>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => void gerarQrCode()} disabled={!form.whatsappUrlBase || !form.whatsappApiKey || gerandoQr || form.whatsappStatusQr === "Conectando"}>
+                        {gerandoQr ? (<><Loader2 size={14} className="animate-spin" /> Gerando...</>) : "Gerar QR Code"}
+                      </Button>
+
+                      {whatsappQrImagem && (
+                        <div className="flex flex-col items-center gap-3 rounded-2xl border border-neutral-800 bg-neutral-950 p-6">
+                          <img
+                            src={whatsappQrImagem.startsWith("data:") ? whatsappQrImagem : `data:image/png;base64,${whatsappQrImagem}`}
+                            alt="QR Code do WhatsApp"
+                            className="h-52 w-52 rounded-lg bg-white p-2"
+                          />
+                          <p className="text-xs text-neutral-500">Escaneie pelo aplicativo WhatsApp da franquia. Aguardando confirmação...</p>
+                        </div>
+                      )}
+
+                      {whatsappQrMensagem && !whatsappQrImagem && (
+                        <p className="text-xs text-amber-400">{whatsappQrMensagem}</p>
+                      )}
+
+                      <div className="w-full sm:w-auto">
+                        <label className="mb-1.5 block text-sm font-medium text-neutral-400">Status</label>
+                        <StatusWhatsAppBadge status={form.whatsappStatusQr} />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1330,7 +1607,7 @@ const CadastroFranquia: React.FC = () => {
                 <StatusIntegracaoBadge status={form.iaStatus} />
               </div>
 
-              <IntegracaoFeedback status={form.iaStatus} />
+              <IntegracaoFeedback status={form.iaStatus} mensagem={iaMensagem} />
 
               <div className="flex flex-wrap gap-3">
                 <Button type="button" variant="secondary" size="sm" onClick={testarIA} disabled={!form.iaProvedor || form.iaStatus === "TESTANDO"}>Testar Conexão</Button>
@@ -1466,9 +1743,25 @@ const CadastroFranquia: React.FC = () => {
         {activeStep === 9 && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Nome" value={form.adminNome} onChange={(event) => handleChange("adminNome", event.target.value)} required />
-            <Input label="E-mail" type="email" value={form.adminEmail} onChange={(event) => handleChange("adminEmail", event.target.value)} required />
+            <Input label="E-mail (usado para login)" type="email" value={form.adminEmail} onChange={(event) => handleChange("adminEmail", event.target.value)} required />
             <Input label="Telefone" value={form.adminTelefone} onChange={(event) => handleTelefone("adminTelefone", event.target.value)} placeholder="(17) 98806-3384" required />
-            <Input label="Login" value={form.adminLogin} onChange={(event) => handleChange("adminLogin", event.target.value)} required />
+            <div />
+            <Input
+              label="Senha temporária"
+              type="password"
+              value={form.adminSenha}
+              onChange={(event) => handleChange("adminSenha", event.target.value)}
+              placeholder="Mín. 8 caracteres, maiúscula, minúscula, número e símbolo"
+              required
+            />
+            <Input
+              label="Confirmar senha"
+              type="password"
+              value={form.adminConfirmarSenha}
+              onChange={(event) => handleChange("adminConfirmarSenha", event.target.value)}
+              error={form.adminConfirmarSenha && form.adminConfirmarSenha !== form.adminSenha ? "As senhas não coincidem." : undefined}
+              required
+            />
           </div>
         )}
 
@@ -1533,6 +1826,12 @@ const CadastroFranquia: React.FC = () => {
           </div>
         )}
 
+        {erroEnvio && (
+          <div className="rounded-xl border border-red-800/40 bg-red-950/20 p-4 text-sm text-red-300">
+            {erroEnvio}
+          </div>
+        )}
+
         <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
           <div className="flex flex-wrap gap-3">
             <Button type="button" variant="secondary" size="sm" onClick={saveDraft}>Salvar rascunho</Button>
@@ -1541,10 +1840,10 @@ const CadastroFranquia: React.FC = () => {
           </div>
           <div className="flex gap-3">
             {activeStep > 0 && (
-              <Button type="button" variant="outline" size="sm" onClick={() => setActiveStep((step) => step - 1)}>Voltar</Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => setActiveStep((step) => step - 1)} disabled={enviando}>Voltar</Button>
             )}
-            <Button type="submit" size="sm" disabled={!canAdvance}>
-              {activeStep === STEPS.length - 1 ? "Ativar Franquia" : "Avançar"}
+            <Button type="submit" size="sm" disabled={!canAdvance || enviando}>
+              {enviando ? (<><Loader2 size={14} className="animate-spin" /> Criando franquia...</>) : activeStep === STEPS.length - 1 ? "Ativar Franquia" : "Avançar"}
             </Button>
           </div>
         </div>

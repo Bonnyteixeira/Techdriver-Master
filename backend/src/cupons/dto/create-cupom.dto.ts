@@ -1,6 +1,6 @@
 import {
   IsString, IsEnum, IsNumber, IsOptional, IsInt,
-  IsDateString, IsUUID, Min, Max, MinLength, MaxLength,
+  IsDateString, IsUUID, Min, MinLength, MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TipoDesconto } from '../entities/cupom.entity';

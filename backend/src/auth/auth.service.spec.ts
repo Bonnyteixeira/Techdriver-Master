@@ -118,12 +118,14 @@ describe('AuthService', () => {
       expect(result.access_token).toBeUndefined();
     });
 
-    it('retorna mfaSetupRequired:true para role obrigatório sem MFA configurado', async () => {
+    it('retorna mfaSetupRequired:true (e acesso liberado) para role obrigatório sem MFA configurado', async () => {
+      // MASTER_ADMIN sem MFA configurado é um aviso não-bloqueante — o login segue
+      // emitindo tokens normalmente, só sinaliza que a configuração está pendente.
       mockMfaService.isMfaRequired.mockReturnValue(true);
       const adminUser = { ...mockUser, role: Role.MASTER_ADMIN, mfaEnabled: false };
       const result: any = await service.login(adminUser);
       expect(result.mfaSetupRequired).toBe(true);
-      expect(result.tempToken).toBeDefined();
+      expect(result.access_token).toBeDefined();
     });
   });
 

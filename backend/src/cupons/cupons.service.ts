@@ -1,5 +1,5 @@
 import {
-  Injectable, NotFoundException, ConflictException, BadRequestException,
+  Injectable, NotFoundException, ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -113,7 +113,7 @@ export class CuponsService {
       };
     }
 
-    let desconto = 0;
+    let desconto: number;
     if (cupom.tipoDesconto === TipoDesconto.PERCENTUAL) {
       desconto = dto.valorCorrida ? (dto.valorCorrida * Number(cupom.valorDesconto)) / 100 : 0;
     } else {

@@ -1,33 +1,190 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CheckCircle } from "lucide-react";
+import { ArrowLeft, Loader2, Save } from "lucide-react";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../components/ui/tabs";
-import { getFranquiaById } from "../data";
+import { fmtBRL, fmtDateTime } from "../../../lib/utils";
+import {
+  getTenant, updateTenant, activateTenant, suspendTenant, blockTenant,
+  listTenantUsers, createFranchiseAdmin,
+  listAuditLogs,
+} from "../../../services/franchisees.service";
+import type { Tenant, TenantStatus, AdminUser, AuditLogEntry } from "../../../services/franchisees.service";
+import { getRoyaltyConfig, configurarRoyalty, getFinancialSummary, getDashboardFranqueado } from "../../../services/franchisees.service";
+import type { FranchiseeRoyalty, FranchiseeStats } from "../../../services/franchisees.service";
 
-const statusVariant = (status: string) => {
-  switch (status) {
-    case "Ativa":
-      return "success";
-    case "Pendente":
-      return "warning";
-    case "Suspensa":
-      return "destructive";
-    case "Bloqueada":
-      return "outline";
-    default:
-      return "secondary";
-  }
+const STATUS_VARIANT: Record<TenantStatus, "success" | "warning" | "destructive" | "outline" | "secondary"> = {
+  ATIVO: "success",
+  PENDENTE: "warning",
+  EM_ANALISE: "warning",
+  SUSPENSO: "destructive",
+  BLOQUEADO: "outline",
+  ENCERRADO: "secondary",
+};
+
+const STATUS_LABEL: Record<TenantStatus, string> = {
+  ATIVO: "Ativa",
+  PENDENTE: "Pendente",
+  EM_ANALISE: "Em Análise",
+  SUSPENSO: "Suspensa",
+  BLOQUEADO: "Bloqueada",
+  ENCERRADO: "Encerrada",
+};
+
+const TIPO_LABEL: Record<Tenant["tenantType"], string> = {
+  PROPRIA: "Unidade Própria",
+  FRANQUIA: "Franquia",
+  WHITE_LABEL: "White Label",
 };
 
 const DetalhesFranquia: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const franquia = useMemo(() => (id ? getFranquiaById(id) : undefined), [id]);
 
-  if (!franquia) {
+  const [franquia, setFranquia] = useState<Tenant | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [naoEncontrada, setNaoEncontrada] = useState(false);
+  const [processando, setProcessando] = useState(false);
+
+  const [royalty, setRoyalty] = useState<FranchiseeRoyalty | null>(null);
+  const [royaltyForm, setRoyaltyForm] = useState<{ royaltyType: "PERCENTUAL" | "FIXED" | "HYBRID"; percentual: string; fixedAmount: string }>({ royaltyType: "PERCENTUAL", percentual: "", fixedAmount: "" });
+  const [salvandoRoyalty, setSalvandoRoyalty] = useState(false);
+
+  const [dashboard, setDashboard] = useState<FranchiseeStats | null>(null);
+  const [financeiro, setFinanceiro] = useState<Awaited<ReturnType<typeof getFinancialSummary>> | null>(null);
+
+  const [usuarios, setUsuarios] = useState<AdminUser[]>([]);
+  const [novoAdmin, setNovoAdmin] = useState({ name: "", email: "", phone: "", password: "" });
+  const [criandoAdmin, setCriandoAdmin] = useState(false);
+
+  const [auditoria, setAuditoria] = useState<AuditLogEntry[]>([]);
+
+  const [brandingForm, setBrandingForm] = useState({ appName: "", logoUrl: "", primaryColor: "#0055FF", secondaryColor: "#111111" });
+  const [salvandoBranding, setSalvandoBranding] = useState(false);
+
+  const carregarTudo = async (tenantId: string) => {
+    setCarregando(true);
+    setNaoEncontrada(false);
+    try {
+      const t = await getTenant(tenantId);
+      setFranquia(t);
+      setBrandingForm({
+        appName: t.appName ?? "",
+        logoUrl: t.logoUrl ?? "",
+        primaryColor: t.primaryColor ?? "#0055FF",
+        secondaryColor: t.secondaryColor ?? "#111111",
+      });
+
+      const [royaltyCfg, users, logs] = await Promise.all([
+        getRoyaltyConfig(tenantId),
+        listTenantUsers(tenantId).catch(() => []),
+        listAuditLogs(tenantId).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } })),
+      ]);
+      setRoyalty(royaltyCfg);
+      if (royaltyCfg) {
+        setRoyaltyForm({
+          royaltyType: royaltyCfg.royaltyType as "PERCENTUAL" | "FIXED" | "HYBRID",
+          percentual: royaltyCfg.percentual ? String(royaltyCfg.percentual) : "",
+          fixedAmount: royaltyCfg.fixedAmount ? String(royaltyCfg.fixedAmount) : "",
+        });
+      }
+      setUsuarios(users);
+      setAuditoria(logs.data);
+
+      const [dash, fin] = await Promise.all([
+        getDashboardFranqueado(tenantId).catch(() => null),
+        getFinancialSummary(tenantId).catch(() => null),
+      ]);
+      setDashboard(dash);
+      setFinanceiro(fin);
+    } catch (err: any) {
+      if (err?.response?.status === 404) setNaoEncontrada(true);
+    } finally {
+      setCarregando(false);
+    }
+  };
+
+  useEffect(() => {
+    if (id) void carregarTudo(id);
+  }, [id]);
+
+  const alterarStatus = async (acao: "ativar" | "suspender" | "bloquear") => {
+    if (!franquia) return;
+    let reason = "";
+    if (acao !== "ativar") {
+      const input = window.prompt(acao === "suspender" ? "Motivo da suspensão:" : "Motivo do bloqueio:");
+      if (input === null || input.trim() === "") return;
+      reason = input.trim();
+    }
+    setProcessando(true);
+    try {
+      const atualizada =
+        acao === "ativar" ? await activateTenant(franquia.id) :
+        acao === "suspender" ? await suspendTenant(franquia.id, reason) :
+        await blockTenant(franquia.id, reason);
+      setFranquia(atualizada);
+    } finally {
+      setProcessando(false);
+    }
+  };
+
+  const salvarRoyalty = async () => {
+    if (!franquia) return;
+    setSalvandoRoyalty(true);
+    try {
+      const atualizado = await configurarRoyalty(franquia.id, {
+        royaltyType: royaltyForm.royaltyType,
+        percentual: royaltyForm.percentual ? Number(royaltyForm.percentual) : undefined,
+        fixedAmount: royaltyForm.fixedAmount ? Number(royaltyForm.fixedAmount) : undefined,
+        active: true,
+      });
+      setRoyalty(atualizado);
+    } finally {
+      setSalvandoRoyalty(false);
+    }
+  };
+
+  const salvarBranding = async () => {
+    if (!franquia) return;
+    setSalvandoBranding(true);
+    try {
+      const atualizada = await updateTenant(franquia.id, {
+        appName: brandingForm.appName,
+        logoUrl: brandingForm.logoUrl,
+        primaryColor: brandingForm.primaryColor,
+        secondaryColor: brandingForm.secondaryColor,
+      });
+      setFranquia(atualizada);
+    } finally {
+      setSalvandoBranding(false);
+    }
+  };
+
+  const criarAdmin = async () => {
+    if (!franquia || !novoAdmin.name || !novoAdmin.email || !novoAdmin.password) return;
+    setCriandoAdmin(true);
+    try {
+      const criado = await createFranchiseAdmin({ ...novoAdmin, tenantId: franquia.id });
+      setUsuarios((prev) => [criado, ...prev]);
+      setNovoAdmin({ name: "", email: "", phone: "", password: "" });
+    } finally {
+      setCriandoAdmin(false);
+    }
+  };
+
+  if (carregando) {
+    return (
+      <div className="flex items-center justify-center gap-2 px-6 py-24 text-neutral-400">
+        <Loader2 size={18} className="animate-spin" /> Carregando franquia...
+      </div>
+    );
+  }
+
+  if (naoEncontrada || !franquia) {
     return (
       <div className="px-6 pb-6 pt-2 text-white">
         <Button variant="secondary" size="sm" onClick={() => navigate("/franquias")}>Voltar</Button>
@@ -43,18 +200,24 @@ const DetalhesFranquia: React.FC = () => {
     <div className="px-6 pb-6 pt-2 text-white space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <Button variant="secondary" size="sm" onClick={() => navigate("/franquias")}> 
+          <Button variant="secondary" size="sm" onClick={() => navigate("/franquias")}>
             <ArrowLeft size={16} /> Voltar
           </Button>
         </div>
-        <div className="space-y-2">
+        <div className="space-y-2 text-center sm:text-left">
           <p className="text-sm uppercase tracking-[0.24em] text-neutral-400">Detalhes da Franquia</p>
-          <h1 className="text-2xl font-bold">{franquia.nome}</h1>
+          <h1 className="text-2xl font-bold">{franquia.name}</h1>
         </div>
         <div className="flex flex-wrap gap-3">
-          <Button variant="outline" size="sm">Suspender</Button>
-          <Button variant="default" size="sm">Reativar</Button>
-          <Button variant="secondary" size="sm">Acessar como Franquia</Button>
+          {franquia.status !== "ATIVO" && (
+            <Button variant="default" size="sm" disabled={processando} onClick={() => void alterarStatus("ativar")}>Ativar</Button>
+          )}
+          {franquia.status === "ATIVO" && (
+            <Button variant="outline" size="sm" disabled={processando} onClick={() => void alterarStatus("suspender")}>Suspender</Button>
+          )}
+          {franquia.status !== "BLOQUEADO" && (
+            <Button variant="destructive" size="sm" disabled={processando} onClick={() => void alterarStatus("bloquear")}>Bloquear</Button>
+          )}
         </div>
       </div>
 
@@ -62,226 +225,166 @@ const DetalhesFranquia: React.FC = () => {
         <Card className="border-neutral-800">
           <CardHeader>
             <CardTitle>Visão Geral</CardTitle>
-            <CardDescription>Informações essenciais do contrato, modelo de operação e identidade da rede.</CardDescription>
+            <CardDescription>Dados cadastrais e identidade da operação.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <p className="text-sm text-neutral-400">Status</p>
-              <Badge variant={statusVariant(franquia.status) as any}>{franquia.status}</Badge>
+              <Badge variant={STATUS_VARIANT[franquia.status]}>{STATUS_LABEL[franquia.status]}</Badge>
+              {franquia.suspensionReason && <p className="text-xs text-neutral-500">Motivo: {franquia.suspensionReason}</p>}
             </div>
             <div className="space-y-2">
               <p className="text-sm text-neutral-400">Tipo</p>
-              <p>{franquia.tipo}</p>
+              <p>{TIPO_LABEL[franquia.tenantType]}</p>
             </div>
             <div className="space-y-2">
-              <p className="text-sm text-neutral-400">Cidade</p>
-              <p>{franquia.cidade} / {franquia.estado}</p>
+              <p className="text-sm text-neutral-400">Cidade / Estado</p>
+              <p>{franquia.city ?? "—"} / {franquia.state ?? "—"}</p>
             </div>
             <div className="space-y-2">
-              <p className="text-sm text-neutral-400">Ativado em</p>
-              <p>{franquia.ativacao}</p>
+              <p className="text-sm text-neutral-400">Cadastrada em</p>
+              <p>{fmtDateTime(franquia.createdAt)}</p>
             </div>
           </CardContent>
         </Card>
 
         <Card className="border-neutral-800 bg-neutral-950/50">
           <CardHeader>
-            <CardTitle>Administração</CardTitle>
+            <CardTitle>Contato</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-1">
-              <p className="text-xs uppercase tracking-[0.24em] text-neutral-400">Responsável</p>
-              <p className="font-semibold">{franquia.responsavel.nome}</p>
-              <p className="text-sm text-neutral-400">{franquia.responsavel.email}</p>
-              <p className="text-sm text-neutral-400">{franquia.responsavel.telefone}</p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-xs uppercase tracking-[0.24em] text-neutral-400">Administrador</p>
-              <p className="font-semibold">{franquia.administrador.nome}</p>
-              <p className="text-sm text-neutral-400">{franquia.administrador.email}</p>
-              <p className="text-sm text-neutral-400">Login: {franquia.administrador.login}</p>
+              <p className="text-xs uppercase tracking-[0.24em] text-neutral-400">Empresa</p>
+              <p className="font-semibold">{franquia.document || "Documento não informado"}</p>
+              <p className="text-sm text-neutral-400">{franquia.contactEmail}</p>
+              <p className="text-sm text-neutral-400">{franquia.contactPhone || "—"}</p>
+              <p className="text-sm text-neutral-400">{franquia.address || "Endereço não informado"}</p>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      <Tabs defaultValue="geral">
+      <Tabs defaultValue="royalty">
         <TabsList>
-          <TabsTrigger value="geral">Geral</TabsTrigger>
-          <TabsTrigger value="contrato">Contrato</TabsTrigger>
-          <TabsTrigger value="operacao">Operação</TabsTrigger>
-          <TabsTrigger value="modulos">Módulos</TabsTrigger>
-          <TabsTrigger value="integracoes">Integrações</TabsTrigger>
+          <TabsTrigger value="royalty">Royalty & Financeiro</TabsTrigger>
           <TabsTrigger value="whitelabel">White Label</TabsTrigger>
           <TabsTrigger value="usuarios">Usuários</TabsTrigger>
           <TabsTrigger value="auditoria">Auditoria</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="geral">
+        <TabsContent value="royalty">
           <div className="grid gap-4 sm:grid-cols-2">
             <Card className="border-neutral-800">
               <CardHeader>
-                <CardTitle>Dados Empresariais</CardTitle>
+                <CardTitle>Configuração de Royalty</CardTitle>
+                <CardDescription>Percentual/valor fixo repassado à Matriz — RN-MON-004.</CardDescription>
               </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">Razão Social: {franquia.nome}</p>
-                <p className="text-sm text-neutral-400">Cidade: {franquia.cidade}</p>
-                <p className="text-sm text-neutral-400">Endereço: {franquia.endereco.rua}, {franquia.endereco.numero} - {franquia.endereco.bairro}</p>
+              <CardContent className="space-y-3">
+                <Select value={royaltyForm.royaltyType} onValueChange={(v) => setRoyaltyForm((f) => ({ ...f, royaltyType: v as any }))}>
+                  <SelectTrigger label="Tipo de Royalty"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="PERCENTUAL">Percentual sobre faturamento</SelectItem>
+                    <SelectItem value="FIXED">Valor fixo mensal</SelectItem>
+                    <SelectItem value="HYBRID">Híbrido (percentual + fixo)</SelectItem>
+                  </SelectContent>
+                </Select>
+                {(royaltyForm.royaltyType === "PERCENTUAL" || royaltyForm.royaltyType === "HYBRID") && (
+                  <Input label="Percentual (%)" type="number" value={royaltyForm.percentual} onChange={(e) => setRoyaltyForm((f) => ({ ...f, percentual: e.target.value }))} />
+                )}
+                {(royaltyForm.royaltyType === "FIXED" || royaltyForm.royaltyType === "HYBRID") && (
+                  <Input label="Valor fixo (R$)" type="number" value={royaltyForm.fixedAmount} onChange={(e) => setRoyaltyForm((f) => ({ ...f, fixedAmount: e.target.value }))} />
+                )}
+                <Button size="sm" onClick={() => void salvarRoyalty()} disabled={salvandoRoyalty}>
+                  <Save size={14} /> {salvandoRoyalty ? "Salvando..." : "Salvar configuração"}
+                </Button>
+                {!royalty && <p className="text-xs text-neutral-500">Nenhuma configuração de royalty ativa ainda para esta franquia.</p>}
               </CardContent>
             </Card>
-            <Card className="border-neutral-800">
-              <CardHeader>
-                <CardTitle>Responsável</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">{franquia.responsavel.nome}</p>
-                <p className="text-sm text-neutral-400">CPF: {franquia.responsavel.cpf}</p>
-                <p className="text-sm text-neutral-400">E-mail: {franquia.responsavel.email}</p>
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
 
-        <TabsContent value="contrato">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Card className="border-neutral-800">
-              <CardHeader>
-                <CardTitle>Valores</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">Setup: R$ {franquia.contrato.setup}</p>
-                <p className="text-sm text-neutral-400">Mensalidade: R$ {franquia.contrato.mensalidade}</p>
-                <p className="text-sm text-neutral-400">Royalties: {franquia.contrato.royaltiesPercentual}%</p>
-              </CardContent>
-            </Card>
-            <Card className="border-neutral-800">
-              <CardHeader>
-                <CardTitle>Vigência</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">Prazo contratual: {franquia.contrato.prazoContratual}</p>
-                <p className="text-sm text-neutral-400">Início: {franquia.contrato.inicio}</p>
-                <p className="text-sm text-neutral-400">Renovação: {franquia.contrato.renovacao}</p>
-                <p className="text-sm text-neutral-400">Renovação automática: {franquia.contrato.renovacaoAutomatica ? "Sim" : "Não"}</p>
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="operacao">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Card className="border-neutral-800">
-              <CardHeader>
-                <CardTitle>Modelo de cobrança</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">{franquia.modeloOperacao}</p>
-              </CardContent>
-            </Card>
             <Card className="border-neutral-800">
               <CardHeader>
                 <CardTitle>Indicadores</CardTitle>
+                <CardDescription>Calculados em tempo real a partir das corridas finalizadas.</CardDescription>
               </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">Receita: R$ {franquia.receita.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p>
-                <p className="text-sm text-neutral-400">Royalties: R$ {franquia.royalties.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p>
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="modulos">
-          <div className="grid gap-4 sm:grid-cols-3">
-            {Object.entries(franquia.modulos).map(([module, active]) => (
-              <Card key={module} className="border-neutral-800">
-                <CardHeader>
-                  <CardTitle className="capitalize">{module.replace(/([A-Z])/g, " $1")}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-neutral-400">Status: {active ? "Ativo" : "Inativo"}</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="integracoes">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Card className="border-neutral-800">
-              <CardHeader>
-                <CardTitle>Mapas</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">Google Maps: {franquia.integracoes.googleMaps ? "Conectado" : "Não"}</p>
-                <p className="text-sm text-neutral-400">Google Places: {franquia.integracoes.googlePlaces ? "Conectado" : "Não"}</p>
-                <p className="text-sm text-neutral-400">Google Routes: {franquia.integracoes.googleRoutes ? "Conectado" : "Não"}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-neutral-800">
-              <CardHeader>
-                <CardTitle>Pagamentos</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">Gateway: {franquia.integracoes.gateway}</p>
-                <p className="text-sm text-neutral-400">Status: {franquia.integracoes.gatewayKey ? "Configurado" : "Pendente"}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-neutral-800">
-              <CardHeader>
-                <CardTitle>Comunicação</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">WhatsApp: {franquia.integracoes.whatsapp ? "Ativo" : "Inativo"}</p>
-                <p className="text-sm text-neutral-400">SMS: {franquia.integracoes.sms ? "Ativo" : "Inativo"}</p>
-                <p className="text-sm text-neutral-400">E-mail: {franquia.integracoes.email ? "Ativo" : "Inativo"}</p>
+              <CardContent className="space-y-2 text-sm text-neutral-300">
+                {dashboard ? (
+                  <>
+                    <p>Corridas totais: <span className="font-semibold text-white">{dashboard.totalCorridas}</span></p>
+                    <p>Corridas hoje: <span className="font-semibold text-white">{dashboard.corridasHoje}</span></p>
+                    <p>Faturamento total: <span className="font-semibold text-white">{fmtBRL(dashboard.faturamento)}</span></p>
+                    <p>Faturamento hoje: <span className="font-semibold text-white">{fmtBRL(dashboard.faturamentoHoje)}</span></p>
+                    <p>Royalty estimado: <span className="font-semibold text-white">{fmtBRL(dashboard.royaltyEstimado)}</span></p>
+                    <p>Motoristas ativos: <span className="font-semibold text-white">{dashboard.motoristasAtivos}</span></p>
+                    <p>Avaliação média: <span className="font-semibold text-white">{dashboard.avaliacaoMedia.toFixed(2)}</span></p>
+                  </>
+                ) : (
+                  <p className="text-neutral-500">Sem dados suficientes ainda.</p>
+                )}
+                {financeiro && (
+                  <div className="mt-3 border-t border-neutral-800 pt-3">
+                    <p className="text-xs uppercase tracking-[0.15em] text-neutral-500 mb-1">Fechamento do mês {financeiro.month}/{financeiro.year}</p>
+                    <p>Receita bruta: <span className="font-semibold text-white">{fmtBRL(financeiro.receitaBruta)}</span></p>
+                    <p>Pago a motoristas: <span className="font-semibold text-white">{fmtBRL(financeiro.pagoMotoristas)}</span></p>
+                    <p>Receita líquida: <span className="font-semibold text-white">{fmtBRL(financeiro.receitaLiquida)}</span></p>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </div>
         </TabsContent>
 
         <TabsContent value="whitelabel">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Card className="border-neutral-800">
-              <CardHeader>
-                <CardTitle>Branding</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">Aplicativo: {franquia.whiteLabel.appName}</p>
-                <p className="text-sm text-neutral-400">Cor primária: {franquia.whiteLabel.primaryColor}</p>
-                <p className="text-sm text-neutral-400">Cor secundária: {franquia.whiteLabel.secondaryColor}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-neutral-800">
-              <CardHeader>
-                <CardTitle>Assets</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <img src={franquia.whiteLabel.logoUrl} alt="Logo" className="h-20 w-full rounded-xl object-cover" />
-                <img src={franquia.whiteLabel.iconUrl} alt="Ícone" className="h-20 w-full rounded-xl object-cover" />
-              </CardContent>
-            </Card>
-          </div>
+          <Card className="border-neutral-800">
+            <CardHeader>
+              <CardTitle>Branding / White Label</CardTitle>
+              <CardDescription>Campos aplicados ao app e ao painel desta operação.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <Input label="Nome do Aplicativo" value={brandingForm.appName} onChange={(e) => setBrandingForm((f) => ({ ...f, appName: e.target.value }))} />
+              <Input label="URL do Logo" value={brandingForm.logoUrl} onChange={(e) => setBrandingForm((f) => ({ ...f, logoUrl: e.target.value }))} />
+              <Input label="Cor Primária" value={brandingForm.primaryColor} onChange={(e) => setBrandingForm((f) => ({ ...f, primaryColor: e.target.value }))} />
+              <Input label="Cor Secundária" value={brandingForm.secondaryColor} onChange={(e) => setBrandingForm((f) => ({ ...f, secondaryColor: e.target.value }))} />
+              <div className="sm:col-span-2">
+                <Button size="sm" disabled={salvandoBranding} onClick={() => void salvarBranding()}>
+                  <Save size={14} /> {salvandoBranding ? "Salvando..." : "Salvar branding"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="usuarios">
           <div className="grid gap-4 sm:grid-cols-2">
             <Card className="border-neutral-800">
               <CardHeader>
-                <CardTitle>Administradores</CardTitle>
+                <CardTitle>Administradores da Franquia</CardTitle>
               </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">Nome: {franquia.administrador.nome}</p>
-                <p className="text-sm text-neutral-400">Login: {franquia.administrador.login}</p>
-                <p className="text-sm text-neutral-400">E-mail: {franquia.administrador.email}</p>
+              <CardContent className="space-y-3">
+                {usuarios.length === 0 ? (
+                  <p className="text-sm text-neutral-500">Nenhum usuário administrador cadastrado para esta franquia.</p>
+                ) : (
+                  usuarios.map((u) => (
+                    <div key={u.id} className="rounded-xl border border-neutral-800 bg-neutral-950 p-3">
+                      <p className="font-semibold text-white">{u.name}</p>
+                      <p className="text-sm text-neutral-400">{u.email}</p>
+                      <p className="text-xs text-neutral-500">{u.role} · {u.status}</p>
+                    </div>
+                  ))
+                )}
               </CardContent>
             </Card>
             <Card className="border-neutral-800">
               <CardHeader>
-                <CardTitle>Permissões</CardTitle>
+                <CardTitle>Criar Administrador</CardTitle>
               </CardHeader>
-              <CardContent>
-                <p className="text-sm text-neutral-400">Perfis: Franquia Admin, Operações, Financeiro</p>
-                <p className="text-sm text-neutral-400">Acesso: Portal da franquia e Painel Master</p>
+              <CardContent className="space-y-3">
+                <Input label="Nome" value={novoAdmin.name} onChange={(e) => setNovoAdmin((f) => ({ ...f, name: e.target.value }))} />
+                <Input label="E-mail" type="email" value={novoAdmin.email} onChange={(e) => setNovoAdmin((f) => ({ ...f, email: e.target.value }))} />
+                <Input label="Telefone" value={novoAdmin.phone} onChange={(e) => setNovoAdmin((f) => ({ ...f, phone: e.target.value }))} />
+                <Input label="Senha temporária" type="password" value={novoAdmin.password} onChange={(e) => setNovoAdmin((f) => ({ ...f, password: e.target.value }))} />
+                <Button size="sm" disabled={criandoAdmin} onClick={() => void criarAdmin()}>
+                  {criandoAdmin ? "Criando..." : "Criar administrador"}
+                </Button>
               </CardContent>
             </Card>
           </div>
@@ -291,20 +394,20 @@ const DetalhesFranquia: React.FC = () => {
           <Card className="border-neutral-800">
             <CardHeader>
               <CardTitle>Histórico de Auditoria</CardTitle>
-              <CardDescription>Últimas alterações registradas no sistema.</CardDescription>
+              <CardDescription>Últimas alterações registradas para este tenant.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {[
-                { user: "Ana TechDriver", date: "17/07/2026 10:24", change: "Atualizou configuração de módulos e ativou integração Google Maps." },
-                { user: "Lucas Master", date: "15/07/2026 18:02", change: "Suspendeu a franquia temporariamente por não conformidade de contrato." },
-                { user: "Mariana Silva", date: "01/07/2026 14:12", change: "Atualizou dados do responsável e contrato comercial." },
-              ].map((item, index) => (
-                <div key={index} className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4">
-                  <p className="text-sm text-neutral-400">{item.date}</p>
-                  <p className="font-semibold">{item.user}</p>
-                  <p className="text-sm text-neutral-400">{item.change}</p>
-                </div>
-              ))}
+              {auditoria.length === 0 ? (
+                <p className="text-sm text-neutral-500">Nenhum evento de auditoria registrado ainda para esta franquia.</p>
+              ) : (
+                auditoria.map((item) => (
+                  <div key={item.id} className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4">
+                    <p className="text-sm text-neutral-400">{fmtDateTime(item.createdAt)}</p>
+                    <p className="font-semibold">{item.action}</p>
+                    <p className="text-sm text-neutral-400">{item.resource ?? "—"} {item.resourceId ? `#${item.resourceId}` : ""}</p>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         </TabsContent>

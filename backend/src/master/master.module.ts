@@ -6,9 +6,10 @@ import { MotoristasModule } from '../motoristas/motoristas.module';
 import { PassageirosModule } from '../passageiros/passageiros.module';
 import { CorridasModule } from '../corridas/corridas.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { SettingsModule } from '../settings/settings.module';
 
 @Module({
-  imports: [TenantsModule, CitiesModule, MotoristasModule, PassageirosModule, CorridasModule, PaymentsModule],
+  imports: [TenantsModule, CitiesModule, MotoristasModule, PassageirosModule, CorridasModule, PaymentsModule, SettingsModule],
   controllers: [MasterController],
 })
 export class MasterModule {}

@@ -11,7 +11,9 @@ import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Role } from '../roles/roles.enum';
 import { CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
 
@@ -33,7 +35,8 @@ class CancelarCorridaDto {
 
 @ApiTags('Corridas')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('corridas')
 @Controller('corridas')
 export class CorridasController {
   constructor(private readonly corrService: CorridasService) {}

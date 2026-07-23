@@ -1,7 +1,6 @@
 import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, MinLength, Matches } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Role } from '../../roles/roles.enum';
-import { UserStatus } from '../entities/user.entity';
 
 export class CreateUserDto {
   @ApiProperty({ example: 'João Silva' })

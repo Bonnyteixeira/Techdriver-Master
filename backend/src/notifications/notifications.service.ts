@@ -56,13 +56,17 @@ export class NotificationsService {
     await this.sendPush(driverId, tenantId, 'Corrida Concluída', `Você ganhou R$ ${value}`, driverFcmToken, { type: 'EARNINGS' });
   }
 
-  async findAll(userId: string, tenantId: string, page = 1, limit = 30) {
+  // tenantId ausente = usuário global (MASTER_ADMIN/SUPER_ADMIN, sem tenant próprio) —
+  // nesse caso o filtro por user_id já é suficiente; forçar um tenant_id inexistente
+  // quebraria a query (a coluna é UUID, não aceita um valor sentinela como string).
+  async findAll(userId: string, tenantId?: string | null, page = 1, limit = 30) {
     const q = this.repo.createQueryBuilder('n')
       .where('n.user_id = :userId', { userId })
-      .andWhere('n.tenant_id = :tenantId', { tenantId })
       .orderBy('n.created_at', 'DESC');
+    if (tenantId) q.andWhere('n.tenant_id = :tenantId', { tenantId });
+
     const total = await q.getCount();
-    const unread = await this.repo.count({ where: { userId, tenantId, isRead: false } });
+    const unread = await this.repo.count({ where: { userId, ...(tenantId ? { tenantId } : {}), isRead: false } });
     const data = await q.skip((page - 1) * limit).take(limit).getMany();
     return { data, meta: { total, unread, page, limit, totalPages: Math.ceil(total / limit) } };
   }
@@ -74,7 +78,7 @@ export class NotificationsService {
     return this.repo.findOne({ where: { id } });
   }
 
-  async markAllAsRead(userId: string, tenantId: string): Promise<void> {
-    await this.repo.update({ userId, tenantId, isRead: false }, { isRead: true, readAt: new Date() });
+  async markAllAsRead(userId: string, tenantId?: string | null): Promise<void> {
+    await this.repo.update({ userId, ...(tenantId ? { tenantId } : {}), isRead: false }, { isRead: true, readAt: new Date() });
   }
 }

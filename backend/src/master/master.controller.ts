@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -10,6 +10,7 @@ import { MotoristasService } from '../motoristas/motoristas.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { CorridasService } from '../corridas/corridas.service';
 import { PaymentsService } from '../payments/payments.service';
+import { SettingsService } from '../settings/settings.service';
 import { CreateTenantDto } from '../tenants/dto/create-tenant.dto';
 import { UpdateTenantDto } from '../tenants/dto/update-tenant.dto';
 import { CreateCityDto } from '../cities/dto/create-city.dto';
@@ -28,6 +29,7 @@ export class MasterController {
     private readonly passService: PassageirosService,
     private readonly corrService: CorridasService,
     private readonly paymentsService: PaymentsService,
+    private readonly settingsService: SettingsService,
   ) {}
 
   @Get('dashboard')
@@ -206,4 +208,27 @@ export class MasterController {
       data: { page: +page, limit: +limit, generatedAt: new Date().toISOString() },
     };
   }
+
+  // ─── Configurações/integrações por franquia (GET/PUT /master/tenants/:id/settings) ───
+  // Reaproveita o SettingsService (chave/valor por tenant) já usado pelo próprio painel da
+  // franquia em GET/PUT /settings — aqui a Matriz pode ler/gravar as configurações de
+  // QUALQUER tenant por ID, em vez de ficar restrita ao tenant do usuário logado.
+
+  @Get('tenants/:id/settings')
+  @ApiOperation({ summary: 'Configurações/integrações de uma franquia específica — GET /master/tenants/:id/settings' })
+  async tenantSettings(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.settingsService.findAll(id);
+    return { success: true, data };
+  }
+
+  @Put('tenants/:id/settings')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Atualizar configurações/integrações de uma franquia — PUT /master/tenants/:id/settings' })
+  async updateTenantSettings(@Param('id', ParseUUIDPipe) id: string, @Body() updates: Record<string, string>) {
+    const data = await this.settingsService.upsertMany(id, updates);
+    return { success: true, message: 'Configurações atualizadas', data };
+  }
+
+  // Testes reais de conectividade (Google Maps, gateways, IA, WhatsApp) e pareamento por
+  // QR Code vivem em IntegrationsController (POST/GET /master/integrations/*) — módulo dedicado.
 }

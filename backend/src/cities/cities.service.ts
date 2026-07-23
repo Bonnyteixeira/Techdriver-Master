@@ -4,12 +4,14 @@ import { Repository } from 'typeorm';
 import { City, CityStatus, CityType } from './entities/city.entity';
 import { CreateCityDto } from './dto/create-city.dto';
 import { UpdateCityDto } from './dto/update-city.dto';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 @Injectable()
 export class CitiesService {
   constructor(
     @InjectRepository(City)
     private readonly repo: Repository<City>,
+    private readonly auditLogsService: AuditLogsService,
   ) {}
 
   async findAll(state?: string, cityType?: CityType, status?: CityStatus, page = 1, limit = 50) {
@@ -57,9 +59,23 @@ export class CitiesService {
     return this.findOne(id);
   }
 
-  async transfer(id: string, tenantId: string, reason: string): Promise<City> {
+  // RN-PM-001: transferir uma cidade entre tenants é uma ação sensível (afeta o
+  // isolamento multi-tenant de todo mundo operando naquela cidade) — sempre auditada.
+  // `reason` é exigido pela API por governança (fica registrado fora do banco, na
+  // requisição em si/logs de acesso); `audit_logs` ainda não tem uma coluna de texto
+  // livre para anexar o motivo à entrada — ver doc/ROADMAP.md se isso virar necessidade.
+  async transfer(id: string, tenantId: string, reason: string, userId?: string): Promise<City> {
     await this.findOne(id);
     await this.repo.update(id, { tenantId });
+
+    await this.auditLogsService.log({
+      tenantId,
+      userId,
+      action: `CITY_TRANSFERRED (${reason})`,
+      resource: 'cities',
+      resourceId: id,
+    });
+
     return this.findOne(id);
   }
 

@@ -15,9 +15,23 @@ const makePartner = (overrides: Partial<MarketplacePartner> = {}): MarketplacePa
   category:     PartnerCategory.OFICINA,
   status:       PartnerStatus.PENDENTE,
   contactEmail: 'contato@oficina.com',
-  contactPhone: null as any,
-  description:  null as any,
-  websiteUrl:   null as any,
+  cnpj:              '12.345.678/0001-90',
+  contactPhone:      null as any,
+  description:       null as any,
+  websiteUrl:        null as any,
+  razaoSocial:       null as any,
+  inscricaoEstadual: null as any,
+  responsavel:       null as any,
+  ddd:               null as any,
+  whatsapp:          null as any,
+  cep:               null as any,
+  endereco:          null as any,
+  numero:            null as any,
+  complemento:       null as any,
+  bairro:            null as any,
+  cidade:            null as any,
+  estado:            null as any,
+  beneficios:        null as any,
   createdAt:    new Date(),
   updatedAt:    new Date(),
   deletedAt:    null as any,
@@ -98,7 +112,7 @@ describe('MarketplaceService — doc/17 §Fase 7', () => {
 
       await service.findAll('tenant-X');
 
-      expect(qb.where).toHaveBeenCalledWith(
+      expect(qb.andWhere).toHaveBeenCalledWith(
         expect.stringContaining('tenant_id'),
         expect.objectContaining({ tenantId: 'tenant-X' }),
       );
@@ -205,7 +219,7 @@ describe('MarketplaceService — doc/17 §Fase 7', () => {
       mockRepo.findOne.mockResolvedValue(makePartner()).mockResolvedValueOnce(makePartner()).mockResolvedValueOnce(ativo);
       mockRepo.update.mockResolvedValue({ affected: 1 });
 
-      const result = await service.activate('partner-1', 'tenant-1', 'user-1');
+      await service.activate('partner-1', 'tenant-1', 'user-1');
       expect(mockRepo.update).toHaveBeenCalledWith('partner-1', expect.objectContaining({ status: PartnerStatus.ATIVO }));
     });
 
