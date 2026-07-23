@@ -1,7 +1,11 @@
 // Dados auxiliares do módulo Passageiros sem suporte no backend ainda
-// (fila de aprovação de cadastro, disciplina, avaliações recebidas de
-// motoristas, cupons vinculados, histórico de atividades e configurações).
-// Mesmo padrão local/localStorage já usado em Cercas Geográficas e Motoristas.
+// (fila de aprovação de cadastro, disciplina, cupons vinculados, histórico
+// de atividades e configurações). Mesmo padrão local/localStorage já usado
+// em Cercas Geográficas e Motoristas. Avaliações (mais abaixo) já é real —
+// backend/src/ratings.
+import { listarAvaliacoes } from "./ratings.service";
+import { listarMotoristas } from "./motoristas.service";
+import { listarPassageiros } from "./passageiros.service";
 
 export type StatusAprovacao = "PENDENTE" | "APROVADO" | "REPROVADO";
 
@@ -138,38 +142,29 @@ export const disciplinaPassageirosService = {
 
 /* ─── Avaliações recebidas (Tela 05) ────────────────────────────────────── */
 
-const NOMES_MOTORISTAS = ["Carlos Eduardo", "Marcos Vinícius", "José Roberto", "Antônio Ferreira", "Paulo Henrique", "Ricardo Gomes"];
-const COMENTARIOS = [
-  "Passageiro pontual e educado.",
-  "Sem problemas durante a corrida.",
-  "Atrasou um pouco no embarque.",
-  "Ótimo passageiro, recomendo.",
-  "",
-  "Comportamento adequado.",
-];
-
-function gerarAvaliacoesMock(passageiroId: string, passageiroNome: string, quantidade: number): AvaliacaoRecebida[] {
-  const hoje = Date.now();
-  return Array.from({ length: quantidade }).map((_, i) => ({
-    id: genId("avaliacao"),
-    passageiroId,
-    passageiroNome,
-    motoristaNome: NOMES_MOTORISTAS[i % NOMES_MOTORISTAS.length],
-    nota: ([5, 5, 4, 5, 3, 4, 5, 2][i % 8] as 1 | 2 | 3 | 4 | 5),
-    comentario: COMENTARIOS[i % COMENTARIOS.length],
-    data: new Date(hoje - i * 36e5 * 23).toISOString(),
-  }));
-}
-
+// Avaliações reais (backend/src/ratings, target=PASSENGER — nota que o
+// motorista dá ao passageiro). Mesmo padrão de lookup em memória usado no
+// lado de Motoristas (o Rating não denormaliza nomes).
 export const avaliacoesPassageirosService = {
-  async list(): Promise<AvaliacaoRecebida[]> {
-    await delay();
-    return [...readList<AvaliacaoRecebida>(KEYS.avaliacoes)].sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
-  },
-  seedParaPassageiro(passageiroId: string, passageiroNome: string): void {
-    const all = readList<AvaliacaoRecebida>(KEYS.avaliacoes);
-    if (all.some((a) => a.passageiroId === passageiroId)) return;
-    writeList(KEYS.avaliacoes, [...all, ...gerarAvaliacoesMock(passageiroId, passageiroNome, 5)]);
+  async list(tenantId?: string): Promise<AvaliacaoRecebida[]> {
+    const [{ data: ratings }, passageiros, motoristas] = await Promise.all([
+      listarAvaliacoes({ tenantId, target: "PASSENGER", limit: 500 }),
+      listarPassageiros({ tenantId, limit: 1000 }),
+      listarMotoristas({ tenantId, limit: 1000 }),
+    ]);
+    const nomePassageiro = new Map(passageiros.data.map((p) => [p.id, p.name]));
+    const nomeMotorista = new Map(motoristas.data.map((m) => [m.id, m.name]));
+    return ratings
+      .map((r): AvaliacaoRecebida => ({
+        id: r.id,
+        passageiroId: r.toUserId,
+        passageiroNome: nomePassageiro.get(r.toUserId) ?? "—",
+        motoristaNome: nomeMotorista.get(r.fromUserId) ?? "—",
+        nota: r.score as 1 | 2 | 3 | 4 | 5,
+        comentario: r.comment ?? "",
+        data: r.createdAt,
+      }))
+      .sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
   },
 };
 

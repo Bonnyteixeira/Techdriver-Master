@@ -1,8 +1,11 @@
 // Dados auxiliares do módulo Motoristas que ainda não têm suporte no backend
 // (tipos de documento, fila de aprovação, categorias habilitadas por motorista,
-// disciplina, avaliações e histórico de atividades). Mesmo padrão
-// local/localStorage já usado em Cercas Geográficas — sem endpoint de
-// geofencing/documentos em lote no backend ainda.
+// disciplina e histórico de atividades). Mesmo padrão local/localStorage já
+// usado em Cercas Geográficas — sem endpoint de geofencing/documentos em lote
+// no backend ainda. Avaliações (mais abaixo) já é real — backend/src/ratings.
+import { listarAvaliacoes } from "./ratings.service";
+import { listarMotoristas } from "./motoristas.service";
+import { listarPassageiros } from "./passageiros.service";
 
 export interface TipoDocumento {
   id: string;
@@ -249,47 +252,30 @@ export const disciplinaService = {
 
 /* ─── Avaliações (Tela 08) ─────────────────────────────────────────────── */
 
-const NOMES_PASSAGEIROS = ["Maria Silva", "João Pereira", "Ana Costa", "Carlos Souza", "Fernanda Lima", "Bruno Alves", "Patrícia Rocha", "Rafael Santos"];
-const COMENTARIOS = [
-  "Motorista muito educado e pontual.",
-  "Carro limpo e viagem tranquila.",
-  "Rota um pouco mais longa que o esperado.",
-  "Excelente atendimento!",
-  "Demorou um pouco para chegar.",
-  "Ótima condução, recomendo.",
-  "",
-  "Sem comentários adicionais.",
-];
-
-function seedAvaliacoes(): Avaliacao[] {
-  return [];
-}
-
-function gerarAvaliacoesMock(motoristaId: string, motoristaNome: string, quantidade: number): Avaliacao[] {
-  const hoje = Date.now();
-  return Array.from({ length: quantidade }).map((_, i) => {
-    const nota = ([5, 5, 5, 4, 4, 3, 5, 2, 4, 5][i % 10] as 1 | 2 | 3 | 4 | 5);
-    return {
-      id: genId("avaliacao"),
-      motoristaId,
-      motoristaNome,
-      passageiroNome: NOMES_PASSAGEIROS[i % NOMES_PASSAGEIROS.length],
-      nota,
-      comentario: COMENTARIOS[i % COMENTARIOS.length],
-      data: new Date(hoje - i * 36e5 * 19).toISOString(),
-    };
-  });
-}
-
+// Avaliações reais (backend/src/ratings, target=DRIVER — nota que o passageiro
+// dá ao motorista). O Rating não denormaliza nomes (só fromUserId/toUserId,
+// que aqui são o id do Passageiro e do Motorista); resolvidos via lookup em
+// memória (mesmo padrão do Corporate — Map id→nome), não via join no backend.
 export const avaliacoesService = {
-  async list(): Promise<Avaliacao[]> {
-    await delay();
-    return [...readList(KEYS.avaliacoes, seedAvaliacoes)].sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
-  },
-  seedParaMotorista(motoristaId: string, motoristaNome: string): void {
-    const all = readList(KEYS.avaliacoes, seedAvaliacoes);
-    if (all.some((a) => a.motoristaId === motoristaId)) return;
-    writeList(KEYS.avaliacoes, [...all, ...gerarAvaliacoesMock(motoristaId, motoristaNome, 6)]);
+  async list(tenantId?: string): Promise<Avaliacao[]> {
+    const [{ data: ratings }, motoristas, passageiros] = await Promise.all([
+      listarAvaliacoes({ tenantId, target: "DRIVER", limit: 500 }),
+      listarMotoristas({ tenantId, limit: 1000 }),
+      listarPassageiros({ tenantId, limit: 1000 }),
+    ]);
+    const nomeMotorista = new Map(motoristas.data.map((m) => [m.id, m.name]));
+    const nomePassageiro = new Map(passageiros.data.map((p) => [p.id, p.name]));
+    return ratings
+      .map((r): Avaliacao => ({
+        id: r.id,
+        motoristaId: r.toUserId,
+        motoristaNome: nomeMotorista.get(r.toUserId) ?? "—",
+        passageiroNome: nomePassageiro.get(r.fromUserId) ?? "—",
+        nota: r.score as 1 | 2 | 3 | 4 | 5,
+        comentario: r.comment ?? "",
+        data: r.createdAt,
+      }))
+      .sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
   },
 };
 

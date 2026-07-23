@@ -29,6 +29,6 @@ export async function listarAvaliacoes(params?: {
 }
 
 export async function mediaPorUsuario(userId: string, target: "DRIVER" | "PASSENGER"): Promise<number> {
-  const { data } = await api.get(`/ratings/average/${userId}`, { params: { target } });
+  const { data } = await api.get("/ratings/average", { params: { userId, target } });
   return data.data?.average ?? 0;
 }

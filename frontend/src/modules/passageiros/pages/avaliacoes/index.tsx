@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Star } from "lucide-react";
-import { listarPassageiros } from "../../../../services/passageiros.service";
 import { avaliacoesPassageirosService, AvaliacaoRecebida } from "../../../../services/passageiros-mock.service";
 import { PassageirosPageHeader, PassageirosTopNav, StatTile } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -13,11 +12,7 @@ const Avaliacoes: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
-    listarPassageiros({ tenantId: rede.tenantId, limit: 6 })
-      .then((res) => {
-        res.data.forEach((p) => avaliacoesPassageirosService.seedParaPassageiro(p.id, p.name));
-        return avaliacoesPassageirosService.list();
-      })
+    avaliacoesPassageirosService.list(rede.tenantId)
       .then(setAvaliacoes)
       .finally(() => setLoading(false));
   }, [rede.tenantId]);
