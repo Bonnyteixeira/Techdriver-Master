@@ -24,6 +24,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { CustomServicesModule } from './custom-services/custom-services.module';
 import { CorporateModule } from './corporate/corporate.module';
 import { MarketingModule } from './marketing/marketing.module';
+import { SecurityModule } from './security/security.module';
 import { EventsModule } from './events/events.module';
 import { CuponsModule } from './cupons/cupons.module';
 import { SettingsModule } from './settings/settings.module';
@@ -136,6 +137,9 @@ import { AccessControlModule } from './common/access-control.module';
 
     // Marketing & Promoções — campanhas, cashback, fidelidade, indique e ganhe, bônus motoristas
     MarketingModule,
+
+    // Segurança / Risco — ocorrências, incidentes, fraudes, bloqueios, pânico, áreas de risco, regras
+    SecurityModule,
 
     // Internacionalização — locale, moeda e fuso por tenant (doc/17 §Fase 8)
     I18nModule,

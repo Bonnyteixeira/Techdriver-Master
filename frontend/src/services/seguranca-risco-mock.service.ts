@@ -1,28 +1,18 @@
-// Dados do módulo Segurança que ainda não têm suporte no
-// backend (ocorrências, incidentes, fraudes, bloqueios unificados, botões de
-// pânico, áreas de risco, regras de segurança e a auditoria do próprio
-// módulo). Tudo local/localStorage, mesmo padrão já usado em Central de
-// Atendimento, Cercas Geográficas e Central de Despacho — sem dados de
-// demonstração pré-semeados: os registros aparecem conforme a operação usa o
-// módulo, assim como acontece nos demais módulos reconstruídos.
+// Módulo Segurança/Risco — real (backend/src/security). Central de
+// Ocorrências, Gestão de Incidentes, Monitoramento de Risco (overlay sobre
+// motoristas/passageiros/veículos reais), Central de Fraudes, Bloqueios,
+// Botões de Pânico, Áreas de Risco e Regras de Segurança por tenant.
+// Auditoria usa AuditLogsService real (resource: 'security').
+import api from "./api";
 
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+function num(v: unknown): number {
+  return v == null ? 0 : Number(v);
+}
+function numOrNull(v: unknown): number | null {
+  return v == null ? null : Number(v);
 }
 
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
-
-/* ─── Auditoria (log central do módulo) ─────────────────────────────────── */
+/* ─── Auditoria (real, /audit-logs) ─────────────────────────────────────── */
 
 export interface LogAuditoriaSeguranca {
   id: string;
@@ -34,25 +24,62 @@ export interface LogAuditoriaSeguranca {
   dataHora: string;
 }
 
-const KEY_AUDITORIA = "techdriver-seguranca-auditoria";
-
-function registrarAuditoria(entry: Omit<LogAuditoriaSeguranca, "id" | "dataHora">): void {
-  const all = readList<LogAuditoriaSeguranca>(KEY_AUDITORIA);
-  all.unshift({ ...entry, id: genId("audsec"), dataHora: new Date().toISOString() });
-  writeList(KEY_AUDITORIA, all);
-}
-
 /** Registra uma advertência informal (sem mudança de status no cadastro real). */
-export function advertirAlvo(tenantId: string, autor: string, modulo: string, registroAfetado: string): void {
-  registrarAuditoria({ tenantId, autor, acao: "Advertência registrada", modulo, registroAfetado });
+export function advertirAlvo(tenantId: string, _autor: string, modulo: string, registroAfetado: string): void {
+  void api.post(`/security/${tenantId}/warnings`, { modulo, registroAfetado }).catch(() => {});
 }
+
+const ACAO_LABEL_FIXA: Record<string, string> = {
+  SECURITY_OCORRENCIA_CRIACAO: "Criação de Ocorrência",
+  SECURITY_INCIDENTE_CRIACAO: "Criação de Incidente",
+  SECURITY_FRAUDE_CRIACAO: "Registro de Fraude",
+  SECURITY_DESBLOQUEIO: "Desbloqueio",
+  SECURITY_PANICO_ACIONADO: "Botão de Pânico Acionado",
+  SECURITY_PANICO_RECONHECIDO: "Pânico Reconhecido",
+  SECURITY_PANICO_ENCERRADO: "Pânico Encerrado",
+  SECURITY_AREA_RISCO_CRIACAO: "Cadastro de Área de Risco",
+  SECURITY_AREA_RISCO_EDICAO: "Alteração de Área de Risco",
+  SECURITY_AREA_RISCO_EXCLUSAO: "Exclusão de Área de Risco",
+  SECURITY_REGRAS_EDICAO: "Atualização de Regras de Segurança",
+};
+
+function labelDaAcao(action: string): string {
+  if (ACAO_LABEL_FIXA[action]) return ACAO_LABEL_FIXA[action];
+  if (action.startsWith("SECURITY_ADVERTENCIA_")) return "Advertência registrada";
+  if (action.startsWith("SECURITY_OCORRENCIA_STATUS_")) return `Status alterado para ${action.replace("SECURITY_OCORRENCIA_STATUS_", "")}`;
+  if (action.startsWith("SECURITY_INCIDENTE_ETAPA_")) return `Incidente avançou para ${action.replace("SECURITY_INCIDENTE_ETAPA_", "")}`;
+  if (action.startsWith("SECURITY_FRAUDE_STATUS_")) return `Fraude marcada como ${action.replace("SECURITY_FRAUDE_STATUS_", "")}`;
+  if (action.startsWith("SECURITY_BLOQUEIO_")) return `Bloqueio (${action.replace("SECURITY_BLOQUEIO_", "")})`;
+  if (action.startsWith("SECURITY_MONITORAMENTO_INICIO_")) return `Iniciou monitoramento — ${action.replace("SECURITY_MONITORAMENTO_INICIO_", "")}`;
+  if (action.startsWith("SECURITY_MONITORAMENTO_FIM_")) return `Encerrou monitoramento — ${action.replace("SECURITY_MONITORAMENTO_FIM_", "")}`;
+  return action;
+}
+
+const MODULO_POR_PREFIXO: [string, string][] = [
+  ["SECURITY_OCORRENCIA", "Central de Ocorrências"],
+  ["SECURITY_INCIDENTE", "Gestão de Incidentes"],
+  ["SECURITY_MONITORAMENTO", "Monitoramento de Risco"],
+  ["SECURITY_FRAUDE", "Central de Fraudes"],
+  ["SECURITY_BLOQUEIO", "Bloqueios"],
+  ["SECURITY_DESBLOQUEIO", "Bloqueios"],
+  ["SECURITY_PANICO", "Botões de Pânico"],
+  ["SECURITY_AREA_RISCO", "Áreas de Risco"],
+  ["SECURITY_REGRAS", "Regras de Segurança"],
+  ["SECURITY_ADVERTENCIA", "Advertências"],
+];
 
 export const auditoriaSegurancaService = {
   async list(tenantId?: string): Promise<LogAuditoriaSeguranca[]> {
-    await delay();
-    const all = readList<LogAuditoriaSeguranca>(KEY_AUDITORIA);
-    return (tenantId ? all.filter((l) => l.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime());
+    const { data } = await api.get("/audit-logs", { params: { tenantId, limit: 200 } });
+    return (data.data ?? [])
+      .filter((l: any) => l.resource === "security")
+      .map((l: any) => ({
+        id: l.id, tenantId: l.tenantId ?? "", autor: l.userId ?? "—",
+        acao: labelDaAcao(l.action),
+        modulo: MODULO_POR_PREFIXO.find(([p]) => l.action.startsWith(p))?.[1] ?? "Segurança",
+        registroAfetado: l.resourceId ?? "—",
+        dataHora: l.createdAt,
+      }));
   },
 };
 
@@ -113,35 +140,23 @@ export interface Ocorrencia {
   updatedAt: string;
 }
 
-const KEY_OCORRENCIAS = "techdriver-seguranca-ocorrencias";
+function ocorrenciaFromApi(row: any): Ocorrencia {
+  return { ...row, lat: numOrNull(row.lat), lng: numOrNull(row.lng) };
+}
 
 export const ocorrenciasService = {
   async list(tenantId?: string): Promise<Ocorrencia[]> {
-    await delay();
-    const all = readList<Ocorrencia>(KEY_OCORRENCIAS);
-    return (tenantId ? all.filter((o) => o.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const { data } = await api.get("/security/occurrences", { params: { tenantId } });
+    return (data.data ?? []).map(ocorrenciaFromApi);
   },
-  async create(payload: Omit<Ocorrencia, "id" | "numero" | "createdAt" | "updatedAt">, autor: string): Promise<Ocorrencia> {
-    await delay();
-    const all = readList<Ocorrencia>(KEY_OCORRENCIAS);
-    const numero = `OC-${new Date().getFullYear()}-${String(all.length + 1).padStart(5, "0")}`;
-    const agora = new Date().toISOString();
-    const nova: Ocorrencia = { ...payload, id: genId("ocorr"), numero, createdAt: agora, updatedAt: agora };
-    all.unshift(nova);
-    writeList(KEY_OCORRENCIAS, all);
-    registrarAuditoria({ tenantId: nova.tenantId, autor, acao: "Criação de Ocorrência", modulo: "Central de Ocorrências", registroAfetado: nova.numero });
-    return nova;
+  async create(payload: Omit<Ocorrencia, "id" | "numero" | "createdAt" | "updatedAt">, _autor: string): Promise<Ocorrencia> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/security/${tenantId}/occurrences`, body);
+    return ocorrenciaFromApi(data.data);
   },
-  async updateStatus(id: string, status: StatusOcorrencia, autor: string): Promise<Ocorrencia | null> {
-    await delay();
-    const all = readList<Ocorrencia>(KEY_OCORRENCIAS);
-    const idx = all.findIndex((o) => o.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status, updatedAt: new Date().toISOString() };
-    writeList(KEY_OCORRENCIAS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Status alterado para ${status}`, modulo: "Central de Ocorrências", registroAfetado: all[idx].numero });
-    return all[idx];
+  async updateStatus(id: string, status: StatusOcorrencia, _autor: string): Promise<Ocorrencia | null> {
+    const { data } = await api.patch(`/security/occurrences/${id}/status`, { status });
+    return ocorrenciaFromApi(data.data);
   },
 };
 
@@ -179,34 +194,19 @@ export interface Incidente {
   updatedAt: string;
 }
 
-const KEY_INCIDENTES = "techdriver-seguranca-incidentes";
-
 export const incidentesService = {
   async list(tenantId?: string): Promise<Incidente[]> {
-    await delay();
-    const all = readList<Incidente>(KEY_INCIDENTES);
-    return (tenantId ? all.filter((i) => i.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const { data } = await api.get("/security/incidents", { params: { tenantId } });
+    return data.data ?? [];
   },
-  async create(payload: Omit<Incidente, "id" | "createdAt" | "updatedAt">, autor: string): Promise<Incidente> {
-    await delay();
-    const agora = new Date().toISOString();
-    const novo: Incidente = { ...payload, id: genId("incid"), createdAt: agora, updatedAt: agora };
-    const all = readList<Incidente>(KEY_INCIDENTES);
-    all.unshift(novo);
-    writeList(KEY_INCIDENTES, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação de Incidente", modulo: "Gestão de Incidentes", registroAfetado: novo.titulo });
-    return novo;
+  async create(payload: Omit<Incidente, "id" | "createdAt" | "updatedAt">, _autor: string): Promise<Incidente> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/security/${tenantId}/incidents`, body);
+    return data.data;
   },
-  async avancarEtapa(id: string, etapa: EtapaIncidente, autor: string): Promise<Incidente | null> {
-    await delay();
-    const all = readList<Incidente>(KEY_INCIDENTES);
-    const idx = all.findIndex((i) => i.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], etapa, updatedAt: new Date().toISOString() };
-    writeList(KEY_INCIDENTES, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Incidente avançou para ${etapa}`, modulo: "Gestão de Incidentes", registroAfetado: all[idx].titulo });
-    return all[idx];
+  async avancarEtapa(id: string, etapa: EtapaIncidente, _autor: string): Promise<Incidente | null> {
+    const { data } = await api.patch(`/security/incidents/${id}/etapa`, { etapa });
+    return data.data;
   },
 };
 
@@ -228,30 +228,14 @@ export interface RiscoOverlay {
   atualizadoEm: string;
 }
 
-const KEY_RISCO_OVERLAY = "techdriver-seguranca-risco-overlay";
-
 export const riscoOverlayService = {
   async list(alvoTipo: AlvoRisco, tenantId?: string): Promise<RiscoOverlay[]> {
-    await delay();
-    const all = readList<RiscoOverlay>(KEY_RISCO_OVERLAY).filter((r) => r.alvoTipo === alvoTipo);
-    return tenantId ? all.filter((r) => r.tenantId === tenantId) : all;
+    const { data } = await api.get("/security/risk-overlay", { params: { alvoTipo, tenantId } });
+    return data.data ?? [];
   },
-  async setMonitorando(alvoTipo: AlvoRisco, alvoId: string, tenantId: string, monitorando: boolean, autor: string): Promise<RiscoOverlay> {
-    await delay();
-    const all = readList<RiscoOverlay>(KEY_RISCO_OVERLAY);
-    const idx = all.findIndex((r) => r.alvoTipo === alvoTipo && r.alvoId === alvoId);
-    const atualizadoEm = new Date().toISOString();
-    let registro: RiscoOverlay;
-    if (idx === -1) {
-      registro = { id: genId("risco"), tenantId, alvoTipo, alvoId, monitorando, observacoes: "", atualizadoEm };
-      all.unshift(registro);
-    } else {
-      registro = { ...all[idx], monitorando, atualizadoEm };
-      all[idx] = registro;
-    }
-    writeList(KEY_RISCO_OVERLAY, all);
-    registrarAuditoria({ tenantId, autor, acao: monitorando ? "Iniciou monitoramento" : "Encerrou monitoramento", modulo: `Risco — ${alvoTipo}`, registroAfetado: alvoId });
-    return registro;
+  async setMonitorando(alvoTipo: AlvoRisco, alvoId: string, tenantId: string, monitorando: boolean, _autor: string): Promise<RiscoOverlay> {
+    const { data } = await api.patch(`/security/risk-overlay/${alvoTipo}/${alvoId}`, { tenantId, monitorando });
+    return data.data;
   },
 };
 
@@ -288,33 +272,19 @@ export interface Fraude {
   createdAt: string;
 }
 
-const KEY_FRAUDES = "techdriver-seguranca-fraudes";
-
 export const fraudesService = {
   async list(tenantId?: string): Promise<Fraude[]> {
-    await delay();
-    const all = readList<Fraude>(KEY_FRAUDES);
-    return (tenantId ? all.filter((f) => f.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const { data } = await api.get("/security/frauds", { params: { tenantId } });
+    return data.data ?? [];
   },
-  async create(payload: Omit<Fraude, "id" | "createdAt">, autor: string): Promise<Fraude> {
-    await delay();
-    const nova: Fraude = { ...payload, id: genId("fraude"), createdAt: new Date().toISOString() };
-    const all = readList<Fraude>(KEY_FRAUDES);
-    all.unshift(nova);
-    writeList(KEY_FRAUDES, all);
-    registrarAuditoria({ tenantId: nova.tenantId, autor, acao: "Registro de Fraude", modulo: "Central de Fraudes", registroAfetado: nova.alvoNome });
-    return nova;
+  async create(payload: Omit<Fraude, "id" | "createdAt">, _autor: string): Promise<Fraude> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/security/${tenantId}/frauds`, body);
+    return data.data;
   },
-  async updateStatus(id: string, status: StatusFraude, autor: string): Promise<Fraude | null> {
-    await delay();
-    const all = readList<Fraude>(KEY_FRAUDES);
-    const idx = all.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status };
-    writeList(KEY_FRAUDES, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Fraude marcada como ${status}`, modulo: "Central de Fraudes", registroAfetado: all[idx].alvoNome });
-    return all[idx];
+  async updateStatus(id: string, status: StatusFraude, _autor: string): Promise<Fraude | null> {
+    const { data } = await api.patch(`/security/frauds/${id}/status`, { status });
+    return data.data;
   },
 };
 
@@ -355,33 +325,19 @@ export interface Bloqueio {
   encerradoEm: string | null;
 }
 
-const KEY_BLOQUEIOS = "techdriver-seguranca-bloqueios";
-
 export const bloqueiosService = {
   async list(tenantId?: string): Promise<Bloqueio[]> {
-    await delay();
-    const all = readList<Bloqueio>(KEY_BLOQUEIOS);
-    return (tenantId ? all.filter((b) => b.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
+    const { data } = await api.get("/security/blocks", { params: { tenantId } });
+    return data.data ?? [];
   },
   async create(payload: Omit<Bloqueio, "id" | "ativo" | "criadoEm" | "encerradoEm">): Promise<Bloqueio> {
-    await delay();
-    const novo: Bloqueio = { ...payload, id: genId("bloq"), ativo: true, criadoEm: new Date().toISOString(), encerradoEm: null };
-    const all = readList<Bloqueio>(KEY_BLOQUEIOS);
-    all.unshift(novo);
-    writeList(KEY_BLOQUEIOS, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor: novo.criadoPor, acao: `Bloqueio (${novo.motivo})`, modulo: "Bloqueios", registroAfetado: novo.alvoNome });
-    return novo;
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/security/${tenantId}/blocks`, body);
+    return data.data;
   },
-  async desbloquear(id: string, autor: string): Promise<Bloqueio | null> {
-    await delay();
-    const all = readList<Bloqueio>(KEY_BLOQUEIOS);
-    const idx = all.findIndex((b) => b.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ativo: false, encerradoEm: new Date().toISOString() };
-    writeList(KEY_BLOQUEIOS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Desbloqueio", modulo: "Bloqueios", registroAfetado: all[idx].alvoNome });
-    return all[idx];
+  async desbloquear(id: string, _autor: string): Promise<Bloqueio | null> {
+    const { data } = await api.patch(`/security/blocks/${id}/desbloquear`);
+    return data.data;
   },
 };
 
@@ -404,43 +360,27 @@ export interface PanicoEvento {
   reconhecidoEm: string | null;
 }
 
-const KEY_PANICO = "techdriver-seguranca-panico";
+function panicoFromApi(row: any): PanicoEvento {
+  return { ...row, lat: num(row.lat), lng: num(row.lng) };
+}
 
 export const panicoService = {
   async list(tenantId?: string): Promise<PanicoEvento[]> {
-    await delay();
-    const all = readList<PanicoEvento>(KEY_PANICO);
-    return (tenantId ? all.filter((p) => p.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime());
+    const { data } = await api.get("/security/panic", { params: { tenantId } });
+    return (data.data ?? []).map(panicoFromApi);
   },
   async acionar(payload: Omit<PanicoEvento, "id" | "status" | "reconhecidoPor" | "reconhecidoEm">): Promise<PanicoEvento> {
-    await delay();
-    const novo: PanicoEvento = { ...payload, id: genId("panico"), status: "ATIVO", reconhecidoPor: null, reconhecidoEm: null };
-    const all = readList<PanicoEvento>(KEY_PANICO);
-    all.unshift(novo);
-    writeList(KEY_PANICO, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor: novo.motoristaNome, acao: "Botão de Pânico Acionado", modulo: "Botões de Pânico", registroAfetado: novo.motoristaNome });
-    return novo;
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/security/${tenantId}/panic`, body);
+    return panicoFromApi(data.data);
   },
-  async reconhecer(id: string, autor: string): Promise<PanicoEvento | null> {
-    await delay();
-    const all = readList<PanicoEvento>(KEY_PANICO);
-    const idx = all.findIndex((p) => p.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status: "RECONHECIDO", reconhecidoPor: autor, reconhecidoEm: new Date().toISOString() };
-    writeList(KEY_PANICO, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Pânico Reconhecido", modulo: "Botões de Pânico", registroAfetado: all[idx].motoristaNome });
-    return all[idx];
+  async reconhecer(id: string, _autor: string): Promise<PanicoEvento | null> {
+    const { data } = await api.patch(`/security/panic/${id}/reconhecer`);
+    return panicoFromApi(data.data);
   },
-  async encerrar(id: string, autor: string): Promise<PanicoEvento | null> {
-    await delay();
-    const all = readList<PanicoEvento>(KEY_PANICO);
-    const idx = all.findIndex((p) => p.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status: "ENCERRADO" };
-    writeList(KEY_PANICO, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Pânico Encerrado", modulo: "Botões de Pânico", registroAfetado: all[idx].motoristaNome });
-    return all[idx];
+  async encerrar(id: string, _autor: string): Promise<PanicoEvento | null> {
+    const { data } = await api.patch(`/security/panic/${id}/encerrar`);
+    return panicoFromApi(data.data);
   },
 };
 
@@ -478,39 +418,27 @@ export interface AreaRisco {
   createdAt: string;
 }
 
-const KEY_AREAS_RISCO = "techdriver-seguranca-areas-risco";
+function areaRiscoFromApi(row: any): AreaRisco {
+  return { ...row, centroLat: num(row.centroLat), centroLng: num(row.centroLng) };
+}
 
 export const areasRiscoService = {
   async list(tenantId?: string): Promise<AreaRisco[]> {
-    await delay();
-    const all = readList<AreaRisco>(KEY_AREAS_RISCO);
-    return tenantId ? all.filter((a) => a.tenantId === tenantId) : all;
+    const { data } = await api.get("/security/risk-areas", { params: { tenantId } });
+    return (data.data ?? []).map(areaRiscoFromApi);
   },
-  async create(payload: Omit<AreaRisco, "id" | "ativo" | "createdAt">, autor: string): Promise<AreaRisco> {
-    await delay();
-    const nova: AreaRisco = { ...payload, id: genId("area"), ativo: true, createdAt: new Date().toISOString() };
-    const all = readList<AreaRisco>(KEY_AREAS_RISCO);
-    all.unshift(nova);
-    writeList(KEY_AREAS_RISCO, all);
-    registrarAuditoria({ tenantId: nova.tenantId, autor, acao: "Cadastro de Área de Risco", modulo: "Áreas de Risco", registroAfetado: nova.nome });
-    return nova;
+  async create(payload: Omit<AreaRisco, "id" | "ativo" | "createdAt">, _autor: string): Promise<AreaRisco> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/security/${tenantId}/risk-areas`, body);
+    return areaRiscoFromApi(data.data);
   },
-  async update(id: string, payload: Partial<AreaRisco>, autor: string): Promise<AreaRisco | null> {
-    await delay();
-    const all = readList<AreaRisco>(KEY_AREAS_RISCO);
-    const idx = all.findIndex((a) => a.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_AREAS_RISCO, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Alteração de Área de Risco", modulo: "Áreas de Risco", registroAfetado: all[idx].nome });
-    return all[idx];
+  async update(id: string, payload: Partial<AreaRisco>, _autor: string): Promise<AreaRisco | null> {
+    const { tenantId, ...body } = payload as any;
+    const { data } = await api.patch(`/security/risk-areas/${id}`, body);
+    return areaRiscoFromApi(data.data);
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<AreaRisco>(KEY_AREAS_RISCO);
-    const alvo = all.find((a) => a.id === id);
-    writeList(KEY_AREAS_RISCO, all.filter((a) => a.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Área de Risco", modulo: "Áreas de Risco", registroAfetado: alvo.nome });
+  async remove(id: string, _autor: string): Promise<void> {
+    await api.delete(`/security/risk-areas/${id}`);
   },
 };
 
@@ -529,27 +457,15 @@ export interface RegraSeguranca {
   bloqueioAutomaticoFraude: boolean;
 }
 
-const KEY_REGRAS = "techdriver-seguranca-regras";
-
-const REGRA_PADRAO = (tenantId: string): RegraSeguranca => ({
-  tenantId, exigirSelfieMotorista: true, exigirSelfiePassageiro: false, pinEmbarque: true, pinDesembarque: false,
-  codigoSeguranca: false, limiteCorridasNoturnas: false, monitoramentoAutomatico: true, alertaAreaRisco: true,
-  bloqueioAutomaticoFraude: false,
-});
-
 export const regrasSegurancaService = {
   async get(tenantId: string): Promise<RegraSeguranca> {
-    await delay();
-    const all = readList<RegraSeguranca>(KEY_REGRAS);
-    return all.find((r) => r.tenantId === tenantId) ?? REGRA_PADRAO(tenantId);
+    const { data } = await api.get(`/security/rules/${tenantId}`);
+    return data.data;
   },
-  async update(regra: RegraSeguranca, autor: string): Promise<RegraSeguranca> {
-    await delay();
-    const all = readList<RegraSeguranca>(KEY_REGRAS);
-    const idx = all.findIndex((r) => r.tenantId === regra.tenantId);
-    if (idx === -1) all.push(regra); else all[idx] = regra;
-    writeList(KEY_REGRAS, all);
-    registrarAuditoria({ tenantId: regra.tenantId, autor, acao: "Atualização de Regras de Segurança", modulo: "Regras de Segurança", registroAfetado: regra.tenantId });
-    return regra;
+  async update(regra: RegraSeguranca, _autor: string): Promise<RegraSeguranca> {
+    const { tenantId, ...body } = regra;
+    const { data } = await api.patch(`/security/rules/${tenantId}`, body);
+    const { id, ...resto } = data.data;
+    return resto;
   },
 };
