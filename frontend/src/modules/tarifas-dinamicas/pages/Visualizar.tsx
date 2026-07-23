@@ -31,7 +31,7 @@ const VisualizarRegraTarifaDinamica: React.FC = () => {
 
   useEffect(() => {
     if (!id) return;
-    setRule(tarifasDinamicasStore.get(id) ?? null);
+    tarifasDinamicasStore.get(id).then((r) => setRule(r ?? null));
     serviceCategoriesService.list(user?.tenantId ?? undefined).then(setCategories).catch(() => setCategories([]));
   }, [id, user?.tenantId]);
 

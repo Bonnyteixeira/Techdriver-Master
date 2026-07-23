@@ -25,6 +25,7 @@ import { CustomServicesModule } from './custom-services/custom-services.module';
 import { CorporateModule } from './corporate/corporate.module';
 import { MarketingModule } from './marketing/marketing.module';
 import { SecurityModule } from './security/security.module';
+import { DynamicFaresModule } from './dynamic-fares/dynamic-fares.module';
 import { EventsModule } from './events/events.module';
 import { CuponsModule } from './cupons/cupons.module';
 import { SettingsModule } from './settings/settings.module';
@@ -140,6 +141,9 @@ import { AccessControlModule } from './common/access-control.module';
 
     // Segurança / Risco — ocorrências, incidentes, fraudes, bloqueios, pânico, áreas de risco, regras
     SecurityModule,
+
+    // Tarifas Dinâmicas — regras de acréscimo percentual por dia/horário (não é pricing-rules)
+    DynamicFaresModule,
 
     // Internacionalização — locale, moeda e fuso por tenant (doc/17 §Fase 8)
     I18nModule,

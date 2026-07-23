@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Route, Clock3, Banknote, TrendingUp, Info } from "lucide-react";
 import { ServiceCategory, serviceCategoriesService } from "../../../../services/service-categories.service";
 import { tarifasDinamicasStore, toMinutes } from "../../../tarifas-dinamicas/pages/data";
@@ -7,10 +7,11 @@ import { SectionCard } from "../../components/shared";
 
 const DIA_POR_INDICE = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"] as const;
 
-function adicionalDinamicoAtual(categoriaId: string, agora = new Date()): number {
+async function adicionalDinamicoAtual(categoriaId: string, tenantId: string | undefined, agora = new Date()): Promise<number> {
   const diaAtual = DIA_POR_INDICE[agora.getDay()];
   const minutoAtual = agora.getHours() * 60 + agora.getMinutes();
-  const regras = tarifasDinamicasStore.list().filter((r) => r.status === "Ativo" && r.dias.includes(diaAtual as any));
+  const todas = await tarifasDinamicasStore.list(tenantId);
+  const regras = todas.filter((r) => r.status === "Ativo" && r.dias.includes(diaAtual as any));
   let total = 0;
   for (const regra of regras) {
     if (regra.aplicacao === "Especificas" && !regra.categoriasIds.includes(categoriaId)) continue;
@@ -34,8 +35,14 @@ export interface EstimativaCardProps {
 const EstimativaCard: React.FC<EstimativaCardProps> = ({ categoria, distanciaKm, duracaoMinutos, onValorCalculado }) => {
   const [simulacao, setSimulacao] = useState<{ fare: number; breakdown: { baseFare: number; distanceCharge: number; timeCharge: number; minimumApplied: boolean } } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [adicionalPercentual, setAdicionalPercentual] = useState(0);
 
-  const adicionalPercentual = useMemo(() => (categoria ? adicionalDinamicoAtual(categoria.id) : 0), [categoria, distanciaKm, duracaoMinutos]);
+  useEffect(() => {
+    if (!categoria) { setAdicionalPercentual(0); return; }
+    let ativo = true;
+    adicionalDinamicoAtual(categoria.id, categoria.tenantId).then((v) => { if (ativo) setAdicionalPercentual(v); });
+    return () => { ativo = false; };
+  }, [categoria, distanciaKm, duracaoMinutos]);
 
   useEffect(() => {
     if (!categoria || distanciaKm == null || duracaoMinutos == null) { setSimulacao(null); return; }

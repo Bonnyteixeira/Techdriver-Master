@@ -21,7 +21,7 @@ const TarifasDinamicas: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('Todos');
 
-  const reload = () => setRules(tarifasDinamicasStore.list());
+  const reload = () => { tarifasDinamicasStore.list(tenantId).then(setRules); };
 
   useEffect(() => {
     reload();
@@ -51,19 +51,16 @@ const TarifasDinamicas: React.FC = () => {
   );
 
   const handleToggleActive = (id: string) => {
-    tarifasDinamicasStore.toggleActive(id);
-    reload();
+    tarifasDinamicasStore.toggleActive(id).then(reload);
   };
 
   const handleDuplicate = (id: string) => {
-    tarifasDinamicasStore.duplicate(id);
-    reload();
+    tarifasDinamicasStore.duplicate(id).then(reload);
   };
 
   const handleDelete = (id: string) => {
     if (!window.confirm('Deseja confirmar a exclusão desta regra?')) return;
-    tarifasDinamicasStore.remove(id);
-    reload();
+    tarifasDinamicasStore.remove(id).then(reload);
   };
 
   return (

@@ -13,13 +13,13 @@ const EditarRegraTarifaDinamica: React.FC = () => {
 
   useEffect(() => {
     if (!id) return;
-    setRule(tarifasDinamicasStore.get(id) ?? null);
+    tarifasDinamicasStore.get(id).then((r) => setRule(r ?? null));
   }, [id]);
 
   const handleSubmit = async (form: DynamicFareFormValues) => {
     if (!id) return;
     setSaving(true);
-    const updated = tarifasDinamicasStore.update(id, form);
+    const updated = await tarifasDinamicasStore.update(id, form);
     if (updated) {
       setRule(updated);
       setMessage('Regra atualizada com sucesso.');
@@ -29,20 +29,17 @@ const EditarRegraTarifaDinamica: React.FC = () => {
 
   const handleDuplicate = () => {
     if (!id) return;
-    tarifasDinamicasStore.duplicate(id);
-    setMessage('Regra duplicada com sucesso.');
+    tarifasDinamicasStore.duplicate(id).then(() => setMessage('Regra duplicada com sucesso.'));
   };
 
   const handleToggleActive = () => {
     if (!id) return;
-    const updated = tarifasDinamicasStore.toggleActive(id);
-    if (updated) setRule(updated);
+    tarifasDinamicasStore.toggleActive(id).then((updated) => { if (updated) setRule(updated); });
   };
 
   const handleDelete = () => {
     if (!id || !window.confirm('Deseja excluir esta regra?')) return;
-    tarifasDinamicasStore.remove(id);
-    navigate('/tarifas-dinamicas');
+    tarifasDinamicasStore.remove(id).then(() => navigate('/tarifas-dinamicas'));
   };
 
   if (rule === undefined) {

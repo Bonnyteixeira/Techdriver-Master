@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCircle } from 'lucide-react';
+import { useAuth } from '../../../contexts/AuthContext';
 import DynamicFareForm, { DynamicFareFormValues } from './DynamicFareForm';
 import { tarifasDinamicasStore } from './data';
 
 const NovaRegraTarifaDinamica: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [saved, setSaved] = useState(false);
 
   const handleSubmit = async (form: DynamicFareFormValues) => {
-    tarifasDinamicasStore.create(form);
+    await tarifasDinamicasStore.create(form, user?.tenantId ?? "");
     setSaved(true);
     setTimeout(() => navigate('/tarifas-dinamicas'), 1200);
   };
