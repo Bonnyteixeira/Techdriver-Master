@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SettingsService } from '../settings/settings.service';
 
 export interface RouteResult {
   distanceKm: number;
@@ -16,24 +17,35 @@ export interface GeocodeResult {
 @Injectable()
 export class MapsService {
   private readonly logger = new Logger(MapsService.name);
-  private readonly apiKey: string;
+  private readonly envApiKey: string;
 
-  constructor(private readonly config: ConfigService) {
-    this.apiKey = this.config.get<string>('GOOGLE_MAPS_API_KEY', '');
-    if (!this.apiKey) {
-      this.logger.warn('GOOGLE_MAPS_API_KEY não configurado — usando cálculo Haversine como fallback');
-    }
+  constructor(
+    private readonly config: ConfigService,
+    private readonly settingsService: SettingsService,
+  ) {
+    this.envApiKey = this.config.get<string>('GOOGLE_MAPS_API_KEY', '');
+  }
+
+  // A chave configurada em Plataforma & Integrações → Google Maps (tabela `settings`,
+  // escopo global) tem prioridade sobre a variável de ambiente — é o que o MASTER_ADMIN
+  // efetivamente edita em runtime, sem precisar reiniciar o backend. GOOGLE_MAPS_API_KEY
+  // no .env continua funcionando como fallback para quem prefere configurar só por env.
+  private async resolveApiKey(): Promise<string> {
+    const settings = await this.settingsService.findAll(null).catch(() => ({}) as Record<string, string>);
+    return settings.GOOGLE_MAPS_API_KEY || this.envApiKey;
   }
 
   async getRoute(
     originLat: number, originLng: number,
     destLat: number, destLng: number,
   ): Promise<RouteResult> {
-    if (!this.apiKey) {
+    const apiKey = await this.resolveApiKey();
+    if (!apiKey) {
+      this.logger.warn('GOOGLE_MAPS_API_KEY não configurado (nem em Plataforma & Integrações, nem no .env) — usando cálculo Haversine como fallback');
       return this.haversineRoute(originLat, originLng, destLat, destLng);
     }
     try {
-      const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${originLat},${originLng}&destination=${destLat},${destLng}&key=${this.apiKey}&language=pt-BR`;
+      const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${originLat},${originLng}&destination=${destLat},${destLng}&key=${apiKey}&language=pt-BR`;
       const res = await fetch(url);
       const data = await res.json() as any;
       if (data.status !== 'OK' || !data.routes?.length) {
@@ -53,12 +65,13 @@ export class MapsService {
   }
 
   async geocode(address: string): Promise<GeocodeResult | null> {
-    if (!this.apiKey) {
-      this.logger.warn('Geocoding indisponível sem GOOGLE_MAPS_API_KEY');
+    const apiKey = await this.resolveApiKey();
+    if (!apiKey) {
+      this.logger.warn('Geocoding indisponível — configure a chave em Plataforma & Integrações → Google Maps ou em GOOGLE_MAPS_API_KEY');
       return null;
     }
     try {
-      const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${this.apiKey}&language=pt-BR`;
+      const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${apiKey}&language=pt-BR`;
       const res = await fetch(url);
       const data = await res.json() as any;
       if (data.status !== 'OK' || !data.results?.length) return null;

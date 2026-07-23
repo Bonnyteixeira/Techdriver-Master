@@ -9,7 +9,7 @@ import { IntegrationsService } from './integrations.service';
 @ApiTags('Plataforma & Integrações — Testes reais de conectividade')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.MASTER_ADMIN)
+@Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
 @Controller('master/integrations')
 export class IntegrationsController {
   constructor(private readonly integrationsService: IntegrationsService) {}

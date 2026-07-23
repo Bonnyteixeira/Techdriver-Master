@@ -184,7 +184,11 @@ export const ConfirmarSenhaModal: React.FC<{
     setVerificando(true);
     setErro("");
     try {
-      await login(user.email, senha);
+      const resposta = await login(user.email, senha);
+      if (!resposta.access_token) {
+        setErro("Sua conta tem MFA ativado — a confirmação de senha simples não é suficiente. Refaça o login normal para continuar.");
+        return;
+      }
       auditoriaPlataformaService.registrar(user.name, acao, modulo);
       onConfirmed();
     } catch {
