@@ -1,27 +1,15 @@
-// Módulo Serviços Personalizados — dados locais (localStorage), mesmo padrão já
-// usado em Central de Atendimento, Cercas Geográficas e Diárias. Não há suporte
-// no backend ainda: cada franquia (tenant) cria e gerencia seus próprios
-// serviços adicionais de corrida, com precificação, compatibilidade,
-// elegibilidade, distribuição financeira, regras e disponibilidade geográfica.
+// Módulo Serviços Personalizados — real (backend/src/custom-services). Cada
+// franquia (tenant) cria e gerencia seus próprios serviços adicionais de
+// corrida, com precificação, compatibilidade, elegibilidade, distribuição
+// financeira, regras e disponibilidade geográfica. Campos livres de
+// configuração (precificacao/compatibilidade/distribuicao/regras/areas/
+// uploadFotos/aprovacao/multa/etc.) são persistidos em `config` (JSONB) no
+// backend e "achatados" de volta no objeto Servico aqui, pra não precisar
+// mudar as 12 telas que já consomem esse shape.
 //
 // Multi-Tenant: todo registro carrega tenantId. A Matriz (tenantId undefined =
 // "toda a rede") apenas visualiza/consolida; quem cria é a franquia.
-
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 90));
+import api from "./api";
 
 /* ══════════════════════════ TIPOS ══════════════════════════ */
 
@@ -105,7 +93,8 @@ export interface Servico {
   distribuicao: DistribuicaoConfig;
   regras: RegrasConfig;
   areas: AreaGeografica[];
-  // métricas (mock — seedadas de forma estável)
+  // métricas — reais, mas só passam a ter valor > 0 quando uma corrida puder
+  // registrar quais serviços personalizados usou (fora do escopo atual)
   utilizacao: number;
   receita: number;
   criadoEm: string;
@@ -208,87 +197,97 @@ export const TEMPLATES: TemplateServico[] = [
     aplicar: (b) => ({ ...b, nome: "Paradas Extras", icone: "MapPin", cor: "#F59E0B", precificacao: { ...precificacaoPadrao(), tipo: "FIXO", valor: 4 } }) },
 ];
 
-/* ══════════════════════════ STORAGE KEYS ══════════════════════════ */
+/* ══════════════════════════ ADAPTAÇÃO backend <-> Servico achatado ══════════════════════════ */
 
-const KEY_SERVICOS = "techdriver-sp-servicos";
-const KEY_CATEGORIAS = "techdriver-sp-categorias";
-const KEY_AUDITORIA = "techdriver-sp-auditoria";
-const KEY_SEEDED = "techdriver-sp-seeded";
+const CONFIG_KEYS = [
+  "uploadFotos", "aprovacao", "permitirAgendamento", "obrigatorio", "solicitarObservacao", "permitirAnexos",
+  "multa", "exigirConfirmacaoMotorista", "exigirConfirmacaoPassageiro", "precificacao", "compatibilidade", "regras", "areas",
+] as const;
 
-/* ══════════════════════════ SEED (por tenant) ══════════════════════════ */
-
-function seedTenant(tenantId: string): void {
-  const seededRaw = localStorage.getItem(KEY_SEEDED);
-  const seeded: string[] = seededRaw ? JSON.parse(seededRaw) : [];
-  if (seeded.includes(tenantId)) return;
-
-  const cats = readList<CategoriaServico>(KEY_CATEGORIAS);
-  const nomesCat = ["Conforto", "Premium", "Serviços", "Acessibilidade"];
-  const novasCats: CategoriaServico[] = nomesCat.map((nome, i) => ({
-    id: genId("cat"), tenantId, nome, icone: ICONES_SERVICO[i], cor: CORES_SERVICO[i % CORES_SERVICO.length], ordem: i, status: "ATIVO",
-  }));
-  writeList(KEY_CATEGORIAS, [...cats, ...novasCats]);
-
-  const catConforto = novasCats[0].id;
-  const catPremium = novasCats[1].id;
-  const servicos = readList<Servico>(KEY_SERVICOS);
-  const agora = new Date().toISOString();
-  const exemplos: Servico[] = [
-    { ...servicoVazio(tenantId), id: genId("srv"), nome: "Pet", nomeInterno: "pet", codigo: "PET", descricao: "Transporte de animais com conforto.", categoriaId: catConforto, icone: "PawPrint", cor: "#10B981", ordem: 0, precificacao: { ...precificacaoPadrao(), tipo: "FIXO", valor: 8 }, compatibilidade: { ...compatibilidadePadrao(), aceitaPet: true, avaliacaoMinima: 4.5 }, utilizacao: 128, receita: 1024, criadoEm: agora, atualizadoEm: agora },
-    { ...servicoVazio(tenantId), id: genId("srv"), nome: "Wi-Fi a Bordo", nomeInterno: "wifi", codigo: "WIFI", descricao: "Internet durante a corrida.", categoriaId: catConforto, icone: "Wifi", cor: "#0055FF", ordem: 1, precificacao: { ...precificacaoPadrao(), tipo: "FIXO", valor: 3 }, utilizacao: 86, receita: 258, criadoEm: agora, atualizadoEm: agora },
-    { ...servicoVazio(tenantId), id: genId("srv"), nome: "Veículo Executivo", nomeInterno: "executivo", codigo: "EXEC", descricao: "Experiência premium.", categoriaId: catPremium, icone: "Crown", cor: "#8B5CF6", ordem: 2, precificacao: { ...precificacaoPadrao(), tipo: "PERCENTUAL", valor: 20 }, compatibilidade: { ...compatibilidadePadrao(), categoriasPermitidas: ["EXECUTIVA", "BLACK"], avaliacaoMinima: 4.8 }, utilizacao: 54, receita: 972, criadoEm: agora, atualizadoEm: agora },
-  ];
-  writeList(KEY_SERVICOS, [...servicos, ...exemplos]);
-
-  localStorage.setItem(KEY_SEEDED, JSON.stringify([...seeded, tenantId]));
+function fromApiRow(row: any): Servico {
+  const config = row.config ?? {};
+  const base = servicoVazio(row.tenantId);
+  return {
+    ...base,
+    id: row.id, tenantId: row.tenantId, nome: row.nome, nomeInterno: row.nomeInterno ?? "", codigo: row.codigo ?? "",
+    descricao: row.descricao ?? "", categoriaId: row.categoriaId ?? null, icone: row.icone, cor: row.cor, ordem: row.ordem,
+    disponibilidade: row.disponibilidade, status: row.status,
+    utilizacao: row.utilizacao, receita: Number(row.receita),
+    criadoEm: row.createdAt, atualizadoEm: row.updatedAt,
+    uploadFotos: config.uploadFotos ?? base.uploadFotos,
+    aprovacao: config.aprovacao ?? base.aprovacao,
+    permitirAgendamento: config.permitirAgendamento ?? base.permitirAgendamento,
+    obrigatorio: config.obrigatorio ?? base.obrigatorio,
+    solicitarObservacao: config.solicitarObservacao ?? base.solicitarObservacao,
+    permitirAnexos: config.permitirAnexos ?? base.permitirAnexos,
+    multa: config.multa ?? base.multa,
+    exigirConfirmacaoMotorista: config.exigirConfirmacaoMotorista ?? base.exigirConfirmacaoMotorista,
+    exigirConfirmacaoPassageiro: config.exigirConfirmacaoPassageiro ?? base.exigirConfirmacaoPassageiro,
+    precificacao: config.precificacao ?? base.precificacao,
+    compatibilidade: config.compatibilidade ?? base.compatibilidade,
+    distribuicao: config.distribuicao ?? base.distribuicao,
+    regras: config.regras ?? base.regras,
+    areas: config.areas ?? base.areas,
+  };
 }
 
-/* ══════════════════════════ AUDITORIA ══════════════════════════ */
+function toApiPayload(payload: Partial<Servico>): Record<string, unknown> {
+  const { id, criadoEm, atualizadoEm, ...rest } = payload as any;
+  const config: Record<string, unknown> = {};
+  const top: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(rest)) {
+    if (key === "distribuicao" || (CONFIG_KEYS as readonly string[]).includes(key)) config[key] = value;
+    else top[key] = value;
+  }
+  return Object.keys(config).length ? { ...top, config } : top;
+}
+
+/* ══════════════════════════ AUDITORIA (real, /audit-logs) ══════════════════════════ */
+
+const ACAO_LABEL: Record<string, AcaoAuditoria> = {
+  CUSTOM_SERVICE_CRIACAO: "CRIACAO", CUSTOM_SERVICE_EDICAO: "EDICAO", CUSTOM_SERVICE_EXCLUSAO: "EXCLUSAO",
+  CUSTOM_SERVICE_ATIVACAO: "ATIVACAO", CUSTOM_SERVICE_DESATIVACAO: "DESATIVACAO", CUSTOM_SERVICE_ARQUIVAMENTO: "ARQUIVAMENTO",
+  CUSTOM_SERVICE_DUPLICACAO: "DUPLICACAO",
+};
 
 export const auditoriaServicosService = {
   async list(tenantId?: string): Promise<RegistroAuditoria[]> {
-    await delay();
-    const all = readList<RegistroAuditoria>(KEY_AUDITORIA);
-    return (tenantId ? all.filter((a) => a.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
+    const [logsResp, servicos] = await Promise.all([
+      api.get("/audit-logs", { params: { tenantId, limit: 200 } }),
+      servicosPersonalizadosService.list(tenantId),
+    ]);
+    const nomePorId = new Map(servicos.map((s) => [s.id, s.nome]));
+    const logs = (logsResp.data.data ?? []).filter((l: any) => l.resource === "custom_service");
+    return logs.map((l: any) => ({
+      id: l.id, tenantId: l.tenantId ?? "", servicoId: l.resourceId ?? "",
+      servicoNome: nomePorId.get(l.resourceId) ?? "(serviço removido)",
+      acao: ACAO_LABEL[l.action] ?? "EDICAO",
+      detalhe: `${ACAO_LABEL[l.action] ?? l.action}`,
+      usuario: l.userId ?? "—", data: l.createdAt,
+    }));
   },
-  registrar(tenantId: string, servicoId: string, servicoNome: string, acao: AcaoAuditoria, detalhe: string, usuario = "Operador"): void {
-    const novo: RegistroAuditoria = { id: genId("aud"), tenantId, servicoId, servicoNome, acao, detalhe, usuario, data: new Date().toISOString() };
-    const all = readList<RegistroAuditoria>(KEY_AUDITORIA);
-    all.unshift(novo);
-    writeList(KEY_AUDITORIA, all);
-  },
+  // Auditoria já é registrada pelo backend em toda mutação — nada a fazer aqui.
+  registrar(): void {},
 };
 
 /* ══════════════════════════ CATEGORIAS (Tela 03) ══════════════════════════ */
 
 export const categoriasServicoService = {
   async list(tenantId?: string): Promise<CategoriaServico[]> {
-    await delay();
-    if (tenantId) seedTenant(tenantId);
-    const all = readList<CategoriaServico>(KEY_CATEGORIAS);
-    return (tenantId ? all.filter((c) => c.tenantId === tenantId) : all).sort((a, b) => a.ordem - b.ordem);
+    const { data } = await api.get("/custom-services/categories", { params: { tenantId } });
+    return data.data ?? [];
   },
   async create(payload: Omit<CategoriaServico, "id">): Promise<CategoriaServico> {
-    await delay();
-    const nova: CategoriaServico = { ...payload, id: genId("cat") };
-    const all = readList<CategoriaServico>(KEY_CATEGORIAS);
-    all.push(nova);
-    writeList(KEY_CATEGORIAS, all);
-    return nova;
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/custom-services/${tenantId}/categories`, body);
+    return data.data;
   },
   async update(id: string, patch: Partial<CategoriaServico>): Promise<CategoriaServico | null> {
-    await delay();
-    const all = readList<CategoriaServico>(KEY_CATEGORIAS);
-    const idx = all.findIndex((c) => c.id === id);
-    if (idx < 0) return null;
-    all[idx] = { ...all[idx], ...patch };
-    writeList(KEY_CATEGORIAS, all);
-    return all[idx];
+    const { data } = await api.patch(`/custom-services/categories/${id}`, patch);
+    return data.data;
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    writeList(KEY_CATEGORIAS, readList<CategoriaServico>(KEY_CATEGORIAS).filter((c) => c.id !== id));
+    await api.delete(`/custom-services/categories/${id}`);
   },
 };
 
@@ -296,60 +295,36 @@ export const categoriasServicoService = {
 
 export const servicosPersonalizadosService = {
   async list(tenantId?: string): Promise<Servico[]> {
-    await delay();
-    if (tenantId) seedTenant(tenantId);
-    const all = readList<Servico>(KEY_SERVICOS);
-    return (tenantId ? all.filter((s) => s.tenantId === tenantId) : all).sort((a, b) => a.ordem - b.ordem);
+    const { data } = await api.get("/custom-services", { params: { tenantId } });
+    return (data.data ?? []).map(fromApiRow);
   },
   async get(id: string): Promise<Servico | null> {
-    await delay();
-    return readList<Servico>(KEY_SERVICOS).find((s) => s.id === id) ?? null;
+    const { data } = await api.get(`/custom-services/${id}`);
+    return data.data ? fromApiRow(data.data) : null;
   },
-  async create(payload: Omit<Servico, "id" | "criadoEm" | "atualizadoEm">, usuario?: string): Promise<Servico> {
-    await delay();
-    const agora = new Date().toISOString();
-    const novo: Servico = { ...payload, id: genId("srv"), criadoEm: agora, atualizadoEm: agora };
-    const all = readList<Servico>(KEY_SERVICOS);
-    all.push(novo);
-    writeList(KEY_SERVICOS, all);
-    auditoriaServicosService.registrar(novo.tenantId, novo.id, novo.nome, "CRIACAO", `Serviço "${novo.nome}" criado.`, usuario);
-    return novo;
+  // usuario/acao/detalhe eram usados só pra montar o registro de auditoria
+  // local — o backend já audita cada mutação sozinho (via JWT), mas os
+  // parâmetros seguem aceitos (e ignorados) pra não quebrar as telas que
+  // ainda os passam.
+  async create(payload: Omit<Servico, "id" | "criadoEm" | "atualizadoEm">, _usuario?: string): Promise<Servico> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/custom-services/${tenantId}`, toApiPayload(body));
+    return fromApiRow(data.data);
   },
-  async update(id: string, patch: Partial<Servico>, usuario?: string, acao: AcaoAuditoria = "EDICAO", detalhe?: string): Promise<Servico | null> {
-    await delay();
-    const all = readList<Servico>(KEY_SERVICOS);
-    const idx = all.findIndex((s) => s.id === id);
-    if (idx < 0) return null;
-    const atualizado = { ...all[idx], ...patch, atualizadoEm: new Date().toISOString() };
-    all[idx] = atualizado;
-    writeList(KEY_SERVICOS, all);
-    auditoriaServicosService.registrar(atualizado.tenantId, atualizado.id, atualizado.nome, acao, detalhe ?? `Serviço "${atualizado.nome}" atualizado.`, usuario);
-    return atualizado;
+  async update(id: string, patch: Partial<Servico>, _usuario?: string, _acao?: AcaoAuditoria, _detalhe?: string): Promise<Servico | null> {
+    const { data } = await api.patch(`/custom-services/${id}`, toApiPayload(patch));
+    return fromApiRow(data.data);
   },
-  async setStatus(id: string, status: ServicoStatus, usuario?: string): Promise<Servico | null> {
-    const acao: AcaoAuditoria = status === "ATIVO" ? "ATIVACAO" : status === "ARQUIVADO" ? "ARQUIVAMENTO" : "DESATIVACAO";
-    const label = status === "ATIVO" ? "ativado" : status === "ARQUIVADO" ? "arquivado" : "desativado";
-    const svc = readList<Servico>(KEY_SERVICOS).find((s) => s.id === id);
-    return this.update(id, { status }, usuario, acao, svc ? `Serviço "${svc.nome}" ${label}.` : undefined);
+  async setStatus(id: string, status: ServicoStatus, _usuario?: string): Promise<Servico | null> {
+    const { data } = await api.patch(`/custom-services/${id}/status`, { status });
+    return fromApiRow(data.data);
   },
-  async duplicate(id: string, usuario?: string): Promise<Servico | null> {
-    await delay();
-    const all = readList<Servico>(KEY_SERVICOS);
-    const orig = all.find((s) => s.id === id);
-    if (!orig) return null;
-    const agora = new Date().toISOString();
-    const copia: Servico = { ...orig, id: genId("srv"), nome: `${orig.nome} (cópia)`, codigo: `${orig.codigo}-2`, utilizacao: 0, receita: 0, criadoEm: agora, atualizadoEm: agora };
-    all.push(copia);
-    writeList(KEY_SERVICOS, all);
-    auditoriaServicosService.registrar(copia.tenantId, copia.id, copia.nome, "DUPLICACAO", `Duplicado a partir de "${orig.nome}".`, usuario);
-    return copia;
+  async duplicate(id: string, _usuario?: string): Promise<Servico | null> {
+    const { data } = await api.post(`/custom-services/${id}/duplicate`);
+    return fromApiRow(data.data);
   },
-  async remove(id: string, usuario?: string): Promise<void> {
-    await delay();
-    const all = readList<Servico>(KEY_SERVICOS);
-    const svc = all.find((s) => s.id === id);
-    writeList(KEY_SERVICOS, all.filter((s) => s.id !== id));
-    if (svc) auditoriaServicosService.registrar(svc.tenantId, svc.id, svc.nome, "EXCLUSAO", `Serviço "${svc.nome}" excluído.`, usuario);
+  async remove(id: string, _usuario?: string): Promise<void> {
+    await api.delete(`/custom-services/${id}`);
   },
 };
 
