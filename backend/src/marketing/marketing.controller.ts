@@ -1,0 +1,99 @@
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { MarketingService } from './marketing.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+
+@ApiTags('Marketing & Promoções')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('marketing-promocoes')
+@Controller('marketing')
+export class MarketingController {
+  constructor(private readonly svc: MarketingService) {}
+
+  // ─── Campanhas ──────────────────────────────────────────────────────────
+  @Get('campaigns') @ApiQuery({ name: 'tenantId', required: false })
+  list1(@Query('tenantId') t?: string) { return this.svc.campaigns.list(t).then((data) => ({ success: true, data })); }
+  @Post(':tenantId/campaigns')
+  create1(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.campaigns.create(t, dto, u).then((data) => ({ success: true, message: 'Campanha criada com sucesso', data })); }
+  @Patch('campaigns/:id')
+  update1(@Param('id') id: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.campaigns.update(id, dto, u, dto.status ? `MARKETING_CAMPANHA_${dto.status}` : undefined).then((data) => ({ success: true, message: 'Campanha atualizada', data })); }
+  @Delete('campaigns/:id')
+  async remove1(@Param('id') id: string, @CurrentUser('sub') u?: string) { await this.svc.campaigns.remove(id, u); return { success: true, message: 'Campanha removida' }; }
+
+  // ─── Cashback ───────────────────────────────────────────────────────────
+  @Get('cashbacks') @ApiQuery({ name: 'tenantId', required: false })
+  list2(@Query('tenantId') t?: string) { return this.svc.cashbacks.list(t).then((data) => ({ success: true, data })); }
+  @Post(':tenantId/cashbacks')
+  create2(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.cashbacks.create(t, dto, u).then((data) => ({ success: true, message: 'Cashback criado com sucesso', data })); }
+  @Patch('cashbacks/:id/valores')
+  update2(@Param('id') id: string, @Body() dto: { valorGerado: number; valorUtilizado: number }, @CurrentUser('sub') u?: string) { return this.svc.cashbacks.update(id, dto as any, u, 'MARKETING_CASHBACK_VALORES').then((data) => ({ success: true, message: 'Valores atualizados', data })); }
+  @Patch('cashbacks/:id/ativo')
+  toggle2(@Param('id') id: string, @Body('ativo') ativo: boolean, @CurrentUser('sub') u?: string) { return this.svc.cashbacks.toggleAtivo(id, ativo, u).then((data) => ({ success: true, message: 'Status atualizado', data })); }
+  @Delete('cashbacks/:id')
+  async remove2(@Param('id') id: string, @CurrentUser('sub') u?: string) { await this.svc.cashbacks.remove(id, u); return { success: true, message: 'Cashback removido' }; }
+
+  // ─── Fidelidade ─────────────────────────────────────────────────────────
+  @Get('loyalty-programs') @ApiQuery({ name: 'tenantId', required: false })
+  list3(@Query('tenantId') t?: string) { return this.svc.loyaltyPrograms.list(t).then((data) => ({ success: true, data })); }
+  @Post(':tenantId/loyalty-programs')
+  create3(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.loyaltyPrograms.create(t, dto, u).then((data) => ({ success: true, message: 'Programa criado com sucesso', data })); }
+  @Patch('loyalty-programs/:id/ativo')
+  toggle3(@Param('id') id: string, @Body('ativo') ativo: boolean, @CurrentUser('sub') u?: string) { return this.svc.loyaltyPrograms.toggleAtivo(id, ativo, u).then((data) => ({ success: true, message: 'Status atualizado', data })); }
+  @Delete('loyalty-programs/:id')
+  async remove3(@Param('id') id: string, @CurrentUser('sub') u?: string) { await this.svc.loyaltyPrograms.remove(id, u); return { success: true, message: 'Programa removido' }; }
+
+  // ─── Indique e Ganhe ────────────────────────────────────────────────────
+  @Get('referral-programs') @ApiQuery({ name: 'tenantId', required: false })
+  list4(@Query('tenantId') t?: string) { return this.svc.referralPrograms.list(t).then((data) => ({ success: true, data })); }
+  @Post(':tenantId/referral-programs')
+  create4(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.referralPrograms.create(t, dto, u).then((data) => ({ success: true, message: 'Programa criado com sucesso', data })); }
+  @Patch('referral-programs/:id/ativo')
+  toggle4(@Param('id') id: string, @Body('ativo') ativo: boolean, @CurrentUser('sub') u?: string) { return this.svc.referralPrograms.toggleAtivo(id, ativo, u).then((data) => ({ success: true, message: 'Status atualizado', data })); }
+  @Delete('referral-programs/:id')
+  async remove4(@Param('id') id: string, @CurrentUser('sub') u?: string) { await this.svc.referralPrograms.remove(id, u); return { success: true, message: 'Programa removido' }; }
+
+  // ─── Promoções Automáticas ──────────────────────────────────────────────
+  @Get('auto-promotions') @ApiQuery({ name: 'tenantId', required: false })
+  list5(@Query('tenantId') t?: string) { return this.svc.autoPromotions.list(t).then((data) => ({ success: true, data })); }
+  @Post(':tenantId/auto-promotions')
+  create5(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.autoPromotions.create(t, dto, u).then((data) => ({ success: true, message: 'Automação criada com sucesso', data })); }
+  @Patch('auto-promotions/:id/ativo')
+  toggle5(@Param('id') id: string, @Body('ativo') ativo: boolean, @CurrentUser('sub') u?: string) { return this.svc.autoPromotions.toggleAtivo(id, ativo, u).then((data) => ({ success: true, message: 'Status atualizado', data })); }
+  @Delete('auto-promotions/:id')
+  async remove5(@Param('id') id: string, @CurrentUser('sub') u?: string) { await this.svc.autoPromotions.remove(id, u); return { success: true, message: 'Automação removida' }; }
+
+  // ─── Bônus para Motoristas ──────────────────────────────────────────────
+  @Get('driver-bonuses') @ApiQuery({ name: 'tenantId', required: false })
+  list6(@Query('tenantId') t?: string) { return this.svc.driverBonuses.list(t).then((data) => ({ success: true, data })); }
+  @Post(':tenantId/driver-bonuses')
+  create6(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.driverBonuses.create(t, dto, u).then((data) => ({ success: true, message: 'Bônus criado com sucesso', data })); }
+  @Patch('driver-bonuses/:id/ativo')
+  toggle6(@Param('id') id: string, @Body('ativo') ativo: boolean, @CurrentUser('sub') u?: string) { return this.svc.driverBonuses.toggleAtivo(id, ativo, u).then((data) => ({ success: true, message: 'Status atualizado', data })); }
+  @Delete('driver-bonuses/:id')
+  async remove6(@Param('id') id: string, @CurrentUser('sub') u?: string) { await this.svc.driverBonuses.remove(id, u); return { success: true, message: 'Bônus removido' }; }
+
+  // ─── Segmentação ────────────────────────────────────────────────────────
+  @Get('segments') @ApiQuery({ name: 'tenantId', required: false })
+  list7(@Query('tenantId') t?: string) { return this.svc.segments.list(t).then((data) => ({ success: true, data })); }
+  @Post(':tenantId/segments')
+  create7(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.segments.create(t, dto, u).then((data) => ({ success: true, message: 'Segmento criado com sucesso', data })); }
+  @Delete('segments/:id')
+  async remove7(@Param('id') id: string, @CurrentUser('sub') u?: string) { await this.svc.segments.remove(id, u); return { success: true, message: 'Segmento removido' }; }
+
+  // ─── Calendário Promocional ─────────────────────────────────────────────
+  @Get('calendar-events') @ApiQuery({ name: 'tenantId', required: false })
+  list8(@Query('tenantId') t?: string) { return this.svc.calendarEvents.list(t).then((data) => ({ success: true, data })); }
+  @Post(':tenantId/calendar-events')
+  create8(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.calendarEvents.create(t, dto, u).then((data) => ({ success: true, message: 'Evento criado com sucesso', data })); }
+  @Patch('calendar-events/:id')
+  update8(@Param('id') id: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.calendarEvents.update(id, dto, u).then((data) => ({ success: true, message: 'Evento atualizado', data })); }
+  @Post('calendar-events/:id/duplicate')
+  duplicate8(@Param('id') id: string, @Body('novaData') novaData: string, @CurrentUser('sub') u?: string) { return this.svc.duplicateCalendarEvent(id, novaData, u).then((data) => ({ success: true, message: 'Evento duplicado', data })); }
+  @Delete('calendar-events/:id')
+  async remove8(@Param('id') id: string, @CurrentUser('sub') u?: string) { await this.svc.calendarEvents.remove(id, u); return { success: true, message: 'Evento removido' }; }
+}

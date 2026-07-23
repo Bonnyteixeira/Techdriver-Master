@@ -1,29 +1,8 @@
-// Dados do módulo Marketing & Promoções que ainda não têm suporte no backend
-// (campanhas, cashback, fidelidade, indique e ganhe, promoções automáticas,
-// bônus para motoristas, segmentação, calendário promocional e a auditoria
-// do próprio módulo). Cupons é a única entidade real — continua em
-// `services/cupons.service.ts`, consumida também por
-// `modules/passageiros/pages/cupons-vinculados`. Tudo aqui é local/localStorage,
-// mesmo padrão do `seguranca-risco-mock.service.ts` — sem dados de demonstração
-// pré-semeados.
+// Módulo Marketing & Promoções — real (backend/src/marketing). Cupons
+// continua em services/cupons.service.ts (já era real, não tocado aqui).
+import api from "./api";
 
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
-
-/* ─── Auditoria (log central do módulo) ─────────────────────────────────── */
+/* ─── Auditoria (real, /audit-logs) ─────────────────────────────────────── */
 
 export interface LogAuditoriaMarketing {
   id: string;
@@ -35,20 +14,40 @@ export interface LogAuditoriaMarketing {
   dataHora: string;
 }
 
-const KEY_AUDITORIA = "techdriver-marketing-auditoria";
-
-function registrarAuditoria(entry: Omit<LogAuditoriaMarketing, "id" | "dataHora">): void {
-  const all = readList<LogAuditoriaMarketing>(KEY_AUDITORIA);
-  all.unshift({ ...entry, id: genId("audmkt"), dataHora: new Date().toISOString() });
-  writeList(KEY_AUDITORIA, all);
-}
+const ACAO_LABEL: Record<string, string> = {
+  MARKETING_CAMPANHA_CRIACAO: "Criação de Campanha", MARKETING_CAMPANHA_EDICAO: "Campanha atualizada", MARKETING_CAMPANHA_EXCLUSAO: "Exclusão de Campanha",
+  MARKETING_CASHBACK_CRIACAO: "Criação de Cashback", MARKETING_CASHBACK_VALORES: "Atualização de valores de Cashback",
+  MARKETING_CASHBACK_ATIVACAO: "Cashback ativado", MARKETING_CASHBACK_DESATIVACAO: "Cashback pausado", MARKETING_CASHBACK_EXCLUSAO: "Exclusão de Cashback",
+  MARKETING_FIDELIDADE_CRIACAO: "Criação de Programa de Fidelidade", MARKETING_FIDELIDADE_ATIVACAO: "Programa ativado",
+  MARKETING_FIDELIDADE_DESATIVACAO: "Programa pausado", MARKETING_FIDELIDADE_EXCLUSAO: "Exclusão de Programa de Fidelidade",
+  MARKETING_INDIQUE_GANHE_CRIACAO: "Criação de Programa Indique e Ganhe", MARKETING_INDIQUE_GANHE_ATIVACAO: "Programa ativado",
+  MARKETING_INDIQUE_GANHE_DESATIVACAO: "Programa pausado", MARKETING_INDIQUE_GANHE_EXCLUSAO: "Exclusão de Programa Indique e Ganhe",
+  MARKETING_PROMOCAO_AUTO_CRIACAO: "Criação de Promoção Automática", MARKETING_PROMOCAO_AUTO_ATIVACAO: "Automação ativada",
+  MARKETING_PROMOCAO_AUTO_DESATIVACAO: "Automação pausada", MARKETING_PROMOCAO_AUTO_EXCLUSAO: "Exclusão de Promoção Automática",
+  MARKETING_BONUS_MOTORISTA_CRIACAO: "Criação de Bônus para Motoristas", MARKETING_BONUS_MOTORISTA_ATIVACAO: "Campanha ativada",
+  MARKETING_BONUS_MOTORISTA_DESATIVACAO: "Campanha pausada", MARKETING_BONUS_MOTORISTA_EXCLUSAO: "Exclusão de Bônus para Motoristas",
+  MARKETING_SEGMENTO_CRIACAO: "Criação de Segmento", MARKETING_SEGMENTO_EXCLUSAO: "Exclusão de Segmento",
+  MARKETING_CALENDARIO_CRIACAO: "Criação de Evento no Calendário", MARKETING_CALENDARIO_EDICAO: "Alteração de Evento no Calendário",
+  MARKETING_CALENDARIO_DUPLICACAO: "Duplicação de Evento no Calendário", MARKETING_CALENDARIO_EXCLUSAO: "Exclusão de Evento no Calendário",
+};
+const MODULO_POR_PREFIXO: [string, string][] = [
+  ["MARKETING_CAMPANHA", "Campanhas"], ["MARKETING_CASHBACK", "Cashback"], ["MARKETING_FIDELIDADE", "Fidelidade"],
+  ["MARKETING_INDIQUE_GANHE", "Indique e Ganhe"], ["MARKETING_PROMOCAO_AUTO", "Promoções Automáticas"],
+  ["MARKETING_BONUS_MOTORISTA", "Bônus para Motoristas"], ["MARKETING_SEGMENTO", "Segmentação"], ["MARKETING_CALENDARIO", "Calendário Promocional"],
+];
 
 export const auditoriaMarketingService = {
   async list(tenantId?: string): Promise<LogAuditoriaMarketing[]> {
-    await delay();
-    const all = readList<LogAuditoriaMarketing>(KEY_AUDITORIA);
-    return (tenantId ? all.filter((l) => l.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime());
+    const { data } = await api.get("/audit-logs", { params: { tenantId, limit: 200 } });
+    return (data.data ?? [])
+      .filter((l: any) => l.resource === "marketing")
+      .map((l: any) => ({
+        id: l.id, tenantId: l.tenantId ?? "", autor: l.userId ?? "—",
+        acao: ACAO_LABEL[l.action] ?? l.action,
+        modulo: MODULO_POR_PREFIXO.find(([p]) => l.action.startsWith(p))?.[1] ?? "Marketing",
+        registroAfetado: l.resourceId ?? "—",
+        dataHora: l.createdAt,
+      }));
   },
 };
 
@@ -104,41 +103,24 @@ export interface Campanha {
   updatedAt: string;
 }
 
-const KEY_CAMPANHAS = "techdriver-marketing-campanhas";
+function campanhaFromApi(row: any): Campanha { return { ...row, receitaGerada: Number(row.receitaGerada) }; }
 
 export const campanhasService = {
   async list(tenantId?: string): Promise<Campanha[]> {
-    await delay();
-    const all = readList<Campanha>(KEY_CAMPANHAS);
-    return (tenantId ? all.filter((c) => c.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const { data } = await api.get("/marketing/campaigns", { params: { tenantId } });
+    return (data.data ?? []).map(campanhaFromApi);
   },
-  async create(payload: Omit<Campanha, "id" | "createdAt" | "updatedAt">, autor: string): Promise<Campanha> {
-    await delay();
-    const agora = new Date().toISOString();
-    const nova: Campanha = { ...payload, id: genId("camp"), createdAt: agora, updatedAt: agora };
-    const all = readList<Campanha>(KEY_CAMPANHAS);
-    all.unshift(nova);
-    writeList(KEY_CAMPANHAS, all);
-    registrarAuditoria({ tenantId: nova.tenantId, autor, acao: "Criação de Campanha", modulo: "Campanhas", registroAfetado: nova.nome });
-    return nova;
+  async create(payload: Omit<Campanha, "id" | "createdAt" | "updatedAt">, _autor?: string): Promise<Campanha> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/marketing/${tenantId}/campaigns`, body);
+    return campanhaFromApi(data.data);
   },
-  async update(id: string, payload: Partial<Campanha>, autor: string): Promise<Campanha | null> {
-    await delay();
-    const all = readList<Campanha>(KEY_CAMPANHAS);
-    const idx = all.findIndex((c) => c.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload, updatedAt: new Date().toISOString() };
-    writeList(KEY_CAMPANHAS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Campanha atualizada${payload.status ? ` (${payload.status})` : ""}`, modulo: "Campanhas", registroAfetado: all[idx].nome });
-    return all[idx];
+  async update(id: string, payload: Partial<Campanha>, _autor?: string): Promise<Campanha | null> {
+    const { data } = await api.patch(`/marketing/campaigns/${id}`, payload);
+    return campanhaFromApi(data.data);
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<Campanha>(KEY_CAMPANHAS);
-    const alvo = all.find((c) => c.id === id);
-    writeList(KEY_CAMPANHAS, all.filter((c) => c.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Campanha", modulo: "Campanhas", registroAfetado: alvo.nome });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/marketing/campaigns/${id}`);
   },
 };
 
@@ -163,49 +145,30 @@ export interface Cashback {
   createdAt: string;
 }
 
-const KEY_CASHBACK = "techdriver-marketing-cashback";
+function cashbackFromApi(row: any): Cashback {
+  return { ...row, valor: Number(row.valor), valorMaximo: row.valorMaximo != null ? Number(row.valorMaximo) : null, valorGerado: Number(row.valorGerado), valorUtilizado: Number(row.valorUtilizado) };
+}
 
 export const cashbackService = {
   async list(tenantId?: string): Promise<Cashback[]> {
-    await delay();
-    const all = readList<Cashback>(KEY_CASHBACK);
-    return tenantId ? all.filter((c) => c.tenantId === tenantId) : all;
+    const { data } = await api.get("/marketing/cashbacks", { params: { tenantId } });
+    return (data.data ?? []).map(cashbackFromApi);
   },
-  async create(payload: Omit<Cashback, "id" | "ativo" | "createdAt" | "valorGerado" | "valorUtilizado">, autor: string): Promise<Cashback> {
-    await delay();
-    const novo: Cashback = { ...payload, id: genId("cb"), ativo: true, valorGerado: 0, valorUtilizado: 0, createdAt: new Date().toISOString() };
-    const all = readList<Cashback>(KEY_CASHBACK);
-    all.unshift(novo);
-    writeList(KEY_CASHBACK, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação de Cashback", modulo: "Cashback", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<Cashback, "id" | "ativo" | "createdAt" | "valorGerado" | "valorUtilizado">, _autor?: string): Promise<Cashback> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/marketing/${tenantId}/cashbacks`, body);
+    return cashbackFromApi(data.data);
   },
-  async atualizarValores(id: string, valorGerado: number, valorUtilizado: number, autor: string): Promise<Cashback | null> {
-    await delay();
-    const all = readList<Cashback>(KEY_CASHBACK);
-    const idx = all.findIndex((c) => c.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], valorGerado, valorUtilizado };
-    writeList(KEY_CASHBACK, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Atualização de valores de Cashback", modulo: "Cashback", registroAfetado: all[idx].nome });
-    return all[idx];
+  async atualizarValores(id: string, valorGerado: number, valorUtilizado: number, _autor?: string): Promise<Cashback | null> {
+    const { data } = await api.patch(`/marketing/cashbacks/${id}/valores`, { valorGerado, valorUtilizado });
+    return cashbackFromApi(data.data);
   },
-  async toggleAtivo(id: string, ativo: boolean, autor: string): Promise<Cashback | null> {
-    await delay();
-    const all = readList<Cashback>(KEY_CASHBACK);
-    const idx = all.findIndex((c) => c.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ativo };
-    writeList(KEY_CASHBACK, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: ativo ? "Cashback ativado" : "Cashback pausado", modulo: "Cashback", registroAfetado: all[idx].nome });
-    return all[idx];
+  async toggleAtivo(id: string, ativo: boolean, _autor?: string): Promise<Cashback | null> {
+    const { data } = await api.patch(`/marketing/cashbacks/${id}/ativo`, { ativo });
+    return cashbackFromApi(data.data);
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<Cashback>(KEY_CASHBACK);
-    const alvo = all.find((c) => c.id === id);
-    writeList(KEY_CASHBACK, all.filter((c) => c.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Cashback", modulo: "Cashback", registroAfetado: alvo.nome });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/marketing/cashbacks/${id}`);
   },
 };
 
@@ -236,39 +199,22 @@ export interface ProgramaFidelidade {
   createdAt: string;
 }
 
-const KEY_FIDELIDADE = "techdriver-marketing-fidelidade";
-
 export const fidelidadeService = {
   async list(tenantId?: string): Promise<ProgramaFidelidade[]> {
-    await delay();
-    const all = readList<ProgramaFidelidade>(KEY_FIDELIDADE);
-    return tenantId ? all.filter((p) => p.tenantId === tenantId) : all;
+    const { data } = await api.get("/marketing/loyalty-programs", { params: { tenantId } });
+    return data.data ?? [];
   },
-  async create(payload: Omit<ProgramaFidelidade, "id" | "ativo" | "createdAt">, autor: string): Promise<ProgramaFidelidade> {
-    await delay();
-    const novo: ProgramaFidelidade = { ...payload, id: genId("fid"), ativo: true, createdAt: new Date().toISOString() };
-    const all = readList<ProgramaFidelidade>(KEY_FIDELIDADE);
-    all.unshift(novo);
-    writeList(KEY_FIDELIDADE, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação de Programa de Fidelidade", modulo: "Fidelidade", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<ProgramaFidelidade, "id" | "ativo" | "createdAt">, _autor?: string): Promise<ProgramaFidelidade> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/marketing/${tenantId}/loyalty-programs`, body);
+    return data.data;
   },
-  async toggleAtivo(id: string, ativo: boolean, autor: string): Promise<ProgramaFidelidade | null> {
-    await delay();
-    const all = readList<ProgramaFidelidade>(KEY_FIDELIDADE);
-    const idx = all.findIndex((p) => p.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ativo };
-    writeList(KEY_FIDELIDADE, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: ativo ? "Programa ativado" : "Programa pausado", modulo: "Fidelidade", registroAfetado: all[idx].nome });
-    return all[idx];
+  async toggleAtivo(id: string, ativo: boolean, _autor?: string): Promise<ProgramaFidelidade | null> {
+    const { data } = await api.patch(`/marketing/loyalty-programs/${id}/ativo`, { ativo });
+    return data.data;
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<ProgramaFidelidade>(KEY_FIDELIDADE);
-    const alvo = all.find((p) => p.id === id);
-    writeList(KEY_FIDELIDADE, all.filter((p) => p.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Programa de Fidelidade", modulo: "Fidelidade", registroAfetado: alvo.nome });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/marketing/loyalty-programs/${id}`);
   },
 };
 
@@ -312,39 +258,24 @@ export interface IndiqueGanhe {
   createdAt: string;
 }
 
-const KEY_INDIQUE = "techdriver-marketing-indique-ganhe";
+function indiqueFromApi(row: any): IndiqueGanhe { return { ...row, recompensaValor: Number(row.recompensaValor) }; }
 
 export const indiqueGanheService = {
   async list(tenantId?: string): Promise<IndiqueGanhe[]> {
-    await delay();
-    const all = readList<IndiqueGanhe>(KEY_INDIQUE);
-    return tenantId ? all.filter((i) => i.tenantId === tenantId) : all;
+    const { data } = await api.get("/marketing/referral-programs", { params: { tenantId } });
+    return (data.data ?? []).map(indiqueFromApi);
   },
-  async create(payload: Omit<IndiqueGanhe, "id" | "ativo" | "createdAt">, autor: string): Promise<IndiqueGanhe> {
-    await delay();
-    const novo: IndiqueGanhe = { ...payload, id: genId("ind"), ativo: true, createdAt: new Date().toISOString() };
-    const all = readList<IndiqueGanhe>(KEY_INDIQUE);
-    all.unshift(novo);
-    writeList(KEY_INDIQUE, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação de Programa Indique e Ganhe", modulo: "Indique e Ganhe", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<IndiqueGanhe, "id" | "ativo" | "createdAt">, _autor?: string): Promise<IndiqueGanhe> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/marketing/${tenantId}/referral-programs`, body);
+    return indiqueFromApi(data.data);
   },
-  async toggleAtivo(id: string, ativo: boolean, autor: string): Promise<IndiqueGanhe | null> {
-    await delay();
-    const all = readList<IndiqueGanhe>(KEY_INDIQUE);
-    const idx = all.findIndex((i) => i.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ativo };
-    writeList(KEY_INDIQUE, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: ativo ? "Programa ativado" : "Programa pausado", modulo: "Indique e Ganhe", registroAfetado: all[idx].nome });
-    return all[idx];
+  async toggleAtivo(id: string, ativo: boolean, _autor?: string): Promise<IndiqueGanhe | null> {
+    const { data } = await api.patch(`/marketing/referral-programs/${id}/ativo`, { ativo });
+    return indiqueFromApi(data.data);
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<IndiqueGanhe>(KEY_INDIQUE);
-    const alvo = all.find((i) => i.id === id);
-    writeList(KEY_INDIQUE, all.filter((i) => i.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Programa Indique e Ganhe", modulo: "Indique e Ganhe", registroAfetado: alvo.nome });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/marketing/referral-programs/${id}`);
   },
 };
 
@@ -382,39 +313,22 @@ export interface PromocaoAutomatica {
   createdAt: string;
 }
 
-const KEY_PROMO_AUTO = "techdriver-marketing-promocoes-automaticas";
-
 export const promocoesAutomaticasService = {
   async list(tenantId?: string): Promise<PromocaoAutomatica[]> {
-    await delay();
-    const all = readList<PromocaoAutomatica>(KEY_PROMO_AUTO);
-    return tenantId ? all.filter((p) => p.tenantId === tenantId) : all;
+    const { data } = await api.get("/marketing/auto-promotions", { params: { tenantId } });
+    return data.data ?? [];
   },
-  async create(payload: Omit<PromocaoAutomatica, "id" | "ativo" | "createdAt">, autor: string): Promise<PromocaoAutomatica> {
-    await delay();
-    const nova: PromocaoAutomatica = { ...payload, id: genId("pauto"), ativo: true, createdAt: new Date().toISOString() };
-    const all = readList<PromocaoAutomatica>(KEY_PROMO_AUTO);
-    all.unshift(nova);
-    writeList(KEY_PROMO_AUTO, all);
-    registrarAuditoria({ tenantId: nova.tenantId, autor, acao: "Criação de Promoção Automática", modulo: "Promoções Automáticas", registroAfetado: nova.nome });
-    return nova;
+  async create(payload: Omit<PromocaoAutomatica, "id" | "ativo" | "createdAt">, _autor?: string): Promise<PromocaoAutomatica> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/marketing/${tenantId}/auto-promotions`, body);
+    return data.data;
   },
-  async toggleAtivo(id: string, ativo: boolean, autor: string): Promise<PromocaoAutomatica | null> {
-    await delay();
-    const all = readList<PromocaoAutomatica>(KEY_PROMO_AUTO);
-    const idx = all.findIndex((p) => p.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ativo };
-    writeList(KEY_PROMO_AUTO, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: ativo ? "Automação ativada" : "Automação pausada", modulo: "Promoções Automáticas", registroAfetado: all[idx].nome });
-    return all[idx];
+  async toggleAtivo(id: string, ativo: boolean, _autor?: string): Promise<PromocaoAutomatica | null> {
+    const { data } = await api.patch(`/marketing/auto-promotions/${id}/ativo`, { ativo });
+    return data.data;
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<PromocaoAutomatica>(KEY_PROMO_AUTO);
-    const alvo = all.find((p) => p.id === id);
-    writeList(KEY_PROMO_AUTO, all.filter((p) => p.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Promoção Automática", modulo: "Promoções Automáticas", registroAfetado: alvo.nome });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/marketing/auto-promotions/${id}`);
   },
 };
 
@@ -441,39 +355,24 @@ export interface BonusMotorista {
   createdAt: string;
 }
 
-const KEY_BONUS_MOTORISTA = "techdriver-marketing-bonus-motoristas";
+function bonusFromApi(row: any): BonusMotorista { return { ...row, metaValor: Number(row.metaValor), recompensaValor: Number(row.recompensaValor) }; }
 
 export const bonusMotoristaService = {
   async list(tenantId?: string): Promise<BonusMotorista[]> {
-    await delay();
-    const all = readList<BonusMotorista>(KEY_BONUS_MOTORISTA);
-    return tenantId ? all.filter((b) => b.tenantId === tenantId) : all;
+    const { data } = await api.get("/marketing/driver-bonuses", { params: { tenantId } });
+    return (data.data ?? []).map(bonusFromApi);
   },
-  async create(payload: Omit<BonusMotorista, "id" | "ativo" | "createdAt">, autor: string): Promise<BonusMotorista> {
-    await delay();
-    const novo: BonusMotorista = { ...payload, id: genId("bmot"), ativo: true, createdAt: new Date().toISOString() };
-    const all = readList<BonusMotorista>(KEY_BONUS_MOTORISTA);
-    all.unshift(novo);
-    writeList(KEY_BONUS_MOTORISTA, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação de Bônus para Motoristas", modulo: "Bônus para Motoristas", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<BonusMotorista, "id" | "ativo" | "createdAt">, _autor?: string): Promise<BonusMotorista> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/marketing/${tenantId}/driver-bonuses`, body);
+    return bonusFromApi(data.data);
   },
-  async toggleAtivo(id: string, ativo: boolean, autor: string): Promise<BonusMotorista | null> {
-    await delay();
-    const all = readList<BonusMotorista>(KEY_BONUS_MOTORISTA);
-    const idx = all.findIndex((b) => b.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ativo };
-    writeList(KEY_BONUS_MOTORISTA, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: ativo ? "Campanha ativada" : "Campanha pausada", modulo: "Bônus para Motoristas", registroAfetado: all[idx].nome });
-    return all[idx];
+  async toggleAtivo(id: string, ativo: boolean, _autor?: string): Promise<BonusMotorista | null> {
+    const { data } = await api.patch(`/marketing/driver-bonuses/${id}/ativo`, { ativo });
+    return bonusFromApi(data.data);
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<BonusMotorista>(KEY_BONUS_MOTORISTA);
-    const alvo = all.find((b) => b.id === id);
-    writeList(KEY_BONUS_MOTORISTA, all.filter((b) => b.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Bônus para Motoristas", modulo: "Bônus para Motoristas", registroAfetado: alvo.nome });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/marketing/driver-bonuses/${id}`);
   },
 };
 
@@ -496,29 +395,18 @@ export interface Segmento {
   createdAt: string;
 }
 
-const KEY_SEGMENTOS = "techdriver-marketing-segmentos";
-
 export const segmentosService = {
   async list(tenantId?: string): Promise<Segmento[]> {
-    await delay();
-    const all = readList<Segmento>(KEY_SEGMENTOS);
-    return tenantId ? all.filter((s) => s.tenantId === tenantId) : all;
+    const { data } = await api.get("/marketing/segments", { params: { tenantId } });
+    return data.data ?? [];
   },
-  async create(payload: Omit<Segmento, "id" | "createdAt">, autor: string): Promise<Segmento> {
-    await delay();
-    const novo: Segmento = { ...payload, id: genId("seg"), createdAt: new Date().toISOString() };
-    const all = readList<Segmento>(KEY_SEGMENTOS);
-    all.unshift(novo);
-    writeList(KEY_SEGMENTOS, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação de Segmento", modulo: "Segmentação", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<Segmento, "id" | "createdAt">, _autor?: string): Promise<Segmento> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/marketing/${tenantId}/segments`, body);
+    return data.data;
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<Segmento>(KEY_SEGMENTOS);
-    const alvo = all.find((s) => s.id === id);
-    writeList(KEY_SEGMENTOS, all.filter((s) => s.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Segmento", modulo: "Segmentação", registroAfetado: alvo.nome });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/marketing/segments/${id}`);
   },
 };
 
@@ -550,49 +438,25 @@ export interface EventoCalendario {
   createdAt: string;
 }
 
-const KEY_CALENDARIO = "techdriver-marketing-calendario";
-
 export const calendarioService = {
   async list(tenantId?: string): Promise<EventoCalendario[]> {
-    await delay();
-    const all = readList<EventoCalendario>(KEY_CALENDARIO);
-    return tenantId ? all.filter((e) => e.tenantId === tenantId) : all;
+    const { data } = await api.get("/marketing/calendar-events", { params: { tenantId } });
+    return data.data ?? [];
   },
-  async create(payload: Omit<EventoCalendario, "id" | "createdAt">, autor: string): Promise<EventoCalendario> {
-    await delay();
-    const novo: EventoCalendario = { ...payload, id: genId("evt"), createdAt: new Date().toISOString() };
-    const all = readList<EventoCalendario>(KEY_CALENDARIO);
-    all.unshift(novo);
-    writeList(KEY_CALENDARIO, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação de Evento no Calendário", modulo: "Calendário Promocional", registroAfetado: novo.titulo });
-    return novo;
+  async create(payload: Omit<EventoCalendario, "id" | "createdAt">, _autor?: string): Promise<EventoCalendario> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post(`/marketing/${tenantId}/calendar-events`, body);
+    return data.data;
   },
-  async update(id: string, payload: Partial<EventoCalendario>, autor: string): Promise<EventoCalendario | null> {
-    await delay();
-    const all = readList<EventoCalendario>(KEY_CALENDARIO);
-    const idx = all.findIndex((e) => e.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_CALENDARIO, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Alteração de Evento no Calendário", modulo: "Calendário Promocional", registroAfetado: all[idx].titulo });
-    return all[idx];
+  async update(id: string, payload: Partial<EventoCalendario>, _autor?: string): Promise<EventoCalendario | null> {
+    const { data } = await api.patch(`/marketing/calendar-events/${id}`, payload);
+    return data.data;
   },
-  async duplicar(id: string, novaData: string, autor: string): Promise<EventoCalendario | null> {
-    await delay();
-    const all = readList<EventoCalendario>(KEY_CALENDARIO);
-    const original = all.find((e) => e.id === id);
-    if (!original) return null;
-    const copia: EventoCalendario = { ...original, id: genId("evt"), data: novaData, status: "PLANEJADO", createdAt: new Date().toISOString() };
-    all.unshift(copia);
-    writeList(KEY_CALENDARIO, all);
-    registrarAuditoria({ tenantId: copia.tenantId, autor, acao: "Duplicação de Evento no Calendário", modulo: "Calendário Promocional", registroAfetado: copia.titulo });
-    return copia;
+  async duplicar(id: string, novaData: string, _autor?: string): Promise<EventoCalendario | null> {
+    const { data } = await api.post(`/marketing/calendar-events/${id}/duplicate`, { novaData });
+    return data.data;
   },
-  async remove(id: string, autor: string): Promise<void> {
-    await delay();
-    const all = readList<EventoCalendario>(KEY_CALENDARIO);
-    const alvo = all.find((e) => e.id === id);
-    writeList(KEY_CALENDARIO, all.filter((e) => e.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão de Evento no Calendário", modulo: "Calendário Promocional", registroAfetado: alvo.titulo });
+  async remove(id: string, _autor?: string): Promise<void> {
+    await api.delete(`/marketing/calendar-events/${id}`);
   },
 };

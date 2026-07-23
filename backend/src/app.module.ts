@@ -23,6 +23,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { CustomServicesModule } from './custom-services/custom-services.module';
 import { CorporateModule } from './corporate/corporate.module';
+import { MarketingModule } from './marketing/marketing.module';
 import { EventsModule } from './events/events.module';
 import { CuponsModule } from './cupons/cupons.module';
 import { SettingsModule } from './settings/settings.module';
@@ -132,6 +133,9 @@ import { AccessControlModule } from './common/access-control.module';
 
     // Corporativo / Multi-Empresa — mobilidade B2B (empresas conveniadas, centros de custo, faturamento)
     CorporateModule,
+
+    // Marketing & Promoções — campanhas, cashback, fidelidade, indique e ganhe, bônus motoristas
+    MarketingModule,
 
     // Internacionalização — locale, moeda e fuso por tenant (doc/17 §Fase 8)
     I18nModule,

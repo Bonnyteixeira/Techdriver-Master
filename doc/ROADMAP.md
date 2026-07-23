@@ -75,6 +75,7 @@ Nenhum destes tem entidade/migration hoje — exigem desenho de schema + módulo
 
 - [ ] **Cercas Geográficas** (geofencing): hoje 100% `localStorage`. Nova entidade `geofences` (polígono, tenant, categoria vinculada) + módulo.
 - [ ] **Mapa de Calor**: provavelmente não precisa de entidade nova — endpoint de agregação sobre `corridas`/`tracking` já existentes (heatmap de densidade por região/horário).
+- [x] **Marketing & Promoções**: novo `backend/src/marketing/` — 8 entidades independentes entre si, sem FK cruzada (campanhas, cashback, fidelidade, indique-e-ganhe, promoções automáticas, bônus motoristas, segmentação, calendário promocional; migration `1700000020000`). Cupons continua real e separado (`backend/src/cupons`, não tocado). `MarketingService` usa uma fábrica genérica de CRUD (`crud<T>()`) já que os 8 domínios têm o mesmo padrão list/create/update/remove/toggleAtivo — só muda o repositório e o prefixo da auditoria. `@RequireModule('marketing-promocoes')`. `frontend/src/services/marketing-mock.service.ts` reescrito mantendo os mesmos shapes — as telas ficam em `modules/cupons/pages/*` (não existe pasta `marketing-promocoes` no frontend; é o mesmo módulo do wizard).
 - [ ] **Marketplace completo** (maior gap): produtos, serviços, pedidos, cursos, seguros, convênios, ofertas, assinaturas — hoje só `marketplace_partners` existe de verdade.
 - [ ] **Recursos Humanos**: funcionários, cargos, departamentos, organograma, controle de acesso interno.
 - [ ] **Contabilidade**: escritórios contábeis, documentos, obrigações fiscais, folha de pagamento.
