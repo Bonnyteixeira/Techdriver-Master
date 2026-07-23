@@ -185,8 +185,13 @@ export const ConfirmarSenhaModal: React.FC<{
     setErro("");
     try {
       const resposta = await login(user.email, senha);
-      if (!resposta.access_token) {
-        setErro("Sua conta tem MFA ativado — a confirmação de senha simples não é suficiente. Refaça o login normal para continuar.");
+      // O LocalAuthGuard já valida a senha antes do controller responder — se a senha
+      // estivesse errada, a chamada teria caído no catch (401) abaixo. Chegar aqui com
+      // `mfaRequired: true` (em vez de access_token) só significa que a conta tem MFA
+      // ativo, não que a senha esteja incorreta; não é preciso repetir o código TOTP
+      // para confirmar uma ação crítica já autenticada — só a senha mesmo.
+      if (!resposta.access_token && !resposta.mfaRequired) {
+        setErro("Não foi possível confirmar a senha. Tente novamente.");
         return;
       }
       auditoriaPlataformaService.registrar(user.name, acao, modulo);
