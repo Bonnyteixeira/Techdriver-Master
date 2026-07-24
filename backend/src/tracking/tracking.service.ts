@@ -59,6 +59,50 @@ export class TrackingService {
     return q.getRawMany();
   }
 
+  // Última posição conhecida de cada motorista com ping nas últimas 24h (não só
+  // os "online agora" de getDriversOnline — usado pelos mapas ao vivo, que
+  // também mostram motoristas recém-offline com a última posição real em vez
+  // de simplesmente sumir do mapa). `onlineSinceMinutes` é uma aproximação
+  // (não faz detecção de gap): tempo desde o ping mais antigo dentro de uma
+  // janela de 6h pra trás, só calculado pra quem está dentro do corte de
+  // "online agora" (5 min) — motoristas fora do corte voltam com null.
+  async getDriverPositions(tenantId?: string): Promise<{ driverId: string; lat: number; lng: number; recordedAt: Date; onlineSinceMinutes: number | null }[]> {
+    const onlineCutoff = new Date(Date.now() - 5 * 60 * 1000);
+    const positionsLookback = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const sinceLookback = new Date(Date.now() - 6 * 60 * 60 * 1000);
+
+    const latestQ = this.repo.createQueryBuilder('l')
+      .distinctOn(['l.driver_id'])
+      .select('l.driver_id', 'driverId')
+      .addSelect('l.latitude', 'lat')
+      .addSelect('l.longitude', 'lng')
+      .addSelect('l.recorded_at', 'recordedAt')
+      .where('l.recorded_at >= :positionsLookback', { positionsLookback })
+      .orderBy('l.driver_id')
+      .addOrderBy('l.recorded_at', 'DESC');
+    if (tenantId) latestQ.andWhere('l.tenant_id = :tenantId', { tenantId });
+    const latest: { driverId: string; lat: number; lng: number; recordedAt: Date }[] = await latestQ.getRawMany();
+
+    const sinceQ = this.repo.createQueryBuilder('l')
+      .select('l.driver_id', 'driverId')
+      .addSelect('MIN(l.recorded_at)', 'since')
+      .where('l.recorded_at >= :sinceLookback', { sinceLookback })
+      .groupBy('l.driver_id');
+    if (tenantId) sinceQ.andWhere('l.tenant_id = :tenantId', { tenantId });
+    const since: { driverId: string; since: Date }[] = await sinceQ.getRawMany();
+    const sinceByDriver = new Map(since.map((s) => [s.driverId, new Date(s.since)]));
+
+    const now = Date.now();
+    return latest.map((l) => {
+      const isOnline = new Date(l.recordedAt) >= onlineCutoff;
+      const onlineSince = isOnline ? sinceByDriver.get(l.driverId) : undefined;
+      return {
+        ...l,
+        onlineSinceMinutes: onlineSince ? Math.round((now - onlineSince.getTime()) / 60000) : null,
+      };
+    });
+  }
+
   async calculateRoute(
     originLat: number, originLng: number,
     destLat: number, destLng: number,

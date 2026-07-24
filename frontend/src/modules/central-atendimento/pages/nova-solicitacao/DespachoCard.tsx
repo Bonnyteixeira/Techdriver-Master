@@ -2,18 +2,12 @@ import React, { useState } from "react";
 import { Search, Zap, Star, Car, CheckCircle2, MapPin } from "lucide-react";
 import { listarMotoristas } from "../../../../services/motoristas.service";
 import { listarVeiculos, VeiculoCategoria } from "../../../../services/veiculos.service";
-import { statusOnlineMock } from "../../../../services/motoristas-mock.service";
-import { hashSeed } from "../../../../lib/cityCoords";
+import { listarCorridas } from "../../../../services/corridas.service";
+import { listarMotoristasOnline } from "../../../../services/tracking.service";
 import { SectionCard } from "../../components/shared";
 import { EnderecoState, MotoristaDespacho } from "./types";
 
-function posicaoProximaOrigem(id: string, origemLat: number, origemLng: number) {
-  const seed = hashSeed(id);
-  const spread = 0.025;
-  const lat = origemLat + (((seed % 200) / 200 - 0.5) * spread);
-  const lng = origemLng + ((((seed * 7) % 200) / 200 - 0.5) * spread);
-  return { lat, lng };
-}
+const ATIVAS_COM_MOTORISTA = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"] as const;
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
@@ -44,17 +38,23 @@ const DespachoCard: React.FC<DespachoCardProps> = ({ tenantId, origem, categoria
     setBuscando(true);
     setBuscou(true);
     try {
-      const [m, v] = await Promise.all([
+      const [m, v, corridas, online] = await Promise.all([
         listarMotoristas({ tenantId, status: "ATIVO", limit: 300 }),
         listarVeiculos({ tenantId, limit: 300 }),
+        listarCorridas({ tenantId, limit: 300 }),
+        listarMotoristasOnline(tenantId),
       ]);
       const veiculoPorMotoristaId = new Map(v.data.filter((x) => x.motoristaId).map((x) => [x.motoristaId as string, x]));
+      const posicaoPorMotoristaId = new Map(online.map((p) => [p.driverId, p]));
+      const motoristaComCorridaAtiva = new Set(
+        corridas.data.filter((c) => (ATIVAS_COM_MOTORISTA as readonly string[]).includes(c.status) && c.motoristaId).map((c) => c.motoristaId as string)
+      );
       const lista: MotoristaDespacho[] = [];
       m.data.forEach((mot) => {
         const veiculo = veiculoPorMotoristaId.get(mot.id);
         if (!veiculo || veiculo.categoria !== categoriaVeiculo) return;
-        if (statusOnlineMock(mot.id) !== "ONLINE") return;
-        const pos = posicaoProximaOrigem(mot.id, origem.lat as number, origem.lng as number);
+        const pos = posicaoPorMotoristaId.get(mot.id);
+        if (!pos || motoristaComCorridaAtiva.has(mot.id)) return;
         const distanciaKm = haversineKm(origem.lat as number, origem.lng as number, pos.lat, pos.lng);
         lista.push({
           id: mot.id,

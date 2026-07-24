@@ -4,7 +4,7 @@ import { AlertOctagon, Eye, RefreshCw, User, UserCog, Wifi, WifiOff } from "luci
 import { listarCorridas, Corrida, CorridaStatus } from "../../../../services/corridas.service";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
 import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
-import { statusOnlineMock } from "../../../../services/motoristas-mock.service";
+import { listarPosicoesMotoristas, DriverPosition } from "../../../../services/tracking.service";
 import { settingsService } from "../../../../services/settings.service";
 import { CorridasPageHeader, CorridasTopNav, CorridaStatusBadge } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -14,6 +14,7 @@ import { FullscreenMapContainer } from "../../../../components/FullscreenMapCont
 import VisualizarCorridaModal from "../../components/VisualizarCorridaModal";
 
 const ATIVOS: CorridaStatus[] = ["BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
+const ATIVOS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
 const CentralMonitoramento: React.FC = () => {
   const navigate = useNavigate();
@@ -21,6 +22,7 @@ const CentralMonitoramento: React.FC = () => {
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
+  const [posicoes, setPosicoes] = useState<DriverPosition[]>([]);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [selecionada, setSelecionada] = useState<Corrida | null>(null);
@@ -31,9 +33,10 @@ const CentralMonitoramento: React.FC = () => {
       listarCorridas({ tenantId: rede.tenantId, limit: 200 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 200 }),
-    ]).then(([c, m, p]) => {
+      listarPosicoesMotoristas(rede.tenantId),
+    ]).then(([c, m, p, pos]) => {
       setCorridas(c.data.filter((x) => ATIVOS.includes(x.status)));
-      setMotoristas(m.data); setPassageiros(p.data);
+      setMotoristas(m.data); setPassageiros(p.data); setPosicoes(pos);
     }).finally(() => setLoading(false));
   };
 
@@ -50,15 +53,16 @@ const CentralMonitoramento: React.FC = () => {
   const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);
 
   const motoristasStatus = useMemo(() => {
+    const posicaoPorMotoristaId = new Map(posicoes.map((p) => [p.driverId, p]));
+    const motoristaComCorridaAtiva = new Set(corridas.filter((c) => ATIVOS_COM_MOTORISTA.includes(c.status) && c.motoristaId).map((c) => c.motoristaId as string));
     let online = 0, ocupado = 0, offline = 0;
     motoristas.forEach((m) => {
-      const s = statusOnlineMock(m.id);
-      if (s === "ONLINE") online += 1;
-      else if (s === "EM_CORRIDA") ocupado += 1;
-      else offline += 1;
+      const pos = posicaoPorMotoristaId.get(m.id);
+      if (!pos || pos.onlineSinceMinutes === null) { offline += 1; return; }
+      if (motoristaComCorridaAtiva.has(m.id)) ocupado += 1; else online += 1;
     });
     return { online, ocupado, offline };
-  }, [motoristas]);
+  }, [motoristas, posicoes, corridas]);
 
   const chamadosPendentes = corridas.filter((c) => c.status === "BUSCANDO_MOTORISTA").length;
 

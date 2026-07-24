@@ -336,12 +336,3 @@ export const configuracoesMotoristasService = {
     return atualizado;
   },
 };
-
-/* ─── Status online/offline (overlay local — não persistido no backend) ─── */
-
-export function statusOnlineMock(motoristaId: string): "ONLINE" | "OFFLINE" | "EM_CORRIDA" {
-  let h = 0;
-  for (let i = 0; i < motoristaId.length; i++) h = (h * 31 + motoristaId.charCodeAt(i)) >>> 0;
-  const opcoes: ("ONLINE" | "OFFLINE" | "EM_CORRIDA")[] = ["ONLINE", "OFFLINE", "EM_CORRIDA"];
-  return opcoes[h % opcoes.length];
-}

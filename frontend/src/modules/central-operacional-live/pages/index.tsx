@@ -5,9 +5,8 @@ import { listarPassageiros, Passageiro } from "../../../services/passageiros.ser
 import { listarVeiculos, Veiculo } from "../../../services/veiculos.service";
 import { listarCorridas, Corrida, CorridaStatus } from "../../../services/corridas.service";
 import { cercasGeograficasService, CercaGeografica } from "../../../services/cercas-geograficas.service";
-import { statusOnlineMock } from "../../../services/motoristas-mock.service";
+import { listarPosicoesMotoristas, DriverPosition } from "../../../services/tracking.service";
 import { settingsService } from "../../../services/settings.service";
-import { simulatedPosition, hashSeed } from "../../../lib/cityCoords";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import CentralLiveMap from "../components/CentralLiveMap";
@@ -22,6 +21,7 @@ import {
 const REFRESH_MS = 15000;
 
 const ATIVAS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
+const ATIVAS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
 const CORRIDA_STATUS_PARA_CAMADA: Partial<Record<CorridaStatus, keyof CamadasState["corridas"]>> = {
   SOLICITADA: "solicitadas",
@@ -56,6 +56,7 @@ const CentralOperacionalLive: React.FC = () => {
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [cercas, setCercas] = useState<CercaGeografica[]>([]);
+  const [posicoes, setPosicoes] = useState<DriverPosition[]>([]);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
 
   const [camadas, setCamadas] = useState<CamadasState>(CAMADAS_INICIAL);
@@ -83,8 +84,9 @@ const CentralOperacionalLive: React.FC = () => {
         listarVeiculos({ tenantId: rede.tenantId, limit: 300 }),
         listarCorridas({ tenantId: rede.tenantId, limit: 300 }),
         cercasGeograficasService.list(rede.tenantId),
-      ]).then(([m, p, v, c, cer]) => {
-        setMotoristas(m.data); setPassageiros(p.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer);
+        listarPosicoesMotoristas(rede.tenantId),
+      ]).then(([m, p, v, c, cer, pos]) => {
+        setMotoristas(m.data); setPassageiros(p.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer); setPosicoes(pos);
       });
     };
     carregar();
@@ -106,12 +108,23 @@ const CentralOperacionalLive: React.FC = () => {
     [motoristas]
   );
 
-  /* ─── Motoristas ativos (status ATIVO) com posição simulada e status online determinístico ─── */
+  const posicaoPorMotoristaId = useMemo(() => new Map(posicoes.map((p) => [p.driverId, p])), [posicoes]);
+  const motoristaComCorridaAtiva = useMemo(
+    () => new Set(corridas.filter((c) => ATIVAS_COM_MOTORISTA.includes(c.status) && c.motoristaId).map((c) => c.motoristaId as string)),
+    [corridas]
+  );
+
+  /* ─── Motoristas ativos (status ATIVO) com posição real (backend/src/tracking) — só
+   *  entram na lista quem já tem algum ping registrado (app mobile); sem GPS conhecido,
+   *  não tem como colocar no mapa sem inventar posição. ─── */
   const todosMotoristasLive: MapMotorista[] = useMemo(() => {
-    const now = Date.now();
-    return motoristas.filter((m) => m.status === "ATIVO").map((m) => {
+    return motoristas.filter((m) => m.status === "ATIVO").flatMap((m): MapMotorista[] => {
+      const pos = posicaoPorMotoristaId.get(m.id);
+      if (!pos) return [];
       const veic = veiculoPorMotoristaId.get(m.id);
-      return {
+      const emCorrida = motoristaComCorridaAtiva.has(m.id);
+      const online = pos.onlineSinceMinutes !== null;
+      return [{
         id: m.id,
         nome: m.name,
         fotoUrl: m.profilePhotoUrl,
@@ -119,12 +132,12 @@ const CentralOperacionalLive: React.FC = () => {
         cidade: m.city,
         categoria: veic?.categoria ?? null,
         veiculoDescricao: veic ? `${veic.marca} ${veic.modelo} · ${veic.placa}` : null,
-        statusOnline: statusOnlineMock(m.id),
-        tempoOnlineMinutos: 5 + (hashSeed(m.id) % 480),
-        posicao: simulatedPosition(m.id, m.city, now),
-      };
+        statusOnline: online ? (emCorrida ? "EM_CORRIDA" : "ONLINE") : "OFFLINE",
+        tempoOnlineMinutos: pos.onlineSinceMinutes ?? 0,
+        posicao: { lat: pos.lat, lng: pos.lng },
+      }];
     });
-  }, [motoristas, veiculoPorMotoristaId]);
+  }, [motoristas, veiculoPorMotoristaId, posicaoPorMotoristaId, motoristaComCorridaAtiva]);
 
   const motoristasMapa: MapMotorista[] = useMemo(() => {
     const c = camadas.motoristas;

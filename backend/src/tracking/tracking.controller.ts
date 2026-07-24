@@ -52,6 +52,14 @@ export class TrackingController {
     return { success: true, data };
   }
 
+  @Get('drivers/positions')
+  @ApiOperation({ summary: 'Última posição conhecida de cada motorista (ping nas últimas 24h) — para mapas ao vivo' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getDriverPositions(@Query('tenantId') tenantId?: string) {
+    const data = await this.trackingService.getDriverPositions(tenantId);
+    return { success: true, data };
+  }
+
   @Get('route/calculate')
   @ApiOperation({ summary: 'Calcular rota entre dois pontos' })
   @ApiQuery({ name: 'originLat', required: true })

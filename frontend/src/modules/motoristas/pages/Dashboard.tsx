@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Bike, Car, CheckCircle2, Clock, ShieldAlert, ShieldX, Star, Users, WifiOff } from "lucide-react";
 import { estatisticasMotoristas, listarMotoristas, Motorista } from "../../../services/motoristas.service";
-import { categoriasHabilitadasService, statusOnlineMock } from "../../../services/motoristas-mock.service";
+import { categoriasHabilitadasService } from "../../../services/motoristas-mock.service";
+import { listarPosicoesMotoristas, DriverPosition } from "../../../services/tracking.service";
+import { listarCorridas, CorridaStatus } from "../../../services/corridas.service";
 import { MotoristasTopNav, MotoristasPageHeader, StatTile } from "../components/shared";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+
+const ATIVAS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
 const PERIODOS = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"] as const;
 type Periodo = typeof PERIODOS[number];
@@ -86,6 +90,8 @@ const MotoristasDashboard: React.FC = () => {
   const tenantId = rede.tenantId;
 
   const [amostra, setAmostra] = useState<Motorista[]>([]);
+  const [posicoes, setPosicoes] = useState<DriverPosition[]>([]);
+  const [corridasAtivas, setCorridasAtivas] = useState<{ motoristaId: string | null; status: CorridaStatus }[]>([]);
   const [bloqueados, setBloqueados] = useState(0);
   const [emAnalise, setEmAnalise] = useState(0);
   const [stats, setStats] = useState({ total: 0, ativos: 0, pendentes: 0, suspensos: 0 });
@@ -101,10 +107,14 @@ const MotoristasDashboard: React.FC = () => {
       listarMotoristas({ tenantId, status: "BLOQUEADO", limit: 1 }),
       listarMotoristas({ tenantId, status: "EM_ANALISE", limit: 1 }),
       categoriasHabilitadasService.list(),
+      listarPosicoesMotoristas(tenantId),
+      listarCorridas({ tenantId, limit: 300 }),
     ])
-      .then(([statsRes, listaRes, bloqueadosRes, emAnaliseRes, categorias]) => {
+      .then(([statsRes, listaRes, bloqueadosRes, emAnaliseRes, categorias, posicoesRes, corridasRes]) => {
         setStats(statsRes);
         setAmostra(listaRes.data);
+        setPosicoes(posicoesRes);
+        setCorridasAtivas(corridasRes.data.filter((c) => ATIVAS_COM_MOTORISTA.includes(c.status)));
         setBloqueados(bloqueadosRes.meta.total);
         setEmAnalise(emAnaliseRes.meta.total);
         setCategoriasCount({
@@ -119,11 +129,16 @@ const MotoristasDashboard: React.FC = () => {
   }, [tenantId]);
 
   const statusOperacional = useMemo(() => {
-    const online = amostra.filter((m) => statusOnlineMock(m.id) === "ONLINE").length;
-    const emCorrida = amostra.filter((m) => statusOnlineMock(m.id) === "EM_CORRIDA").length;
-    const offline = amostra.length - online - emCorrida;
+    const posicaoPorMotoristaId = new Map(posicoes.map((p) => [p.driverId, p]));
+    const motoristaComCorridaAtiva = new Set(corridasAtivas.filter((c) => c.motoristaId).map((c) => c.motoristaId as string));
+    let online = 0, emCorrida = 0, offline = 0;
+    amostra.forEach((m) => {
+      const pos = posicaoPorMotoristaId.get(m.id);
+      if (!pos || pos.onlineSinceMinutes === null) { offline += 1; return; }
+      if (motoristaComCorridaAtiva.has(m.id)) emCorrida += 1; else online += 1;
+    });
     return { online, offline, emCorrida };
-  }, [amostra]);
+  }, [amostra, posicoes, corridasAtivas]);
 
   const avaliacaoMedia = useMemo(() => {
     const avaliados = amostra.filter((m) => m.rating > 0);

@@ -5,15 +5,15 @@ import { listarMotoristas, Motorista } from "../../../services/motoristas.servic
 import { listarVeiculos, Veiculo, VeiculoCategoria } from "../../../services/veiculos.service";
 import { listarCorridas, Corrida, CorridaStatus } from "../../../services/corridas.service";
 import { cercasGeograficasService, CercaGeografica } from "../../../services/cercas-geograficas.service";
-import { statusOnlineMock } from "../../../services/motoristas-mock.service";
+import { listarPosicoesMotoristas, DriverPosition } from "../../../services/tracking.service";
 import { settingsService } from "../../../services/settings.service";
-import { simulatedPosition, hashSeed } from "../../../lib/cityCoords";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import CentralLiveMap from "../../central-operacional-live/components/CentralLiveMap";
 import { CAMADAS_INICIAL, CamadasState, CATEGORIA_LABEL, MapCorrida, MapMotorista, MapPassageiro, SelecaoMapa } from "../../central-operacional-live/components/types";
 
 const REFRESH_MS = 15000;
 const ATIVAS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
+const ATIVAS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
 const MapaOperacional: React.FC = () => {
   const navigate = useNavigate();
@@ -23,6 +23,7 @@ const MapaOperacional: React.FC = () => {
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [cercas, setCercas] = useState<CercaGeografica[]>([]);
+  const [posicoes, setPosicoes] = useState<DriverPosition[]>([]);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
 
   const [camadaMotoristas, setCamadaMotoristas] = useState(true);
@@ -52,8 +53,9 @@ const MapaOperacional: React.FC = () => {
         listarVeiculos({ tenantId: rede.tenantId, limit: 300 }),
         listarCorridas({ tenantId: rede.tenantId, limit: 300 }),
         cercasGeograficasService.list(rede.tenantId),
-      ]).then(([m, v, c, cer]) => {
-        setMotoristas(m.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer);
+        listarPosicoesMotoristas(rede.tenantId),
+      ]).then(([m, v, c, cer, pos]) => {
+        setMotoristas(m.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer); setPosicoes(pos);
       });
     };
     carregar();
@@ -73,24 +75,33 @@ const MapaOperacional: React.FC = () => {
     [motoristas]
   );
 
+  const posicaoPorMotoristaId = useMemo(() => new Map(posicoes.map((p) => [p.driverId, p])), [posicoes]);
+  const motoristaComCorridaAtiva = useMemo(
+    () => new Set(corridas.filter((c) => ATIVAS_COM_MOTORISTA.includes(c.status) && c.motoristaId).map((c) => c.motoristaId as string)),
+    [corridas]
+  );
+
   const motoristasLive: MapMotorista[] = useMemo(() => {
-    const now = Date.now();
-    return motoristas.filter((m) => m.status === "ATIVO").map((m) => {
+    return motoristas.filter((m) => m.status === "ATIVO").flatMap((m): MapMotorista[] => {
+      const pos = posicaoPorMotoristaId.get(m.id);
+      if (!pos) return [];
       const veic = veiculoPorMotoristaId.get(m.id);
-      return {
+      const emCorrida = motoristaComCorridaAtiva.has(m.id);
+      const online = pos.onlineSinceMinutes !== null;
+      return [{
         id: m.id, nome: m.name, fotoUrl: m.profilePhotoUrl, telefone: m.phone, cidade: m.city,
         categoria: veic?.categoria ?? null,
         veiculoDescricao: veic ? `${veic.marca} ${veic.modelo} · ${veic.placa}` : null,
-        statusOnline: statusOnlineMock(m.id),
-        tempoOnlineMinutos: 5 + (hashSeed(m.id) % 480),
-        posicao: simulatedPosition(m.id, m.city, now),
-      };
+        statusOnline: online ? (emCorrida ? "EM_CORRIDA" : "ONLINE") : "OFFLINE",
+        tempoOnlineMinutos: pos.onlineSinceMinutes ?? 0,
+        posicao: { lat: pos.lat, lng: pos.lng },
+      }];
     }).filter((m) => {
       if (filtroCidade !== "TODAS" && m.cidade !== filtroCidade) return false;
       if (filtroCategoria !== "TODAS" && m.categoria !== filtroCategoria) return false;
       return true;
     });
-  }, [motoristas, veiculoPorMotoristaId, filtroCidade, filtroCategoria]);
+  }, [motoristas, veiculoPorMotoristaId, posicaoPorMotoristaId, motoristaComCorridaAtiva, filtroCidade, filtroCategoria]);
 
   const corridasAtivasMapa: MapCorrida[] = useMemo(() => {
     return corridas

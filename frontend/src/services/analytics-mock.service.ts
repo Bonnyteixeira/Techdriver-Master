@@ -7,9 +7,8 @@
 // recomendações é o módulo IA & Insights).
 import { listarCorridas, estatisticasCorridas, Corrida } from "./corridas.service";
 import { corridasAgendadasService } from "./corridas-mock.service";
-import { listarMotoristas, estatisticasMotoristas, Motorista } from "./motoristas.service";
-import { statusOnlineMock } from "./motoristas-mock.service";
-import { listarPassageiros, estatisticasPassageiros } from "./passageiros.service";
+import { listarMotoristas, Motorista } from "./motoristas.service";
+import { listarPassageiros } from "./passageiros.service";
 import { listarPagamentos, Payment } from "./payments.service";
 import { listarCidades, City } from "./cities.service";
 import { listarTenants, Tenant } from "./tenants.service";
@@ -68,87 +67,6 @@ async function buscarCorridasCompleto(tenantId?: string): Promise<Corrida[]> {
 async function buscarPagamentosCompleto(tenantId?: string): Promise<Payment[]> {
   const { data } = await listarPagamentos({ tenantId, limit: 500 });
   return data;
-}
-
-/* ─── Tela 01 — Dashboard Executivo ─────────────────────────────────────── */
-
-export interface ExecutivoData {
-  corridasHoje: number;
-  corridasMes: number;
-  motoristasAtivos: number;
-  motoristasOnline: number;
-  passageirosAtivos: number;
-  receitaBruta: number;
-  receitaLiquida: number;
-  ticketMedio: number;
-  taxaAceitacao: number;
-  taxaCancelamento: number;
-  tempoMedioEspera: number;
-  tempoMedioCorrida: number;
-  corridasPorHora: BarDatum[];
-  corridasPorDia: BarDatum[];
-  receitaPorDia: BarDatum[];
-  receitaPorCidade: BarDatum[];
-  receitaPorFranquia: BarDatum[];
-  formasPagamento: BarDatum[];
-  comparativoMensal: BarDatum[];
-}
-
-export async function getExecutivo(tenantId?: string, isMaster?: boolean): Promise<ExecutivoData> {
-  const [corridas, motStats, motoristas, passStats, pagamentos, cidades, tenants] = await Promise.all([
-    buscarCorridasCompleto(tenantId),
-    estatisticasMotoristas(tenantId),
-    listarMotoristas({ tenantId, status: "ATIVO", limit: 300 }),
-    estatisticasPassageiros(tenantId),
-    buscarPagamentosCompleto(tenantId),
-    isMaster ? listarCidades() : Promise.resolve([] as City[]),
-    isMaster ? listarTenants() : Promise.resolve([] as Tenant[]),
-  ]);
-
-  const aprovados = pagamentos.filter((p) => p.status === "APROVADO");
-  const receitaBruta = aprovados.reduce((acc, p) => acc + Number(p.amount), 0);
-  const receitaLiquida = aprovados.reduce((acc, p) => acc + Number(p.platformFee), 0);
-  const finalizadas = corridas.filter((c) => c.status === "FINALIZADA");
-  const canceladas = corridas.filter((c) => c.status === "CANCELADA");
-
-  const esperas = corridas.filter((c) => c.aceitoAt).map((c) => (new Date(c.aceitoAt!).getTime() - new Date(c.createdAt).getTime()) / 60000).filter((m) => m >= 0 && m < 60);
-  const duracoes = finalizadas.map((c) => c.duracaoMinutos ?? 0).filter((d) => d > 0);
-
-  const porHora = agruparContagem(corridas, (c) => `${new Date(c.createdAt).getHours()}h`);
-  const horas: BarDatum[] = Array.from({ length: 24 }).map((_, h) => ({ label: `${h}h`, value: porHora.get(`${h}h`) ?? 0, color: CORES.azul })).filter((d) => d.value > 0);
-
-  const porDia = agruparContagem(corridas.filter((c) => isNoPeriodo(c.createdAt, 14)), (c) => new Date(c.createdAt).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }));
-  const receitaDia = agruparSoma(aprovados.filter((p) => isNoPeriodo(p.createdAt, 14)), (p) => new Date(p.createdAt).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }), (p) => Number(p.amount));
-
-  const cidadePorTenant = new Map(cidades.map((c) => [c.tenantId, c.name]));
-  const tenantNome = new Map(tenants.map((t) => [t.id, t.name]));
-  const receitaPorCidade = isMaster ? agruparSoma(aprovados, (p) => cidadePorTenant.get(p.tenantId) ?? "Não identificada", (p) => Number(p.amount)) : new Map<string, number>();
-  const receitaPorFranquia = isMaster ? agruparSoma(aprovados, (p) => tenantNome.get(p.tenantId) ?? p.tenantId, (p) => Number(p.amount)) : new Map<string, number>();
-
-  const formasPagamento = agruparContagem(pagamentos, (p) => p.method);
-
-  const comparativoMensal = agruparSoma(aprovados, (p) => new Date(p.createdAt).toLocaleDateString("pt-BR", { month: "short", year: "2-digit" }), (p) => Number(p.amount));
-
-  return {
-    corridasHoje: corridas.filter((c) => isHoje(c.createdAt)).length,
-    corridasMes: corridas.filter((c) => isEsteMes(c.createdAt)).length,
-    motoristasAtivos: motStats.ativos,
-    motoristasOnline: motoristas.data.filter((m) => statusOnlineMock(m.id) !== "OFFLINE").length,
-    passageirosAtivos: passStats.ativos,
-    receitaBruta, receitaLiquida,
-    ticketMedio: finalizadas.length ? receitaBruta / finalizadas.length : 0,
-    taxaAceitacao: corridas.length ? ((corridas.length - canceladas.length) / corridas.length) * 100 : 0,
-    taxaCancelamento: corridas.length ? (canceladas.length / corridas.length) * 100 : 0,
-    tempoMedioEspera: media(esperas),
-    tempoMedioCorrida: media(duracoes),
-    corridasPorHora: horas,
-    corridasPorDia: mapaParaBarDatum(porDia, CORES.azul, 14),
-    receitaPorDia: mapaParaBarDatum(receitaDia, CORES.verde, 14),
-    receitaPorCidade: mapaParaBarDatum(receitaPorCidade, CORES.verde, 8),
-    receitaPorFranquia: mapaParaBarDatum(receitaPorFranquia, CORES.roxo, 8),
-    formasPagamento: mapaParaBarDatum(formasPagamento, CORES.ciano, 6),
-    comparativoMensal: mapaParaBarDatum(comparativoMensal, CORES.azul, 6),
-  };
 }
 
 /* ─── Tela 02 — Operacional ──────────────────────────────────────────────── */
@@ -301,52 +219,6 @@ export async function getCorridasAnalytics(tenantId?: string): Promise<CorridasA
     porFormaPagamento: mapaParaBarDatum(porFormaPagamento, CORES.ciano, 6),
     porHorario: Array.from({ length: 24 }).map((_, h) => ({ label: `${h}h`, value: porHorario.get(`${h}h`) ?? 0, color: CORES.azul })).filter((d) => d.value > 0),
     porDiaSemana: DIAS_SEMANA.map((d) => ({ label: d, value: porDiaSemana.get(d) ?? 0, color: CORES.roxo })),
-  };
-}
-
-/* ─── Tela 05 — Motoristas ───────────────────────────────────────────────── */
-
-export interface MotoristasAnalyticsData {
-  ativos: number;
-  inativos: number;
-  online: number;
-  taxaAceitacao: number;
-  taxaCancelamento: number;
-  avaliacaoMedia: number;
-  topFaturamento: BarDatum[];
-  topCorridas: BarDatum[];
-  topAvaliacoes: BarDatum[];
-}
-
-export async function getMotoristasAnalytics(tenantId?: string): Promise<MotoristasAnalyticsData> {
-  const [{ data: motoristas }, corridas] = await Promise.all([
-    listarMotoristas({ tenantId, limit: 300 }),
-    buscarCorridasCompleto(tenantId),
-  ]);
-
-  const online = motoristas.filter((m) => statusOnlineMock(m.id) === "ONLINE").length;
-  const finalizadasPorMotorista = agruparContagem(corridas.filter((c) => c.status === "FINALIZADA" && c.motoristaId), (c) => c.motoristaId!);
-  const canceladasPorMotorista = agruparContagem(corridas.filter((c) => c.status === "CANCELADA" && c.motoristaId), (c) => c.motoristaId!);
-  const faturamentoPorMotorista = agruparSoma(corridas.filter((c) => c.status === "FINALIZADA" && c.motoristaId), (c) => c.motoristaId!, (c) => c.valorMotorista ?? 0);
-
-  const nome = new Map(motoristas.map((m: Motorista) => [m.id, m.name]));
-  const totalCorridas = corridas.filter((c) => c.motoristaId).length;
-  const totalCanceladas = corridas.filter((c) => c.status === "CANCELADA" && c.motoristaId).length;
-
-  const rankear = (mapa: Map<string, number>, cor: string) =>
-    Array.from(mapa.entries()).map(([id, value]) => ({ label: nome.get(id) ?? id, value, color: cor })).sort((a, b) => b.value - a.value).slice(0, 8);
-
-  return {
-    ativos: motoristas.filter((m) => m.status === "ATIVO").length,
-    inativos: motoristas.filter((m) => m.status !== "ATIVO").length,
-    online,
-    taxaAceitacao: totalCorridas ? ((totalCorridas - totalCanceladas) / totalCorridas) * 100 : 0,
-    taxaCancelamento: totalCorridas ? (totalCanceladas / totalCorridas) * 100 : 0,
-    avaliacaoMedia: media(motoristas.map((m) => m.rating).filter((r) => r > 0)),
-    topFaturamento: rankear(faturamentoPorMotorista, CORES.verde),
-    topCorridas: rankear(finalizadasPorMotorista, CORES.azul),
-    topAvaliacoes: [...motoristas].filter((m) => m.rating > 0).sort((a, b) => b.rating - a.rating).slice(0, 8).map((m) => ({ label: m.name, value: m.rating, color: CORES.ambar })),
-    // exposto apenas para leitura acima — cancelamentosPorMotorista fica disponível se necessário no futuro
   };
 }
 
