@@ -18,7 +18,7 @@ export class UsersService {
     const query = this.usersRepository.createQueryBuilder('user').where('user.deleted_at IS NULL');
     if (tenantId) query.andWhere('user.tenant_id = :tenantId', { tenantId });
     if (role) query.andWhere('user.role = :role', { role });
-    query.select(['user.id', 'user.name', 'user.email', 'user.phone', 'user.role', 'user.status', 'user.tenantId', 'user.lastLoginAt', 'user.mfaEnabled', 'user.createdAt']);
+    query.select(['user.id', 'user.name', 'user.email', 'user.phone', 'user.role', 'user.status', 'user.tenantId', 'user.lastLoginAt', 'user.mfaEnabled', 'user.cargoId', 'user.createdAt']);
     const total = await query.getCount();
     const data = await query.skip((page - 1) * limit).take(limit).orderBy('user.created_at', 'DESC').getMany();
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
@@ -27,7 +27,7 @@ export class UsersService {
   async findOne(id: string): Promise<User> {
     const user = await this.usersRepository.findOne({
       where: { id },
-      select: ['id', 'name', 'email', 'phone', 'role', 'status', 'tenantId', 'lastLoginAt', 'mfaEnabled', 'createdAt', 'updatedAt'],
+      select: ['id', 'name', 'email', 'phone', 'role', 'status', 'tenantId', 'lastLoginAt', 'mfaEnabled', 'cargoId', 'permissoes', 'createdAt', 'updatedAt'],
     });
     if (!user) throw new NotFoundException('Usuário não encontrado');
     return user;

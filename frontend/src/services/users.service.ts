@@ -1,4 +1,5 @@
 import api from "./api";
+import { PermissoesState } from "../lib/modulosPermissao";
 
 export type UserRole =
   | "MASTER_ADMIN" | "SUPER_ADMIN" | "FINANCIAL_ADMIN" | "SUPPORT_ADMIN" | "AUDITOR_ADMIN"
@@ -26,6 +27,8 @@ export interface AdminUser {
   status: UserStatus;
   lastLoginAt: string | null;
   mfaEnabled: boolean;
+  cargoId: string | null;
+  permissoes: PermissoesState | null;
   createdAt: string;
 }
 
@@ -51,6 +54,7 @@ export async function buscarUsuario(id: string): Promise<AdminUser> {
 
 export async function criarUsuario(payload: {
   name: string; email: string; phone?: string; password: string; role: UserRole; tenantId?: string;
+  cargoId?: string; permissoes?: PermissoesState;
 }): Promise<AdminUser> {
   const { data } = await api.post("/users", payload);
   return data.data as AdminUser;
@@ -58,6 +62,7 @@ export async function criarUsuario(payload: {
 
 export async function atualizarUsuario(id: string, payload: Partial<{
   name: string; email: string; phone: string; role: UserRole; status: UserStatus; tenantId: string;
+  cargoId: string | null; permissoes: PermissoesState | null;
 }>): Promise<AdminUser> {
   const { data } = await api.patch(`/users/${id}`, payload);
   return data.data as AdminUser;

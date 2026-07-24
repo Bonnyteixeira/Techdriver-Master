@@ -40,6 +40,18 @@ export class User {
   @Column({ name: 'mfa_enabled', default: false })
   mfaEnabled: boolean;
 
+  @Column({ name: 'cargo_id', nullable: true })
+  cargoId: string | null;
+
+  // Snapshot editável das permissões do cargo no momento em que foram
+  // carregadas nesta conta (mesmo padrão do Funcionario.permissoes no mock de
+  // RH) — o guard (ModuleAccessGuard) sempre lê daqui, nunca do AdminCargo
+  // diretamente, então mudar o cargo depois não altera retroativamente quem
+  // já carregou as permissões. Null/vazio = sem restrição adicional além do
+  // enabledModules da franquia (mesma convenção de fallback já usada lá).
+  @Column({ type: 'jsonb', nullable: true })
+  permissoes: Record<string, { habilitado: boolean; itens: Record<string, boolean> }> | null;
+
   @Column({ name: 'mfa_secret', nullable: true, select: false })
   mfaSecret: string;
 

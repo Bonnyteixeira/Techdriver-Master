@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, MinLength, Matches } from 'class-validator';
+import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, IsObject, MinLength, Matches } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Role } from '../../roles/roles.enum';
 
@@ -35,4 +35,14 @@ export class CreateUserDto {
   @IsOptional()
   @IsString()
   tenantId?: string;
+
+  @ApiPropertyOptional({ description: 'Cargo administrativo da franquia — permissões carregadas dele no cadastro' })
+  @IsOptional()
+  @IsString()
+  cargoId?: string;
+
+  @ApiPropertyOptional({ description: 'Snapshot editável de permissões (mapa moduloId -> { habilitado, itens })' })
+  @IsOptional()
+  @IsObject()
+  permissoes?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
 }

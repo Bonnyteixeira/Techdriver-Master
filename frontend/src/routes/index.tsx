@@ -228,6 +228,7 @@ import PagamentosConfiguracoes from "../modules/pagamentos/pages/configuracoes";
    USUÁRIOS ADMINISTRATIVOS
 ====================================================== */
 import UsuariosAdministrativosMain from "../modules/usuarios-administrativos/pages";
+import UsuariosAdministrativosCargos from "../modules/usuarios-administrativos/pages/cargos";
 
 /* ======================================================
    PLATAFORMA & INTEGRAÇÕES
@@ -601,6 +602,7 @@ const Router: React.FC = () => {
 
         {/* ===== USUÁRIOS ADMINISTRATIVOS ===== */}
         <Route path="usuarios-administrativos" element={<UsuariosAdministrativosMain />} />
+        <Route path="usuarios-administrativos/cargos" element={<UsuariosAdministrativosCargos />} />
 
         {/* ===== PLATAFORMA & INTEGRAÇÕES ===== */}
         <Route path="plataforma-integracoes" element={<PlataformaDashboard />} />

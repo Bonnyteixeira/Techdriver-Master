@@ -1,19 +1,25 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { TenantsService } from '../../tenants/tenants.service';
+import { UsersService } from '../../users/users.service';
 import { REQUIRE_MODULE_KEY } from '../decorators/require-module.decorator';
 import { ADMIN_ROLES } from '../../roles/roles.enum';
 
 // Aplica o que foi configurado no wizard de franquia (etapa "Módulos & Permissões",
-// persistido em `Tenant.enabledModules`). Papéis de Matriz (ADMIN_ROLES) sempre passam —
-// a restrição de módulo é só para o pessoal da própria franquia (TENANT_ADMIN, MANAGER,
-// FRANCHISEE). Franquias sem `enabledModules` configurado (objeto vazio — legado ou
-// nunca passou pelo wizard) liberam tudo, para não quebrar tenants existentes.
+// persistido em `Tenant.enabledModules`) e, em cima disso, as permissões individuais
+// da conta (User.permissoes — carregadas de um AdminCargo no cadastro, ver
+// backend/src/admin-cargos). Papéis de Matriz (ADMIN_ROLES) sempre passam — a
+// restrição de módulo é só para o pessoal da própria franquia (TENANT_ADMIN,
+// MANAGER, FRANCHISEE). Franquias sem `enabledModules` configurado (objeto vazio —
+// legado ou nunca passou pelo wizard) liberam tudo no nível de tenant, e contas sem
+// `permissoes` configurada (null/vazio — a maioria hoje, já que é opcional) liberam
+// tudo no nível de usuário, para não quebrar tenants/contas existentes.
 @Injectable()
 export class ModuleAccessGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly tenantsService: TenantsService,
+    private readonly usersService: UsersService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -31,14 +37,29 @@ export class ModuleAccessGuard implements CanActivate {
     if (!user.tenantId) return true;
 
     const tenant = await this.tenantsService.findOne(user.tenantId).catch(() => null);
-    if (!tenant) return true;
+    if (tenant) {
+      const enabledModules = tenant.enabledModules;
+      if (enabledModules && Object.keys(enabledModules).length > 0) {
+        const config = enabledModules[moduleId];
+        if (!config?.habilitado) {
+          throw new ForbiddenException(`Módulo "${moduleId}" não está liberado para esta franquia. Solicite ativação à Matriz.`);
+        }
+      }
+    }
 
-    const enabledModules = tenant.enabledModules;
-    if (!enabledModules || Object.keys(enabledModules).length === 0) return true;
+    const fullUser = await this.usersService.findOne(user.sub).catch(() => null);
+    const permissoes: Record<string, { habilitado: boolean; itens: Record<string, boolean> }> | null | undefined = fullUser?.permissoes;
+    // Só passa a restringir se PELO MENOS UM módulo estiver de fato habilitado —
+    // um objeto com todas as chaves em `habilitado: false` (ex.: árvore de
+    // permissões nunca tocada no formulário) não deve travar a conta inteira.
+    const temRestricaoAtiva = !!permissoes && Object.values(permissoes).some((m) => m?.habilitado);
+    if (temRestricaoAtiva && permissoes) {
+      const config = permissoes[moduleId];
+      if (!config?.habilitado) {
+        throw new ForbiddenException(`Módulo "${moduleId}" não está liberado para o seu cargo. Solicite ajuste ao administrador.`);
+      }
+    }
 
-    const config = enabledModules[moduleId];
-    if (config?.habilitado) return true;
-
-    throw new ForbiddenException(`Módulo "${moduleId}" não está liberado para esta franquia. Solicite ativação à Matriz.`);
+    return true;
   }
 }
