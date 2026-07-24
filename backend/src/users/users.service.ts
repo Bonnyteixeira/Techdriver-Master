@@ -27,7 +27,7 @@ export class UsersService {
   async findOne(id: string): Promise<User> {
     const user = await this.usersRepository.findOne({
       where: { id },
-      select: ['id', 'name', 'email', 'phone', 'role', 'status', 'tenantId', 'lastLoginAt', 'mfaEnabled', 'cargoId', 'permissoes', 'createdAt', 'updatedAt'],
+      select: { id: true, name: true, email: true, phone: true, role: true, status: true, tenantId: true, lastLoginAt: true, mfaEnabled: true, cargoId: true, permissoes: true, createdAt: true, updatedAt: true },
     });
     if (!user) throw new NotFoundException('Usuário não encontrado');
     return user;
