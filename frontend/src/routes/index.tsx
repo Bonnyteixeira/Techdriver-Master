@@ -225,6 +225,11 @@ import PagamentosLogs from "../modules/pagamentos/pages/logs";
 import PagamentosConfiguracoes from "../modules/pagamentos/pages/configuracoes";
 
 /* ======================================================
+   USUÁRIOS ADMINISTRATIVOS
+====================================================== */
+import UsuariosAdministrativosMain from "../modules/usuarios-administrativos/pages";
+
+/* ======================================================
    PLATAFORMA & INTEGRAÇÕES
 ====================================================== */
 import PlataformaDashboard from "../modules/plataforma-integracoes/pages/Dashboard";
@@ -593,6 +598,9 @@ const Router: React.FC = () => {
         <Route path="pagamentos/conciliacao" element={<PagamentosConciliacao />} />
         <Route path="pagamentos/logs" element={<PagamentosLogs />} />
         <Route path="pagamentos/configuracoes" element={<PagamentosConfiguracoes />} />
+
+        {/* ===== USUÁRIOS ADMINISTRATIVOS ===== */}
+        <Route path="usuarios-administrativos" element={<UsuariosAdministrativosMain />} />
 
         {/* ===== PLATAFORMA & INTEGRAÇÕES ===== */}
         <Route path="plataforma-integracoes" element={<PlataformaDashboard />} />

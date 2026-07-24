@@ -1,0 +1,68 @@
+import api from "./api";
+
+export type UserRole =
+  | "MASTER_ADMIN" | "SUPER_ADMIN" | "FINANCIAL_ADMIN" | "SUPPORT_ADMIN" | "AUDITOR_ADMIN"
+  | "TENANT_ADMIN" | "MANAGER" | "FRANCHISEE" | "DRIVER" | "PASSENGER";
+
+export type UserStatus = "ATIVO" | "INATIVO" | "BLOQUEADO" | "PENDENTE";
+
+export const ROLES_ADMINISTRATIVOS: { value: UserRole; label: string }[] = [
+  { value: "MASTER_ADMIN", label: "Admin Master" },
+  { value: "SUPER_ADMIN", label: "Super Admin" },
+  { value: "FINANCIAL_ADMIN", label: "Admin Financeiro" },
+  { value: "SUPPORT_ADMIN", label: "Admin Suporte" },
+  { value: "AUDITOR_ADMIN", label: "Admin Auditoria" },
+  { value: "TENANT_ADMIN", label: "Admin da Franquia" },
+  { value: "MANAGER", label: "Gerente" },
+];
+
+export interface AdminUser {
+  id: string;
+  tenantId: string | null;
+  name: string;
+  email: string;
+  phone: string | null;
+  role: UserRole;
+  status: UserStatus;
+  lastLoginAt: string | null;
+  mfaEnabled: boolean;
+  createdAt: string;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  meta: { total: number; page: number; limit: number; totalPages: number };
+}
+
+export async function listarUsuarios(params?: {
+  tenantId?: string;
+  role?: UserRole;
+  page?: number;
+  limit?: number;
+}): Promise<PaginatedResponse<AdminUser>> {
+  const { data } = await api.get("/users", { params });
+  return data as PaginatedResponse<AdminUser>;
+}
+
+export async function buscarUsuario(id: string): Promise<AdminUser> {
+  const { data } = await api.get(`/users/${id}`);
+  return data.data as AdminUser;
+}
+
+export async function criarUsuario(payload: {
+  name: string; email: string; phone?: string; password: string; role: UserRole; tenantId?: string;
+}): Promise<AdminUser> {
+  const { data } = await api.post("/users", payload);
+  return data.data as AdminUser;
+}
+
+export async function atualizarUsuario(id: string, payload: Partial<{
+  name: string; email: string; phone: string; role: UserRole; status: UserStatus; tenantId: string;
+}>): Promise<AdminUser> {
+  const { data } = await api.patch(`/users/${id}`, payload);
+  return data.data as AdminUser;
+}
+
+export async function removerUsuario(id: string): Promise<void> {
+  await api.delete(`/users/${id}`);
+}

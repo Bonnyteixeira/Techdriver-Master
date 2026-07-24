@@ -280,6 +280,11 @@ const Sidebar: React.FC = () => {
           {!isCollapsed && "Jurídico & Contratos"}
         </button>
 
+        <button onClick={() => navigate("/usuarios-administrativos")} className={buttonClass}>
+          <Users className="w-5 h-5 text-white" />
+          {!isCollapsed && "Usuários Administrativos"}
+        </button>
+
         {/* Plataforma & Integrações — deve permanecer sempre como último item */}
         <button onClick={() => navigate("/plataforma-integracoes")} className={buttonClass}>
           <ServerCog className="w-5 h-5 text-white" />

@@ -44,6 +44,7 @@ export class UsersController {
   }
 
   @Patch(':id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Atualizar usuário' })
   async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateUserDto) {
     const data = await this.usersService.update(id, dto);
