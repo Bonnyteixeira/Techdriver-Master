@@ -8,6 +8,8 @@
 
 Este documento define todas as permissões da plataforma TechDriver.
 
+> **Reconciliação (`doc/ROADMAP.md` Fase 0)**: os "Perfis" desta matriz (DIRETORIA, GERENTE_FRANQUIA, DESPACHADOR, ATENDENTE, RH, JURÍDICO, CONTABILIDADE, ANALISTA...) não são valores de `role` de autenticação — são exemplos de **Cargo** (`backend/src/admin-cargos`), a camada de permissão granular por módulo/subpágina atribuída por cima do `role` base de um usuário. O enum de `role` canônico, usado pelos guards reais (`RolesGuard`, `@Roles()`), é `backend/src/roles/roles.enum.ts`: `MASTER_ADMIN`, `SUPER_ADMIN`, `FINANCIAL_ADMIN`, `SUPPORT_ADMIN`, `AUDITOR_ADMIN`, `TENANT_ADMIN`, `MANAGER`, `FRANCHISEE`, `DRIVER`, `PASSENGER`. Ver `doc/PERMISSIONS.md` para a explicação completa da reconciliação `role` × `Cargo`.
+
 Objetivos:
 
 - Controle de acesso

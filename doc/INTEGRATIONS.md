@@ -10,6 +10,8 @@ Este documento define todas as integrações suportadas oficialmente pela plataf
 
 A arquitetura foi projetada para permitir múltiplas integrações simultâneas, garantindo flexibilidade para diferentes franquias, cidades e operações White Label.
 
+> **Escopo do MVP (v1)** (`doc/ROADMAP.md` Fase 0): dos 20+ provedores citados abaixo, os que têm teste de conectividade real implementado em `backend/src/integrations/integrations.service.ts` — chamada de verdade à API do provedor, não simulação — são: **Google Maps** (chave global), **gateways de pagamento** Asaas / Mercado Pago / Pagar.me / Stripe (seção 9), **IA** OpenAI / Anthropic / Google Gemini / OpenRouter (seção 11), **WhatsApp** Evolution API / Z-API / Meta Cloud API (seção 5 — Evolution API e Z-API também têm pareamento por QR code real). Isso já é mais amplo do que a sugestão original deste roadmap ("1 gateway só"); a decisão tomada foi manter todos esses provedores como v1 já que o custo de suportar múltiplos dentro de cada categoria era baixo (mesma interface `IntegrationsService`, credenciais diferentes). **Fora do v1** (citados nas seções abaixo mas sem implementação de backend ainda): SMS (seção 7), Push Notifications como provedor externo dedicado (seção 8 — hoje é Firebase, ver `.env.example`), Webhooks configuráveis (seção 15), Marketplace/Corporativo como integrações externas (seções 12-13 são módulos internos, não integrações de terceiro). E-mail (seção 6) usa Resend via `RESEND_API_KEY`, fora do padrão `IntegrationsService` desta central.
+
 ---
 
 ## 2. PRINCÍPIOS DE INTEGRAÇÃO

@@ -12,6 +12,8 @@ Este documento define toda a estrutura de permissões da plataforma TechDriver.
 
 Nenhum usuário poderá acessar módulos, páginas ou funcionalidades sem permissão explícita.
 
+> **Reconciliação (`doc/ROADMAP.md` Fase 0)**: a hierarquia de cargos de negócio deste documento (Diretor Operacional, Diretor Financeiro, RH, Jurídico, Contabilidade, Suporte Corporativo, Gestor Operacional, Atendimento, etc.) não corresponde 1:1 a valores de `role` no backend. O enum canônico de autenticação/RBAC é `backend/src/roles/roles.enum.ts` — apenas 10 valores: `MASTER_ADMIN`, `SUPER_ADMIN`, `FINANCIAL_ADMIN`, `SUPPORT_ADMIN`, `AUDITOR_ADMIN`, `TENANT_ADMIN`, `MANAGER`, `FRANCHISEE`, `DRIVER`, `PASSENGER` — e é ele que os guards (`RolesGuard`, `@Roles()`) checam. A granularidade de cargo descrita abaixo (Diretor Financeiro, RH, Jurídico, Contabilidade, Gestor Operacional...) é implementada na prática como **Cargo** (`backend/src/admin-cargos`, tela `usuarios-administrativos/pages/cargos.tsx`): um cargo por franquia/tenant carrega uma árvore `permissoesPadrao` de módulo/subpágina (`frontend/src/lib/modulosPermissao.ts`), atribuída opcionalmente a um usuário `TENANT_ADMIN`/`MANAGER`/`FRANCHISEE` por cima do `role` base, e enforçada em runtime por `ModuleAccessGuard` (`user.permissoes[moduleId]?.habilitado`). Ou seja: `role` = portão grosso (quem é Matriz vs. Franquia vs. motorista/passageiro), `Cargo` = controle fino de módulo/subpágina dentro de uma franquia — os "perfis" abaixo (Diretor X, RH, Jurídico...) devem ser lidos como exemplos de Cargo, não como valores de `role`.
+
 ---
 
 ## 2. PRINCÍPIOS DE SEGURANÇA

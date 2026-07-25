@@ -115,15 +115,16 @@ Todo veículo deve possuir:
 
 ## 8. REGRA DE CORRIDAS
 
-Estados possíveis:
+Estados possíveis (enum canônico — `backend/src/corridas/entities/corrida.entity.ts`, ver reconciliação em `doc/ROADMAP.md` Fase 0):
 
-- Solicitada
-- Despachada
-- Aceita
-- Em Deslocamento
-- Iniciada
-- Finalizada
-- Cancelada
+- SOLICITADA
+- BUSCANDO_MOTORISTA
+- MOTORISTA_ACEITO
+- MOTORISTA_A_CAMINHO
+- MOTORISTA_CHEGOU
+- EM_ANDAMENTO
+- FINALIZADA
+- CANCELADA (pode ocorrer a partir de qualquer estado anterior à finalização)
 
 Nenhuma corrida poderá:
 

@@ -10,7 +10,7 @@ Este documento define a estrutura oficial do banco de dados da plataforma TechDr
 
 Banco oficial: PostgreSQL
 
-ORM oficial: Prisma ORM
+ORM oficial: **TypeORM** (`synchronize: false`, schema evolui só por migrations versionadas em `backend/src/database/migrations/`). Este documento citava Prisma como oficial na versão original — decisão revista em `doc/ROADMAP.md` Fase 0: o código real usa TypeORM desde o início do projeto, e é ele que fica canônico daqui pra frente. O restante deste documento (modelagem, tabelas, relações) permanece válido — só a camada de acesso a dados mudou de nome.
 
 Arquitetura: Multi-Tenant
 
@@ -90,16 +90,20 @@ status
 last_login
 ```
 
-Role:
+Role: enum canônico é `backend/src/roles/roles.enum.ts` (não a lista abaixo — ver reconciliação em `doc/ROADMAP.md` Fase 0):
 
-- MASTER
-- FRANQUEADO
-- OPERADOR
-- SUPORTE
-- RH
-- FINANCEIRO
-- CONTABILIDADE
-- JURIDICO
+- MASTER_ADMIN
+- SUPER_ADMIN
+- FINANCIAL_ADMIN
+- SUPPORT_ADMIN
+- AUDITOR_ADMIN
+- TENANT_ADMIN
+- MANAGER
+- FRANCHISEE
+- DRIVER
+- PASSENGER
+
+A lista original deste documento (MASTER, FRANQUEADO, OPERADOR, SUPORTE, RH, FINANCEIRO, CONTABILIDADE, JURIDICO) descrevia cargos de negócio, não valores de enum de autenticação — hoje isso é modelado como **Cargo** (`backend/src/admin-cargos`), uma camada de permissão granular por módulo/subpágina que qualquer usuário `TENANT_ADMIN`/franquia pode ter atribuída por cima do `role` base. Ver `doc/PERMISSIONS.md` para o mapeamento completo.
 
 ---
 
@@ -272,14 +276,16 @@ estimated_price
 final_price
 ```
 
-Status:
+Status: enum canônico é `backend/src/corridas/entities/corrida.entity.ts` (não a lista abaixo — ver reconciliação em `doc/ROADMAP.md` Fase 0):
 
 - SOLICITADA
-- DESPACHADA
-- ACEITA
+- BUSCANDO_MOTORISTA
+- MOTORISTA_ACEITO
+- MOTORISTA_A_CAMINHO
+- MOTORISTA_CHEGOU
 - EM_ANDAMENTO
 - FINALIZADA
-- CANCELADA
+- CANCELADA (pode ocorrer a partir de qualquer estado anterior à finalização)
 
 ---
 
@@ -700,7 +706,7 @@ Todos os relacionamentos devem respeitar:
 - 100% Multi-Tenant
 - 100% Auditável
 - 100% Escalável
-- 100% Compatível com Prisma
+- 100% Compatível com TypeORM
 - 100% Compatível com PostgreSQL
 
 ---
