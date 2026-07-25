@@ -1,0 +1,114 @@
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Geofence, GeofenceStatus } from './entities/geofence.entity';
+import { CreateGeofenceDto, UpdateGeofenceDto } from './dto/geofence.dto';
+import { CitiesService } from '../cities/cities.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { ADMIN_ROLES } from '../roles/roles.enum';
+
+type CurrentUser = { role: string; tenantId?: string | null };
+
+@Injectable()
+export class GeofencesService {
+  constructor(
+    @InjectRepository(Geofence) private readonly repo: Repository<Geofence>,
+    private readonly citiesService: CitiesService,
+    private readonly auditLogsService: AuditLogsService,
+  ) {}
+
+  private audit(tenantId: string | null, userId: string | undefined, action: string, resourceId: string) {
+    return this.auditLogsService.log({ tenantId: tenantId ?? undefined, userId, action, resource: 'geofence', resourceId });
+  }
+
+  // Cerca de rede (tenant_id NULL, criada pela Matriz) só pode ser editada/excluída
+  // pela própria Matriz; uma franquia só edita as próprias cercas, nunca as de outra
+  // franquia nem as de rede — apenas visualiza (list já devolve as duas juntas).
+  private assertCanWrite(g: Geofence, user: CurrentUser): void {
+    if (ADMIN_ROLES.includes(user.role as any)) return;
+    if (!g.tenantId || g.tenantId !== user.tenantId) {
+      throw new ForbiddenException('Você não tem permissão para alterar esta cerca geográfica.');
+    }
+  }
+
+  private async enrich(rows: Geofence[]): Promise<any[]> {
+    const cidades = await this.citiesService.findByIds(rows.map((r) => r.cidadeId));
+    const nomes = new Map(cidades.map((c) => [c.id, `${c.name}/${c.state}`]));
+    return rows.map((r) => ({
+      ...r,
+      cidadeNome: nomes.get(r.cidadeId) ?? '—',
+      circuloRaioMetros: Number(r.circuloRaioMetros),
+      areaKm2: Number(r.areaKm2),
+    }));
+  }
+
+  // tenantId ausente = Matriz sem filtro, vê tudo; presente = suas próprias cercas +
+  // as de rede (tenant_id NULL) — mesma regra de visibilidade do protótipo local.
+  async list(tenantId?: string): Promise<any[]> {
+    const q = this.repo.createQueryBuilder('g').orderBy('g.created_at', 'DESC');
+    if (tenantId) q.where('g.tenant_id IS NULL OR g.tenant_id = :tenantId', { tenantId });
+    const rows = await q.getMany();
+    return this.enrich(rows);
+  }
+
+  async get(id: string): Promise<any> {
+    const g = await this.repo.findOne({ where: { id } });
+    if (!g) throw new NotFoundException('Cerca geográfica não encontrada');
+    const [enriched] = await this.enrich([g]);
+    return enriched;
+  }
+
+  async create(dto: CreateGeofenceDto, user: CurrentUser, userId?: string): Promise<any> {
+    // tenantId sempre derivado do próprio token, nunca do corpo da requisição — evita
+    // que uma franquia crie uma cerca "de rede" (tenant_id NULL) ou em nome de outra.
+    // cidadeNome/tenantId do dto são descartados aqui (vieram só pra não estourar o
+    // forbidNonWhitelisted, já que o formulário manda o objeto CercaFormValues inteiro).
+    const { cidadeNome: _cidadeNome, tenantId: _tenantIdIgnorado, ...campos } = dto;
+    const tenantId = user.tenantId ?? null;
+    const novo = await this.repo.save(this.repo.create({ ...campos, tenantId, status: dto.status ?? GeofenceStatus.ATIVA }));
+    await this.audit(tenantId, userId, 'GEOFENCE_CRIACAO', novo.id);
+    const [enriched] = await this.enrich([novo]);
+    return enriched;
+  }
+
+  async update(id: string, dto: UpdateGeofenceDto, user: CurrentUser, userId?: string): Promise<any> {
+    const g = await this.repo.findOne({ where: { id } });
+    if (!g) throw new NotFoundException('Cerca geográfica não encontrada');
+    this.assertCanWrite(g, user);
+    // tenantId nunca é alterável por aqui (mudaria o dono da cerca) — só quem chama
+    // create()/duplicate() decide o tenant; update() é só edição de conteúdo.
+    const { cidadeNome: _cidadeNome, tenantId: _tenantIdIgnorado, ...campos } = dto;
+    await this.repo.update(id, campos);
+    await this.audit(g.tenantId, userId, 'GEOFENCE_EDICAO', id);
+    return this.get(id);
+  }
+
+  async duplicate(id: string, user: CurrentUser, userId?: string): Promise<any> {
+    const original = await this.repo.findOne({ where: { id } });
+    if (!original) throw new NotFoundException('Cerca geográfica não encontrada');
+    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = original;
+    const tenantId = ADMIN_ROLES.includes(user.role as any) ? original.tenantId : (user.tenantId ?? null);
+    const copia = await this.repo.save(this.repo.create({ ...rest, tenantId, nome: `${original.nome} • Cópia`, status: GeofenceStatus.INATIVA }));
+    await this.audit(tenantId, userId, 'GEOFENCE_DUPLICACAO', copia.id);
+    const [enriched] = await this.enrich([copia]);
+    return enriched;
+  }
+
+  async toggleActive(id: string, user: CurrentUser, userId?: string): Promise<any> {
+    const g = await this.repo.findOne({ where: { id } });
+    if (!g) throw new NotFoundException('Cerca geográfica não encontrada');
+    this.assertCanWrite(g, user);
+    const status = g.status === GeofenceStatus.ATIVA ? GeofenceStatus.INATIVA : GeofenceStatus.ATIVA;
+    await this.repo.update(id, { status });
+    await this.audit(g.tenantId, userId, `GEOFENCE_${status === GeofenceStatus.ATIVA ? 'ATIVACAO' : 'DESATIVACAO'}`, id);
+    return this.get(id);
+  }
+
+  async remove(id: string, user: CurrentUser, userId?: string): Promise<void> {
+    const g = await this.repo.findOne({ where: { id } });
+    if (!g) throw new NotFoundException('Cerca geográfica não encontrada');
+    this.assertCanWrite(g, user);
+    await this.repo.delete(id);
+    await this.audit(g.tenantId, userId, 'GEOFENCE_EXCLUSAO', id);
+  }
+}

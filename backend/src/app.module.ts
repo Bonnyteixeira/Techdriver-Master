@@ -26,6 +26,7 @@ import { CorporateModule } from './corporate/corporate.module';
 import { MarketingModule } from './marketing/marketing.module';
 import { SecurityModule } from './security/security.module';
 import { DispatchModule } from './dispatch/dispatch.module';
+import { GeofencesModule } from './geofences/geofences.module';
 import { DynamicFaresModule } from './dynamic-fares/dynamic-fares.module';
 import { AdminCargosModule } from './admin-cargos/admin-cargos.module';
 import { EventsModule } from './events/events.module';
@@ -147,6 +148,9 @@ import { AccessControlModule } from './common/access-control.module';
 
     // Central de Despacho — métodos, raio, exceções, regras por categoria, modelos operacionais
     DispatchModule,
+
+    // Cercas Geográficas — geofencing (polígono/círculo) configurável por formulário
+    GeofencesModule,
 
     // Tarifas Dinâmicas — regras de acréscimo percentual por dia/horário (não é pricing-rules)
     DynamicFaresModule,

@@ -34,6 +34,14 @@ export class CitiesService {
     return this.repo.find({ where: { state: uf.toUpperCase(), status: CityStatus.ATIVA } });
   }
 
+  // Lookup em lote (não lança se algum id não existir) — usado por módulos que
+  // resolvem cidadeNome por referência em vez de denormalizar a coluna (Cercas
+  // Geográficas, mesmo padrão do Corporativo/Central de Despacho para nomes).
+  async findByIds(ids: string[]): Promise<City[]> {
+    if (ids.length === 0) return [];
+    return this.repo.createQueryBuilder('city').where('city.id IN (:...ids)', { ids: [...new Set(ids)] }).getMany();
+  }
+
   async create(dto: CreateCityDto): Promise<City> {
     const existing = await this.repo.findOne({ where: { name: dto.name, state: dto.state.toUpperCase() } });
     if (existing) throw new ConflictException('Cidade já cadastrada neste estado');
