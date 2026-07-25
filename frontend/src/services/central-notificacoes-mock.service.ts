@@ -1,10 +1,13 @@
 // Módulo Central de Notificações: criação, envio, agendamento, histórico,
 // modelos e segmentações de campanhas Push para motoristas e passageiros. Não
-// existe infraestrutura de push real no backend hoje — mesmo padrão local/
+// existe infraestrutura de disparo real no backend hoje — mesmo padrão local/
 // localStorage já usado em Controladoria, Jurídico, Contabilidade e RH. O
 // tamanho de audiência (destinatários) é sempre calculado a partir de dados
 // reais (motoristas.service/passageiros.service) pelas telas; este arquivo só
-// simula o que nenhum backend rastreia (entrega/abertura de push).
+// simula o que nenhum backend rastreia (entrega/abertura de push). A exceção é
+// a integração FCM em si (aba Configurações), que é 100% real — ver seção
+// "Configurações / Integração" no fim do arquivo.
+import api from "./api";
 
 function genId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -236,53 +239,24 @@ export const segmentacoesService = {
 };
 
 /* ─── Configurações / Integração ─────────────────────────────────────────── */
+// Único provedor de push suportado é o FCM (Firebase Cloud Messaging) — real,
+// via backend/src/notifications/fcm.service.ts. A tela cola o JSON da conta de
+// serviço baixado no console do Firebase; o backend grava as 3 credenciais em
+// settings (global, mesmo padrão de GOOGLE_MAPS_API_KEY) e reinicializa o
+// Firebase Admin em runtime, sem exigir restart do servidor.
 
-export type ProviderNotificacao = "FCM" | "ONESIGNAL";
-export type StatusIntegracaoNotif = "CONECTADA" | "NAO_TESTADA" | "ERRO";
-
-export interface ConfiguracoesNotificacoes {
-  provider: ProviderNotificacao;
-  apiKey: string;
-  status: StatusIntegracaoNotif;
-  ultimoTeste: string | null;
-  ultimaSincronizacao: string | null;
+export interface FcmStatus {
+  configured: boolean;
+  projectId: string | null;
 }
 
-const KEY_CONFIG = "techdriver-central-notificacoes-config";
-
-const DEFAULT_CONFIG: ConfiguracoesNotificacoes = {
-  provider: "FCM",
-  apiKey: "",
-  status: "NAO_TESTADA",
-  ultimoTeste: null,
-  ultimaSincronizacao: null,
-};
-
 export const configuracoesNotificacoesService = {
-  async get(): Promise<ConfiguracoesNotificacoes> {
-    await delay();
-    const raw = localStorage.getItem(KEY_CONFIG);
-    if (!raw) return DEFAULT_CONFIG;
-    try { return { ...DEFAULT_CONFIG, ...JSON.parse(raw) } as ConfiguracoesNotificacoes; } catch { return DEFAULT_CONFIG; }
+  async getStatus(): Promise<FcmStatus> {
+    const { data } = await api.get("/notifications/fcm-status");
+    return data.data;
   },
-  async update(payload: Partial<ConfiguracoesNotificacoes>): Promise<ConfiguracoesNotificacoes> {
-    await delay();
-    const atual = await configuracoesNotificacoesService.get();
-    const novo = { ...atual, ...payload };
-    localStorage.setItem(KEY_CONFIG, JSON.stringify(novo));
-    return novo;
-  },
-  async testarIntegracao(): Promise<ConfiguracoesNotificacoes> {
-    await delay();
-    const atual = await configuracoesNotificacoesService.get();
-    const agora = new Date().toISOString();
-    const novo: ConfiguracoesNotificacoes = {
-      ...atual,
-      status: atual.apiKey.trim().length >= 8 ? "CONECTADA" : "ERRO",
-      ultimoTeste: agora,
-      ultimaSincronizacao: atual.apiKey.trim().length >= 8 ? agora : atual.ultimaSincronizacao,
-    };
-    localStorage.setItem(KEY_CONFIG, JSON.stringify(novo));
-    return novo;
+  async salvarServiceAccount(serviceAccountJson: string): Promise<{ success: boolean; message: string; data: FcmStatus }> {
+    const { data } = await api.post("/notifications/fcm-config", { serviceAccountJson });
+    return data;
   },
 };

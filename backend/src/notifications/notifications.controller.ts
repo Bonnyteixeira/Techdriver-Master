@@ -1,16 +1,23 @@
-import { Controller, Get, Post, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Post, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
+import { FcmService } from './fcm.service';
+import { ConfigureFcmDto } from './dto/configure-fcm.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { Role } from '../roles/roles.enum';
 
 @ApiTags('Notifications')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly fcmService: FcmService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Listar notificações do usuário — GET /notifications' })
@@ -41,5 +48,37 @@ export class NotificationsController {
   ) {
     await this.notificationsService.markAllAsRead(userId, tenantId);
     return { success: true, message: 'Todas as notificações marcadas como lidas' };
+  }
+
+  @Get('fcm-status')
+  @ApiOperation({ summary: 'Status real da integração de push (Firebase Cloud Messaging) — nunca expõe credenciais' })
+  fcmStatus() {
+    return { success: true, data: { configured: this.fcmService.isConfigured(), projectId: this.fcmService.getProjectId() } };
+  }
+
+  @Post('fcm-config')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Configura o FCM colando o JSON da conta de serviço do Firebase — grava em settings (global) e reinicializa em runtime' })
+  async fcmConfig(
+    @Body() dto: ConfigureFcmDto,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('role') role: string,
+  ) {
+    let parsed: { project_id?: string; client_email?: string; private_key?: string };
+    try {
+      parsed = JSON.parse(dto.serviceAccountJson);
+    } catch {
+      throw new BadRequestException('JSON inválido — cole o conteúdo exato do arquivo baixado no console do Firebase.');
+    }
+    const { project_id, client_email, private_key } = parsed;
+    if (!project_id || !client_email || !private_key) {
+      throw new BadRequestException('O JSON precisa conter project_id, client_email e private_key.');
+    }
+    const configured = await this.fcmService.configureAndPersist(project_id, client_email, private_key, userId, role);
+    return {
+      success: configured,
+      message: configured ? 'FCM configurado com sucesso.' : 'Credenciais salvas, mas o Firebase Admin não inicializou — confira se o JSON é válido.',
+      data: { configured, projectId: this.fcmService.getProjectId() },
+    };
   }
 }

@@ -1,86 +1,90 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, PlugZap } from "lucide-react";
-import { Input } from "../../../../components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
-import { fmtDateTime } from "../../../../lib/utils";
-import { configuracoesNotificacoesService, ConfiguracoesNotificacoes, ProviderNotificacao } from "../../../../services/central-notificacoes-mock.service";
+import { CheckCircle2, Eye, EyeOff, PlugZap, XCircle } from "lucide-react";
+import { configuracoesNotificacoesService, FcmStatus } from "../../../../services/central-notificacoes-mock.service";
 import { CentralNotifPageHeader, CentralNotifTopNav, SectionCard, StatTile } from "../../components/shared";
 
-const STATUS_CFG: Record<ConfiguracoesNotificacoes["status"], { label: string; cls: string }> = {
-  CONECTADA: { label: "Conectada", cls: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" },
-  NAO_TESTADA: { label: "Não testada", cls: "text-neutral-400 bg-neutral-800 border-neutral-700" },
-  ERRO: { label: "Erro na conexão", cls: "text-red-300 bg-red-500/10 border-red-800/40" },
-};
-
 const Configuracoes: React.FC = () => {
-  const [config, setConfig] = useState<ConfiguracoesNotificacoes | null>(null);
-  const [testando, setTestando] = useState(false);
+  const [status, setStatus] = useState<FcmStatus | null>(null);
+  const [carregado, setCarregado] = useState(false);
+  const [serviceAccountJson, setServiceAccountJson] = useState("");
+  const [visivel, setVisivel] = useState(false);
   const [salvando, setSalvando] = useState(false);
-  const [salvo, setSalvo] = useState(false);
+  const [resultado, setResultado] = useState<{ success: boolean; message: string } | null>(null);
 
-  useEffect(() => { configuracoesNotificacoesService.get().then(setConfig); }, []);
+  const carregarStatus = () => configuracoesNotificacoesService.getStatus().then(setStatus).catch(() => setStatus({ configured: false, projectId: null }));
+
+  useEffect(() => { carregarStatus().finally(() => setCarregado(true)); }, []);
 
   const salvar = async () => {
-    if (!config) return;
+    if (!serviceAccountJson.trim()) return;
     setSalvando(true);
-    const novo = await configuracoesNotificacoesService.update({ provider: config.provider, apiKey: config.apiKey });
-    setConfig(novo);
-    setSalvando(false);
-    setSalvo(true);
-    setTimeout(() => setSalvo(false), 2500);
+    setResultado(null);
+    try {
+      const resposta = await configuracoesNotificacoesService.salvarServiceAccount(serviceAccountJson.trim());
+      setResultado({ success: resposta.success, message: resposta.message });
+      setStatus(resposta.data);
+      if (resposta.success) setServiceAccountJson("");
+    } catch (err: any) {
+      setResultado({ success: false, message: err?.response?.data?.message || "Não foi possível salvar. Verifique se o backend está rodando e se você tem permissão (MASTER_ADMIN/SUPER_ADMIN)." });
+    } finally {
+      setSalvando(false);
+    }
   };
-
-  const testar = async () => {
-    if (!config) return;
-    setTestando(true);
-    const novo = await configuracoesNotificacoesService.testarIntegracao();
-    setConfig(novo);
-    setTestando(false);
-  };
-
-  if (!config) {
-    return (
-      <div className="space-y-4 p-6 text-white">
-        <CentralNotifPageHeader title="Configurações" />
-        <CentralNotifTopNav />
-        <p className="py-10 text-center text-neutral-500">Carregando...</p>
-      </div>
-    );
-  }
-
-  const statusCfg = STATUS_CFG[config.status];
 
   return (
     <div className="space-y-4 p-6 text-white">
       <CentralNotifPageHeader title="Configurações" subtitle="Integração com o provedor de Push Notifications." helpKey="central_notificacoes.push" />
       <CentralNotifTopNav />
 
-      <SectionCard title="Integrações" description="Firebase Cloud Messaging (FCM) ou OneSignal.">
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-neutral-400">Provider</label>
-            <Select value={config.provider} onValueChange={(v) => setConfig({ ...config, provider: v as ProviderNotificacao })}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="FCM">Firebase Cloud Messaging (FCM)</SelectItem>
-                <SelectItem value="ONESIGNAL">OneSignal</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <Input label="API Key" type="password" value={config.apiKey} onChange={(e) => setConfig({ ...config, apiKey: e.target.value })} placeholder="Cole a chave do provedor" />
+      <SectionCard title="Firebase Cloud Messaging (FCM)" description="Único provedor de push suportado hoje. Cole abaixo o JSON da conta de serviço baixado no console do Firebase (Configurações do projeto → Contas de serviço → Gerar nova chave privada).">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <StatTile
+            icon={<PlugZap size={18} />}
+            label="Status"
+            value={!carregado || !status ? "—" : status.configured ? "Configurado" : "Não configurado"}
+            accent={!carregado || !status ? "text-neutral-400" : status.configured ? "text-emerald-400" : "text-red-400"}
+          />
+          <StatTile
+            icon={<CheckCircle2 size={18} />}
+            label="Projeto Firebase"
+            value={status?.projectId ?? "—"}
+            accent="text-[#3C82FF]"
+          />
         </div>
 
-        <div className="mt-3.5 grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <StatTile icon={<PlugZap size={18} />} label="Status" value={statusCfg.label} accent={config.status === "CONECTADA" ? "text-emerald-400" : config.status === "ERRO" ? "text-red-400" : "text-neutral-400"} />
-          <StatTile icon={<CheckCircle2 size={18} />} label="Último Teste" value={config.ultimoTeste ? fmtDateTime(config.ultimoTeste) : "—"} accent="text-amber-400" />
-          <StatTile icon={<CheckCircle2 size={18} />} label="Última Sincronização" value={config.ultimaSincronizacao ? fmtDateTime(config.ultimaSincronizacao) : "—"} accent="text-[#3C82FF]" />
+        <div className="mt-4">
+          <label className="mb-1.5 block text-sm font-medium text-neutral-400">JSON da Conta de Serviço</label>
+          <div className="relative">
+            <textarea
+              value={serviceAccountJson}
+              onChange={(e) => { setServiceAccountJson(e.target.value); setResultado(null); }}
+              placeholder='{"type": "service_account", "project_id": "...", "client_email": "...", "private_key": "..."}'
+              rows={8}
+              className="w-full resize-y rounded-lg border border-neutral-700 bg-neutral-800 p-3 pr-10 font-mono text-xs text-white outline-none focus:border-[#0055FF]"
+              style={visivel ? undefined : { filter: "blur(4px)" }}
+            />
+            <button type="button" onClick={() => setVisivel((v) => !v)} className="absolute right-2.5 top-2.5 text-neutral-500 hover:text-white">
+              {visivel ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button onClick={() => void salvar()} disabled={salvando} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar Configuração"}</button>
-          <button onClick={() => void testar()} disabled={testando || !config.apiKey} className="rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50">{testando ? "Testando..." : "Testar Integração"}</button>
-          {salvo && <span className="flex items-center gap-1.5 text-sm text-emerald-400"><CheckCircle2 size={16} /> Configuração salva.</span>}
+          <button onClick={() => void salvar()} disabled={salvando || !serviceAccountJson.trim()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:cursor-not-allowed disabled:opacity-50">
+            {salvando ? "Salvando..." : "Salvar e Ativar"}
+          </button>
+          {resultado && (
+            <span className={`flex items-center gap-1.5 text-sm ${resultado.success ? "text-emerald-400" : "text-red-400"}`}>
+              {resultado.success ? <CheckCircle2 size={16} /> : <XCircle size={16} />} {resultado.message}
+            </span>
+          )}
         </div>
+
+        <p className="mt-4 text-xs text-neutral-500">
+          As credenciais são gravadas no servidor (configuração global da plataforma, restrita a MASTER_ADMIN/SUPER_ADMIN) e o Firebase Admin é reinicializado
+          imediatamente — sem precisar reiniciar o backend. Mesmo com o FCM configurado, o envio efetivo a motoristas e passageiros depende de cada um ter um
+          token de dispositivo registrado — o que exige o aplicativo mobile (ainda não lançado). Ver módulo → Histórico/Dashboard para o aviso completo.
+        </p>
       </SectionCard>
     </div>
   );
