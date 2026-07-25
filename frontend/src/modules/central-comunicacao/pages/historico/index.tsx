@@ -4,6 +4,7 @@ import { getConversations, getMessages, getContacts, Conversation, Message, Cont
 import { fmtDateTime } from "../../../../lib/utils";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, exportarCsv } from "../../components/shared";
 import { isAudioDataUrl } from "../conversas/utils";
+import GlobalHelp from "../../../../components/help/GlobalHelp";
 
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias" | "90 Dias";
 const PAGE_SIZE = 15;
@@ -97,7 +98,10 @@ const Historico: React.FC = () => {
             </select>
           </div>
           <div className="w-28 shrink-0 space-y-1">
-            <label className="block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Tipo</label>
+            <label className="flex items-center gap-1 text-[10px] uppercase tracking-[0.15em] text-neutral-500">
+              Tipo
+              <GlobalHelp helpKey="central_comunicacao.tipo" />
+            </label>
             <select value={tipoFiltro} onChange={(e) => { setTipoFiltro(e.target.value as typeof tipoFiltro); setPagina(1); }} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-center text-xs text-white outline-none focus:border-blue-500">
               <option value="TODOS">Todos</option>
               {(Object.keys(TIPO_LABEL) as MessageType[]).map((t) => <option key={t} value={t}>{TIPO_LABEL[t]}</option>)}

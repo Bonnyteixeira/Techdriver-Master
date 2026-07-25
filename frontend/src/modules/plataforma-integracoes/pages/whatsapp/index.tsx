@@ -72,7 +72,7 @@ const WhatsApp: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <PlataformaPageHeader title="WhatsApp" subtitle="Canal oficial de comunicação da plataforma com motoristas e passageiros." />
+      <PlataformaPageHeader title="WhatsApp" subtitle="Canal oficial de comunicação da plataforma com motoristas e passageiros." helpKey="plataforma_integracoes.whatsapp" />
       <PlataformaTopNav />
 
       <SectionCard title="Tipo de Integração">
@@ -99,7 +99,7 @@ const WhatsApp: React.FC = () => {
               </Select>
             </div>
             <Input label="API Key" type="password" value={config.apiKey} onChange={(e) => setConfig({ ...config, apiKey: e.target.value })} />
-            <Input label="Webhook" value={config.webhook} onChange={(e) => setConfig({ ...config, webhook: e.target.value })} placeholder="https://..." />
+            <Input label="Webhook" value={config.webhook} onChange={(e) => setConfig({ ...config, webhook: e.target.value })} placeholder="https://..." helpKey="plataforma_integracoes.webhook" />
             <Input label="Número" value={config.numero} onChange={(e) => setConfig({ ...config, numero: e.target.value })} placeholder="+55 (11) 99999-9999" />
           </div>
         </SectionCard>

@@ -57,6 +57,7 @@ const Gateways: React.FC = () => {
       <PlataformaPageHeader
         title="Gateways de Pagamento"
         subtitle="A plataforma suporta múltiplos gateways simultaneamente."
+        helpKey="plataforma_integracoes.gateways"
         actions={<button onClick={() => setShowForm((v) => !v)} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Gateway</button>}
       />
       <PlataformaTopNav />
@@ -84,7 +85,7 @@ const Gateways: React.FC = () => {
             </div>
             <Input label="Public Key" value={form.publicKey} onChange={(e) => setForm((f) => ({ ...f, publicKey: e.target.value }))} />
             <Input label="Secret Key" type="password" value={form.secretKey} onChange={(e) => setForm((f) => ({ ...f, secretKey: e.target.value }))} />
-            <Input label="Webhook" value={form.webhook} onChange={(e) => setForm((f) => ({ ...f, webhook: e.target.value }))} placeholder="https://..." />
+            <Input label="Webhook" value={form.webhook} onChange={(e) => setForm((f) => ({ ...f, webhook: e.target.value }))} placeholder="https://..." helpKey="plataforma_integracoes.webhook" />
             <div className="sm:col-span-2"><Textarea label="Descrição" rows={2} value={form.descricao} onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))} /></div>
           </div>
 

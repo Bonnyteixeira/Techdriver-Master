@@ -4,6 +4,7 @@ import { ArrowLeft, FileCheck2, ImagePlus, Lock, ShieldAlert, X } from "lucide-r
 import { useAuth } from "../../../contexts/AuthContext";
 import { login } from "../../../services/auth.service";
 import { auditoriaPlataformaService } from "../../../services/plataforma-integracoes-mock.service";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 export { exportarCsv, exportarExcel, exportarPdf } from "../../financeiro/components/shared";
 
@@ -47,7 +48,7 @@ export const PlataformaTopNav: React.FC = () => (
 
 /* ─── Cabeçalho padrão das subpáginas ───────────────────────────────────── */
 
-export const PlataformaPageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode }> = ({ title, subtitle, back, actions }) => {
+export const PlataformaPageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode; helpKey?: string }> = ({ title, subtitle, back, actions, helpKey }) => {
   const navigate = useNavigate();
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -57,7 +58,10 @@ export const PlataformaPageHeader: React.FC<{ title: string; subtitle?: React.Re
             <ArrowLeft size={14} /> Voltar
           </button>
         )}
-        <h1 className="text-2xl font-bold text-white">{title}</h1>
+        <h1 className="flex items-center gap-1.5 text-2xl font-bold text-white">
+          {title}
+          {helpKey && <GlobalHelp helpKey={helpKey} />}
+        </h1>
         {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}

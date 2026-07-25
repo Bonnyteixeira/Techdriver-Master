@@ -559,4 +559,86 @@ export const HELP_CONTENT_SEED: HelpContentSeedItem[] = [
     impacto: 'Parceiros inativos deixam de aparecer no catálogo do app, mas o histórico de comissões e pedidos anteriores é mantido.',
     boasPraticas: 'Valide a documentação do parceiro antes de ativá-lo — ele passa a representar a marca TechDriver para motoristas/passageiros.',
   },
+
+  // ── Centrais + Plataforma & Integrações (6º e último pacote do rollout) ──
+  // Central de Atendimento ficou de fora por completo: os 3 campos pedidos
+  // (Fila, Prioridade, SLA) não existem em lugar nenhum do módulo — o mais
+  // próximo é "Tempo Máximo de Aceitação (min)", conceito diferente de SLA
+  // formal. "Canal" (Central de Comunicação) também ficou de fora — só
+  // existe dentro de um subtitle, não como campo. "SMS"/"WhatsApp"/"E-mail"
+  // (Central de Notificações) não existem — o módulo é 100% Push (FCM/
+  // OneSignal), sem outros canais implementados. "SMTP" (Plataforma &
+  // Integrações) também não existe em lugar nenhum do frontend.
+  {
+    codigo: 'central_comunicacao.tipo',
+    modulo: 'central-comunicacao', subpagina: 'historico', campo: 'tipo',
+    titulo: 'Tipo',
+    descricao: 'Classifica cada item do histórico de comunicação: Texto, Imagem, Arquivo ou mensagem de Sistema (gerada automaticamente).',
+    exemplo: 'Imagem',
+    impacto: 'Usado para filtrar rapidamente o histórico quando se procura, por exemplo, apenas arquivos compartilhados entre franquias.',
+    boasPraticas: 'Combine o filtro de Tipo com o de Período para auditorias específicas, em vez de rolar o histórico completo manualmente.',
+  },
+  {
+    codigo: 'central_comunicacao.prioridade',
+    modulo: 'central-comunicacao', subpagina: 'configuracoes', campo: 'alertas_prioritarios',
+    titulo: 'Alertas Prioritários',
+    descricao: 'Quando ativado, mensagens marcadas como prioritárias disparam notificação imediata, ignorando o agrupamento normal de notificações.',
+    exemplo: 'Ativado',
+    impacto: 'Uso excessivo de prioridade "estoura" a atenção do destinatário — reserve para comunicados realmente urgentes.',
+    boasPraticas: 'Desative se a equipe reclamar de excesso de notificações — geralmente indica que o recurso está sendo usado para mensagens não urgentes.',
+  },
+  {
+    codigo: 'central_notificacoes.push',
+    modulo: 'central-notificacoes', subpagina: 'configuracoes',
+    titulo: 'Push Notifications',
+    descricao: 'Canal de notificações do módulo — hoje exclusivamente push (via FCM ou OneSignal), enviado diretamente para o app do motorista/passageiro.',
+    exemplo: 'Firebase Cloud Messaging (FCM)',
+    impacto: 'Sem o provedor configurado corretamente aqui, nenhuma notificação da Central chega aos dispositivos, mesmo que a campanha seja criada com sucesso.',
+    boasPraticas: 'Teste o envio para um dispositivo próprio antes de disparar uma campanha para toda a base — erro de configuração só aparece na prática.',
+  },
+  {
+    codigo: 'plataforma_integracoes.google_maps',
+    modulo: 'plataforma-integracoes', subpagina: 'google-maps',
+    titulo: 'Google Maps',
+    descricao: 'Chave de API global do Google Maps, usada por todos os mapas do Painel Master (rastreamento, cercas geográficas, mapa de calor etc.).',
+    exemplo: 'AIzaSy...',
+    impacto: 'Sem uma chave válida, nenhum mapa do sistema carrega — telas com mapa aparecem em branco ou com erro.',
+    boasPraticas: 'Restrinja a chave por domínio/IP no Console do Google Cloud — uma chave sem restrição pode ser usada por terceiros se vazar.',
+  },
+  {
+    codigo: 'plataforma_integracoes.gateways',
+    modulo: 'plataforma-integracoes', subpagina: 'gateways',
+    titulo: 'Gateways de Pagamento',
+    descricao: 'Provedores de pagamento cadastrados para processar transações da plataforma (ex.: Asaas, Mercado Pago, Stripe) — suporta múltiplos gateways simultaneamente.',
+    exemplo: 'Asaas — Public Key + Secret Key configuradas',
+    impacto: 'Um gateway mal configurado falha silenciosamente nos pagamentos até alguém testar a conectividade — use o teste real disponível na tela.',
+    boasPraticas: 'Nunca compartilhe a Secret Key fora desta tela — ela dá acesso total à conta do gateway, incluindo saques.',
+  },
+  {
+    codigo: 'plataforma_integracoes.webhook',
+    modulo: 'plataforma-integracoes', campo: 'webhook',
+    titulo: 'Webhook',
+    descricao: 'URL que o provedor externo (gateway de pagamento ou WhatsApp) chama automaticamente para notificar eventos em tempo real (ex.: pagamento confirmado, mensagem recebida).',
+    exemplo: 'https://api.techdriver.com.br/webhooks/asaas',
+    impacto: 'Sem o webhook configurado corretamente, o sistema só saberia do evento na próxima consulta manual — atrasando confirmações de pagamento/mensagens.',
+    boasPraticas: 'Use sempre HTTPS — a maioria dos provedores recusa registrar um webhook em URL não segura.',
+  },
+  {
+    codigo: 'plataforma_integracoes.ia',
+    modulo: 'plataforma-integracoes', subpagina: 'ia',
+    titulo: 'Inteligência Artificial',
+    descricao: 'Cadastro dos provedores de IA (OpenAI, Anthropic, Google Gemini, DeepSeek etc.) usados pela plataforma para gerar insights, análise de risco e precificação dinâmica.',
+    exemplo: 'OpenAI — modelo gpt-5.5',
+    impacto: 'É esta integração que alimenta o módulo IA & Insights e o campo "Modelo" usado por cada franquia — sem provedor configurado, nenhuma análise automática roda.',
+    boasPraticas: 'Cadastre mais de um provedor quando possível — permite trocar rapidamente se um deles tiver instabilidade ou mudança de preço.',
+  },
+  {
+    codigo: 'plataforma_integracoes.whatsapp',
+    modulo: 'plataforma-integracoes', subpagina: 'whatsapp',
+    titulo: 'WhatsApp',
+    descricao: 'Canal oficial de comunicação da plataforma com motoristas e passageiros — suporta integração por API Oficial (Evolution API, Z-API, Meta Cloud API) ou pareamento por QR Code.',
+    exemplo: 'API Oficial — Evolution API, número +55 11 99999-9999',
+    impacto: 'Sem essa integração ativa, mensagens automáticas (confirmação de corrida, cobrança, alertas) não chegam ao WhatsApp do usuário.',
+    boasPraticas: 'Prefira API Oficial a QR Code em produção — o pareamento por QR Code é mais sujeito a desconexão e não escala para alto volume de mensagens.',
+  },
 ];

@@ -4,10 +4,14 @@ import { Switch } from "../../../../components/ui/switch";
 import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesComunicacaoService, ConfiguracoesComunicacao } from "../../../../services/comunicacao-mock.service";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, SectionCard } from "../../components/shared";
+import GlobalHelp from "../../../../components/help/GlobalHelp";
 
-const CheckRow: React.FC<{ label: string; checked: boolean; onChange: (v: boolean) => void }> = ({ label, checked, onChange }) => (
+const CheckRow: React.FC<{ label: string; checked: boolean; onChange: (v: boolean) => void; helpKey?: string }> = ({ label, checked, onChange, helpKey }) => (
   <label className="flex items-center justify-between gap-3 rounded-lg border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-300">
-    <span>{label}</span>
+    <span className="flex items-center gap-1.5">
+      {label}
+      {helpKey && <GlobalHelp helpKey={helpKey} />}
+    </span>
     <Switch checked={checked} onCheckedChange={onChange} />
   </label>
 );
@@ -55,7 +59,7 @@ const ConfiguracoesComunicacaoPage: React.FC = () => {
           <div className="space-y-2">
             <CheckRow label="Notificações em Tempo Real" checked={config.notificacoesTempoReal} onChange={(v) => update("notificacoesTempoReal", v)} />
             <CheckRow label="Som de Notificação" checked={config.somNotificacao} onChange={(v) => update("somNotificacao", v)} />
-            <CheckRow label="Alertas Prioritários" checked={config.alertasPrioritarios} onChange={(v) => update("alertasPrioritarios", v)} />
+            <CheckRow label="Alertas Prioritários" checked={config.alertasPrioritarios} onChange={(v) => update("alertasPrioritarios", v)} helpKey="central_comunicacao.prioridade" />
           </div>
         </SectionCard>
 

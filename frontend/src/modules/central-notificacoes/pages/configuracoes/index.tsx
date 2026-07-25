@@ -52,7 +52,7 @@ const Configuracoes: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <CentralNotifPageHeader title="Configurações" subtitle="Integração com o provedor de Push Notifications." />
+      <CentralNotifPageHeader title="Configurações" subtitle="Integração com o provedor de Push Notifications." helpKey="central_notificacoes.push" />
       <CentralNotifTopNav />
 
       <SectionCard title="Integrações" description="Firebase Cloud Messaging (FCM) ou OneSignal.">

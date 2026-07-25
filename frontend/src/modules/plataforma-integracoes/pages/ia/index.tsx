@@ -51,6 +51,7 @@ const InteligenciaArtificial: React.FC = () => {
       <PlataformaPageHeader
         title="Inteligência Artificial"
         subtitle="Cadastro dos provedores de IA utilizados pela plataforma."
+        helpKey="plataforma_integracoes.ia"
         actions={<button onClick={() => setShowForm((v) => !v)} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Nova Integração</button>}
       />
       <PlataformaTopNav />
