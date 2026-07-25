@@ -66,7 +66,10 @@ export class AiService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async getInsights(tenantId: string): Promise<Record<string, unknown>> {
+  // tenantId ausente = Matriz sem filtro ("Toda a Rede", mesmo padrão de
+  // AnalyticsController.scope()) — agrega a plataforma inteira em vez de não bater
+  // com nenhuma linha (tenant_id nunca é NULL nas tabelas operacionais).
+  async getInsights(tenantId?: string): Promise<Record<string, unknown>> {
     const conn = this.logRepo.manager;
 
     const [corridaStats] = await conn.query(
@@ -74,20 +77,20 @@ export class AiService {
               COALESCE(SUM(valor_total),0) as receita,
               COALESCE(AVG(valor_total),0) as ticket_medio,
               COUNT(CASE WHEN status='CANCELADA' THEN 1 END) as canceladas
-       FROM corridas WHERE tenant_id = $1`,
-      [tenantId],
+       FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1)`,
+      [tenantId ?? null],
     ).catch(() => [{ total: 0, receita: 0, ticket_medio: 0, canceladas: 0 }]);
 
     const [driverStats] = await conn.query(
       `SELECT COUNT(*) as total,
               COUNT(CASE WHEN status='ATIVO' THEN 1 END) as ativos,
               COALESCE(AVG(rating),5) as avaliacao_media
-       FROM motoristas WHERE tenant_id = $1`,
-      [tenantId],
+       FROM motoristas WHERE ($1::uuid IS NULL OR tenant_id = $1)`,
+      [tenantId ?? null],
     ).catch(() => [{ total: 0, ativos: 0, avaliacao_media: 5 }]);
 
-    const fraudLogs = await this.logRepo.count({ where: { tenantId, analysisType: AiAnalysisType.FRAUD_RISK } });
-    const pricingLogs = await this.logRepo.count({ where: { tenantId, analysisType: AiAnalysisType.DYNAMIC_PRICING } });
+    const fraudLogs = await this.logRepo.count({ where: tenantId ? { tenantId, analysisType: AiAnalysisType.FRAUD_RISK } : { analysisType: AiAnalysisType.FRAUD_RISK } });
+    const pricingLogs = await this.logRepo.count({ where: tenantId ? { tenantId, analysisType: AiAnalysisType.DYNAMIC_PRICING } : { analysisType: AiAnalysisType.DYNAMIC_PRICING } });
 
     const taxaCancelamento = Number(corridaStats?.total) > 0
       ? +((Number(corridaStats?.canceladas) / Number(corridaStats?.total)) * 100).toFixed(2)

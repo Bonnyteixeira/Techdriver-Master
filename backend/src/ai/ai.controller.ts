@@ -7,7 +7,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Role } from '../roles/roles.enum';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 
 @ApiTags('AI — Inteligência Artificial')
 @ApiBearerAuth('JWT')
@@ -40,11 +40,19 @@ export class AiController {
     return { success: true, data };
   }
 
-  // Relatórios inteligentes — resumo consolidado com recomendações automáticas
+  // Relatórios inteligentes — resumo consolidado com recomendações automáticas.
+  // Matriz (ADMIN_ROLES) pode passar ?tenantId= pra inspecionar uma franquia
+  // específica ou omitir pra ver a rede inteira agregada — mesma convenção de
+  // AnalyticsController.scope(). Papel de franquia sempre travado no próprio tenant.
   @Get('insights')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.TENANT_ADMIN)
   @ApiOperation({ summary: 'Dashboard de insights inteligentes com recomendações — doc/14 §Relatórios' })
-  async getInsights(@CurrentUser('tenantId') tenantId: string) {
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getInsights(
+    @CurrentUser() user: { role: Role; tenantId?: string | null },
+    @Query('tenantId') queryTenantId?: string,
+  ) {
+    const tenantId = ADMIN_ROLES.includes(user.role) ? (queryTenantId || undefined) : (user.tenantId ?? undefined);
     const data = await this.aiService.getInsights(tenantId);
     return { success: true, data };
   }

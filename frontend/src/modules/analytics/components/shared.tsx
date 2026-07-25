@@ -8,6 +8,7 @@ import GlobalHelp from "../../../components/help/GlobalHelp";
 const TABS = [
   { label: "Dashboard Executivo", to: "/analytics", end: true },
   { label: "Operacional", to: "/analytics/operacional" },
+  { label: "IA Operacional", to: "/analytics/ia" },
   { label: "Financeiro", to: "/analytics/financeiro" },
   { label: "Corridas", to: "/analytics/corridas" },
   { label: "Motoristas", to: "/analytics/motoristas" },

@@ -382,6 +382,7 @@ import CorporativoAuditoria from "../modules/multi-empresa/pages/auditoria";
 ====================================================== */
 import AnalyticsDashboard from "../modules/analytics/pages/Dashboard";
 import AnalyticsOperacional from "../modules/analytics/pages/operacional";
+import AnalyticsIa from "../modules/analytics/pages/ia";
 import AnalyticsFinanceiro from "../modules/analytics/pages/financeiro";
 import AnalyticsCorridas from "../modules/analytics/pages/corridas";
 import AnalyticsMotoristas from "../modules/analytics/pages/motoristas";
@@ -735,6 +736,7 @@ const Router: React.FC = () => {
         {/* ===== ANALYTICS ===== */}
         <Route path="analytics" element={<AnalyticsDashboard />} />
         <Route path="analytics/operacional" element={<AnalyticsOperacional />} />
+        <Route path="analytics/ia" element={<AnalyticsIa />} />
         <Route path="analytics/financeiro" element={<AnalyticsFinanceiro />} />
         <Route path="analytics/corridas" element={<AnalyticsCorridas />} />
         <Route path="analytics/motoristas" element={<AnalyticsMotoristas />} />
