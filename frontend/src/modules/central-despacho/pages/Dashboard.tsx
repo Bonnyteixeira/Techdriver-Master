@@ -89,7 +89,7 @@ const CentralDespachoDashboard: React.FC = () => {
         <StatTile icon={<MapPinned size={18} />} label="Raio Médio Utilizado" value={loading ? "—" : `${raioMedio.toFixed(1)} km`} accent="text-sky-400" />
         <StatTile icon={<Layers3 size={18} />} label="Categorias Configuradas" value={loading ? "—" : `${categoriasConfiguradas}/${categorias.length}`} accent="text-purple-400" />
         <StatTile icon={<Users2 size={18} />} label="Motoristas Elegíveis" value={loading ? "—" : fmtNum(motoristasElegiveis)} accent="text-emerald-400" />
-        <StatTile icon={<ToggleRight size={18} />} label="Configurações Ativas" value={loading ? "—" : fmtNum(configuracoesAtivas)} accent="text-red-400" />
+        <StatTile icon={<ToggleRight size={18} />} label="Config.Ativas" value={loading ? "—" : fmtNum(configuracoesAtivas)} accent="text-red-400" />
       </div>
 
       <SectionCard title="Resumo Operacional">
