@@ -1,0 +1,142 @@
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { DispatchService } from './dispatch.service';
+import { ServiceCategoriesService } from '../service-categories/service-categories.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { ADMIN_ROLES } from '../roles/roles.enum';
+
+@ApiTags('Central de Despacho')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('central-despacho')
+@Controller('dispatch')
+export class DispatchController {
+  constructor(
+    private readonly svc: DispatchService,
+    private readonly categoriesService: ServiceCategoriesService,
+  ) {}
+
+  // Matriz (ADMIN_ROLES) pode operar em nome de uma franquia específica passando
+  // ?tenantId= (mesma convenção de rede.tenantId/RedeVisaoBar no frontend) ou omitir
+  // para o escopo de rede inteira (tenantId null — sentinela "REDE" do mock antigo).
+  // Papel de franquia fica sempre travado no próprio tenant do token.
+  private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
+    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || null;
+    return user.tenantId ?? null;
+  }
+
+  /* ─── Métodos de Distribuição ────────────────────────────────────────── */
+
+  @Get('metodos')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getMetodos(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.getMetodos(this.resolveScope(user, tenantId));
+    return { success: true, data };
+  }
+
+  @Patch('metodos')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async updateMetodos(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.updateMetodos(this.resolveScope(user, tenantId), dto, user.sub);
+    return { success: true, message: 'Configurações salvas', data };
+  }
+
+  /* ─── Raio de Atendimento ────────────────────────────────────────────── */
+
+  @Get('raio')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getRaio(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.getRaio(this.resolveScope(user, tenantId));
+    return { success: true, data };
+  }
+
+  @Patch('raio')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async updateRaio(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.updateRaio(this.resolveScope(user, tenantId), dto, user.sub);
+    return { success: true, message: 'Configurações salvas', data };
+  }
+
+  /* ─── Exceções Operacionais ──────────────────────────────────────────── */
+
+  @Get('excecoes')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getExcecoes(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.getExcecoes(this.resolveScope(user, tenantId));
+    return { success: true, data };
+  }
+
+  @Patch('excecoes')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async updateExcecoes(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.updateExcecoes(this.resolveScope(user, tenantId), dto, user.sub);
+    return { success: true, message: 'Configurações salvas', data };
+  }
+
+  /* ─── Configurações Gerais ───────────────────────────────────────────── */
+
+  @Get('gerais')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getGerais(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.getGerais(this.resolveScope(user, tenantId));
+    return { success: true, data };
+  }
+
+  @Patch('gerais')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async updateGerais(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.updateGerais(this.resolveScope(user, tenantId), dto, user.sub);
+    return { success: true, message: 'Configurações salvas', data };
+  }
+
+  /* ─── Regras por Categoria ───────────────────────────────────────────── */
+
+  @Get('categorias/regras')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async listCategoryRules(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+    const scope = this.resolveScope(user, tenantId);
+    const categorias = await this.categoriesService.findAll(scope ?? undefined);
+    const data = await this.svc.listCategoryRules(scope, categorias.map((c) => ({ id: c.id, name: c.name })));
+    return { success: true, data };
+  }
+
+  @Patch('categorias/regras')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async upsertCategoryRule(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.upsertCategoryRule(this.resolveScope(user, tenantId), dto, user.sub);
+    return { success: true, message: 'Regra atualizada', data };
+  }
+
+  /* ─── Modelos Operacionais ───────────────────────────────────────────── */
+
+  @Get('modelos')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async listModels(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.listModels(this.resolveScope(user, tenantId));
+    return { success: true, data };
+  }
+
+  @Post('modelos')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async createModel(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.createModel(this.resolveScope(user, tenantId), dto, user.sub);
+    return { success: true, message: 'Modelo criado com sucesso', data };
+  }
+
+  @Delete('modelos/:id')
+  async removeModel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
+    await this.svc.removeModel(id, userId);
+    return { success: true, message: 'Modelo removido' };
+  }
+
+  @Post('modelos/:id/aplicar')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async applyModel(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Param('id') id: string, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.applyModel(this.resolveScope(user, tenantId), id, user.sub);
+    return { success: true, message: 'Modelo aplicado com sucesso', data };
+  }
+}

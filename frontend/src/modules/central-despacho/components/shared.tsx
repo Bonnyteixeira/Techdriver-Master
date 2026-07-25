@@ -78,9 +78,9 @@ export const SectionCard: React.FC<{ title: string; description?: string; action
 
 export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string }> = ({ icon, label, value, accent = "text-[#0055FF]" }) => (
   <div className="rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
-    <div className="flex items-center gap-2 text-neutral-500">
-      <span className={accent}>{icon}</span>
-      <p className="text-[11px] uppercase leading-tight tracking-[0.1em]">{label}</p>
+    <div className="flex items-start gap-2 text-neutral-500">
+      <span className={`mt-0.5 shrink-0 ${accent}`}>{icon}</span>
+      <p className="min-w-0 text-[10px] uppercase leading-tight tracking-[0.08em]">{label}</p>
     </div>
     <p className="mt-1 break-words text-base font-bold leading-snug text-white">{value}</p>
   </div>

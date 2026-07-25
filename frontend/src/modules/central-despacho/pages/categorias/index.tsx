@@ -19,7 +19,7 @@ const RegrasPorCategoria: React.FC = () => {
   const carregar = async () => {
     setLoading(true);
     const cats = await serviceCategoriesService.list(rede.tenantId).catch(() => []);
-    const rg = await regrasCategoriaService.list(rede.tenantId, cats);
+    const rg = await regrasCategoriaService.list(rede.tenantId);
     setCategorias(cats);
     setRegras(rg);
     setLoading(false);

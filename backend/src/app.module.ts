@@ -25,6 +25,7 @@ import { CustomServicesModule } from './custom-services/custom-services.module';
 import { CorporateModule } from './corporate/corporate.module';
 import { MarketingModule } from './marketing/marketing.module';
 import { SecurityModule } from './security/security.module';
+import { DispatchModule } from './dispatch/dispatch.module';
 import { DynamicFaresModule } from './dynamic-fares/dynamic-fares.module';
 import { AdminCargosModule } from './admin-cargos/admin-cargos.module';
 import { EventsModule } from './events/events.module';
@@ -143,6 +144,9 @@ import { AccessControlModule } from './common/access-control.module';
 
     // Segurança / Risco — ocorrências, incidentes, fraudes, bloqueios, pânico, áreas de risco, regras
     SecurityModule,
+
+    // Central de Despacho — métodos, raio, exceções, regras por categoria, modelos operacionais
+    DispatchModule,
 
     // Tarifas Dinâmicas — regras de acréscimo percentual por dia/horário (não é pricing-rules)
     DynamicFaresModule,

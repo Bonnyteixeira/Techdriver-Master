@@ -1,26 +1,10 @@
-// Módulo Central de Despacho: todas as regras de distribuição de corridas
-// (método, categoria, raio, exceções, modelos prontos) configuráveis 100% por
-// formulário. Não existe motor de despacho configurável no backend hoje — mesmo
-// padrão local/localStorage já usado em Controladoria/Jurídico/Central de
-// Notificações, mas chaveado por tenantId: Matriz e cada franquia têm
-// configurações independentes ("REDE" é o sentinela usado pela Matriz para o
-// padrão global aplicado quando nenhuma franquia específica está selecionada).
-
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readMap<T>(key: string): Record<string, T> {
-  const raw = localStorage.getItem(key);
-  if (!raw) return {};
-  try { return JSON.parse(raw) as Record<string, T>; } catch { return {}; }
-}
-
-function writeMap<T>(key: string, map: Record<string, T>): void {
-  localStorage.setItem(key, JSON.stringify(map));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
+// Módulo Central de Despacho: métodos/raio/exceções/regras por categoria/modelos
+// operacionais de distribuição de corridas — real (backend/src/dispatch), tudo
+// configurável 100% por formulário. Chaveado por tenantId no backend: Matriz
+// (tenantId undefined → escopo global) e cada franquia têm configurações
+// independentes ("REDE" era o sentinela local usado pelo protótipo antigo; hoje é
+// só um marcador de exibição, a independência real é garantida pelo backend).
+import api from "./api";
 
 export const chaveTenant = (tenantId?: string) => tenantId || "REDE";
 
@@ -108,47 +92,16 @@ export interface MetodosConfig {
   inteligente: ConfigInteligente;
 }
 
-const DEFAULT_METODOS: MetodosConfig = {
-  metodoAtivo: "OFERTA_ABERTA",
-  ofertaAberta: { ativo: true, categoriasAplicaveis: aplicabilidadeVazia(), maxMotoristas: 10, tempoAceiteSeg: 15, expandirAutomaticamente: true, intervaloExpansaoSeg: 10, raioMaximoKm: 10 },
-  proximidade: { categoriasAplicaveis: aplicabilidadeVazia(), raioInicialKm: 2, tempoAceiteSeg: 15, expandirAutomaticamente: true, incrementoRaioKm: 1, raioMaximoKm: 8 },
-  filaRotativa: { categoriasAplicaveis: aplicabilidadeVazia(), criterio: "MAIS_TEMPO_SEM_CORRIDA" },
-  favorito: { ativo: false, categoriasAplicaveis: aplicabilidadeVazia(), tempoPrioridadeSeg: 30, aposTempoEsgotado: "OFERTA_ABERTA" },
-  especifico: { categoriasAplicaveis: aplicabilidadeVazia(), permiteCentralAtendimento: true, permiteFranquia: true, permiteMatriz: true },
-  inteligente: { categoriasAplicaveis: aplicabilidadeVazia() },
-};
-
-const KEY_METODOS = "techdriver-central-despacho-metodos";
-
-/** Mescla com os defaults em todos os níveis — protege contra configs salvas
- *  antes da introdução de "Categorias Aplicáveis" (ou de qualquer campo novo). */
-function mesclarComPadrao(salvo: Partial<MetodosConfig> | undefined): MetodosConfig {
-  if (!salvo) return DEFAULT_METODOS;
-  return {
-    metodoAtivo: salvo.metodoAtivo ?? DEFAULT_METODOS.metodoAtivo,
-    ofertaAberta: { ...DEFAULT_METODOS.ofertaAberta, ...salvo.ofertaAberta, categoriasAplicaveis: salvo.ofertaAberta?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    proximidade: { ...DEFAULT_METODOS.proximidade, ...salvo.proximidade, categoriasAplicaveis: salvo.proximidade?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    filaRotativa: { ...DEFAULT_METODOS.filaRotativa, ...salvo.filaRotativa, categoriasAplicaveis: salvo.filaRotativa?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    favorito: { ...DEFAULT_METODOS.favorito, ...salvo.favorito, categoriasAplicaveis: salvo.favorito?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    especifico: { ...DEFAULT_METODOS.especifico, ...salvo.especifico, categoriasAplicaveis: salvo.especifico?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    inteligente: { ...DEFAULT_METODOS.inteligente, ...salvo.inteligente, categoriasAplicaveis: salvo.inteligente?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-  };
-}
+const tenantParams = (tenantId?: string) => (tenantId ? { params: { tenantId } } : {});
 
 export const metodosService = {
   async get(tenantId?: string): Promise<MetodosConfig> {
-    await delay();
-    const mapa = readMap<MetodosConfig>(KEY_METODOS);
-    return mesclarComPadrao(mapa[chaveTenant(tenantId)]);
+    const { data } = await api.get("/dispatch/metodos", tenantParams(tenantId));
+    return data.data;
   },
   async update(tenantId: string | undefined, payload: Partial<MetodosConfig>): Promise<MetodosConfig> {
-    await delay();
-    const mapa = readMap<MetodosConfig>(KEY_METODOS);
-    const atual = mesclarComPadrao(mapa[chaveTenant(tenantId)]);
-    const novo = { ...atual, ...payload };
-    mapa[chaveTenant(tenantId)] = novo;
-    writeMap(KEY_METODOS, mapa);
-    return novo;
+    const { data } = await api.patch("/dispatch/metodos", payload, tenantParams(tenantId));
+    return data.data;
   },
 };
 
@@ -165,27 +118,16 @@ export interface RegraCategoria {
   ativo: boolean;
 }
 
-const KEY_REGRAS_CATEGORIA = "techdriver-central-despacho-regras-categoria";
-
 export const regrasCategoriaService = {
-  async list(tenantId: string | undefined, categorias: { id: string; name: string }[]): Promise<RegraCategoria[]> {
-    await delay();
-    const mapa = readMap<RegraCategoria[]>(KEY_REGRAS_CATEGORIA);
-    const salvas = mapa[chaveTenant(tenantId)] ?? [];
-    return categorias.map((c) => salvas.find((r) => r.categoriaId === c.id) ?? {
-      categoriaId: c.id, categoriaNome: c.name, metodo: "OFERTA_ABERTA", tempoAceiteSeg: 15, raioInicialKm: 3, raioMaximoKm: 10, expansaoAutomatica: true, ativo: true,
-    });
+  // O backend resolve as categorias do escopo sozinho (mesma listagem real do
+  // módulo Categorias de Serviço) — não precisa mais receber a lista via parâmetro.
+  async list(tenantId?: string): Promise<RegraCategoria[]> {
+    const { data } = await api.get("/dispatch/categorias/regras", tenantParams(tenantId));
+    return data.data;
   },
   async upsert(tenantId: string | undefined, regra: RegraCategoria): Promise<RegraCategoria> {
-    await delay();
-    const mapa = readMap<RegraCategoria[]>(KEY_REGRAS_CATEGORIA);
-    const chave = chaveTenant(tenantId);
-    const lista = mapa[chave] ?? [];
-    const idx = lista.findIndex((r) => r.categoriaId === regra.categoriaId);
-    if (idx === -1) lista.push(regra); else lista[idx] = regra;
-    mapa[chave] = lista;
-    writeMap(KEY_REGRAS_CATEGORIA, mapa);
-    return regra;
+    const { data } = await api.patch("/dispatch/categorias/regras", regra, tenantParams(tenantId));
+    return data.data;
   },
 };
 
@@ -201,26 +143,14 @@ export interface ConfigRaio {
   ignorarIndisponiveis: boolean;
 }
 
-const DEFAULT_RAIO: ConfigRaio = {
-  raioInicialKm: 3, raioMaximoKm: 10, incrementoKm: 1, tempoEntreExpansoesSeg: 10,
-  expandirAteEncontrar: true, pararAoAtingirMaximo: true, ignorarIndisponiveis: true,
-};
-
-const KEY_RAIO = "techdriver-central-despacho-raio";
-
 export const configRaioService = {
   async get(tenantId?: string): Promise<ConfigRaio> {
-    await delay();
-    const mapa = readMap<ConfigRaio>(KEY_RAIO);
-    return mapa[chaveTenant(tenantId)] ?? DEFAULT_RAIO;
+    const { data } = await api.get("/dispatch/raio", tenantParams(tenantId));
+    return data.data;
   },
   async update(tenantId: string | undefined, payload: Partial<ConfigRaio>): Promise<ConfigRaio> {
-    await delay();
-    const mapa = readMap<ConfigRaio>(KEY_RAIO);
-    const novo = { ...(mapa[chaveTenant(tenantId)] ?? DEFAULT_RAIO), ...payload };
-    mapa[chaveTenant(tenantId)] = novo;
-    writeMap(KEY_RAIO, mapa);
-    return novo;
+    const { data } = await api.patch("/dispatch/raio", payload, tenantParams(tenantId));
+    return data.data;
   },
 };
 
@@ -239,27 +169,14 @@ export interface ConfigExcecoes {
   permiteCorridaSemFotoAprovada: boolean;
 }
 
-const DEFAULT_EXCECOES: ConfigExcecoes = {
-  exigeOnline: true, exigeAprovado: true, exigeVeiculoAprovado: true, exigeDocumentacaoValida: true, exigeCnhValida: true,
-  semBloqueiosAdministrativos: true, semSuspensaoOperacional: true,
-  permiteMultiplasCorridasSimultaneas: false, permiteCorridaDurantePausa: false, permiteCorridaSemFotoAprovada: false,
-};
-
-const KEY_EXCECOES = "techdriver-central-despacho-excecoes";
-
 export const configExcecoesService = {
   async get(tenantId?: string): Promise<ConfigExcecoes> {
-    await delay();
-    const mapa = readMap<ConfigExcecoes>(KEY_EXCECOES);
-    return mapa[chaveTenant(tenantId)] ?? DEFAULT_EXCECOES;
+    const { data } = await api.get("/dispatch/excecoes", tenantParams(tenantId));
+    return data.data;
   },
   async update(tenantId: string | undefined, payload: Partial<ConfigExcecoes>): Promise<ConfigExcecoes> {
-    await delay();
-    const mapa = readMap<ConfigExcecoes>(KEY_EXCECOES);
-    const novo = { ...(mapa[chaveTenant(tenantId)] ?? DEFAULT_EXCECOES), ...payload };
-    mapa[chaveTenant(tenantId)] = novo;
-    writeMap(KEY_EXCECOES, mapa);
-    return novo;
+    const { data } = await api.patch("/dispatch/excecoes", payload, tenantParams(tenantId));
+    return data.data;
   },
 };
 
@@ -277,26 +194,14 @@ export interface ConfiguracoesGerais {
   registrarHistoricoDistribuicao: boolean;
 }
 
-const DEFAULT_GERAIS: ConfiguracoesGerais = {
-  tempoPadraoAceiteSeg: 15, raioInicialPadraoKm: 3, raioMaximoPadraoKm: 10, expansaoAutomatica: true, tempoEntreExpansoesSeg: 10,
-  cancelarAutomaticamenteExpiradas: true, reencaminharRecusadas: true, expandirBuscaAutomaticamente: true, registrarHistoricoDistribuicao: true,
-};
-
-const KEY_GERAIS = "techdriver-central-despacho-gerais";
-
 export const configuracoesGeraisService = {
   async get(tenantId?: string): Promise<ConfiguracoesGerais> {
-    await delay();
-    const mapa = readMap<ConfiguracoesGerais>(KEY_GERAIS);
-    return mapa[chaveTenant(tenantId)] ?? DEFAULT_GERAIS;
+    const { data } = await api.get("/dispatch/gerais", tenantParams(tenantId));
+    return data.data;
   },
   async update(tenantId: string | undefined, payload: Partial<ConfiguracoesGerais>): Promise<ConfiguracoesGerais> {
-    await delay();
-    const mapa = readMap<ConfiguracoesGerais>(KEY_GERAIS);
-    const novo = { ...(mapa[chaveTenant(tenantId)] ?? DEFAULT_GERAIS), ...payload };
-    mapa[chaveTenant(tenantId)] = novo;
-    writeMap(KEY_GERAIS, mapa);
-    return novo;
+    const { data } = await api.patch("/dispatch/gerais", payload, tenantParams(tenantId));
+    return data.data;
   },
 };
 
@@ -304,7 +209,7 @@ export const configuracoesGeraisService = {
 
 export interface ModeloOperacional {
   id: string;
-  tenantId: string;
+  tenantId: string | null;
   nome: string;
   descricao: string;
   metodoPrincipal: MetodoDistribuicao;
@@ -313,58 +218,20 @@ export interface ModeloOperacional {
   padrao?: boolean;
 }
 
-const KEY_MODELOS = "techdriver-central-despacho-modelos";
-
-function modelosPadrao(tenantId: string): ModeloOperacional[] {
-  const agora = new Date().toISOString();
-  const base = (nome: string, descricao: string, metodoPrincipal: MetodoDistribuicao, overrides: Partial<MetodosConfig> = {}): ModeloOperacional => ({
-    id: genId("modop"), tenantId, nome, descricao, metodoPrincipal, criadoEm: agora, padrao: true,
-    configuracoes: { ...DEFAULT_METODOS, metodoAtivo: metodoPrincipal, ...overrides },
-  });
-  return [
-    base("Modelo Uber", "Oferta aberta rápida com expansão automática de raio.", "OFERTA_ABERTA", { ofertaAberta: { ...DEFAULT_METODOS.ofertaAberta, tempoAceiteSeg: 12, maxMotoristas: 15 } }),
-    base("Modelo Oferta Aberta", "Configuração padrão de oferta aberta da plataforma.", "OFERTA_ABERTA"),
-    base("Modelo Cooperativa", "Fila rotativa por ordem de entrada, distribuição igualitária.", "FILA_ROTATIVA", { filaRotativa: { ...DEFAULT_METODOS.filaRotativa, criterio: "ORDEM_ENTRADA" } }),
-    base("Modelo Premium", "Proximidade com raio inicial reduzido para resposta mais ágil.", "PROXIMIDADE", { proximidade: { ...DEFAULT_METODOS.proximidade, raioInicialKm: 1, tempoAceiteSeg: 10 } }),
-    base("Modelo Executivo", "Motorista favorito com fallback para proximidade.", "FAVORITO", { favorito: { ...DEFAULT_METODOS.favorito, ativo: true, tempoPrioridadeSeg: 45, aposTempoEsgotado: "PROXIMIDADE" } }),
-  ];
-}
-
 export const modelosOperacionaisService = {
   async list(tenantId?: string): Promise<ModeloOperacional[]> {
-    await delay();
-    const chave = chaveTenant(tenantId);
-    const mapa = readMap<ModeloOperacional[]>(KEY_MODELOS);
-    if (!mapa[chave]) {
-      mapa[chave] = modelosPadrao(chave);
-      writeMap(KEY_MODELOS, mapa);
-    }
-    return mapa[chave];
+    const { data } = await api.get("/dispatch/modelos", tenantParams(tenantId));
+    return data.data;
   },
   async create(tenantId: string | undefined, payload: Omit<ModeloOperacional, "id" | "tenantId" | "criadoEm">): Promise<ModeloOperacional> {
-    await delay();
-    const chave = chaveTenant(tenantId);
-    const mapa = readMap<ModeloOperacional[]>(KEY_MODELOS);
-    const lista = mapa[chave] ?? modelosPadrao(chave);
-    const novo: ModeloOperacional = { ...payload, id: genId("modop"), tenantId: chave, criadoEm: new Date().toISOString() };
-    lista.push(novo);
-    mapa[chave] = lista;
-    writeMap(KEY_MODELOS, mapa);
-    return novo;
+    const { data } = await api.post("/dispatch/modelos", payload, tenantParams(tenantId));
+    return data.data;
   },
   async remove(tenantId: string | undefined, id: string): Promise<void> {
-    await delay();
-    const chave = chaveTenant(tenantId);
-    const mapa = readMap<ModeloOperacional[]>(KEY_MODELOS);
-    mapa[chave] = (mapa[chave] ?? []).filter((m) => m.id !== id);
-    writeMap(KEY_MODELOS, mapa);
+    await api.delete(`/dispatch/modelos/${id}`);
   },
   async aplicar(tenantId: string | undefined, id: string): Promise<MetodosConfig | null> {
-    await delay();
-    const chave = chaveTenant(tenantId);
-    const mapa = readMap<ModeloOperacional[]>(KEY_MODELOS);
-    const modelo = (mapa[chave] ?? []).find((m) => m.id === id);
-    if (!modelo) return null;
-    return metodosService.update(tenantId, modelo.configuracoes);
+    const { data } = await api.post(`/dispatch/modelos/${id}/aplicar`, {}, tenantParams(tenantId));
+    return data.data;
   },
 };

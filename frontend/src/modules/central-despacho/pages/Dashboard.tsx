@@ -28,7 +28,7 @@ const CentralDespachoDashboard: React.FC = () => {
     (async () => {
       const cats = await serviceCategoriesService.list(rede.tenantId).catch(() => []);
       const [rg, mt, rd, ex, gr, statsMot] = await Promise.all([
-        regrasCategoriaService.list(rede.tenantId, cats),
+        regrasCategoriaService.list(rede.tenantId),
         metodosService.get(rede.tenantId),
         configRaioService.get(rede.tenantId),
         configExcecoesService.get(rede.tenantId),
@@ -87,9 +87,9 @@ const CentralDespachoDashboard: React.FC = () => {
         <StatTile icon={<Radar size={18} />} label="Método Ativo" value={loading || !metodos ? "—" : METODOS.find((m) => m.value === metodos.metodoAtivo)?.label.split(" (")[0]} accent="text-[#3C82FF]" />
         <StatTile icon={<Timer size={18} />} label="Tempo Médio de Aceite" value={loading ? "—" : `${tempoMedioAceite.toFixed(0)}s`} accent="text-amber-400" />
         <StatTile icon={<MapPinned size={18} />} label="Raio Médio Utilizado" value={loading ? "—" : `${raioMedio.toFixed(1)} km`} accent="text-sky-400" />
-        <StatTile icon={<Layers3 size={18} />} label="Categorias Configuradas" value={loading ? "—" : `${categoriasConfiguradas}/${categorias.length}`} accent="text-purple-400" />
+        <StatTile icon={<Layers3 size={18} />} label="Categorias Config." value={loading ? "—" : `${categoriasConfiguradas}/${categorias.length}`} accent="text-purple-400" />
         <StatTile icon={<Users2 size={18} />} label="Motoristas Elegíveis" value={loading ? "—" : fmtNum(motoristasElegiveis)} accent="text-emerald-400" />
-        <StatTile icon={<ToggleRight size={18} />} label="Config.Ativas" value={loading ? "—" : fmtNum(configuracoesAtivas)} accent="text-red-400" />
+        <StatTile icon={<ToggleRight size={18} />} label="Configurações Ativas" value={loading ? "—" : fmtNum(configuracoesAtivas)} accent="text-red-400" />
       </div>
 
       <SectionCard title="Resumo Operacional">
