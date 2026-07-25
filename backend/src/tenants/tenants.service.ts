@@ -29,6 +29,14 @@ export class TenantsService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
+  // Lookup em lote (não lança se algum id não existir) — usado por módulos que
+  // resolvem nome de franquia por referência em vez de denormalizar a coluna
+  // (ex.: Mapa de Calor, mesmo padrão de CitiesService.findByIds).
+  async findByIds(ids: string[]): Promise<Tenant[]> {
+    if (ids.length === 0) return [];
+    return this.tenantsRepository.createQueryBuilder('tenant').where('tenant.id IN (:...ids)', { ids: [...new Set(ids)] }).getMany();
+  }
+
   async findOne(id: string): Promise<Tenant> {
     const tenant = await this.tenantsRepository.findOne({ where: { id } });
     if (!tenant) throw new NotFoundException('Operação não encontrada');

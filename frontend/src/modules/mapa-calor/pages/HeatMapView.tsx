@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Circle, GoogleMap, HeatmapLayer, InfoWindow, useJsApiLoader } from '@react-google-maps/api';
-import { RegiaoStats } from './data';
+import { FranquiaHeatStats } from '../../../services/mapa-calor.service';
 import { GOOGLE_MAPS_LIBRARIES } from '../../../lib/googleMapsLibraries';
 
 const MAP_CONTAINER_STYLE: React.CSSProperties = { width: '100%', height: '100%' };
@@ -18,8 +18,8 @@ export interface HeatMapViewProps {
   center: { lat: number; lng: number };
   zoom: number;
   heatPoints: { lat: number; lng: number; weight: number }[];
-  regioes: RegiaoStats[];
-  onSelectRegiao: (regiao: RegiaoStats) => void;
+  franquias: FranquiaHeatStats[];
+  onSelectFranquia: (franquia: FranquiaHeatStats) => void;
 }
 
 const GRADIENT = [
@@ -31,12 +31,12 @@ const GRADIENT = [
   'rgba(255, 0, 0, 1)',
 ];
 
-const HeatMapView: React.FC<HeatMapViewProps> = ({ apiKey, center, zoom, heatPoints, regioes, onSelectRegiao }) => {
+const HeatMapView: React.FC<HeatMapViewProps> = ({ apiKey, center, zoom, heatPoints, franquias, onSelectFranquia }) => {
   const { isLoaded, loadError } = useJsApiLoader({
     googleMapsApiKey: apiKey,
     libraries: GOOGLE_MAPS_LIBRARIES,
   });
-  const [hovered, setHovered] = useState<RegiaoStats | null>(null);
+  const [hovered, setHovered] = useState<FranquiaHeatStats | null>(null);
 
   const weightedData = useMemo(
     () =>
@@ -69,26 +69,25 @@ const HeatMapView: React.FC<HeatMapViewProps> = ({ apiKey, center, zoom, heatPoi
         options={{ gradient: GRADIENT, radius: 40, opacity: 0.75, dissipating: true }}
       />
 
-      {regioes.map((regiao) => (
+      {franquias.map((franquia) => (
         <Circle
-          key={regiao.id}
-          center={{ lat: regiao.lat, lng: regiao.lng }}
+          key={franquia.tenantId}
+          center={franquia.centro}
           radius={900}
-          onMouseOver={() => setHovered(regiao)}
+          onMouseOver={() => setHovered(franquia)}
           onMouseOut={() => setHovered(null)}
-          onClick={() => onSelectRegiao(regiao)}
+          onClick={() => onSelectFranquia(franquia)}
           options={{ fillOpacity: 0, strokeOpacity: 0, clickable: true, zIndex: 10 }}
         />
       ))}
 
       {hovered && (
-        <InfoWindow position={{ lat: hovered.lat, lng: hovered.lng }} onCloseClick={() => setHovered(null)}>
+        <InfoWindow position={hovered.centro} onCloseClick={() => setHovered(null)}>
           <div className="text-xs text-neutral-800 space-y-1 min-w-[160px]">
             <p className="font-bold text-sm">{hovered.nome}</p>
             <p>Corridas: <strong>{hovered.corridas.toLocaleString('pt-BR')}</strong></p>
             <p>Finalizadas: <strong>{hovered.finalizadas.toLocaleString('pt-BR')}</strong></p>
             <p>Canceladas: <strong>{hovered.canceladas.toLocaleString('pt-BR')}</strong></p>
-            <p>Categoria mais usada: <strong>{Object.entries(hovered.categorias).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—'}</strong></p>
           </div>
         </InfoWindow>
       )}

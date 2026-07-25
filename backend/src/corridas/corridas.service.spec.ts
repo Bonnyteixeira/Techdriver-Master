@@ -7,6 +7,7 @@ import { Motorista } from '../motoristas/entities/motorista.entity';
 import { EmailService } from '../email/email.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
+import { TenantsService } from '../tenants/tenants.service';
 
 // RN-QA-003: testes do fluxo crítico de corridas
 
@@ -34,6 +35,7 @@ const mockMotoristasRepo = { findOne: jest.fn() };
 const mockEmailService   = { corridaFinalizada: jest.fn() };
 const mockPricingService = { calculateFare: jest.fn() };
 const mockBillingService = { calculateCommission: jest.fn() };
+const mockTenantsService = { findByIds: jest.fn().mockResolvedValue([]) };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   let service: CorridasService;
@@ -47,6 +49,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: EmailService, useValue: mockEmailService },
         { provide: PricingRulesService, useValue: mockPricingService },
         { provide: BillingPlansService, useValue: mockBillingService },
+        { provide: TenantsService, useValue: mockTenantsService },
       ],
     }).compile();
 

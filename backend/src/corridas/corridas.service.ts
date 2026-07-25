@@ -8,6 +8,9 @@ import { Motorista } from '../motoristas/entities/motorista.entity';
 import { EmailService } from '../email/email.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
+import { TenantsService } from '../tenants/tenants.service';
+
+const DIAS_SEMANA_ISO = ['', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
 
 @Injectable()
 export class CorridasService {
@@ -19,6 +22,7 @@ export class CorridasService {
     private readonly emailService: EmailService,
     private readonly pricingRulesService: PricingRulesService,
     private readonly billingPlansService: BillingPlansService,
+    private readonly tenantsService: TenantsService,
   ) {}
 
   async findAll(
@@ -192,5 +196,89 @@ export class CorridasService {
       canceladas,
       receitaTotal: parseFloat(receitaResult?.total || '0'),
     };
+  }
+
+  // Agregação real pro Mapa de Calor — sem entidade nova (ver doc/ROADMAP.md). "Região"
+  // é a franquia (tenant) real, não sub-áreas fictícias (Centro/Zona Norte/...) que o
+  // protótipo antigo inventava: nada no banco hoje guarda coordenada de bairro/zona.
+  // Corridas não têm categoria vinculada (só o veículo, num enum diferente do real
+  // ServiceCategory) — por isso não existe filtro de categoria aqui.
+  async getHeatmapData(params: { tenantId?: string; dataInicial?: string; dataFinal?: string; status?: CorridaStatus }) {
+    const base = this.corridasRepository
+      .createQueryBuilder('c')
+      .where('c.origem_lat IS NOT NULL AND c.origem_lng IS NOT NULL');
+    if (params.tenantId) base.andWhere('c.tenant_id = :tenantId', { tenantId: params.tenantId });
+    if (params.dataInicial) base.andWhere('c.created_at >= :di', { di: params.dataInicial });
+    if (params.dataFinal) base.andWhere('c.created_at <= :df', { df: params.dataFinal });
+    if (params.status) base.andWhere('c.status = :status', { status: params.status });
+
+    // Pontos do blob de calor: amostra recente (o HeatmapLayer do Google não precisa de
+    // cada corrida pra desenhar a densidade — os totais abaixo, esses sim, são exatos).
+    const pointsRaw = await base
+      .clone()
+      .select('c.origem_lat', 'lat')
+      .addSelect('c.origem_lng', 'lng')
+      .orderBy('c.created_at', 'DESC')
+      .limit(4000)
+      .getRawMany();
+    const points = pointsRaw.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng), weight: 1 }));
+
+    const porFranquiaRaw = await base
+      .clone()
+      .select('c.tenant_id', 'tenantId')
+      .addSelect('COUNT(*)', 'corridas')
+      .addSelect("COUNT(*) FILTER (WHERE c.status = 'FINALIZADA')", 'finalizadas')
+      .addSelect("COUNT(*) FILTER (WHERE c.status = 'CANCELADA')", 'canceladas')
+      .addSelect('COUNT(DISTINCT c.motorista_id)', 'motoristasEnvolvidos')
+      .addSelect('COUNT(DISTINCT c.passageiro_id)', 'passageirosEnvolvidos')
+      .addSelect('AVG(c.origem_lat)', 'centroLat')
+      .addSelect('AVG(c.origem_lng)', 'centroLng')
+      .groupBy('c.tenant_id')
+      .getRawMany();
+
+    const picoHorasRaw = await base
+      .clone()
+      .select('c.tenant_id', 'tenantId')
+      .addSelect('EXTRACT(HOUR FROM c.created_at)', 'hora')
+      .addSelect('COUNT(*)', 'total')
+      .groupBy('c.tenant_id, hora')
+      .getRawMany();
+    const horasPorTenant = new Map<string, { hora: number; total: number }[]>();
+    for (const r of picoHorasRaw) {
+      const lista = horasPorTenant.get(r.tenantId) ?? [];
+      lista.push({ hora: Number(r.hora), total: Number(r.total) });
+      horasPorTenant.set(r.tenantId, lista);
+    }
+
+    const picoDiaRaw = await base
+      .clone()
+      .select("TO_CHAR(c.created_at, 'ID')", 'diaIso')
+      .addSelect('COUNT(*)', 'total')
+      .groupBy("TO_CHAR(c.created_at, 'ID')")
+      .orderBy('total', 'DESC')
+      .limit(1)
+      .getRawOne();
+    const diaMaisMovimentado = picoDiaRaw ? DIAS_SEMANA_ISO[Number(picoDiaRaw.diaIso)] : null;
+
+    const tenantIds = porFranquiaRaw.map((r) => r.tenantId).filter(Boolean);
+    const tenants = await this.tenantsService.findByIds(tenantIds);
+    const nomes = new Map(tenants.map((t) => [t.id, t.name]));
+
+    const franquias = porFranquiaRaw.map((r) => {
+      const horas = (horasPorTenant.get(r.tenantId) ?? []).sort((a, b) => b.total - a.total).slice(0, 3);
+      return {
+        tenantId: r.tenantId,
+        nome: nomes.get(r.tenantId) ?? 'Franquia removida',
+        corridas: Number(r.corridas),
+        finalizadas: Number(r.finalizadas),
+        canceladas: Number(r.canceladas),
+        motoristasEnvolvidos: Number(r.motoristasEnvolvidos),
+        passageirosEnvolvidos: Number(r.passageirosEnvolvidos),
+        centro: { lat: Number(r.centroLat), lng: Number(r.centroLng) },
+        horariosPico: horas.map((h) => `${String(h.hora).padStart(2, '0')}h`),
+      };
+    }).sort((a, b) => b.corridas - a.corridas);
+
+    return { points, franquias, diaMaisMovimentado };
   }
 }

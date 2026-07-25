@@ -1,3 +1,7 @@
+// Gerador fictício antigo do Mapa de Calor — o módulo Mapa de Calor em si não usa mais
+// este arquivo (ver services/mapa-calor.service.ts, real, GET /corridas/heatmap).
+// Mantido só porque analytics/pages/geografico ainda é 100% mock e reaproveita estes
+// mesmos geradores; remover quando Analytics for ligado ao backend real.
 export interface Franquia {
   id: string;
   nome: string;

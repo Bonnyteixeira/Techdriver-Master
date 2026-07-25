@@ -68,6 +68,25 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // @RequireModule aqui sobrepõe o 'corridas' da classe — Mapa de Calor é um módulo do
+  // wizard à parte (id 'mapa-calor'), habilitável/desabilitável independente de Corridas.
+  @Get('heatmap')
+  @RequireModule('mapa-calor')
+  @ApiOperation({ summary: 'Agregação real de corridas por franquia + amostra de pontos — Mapa de Calor' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'dataInicial', required: false })
+  @ApiQuery({ name: 'dataFinal', required: false })
+  @ApiQuery({ name: 'status', required: false, enum: CorridaStatus })
+  async getHeatmap(
+    @Query('tenantId') tenantId?: string,
+    @Query('dataInicial') dataInicial?: string,
+    @Query('dataFinal') dataFinal?: string,
+    @Query('status') status?: CorridaStatus,
+  ) {
+    const data = await this.corrService.getHeatmapData({ tenantId, dataInicial, dataFinal, status });
+    return { success: true, data };
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Buscar corrida por ID' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
