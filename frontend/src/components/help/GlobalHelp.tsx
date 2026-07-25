@@ -56,6 +56,8 @@ const GlobalHelp: React.FC<GlobalHelpProps> = ({ helpKey, className }) => {
         <Popover.Content
           onMouseEnter={openNow}
           onMouseLeave={closeSoon}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
           sideOffset={8}
           align="start"
           collisionPadding={12}
