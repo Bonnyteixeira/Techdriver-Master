@@ -14,6 +14,14 @@ export class UsersService {
     private readonly usersRepository: Repository<User>,
   ) {}
 
+  // Lookup em lote (não lança se algum id não existir) — usado por módulos que
+  // resolvem dados de um User por referência sem denormalizar (ex.: Recursos
+  // Humanos, que exibe o último acesso real do login vinculado a um funcionário).
+  async findByIds(ids: string[]): Promise<User[]> {
+    if (ids.length === 0) return [];
+    return this.usersRepository.createQueryBuilder('user').where('user.id IN (:...ids)', { ids: [...new Set(ids)] }).getMany();
+  }
+
   async findAll(tenantId?: string, role?: Role, page = 1, limit = 20) {
     const query = this.usersRepository.createQueryBuilder('user').where('user.deleted_at IS NULL');
     if (tenantId) query.andWhere('user.tenant_id = :tenantId', { tenantId });

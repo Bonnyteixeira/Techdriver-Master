@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Users, UserCheck, UserX, UserPlus, Building2, Briefcase, Wifi, LogIn } from "lucide-react";
+import { Users, UserCheck, UserX, UserPlus, Building2, Briefcase, ShieldCheck, LogIn } from "lucide-react";
 import {
   departamentosService, Departamento,
   funcoesService, Funcao,
   funcionariosService, Funcionario,
-  gerarSessoesAcesso,
 } from "../../../services/recursos-humanos-mock.service";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -18,6 +17,11 @@ function isHoje(iso: string): boolean {
   const d = new Date(iso), h = new Date();
   return d.getFullYear() === h.getFullYear() && d.getMonth() === h.getMonth() && d.getDate() === h.getDate();
 }
+
+const STATUS_ACESSO_LABEL: Record<string, string> = {
+  ATIVO: "Ativo", BLOQUEADO: "Bloqueado", CONVITE_ENVIADO: "Convite Enviado",
+  AGUARDANDO_PRIMEIRO_ACESSO: "Aguardando 1º Acesso", INATIVO: "Sem Acesso",
+};
 
 function dentroDeDias(iso: string, dias: number): boolean {
   return Date.now() - new Date(iso).getTime() <= dias * 24 * 3600 * 1000;
@@ -65,13 +69,13 @@ const RecursosHumanosDashboard: React.FC = () => {
     }).finally(() => setLoading(false));
   }, [rede.tenantId]);
 
-  const sessoes = useMemo(() => gerarSessoesAcesso(funcionarios), [funcionarios]);
+  const comAcesso = useMemo(() => funcionarios.filter((f) => f.possuiAcesso), [funcionarios]);
 
   const ativos = funcionarios.filter((f) => f.status === "ATIVO").length;
   const inativos = funcionarios.filter((f) => f.status === "INATIVO").length;
   const novosCadastros = funcionarios.filter((f) => dentroDeDias(f.criadoEm, 30)).length;
-  const usuariosOnline = sessoes.filter((s) => s.status === "ONLINE").length;
-  const acessosHoje = sessoes.filter((s) => isHoje(s.dataHora)).length;
+  const acessosAtivos = comAcesso.filter((f) => f.statusAcesso === "ATIVO").length;
+  const acessosHoje = comAcesso.filter((f) => f.ultimoAcesso && isHoje(f.ultimoAcesso)).length;
 
   const nomeDepartamento = useMemo(() => new Map(departamentos.map((d) => [d.id, d.nome])), [departamentos]);
   const nomeFuncao = useMemo(() => new Map(funcoes.map((f) => [f.id, f.nome])), [funcoes]);
@@ -95,7 +99,18 @@ const RecursosHumanosDashboard: React.FC = () => {
   }, [funcionarios, nomeFuncao]);
 
   const graficoEvolucao = useMemo(() => evolucaoPorPeriodo(funcionarios.map((f) => f.criadoEm), periodo), [funcionarios, periodo]);
-  const graficoAcessos = useMemo(() => evolucaoPorPeriodo(sessoes.map((s) => s.dataHora), "7 Dias"), [sessoes]);
+
+  // Distribuição real por status de acesso (snapshot atual) — substitui o antigo
+  // gráfico de "acessos nos últimos 7 dias", que dependia de um histórico de sessões
+  // que nunca existiu de verdade (só era simulado no protótipo local).
+  const graficoStatusAcesso: BarDatum[] = useMemo(() => {
+    const contagem = new Map<string, number>();
+    comAcesso.forEach((f) => {
+      const label = STATUS_ACESSO_LABEL[f.statusAcesso] ?? f.statusAcesso;
+      contagem.set(label, (contagem.get(label) ?? 0) + 1);
+    });
+    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#3C82FF" })).sort((a, b) => b.value - a.value);
+  }, [comAcesso]);
 
   return (
     <div className="space-y-4 p-6 text-white">
@@ -110,7 +125,7 @@ const RecursosHumanosDashboard: React.FC = () => {
         <StatTile icon={<UserPlus size={18} />} label="Novos Cadastros" value={loading ? "—" : novosCadastros} accent="text-sky-400" />
         <StatTile icon={<Building2 size={18} />} label="Departamentos" value={loading ? "—" : departamentos.length} accent="text-purple-400" />
         <StatTile icon={<Briefcase size={18} />} label="Funções Cadastr." value={loading ? "—" : funcoes.length} accent="text-amber-400" />
-        <StatTile icon={<Wifi size={18} />} label="Usuários Online" value={loading ? "—" : usuariosOnline} accent="text-emerald-400" />
+        <StatTile icon={<ShieldCheck size={18} />} label="Acessos Ativos" value={loading ? "—" : acessosAtivos} accent="text-emerald-400" />
         <StatTile icon={<LogIn size={18} />} label="Acessos Hoje" value={loading ? "—" : acessosHoje} accent="text-[#3C82FF]" />
       </div>
 
@@ -138,8 +153,8 @@ const RecursosHumanosDashboard: React.FC = () => {
         >
           {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoEvolucao} formatValue={(v) => `${v} cadastros`} />}
         </SectionCard>
-        <SectionCard title="Acessos ao Sistema" description="Últimos 7 dias.">
-          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoAcessos} formatValue={(v) => `${v} acessos`} />}
+        <SectionCard title="Acessos ao Sistema" description="Distribuição atual por status, entre funcionários com acesso.">
+          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : graficoStatusAcesso.length === 0 ? <p className="py-8 text-center text-sm text-neutral-500">Nenhum funcionário com acesso ao sistema ainda.</p> : <MiniBarChart data={graficoStatusAcesso} formatValue={(v) => `${v} usuário(s)`} />}
         </SectionCard>
       </div>
     </div>

@@ -167,3 +167,28 @@ export function templateSaqueSolicitado(
       <p>Caso não tenha solicitado este saque, entre em contato com o suporte imediatamente.</p>
     </div>`);
 }
+
+/* ─── Credenciais de acesso (Recursos Humanos) ───────────────────────────── */
+export function templateCredenciaisFuncionario(nome: string, login: string, senha: string, loginUrl: string): string {
+  return base(`
+    <div class="body">
+      <p class="hi">Bem-vindo(a), ${nome}!</p>
+      <p>Um acesso à plataforma TechDriver foi criado para você. Use as credenciais abaixo para o seu primeiro login.</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+        <tr>
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Login</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;font-family:monospace;text-align:right;">${login}</td>
+        </tr>
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Senha Temporária</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;font-family:monospace;text-align:right;">${senha}</td>
+        </tr>
+      </table>
+      <div style="text-align:center;margin:32px 0;">
+        <a href="${loginUrl}" class="btn">Acessar a Plataforma</a>
+      </div>
+      <p style="margin-top:24px;font-size:13px;color:#6b7280;">
+        Por segurança, a troca desta senha será obrigatória no primeiro login. Se você não esperava este e-mail, entre em contato com o administrador da sua franquia.
+      </p>
+    </div>`);
+}

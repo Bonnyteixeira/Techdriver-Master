@@ -1,32 +1,19 @@
-// Módulo Recursos Humanos: gestão de colaboradores, departamentos, funções e
-// controle de acessos/permissões da plataforma. Não existe um conceito de RH
-// nem de permissão granular no backend (RBAC atual é só o enum Role) — tudo
-// aqui é local/localStorage, mesmo padrão já usado em Central de Atendimento,
-// Diárias (Financeiro) e Boletos (Pagamentos).
-
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
+// Módulo Recursos Humanos: departamentos, funções/cargos, funcionários e controle
+// de acessos — real (backend/src/hr). "Acesso ao Sistema" cria um usuário de login
+// de verdade (backend/src/users) quando possuiAcesso=true — decisão de produto: a
+// tela sempre prometeu isso ("um usuário será criado automaticamente"), então não
+// fazia sentido continuar simulado. Perfis globais (Suporte/Financeiro/Auditor) só
+// podem ser concedidos por funcionários da própria Matriz — o backend rejeita se
+// uma franquia tentar conceder um desses (vazaria acesso à rede inteira).
+// Configurações (políticas de senha/sessão/2FA) continuam locais: não existe hoje
+// infraestrutura de enforcement configurável por tenant para essas políticas.
+import api from "./api";
 
 const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
 
-function hashSeed(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return h;
-}
-
 /* ─── Permissões: estrutura dos módulos do sistema ──────────────────────── */
+// Puramente client-side (taxonomia de módulos/itens usada pelo formulário de
+// permissões) — não depende de nenhum endpoint.
 
 export interface AcaoPermissao { key: string; label: string; }
 export interface ModuloPermissao { key: string; label: string; acoes: AcaoPermissao[]; }
@@ -105,46 +92,18 @@ export function contarPermissoesAtivas(p: PermissoesState): { ativas: number; to
 }
 
 /* ─── Perfis de acesso disponíveis na aba "Acesso ao Sistema" ───────────── */
+// SUPPORT_ADMIN/FINANCIAL_ADMIN/AUDITOR_ADMIN são globais (Matriz) no RBAC real —
+// o backend rejeita a concessão se o funcionário for de uma franquia específica.
 
 export interface PerfilAcesso { key: string; label: string; }
 export const PERFIS_ACESSO: PerfilAcesso[] = [
   { key: "TENANT_ADMIN", label: "Administrador da Franquia" },
   { key: "MANAGER", label: "Gestor" },
-  { key: "SUPPORT_ADMIN", label: "Suporte" },
-  { key: "FINANCIAL_ADMIN", label: "Financeiro" },
-  { key: "AUDITOR_ADMIN", label: "Auditor" },
+  { key: "SUPPORT_ADMIN", label: "Suporte (Matriz)" },
+  { key: "FINANCIAL_ADMIN", label: "Financeiro (Matriz)" },
+  { key: "AUDITOR_ADMIN", label: "Auditor (Matriz)" },
   { key: "COLABORADOR", label: "Colaborador" },
 ];
-
-/* ─── Auditoria (log global de ações do módulo) ─────────────────────────── */
-
-export interface LogAuditoria {
-  id: string;
-  tenantId: string;
-  dataHora: string;
-  autor: string;
-  acao: string;
-  modulo: string;
-  registroAfetado: string;
-}
-
-const KEY_AUDITORIA = "techdriver-rh-auditoria";
-
-function registrarAuditoria(entry: Omit<LogAuditoria, "id" | "dataHora">): void {
-  const novo: LogAuditoria = { ...entry, id: genId("audit"), dataHora: new Date().toISOString() };
-  const all = readList<LogAuditoria>(KEY_AUDITORIA);
-  all.unshift(novo);
-  writeList(KEY_AUDITORIA, all.slice(0, 500));
-}
-
-export const auditoriaService = {
-  async list(tenantId?: string): Promise<LogAuditoria[]> {
-    await delay();
-    const all = readList<LogAuditoria>(KEY_AUDITORIA);
-    return (tenantId ? all.filter((a) => a.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime());
-  },
-};
 
 /* ─── Departamentos ──────────────────────────────────────────────────────── */
 
@@ -157,39 +116,23 @@ export interface Departamento {
   criadoEm: string;
 }
 
-const KEY_DEPARTAMENTOS = "techdriver-rh-departamentos";
-
 export const departamentosService = {
   async list(tenantId?: string): Promise<Departamento[]> {
-    await delay();
-    const all = readList<Departamento>(KEY_DEPARTAMENTOS);
-    return tenantId ? all.filter((d) => d.tenantId === tenantId) : all;
+    const { data } = await api.get("/hr/departamentos", tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
-  async create(payload: Omit<Departamento, "id" | "criadoEm">, autor = "Sistema"): Promise<Departamento> {
-    await delay();
-    const novo: Departamento = { ...payload, id: genId("depto"), criadoEm: new Date().toISOString() };
-    const all = readList<Departamento>(KEY_DEPARTAMENTOS);
-    all.unshift(novo);
-    writeList(KEY_DEPARTAMENTOS, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: `Cadastrou o departamento "${novo.nome}"`, modulo: "Departamentos", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<Departamento, "id" | "criadoEm">, _autor = "Sistema"): Promise<Departamento> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post("/hr/departamentos", body, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
-  async update(id: string, payload: Partial<Departamento>, autor = "Sistema"): Promise<Departamento | null> {
-    await delay();
-    const all = readList<Departamento>(KEY_DEPARTAMENTOS);
-    const idx = all.findIndex((d) => d.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_DEPARTAMENTOS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Atualizou o departamento "${all[idx].nome}"`, modulo: "Departamentos", registroAfetado: all[idx].nome });
-    return all[idx];
+  async update(id: string, payload: Partial<Departamento>, _autor = "Sistema"): Promise<Departamento | null> {
+    const { tenantId: _tenantId, ...body } = payload;
+    const { data } = await api.patch(`/hr/departamentos/${id}`, body);
+    return data.data;
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<Departamento>(KEY_DEPARTAMENTOS);
-    const alvo = all.find((d) => d.id === id);
-    writeList(KEY_DEPARTAMENTOS, all.filter((d) => d.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: `Excluiu o departamento "${alvo.nome}"`, modulo: "Departamentos", registroAfetado: alvo.nome });
+  async remove(id: string, _autor = "Sistema"): Promise<void> {
+    await api.delete(`/hr/departamentos/${id}`);
   },
 };
 
@@ -209,50 +152,27 @@ export interface Funcao {
   criadoEm: string;
 }
 
-const KEY_FUNCOES = "techdriver-rh-funcoes";
-
 export const funcoesService = {
   async list(tenantId?: string): Promise<Funcao[]> {
-    await delay();
-    const all = readList<Funcao>(KEY_FUNCOES);
-    return tenantId ? all.filter((f) => f.tenantId === tenantId) : all;
+    const { data } = await api.get("/hr/funcoes", tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
-  async create(payload: Omit<Funcao, "id" | "criadoEm">, autor = "Sistema"): Promise<Funcao> {
-    await delay();
-    const novo: Funcao = { ...payload, id: genId("funcao"), criadoEm: new Date().toISOString() };
-    const all = readList<Funcao>(KEY_FUNCOES);
-    all.unshift(novo);
-    writeList(KEY_FUNCOES, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: `Cadastrou a função "${novo.nome}"`, modulo: "Funções e Cargos", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<Funcao, "id" | "criadoEm">, _autor = "Sistema"): Promise<Funcao> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post("/hr/funcoes", body, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
-  async update(id: string, payload: Partial<Funcao>, autor = "Sistema"): Promise<Funcao | null> {
-    await delay();
-    const all = readList<Funcao>(KEY_FUNCOES);
-    const idx = all.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_FUNCOES, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Atualizou a função "${all[idx].nome}"`, modulo: "Funções e Cargos", registroAfetado: all[idx].nome });
-    return all[idx];
+  async update(id: string, payload: Partial<Funcao>, _autor = "Sistema"): Promise<Funcao | null> {
+    const { tenantId: _tenantId, ...body } = payload;
+    const { data } = await api.patch(`/hr/funcoes/${id}`, body);
+    return data.data;
   },
-  async duplicar(id: string, autor = "Sistema"): Promise<Funcao | null> {
-    await delay();
-    const all = readList<Funcao>(KEY_FUNCOES);
-    const origem = all.find((f) => f.id === id);
-    if (!origem) return null;
-    const copia: Funcao = { ...origem, id: genId("funcao"), nome: `${origem.nome} (Cópia)`, criadoEm: new Date().toISOString(), permissoesPadrao: clonarPermissoes(origem.permissoesPadrao) };
-    all.unshift(copia);
-    writeList(KEY_FUNCOES, all);
-    registrarAuditoria({ tenantId: copia.tenantId, autor, acao: `Duplicou a função "${origem.nome}"`, modulo: "Funções e Cargos", registroAfetado: copia.nome });
-    return copia;
+  async duplicar(id: string, _autor = "Sistema"): Promise<Funcao | null> {
+    const { data } = await api.post(`/hr/funcoes/${id}/duplicate`);
+    return data.data;
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<Funcao>(KEY_FUNCOES);
-    const alvo = all.find((f) => f.id === id);
-    writeList(KEY_FUNCOES, all.filter((f) => f.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: `Excluiu a função "${alvo.nome}"`, modulo: "Funções e Cargos", registroAfetado: alvo.nome });
+  async remove(id: string, _autor = "Sistema"): Promise<void> {
+    await api.delete(`/hr/funcoes/${id}`);
   },
 };
 
@@ -311,146 +231,66 @@ export interface Funcionario {
   criadoEm: string;
 }
 
-const KEY_FUNCIONARIOS = "techdriver-rh-funcionarios";
-
-function gerarSenhaTemporaria(): string {
-  return `Td${Math.random().toString(36).slice(2, 6)}${Math.floor(Math.random() * 90 + 10)}!`;
+// Datas (date columns do Postgres) já vêm como "YYYY-MM-DD" da API, mas normaliza
+// por segurança caso algum dia venham como timestamp completo. senhaGerada (nome
+// real da API) é mapeado pra senhaTemporaria — nome que o Formulario.tsx já lê.
+function normalizarFuncionario(raw: any): Funcionario {
+  return {
+    ...raw,
+    dataNascimento: raw.dataNascimento ? String(raw.dataNascimento).slice(0, 10) : raw.dataNascimento,
+    dataAdmissao: raw.dataAdmissao ? String(raw.dataAdmissao).slice(0, 10) : raw.dataAdmissao,
+    senhaTemporaria: raw.senhaGerada ?? null,
+  };
 }
 
 export const funcionariosService = {
   async list(tenantId?: string): Promise<Funcionario[]> {
-    await delay();
-    const all = readList<Funcionario>(KEY_FUNCIONARIOS);
-    return tenantId ? all.filter((f) => f.tenantId === tenantId) : all;
+    const { data } = await api.get("/hr/funcionarios", tenantId ? { params: { tenantId } } : undefined);
+    return (data.data as any[]).map(normalizarFuncionario);
   },
   async get(id: string): Promise<Funcionario | null> {
-    await delay();
-    return readList<Funcionario>(KEY_FUNCIONARIOS).find((f) => f.id === id) ?? null;
-  },
-  async create(payload: Omit<Funcionario, "id" | "criadoEm" | "statusAcesso" | "senhaTemporaria"> & { statusAcesso?: StatusAcesso }, autor = "Sistema"): Promise<Funcionario> {
-    await delay();
-    const senhaTemporaria = payload.possuiAcesso ? gerarSenhaTemporaria() : null;
-    const novo: Funcionario = {
-      ...payload,
-      id: genId("func"),
-      criadoEm: new Date().toISOString(),
-      statusAcesso: payload.possuiAcesso ? "CONVITE_ENVIADO" : "INATIVO",
-      senhaTemporaria,
-    };
-    const all = readList<Funcionario>(KEY_FUNCIONARIOS);
-    all.unshift(novo);
-    writeList(KEY_FUNCIONARIOS, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: `Cadastrou o funcionário "${novo.nome}"`, modulo: "Funcionários", registroAfetado: novo.nome });
-    if (novo.possuiAcesso) {
-      registrarAuditoria({ tenantId: novo.tenantId, autor, acao: `Criou acesso ao sistema e enviou credenciais para "${novo.nome}"`, modulo: "Funcionários", registroAfetado: novo.nome });
+    try {
+      const { data } = await api.get(`/hr/funcionarios/${id}`);
+      return normalizarFuncionario(data.data);
+    } catch {
+      return null;
     }
-    return novo;
   },
-  async update(id: string, payload: Partial<Funcionario>, autor = "Sistema"): Promise<Funcionario | null> {
-    await delay();
-    const all = readList<Funcionario>(KEY_FUNCIONARIOS);
-    const idx = all.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    const antes = all[idx];
-    const permissoesAlteradas = payload.permissoes && JSON.stringify(payload.permissoes) !== JSON.stringify(antes.permissoes);
-    all[idx] = { ...antes, ...payload };
-    writeList(KEY_FUNCIONARIOS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Atualizou os dados do funcionário "${all[idx].nome}"`, modulo: "Funcionários", registroAfetado: all[idx].nome });
-    if (permissoesAlteradas) {
-      registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Alterou as permissões de "${all[idx].nome}"`, modulo: "Permissões", registroAfetado: all[idx].nome });
-    }
-    return all[idx];
+  async create(payload: Omit<Funcionario, "id" | "criadoEm" | "statusAcesso" | "senhaTemporaria"> & { statusAcesso?: StatusAcesso; senhaManual?: string }, _autor = "Sistema"): Promise<Funcionario> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post("/hr/funcionarios", body, tenantId ? { params: { tenantId } } : undefined);
+    return normalizarFuncionario(data.data);
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<Funcionario>(KEY_FUNCIONARIOS);
-    const alvo = all.find((f) => f.id === id);
-    writeList(KEY_FUNCIONARIOS, all.filter((f) => f.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: `Excluiu o funcionário "${alvo.nome}"`, modulo: "Funcionários", registroAfetado: alvo.nome });
+  async update(id: string, payload: Partial<Funcionario>, _autor = "Sistema"): Promise<Funcionario | null> {
+    const { tenantId: _tenantId, ...body } = payload;
+    const { data } = await api.patch(`/hr/funcionarios/${id}`, body);
+    return normalizarFuncionario(data.data);
   },
-  async bloquear(id: string, autor = "Sistema"): Promise<Funcionario | null> {
-    await delay();
-    const all = readList<Funcionario>(KEY_FUNCIONARIOS);
-    const idx = all.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], statusAcesso: "BLOQUEADO" };
-    writeList(KEY_FUNCIONARIOS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Bloqueou o acesso de "${all[idx].nome}"`, modulo: "Controle de Acessos", registroAfetado: all[idx].nome });
-    return all[idx];
+  async remove(id: string, _autor = "Sistema"): Promise<void> {
+    await api.delete(`/hr/funcionarios/${id}`);
   },
-  async desbloquear(id: string, autor = "Sistema"): Promise<Funcionario | null> {
-    await delay();
-    const all = readList<Funcionario>(KEY_FUNCIONARIOS);
-    const idx = all.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], statusAcesso: "ATIVO" };
-    writeList(KEY_FUNCIONARIOS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Desbloqueou o acesso de "${all[idx].nome}"`, modulo: "Controle de Acessos", registroAfetado: all[idx].nome });
-    return all[idx];
+  async bloquear(id: string, _autor = "Sistema"): Promise<Funcionario | null> {
+    const { data } = await api.post(`/hr/funcionarios/${id}/bloquear`);
+    return normalizarFuncionario(data.data);
   },
-  async resetarSenha(id: string, autor = "Sistema"): Promise<Funcionario | null> {
-    await delay();
-    const all = readList<Funcionario>(KEY_FUNCIONARIOS);
-    const idx = all.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], senhaTemporaria: gerarSenhaTemporaria(), statusAcesso: "AGUARDANDO_PRIMEIRO_ACESSO" };
-    writeList(KEY_FUNCIONARIOS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Resetou a senha de "${all[idx].nome}"`, modulo: "Controle de Acessos", registroAfetado: all[idx].nome });
-    return all[idx];
+  async desbloquear(id: string, _autor = "Sistema"): Promise<Funcionario | null> {
+    const { data } = await api.post(`/hr/funcionarios/${id}/desbloquear`);
+    return normalizarFuncionario(data.data);
   },
-  async reenviarCredenciais(id: string, autor = "Sistema"): Promise<Funcionario | null> {
-    await delay();
-    const all = readList<Funcionario>(KEY_FUNCIONARIOS);
-    const idx = all.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: `Reenviou credenciais de acesso para "${all[idx].nome}"`, modulo: "Controle de Acessos", registroAfetado: all[idx].nome });
-    return all[idx];
+  async resetarSenha(id: string, _autor = "Sistema"): Promise<Funcionario | null> {
+    const { data } = await api.post(`/hr/funcionarios/${id}/resetar-senha`);
+    return normalizarFuncionario(data.data);
+  },
+  async reenviarCredenciais(id: string, _autor = "Sistema"): Promise<Funcionario | null> {
+    const { data } = await api.post(`/hr/funcionarios/${id}/reenviar-credenciais`);
+    return normalizarFuncionario(data.data);
   },
 };
 
-/* ─── Controle de Acessos (sessões) ──────────────────────────────────────── */
-// Derivado dos funcionários com acesso ao sistema — dados determinísticos
-// (mesmo id gera sempre o mesmo resultado), sem depender de uma lista própria
-// em localStorage, mesmo padrão de `gerarDiarias` em financeiro-mock.service.
-
-export type StatusSessao = "ONLINE" | "OFFLINE" | "BLOQUEADO";
-
-export interface SessaoAcesso {
-  id: string;
-  tenantId: string;
-  funcionarioId: string;
-  funcionarioNome: string;
-  ip: string;
-  dispositivo: string;
-  dataHora: string;
-  status: StatusSessao;
-}
-
-const DISPOSITIVOS_MOCK = ["Windows · Chrome", "macOS · Safari", "Android · App", "iOS · App", "Windows · Edge", "Linux · Firefox"];
-
-export function gerarSessoesAcesso(funcionarios: Funcionario[]): SessaoAcesso[] {
-  return funcionarios
-    .filter((f) => f.possuiAcesso)
-    .map((f) => {
-      const seed = hashSeed(f.id);
-      const bloqueado = f.statusAcesso === "BLOQUEADO";
-      const online = !bloqueado && seed % 3 === 0;
-      const horasAtras = seed % 72;
-      const dataHora = new Date(Date.now() - horasAtras * 3600 * 1000).toISOString();
-      return {
-        id: `sessao-${f.id}`,
-        tenantId: f.tenantId,
-        funcionarioId: f.id,
-        funcionarioNome: f.nome,
-        ip: `${10 + (seed % 200)}.${(seed >> 3) % 255}.${(seed >> 5) % 255}.${(seed >> 7) % 255}`,
-        dispositivo: DISPOSITIVOS_MOCK[seed % DISPOSITIVOS_MOCK.length],
-        dataHora,
-        status: bloqueado ? "BLOQUEADO" : online ? "ONLINE" : "OFFLINE",
-      };
-    });
-}
-
 /* ─── Configurações do módulo ────────────────────────────────────────────── */
+// Continua local: políticas de senha/sessão/2FA/tentativas de login não têm
+// infraestrutura de enforcement configurável por tenant no backend hoje — ligar
+// isso de verdade exigiria mudanças na autenticação em si (fora do escopo de RH).
 
 export interface ConfiguracoesRH {
   forcarTrocaSenhaPrimeiroAcesso: boolean;

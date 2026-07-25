@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
@@ -7,6 +7,7 @@ import { UsersService } from '../users/users.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { EmailService } from '../email/email.service';
 import { MfaService } from './mfa.service';
+import { UserStatus } from '../users/entities/user.entity';
 
 @Injectable()
 export class AuthService {
@@ -27,6 +28,13 @@ export class AuthService {
   }
 
   async login(user: any) {
+    // Bloqueio/inatividade de conta (ex.: "Bloquear Acesso" no módulo de Recursos
+    // Humanos) precisa impedir login de verdade — antes desta checagem, User.status
+    // era gravado mas nunca lido no fluxo de autenticação, então bloquear alguém
+    // não tinha efeito nenhum na prática.
+    if (user.status === UserStatus.BLOQUEADO) throw new ForbiddenException('Sua conta está bloqueada. Fale com o administrador.');
+    if (user.status === UserStatus.INATIVO) throw new ForbiddenException('Sua conta está inativa.');
+
     // RN-SEC-005: se MFA ativo, exige código TOTP antes de emitir tokens
     if (user.mfaEnabled) {
       const tempToken = await this.jwtService.signAsync(

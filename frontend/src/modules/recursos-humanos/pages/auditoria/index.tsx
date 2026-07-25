@@ -4,9 +4,11 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { RHPageHeader, RHTopNav } from "../../components/shared";
 
-// Recursos Humanos ainda não tem backend real (Fase 3 do doc/ROADMAP.md) — a
-// lista fica honestamente vazia em vez de simular eventos que nunca
-// aconteceram, até o módulo ganhar entidades/migrations reais.
+// backend/src/hr real — ações de departamentos/funções/funcionários gravam em
+// audit_logs (resource: 'hr', ver HrService.audit). GET /audit-logs (usado por
+// AuditoriaConsolidada) é restrito a MASTER_ADMIN/SUPER_ADMIN/AUDITOR_ADMIN — mesma
+// limitação já aceita por todo módulo que reaproveita este componente (Jurídico &
+// Contratos, Marketplace, Corporativo etc.): TENANT_ADMIN/MANAGER não veem esta aba.
 const Auditoria: React.FC = () => {
   const rede = useRedeVisao();
   return (
@@ -16,10 +18,10 @@ const Auditoria: React.FC = () => {
       <RedeVisaoBar />
       <AuditoriaConsolidada
         tenantId={rede.tenantId}
-        resource="recursos_humanos"
+        resource="hr"
         defaultModuloLabel="RH"
         exportFileName="auditoria-rh"
-        emptyMessage="Recursos Humanos ainda não tem backend real (Fase 3) — nenhum evento de auditoria para mostrar ainda."
+        emptyMessage="Nenhum evento de auditoria encontrado para o período/filtro selecionado."
       />
     </div>
   );

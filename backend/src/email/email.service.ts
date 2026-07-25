@@ -6,6 +6,7 @@ import {
   templateCorridaFinalizada,
   templateSaqueSolicitado,
   templateResetSenha,
+  templateCredenciaisFuncionario,
 } from './email.templates';
 
 @Injectable()
@@ -81,6 +82,14 @@ export class EmailService {
       to,
       'Redefinição de senha — TechDriver',
       templateResetSenha(nome, resetUrl),
+    );
+  }
+
+  async credenciaisFuncionario(to: string, nome: string, login: string, senha: string, loginUrl: string): Promise<void> {
+    await this.send(
+      to,
+      'Bem-vindo à Plataforma TechDriver — suas credenciais de acesso',
+      templateCredenciaisFuncionario(nome, login, senha, loginUrl),
     );
   }
 }
