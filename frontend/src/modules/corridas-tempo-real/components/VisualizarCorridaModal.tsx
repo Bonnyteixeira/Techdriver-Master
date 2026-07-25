@@ -6,10 +6,14 @@ import { buscarVeiculo, Veiculo } from "../../../services/veiculos.service";
 import { settingsService } from "../../../services/settings.service";
 import { CorridaStatusBadge } from "./shared";
 import CorridaTrajetoMap from "./CorridaTrajetoMap";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
-const InfoCard = ({ label, value }: { label: string; value: React.ReactNode }) => (
+const InfoCard = ({ label, value, helpKey }: { label: string; value: React.ReactNode; helpKey?: string }) => (
   <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
-    <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">{label}</p>
+    <p className="flex items-center gap-1.5 text-xs uppercase tracking-[0.15em] text-neutral-500">
+      {label}
+      {helpKey && <GlobalHelp helpKey={helpKey} />}
+    </p>
     <p className="mt-1 text-sm text-neutral-200">{value ?? "—"}</p>
   </div>
 );
@@ -89,8 +93,8 @@ const VisualizarCorridaModal: React.FC<VisualizarCorridaModalProps> = ({ corrida
             <Bloco title="Trajeto">
               <InfoCard label="Origem" value={corrida.origemEndereco} />
               <InfoCard label="Destino" value={corrida.destinoEndereco} />
-              <InfoCard label="Distância" value={corrida.distanciaKm != null ? `${corrida.distanciaKm.toFixed(1)} km` : "—"} />
-              <InfoCard label="Duração" value={corrida.duracaoMinutos != null ? `${corrida.duracaoMinutos} min` : "—"} />
+              <InfoCard label="Distância" value={corrida.distanciaKm != null ? `${corrida.distanciaKm.toFixed(1)} km` : "—"} helpKey="corridas.distancia" />
+              <InfoCard label="Duração" value={corrida.duracaoMinutos != null ? `${corrida.duracaoMinutos} min` : "—"} helpKey="corridas.tempo" />
             </Bloco>
 
             <div>

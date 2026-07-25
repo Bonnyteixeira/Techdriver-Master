@@ -251,7 +251,7 @@ const MotoristaForm: React.FC<MotoristaFormProps> = ({ initialValue, onSubmit, o
       </SectionCard>
 
       {/* CARD 06 — STATUS */}
-      <SectionCard title="Status">
+      <SectionCard title="Status" helpKey="motoristas.status">
         <div className="flex flex-wrap gap-3">
           {(["ATIVO", "INATIVO", "PENDENTE"] as MotoristaStatus[]).map((s) => (
             <label key={s} className={`flex flex-1 min-w-[140px] cursor-pointer items-center gap-2 rounded-xl border px-4 py-2.5 text-sm transition ${form.status === s ? "border-blue-500 bg-blue-500/10 text-white" : "border-neutral-700 bg-neutral-950 text-neutral-300"}`}>

@@ -68,7 +68,7 @@ const Aprovacoes: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <PassageirosPageHeader title="Aprovações" subtitle="Central de validação dos novos cadastros de passageiros." back />
+      <PassageirosPageHeader title="Aprovações" subtitle="Central de validação dos novos cadastros de passageiros." helpKey="passageiros.aprovacoes" back />
       <PassageirosTopNav />
       <RedeVisaoBar />
 

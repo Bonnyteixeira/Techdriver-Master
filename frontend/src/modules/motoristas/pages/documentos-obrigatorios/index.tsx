@@ -75,6 +75,7 @@ const DocumentosObrigatorios: React.FC = () => {
       <MotoristasPageHeader
         title="Documentos Obrigatórios"
         subtitle="Defina quais documentos serão exigidos no aplicativo do motorista."
+        helpKey="motoristas.documentos_obrigatorios"
         back
         actions={<button onClick={abrirNovo} className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={16} /> Novo Documento</button>}
       />

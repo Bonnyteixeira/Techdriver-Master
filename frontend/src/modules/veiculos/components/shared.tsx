@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { VeiculoStatus } from "../../../services/veiculos.service";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -60,9 +61,12 @@ export const VeiculosPageHeader: React.FC<{ title: string; subtitle?: React.Reac
 
 /* ─── Card de seção (formulários) ──────────────────────────────────────── */
 
-export const SectionCard: React.FC<{ title: string; description?: string; children: React.ReactNode }> = ({ title, description, children }) => (
+export const SectionCard: React.FC<{ title: string; description?: string; children: React.ReactNode; helpKey?: string }> = ({ title, description, children, helpKey }) => (
   <section className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-    <h2 className="text-lg font-semibold text-white">{title}</h2>
+    <h2 className="flex items-center gap-1.5 text-lg font-semibold text-white">
+      {title}
+      {helpKey && <GlobalHelp helpKey={helpKey} />}
+    </h2>
     {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
     <div className="mt-3.5">{children}</div>
   </section>

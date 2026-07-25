@@ -149,7 +149,7 @@ const CorridasDashboard: React.FC = () => {
         <StatTile icon={<Calendar size={16} />} label="Corridas Hoje" value={loading ? "—" : corridasHoje} accent="text-sky-400" />
         <StatTile icon={<Clock size={16} />} label="Em Andamento" value={loading ? "—" : stats.emAndamento} accent="text-amber-400" />
         <StatTile icon={<CheckCircle2 size={16} />} label="Finalizadas" value={loading ? "—" : stats.finalizadas} accent="text-emerald-400" />
-        <StatTile icon={<XCircle size={16} />} label="Canceladas" value={loading ? "—" : stats.canceladas} accent="text-red-400" />
+        <StatTile icon={<XCircle size={16} />} label="Canceladas" value={loading ? "—" : stats.canceladas} accent="text-red-400" helpKey="corridas.canceladas" />
         <StatTile icon={<Calendar size={16} />} label="Agendadas" value={loading ? "—" : agendadasCount} accent="text-purple-400" />
         <StatTile icon={<Timer size={16} />} label="Tempo Médio de Atendimento" value={loading ? "—" : `${tempoMedioAtendimento} min`} accent="text-orange-400" />
         <StatTile icon={<MapPin size={16} />} label="Tempo Médio de Viagem" value={loading ? "—" : `${tempoMedioViagem} min`} accent="text-cyan-400" />

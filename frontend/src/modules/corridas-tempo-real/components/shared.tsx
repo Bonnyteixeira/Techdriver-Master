@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { CorridaStatus } from "../../../services/corridas.service";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -71,11 +72,14 @@ export const SectionCard: React.FC<{ title: string; description?: string; childr
 
 /* ─── Tile compacto de estatística ─────────────────────────────────────── */
 
-export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string }> = ({ icon, label, value, accent = "text-[#0055FF]" }) => (
+export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string; helpKey?: string }> = ({ icon, label, value, accent = "text-[#0055FF]", helpKey }) => (
   <div className="rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
     <div className="flex items-center gap-2 text-neutral-500">
       <span className={accent}>{icon}</span>
-      <p className="text-[11px] uppercase leading-tight tracking-[0.1em]">{label}</p>
+      <p className="flex items-center gap-1 text-[11px] uppercase leading-tight tracking-[0.1em]">
+        {label}
+        {helpKey && <GlobalHelp helpKey={helpKey} />}
+      </p>
     </div>
     <p className="mt-1 break-words text-base font-bold leading-snug text-white">{value}</p>
   </div>

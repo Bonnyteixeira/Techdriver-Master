@@ -70,6 +70,7 @@ const BloqueiosSuspensoes: React.FC = () => {
       <MotoristasPageHeader
         title="Bloqueios e Suspensões"
         subtitle="Central disciplinar dos motoristas da rede."
+        helpKey="motoristas.bloqueios_suspensoes"
         back
         actions={<button onClick={abrirNovo} className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={16} /> Nova Ação</button>}
       />

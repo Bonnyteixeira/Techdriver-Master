@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft, Star } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { PassageiroStatus } from "../../../services/passageiros.service";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -41,7 +42,7 @@ export const PassageirosTopNav: React.FC = () => (
 
 /* ─── Cabeçalho padrão das subpáginas ───────────────────────────────────── */
 
-export const PassageirosPageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode }> = ({ title, subtitle, back, actions }) => {
+export const PassageirosPageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode; helpKey?: string }> = ({ title, subtitle, back, actions, helpKey }) => {
   const navigate = useNavigate();
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -51,7 +52,10 @@ export const PassageirosPageHeader: React.FC<{ title: string; subtitle?: React.R
             <ArrowLeft size={14} /> Voltar
           </button>
         )}
-        <h1 className="text-2xl font-bold text-white">{title}</h1>
+        <h1 className="flex items-center gap-1.5 text-2xl font-bold text-white">
+          {title}
+          {helpKey && <GlobalHelp helpKey={helpKey} />}
+        </h1>
         {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -61,9 +65,12 @@ export const PassageirosPageHeader: React.FC<{ title: string; subtitle?: React.R
 
 /* ─── Card de seção (formulários) ──────────────────────────────────────── */
 
-export const SectionCard: React.FC<{ title: string; description?: string; children: React.ReactNode }> = ({ title, description, children }) => (
+export const SectionCard: React.FC<{ title: string; description?: string; children: React.ReactNode; helpKey?: string }> = ({ title, description, children, helpKey }) => (
   <section className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-    <h2 className="text-lg font-semibold text-white">{title}</h2>
+    <h2 className="flex items-center gap-1.5 text-lg font-semibold text-white">
+      {title}
+      {helpKey && <GlobalHelp helpKey={helpKey} />}
+    </h2>
     {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
     <div className="mt-3.5">{children}</div>
   </section>

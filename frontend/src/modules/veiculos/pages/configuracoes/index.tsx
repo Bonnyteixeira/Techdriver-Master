@@ -49,7 +49,7 @@ const ConfiguracoesVeiculos: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Documentação">
+        <SectionCard title="Documentação" helpKey="veiculos.documentacao">
           <div className="space-y-3">
             <CheckRow label="Controlar Vencimento" checked={config.controlarVencimento} onChange={(v) => update("controlarVencimento", v)} />
             <div className="space-y-1.5">

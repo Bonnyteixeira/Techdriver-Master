@@ -10,6 +10,7 @@ import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import VisualizarVeiculoModal from "../components/VisualizarVeiculoModal";
 import { useToast } from "../../../components/ui/toast";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 const STATUS_FILTROS: { value: VeiculoStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -152,7 +153,10 @@ const VeiculosListagem: React.FC = () => {
             </select>
           </div>
           <div className="w-full space-y-1.5 sm:w-40">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Status</label>
+            <label className="flex items-center gap-1.5 text-xs uppercase tracking-[0.15em] text-neutral-400">
+              Status
+              <GlobalHelp helpKey="veiculos.status" />
+            </label>
             <select value={statusFiltro} onChange={(e) => { setStatusFiltro(e.target.value as typeof statusFiltro); setPagina(1); }} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
               {STATUS_FILTROS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>

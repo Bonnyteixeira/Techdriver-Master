@@ -5,6 +5,7 @@ import { listarMotoristas, Motorista } from "../../../services/motoristas.servic
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import NumberInput from "../../../components/ui/number-input";
 import { SectionCard } from "../components/shared";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 export interface VeiculoFormValues {
   placa: string;
@@ -48,9 +49,12 @@ const CATEGORIA_BACKEND: Record<keyof VeiculoFormValues["categorias"], VeiculoCa
 const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500";
 const labelCls = "block text-xs uppercase tracking-[0.15em] text-neutral-400 mb-1.5";
 
-const Field: React.FC<{ label: string; children: React.ReactNode; error?: string; className?: string }> = ({ label, children, error, className }) => (
+const Field: React.FC<{ label: string; children: React.ReactNode; error?: string; className?: string; helpKey?: string }> = ({ label, children, error, className, helpKey }) => (
   <div className={className}>
-    <label className={labelCls}>{label}</label>
+    <label className={`${labelCls} flex items-center gap-1.5`}>
+      {label}
+      {helpKey && <GlobalHelp helpKey={helpKey} />}
+    </label>
     {children}
     {error && <p className="mt-1 text-xs text-red-400">{error}</p>}
   </div>
@@ -159,10 +163,10 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
           <Field label="Versão">
             <input value={form.versao} onChange={(e) => handleChange("versao", e.target.value)} className={inputCls} placeholder="XEi 2.0" />
           </Field>
-          <Field label="Ano Fabricação">
+          <Field label="Ano Fabricação" helpKey="veiculos.ano">
             <input type="number" value={form.anoFabricacao} onChange={(e) => handleChange("anoFabricacao", e.target.value)} className={inputCls} />
           </Field>
-          <Field label="Ano Modelo">
+          <Field label="Ano Modelo" helpKey="veiculos.ano">
             <input type="number" value={form.anoModelo} onChange={(e) => handleChange("anoModelo", e.target.value)} className={inputCls} />
           </Field>
           <Field label="Cor" error={errors.cor}>
@@ -214,7 +218,7 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
       </SectionCard>
 
       {/* CARD CATEGORIAS PERMITIDAS */}
-      <SectionCard title="Categorias Permitidas" description="Categorias que este veículo está habilitado a operar.">
+      <SectionCard title="Categorias Permitidas" description="Categorias que este veículo está habilitado a operar." helpKey="veiculos.categorias_permitidas">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {([
             { key: "economico", label: "Econômico" },
