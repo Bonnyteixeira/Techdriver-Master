@@ -104,9 +104,9 @@ const ControladoriaDashboard: React.FC = () => {
         <StatTile icon={<TrendingDown size={18} />} label="Despesas do Mês" value={carregando ? "—" : fmtBRL(despesaMesTotal)} accent="text-red-400" />
         <StatTile icon={<TrendingUp size={18} />} label="Lucro Operacional" value={carregando ? "—" : fmtBRL(dre.lucroOperacional)} accent={dre.lucroOperacional >= 0 ? "text-[#3C82FF]" : "text-red-400"} />
         <StatTile icon={<Sparkles size={18} />} label="Lucro Líquido" value={carregando ? "—" : fmtBRL(dre.lucroLiquido)} accent={dre.lucroLiquido >= 0 ? "text-emerald-400" : "text-red-400"} />
-        <StatTile icon={<PieChart size={18} />} label="EBITDA" value={carregando ? "—" : fmtBRL(dre.ebitda)} accent="text-purple-400" />
+        <StatTile icon={<PieChart size={18} />} label="EBITDA" value={carregando ? "—" : fmtBRL(dre.ebitda)} accent="text-purple-400" helpKey="controladoria.ebitda" />
         <StatTile icon={<WalletIcon size={18} />} label="Fluxo de Caixa" value={carregando ? "—" : fmtBRL(fluxoCaixa)} accent={fluxoCaixa >= 0 ? "text-emerald-400" : "text-red-400"} />
-        <StatTile icon={<Percent size={18} />} label="Margem Líquida" value={carregando ? "—" : `${dre.margemLiquida.toFixed(1)}%`} accent="text-amber-400" />
+        <StatTile icon={<Percent size={18} />} label="Margem Líquida" value={carregando ? "—" : `${dre.margemLiquida.toFixed(1)}%`} accent="text-amber-400" helpKey="controladoria.margem_liquida" />
         <StatTile icon={<Ticket size={18} />} label="Ticket Médio" value={carregando ? "—" : fmtBRL(ticketMedio)} accent="text-sky-400" />
 
         <StatTile icon={<Landmark size={18} />} label="Royalties Recebidos" value={carregando ? "—" : fmtBRL(royaltiesRecebidos)} accent="text-purple-400" />
@@ -121,7 +121,7 @@ const ControladoriaDashboard: React.FC = () => {
         <SectionCard title="Receita x Despesa" description="Mês atual.">
           {carregando ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoReceitaDespesa} />}
         </SectionCard>
-        <SectionCard title="Resultado Operacional" description="Mês atual.">
+        <SectionCard title="Resultado Operacional" description="Mês atual." helpKey="controladoria.resultado_operacional">
           {carregando ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoResultado} />}
         </SectionCard>
       </div>

@@ -122,14 +122,14 @@ const FinanceiroDashboard: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        <StatTile icon={<Banknote size={18} />} label="Receita Bruta" value={loading ? "—" : fmtBRL(receitaBruta)} accent="text-emerald-400" />
-        <StatTile icon={<TrendingUp size={18} />} label="Receita Líquida" value={loading ? "—" : fmtBRL(receitaLiquida)} accent="text-[#3C82FF]" />
+        <StatTile icon={<Banknote size={18} />} label="Receita Bruta" value={loading ? "—" : fmtBRL(receitaBruta)} accent="text-emerald-400" helpKey="financeiro.receita_bruta" />
+        <StatTile icon={<TrendingUp size={18} />} label="Receita Líquida" value={loading ? "—" : fmtBRL(receitaLiquida)} accent="text-[#3C82FF]" helpKey="financeiro.receita_liquida" />
         <StatTile icon={<Landmark size={18} />} label="Royalties Recebidos" value={loading ? "—" : fmtBRL(royaltiesRecebidos)} accent="text-purple-400" />
         <StatTile icon={<Calendar size={18} />} label="Mensalidades Recebidas" value={loading ? "—" : fmtBRL(mensalidadesRecebidas)} accent="text-amber-400" />
         <StatTile icon={<Clock size={18} />} label="Diárias Recebidas" value={loading ? "—" : fmtBRL(diariasReceita)} accent="text-sky-400" />
-        <StatTile icon={<Percent size={18} />} label="Comissões Recebidas" value={loading ? "—" : fmtBRL(comissoesRecebidas)} accent="text-emerald-400" />
+        <StatTile icon={<Percent size={18} />} label="Comissões Recebidas" value={loading ? "—" : fmtBRL(comissoesRecebidas)} accent="text-emerald-400" helpKey="financeiro.comissoes" />
         <StatTile icon={<WalletIcon size={18} />} label="Repasses Pendentes" value={loading ? "—" : repassesPendentes} accent="text-red-400" />
-        <StatTile icon={<PiggyBank size={18} />} label="Saldo Atual" value={loading ? "—" : fmtBRL(walletStats?.saldoLiquido ?? 0)} accent="text-emerald-400" />
+        <StatTile icon={<PiggyBank size={18} />} label="Saldo Atual" value={loading ? "—" : fmtBRL(walletStats?.saldoLiquido ?? 0)} accent="text-emerald-400" helpKey="financeiro.saldo_atual" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">

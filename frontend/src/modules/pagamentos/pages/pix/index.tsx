@@ -52,6 +52,7 @@ const Pix: React.FC = () => {
       <PagamentosPageHeader
         title="PIX"
         subtitle="Central exclusiva para pagamentos via PIX."
+        helpKey="pagamentos.pix"
         actions={<button onClick={() => exportarCsv("pix", header, linhas())} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
       />
       <PagamentosTopNav />

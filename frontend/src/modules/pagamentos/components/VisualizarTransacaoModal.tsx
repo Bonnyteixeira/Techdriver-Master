@@ -4,10 +4,14 @@ import { Payment, buscarPagamento } from "../../../services/payments.service";
 import { buscarPassageiro, Passageiro } from "../../../services/passageiros.service";
 import { fmtBRL, fmtDate, fmtDateTime } from "../../../lib/utils";
 import { PagamentoStatusBadge, METODO_LABEL } from "./shared";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
-const Campo: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
+const Campo: React.FC<{ label: string; value: React.ReactNode; helpKey?: string }> = ({ label, value, helpKey }) => (
   <div>
-    <p className="text-[10px] uppercase tracking-[0.15em] text-neutral-500">{label}</p>
+    <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.15em] text-neutral-500">
+      {label}
+      {helpKey && <GlobalHelp helpKey={helpKey} />}
+    </p>
     <p className="mt-0.5 text-sm text-white">{value}</p>
   </div>
 );
@@ -44,7 +48,7 @@ const VisualizarTransacaoModal: React.FC<{ paymentId: string | null; onClose: ()
                 <Campo label="Status" value={<PagamentoStatusBadge status={payment.status} />} />
                 <Campo label="Data" value={fmtDate(payment.createdAt)} />
                 <Campo label="Hora" value={new Date(payment.createdAt).toLocaleTimeString("pt-BR")} />
-                <Campo label="Gateway" value={payment.asaasPaymentId ? "Asaas" : "—"} />
+                <Campo label="Gateway" value={payment.asaasPaymentId ? "Asaas" : "—"} helpKey="pagamentos.gateway" />
                 <Campo label="Método" value={METODO_LABEL[payment.method] ?? payment.method} />
               </div>
             </section>

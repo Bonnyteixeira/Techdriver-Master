@@ -98,8 +98,8 @@ const PagamentosDashboard: React.FC = () => {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
         <StatTile icon={<Activity size={18} />} label="Transações Hoje" value={loading ? "—" : hoje.length} accent="text-[#3C82FF]" />
         <StatTile icon={<Banknote size={18} />} label="Volume Processado" value={loading ? "—" : fmtBRL(volumeProcessado)} accent="text-emerald-400" />
-        <StatTile icon={<QrCode size={18} />} label="PIX Processados" value={loading ? "—" : pixProcessados} accent="text-purple-400" />
-        <StatTile icon={<CreditCard size={18} />} label="Cartões Processados" value={loading ? "—" : cartoesProcessados} accent="text-sky-400" />
+        <StatTile icon={<QrCode size={18} />} label="PIX Processados" value={loading ? "—" : pixProcessados} accent="text-purple-400" helpKey="pagamentos.pix" />
+        <StatTile icon={<CreditCard size={18} />} label="Cartões Processados" value={loading ? "—" : cartoesProcessados} accent="text-sky-400" helpKey="pagamentos.cartoes" />
         <StatTile icon={<FileText size={18} />} label="Boletos Processados" value={loading ? "—" : boletosPagos} accent="text-amber-400" />
         <StatTile icon={<AlertTriangle size={18} />} label="Falhas de Pagamento" value={loading ? "—" : falhas} accent="text-red-400" />
         <StatTile icon={<Undo2 size={18} />} label="Reembolsos" value={loading ? "—" : reembolsos} accent="text-amber-400" />

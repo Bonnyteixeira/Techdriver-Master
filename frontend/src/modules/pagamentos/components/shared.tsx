@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { PaymentStatus } from "../../../services/payments.service";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -42,7 +43,7 @@ export const PagamentosTopNav: React.FC = () => (
 
 /* ─── Cabeçalho padrão das subpáginas ───────────────────────────────────── */
 
-export const PagamentosPageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode }> = ({ title, subtitle, back, actions }) => {
+export const PagamentosPageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode; helpKey?: string }> = ({ title, subtitle, back, actions, helpKey }) => {
   const navigate = useNavigate();
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -52,7 +53,10 @@ export const PagamentosPageHeader: React.FC<{ title: string; subtitle?: React.Re
             <ArrowLeft size={14} /> Voltar
           </button>
         )}
-        <h1 className="text-2xl font-bold text-white">{title}</h1>
+        <h1 className="flex items-center gap-1.5 text-2xl font-bold text-white">
+          {title}
+          {helpKey && <GlobalHelp helpKey={helpKey} />}
+        </h1>
         {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -62,11 +66,14 @@ export const PagamentosPageHeader: React.FC<{ title: string; subtitle?: React.Re
 
 /* ─── Card de seção ─────────────────────────────────────────────────────── */
 
-export const SectionCard: React.FC<{ title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode }> = ({ title, description, actions, children }) => (
+export const SectionCard: React.FC<{ title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode; helpKey?: string }> = ({ title, description, actions, children, helpKey }) => (
   <section className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
     <div className="flex items-start justify-between gap-3">
       <div>
-        <h2 className="text-lg font-semibold text-white">{title}</h2>
+        <h2 className="flex items-center gap-1.5 text-lg font-semibold text-white">
+          {title}
+          {helpKey && <GlobalHelp helpKey={helpKey} />}
+        </h2>
         {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
       </div>
       {actions}
@@ -77,11 +84,14 @@ export const SectionCard: React.FC<{ title: string; description?: string; action
 
 /* ─── Tile compacto de estatística ─────────────────────────────────────── */
 
-export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string }> = ({ icon, label, value, accent = "text-[#0055FF]" }) => (
+export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string; helpKey?: string }> = ({ icon, label, value, accent = "text-[#0055FF]", helpKey }) => (
   <div className="rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
     <div className="flex items-center gap-2 text-neutral-500">
       <span className={accent}>{icon}</span>
-      <p className="text-[11px] uppercase leading-tight tracking-[0.1em]">{label}</p>
+      <p className="flex items-center gap-1 text-[11px] uppercase leading-tight tracking-[0.1em]">
+        {label}
+        {helpKey && <GlobalHelp helpKey={helpKey} />}
+      </p>
     </div>
     <p className="mt-1 break-words text-base font-bold leading-snug text-white">{value}</p>
   </div>

@@ -69,9 +69,9 @@ const Indicadores: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        <StatTile icon={<Percent size={18} />} label="Margem Líquida" value={carregando ? "—" : `${dre.margemLiquida.toFixed(1)}%`} accent="text-amber-400" />
-        <StatTile icon={<PieChart size={18} />} label="EBITDA" value={carregando ? "—" : fmtBRL(dre.ebitda)} accent="text-purple-400" />
-        <StatTile icon={<TrendingUp size={18} />} label="Resultado Operacional" value={carregando ? "—" : fmtBRL(dre.lucroOperacional)} accent={dre.lucroOperacional >= 0 ? "text-emerald-400" : "text-red-400"} />
+        <StatTile icon={<Percent size={18} />} label="Margem Líquida" value={carregando ? "—" : `${dre.margemLiquida.toFixed(1)}%`} accent="text-amber-400" helpKey="controladoria.margem_liquida" />
+        <StatTile icon={<PieChart size={18} />} label="EBITDA" value={carregando ? "—" : fmtBRL(dre.ebitda)} accent="text-purple-400" helpKey="controladoria.ebitda" />
+        <StatTile icon={<TrendingUp size={18} />} label="Resultado Operacional" value={carregando ? "—" : fmtBRL(dre.lucroOperacional)} accent={dre.lucroOperacional >= 0 ? "text-emerald-400" : "text-red-400"} helpKey="controladoria.resultado_operacional" />
         <StatTile icon={<Scale size={18} />} label="Ponto de Equilíbrio" value={carregando ? "—" : fmtBRL(pontoEquilibrio)} accent="text-sky-400" />
         <StatTile icon={<Ticket size={18} />} label="Ticket Médio" value={carregando ? "—" : fmtBRL(ticketMedio)} accent="text-[#3C82FF]" />
         <StatTile icon={<Users size={18} />} label="Receita por Motorista" value={carregando ? "—" : fmtBRL(receitaPorMotorista)} accent="text-emerald-400" />

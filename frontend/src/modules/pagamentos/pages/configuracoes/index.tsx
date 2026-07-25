@@ -54,7 +54,7 @@ const ConfiguracoesPagamentosPage: React.FC = () => {
       <PagamentosPageHeader title="Configurações" subtitle="Gateways, regras de processamento e segurança do módulo Pagamentos." />
       <PagamentosTopNav />
 
-      <SectionCard title="Gateways" description="Gateways cadastrados no Wizard de Integrações de cada franquia.">
+      <SectionCard title="Gateways" description="Gateways cadastrados no Wizard de Integrações de cada franquia." helpKey="pagamentos.gateway">
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 text-xs uppercase tracking-[0.15em] text-neutral-400">

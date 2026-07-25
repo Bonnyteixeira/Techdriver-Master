@@ -64,7 +64,7 @@ const FluxoCaixa: React.FC = () => {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile icon={<ArrowUpCircle size={18} />} label="Entradas" value={loading ? "—" : fmtBRL(stats?.entradas ?? 0)} accent="text-emerald-400" />
         <StatTile icon={<ArrowDownCircle size={18} />} label="Saídas" value={loading ? "—" : fmtBRL(stats?.saidas ?? 0)} accent="text-red-400" />
-        <StatTile icon={<PiggyBank size={18} />} label="Saldo Atual" value={loading ? "—" : fmtBRL(stats?.saldoLiquido ?? 0)} accent="text-[#3C82FF]" />
+        <StatTile icon={<PiggyBank size={18} />} label="Saldo Atual" value={loading ? "—" : fmtBRL(stats?.saldoLiquido ?? 0)} accent="text-[#3C82FF]" helpKey="financeiro.saldo_atual" />
         <StatTile icon={<TrendingUp size={18} />} label="Saldo Projetado (30d)" value={loading ? "—" : fmtBRL(saldoProjetado)} accent="text-purple-400" />
       </div>
 

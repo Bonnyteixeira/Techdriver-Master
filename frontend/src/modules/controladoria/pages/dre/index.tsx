@@ -93,7 +93,7 @@ const Dre: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <ControladoriaPageHeader title="DRE Gerencial" subtitle="Demonstrativo de Resultado do Exercício — visão gerencial, atualizada automaticamente." />
+      <ControladoriaPageHeader title="DRE Gerencial" subtitle="Demonstrativo de Resultado do Exercício — visão gerencial, atualizada automaticamente." helpKey="controladoria.dre" />
       <ControladoriaTopNav />
       <RedeVisaoBar />
 

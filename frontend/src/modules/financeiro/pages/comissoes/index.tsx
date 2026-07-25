@@ -59,6 +59,7 @@ const Comissoes: React.FC = () => {
       <FinanceiroPageHeader
         title="Comissões"
         subtitle="Modelo de cobrança percentual sobre o valor da corrida."
+        helpKey="financeiro.comissoes"
         actions={
           <>
             <button onClick={() => exportarCsv("comissoes", header, linhas())} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={14} /> CSV</button>

@@ -3,6 +3,7 @@ import { CheckCircle2 } from "lucide-react";
 import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesControladoriaService, ConfiguracoesControladoria } from "../../../../services/controladoria-mock.service";
 import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard } from "../../components/shared";
+import GlobalHelp from "../../../../components/help/GlobalHelp";
 
 const Toggle: React.FC<{ ativo: boolean; onChange: (v: boolean) => void; disabled?: boolean }> = ({ ativo, onChange, disabled }) => (
   <button
@@ -15,10 +16,13 @@ const Toggle: React.FC<{ ativo: boolean; onChange: (v: boolean) => void; disable
   </button>
 );
 
-const Linha: React.FC<{ titulo: string; descricao: string; children: React.ReactNode }> = ({ titulo, descricao, children }) => (
+const Linha: React.FC<{ titulo: string; descricao: string; children: React.ReactNode; helpKey?: string }> = ({ titulo, descricao, children, helpKey }) => (
   <div className="flex items-center justify-between gap-4 py-3">
     <div>
-      <p className="text-sm font-semibold text-white">{titulo}</p>
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-white">
+        {titulo}
+        {helpKey && <GlobalHelp helpKey={helpKey} />}
+      </p>
       <p className="text-xs text-neutral-500">{descricao}</p>
     </div>
     {children}
@@ -71,7 +75,7 @@ const Configuracoes: React.FC = () => {
                 <span className="text-sm text-neutral-400">%</span>
               </div>
             </Linha>
-            <Linha titulo="Regime Tributário" descricao="Define a base de cálculo fiscal da rede.">
+            <Linha titulo="Regime Tributário" descricao="Define a base de cálculo fiscal da rede." helpKey="controladoria.regime_tributario">
               <select value={config.regimeTributario} onChange={(e) => set("regimeTributario", e.target.value as ConfiguracoesControladoria["regimeTributario"])} className={selectCls}>
                 <option value="SIMPLES_NACIONAL">Simples Nacional</option>
                 <option value="LUCRO_PRESUMIDO">Lucro Presumido</option>
