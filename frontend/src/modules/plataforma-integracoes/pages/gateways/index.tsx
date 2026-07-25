@@ -16,7 +16,7 @@ const STATUS_CFG: Record<Gateway["status"], string> = {
   ERRO: "text-red-300 bg-red-500/10 border-red-800/40",
 };
 
-const VAZIO = { nome: "", fornecedor: "", publicKey: "", secretKey: "", webhook: "", descricao: "", servicos: [] as ServicoGateway[] };
+const VAZIO = { nome: "", fornecedor: "", ambiente: "Sandbox" as Gateway["ambiente"], publicKey: "", secretKey: "", webhook: "", descricao: "", servicos: [] as ServicoGateway[] };
 
 const Gateways: React.FC = () => {
   const [gateways, setGateways] = useState<Gateway[]>([]);
@@ -83,6 +83,16 @@ const Gateways: React.FC = () => {
                 </SelectContent>
               </Select>
             </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-neutral-400">Ambiente</label>
+              <Select value={form.ambiente} onValueChange={(v) => setForm((f) => ({ ...f, ambiente: v as Gateway["ambiente"] }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Sandbox">Sandbox</SelectItem>
+                  <SelectItem value="Produção">Produção</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <Input label="Public Key" value={form.publicKey} onChange={(e) => setForm((f) => ({ ...f, publicKey: e.target.value }))} />
             <Input label="Secret Key" type="password" value={form.secretKey} onChange={(e) => setForm((f) => ({ ...f, secretKey: e.target.value }))} />
             <Input label="Webhook" value={form.webhook} onChange={(e) => setForm((f) => ({ ...f, webhook: e.target.value }))} placeholder="https://..." helpKey="plataforma_integracoes.webhook" />
@@ -111,17 +121,18 @@ const Gateways: React.FC = () => {
         <div className="overflow-x-auto rounded-xl">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
-              <tr><th className="px-4 py-3">Nome</th><th className="px-4 py-3">Fornecedor</th><th className="px-4 py-3">Serviços</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Último Teste</th><th className="px-4 py-3 text-right">Ações</th></tr>
+              <tr><th className="px-4 py-3">Nome</th><th className="px-4 py-3">Fornecedor</th><th className="px-4 py-3">Ambiente</th><th className="px-4 py-3">Serviços</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Último Teste</th><th className="px-4 py-3 text-right">Ações</th></tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={6} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
+                <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
               ) : gateways.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-10 text-center text-neutral-400">Nenhum gateway cadastrado.</td></tr>
+                <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-400">Nenhum gateway cadastrado.</td></tr>
               ) : gateways.map((g) => (
                 <tr key={g.id} className="border-b border-neutral-800 hover:bg-neutral-900/60">
                   <td className="px-4 py-2.5 font-semibold text-white">{g.nome}</td>
                   <td className="px-4 py-2.5 text-neutral-400">{g.fornecedor}</td>
+                  <td className="px-4 py-2.5 text-neutral-400">{g.ambiente}</td>
                   <td className="px-4 py-2.5 text-neutral-400">{g.servicos.join(", ") || "—"}</td>
                   <td className="px-4 py-2.5"><span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_CFG[g.status]}`}>{g.status === "ATIVO" ? <CheckCircle2 size={11} /> : <XCircle size={11} />} {g.status}</span></td>
                   <td className="px-4 py-2.5 text-neutral-500">{g.ultimoTeste ? fmtDateTime(g.ultimoTeste) : "—"}</td>

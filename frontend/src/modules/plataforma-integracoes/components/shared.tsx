@@ -3,7 +3,6 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft, FileCheck2, ImagePlus, Lock, ShieldAlert, X } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import { login } from "../../../services/auth.service";
-import { auditoriaPlataformaService } from "../../../services/plataforma-integracoes-mock.service";
 import GlobalHelp from "../../../components/help/GlobalHelp";
 
 export { exportarCsv, exportarExcel, exportarPdf } from "../../financeiro/components/shared";
@@ -199,7 +198,9 @@ export const ConfirmarSenhaModal: React.FC<{
         setErro("Não foi possível confirmar a senha. Tente novamente.");
         return;
       }
-      auditoriaPlataformaService.registrar(user.name, acao, modulo);
+      // Não registra auditoria manualmente aqui: a própria action chamada em
+      // onConfirmed() salva via settingsService.update() -> PUT /settings, que já
+      // grava SETTINGS_ATUALIZACAO no audit log real (SettingsService.upsertMany).
       onConfirmed();
     } catch {
       setErro("Senha incorreta. Tente novamente.");
@@ -220,6 +221,7 @@ export const ConfirmarSenhaModal: React.FC<{
             <p className="text-xs text-neutral-500">Alteração crítica em {modulo} — confirme sua senha para continuar.</p>
           </div>
         </div>
+        <p className="rounded-lg border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-xs text-neutral-400">{acao}</p>
         <div className="relative">
           <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
           <input

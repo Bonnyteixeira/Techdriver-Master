@@ -19,13 +19,14 @@ export class SettingsController {
   }
 
   @Put()
-  @ApiOperation({ summary: 'Atualizar configurações do tenant' })
+  @ApiOperation({ summary: 'Atualizar configurações do tenant (ou globais da plataforma, se MASTER_ADMIN/SUPER_ADMIN sem tenant)' })
   async update(
     @CurrentUser('tenantId') tenantId: string,
     @Body() updates: Record<string, string>,
     @CurrentUser('sub') userId?: string,
+    @CurrentUser('role') role?: string,
   ) {
-    const data = await this.settingsService.upsertMany(tenantId, updates, userId);
+    const data = await this.settingsService.upsertMany(tenantId, updates, userId, role);
     return { success: true, data };
   }
 }

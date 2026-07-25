@@ -1,8 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { Setting } from './entities/setting.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { Role } from '../roles/roles.enum';
+
+// RN-SEC: só MASTER_ADMIN/SUPER_ADMIN podem gravar configuração global da plataforma
+// (tenant_id NULL) — os demais papéis "sem tenant" (FINANCIAL_ADMIN/SUPPORT_ADMIN/
+// AUDITOR_ADMIN também têm tenantId=null) não devem poder sobrescrever chaves globais
+// como GOOGLE_MAPS_API_KEY ou as credenciais de WhatsApp/Gateway/IA da Plataforma &
+// Integrações só porque o endpoint deriva o escopo do tenantId do próprio chamador.
+const PAPEIS_CONFIG_GLOBAL: readonly string[] = [Role.MASTER_ADMIN, Role.SUPER_ADMIN];
 
 @Injectable()
 export class SettingsService {
@@ -29,8 +37,11 @@ export class SettingsService {
     return merged;
   }
 
-  async upsertMany(tenantId: string | null | undefined, updates: Record<string, string>, userId?: string): Promise<Record<string, string>> {
+  async upsertMany(tenantId: string | null | undefined, updates: Record<string, string>, userId?: string, role?: string): Promise<Record<string, string>> {
     const scope = tenantId ?? null;
+    if (scope === null && !PAPEIS_CONFIG_GLOBAL.includes(role ?? '')) {
+      throw new ForbiddenException('Apenas MASTER_ADMIN ou SUPER_ADMIN podem alterar configurações globais da plataforma.');
+    }
     for (const [key, value] of Object.entries(updates)) {
       const existing = await this.settingsRepository.findOne({
         where: { tenantId: scope === null ? IsNull() : scope, key },

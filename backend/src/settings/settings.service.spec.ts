@@ -122,10 +122,40 @@ describe('SettingsService', () => {
       mockRepo.create.mockReturnValue(saved);
       mockRepo.save.mockResolvedValue(saved);
 
-      await service.upsertMany(null, { GOOGLE_MAPS_API_KEY: 'AIzaXXX' });
+      await service.upsertMany(null, { GOOGLE_MAPS_API_KEY: 'AIzaXXX' }, 'user-1', 'MASTER_ADMIN');
 
       expect(mockRepo.create).toHaveBeenCalledWith({ tenantId: null, key: 'GOOGLE_MAPS_API_KEY', value: 'AIzaXXX' });
       expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { tenantId: IsNull(), key: 'GOOGLE_MAPS_API_KEY' } });
+    });
+
+    it('SUPER_ADMIN (sem tenantId) também pode salvar configuração global', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((data: any) => data);
+      mockRepo.save.mockImplementation((data: any) => Promise.resolve({ id: 'cfg-x', ...data }));
+
+      await expect(service.upsertMany(null, { GOOGLE_MAPS_API_KEY: 'AIzaXXX' }, 'user-1', 'SUPER_ADMIN')).resolves.toBeDefined();
+    });
+
+    it('RN-SEC: rejeita gravação global (tenant_id NULL) de papel que não é MASTER_ADMIN/SUPER_ADMIN', async () => {
+      await expect(service.upsertMany(null, { GOOGLE_MAPS_API_KEY: 'AIzaXXX' }, 'user-1', 'FINANCIAL_ADMIN')).rejects.toThrow(
+        'Apenas MASTER_ADMIN ou SUPER_ADMIN podem alterar configurações globais da plataforma.',
+      );
+      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('RN-SEC: rejeita gravação global quando nenhum papel é informado', async () => {
+      await expect(service.upsertMany(null, { GOOGLE_MAPS_API_KEY: 'AIzaXXX' })).rejects.toThrow(
+        'Apenas MASTER_ADMIN ou SUPER_ADMIN podem alterar configurações globais da plataforma.',
+      );
+    });
+
+    it('RN-SEC: não exige papel específico para gravação escopada a um tenant real', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((data: any) => data);
+      mockRepo.save.mockImplementation((data: any) => Promise.resolve({ id: 'cfg-x', ...data }));
+
+      await expect(service.upsertMany('tenant-A', { chave: 'valor' })).resolves.toBeDefined();
     });
 
     it('registra auditoria por chave alterada, com o nome da chave mas nunca o valor (segredo)', async () => {

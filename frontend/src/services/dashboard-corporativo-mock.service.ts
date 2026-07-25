@@ -13,7 +13,7 @@ import { listarVeiculos, VeiculoCategoria } from "./veiculos.service";
 import { getDashboardFranqueado, getFinancialSummary } from "./franchisees.service";
 import { contractsService } from "./contracts.service";
 import { campanhasService } from "./marketing-mock.service";
-import { gatewaysService, apisGoogleMapsService, integracoesIaService, whatsappService } from "./plataforma-integracoes-mock.service";
+import { gatewaysService, integracoesIaService, whatsappService } from "./plataforma-integracoes-mock.service";
 import { CATEGORIA_LABEL } from "../modules/central-operacional-live/components/types";
 import { BarDatum } from "../modules/financeiro/components/MiniBarChart";
 

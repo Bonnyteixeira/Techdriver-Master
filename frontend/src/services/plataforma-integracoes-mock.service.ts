@@ -1,37 +1,37 @@
-// Módulo Plataforma & Integrações: centro tecnológico da TechDriver — só
-// acessado pela Matriz (nunca por franqueados). Não há backend dedicado para
-// a maior parte destas telas (Gateways múltiplos, Roteamento Financeiro,
-// WhatsApp, IA, White Label, Aplicativo Mobile, Auditoria) — mesmo padrão
-// local/localStorage já usado em Central de Notificações/Central de Despacho.
-// A chave de API do Google Maps é a exceção: continua usando o backend real
-// de configurações (`settings.service.ts`, chave GOOGLE_MAPS_API_KEY) porque
-// Central Operacional Live e Mapa de Calor já leem esse mesmo valor.
+// Módulo Plataforma & Integrações — real. Não existe uma entidade dedicada por
+// aba (WhatsApp/Gateways/IA/White Label/Aplicativo Mobile/Roteamento Financeiro)
+// no backend, então a persistência reaproveita `settings` (backend/src/settings —
+// key/value por tenant, `tenant_id IS NULL` = configuração global da Matriz, o
+// mesmo mecanismo já usado por GOOGLE_MAPS_API_KEY): valores simples viram uma
+// chave, listas (Gateways/IA) viram uma chave só com um array JSON serializado.
+// As chaves de WhatsApp/Gateway/IA usam os MESMOS nomes que o wizard de cadastro
+// de franquia grava por tenant (`franquias/pages/Cadastro.tsx`) — a config daqui
+// é o default global, e uma franquia pode sobrepor com a própria via o wizard
+// (merge automático em `SettingsService.findAll`).
+//
+// Todo teste de conectividade ("Testar Conexão"/"Testar Integração"/QR Code) chama
+// a API real do provedor via `backend/src/integrations` — o mesmo endpoint que o
+// wizard usa — não há mais heurística local (`apiKey.length >= 8`) simulando sucesso.
+import { settingsService } from "./settings.service";
+import {
+  testGatewayKey, testAIKey, testWhatsAppKey, gerarWhatsAppQr, statusWhatsAppQr,
+} from "./franchisees.service";
 
 function genId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
+function readJson<T>(all: Record<string, string>, key: string, fallback: T): T {
+  const raw = all[key];
+  if (!raw) return fallback;
+  try { return { ...fallback, ...JSON.parse(raw) } as T; } catch { return fallback; }
+}
+
+function readJsonList<T>(all: Record<string, string>, key: string): T[] {
+  const raw = all[key];
   if (!raw) return [];
   try { return JSON.parse(raw) as T[]; } catch { return []; }
 }
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
-
-function readRecord<T>(key: string, padrao: T): T {
-  const raw = localStorage.getItem(key);
-  if (!raw) return padrao;
-  try { return { ...padrao, ...JSON.parse(raw) } as T; } catch { return padrao; }
-}
-
-function writeRecord<T>(key: string, value: T): void {
-  localStorage.setItem(key, JSON.stringify(value));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 export type StatusApi = "ATIVO" | "INATIVO" | "ERRO";
 
@@ -45,17 +45,20 @@ export interface AplicativoMobileConfig {
   publicadoEm: string | null;
 }
 
-const KEY_APP = "techdriver-plataforma-aplicativo-mobile";
+const KEY_APP = "PLATFORM_MOBILE_APP";
 const DEFAULT_APP: AplicativoMobileConfig = {
   splashUrl: null, welcomeUrl: null, paisCidadeUrl: null, perfilUrl: null, publicadoEm: null,
 };
 
 export const aplicativoMobileService = {
-  async get(): Promise<AplicativoMobileConfig> { await delay(); return readRecord(KEY_APP, DEFAULT_APP); },
+  async get(): Promise<AplicativoMobileConfig> {
+    const s = await settingsService.getAll();
+    return readJson(s, KEY_APP, DEFAULT_APP);
+  },
   async update(payload: Partial<AplicativoMobileConfig>): Promise<AplicativoMobileConfig> {
-    await delay();
-    const novo = { ...readRecord(KEY_APP, DEFAULT_APP), ...payload };
-    writeRecord(KEY_APP, novo);
+    const atual = await aplicativoMobileService.get();
+    const novo = { ...atual, ...payload };
+    await settingsService.update({ [KEY_APP]: JSON.stringify(novo) });
     return novo;
   },
   async publicar(): Promise<AplicativoMobileConfig> {
@@ -63,103 +66,102 @@ export const aplicativoMobileService = {
   },
 };
 
-/* ─── Google Maps — APIs suportadas (complementar à key global real) ────── */
-
-export const APIS_GOOGLE_MAPS_SUPORTADAS = ["Maps SDK Android", "Maps SDK iOS", "Places API", "Geocoding API", "Routes API", "Directions API"] as const;
-
-export interface ApiGoogleMaps {
-  id: string;
-  nome: string;
-  apiKey: string;
-  descricao: string;
-  status: StatusApi;
-  ultimoTeste: string | null;
-}
-
-const KEY_MAPS_APIS = "techdriver-plataforma-google-maps-apis";
-
-export const apisGoogleMapsService = {
-  async list(): Promise<ApiGoogleMaps[]> { await delay(); return readList<ApiGoogleMaps>(KEY_MAPS_APIS); },
-  async create(payload: Omit<ApiGoogleMaps, "id" | "ultimoTeste">): Promise<ApiGoogleMaps> {
-    await delay();
-    const novo: ApiGoogleMaps = { ...payload, id: genId("gmaps"), ultimoTeste: null };
-    const all = readList<ApiGoogleMaps>(KEY_MAPS_APIS);
-    all.push(novo);
-    writeList(KEY_MAPS_APIS, all);
-    return novo;
-  },
-  async testar(id: string): Promise<ApiGoogleMaps | null> {
-    await delay();
-    const all = readList<ApiGoogleMaps>(KEY_MAPS_APIS);
-    const idx = all.findIndex((a) => a.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status: all[idx].apiKey.trim().length >= 8 ? "ATIVO" : "ERRO", ultimoTeste: new Date().toISOString() };
-    writeList(KEY_MAPS_APIS, all);
-    return all[idx];
-  },
-  async remove(id: string): Promise<void> {
-    await delay();
-    writeList(KEY_MAPS_APIS, readList<ApiGoogleMaps>(KEY_MAPS_APIS).filter((a) => a.id !== id));
-  },
-};
-
 /* ─── WhatsApp ────────────────────────────────────────────────────────────── */
 
-export const PROVEDORES_WHATSAPP = ["Meta Business (API Oficial)", "Twilio", "Zenvia", "Gupshup", "360dialog", "Outro"] as const;
+export const PROVEDORES_WHATSAPP = ["Evolution API", "Z-API", "Meta Cloud API", "Outro"] as const;
 
-export type TipoIntegracaoWhatsApp = "API_OFICIAL" | "QR_CODE";
+export type TipoIntegracaoWhatsApp = "API Key" | "QR Code";
 export type StatusWhatsApp = "CONECTADO" | "DESCONECTADO" | "CONECTANDO" | "ERRO";
 
 export interface ConfigWhatsApp {
   tipo: TipoIntegracaoWhatsApp;
   fornecedor: string;
+  urlBase: string;
   apiKey: string;
   webhook: string;
   numero: string;
-  qrCodeGeradoEm: string | null;
+  instanceName: string;
   status: StatusWhatsApp;
   ultimaConexao: string | null;
 }
 
-const KEY_WHATSAPP = "techdriver-plataforma-whatsapp";
 const DEFAULT_WHATSAPP: ConfigWhatsApp = {
-  tipo: "API_OFICIAL", fornecedor: "", apiKey: "", webhook: "", numero: "",
-  qrCodeGeradoEm: null, status: "DESCONECTADO", ultimaConexao: null,
+  tipo: "API Key", fornecedor: "", urlBase: "", apiKey: "", webhook: "", numero: "",
+  instanceName: "", status: "DESCONECTADO", ultimaConexao: null,
 };
 
 export const whatsappService = {
-  async get(): Promise<ConfigWhatsApp> { await delay(); return readRecord(KEY_WHATSAPP, DEFAULT_WHATSAPP); },
-  async update(payload: Partial<ConfigWhatsApp>): Promise<ConfigWhatsApp> {
-    await delay();
-    const novo = { ...readRecord(KEY_WHATSAPP, DEFAULT_WHATSAPP), ...payload };
-    writeRecord(KEY_WHATSAPP, novo);
-    return novo;
+  async get(): Promise<ConfigWhatsApp> {
+    const s = await settingsService.getAll();
+    return {
+      tipo: (s.WHATSAPP_METHOD as TipoIntegracaoWhatsApp) || DEFAULT_WHATSAPP.tipo,
+      fornecedor: s.WHATSAPP_PROVIDER || "",
+      urlBase: s.WHATSAPP_BASE_URL || "",
+      apiKey: s.WHATSAPP_API_KEY || "",
+      webhook: s.WHATSAPP_WEBHOOK || "",
+      numero: s.WHATSAPP_NUMBER || "",
+      instanceName: s.WHATSAPP_INSTANCE_NAME || "",
+      status: (s.WHATSAPP_STATUS as StatusWhatsApp) || "DESCONECTADO",
+      ultimaConexao: s.WHATSAPP_LAST_CONNECTION_AT || null,
+    };
   },
-  async gerarQrCode(): Promise<ConfigWhatsApp> {
-    return whatsappService.update({ qrCodeGeradoEm: new Date().toISOString(), status: "CONECTANDO" });
+  async update(payload: Partial<ConfigWhatsApp>): Promise<ConfigWhatsApp> {
+    const updates: Record<string, string> = {};
+    if (payload.tipo !== undefined) updates.WHATSAPP_METHOD = payload.tipo;
+    if (payload.fornecedor !== undefined) updates.WHATSAPP_PROVIDER = payload.fornecedor;
+    if (payload.urlBase !== undefined) updates.WHATSAPP_BASE_URL = payload.urlBase;
+    if (payload.apiKey !== undefined) updates.WHATSAPP_API_KEY = payload.apiKey;
+    if (payload.webhook !== undefined) updates.WHATSAPP_WEBHOOK = payload.webhook;
+    if (payload.numero !== undefined) updates.WHATSAPP_NUMBER = payload.numero;
+    if (payload.instanceName !== undefined) updates.WHATSAPP_INSTANCE_NAME = payload.instanceName;
+    await settingsService.update(updates);
+    return whatsappService.get();
   },
   async testarConexao(): Promise<ConfigWhatsApp> {
-    await delay();
-    const atual = readRecord(KEY_WHATSAPP, DEFAULT_WHATSAPP);
-    const conectado = atual.tipo === "API_OFICIAL" ? atual.apiKey.trim().length >= 8 : !!atual.qrCodeGeradoEm;
-    const novo: ConfigWhatsApp = { ...atual, status: conectado ? "CONECTADO" : "ERRO", ultimaConexao: conectado ? new Date().toISOString() : atual.ultimaConexao };
-    writeRecord(KEY_WHATSAPP, novo);
-    return novo;
+    const atual = await whatsappService.get();
+    const resultado = await testWhatsAppKey(atual.fornecedor, atual.urlBase, atual.apiKey);
+    await settingsService.update({
+      WHATSAPP_STATUS: resultado.valid ? "CONECTADO" : "ERRO",
+      ...(resultado.valid ? { WHATSAPP_LAST_CONNECTION_AT: new Date().toISOString() } : {}),
+    });
+    return whatsappService.get();
+  },
+  async gerarQrCode(): Promise<{ config: ConfigWhatsApp; qrCodeBase64: string | null; message: string }> {
+    const atual = await whatsappService.get();
+    const instance = atual.instanceName || "techdriver";
+    const resultado = await gerarWhatsAppQr(atual.fornecedor, atual.urlBase, atual.apiKey, instance);
+    await settingsService.update({
+      WHATSAPP_STATUS: resultado.available ? "CONECTANDO" : "ERRO",
+      WHATSAPP_INSTANCE_NAME: instance,
+    });
+    const config = await whatsappService.get();
+    return { config, qrCodeBase64: resultado.available ? resultado.qrCodeBase64 ?? null : null, message: resultado.message };
+  },
+  async consultarStatusQr(): Promise<{ connected: boolean; state: string }> {
+    const atual = await whatsappService.get();
+    const instance = atual.instanceName || "techdriver";
+    const resultado = await statusWhatsAppQr(atual.fornecedor, atual.urlBase, atual.apiKey, instance);
+    if (resultado.connected) {
+      await settingsService.update({ WHATSAPP_STATUS: "CONECTADO", WHATSAPP_LAST_CONNECTION_AT: new Date().toISOString() });
+    }
+    return resultado;
   },
 };
 
 /* ─── Gateways de Pagamento ───────────────────────────────────────────────── */
 
-export const PROVEDORES_GATEWAY = ["Mercado Pago", "Asaas", "Pagar.me", "Stripe", "PagSeguro", "Cielo", "Rede", "GetNet", "Iugu", "Outro"] as const;
+export const PROVEDORES_GATEWAY = ["Asaas", "Mercado Pago", "Pagar.me", "Stripe", "PagSeguro", "Cielo", "Rede", "GetNet", "Iugu", "Outro"] as const;
 
 export const SERVICOS_GATEWAY = ["PIX", "Cartão", "Boleto", "Assinatura", "Parcelamento", "Split", "Link de Pagamento"] as const;
 export type ServicoGateway = typeof SERVICOS_GATEWAY[number];
 export type StatusGateway = "ATIVO" | "INATIVO" | "ERRO";
+export type AmbienteGateway = "Sandbox" | "Produção";
 
 export interface Gateway {
   id: string;
   nome: string;
   fornecedor: string;
+  ambiente: AmbienteGateway;
   publicKey: string;
   secretKey: string;
   webhook: string;
@@ -170,40 +172,45 @@ export interface Gateway {
   criadoEm: string;
 }
 
-const KEY_GATEWAYS = "techdriver-plataforma-gateways";
+const KEY_GATEWAYS = "PLATFORM_PAYMENT_GATEWAYS";
+
+async function readGateways(): Promise<Gateway[]> {
+  return readJsonList<Gateway>(await settingsService.getAll(), KEY_GATEWAYS);
+}
+async function writeGateways(list: Gateway[]): Promise<void> {
+  await settingsService.update({ [KEY_GATEWAYS]: JSON.stringify(list) });
+}
 
 export const gatewaysService = {
-  async list(): Promise<Gateway[]> { await delay(); return readList<Gateway>(KEY_GATEWAYS); },
+  async list(): Promise<Gateway[]> { return readGateways(); },
   async create(payload: Omit<Gateway, "id" | "criadoEm" | "ultimoTeste" | "status">): Promise<Gateway> {
-    await delay();
     const novo: Gateway = { ...payload, id: genId("gw"), criadoEm: new Date().toISOString(), ultimoTeste: null, status: "INATIVO" };
-    const all = readList<Gateway>(KEY_GATEWAYS);
+    const all = await readGateways();
     all.push(novo);
-    writeList(KEY_GATEWAYS, all);
+    await writeGateways(all);
     return novo;
   },
   async update(id: string, payload: Partial<Gateway>): Promise<Gateway | null> {
-    await delay();
-    const all = readList<Gateway>(KEY_GATEWAYS);
+    const all = await readGateways();
     const idx = all.findIndex((g) => g.id === id);
     if (idx === -1) return null;
     all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_GATEWAYS, all);
+    await writeGateways(all);
     return all[idx];
   },
   async testar(id: string): Promise<Gateway | null> {
-    await delay();
-    const all = readList<Gateway>(KEY_GATEWAYS);
+    const all = await readGateways();
     const idx = all.findIndex((g) => g.id === id);
     if (idx === -1) return null;
-    const ok = all[idx].publicKey.trim().length >= 4 && all[idx].secretKey.trim().length >= 4;
-    all[idx] = { ...all[idx], status: ok ? "ATIVO" : "ERRO", ultimoTeste: new Date().toISOString() };
-    writeList(KEY_GATEWAYS, all);
+    const g = all[idx];
+    const resultado = await testGatewayKey(g.fornecedor, g.secretKey, g.ambiente);
+    all[idx] = { ...g, status: resultado.valid ? "ATIVO" : "ERRO", ultimoTeste: new Date().toISOString() };
+    await writeGateways(all);
     return all[idx];
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    writeList(KEY_GATEWAYS, readList<Gateway>(KEY_GATEWAYS).filter((g) => g.id !== id));
+    const all = await readGateways();
+    await writeGateways(all.filter((g) => g.id !== id));
   },
 };
 
@@ -220,25 +227,28 @@ export interface RoteamentoFinanceiro {
   pagamentosFuturos: string | null;
 }
 
-const KEY_ROTEAMENTO = "techdriver-plataforma-roteamento-financeiro";
+const KEY_ROTEAMENTO = "PLATFORM_FINANCIAL_ROUTING";
 const DEFAULT_ROTEAMENTO: RoteamentoFinanceiro = {
   cobrancaFranquias: null, assinaturasMotoristas: null, pix: null, cartaoCredito: null,
   parcelamento: null, boleto: null, diarias: null, pagamentosFuturos: null,
 };
 
 export const roteamentoFinanceiroService = {
-  async get(): Promise<RoteamentoFinanceiro> { await delay(); return readRecord(KEY_ROTEAMENTO, DEFAULT_ROTEAMENTO); },
+  async get(): Promise<RoteamentoFinanceiro> {
+    const s = await settingsService.getAll();
+    return readJson(s, KEY_ROTEAMENTO, DEFAULT_ROTEAMENTO);
+  },
   async update(payload: Partial<RoteamentoFinanceiro>): Promise<RoteamentoFinanceiro> {
-    await delay();
-    const novo = { ...readRecord(KEY_ROTEAMENTO, DEFAULT_ROTEAMENTO), ...payload };
-    writeRecord(KEY_ROTEAMENTO, novo);
+    const atual = await roteamentoFinanceiroService.get();
+    const novo = { ...atual, ...payload };
+    await settingsService.update({ [KEY_ROTEAMENTO]: JSON.stringify(novo) });
     return novo;
   },
 };
 
 /* ─── Inteligência Artificial ─────────────────────────────────────────────── */
 
-export const PROVEDORES_IA = ["OpenAI", "Anthropic", "Google Gemini", "DeepSeek", "Outros"] as const;
+export const PROVEDORES_IA = ["OpenAI", "Anthropic", "Google Gemini", "OpenRouter", "Outro"] as const;
 
 export interface IntegracaoIA {
   id: string;
@@ -251,30 +261,37 @@ export interface IntegracaoIA {
   criadoEm: string;
 }
 
-const KEY_IA = "techdriver-plataforma-ia";
+const KEY_IA = "PLATFORM_AI_INTEGRATIONS";
+
+async function readIA(): Promise<IntegracaoIA[]> {
+  return readJsonList<IntegracaoIA>(await settingsService.getAll(), KEY_IA);
+}
+async function writeIA(list: IntegracaoIA[]): Promise<void> {
+  await settingsService.update({ [KEY_IA]: JSON.stringify(list) });
+}
 
 export const integracoesIaService = {
-  async list(): Promise<IntegracaoIA[]> { await delay(); return readList<IntegracaoIA>(KEY_IA); },
+  async list(): Promise<IntegracaoIA[]> { return readIA(); },
   async create(payload: Omit<IntegracaoIA, "id" | "criadoEm" | "ultimoTeste" | "status">): Promise<IntegracaoIA> {
-    await delay();
     const novo: IntegracaoIA = { ...payload, id: genId("ia"), criadoEm: new Date().toISOString(), ultimoTeste: null, status: "INATIVO" };
-    const all = readList<IntegracaoIA>(KEY_IA);
+    const all = await readIA();
     all.push(novo);
-    writeList(KEY_IA, all);
+    await writeIA(all);
     return novo;
   },
   async testar(id: string): Promise<IntegracaoIA | null> {
-    await delay();
-    const all = readList<IntegracaoIA>(KEY_IA);
+    const all = await readIA();
     const idx = all.findIndex((i) => i.id === id);
     if (idx === -1) return null;
-    all[idx] = { ...all[idx], status: all[idx].apiKey.trim().length >= 8 ? "ATIVO" : "ERRO", ultimoTeste: new Date().toISOString() };
-    writeList(KEY_IA, all);
+    const i = all[idx];
+    const resultado = await testAIKey(i.fornecedor, i.apiKey);
+    all[idx] = { ...i, status: resultado.valid ? "ATIVO" : "ERRO", ultimoTeste: new Date().toISOString() };
+    await writeIA(all);
     return all[idx];
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    writeList(KEY_IA, readList<IntegracaoIA>(KEY_IA).filter((i) => i.id !== id));
+    const all = await readIA();
+    await writeIA(all.filter((i) => i.id !== id));
   },
 };
 
@@ -290,44 +307,21 @@ export interface WhiteLabelConfig {
   corSecundaria: string;
 }
 
-const KEY_WHITE_LABEL = "techdriver-plataforma-white-label";
+const KEY_WHITE_LABEL = "PLATFORM_WHITE_LABEL";
 const DEFAULT_WHITE_LABEL: WhiteLabelConfig = {
   logoPrincipalUrl: null, logoSecundariaUrl: null, faviconUrl: null,
   nomeComercial: "TechDriver", nomeAplicativo: "TechDriver", corPrimaria: "#0055FF", corSecundaria: "#111111",
 };
 
 export const whiteLabelService = {
-  async get(): Promise<WhiteLabelConfig> { await delay(); return readRecord(KEY_WHITE_LABEL, DEFAULT_WHITE_LABEL); },
+  async get(): Promise<WhiteLabelConfig> {
+    const s = await settingsService.getAll();
+    return readJson(s, KEY_WHITE_LABEL, DEFAULT_WHITE_LABEL);
+  },
   async update(payload: Partial<WhiteLabelConfig>): Promise<WhiteLabelConfig> {
-    await delay();
-    const novo = { ...readRecord(KEY_WHITE_LABEL, DEFAULT_WHITE_LABEL), ...payload };
-    writeRecord(KEY_WHITE_LABEL, novo);
+    const atual = await whiteLabelService.get();
+    const novo = { ...atual, ...payload };
+    await settingsService.update({ [KEY_WHITE_LABEL]: JSON.stringify(novo) });
     return novo;
-  },
-};
-
-/* ─── Auditoria ───────────────────────────────────────────────────────────── */
-
-export interface LogAuditoria {
-  id: string;
-  usuario: string;
-  acao: string;
-  modulo: string;
-  dataHoraIso: string;
-  ip: string;
-}
-
-const KEY_AUDITORIA = "techdriver-plataforma-auditoria";
-
-export const auditoriaPlataformaService = {
-  async list(): Promise<LogAuditoria[]> {
-    await delay();
-    return readList<LogAuditoria>(KEY_AUDITORIA).sort((a, b) => new Date(b.dataHoraIso).getTime() - new Date(a.dataHoraIso).getTime());
-  },
-  registrar(usuario: string, acao: string, modulo: string): void {
-    const entry: LogAuditoria = { id: genId("audit"), usuario, acao, modulo, dataHoraIso: new Date().toISOString(), ip: "—" };
-    const all = readList<LogAuditoria>(KEY_AUDITORIA);
-    all.unshift(entry);
-    writeList(KEY_AUDITORIA, all.slice(0, 500));
   },
 };
