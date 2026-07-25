@@ -40,6 +40,22 @@ export async function validateMfa(tempToken: string, code: string): Promise<Logi
   return data.data as LoginResponse;
 }
 
+// RN-SEC-005: setup obrigatório de MFA (perfil exige e ainda não configurou).
+// Usa o tempToken retornado por login() em vez de um access_token — nenhum
+// token final existe ainda nesse ponto, por isso não usa o cliente `api`
+// autenticado normal, e sim endpoints dedicados que aceitam o tempToken no
+// corpo (diferente de /auth/mfa/setup e /auth/mfa/verify-setup, que exigem
+// sessão já autenticada e servem pra reconfigurar o MFA de quem já entrou).
+export async function mfaSetupStart(tempToken: string): Promise<MfaSetupResponse> {
+  const { data } = await api.post("/auth/mfa/setup-token", { tempToken });
+  return data.data as MfaSetupResponse;
+}
+
+export async function mfaVerifySetupToken(tempToken: string, code: string): Promise<LoginResponse> {
+  const { data } = await api.post("/auth/mfa/verify-setup-token", { tempToken, code });
+  return data.data as LoginResponse;
+}
+
 export async function logout(): Promise<void> {
   try {
     await api.post("/auth/logout");

@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { Eye, EyeOff, LogIn, AlertCircle, ShieldCheck, ArrowLeft, Car, Copy, Loader2 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useTheme } from "../../contexts/ThemeContext";
-import { setupMfa, verifySetupMfa, MfaSetupResponse } from "../../services/auth.service";
+import { mfaSetupStart, MfaSetupResponse } from "../../services/auth.service";
 import loginDark from "../../../assets/login-dark.png";
 import loginLight from "../../../assets/login-light.png";
 
@@ -53,15 +53,17 @@ function resolveErrorMessage(err: any): string {
 }
 
 export default function LoginPage() {
-  const { login, confirmMfa, isAuthenticated, isLoading } = useAuth();
+  const { login, confirmMfa, confirmMfaSetup, isAuthenticated, isLoading } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string })?.from || "/dashboard-corporativo";
 
-  // Etapa 3 — configuração automática do MFA (só dispara quando o backend
-  // sinaliza que o perfil exige MFA e ainda não foi configurado).
+  // Etapa 3 — setup obrigatório de MFA (RN-SEC-005): dispara quando o backend
+  // sinaliza que o perfil exige MFA e ainda não foi configurado. Nenhuma
+  // sessão existe até o código ser confirmado — não dá pra pular esta etapa.
   const [showMfaSetup, setShowMfaSetup] = useState(false);
+  const [mfaSetupTempToken, setMfaSetupTempToken] = useState<string | null>(null);
   const [mfaSetupData, setMfaSetupData] = useState<MfaSetupResponse | null>(null);
   const [loadingQr, setLoadingQr] = useState(false);
   const [mfaSetupCode, setMfaSetupCode] = useState("");
@@ -81,11 +83,12 @@ export default function LoginPage() {
   const [mfaTempToken, setMfaTempToken] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
 
-  async function iniciarConfiguracaoMfa() {
+  async function iniciarConfiguracaoMfa(tempToken: string) {
+    setMfaSetupTempToken(tempToken);
     setShowMfaSetup(true);
     setLoadingQr(true);
     try {
-      const data = await setupMfa();
+      const data = await mfaSetupStart(tempToken);
       setMfaSetupData(data);
     } catch (err: any) {
       setError(resolveErrorMessage(err));
@@ -105,8 +108,8 @@ export default function LoginPage() {
       const result = await login(email, password);
       if (result.mfaRequired && result.tempToken) {
         setMfaTempToken(result.tempToken);
-      } else if (result.mfaSetupRequired) {
-        await iniciarConfiguracaoMfa();
+      } else if (result.mfaSetupRequired && result.tempToken) {
+        await iniciarConfiguracaoMfa(result.tempToken);
       } else {
         navigate(from, { replace: true });
       }
@@ -134,11 +137,11 @@ export default function LoginPage() {
 
   async function handleConfirmMfaSetup(e: FormEvent) {
     e.preventDefault();
-    if (mfaSetupCode.length !== 6) return;
+    if (mfaSetupCode.length !== 6 || !mfaSetupTempToken) return;
     setError("");
     setSubmitting(true);
     try {
-      await verifySetupMfa(mfaSetupCode);
+      await confirmMfaSetup(mfaSetupTempToken, mfaSetupCode);
       setShowMfaSetup(false);
       navigate(from, { replace: true });
     } catch {
@@ -189,8 +192,8 @@ export default function LoginPage() {
                   <ShieldCheck className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-neutral-900 dark:text-white">Escaneie para ativar o MFA</h2>
-                  <p className="text-xs text-neutral-500">Seu perfil exige verificação em duas etapas.</p>
+                  <h2 className="text-xl font-bold text-neutral-900 dark:text-white">Configure a verificação em duas etapas</h2>
+                  <p className="text-xs text-neutral-500">Obrigatória para o seu perfil — finalize para acessar sua conta.</p>
                 </div>
               </div>
 
@@ -234,10 +237,10 @@ export default function LoginPage() {
 
                   <button
                     type="button"
-                    onClick={() => { setShowMfaSetup(false); navigate(from, { replace: true }); }}
+                    onClick={() => { setShowMfaSetup(false); setMfaSetupTempToken(null); setMfaSetupData(null); setMfaSetupCode(""); setError(""); }}
                     className="w-full text-center text-xs font-medium text-neutral-500 transition hover:text-neutral-700 dark:hover:text-neutral-300"
                   >
-                    Configurar depois
+                    Voltar
                   </button>
                 </form>
               ) : (

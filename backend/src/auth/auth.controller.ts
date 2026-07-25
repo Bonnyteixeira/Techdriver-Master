@@ -69,6 +69,24 @@ export class AuthController {
     return { success: true, data };
   }
 
+  @Post('mfa/setup-token')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'RN-SEC-005: iniciar setup obrigatório de MFA — troca o tempToken de login() por um QR code' })
+  async mfaSetupStart(@Body('tempToken') tempToken: string) {
+    const data = await this.authService.mfaSetupStart(tempToken);
+    return { success: true, data };
+  }
+
+  @Post('mfa/verify-setup-token')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'RN-SEC-005: confirmar setup obrigatório de MFA e emitir os tokens finais' })
+  async mfaVerifySetupToken(@Body() body: { tempToken: string; code: string }) {
+    const data = await this.authService.mfaSetupComplete(body.tempToken, body.code);
+    return { success: true, data };
+  }
+
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 60000 } })

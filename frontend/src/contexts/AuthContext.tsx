@@ -1,10 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { TOKEN_KEY, REFRESH_KEY } from "../services/api";
-import { login as apiLogin, logout as apiLogout, validateMfa as apiValidateMfa, me, MeResponse } from "../services/auth.service";
+import { login as apiLogin, logout as apiLogout, validateMfa as apiValidateMfa, mfaVerifySetupToken as apiMfaVerifySetupToken, me, MeResponse } from "../services/auth.service";
 
 export interface LoginResult {
   mfaRequired: boolean;
   tempToken?: string;
+  /** RN-SEC-005: perfil exige MFA e ainda não configurou — nenhum token foi emitido, use `confirmMfaSetup` com o `tempToken` pra completar o cadastro e só então entrar. */
   mfaSetupRequired?: boolean;
 }
 
@@ -22,9 +23,10 @@ interface AuthContextValue {
   user: MeResponse | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  mfaSetupRequired: boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
   confirmMfa: (tempToken: string, code: string) => Promise<void>;
+  /** RN-SEC-005: completa o setup obrigatório de MFA e só então emite os tokens finais. */
+  confirmMfaSetup: (tempToken: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -33,7 +35,6 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<MeResponse | null>(DEV_BYPASS ? DEV_MOCK_USER : null);
   const [isLoading, setIsLoading] = useState(!DEV_BYPASS);
-  const [mfaSetupRequired, setMfaSetupRequired] = useState(false);
 
   // On mount, try to restore session from localStorage (skipped in dev bypass mode)
   useEffect(() => {
@@ -59,19 +60,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (response.mfaRequired && response.tempToken) {
       return { mfaRequired: true, tempToken: response.tempToken };
     }
+    // RN-SEC-005: perfil exige MFA e ainda não configurou — o backend não emite
+    // access_token/refresh_token aqui, só o tempToken de escopo restrito usado
+    // por confirmMfaSetup. Não há sessão pra restaurar até o setup ser concluído.
+    if (response.mfaSetupRequired && response.tempToken) {
+      return { mfaRequired: false, mfaSetupRequired: true, tempToken: response.tempToken };
+    }
     localStorage.setItem(TOKEN_KEY, response.access_token!);
     localStorage.setItem(REFRESH_KEY, response.refresh_token!);
-    if (response.mfaSetupRequired) setMfaSetupRequired(true);
     const profile = await me();
     setUser(profile);
-    return { mfaRequired: false, mfaSetupRequired: !!response.mfaSetupRequired };
+    return { mfaRequired: false };
   }, []);
 
   const confirmMfa = useCallback(async (tempToken: string, code: string) => {
     const response = await apiValidateMfa(tempToken, code);
     localStorage.setItem(TOKEN_KEY, response.access_token!);
     localStorage.setItem(REFRESH_KEY, response.refresh_token!);
-    if (response.mfaSetupRequired) setMfaSetupRequired(true);
+    const profile = await me();
+    setUser(profile);
+  }, []);
+
+  const confirmMfaSetup = useCallback(async (tempToken: string, code: string) => {
+    const response = await apiMfaVerifySetupToken(tempToken, code);
+    localStorage.setItem(TOKEN_KEY, response.access_token!);
+    localStorage.setItem(REFRESH_KEY, response.refresh_token!);
     const profile = await me();
     setUser(profile);
   }, []);
@@ -80,11 +93,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (DEV_BYPASS) { setUser(null); return; }
     await apiLogout();
     setUser(null);
-    setMfaSetupRequired(false);
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, mfaSetupRequired, login, confirmMfa, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, login, confirmMfa, confirmMfaSetup, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -45,6 +45,8 @@ const mockConfigService = {
 const mockMfaService = {
   isMfaRequired: jest.fn().mockReturnValue(false),
   validateCode: jest.fn(),
+  generateSecret: jest.fn(),
+  verifyAndEnable: jest.fn(),
 };
 
 const mockEmailService = {
@@ -118,14 +120,18 @@ describe('AuthService', () => {
       expect(result.access_token).toBeUndefined();
     });
 
-    it('retorna mfaSetupRequired:true (e acesso liberado) para role obrigatório sem MFA configurado', async () => {
-      // MASTER_ADMIN sem MFA configurado é um aviso não-bloqueante — o login segue
-      // emitindo tokens normalmente, só sinaliza que a configuração está pendente.
+    it('retorna mfaSetupRequired:true e tempToken, sem emitir tokens finais, para role obrigatório sem MFA configurado', async () => {
+      // RN-SEC-005: MASTER_ADMIN/SUPER_ADMIN/FINANCIAL_ADMIN sem MFA configurado
+      // não recebem access_token/refresh_token — só um tempToken de escopo
+      // restrito, que só serve para completar o setup (mfaSetupStart/Complete).
       mockMfaService.isMfaRequired.mockReturnValue(true);
       const adminUser = { ...mockUser, role: Role.MASTER_ADMIN, mfaEnabled: false };
       const result: any = await service.login(adminUser);
       expect(result.mfaSetupRequired).toBe(true);
-      expect(result.access_token).toBeDefined();
+      expect(result.tempToken).toBeDefined();
+      expect(result.access_token).toBeUndefined();
+      expect(result.refresh_token).toBeUndefined();
+      expect(mockUsersService.updateRefreshToken).not.toHaveBeenCalled();
     });
   });
 
@@ -152,6 +158,51 @@ describe('AuthService', () => {
     it('lança UnauthorizedException quando tempToken está expirado/inválido', async () => {
       mockJwtService.verifyAsync.mockRejectedValue(new Error('jwt expired'));
       await expect(service.loginWithMfa('expired-temp', '123456')).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('mfaSetupStart (RN-SEC-005)', () => {
+    it('gera o secret/QR code quando o tempToken é do tipo mfa-setup-required', async () => {
+      mockJwtService.verifyAsync.mockResolvedValue({ sub: mockUser.id, type: 'mfa-setup-required' });
+      mockMfaService.generateSecret.mockResolvedValue({ otpauthUrl: 'otpauth://x', qrCode: 'data:image/png;base64,x', secret: 'BASE32SECRET' });
+      const result = await service.mfaSetupStart('valid-setup-temp');
+      expect(mockMfaService.generateSecret).toHaveBeenCalledWith(mockUser.id);
+      expect(result.secret).toBe('BASE32SECRET');
+    });
+
+    it('lança UnauthorizedException quando o tipo do token não é mfa-setup-required', async () => {
+      mockJwtService.verifyAsync.mockResolvedValue({ sub: mockUser.id, type: 'mfa-pending' });
+      await expect(service.mfaSetupStart('wrong-type-temp')).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('lança UnauthorizedException quando o tempToken está expirado/inválido', async () => {
+      mockJwtService.verifyAsync.mockRejectedValue(new Error('jwt expired'));
+      await expect(service.mfaSetupStart('expired-temp')).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('mfaSetupComplete (RN-SEC-005)', () => {
+    it('ativa o MFA e só então emite os tokens finais', async () => {
+      mockJwtService.verifyAsync.mockResolvedValue({ sub: mockUser.id, type: 'mfa-setup-required' });
+      mockMfaService.verifyAndEnable.mockResolvedValue(undefined);
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      const result: any = await service.mfaSetupComplete('valid-setup-temp', '123456');
+      expect(mockMfaService.verifyAndEnable).toHaveBeenCalledWith(mockUser.id, '123456');
+      expect(result.access_token).toBeDefined();
+      expect(result.refresh_token).toBeDefined();
+      expect(mockUsersService.updateRefreshToken).toHaveBeenCalledWith(mockUser.id, 'signed-token');
+    });
+
+    it('lança UnauthorizedException quando o tipo do token não é mfa-setup-required', async () => {
+      mockJwtService.verifyAsync.mockResolvedValue({ sub: mockUser.id, type: 'mfa-pending' });
+      await expect(service.mfaSetupComplete('wrong-type-temp', '123456')).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('propaga o erro do MfaService quando o código TOTP é inválido, sem emitir tokens', async () => {
+      mockJwtService.verifyAsync.mockResolvedValue({ sub: mockUser.id, type: 'mfa-setup-required' });
+      mockMfaService.verifyAndEnable.mockRejectedValue(new BadRequestException('Código MFA inválido'));
+      await expect(service.mfaSetupComplete('valid-setup-temp', '000000')).rejects.toThrow(BadRequestException);
+      expect(mockUsersService.updateRefreshToken).not.toHaveBeenCalled();
     });
   });
 

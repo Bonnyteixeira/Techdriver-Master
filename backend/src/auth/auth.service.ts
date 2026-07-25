@@ -36,27 +36,30 @@ export class AuthService {
       return { mfaRequired: true, tempToken };
     }
 
+    // RN-SEC-005: perfis que exigem MFA (doc/SECURITY.md §5, doc/PERMISSIONS.md
+    // §24 — MASTER_ADMIN/SUPER_ADMIN/FINANCIAL_ADMIN) não recebem tokens finais
+    // enquanto não configurarem o MFA. O tempToken aqui só é aceito por
+    // mfaSetupStart/mfaSetupComplete — não passa no JwtAuthGuard normal porque
+    // o payload não tem `role`/`tenantId`, então qualquer endpoint restrito por
+    // @Roles() rejeita, e o front nunca chega a montar uma sessão com ele.
+    if (this.mfaService.isMfaRequired(user.role)) {
+      const tempToken = await this.jwtService.signAsync(
+        { sub: user.id, type: 'mfa-setup-required' },
+        { secret: this.configService.get('JWT_SECRET'), expiresIn: '15m' },
+      );
+      return { mfaSetupRequired: true, tempToken };
+    }
+
     const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId);
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     await this.usersService.updateLastLogin(user.id);
     const userData = await this.usersService.findOne(user.id);
-
-    // Aviso não-bloqueante: role exige MFA mas ainda não foi configurado
-    const mfaSetupPending = this.mfaService.isMfaRequired(user.role) && !user.mfaEnabled;
-    return { ...tokens, user: userData, ...(mfaSetupPending && { mfaSetupRequired: true }) };
+    return { ...tokens, user: userData };
   }
 
   // Validar código MFA e trocar tempToken pelos tokens definitivos
   async loginWithMfa(tempToken: string, mfaCode: string) {
-    let payload: any;
-    try {
-      payload = await this.jwtService.verifyAsync(tempToken, {
-        secret: this.configService.get('JWT_SECRET'),
-      });
-    } catch {
-      throw new UnauthorizedException('Token temporário inválido ou expirado');
-    }
-    if (payload.type !== 'mfa-pending') throw new UnauthorizedException('Token inválido');
+    const payload = await this.verifyTempToken(tempToken, 'mfa-pending');
 
     const valid = await this.mfaService.validateCode(payload.sub, mfaCode);
     if (!valid) throw new UnauthorizedException('Código MFA inválido');
@@ -66,6 +69,41 @@ export class AuthService {
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     await this.usersService.updateLastLogin(user.id);
     return { ...tokens, user };
+  }
+
+  // RN-SEC-005: início do setup obrigatório de MFA — troca o tempToken emitido
+  // por login() (quando o perfil exige MFA e ainda não configurou) por um QR
+  // code novo. Não emite nenhum token de sessão ainda.
+  async mfaSetupStart(tempToken: string) {
+    const payload = await this.verifyTempToken(tempToken, 'mfa-setup-required');
+    return this.mfaService.generateSecret(payload.sub);
+  }
+
+  // RN-SEC-005: confirma o código do app autenticador, ativa o MFA de verdade
+  // (mfaEnabled=true) e só então emite os tokens finais — é o único jeito de
+  // um perfil MFA-obrigatório completar o primeiro login.
+  async mfaSetupComplete(tempToken: string, code: string) {
+    const payload = await this.verifyTempToken(tempToken, 'mfa-setup-required');
+    await this.mfaService.verifyAndEnable(payload.sub, code);
+
+    const user = await this.usersService.findOne(payload.sub);
+    const tokens = await this.getTokens(user.id, user.email, user.role, (user as any).tenantId);
+    await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
+    await this.usersService.updateLastLogin(user.id);
+    return { ...tokens, user };
+  }
+
+  private async verifyTempToken(tempToken: string, expectedType: string): Promise<{ sub: string; type: string }> {
+    let payload: any;
+    try {
+      payload = await this.jwtService.verifyAsync(tempToken, {
+        secret: this.configService.get('JWT_SECRET'),
+      });
+    } catch {
+      throw new UnauthorizedException('Token temporário inválido ou expirado');
+    }
+    if (payload.type !== expectedType) throw new UnauthorizedException('Token inválido');
+    return payload;
   }
 
   async refresh(userId: string, refreshToken: string) {
