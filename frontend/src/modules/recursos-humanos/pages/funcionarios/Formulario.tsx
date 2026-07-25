@@ -133,7 +133,6 @@ const Formulario: React.FC<Props> = ({ modo }) => {
         cargo: form.cargo.trim() || undefined, gestorResponsavelId: form.gestorResponsavelId || null, tipoVinculo: form.tipoVinculo, status: form.status,
         possuiAcesso: form.possuiAcesso, emailAcesso: form.possuiAcesso ? form.emailAcesso.trim() : undefined,
         login: form.possuiAcesso ? form.login.trim() : undefined, perfilAcesso: form.possuiAcesso ? form.perfilAcesso : null,
-        ultimoAcesso: funcionarioAtual?.ultimoAcesso ?? null,
         permissoes: form.permissoes,
       };
 
@@ -141,14 +140,10 @@ const Formulario: React.FC<Props> = ({ modo }) => {
         await funcionariosService.update(id, payload, autor);
         navigate("/recursos-humanos/funcionarios");
       } else {
-        const criado = await funcionariosService.create(payload, autor);
+        const senhaManual = form.possuiAcesso && form.senhaModo === "MANUAL" ? form.senhaManual.trim() : undefined;
+        const criado = await funcionariosService.create({ ...payload, senhaManual }, autor);
         if (form.possuiAcesso) {
-          let senha = criado.senhaTemporaria ?? "";
-          if (form.senhaModo === "MANUAL" && form.senhaManual.trim()) {
-            senha = form.senhaManual.trim();
-            await funcionariosService.update(criado.id, { senhaTemporaria: senha }, autor);
-          }
-          setCredenciais({ nome: criado.nome, login: criado.login ?? "", senha });
+          setCredenciais({ nome: criado.nome, login: criado.login ?? "", senha: senhaManual || criado.senhaTemporaria || "" });
         } else {
           navigate("/recursos-humanos/funcionarios");
         }

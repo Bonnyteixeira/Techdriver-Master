@@ -8,7 +8,7 @@ import {
 import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { fmtDateTime, fmtDate } from "../../../../lib/utils";
+import { fmtDate } from "../../../../lib/utils";
 import { ContabPageHeader, ContabTopNav, formatTelefone } from "../../components/shared";
 
 interface FormUsuario { escritorioId: string; nome: string; cargo: string; email: string; telefone: string; status: StatusUsuarioContabil; }
@@ -45,7 +45,7 @@ const UsuariosContabeis: React.FC = () => {
     const escritorioNome = nomeEscritorio.get(form.escritorioId) ?? "";
     const payload = { escritorioId: form.escritorioId, nome: form.nome.trim(), cargo: form.cargo.trim(), email: form.email.trim(), telefone: form.telefone, status: form.status };
     if (editandoId) await usuariosContabeisService.update(editandoId, payload, autor, escritorioNome);
-    else await usuariosContabeisService.create({ ...payload, tenantId: rede.tenantId ?? "", ultimoAcesso: null }, autor, escritorioNome);
+    else await usuariosContabeisService.create({ ...payload, tenantId: rede.tenantId ?? "" }, autor, escritorioNome);
     setModalAberto(false);
     carregar();
   };
@@ -80,15 +80,14 @@ const UsuariosContabeis: React.FC = () => {
               <th className="px-4 py-3">E-mail</th>
               <th className="px-4 py-3">Telefone</th>
               <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Último Acesso</th>
               <th className="px-4 py-3">Ações</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={8} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
+              <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
             ) : usuarios.length === 0 ? (
-              <tr><td colSpan={8} className="px-4 py-10 text-center text-neutral-400">Nenhum usuário contábil cadastrado.</td></tr>
+              <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-400">Nenhum usuário contábil cadastrado.</td></tr>
             ) : usuarios.map((u) => (
               <tr key={u.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
                 <td className="px-4 py-2.5 align-middle"><span className="flex items-center gap-1.5 font-semibold text-white"><User size={13} className="text-neutral-500" /> {u.nome}</span></td>
@@ -99,7 +98,6 @@ const UsuariosContabeis: React.FC = () => {
                 <td className="px-4 py-2.5 align-middle">
                   <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${u.status === "ATIVO" ? "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" : "text-neutral-400 bg-neutral-800 border-neutral-700"}`}>{u.status === "ATIVO" ? "Ativo" : "Inativo"}</span>
                 </td>
-                <td className="px-4 py-2.5 align-middle text-neutral-400">{u.ultimoAcesso ? fmtDateTime(u.ultimoAcesso) : "—"}</td>
                 <td className="px-4 py-2.5 align-middle">
                   <div className="flex gap-1.5">
                     <button onClick={() => abrirEdicao(u)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white"><Pencil size={14} /></button>

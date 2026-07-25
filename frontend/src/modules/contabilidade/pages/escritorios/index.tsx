@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Building2, Phone, Mail, MoreVertical, Eye, Pencil, Power, PowerOff, Trash2 } from "lucide-react";
+import { Plus, Building2, Phone, Mail, MoreVertical, Eye, Pencil, Power, PowerOff, Lock, Unlock, KeyRound, Send, Trash2 } from "lucide-react";
 import { escritoriosContabeisService, EscritorioContabil } from "../../../../services/contabilidade-mock.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { ContabPageHeader, ContabTopNav, StatusEscritorioBadge } from "../../components/shared";
+import { ContabPageHeader, ContabTopNav, StatusEscritorioBadge, StatusAcessoBadge } from "../../components/shared";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../../components/ui/dropdown-menu";
 
 const Escritorios: React.FC = () => {
@@ -25,8 +25,32 @@ const Escritorios: React.FC = () => {
 
   useEffect(carregar, [rede.tenantId]);
 
-  const ativar = async (e: EscritorioContabil) => { await escritoriosContabeisService.ativar(e.id, autor); setMensagem(`Escritório ${e.nomeFantasia} ativado.`); carregar(); };
-  const desativar = async (e: EscritorioContabil) => { await escritoriosContabeisService.desativar(e.id, autor); setMensagem(`Escritório ${e.nomeFantasia} desativado.`); carregar(); };
+  const executarAcao = async (acao: () => Promise<unknown>, sucesso: string) => {
+    try {
+      await acao();
+      setMensagem(sucesso);
+      carregar();
+    } catch {
+      setMensagem(null);
+    }
+  };
+
+  const ativar = (e: EscritorioContabil) => executarAcao(() => escritoriosContabeisService.ativar(e.id, autor), `Escritório ${e.nomeFantasia} ativado.`);
+  const desativar = (e: EscritorioContabil) => executarAcao(() => escritoriosContabeisService.desativar(e.id, autor), `Escritório ${e.nomeFantasia} desativado.`);
+  const bloquear = (e: EscritorioContabil) => executarAcao(() => escritoriosContabeisService.bloquear(e.id, autor), `Acesso de ${e.nomeFantasia} bloqueado.`);
+  const desbloquear = (e: EscritorioContabil) => executarAcao(() => escritoriosContabeisService.desbloquear(e.id, autor), `Acesso de ${e.nomeFantasia} desbloqueado.`);
+  const reenviarCredenciais = (e: EscritorioContabil) => executarAcao(() => escritoriosContabeisService.reenviarCredenciais(e.id, autor), `Credenciais reenviadas para ${e.nomeFantasia}.`);
+
+  const resetarSenha = async (e: EscritorioContabil) => {
+    try {
+      const atualizado = await escritoriosContabeisService.resetarSenha(e.id, autor);
+      setMensagem(`Senha de ${e.nomeFantasia} redefinida. Senha temporária: ${atualizado?.senhaTemporaria ?? "—"}`);
+      carregar();
+    } catch {
+      setMensagem(null);
+    }
+  };
+
   const excluir = async (e: EscritorioContabil) => {
     if (!window.confirm(`Excluir o escritório "${e.nomeFantasia}"? Esta ação não pode ser desfeita.`)) return;
     await escritoriosContabeisService.remove(e.id, autor);
@@ -56,14 +80,15 @@ const Escritorios: React.FC = () => {
               <th className="px-4 py-3">Responsável</th>
               <th className="px-4 py-3">Contato</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Acesso</th>
               <th className="px-4 py-3">Ações</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
+              <tr><td colSpan={8} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
             ) : escritorios.length === 0 ? (
-              <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-400">Nenhum escritório contábil cadastrado.</td></tr>
+              <tr><td colSpan={8} className="px-4 py-10 text-center text-neutral-400">Nenhum escritório contábil cadastrado.</td></tr>
             ) : escritorios.map((e) => (
               <tr key={e.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
                 <td className="px-4 py-2.5 align-middle text-neutral-300">{e.razaoSocial}</td>
@@ -77,6 +102,7 @@ const Escritorios: React.FC = () => {
                   </div>
                 </td>
                 <td className="px-4 py-2.5 align-middle"><StatusEscritorioBadge status={e.status} /></td>
+                <td className="px-4 py-2.5 align-middle">{e.possuiAcesso ? <StatusAcessoBadge status={e.statusAcesso} /> : <span className="text-xs text-neutral-500">Sem acesso</span>}</td>
                 <td className="px-4 py-2.5 align-middle">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -90,6 +116,18 @@ const Escritorios: React.FC = () => {
                         <DropdownMenuItem onClick={() => void desativar(e)}><PowerOff size={14} /> Desativar</DropdownMenuItem>
                       ) : (
                         <DropdownMenuItem onClick={() => void ativar(e)}><Power size={14} /> Ativar</DropdownMenuItem>
+                      )}
+                      {e.possuiAcesso && (
+                        <>
+                          <DropdownMenuSeparator />
+                          {e.statusAcesso === "BLOQUEADO" ? (
+                            <DropdownMenuItem onClick={() => void desbloquear(e)}><Unlock size={14} /> Desbloquear Acesso</DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem onClick={() => void bloquear(e)}><Lock size={14} /> Bloquear Acesso</DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem onClick={() => void resetarSenha(e)}><KeyRound size={14} /> Resetar Senha</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => void reenviarCredenciais(e)}><Send size={14} /> Reenviar Credenciais</DropdownMenuItem>
+                        </>
                       )}
                       <DropdownMenuSeparator />
                       <DropdownMenuItem destructive onClick={() => void excluir(e)}><Trash2 size={14} /> Excluir</DropdownMenuItem>

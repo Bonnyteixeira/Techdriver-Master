@@ -1,7 +1,7 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
-import { StatusEscritorio, StatusAcessoContabil, StatusDocumento, StatusObrigacao } from "../../../services/contabilidade-mock.service";
+import { StatusEscritorio, StatusAcessoContabil, StatusDocumento, StatusObrigacao, StatusFolha } from "../../../services/contabilidade-mock.service";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -125,6 +125,16 @@ const STATUS_OBRIGACAO_CFG: Record<StatusObrigacao, { label: string; cls: string
 };
 export const StatusObrigacaoBadge: React.FC<{ status: StatusObrigacao }> = ({ status }) => {
   const cfg = STATUS_OBRIGACAO_CFG[status];
+  return <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cfg.cls}`}>{cfg.label}</span>;
+};
+
+const STATUS_FOLHA_CFG: Record<StatusFolha, { label: string; cls: string }> = {
+  PENDENTE: { label: "Pendente", cls: "text-amber-300 bg-amber-500/10 border-amber-800/40" },
+  PROCESSADA: { label: "Processada", cls: "text-sky-300 bg-sky-500/10 border-sky-800/40" },
+  PAGA: { label: "Paga", cls: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" },
+};
+export const StatusFolhaBadge: React.FC<{ status: StatusFolha }> = ({ status }) => {
+  const cfg = STATUS_FOLHA_CFG[status];
   return <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cfg.cls}`}>{cfg.label}</span>;
 };
 

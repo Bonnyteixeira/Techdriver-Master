@@ -26,7 +26,6 @@ function escritorioParaForm(e: EscritorioContabil): FormState {
     cep: e.cep ?? "", logradouro: e.logradouro, numero: e.numero, complemento: e.complemento ?? "", bairro: e.bairro, cidade: e.cidade, estado: e.estado,
     responsavelNome: e.responsavelNome, responsavelCpf: e.responsavelCpf, responsavelCrc: e.responsavelCrc,
     responsavelTelefone: e.responsavelTelefone, responsavelWhatsapp: e.responsavelWhatsapp, responsavelEmail: e.responsavelEmail,
-    franquiasVinculadas: e.franquiasVinculadas,
     possuiAcesso: e.possuiAcesso, emailAcesso: e.emailAcesso ?? "", login: e.login ?? "", perfilAcesso: e.perfilAcesso ?? "", senhaModo: "AUTO", senhaManual: "",
     permissoes: e.permissoes, status: e.status,
   };
@@ -58,15 +57,6 @@ const Formulario: React.FC<Props> = ({ modo }) => {
 
   const contagemPermissoes = contarPermissoesAtivas(form.permissoes);
 
-  const toggleFranquia = (tenantId: string) => {
-    setForm((f) => ({
-      ...f,
-      franquiasVinculadas: f.franquiasVinculadas.includes(tenantId)
-        ? f.franquiasVinculadas.filter((t) => t !== tenantId)
-        : [...f.franquiasVinculadas, tenantId],
-    }));
-  };
-
   const validar = (): string | null => {
     if (!form.razaoSocial.trim()) return "Informe a razão social.";
     if (!form.nomeFantasia.trim()) return "Informe o nome fantasia.";
@@ -93,7 +83,6 @@ const Formulario: React.FC<Props> = ({ modo }) => {
     try {
       const payload = {
         tenantId: (escritorioAtual?.tenantId ?? rede.tenantId) ?? "",
-        franquiasVinculadas: form.franquiasVinculadas,
         razaoSocial: form.razaoSocial.trim(), nomeFantasia: form.nomeFantasia.trim(), cnpj: form.cnpj.trim(),
         inscricaoEstadual: form.inscricaoEstadual.trim() || undefined, inscricaoMunicipal: form.inscricaoMunicipal.trim() || undefined,
         dataFundacao: form.dataFundacao || null,
@@ -104,7 +93,6 @@ const Formulario: React.FC<Props> = ({ modo }) => {
         responsavelTelefone: form.responsavelTelefone.trim(), responsavelWhatsapp: form.responsavelWhatsapp.trim(), responsavelEmail: form.responsavelEmail.trim(),
         possuiAcesso: form.possuiAcesso, emailAcesso: form.possuiAcesso ? form.emailAcesso.trim() : undefined,
         login: form.possuiAcesso ? form.login.trim() : undefined, perfilAcesso: form.possuiAcesso ? form.perfilAcesso : null,
-        ultimoAcesso: escritorioAtual?.ultimoAcesso ?? null,
         permissoes: form.permissoes, status: form.status,
       };
 
@@ -112,14 +100,10 @@ const Formulario: React.FC<Props> = ({ modo }) => {
         await escritoriosContabeisService.update(id, payload, autor);
         navigate("/contabilidade/escritorios");
       } else {
-        const criado = await escritoriosContabeisService.create(payload, autor);
+        const senhaManual = form.possuiAcesso && form.senhaModo === "MANUAL" ? form.senhaManual.trim() : undefined;
+        const criado = await escritoriosContabeisService.create({ ...payload, senhaManual }, autor);
         if (form.possuiAcesso) {
-          let senha = criado.senhaTemporaria ?? "";
-          if (form.senhaModo === "MANUAL" && form.senhaManual.trim()) {
-            senha = form.senhaManual.trim();
-            await escritoriosContabeisService.update(criado.id, { senhaTemporaria: senha }, autor);
-          }
-          setCredenciais({ nome: criado.nomeFantasia, login: criado.login ?? "", senha });
+          setCredenciais({ nome: criado.nomeFantasia, login: criado.login ?? "", senha: senhaManual || criado.senhaTemporaria || "" });
         } else {
           navigate("/contabilidade/escritorios");
         }
@@ -184,20 +168,6 @@ const Formulario: React.FC<Props> = ({ modo }) => {
       <div className="space-y-4">
         <DadosEmpresaCard form={form} setForm={setForm} readOnly={readOnly} />
         <ResponsavelTecnicoCard form={form} setForm={setForm} readOnly={readOnly} />
-
-        {rede.isMaster && (
-          <SectionCard title="Franquias Atendidas" description="Selecione as franquias que este escritório atende. Nenhuma selecionada = toda a rede.">
-            <div className="flex flex-wrap gap-2">
-              {rede.tenants.map((t) => (
-                <label key={t.id} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${form.franquiasVinculadas.includes(t.id) ? "border-[#0047DD] bg-[#0055FF] text-white" : "border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-[#0055FF]"}`}>
-                  <input type="checkbox" className="hidden" disabled={readOnly} checked={form.franquiasVinculadas.includes(t.id)} onChange={() => toggleFranquia(t.id)} />
-                  {t.name}
-                </label>
-              ))}
-              {rede.tenants.length === 0 && <p className="text-sm text-neutral-500">Nenhuma franquia cadastrada.</p>}
-            </div>
-          </SectionCard>
-        )}
 
         <AcessoSistemaCard form={form} setForm={setForm} statusAcessoAtual={escritorioAtual?.statusAcesso} readOnly={readOnly} />
 

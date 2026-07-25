@@ -27,8 +27,6 @@ export interface FormState {
   responsavelWhatsapp: string;
   responsavelEmail: string;
 
-  franquiasVinculadas: string[];
-
   possuiAcesso: boolean;
   emailAcesso: string;
   login: string;
@@ -45,7 +43,6 @@ export const FORM_VAZIO: FormState = {
   telefoneComercial: "", whatsapp: "", emailPrincipal: "",
   cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", estado: "",
   responsavelNome: "", responsavelCpf: "", responsavelCrc: "", responsavelTelefone: "", responsavelWhatsapp: "", responsavelEmail: "",
-  franquiasVinculadas: [],
   possuiAcesso: false, emailAcesso: "", login: "", perfilAcesso: "", senhaModo: "AUTO", senhaManual: "",
   permissoes: permissoesVazias(),
   status: "ATIVO",

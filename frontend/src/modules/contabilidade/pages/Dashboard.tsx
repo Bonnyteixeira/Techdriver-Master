@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Building2, Users, FileClock, FileCheck2, AlertTriangle, ReceiptText, FileSpreadsheet, BarChart3 } from "lucide-react";
+import { Building2, Users, FileClock, FileCheck2, AlertTriangle, ReceiptText, FileSpreadsheet, Landmark } from "lucide-react";
 import {
   escritoriosContabeisService, EscritorioContabil,
   usuariosContabeisService, UsuarioContabil,
   documentosContabeisService, DocumentoContabil,
   obrigacoesFiscaisService, ObrigacaoFiscal,
-  auditoriaContabilService, LogAuditoriaContabil,
+  folhaPagamentoService, LancamentoFolha,
 } from "../../../services/contabilidade-mock.service";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { fmtBRL } from "../../../lib/utils";
 import { ContabPageHeader, ContabTopNav, SectionCard, StatTile } from "../components/shared";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
 
@@ -28,7 +29,7 @@ const ContabilidadeDashboard: React.FC = () => {
   const [usuarios, setUsuarios] = useState<UsuarioContabil[]>([]);
   const [documentos, setDocumentos] = useState<DocumentoContabil[]>([]);
   const [obrigacoes, setObrigacoes] = useState<ObrigacaoFiscal[]>([]);
-  const [auditoria, setAuditoria] = useState<LogAuditoriaContabil[]>([]);
+  const [folha, setFolha] = useState<LancamentoFolha[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -38,9 +39,9 @@ const ContabilidadeDashboard: React.FC = () => {
       usuariosContabeisService.list(rede.tenantId),
       documentosContabeisService.list(rede.tenantId),
       obrigacoesFiscaisService.list(rede.tenantId),
-      auditoriaContabilService.list(rede.tenantId),
-    ]).then(([e, u, d, o, a]) => {
-      setEscritorios(e); setUsuarios(u); setDocumentos(d); setObrigacoes(o); setAuditoria(a);
+      folhaPagamentoService.list(rede.tenantId),
+    ]).then(([e, u, d, o, f]) => {
+      setEscritorios(e); setUsuarios(u); setDocumentos(d); setObrigacoes(o); setFolha(f);
     }).finally(() => setLoading(false));
   }, [rede.tenantId]);
 
@@ -48,8 +49,8 @@ const ContabilidadeDashboard: React.FC = () => {
   const documentosEnviados = documentos.filter((d) => d.status === "ENVIADO" || d.status === "PROCESSADO").length;
   const obrigacoesPendentes = obrigacoes.filter((o) => o.status === "PENDENTE" || o.status === "ATRASADA").length;
   const guiasPendentes = documentos.filter((d) => d.categoria === "Guias" && d.status === "PENDENTE").length;
-  const folhasProcessadas = documentos.filter((d) => d.categoria === "Folha de Pagamento" && d.status === "PROCESSADO").length;
-  const relatoriosEmitidos = auditoria.filter((a) => a.modulo === "Relatórios").length;
+  const folhasProcessadas = folha.filter((l) => l.status === "PROCESSADA" || l.status === "PAGA").length;
+  const totalFolhaLiquido = folha.reduce((acc, l) => acc + l.valorLiquido, 0);
 
   const graficoCategoria: BarDatum[] = useMemo(() => {
     const contagem = new Map<string, number>();
@@ -67,11 +68,13 @@ const ContabilidadeDashboard: React.FC = () => {
 
   const graficoDocumentosMes = useMemo(() => evolucaoPorMes(documentos.map((d) => d.criadoEm)), [documentos]);
 
-  const graficoAtividadeEscritorios: BarDatum[] = useMemo(() => {
+  const graficoFolha: BarDatum[] = useMemo(() => {
+    const cores: Record<string, string> = { PENDENTE: "#F59E0B", PROCESSADA: "#3B82F6", PAGA: "#10B981" };
+    const labels: Record<string, string> = { PENDENTE: "Pendente", PROCESSADA: "Processada", PAGA: "Paga" };
     const contagem = new Map<string, number>();
-    auditoria.forEach((a) => { if (a.escritorio) contagem.set(a.escritorio, (contagem.get(a.escritorio) ?? 0) + 1); });
-    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#A855F7" })).sort((a, b) => b.value - a.value).slice(0, 10);
-  }, [auditoria]);
+    folha.forEach((l) => contagem.set(l.status, (contagem.get(l.status) ?? 0) + 1));
+    return Array.from(contagem.entries()).map(([status, value]) => ({ label: labels[status] ?? status, value, color: cores[status] }));
+  }, [folha]);
 
   return (
     <div className="space-y-4 p-6 text-white">
@@ -87,7 +90,7 @@ const ContabilidadeDashboard: React.FC = () => {
         <StatTile icon={<AlertTriangle size={18} />} label="Obrigações Pendentes" value={loading ? "—" : obrigacoesPendentes} accent="text-red-400" />
         <StatTile icon={<ReceiptText size={18} />} label="Guias Pendentes" value={loading ? "—" : guiasPendentes} accent="text-amber-400" />
         <StatTile icon={<FileSpreadsheet size={18} />} label="Folhas Processadas" value={loading ? "—" : folhasProcessadas} accent="text-emerald-400" />
-        <StatTile icon={<BarChart3 size={18} />} label="Relatórios Emitidos" value={loading ? "—" : relatoriosEmitidos} accent="text-[#3C82FF]" />
+        <StatTile icon={<Landmark size={18} />} label="Folha — Total Líquido" value={loading ? "—" : fmtBRL(totalFolhaLiquido)} accent="text-[#3C82FF]" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -103,8 +106,8 @@ const ContabilidadeDashboard: React.FC = () => {
         <SectionCard title="Documentos Enviados por Mês">
           {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoDocumentosMes} formatValue={(v) => `${v} documentos`} />}
         </SectionCard>
-        <SectionCard title="Atividade dos Escritórios" description="Ações registradas na auditoria, por escritório.">
-          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoAtividadeEscritorios} formatValue={(v) => `${v} ações`} />}
+        <SectionCard title="Folha de Pagamento por Status" description="Lançamentos de folha processados, por status.">
+          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoFolha} formatValue={(v) => `${v} lançamentos`} />}
         </SectionCard>
       </div>
     </div>
