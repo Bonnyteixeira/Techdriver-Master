@@ -1595,7 +1595,7 @@ const CadastroFranquia: React.FC = () => {
                     <SelectItem value="Outro">Outro</SelectItem>
                   </SelectContent>
                 </Select>
-                <Input label="Modelo" value={form.iaModelo} onChange={(event) => handleChange("iaModelo", event.target.value)} placeholder="gpt-5.5, claude-opus, gemini-pro" />
+                <Input label="Modelo" value={form.iaModelo} onChange={(event) => handleChange("iaModelo", event.target.value)} placeholder="gpt-5.5, claude-opus, gemini-pro" helpKey="ia_insights.modelo" />
 
                 {form.iaSalvo ? (
                   <ChaveSalva label="API Key" valorMascarado={maskApiKey(form.iaApiKey)} onEditar={editarIA} />
@@ -1603,7 +1603,7 @@ const CadastroFranquia: React.FC = () => {
                   <Input label="API Key" value={form.iaApiKey} onChange={(event) => handleChange("iaApiKey", event.target.value)} />
                 )}
 
-                <Input label="Limite Mensal (Tokens)" type="number" value={form.iaLimiteMensal} onChange={(event) => handleChange("iaLimiteMensal", event.target.value)} placeholder="1000000" />
+                <Input label="Limite Mensal (Tokens)" type="number" value={form.iaLimiteMensal} onChange={(event) => handleChange("iaLimiteMensal", event.target.value)} placeholder="1000000" helpKey="ia_insights.limite_tokens" />
               </div>
 
               <div className="w-full sm:w-auto">

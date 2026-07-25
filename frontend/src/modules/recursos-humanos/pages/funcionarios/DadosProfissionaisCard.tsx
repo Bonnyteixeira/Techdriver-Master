@@ -1,5 +1,6 @@
 import React from "react";
 import { SectionCard } from "../../components/shared";
+import GlobalHelp from "../../../../components/help/GlobalHelp";
 import { FormState } from "./types";
 import { Departamento, Funcao, Funcionario, TipoVinculo, StatusFuncionario } from "../../../../services/recursos-humanos-mock.service";
 
@@ -60,7 +61,10 @@ const DadosProfissionaisCard: React.FC<Props> = ({ form, setForm, departamentos,
           </select>
         </div>
         <div className={fieldCls}>
-          <label className={labelCls}>Cargo</label>
+          <label className={`${labelCls} flex items-center gap-1.5`}>
+            Cargo
+            <GlobalHelp helpKey="recursos_humanos.cargo" />
+          </label>
           <input disabled={readOnly} value={form.cargo} onChange={(e) => set("cargo", e.target.value)} placeholder="Título do cargo (opcional)" className={inputCls} />
         </div>
         <div className={fieldCls}>

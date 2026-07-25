@@ -27,7 +27,7 @@ const PassageirosAnalyticsPage: React.FC = () => {
         <StatTile icon={<UserCircle size={18} />} label="Ativos" value={loading ? "—" : dados!.ativos} accent="text-emerald-400" />
         <StatTile icon={<UserPlus size={18} />} label="Novos Cadastros (mês)" value={loading ? "—" : dados!.novosCadastros} accent="text-[#3C82FF]" />
         <StatTile icon={<UserMinus size={18} />} label="Inativos" value={loading ? "—" : dados!.inativos} accent="text-neutral-400" />
-        <StatTile icon={<Receipt size={18} />} label="Ticket Médio" value={loading ? "—" : fmtBRL(dados!.ticketMedio)} accent="text-amber-400" />
+        <StatTile icon={<Receipt size={18} />} label="Ticket Médio" value={loading ? "—" : fmtBRL(dados!.ticketMedio)} accent="text-amber-400" helpKey="analytics.ticket_medio" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">

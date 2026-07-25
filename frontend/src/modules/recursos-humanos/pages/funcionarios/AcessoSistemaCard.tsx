@@ -4,6 +4,7 @@ import { Switch } from "../../../../components/ui/switch";
 import { SectionCard, StatusAcessoBadge } from "../../components/shared";
 import { FormState } from "./types";
 import { PERFIS_ACESSO, StatusAcesso } from "../../../../services/recursos-humanos-mock.service";
+import GlobalHelp from "../../../../components/help/GlobalHelp";
 
 const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500 disabled:opacity-60";
 const labelCls = "text-xs uppercase tracking-[0.15em] text-neutral-400";
@@ -44,7 +45,10 @@ const AcessoSistemaCard: React.FC<Props> = ({ form, setForm, statusAcessoAtual, 
                 <input disabled={readOnly} value={form.login} onChange={(e) => set("login", e.target.value)} className={inputCls} />
               </div>
               <div className="space-y-2.5">
-                <label className={labelCls}>Perfil de Acesso *</label>
+                <label className={`${labelCls} flex items-center gap-1.5`}>
+                  Perfil de Acesso *
+                  <GlobalHelp helpKey="recursos_humanos.perfil_acesso" />
+                </label>
                 <select disabled={readOnly} value={form.perfilAcesso} onChange={(e) => set("perfilAcesso", e.target.value)} className={inputCls}>
                   <option value="">Selecione</option>
                   {PERFIS_ACESSO.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}

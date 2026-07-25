@@ -78,7 +78,7 @@ const Configuracoes: React.FC = () => {
       >
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <StatTile icon={<Cpu size={18} />} label="Provedor" value={config.provedor} accent="text-[#3C82FF]" />
-          <StatTile icon={<Cpu size={18} />} label="Modelo Utilizado" value={config.modelo} accent="text-purple-400" />
+          <StatTile icon={<Cpu size={18} />} label="Modelo Utilizado" value={config.modelo} accent="text-purple-400" helpKey="ia_insights.modelo_utilizado" />
           <StatTile icon={<CheckCircle2 size={18} />} label="Última Sincronização" value={config.ultimaSincronizacao ? fmtDateTime(config.ultimaSincronizacao) : "—"} accent="text-emerald-400" />
           <StatTile icon={<CheckCircle2 size={18} />} label="Última Análise" value={config.ultimaAnalise ? fmtDateTime(config.ultimaAnalise) : "—"} accent="text-amber-400" />
         </div>

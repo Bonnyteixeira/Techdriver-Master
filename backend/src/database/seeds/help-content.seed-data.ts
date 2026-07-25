@@ -395,4 +395,89 @@ export const HELP_CONTENT_SEED: HelpContentSeedItem[] = [
     impacto: 'O regime tributário afeta diretamente a Alíquota Padrão usada no cálculo de impostos — trocar o regime sem ajustar a alíquota distorce o DRE.',
     boasPraticas: 'Alterações de regime tributário devem ser validadas com o contador da franquia antes de aplicadas aqui — o impacto fiscal é real, não só de relatório.',
   },
+
+  // ── Analytics, IA & Insights, Recursos Humanos (4º pacote do rollout) ────
+  // Segurança (seguranca-risco) ficou de fora deste pacote: os 4 campos
+  // pedidos no prompt (MFA, Whitelist, Logs, Permissões) descrevem
+  // segurança de conta/usuário do sistema, mas o módulo seguranca-risco do
+  // TechDriver é sobre risco operacional de corrida (ocorrências, fraude,
+  // bloqueios, botão de pânico) — um domínio completamente diferente.
+  // Nenhum dos 4 rótulos existe ali; os equivalentes reais (MFA, Permissões)
+  // ficam em usuarios-administrativos, módulo fora do escopo deste rollout.
+  // "CAC"/"LTV" (Analytics) e "Temperatura" (IA & Insights) também ficaram
+  // de fora — não existem em lugar nenhum do frontend hoje. "Churn" também
+  // foi deixado de fora: o campo mais próximo, "Taxa de Cancelamento", é um
+  // conceito diferente (cancelamento de corrida, não perda de cliente).
+  {
+    codigo: 'analytics.conversoes',
+    modulo: 'analytics', subpagina: 'marketing', campo: 'conversoes',
+    titulo: 'Conversões',
+    descricao: 'Quantidade de campanhas de marketing que resultaram em ação efetiva do usuário (ex.: primeiro uso de cupom, cadastro concluído a partir de uma campanha).',
+    exemplo: '284 conversões no mês',
+    impacto: 'É o indicador mais direto de retorno de uma campanha — compare com o custo da campanha para estimar o ROI.',
+    boasPraticas: 'Acompanhe conversões por campanha individualmente, não só o total agregado — campanhas ruins escondidas em meio a boas distorcem a leitura.',
+  },
+  {
+    codigo: 'analytics.ticket_medio',
+    modulo: 'analytics', campo: 'ticket_medio',
+    titulo: 'Ticket Médio',
+    descricao: 'Valor médio das corridas no período analisado (Receita ÷ número de corridas), disponível nas visões Executiva e de Passageiros.',
+    exemplo: 'R$ 23,80',
+    impacto: 'Quedas no ticket médio junto com aumento de corridas geralmente indicam promoções agressivas ou mudança no mix de categorias usadas.',
+    boasPraticas: 'Compare o ticket médio entre segmentos (categoria, região, horário) para identificar onde o valor está sendo puxado para baixo.',
+  },
+  {
+    codigo: 'ia_insights.modelo_utilizado',
+    modulo: 'ia-insights', subpagina: 'configuracoes', campo: 'modelo_utilizado',
+    titulo: 'Modelo Utilizado',
+    descricao: 'Modelo de IA atualmente em uso para gerar os insights da rede — configurado (somente leitura aqui) em Franquias → Cadastro → Integrações.',
+    exemplo: 'gpt-5.5',
+    impacto: 'Trocar o modelo pode mudar a qualidade e o custo dos insights gerados — modelos maiores tendem a ser mais precisos e mais caros por token.',
+    boasPraticas: 'Para alterar o modelo, edite em Franquias → Cadastro → Integrações — esta tela é só leitura por design, para evitar configuração duplicada.',
+  },
+  {
+    codigo: 'ia_insights.modelo',
+    modulo: 'franquias', subpagina: 'cadastro', campo: 'ia_modelo',
+    titulo: 'Modelo (Integração de IA)',
+    descricao: 'Identificador do modelo de IA usado pela franquia para gerar insights automáticos (ex.: análise de risco, precificação dinâmica).',
+    exemplo: 'gpt-5.5, claude-opus, gemini-pro',
+    impacto: 'Este é o campo-fonte: o que aparece em IA & Insights → Configurações → Modelo Utilizado vem diretamente daqui.',
+    boasPraticas: 'Use exatamente o identificador de modelo esperado pelo provedor escolhido (ex.: nome exato da API da OpenAI/Anthropic/Google) — nomes incorretos falham silenciosamente na primeira chamada.',
+  },
+  {
+    codigo: 'ia_insights.limite_tokens',
+    modulo: 'franquias', subpagina: 'cadastro', campo: 'ia_limite_mensal',
+    titulo: 'Limite Mensal (Tokens)',
+    descricao: 'Quantidade máxima de tokens de IA que a franquia pode consumir por mês antes de as análises automáticas pararem de rodar.',
+    exemplo: '1.000.000 tokens/mês',
+    impacto: 'Ao atingir o limite, novos insights/análises de IA param de ser gerados até o próximo ciclo mensal ou aumento manual do limite.',
+    boasPraticas: 'Dimensione o limite considerando o volume de corridas da franquia — operações maiores geram mais eventos para a IA analisar.',
+  },
+  {
+    codigo: 'recursos_humanos.cargo',
+    modulo: 'recursos-humanos', subpagina: 'funcionarios', campo: 'cargo',
+    titulo: 'Cargo',
+    descricao: 'Título do cargo do colaborador dentro da franquia — campo livre, opcional, complementar à Função (que já define permissões e hierarquia).',
+    exemplo: 'Analista de Operações Sênior',
+    impacto: 'É apenas informativo/organizacional — não afeta permissões de acesso ao sistema, isso é controlado pela Função e pelo Perfil de Acesso.',
+    boasPraticas: 'Use um padrão de nomenclatura consistente entre colaboradores da mesma área para facilitar relatórios e organogramas.',
+  },
+  {
+    codigo: 'recursos_humanos.perfil_acesso',
+    modulo: 'recursos-humanos', subpagina: 'funcionarios', campo: 'perfil_acesso',
+    titulo: 'Perfil de Acesso',
+    descricao: 'Define o nível de acesso do colaborador ao sistema quando "Possui acesso ao sistema" está ativado — controla quais módulos e ações ele pode ver/executar.',
+    exemplo: 'Gerente Operacional',
+    impacto: 'Ativar acesso ao sistema cria automaticamente um usuário para o colaborador, com as permissões do perfil selecionado.',
+    boasPraticas: 'Escolha o perfil com o menor nível de acesso necessário para a função do colaborador — mais fácil de expandir depois do que revogar acesso já concedido.',
+  },
+  {
+    codigo: 'recursos_humanos.permissoes',
+    modulo: 'recursos-humanos', subpagina: 'permissoes',
+    titulo: 'Permissões',
+    descricao: 'Central de controle granular de acesso — permite editar quais módulos e ações cada funcionário ou função pode acessar no sistema.',
+    exemplo: 'Função "Suporte N1" → acesso só a Central de Atendimento e Central de Suporte',
+    impacto: 'Alterar permissões de uma Função afeta todos os funcionários vinculados a ela — para um caso individual, edite o funcionário diretamente.',
+    boasPraticas: 'Prefira conceder permissões por Função em vez de por funcionário individual — mais fácil de auditar e manter consistente ao longo do tempo.',
+  },
 ];

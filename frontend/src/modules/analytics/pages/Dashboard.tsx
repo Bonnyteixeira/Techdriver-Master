@@ -33,7 +33,7 @@ const AnalyticsDashboard: React.FC = () => {
         <StatTile icon={<UserCircle size={18} />} label="Passageiros Ativos" value={loading ? "—" : dados!.passageirosAtivos} accent="text-purple-400" />
         <StatTile icon={<DollarSign size={18} />} label="Receita Bruta" value={loading ? "—" : fmtBRL(dados!.receitaBruta)} accent="text-emerald-400" />
         <StatTile icon={<Wallet size={18} />} label="Receita Líquida" value={loading ? "—" : fmtBRL(dados!.receitaLiquida)} accent="text-emerald-400" />
-        <StatTile icon={<Receipt size={18} />} label="Ticket Médio" value={loading ? "—" : fmtBRL(dados!.ticketMedio)} accent="text-amber-400" />
+        <StatTile icon={<Receipt size={18} />} label="Ticket Médio" value={loading ? "—" : fmtBRL(dados!.ticketMedio)} accent="text-amber-400" helpKey="analytics.ticket_medio" />
         <StatTile icon={<Percent size={18} />} label="Taxa de Aceitação" value={loading ? "—" : `${dados!.taxaAceitacao.toFixed(1)}%`} accent="text-[#3C82FF]" />
         <StatTile icon={<XCircle size={18} />} label="Taxa de Cancelamento" value={loading ? "—" : `${dados!.taxaCancelamento.toFixed(1)}%`} accent="text-rose-400" />
         <StatTile icon={<Clock size={18} />} label="Tempo Médio de Espera" value={loading ? "—" : `${dados!.tempoMedioEspera.toFixed(1)} min`} accent="text-amber-400" />

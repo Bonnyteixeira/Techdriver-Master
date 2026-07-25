@@ -25,7 +25,7 @@ const MarketingAnalyticsPage: React.FC = () => {
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <StatTile icon={<Megaphone size={18} />} label="Campanhas Ativas" value={loading ? "—" : dados!.campanhasAtivas} accent="text-[#3C82FF]" />
-        <StatTile icon={<TrendingUp size={18} />} label="Conversões" value={loading ? "—" : dados!.conversoes} accent="text-emerald-400" />
+        <StatTile icon={<TrendingUp size={18} />} label="Conversões" value={loading ? "—" : dados!.conversoes} accent="text-emerald-400" helpKey="analytics.conversoes" />
         <StatTile icon={<Gift size={18} />} label="Cashback Utilizado" value={loading ? "—" : fmtBRL(dados!.cashbackUtilizado)} accent="text-amber-400" />
         <StatTile icon={<Users size={18} />} label="Indicações Convertidas" value={loading ? "—" : dados!.indicacoesConvertidas} accent="text-purple-400" />
         <StatTile icon={<Award size={18} />} label="Bônus de Motoristas" value={loading ? "—" : dados!.bonusMotoristas} accent="text-sky-400" />

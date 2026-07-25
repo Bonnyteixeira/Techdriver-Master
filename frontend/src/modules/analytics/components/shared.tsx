@@ -1,6 +1,7 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -82,11 +83,14 @@ export const SectionCard: React.FC<{ title: string; description?: string; action
 
 /* ─── Tile compacto de estatística ─────────────────────────────────────── */
 
-export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string }> = ({ icon, label, value, accent = "text-[#0055FF]" }) => (
+export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string; helpKey?: string }> = ({ icon, label, value, accent = "text-[#0055FF]", helpKey }) => (
   <div className="min-w-0 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
     <div className="flex min-w-0 items-start gap-2 text-neutral-500">
       <span className={`shrink-0 ${accent}`}>{icon}</span>
-      <p className="min-w-0 break-words text-[11px] uppercase leading-tight tracking-[0.1em]">{label}</p>
+      <p className="flex min-w-0 items-center gap-1 break-words text-[11px] uppercase leading-tight tracking-[0.1em]">
+        {label}
+        {helpKey && <GlobalHelp helpKey={helpKey} />}
+      </p>
     </div>
     <p className="mt-1 min-w-0 break-words text-base font-bold leading-snug text-white">{value}</p>
   </div>

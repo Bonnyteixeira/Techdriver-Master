@@ -79,7 +79,7 @@ const Permissoes: React.FC = () => {
 
       {mensagem && <div className="rounded-xl border border-emerald-800/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300">{mensagem}</div>}
 
-      <SectionCard title="Editar Permissões" description="Selecione um funcionário ou uma função para visualizar e editar as permissões concedidas.">
+      <SectionCard title="Editar Permissões" description="Selecione um funcionário ou uma função para visualizar e editar as permissões concedidas." helpKey="recursos_humanos.permissoes">
         <div className="flex flex-wrap items-end gap-2.5">
           <div className="space-y-1.5">
             <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Tipo</label>
