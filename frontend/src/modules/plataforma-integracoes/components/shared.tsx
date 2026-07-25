@@ -15,6 +15,7 @@ const TABS = [
   { label: "Google Maps", to: "/plataforma-integracoes/google-maps" },
   { label: "WhatsApp", to: "/plataforma-integracoes/whatsapp" },
   { label: "Gateways de Pagamento", to: "/plataforma-integracoes/gateways" },
+  { label: "Push / FCM", to: "/plataforma-integracoes/push-fcm" },
   { label: "Roteamento Financeiro", to: "/plataforma-integracoes/roteamento-financeiro" },
   { label: "Inteligência Artificial", to: "/plataforma-integracoes/ia" },
   { label: "White Label", to: "/plataforma-integracoes/white-label" },
@@ -170,7 +171,7 @@ export const PreviewBadge: React.FC<{ children: React.ReactNode }> = ({ children
 
 /* ─── Confirmação de senha para alterações críticas ─────────────────────── */
 
-export const ALTERACOES_CRITICAS = ["Google Maps", "WhatsApp", "Inteligência Artificial", "Gateways de Pagamento", "White Label"] as const;
+export const ALTERACOES_CRITICAS = ["Google Maps", "WhatsApp", "Inteligência Artificial", "Gateways de Pagamento", "Push / FCM", "White Label"] as const;
 
 export const ConfirmarSenhaModal: React.FC<{
   modulo: string;

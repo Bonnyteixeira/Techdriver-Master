@@ -6,8 +6,6 @@ import { ConfigureFcmDto } from './dto/configure-fcm.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Roles } from '../common/decorators/roles.decorator';
-import { Role } from '../roles/roles.enum';
 
 @ApiTags('Notifications')
 @ApiBearerAuth('JWT')
@@ -50,17 +48,28 @@ export class NotificationsController {
     return { success: true, message: 'Todas as notificações marcadas como lidas' };
   }
 
+  // Escopo sempre resolvido pelo próprio tenantId do chamador — nunca aceita
+  // ?tenantId= de fora. MASTER_ADMIN/SUPER_ADMIN têm tenantId nulo no token → caem no
+  // escopo global (Matriz, projeto usado pra notificar o ecossistema inteiro, editado
+  // em Plataforma & Integrações); uma franquia sempre cai no seu próprio escopo
+  // (editado em Central de Notificações) — são instâncias de Firebase Admin
+  // independentes, ver FcmService. Isso é deliberado: cada um só vê/edita a própria
+  // configuração de push, nunca a de outro tenant nem a da Matriz.
   @Get('fcm-status')
-  @ApiOperation({ summary: 'Status real da integração de push (Firebase Cloud Messaging) — nunca expõe credenciais' })
-  fcmStatus() {
-    return { success: true, data: { configured: this.fcmService.isConfigured(), projectId: this.fcmService.getProjectId() } };
+  @ApiOperation({ summary: 'Status real da integração de push (Firebase Cloud Messaging) do escopo do chamador — nunca expõe credenciais' })
+  async fcmStatus(@CurrentUser('tenantId') tenantId: string | null) {
+    const [configured, projectId] = await Promise.all([
+      this.fcmService.isConfigured(tenantId),
+      this.fcmService.getProjectId(tenantId),
+    ]);
+    return { success: true, data: { configured, projectId } };
   }
 
   @Post('fcm-config')
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
-  @ApiOperation({ summary: 'Configura o FCM colando o JSON da conta de serviço do Firebase — grava em settings (global) e reinicializa em runtime' })
+  @ApiOperation({ summary: 'Configura o FCM do escopo do chamador colando o JSON da conta de serviço do Firebase — grava em settings e reinicializa em runtime' })
   async fcmConfig(
     @Body() dto: ConfigureFcmDto,
+    @CurrentUser('tenantId') tenantId: string | null,
     @CurrentUser('sub') userId: string,
     @CurrentUser('role') role: string,
   ) {
@@ -74,11 +83,11 @@ export class NotificationsController {
     if (!project_id || !client_email || !private_key) {
       throw new BadRequestException('O JSON precisa conter project_id, client_email e private_key.');
     }
-    const configured = await this.fcmService.configureAndPersist(project_id, client_email, private_key, userId, role);
+    const configured = await this.fcmService.configureAndPersist(tenantId, project_id, client_email, private_key, userId, role);
     return {
       success: configured,
       message: configured ? 'FCM configurado com sucesso.' : 'Credenciais salvas, mas o Firebase Admin não inicializou — confira se o JSON é válido.',
-      data: { configured, projectId: this.fcmService.getProjectId() },
+      data: { configured, projectId: await this.fcmService.getProjectId(tenantId) },
     };
   }
 }

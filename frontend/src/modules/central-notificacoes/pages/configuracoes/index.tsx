@@ -25,7 +25,7 @@ const Configuracoes: React.FC = () => {
       setStatus(resposta.data);
       if (resposta.success) setServiceAccountJson("");
     } catch (err: any) {
-      setResultado({ success: false, message: err?.response?.data?.message || "Não foi possível salvar. Verifique se o backend está rodando e se você tem permissão (MASTER_ADMIN/SUPER_ADMIN)." });
+      setResultado({ success: false, message: err?.response?.data?.message || "Não foi possível salvar. Verifique se o backend está rodando." });
     } finally {
       setSalvando(false);
     }
@@ -37,7 +37,12 @@ const Configuracoes: React.FC = () => {
       <CentralNotifTopNav />
 
       <SectionCard title="Firebase Cloud Messaging (FCM)" description="Único provedor de push suportado hoje. Cole abaixo o JSON da conta de serviço baixado no console do Firebase (Configurações do projeto → Contas de serviço → Gerar nova chave privada).">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="rounded-lg border border-neutral-800 bg-neutral-950/60 px-3.5 py-2.5 text-xs text-neutral-400">
+          Este é o projeto Firebase da <strong className="text-neutral-200">sua franquia</strong>, independente do projeto usado pela Matriz para notificar todo o ecossistema. Cada
+          franquia mantém seu próprio projeto — sem herdar nem compartilhar credenciais entre si.
+        </div>
+
+        <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <StatTile
             icon={<PlugZap size={18} />}
             label="Status"
@@ -81,9 +86,9 @@ const Configuracoes: React.FC = () => {
         </div>
 
         <p className="mt-4 text-xs text-neutral-500">
-          As credenciais são gravadas no servidor (configuração global da plataforma, restrita a MASTER_ADMIN/SUPER_ADMIN) e o Firebase Admin é reinicializado
-          imediatamente — sem precisar reiniciar o backend. Mesmo com o FCM configurado, o envio efetivo a motoristas e passageiros depende de cada um ter um
-          token de dispositivo registrado — o que exige o aplicativo mobile (ainda não lançado). Ver módulo → Histórico/Dashboard para o aviso completo.
+          As credenciais são gravadas no servidor vinculadas à sua franquia e o Firebase Admin é reinicializado imediatamente — sem precisar reiniciar o backend.
+          Mesmo com o FCM configurado, o envio efetivo a motoristas e passageiros depende de cada um ter um token de dispositivo registrado — o que exige o
+          aplicativo mobile (ainda não lançado). Ver módulo → Histórico/Dashboard para o aviso completo.
         </p>
       </SectionCard>
     </div>

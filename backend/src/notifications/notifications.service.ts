@@ -20,7 +20,7 @@ export class NotificationsService {
   async sendPush(userId: string, tenantId: string, title: string, body: string, fcmToken?: string, data?: Record<string, string>): Promise<void> {
     await this.create(userId, tenantId, title, body, NotificationChannel.PUSH);
     if (fcmToken) {
-      await this.fcm.sendToToken(fcmToken, title, body, data);
+      await this.fcm.sendToToken(tenantId, fcmToken, title, body, data);
     }
   }
 

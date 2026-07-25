@@ -238,6 +238,7 @@ import PlataformaAplicativoMobile from "../modules/plataforma-integracoes/pages/
 import PlataformaGoogleMaps from "../modules/plataforma-integracoes/pages/google-maps";
 import PlataformaWhatsApp from "../modules/plataforma-integracoes/pages/whatsapp";
 import PlataformaGateways from "../modules/plataforma-integracoes/pages/gateways";
+import PlataformaPushFcm from "../modules/plataforma-integracoes/pages/push-fcm";
 import PlataformaRoteamentoFinanceiro from "../modules/plataforma-integracoes/pages/roteamento-financeiro";
 import PlataformaIA from "../modules/plataforma-integracoes/pages/ia";
 import PlataformaWhiteLabel from "../modules/plataforma-integracoes/pages/white-label";
@@ -611,6 +612,7 @@ const Router: React.FC = () => {
         <Route path="plataforma-integracoes/google-maps" element={<PlataformaGoogleMaps />} />
         <Route path="plataforma-integracoes/whatsapp" element={<PlataformaWhatsApp />} />
         <Route path="plataforma-integracoes/gateways" element={<PlataformaGateways />} />
+        <Route path="plataforma-integracoes/push-fcm" element={<PlataformaPushFcm />} />
         <Route path="plataforma-integracoes/roteamento-financeiro" element={<PlataformaRoteamentoFinanceiro />} />
         <Route path="plataforma-integracoes/ia" element={<PlataformaIA />} />
         <Route path="plataforma-integracoes/white-label" element={<PlataformaWhiteLabel />} />

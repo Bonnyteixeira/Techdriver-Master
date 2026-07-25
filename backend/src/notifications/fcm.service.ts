@@ -1,67 +1,97 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SettingsService } from '../settings/settings.service';
 
+interface FcmInstance {
+  messaging: import('firebase-admin/messaging').Messaging | null;
+  projectId: string | null;
+}
+
+const GLOBAL_SCOPE = '__global__';
+
 @Injectable()
-export class FcmService implements OnModuleInit {
+export class FcmService {
   private readonly logger = new Logger(FcmService.name);
-  private messaging: import('firebase-admin/messaging').Messaging | null = null;
-  private dryRun = true;
-  private projectId: string | null = null;
+  // Uma instância de Firebase Admin por escopo — Matriz (tenantId nulo, ecossistema
+  // inteiro, configurada em Plataforma & Integrações) e uma por franquia (configurada
+  // por ela mesma em Central de Notificações). São projetos Firebase independentes:
+  // uma franquia salvando a própria chave nunca sobrescreve a da Matriz nem a de outra
+  // franquia, mesmo rodando no mesmo processo Node.
+  private readonly instances = new Map<string, FcmInstance>();
+  private readonly pending = new Map<string, Promise<FcmInstance>>();
 
   constructor(
     private readonly config: ConfigService,
     private readonly settingsService: SettingsService,
   ) {}
 
-  // Credenciais salvas via UI (tabela settings, tenant_id NULL — Central de
-  // Notificações → Configurações, MASTER_ADMIN/SUPER_ADMIN) têm prioridade sobre o
-  // .env, mesmo padrão de GOOGLE_MAPS_API_KEY: a tela substitui a variável de
-  // ambiente, não o contrário — permite configurar em produção sem redeploy.
-  async onModuleInit() {
-    const settings = await this.settingsService.findAll(null);
-    const projectId = settings.FCM_PROJECT_ID || this.config.get<string>('FCM_PROJECT_ID', '');
-    const clientEmail = settings.FCM_CLIENT_EMAIL || this.config.get<string>('FCM_CLIENT_EMAIL', '');
-    const privateKey = settings.FCM_PRIVATE_KEY || this.config.get<string>('FCM_PRIVATE_KEY', '');
-    await this.initFirebase(projectId, clientEmail, privateKey);
+  private scopeKey(tenantId: string | null | undefined): string {
+    return tenantId || GLOBAL_SCOPE;
   }
 
-  private async initFirebase(projectId: string, clientEmail: string, privateKey: string): Promise<boolean> {
-    this.dryRun = !projectId || !clientEmail || !privateKey;
-    this.messaging = null;
-    this.projectId = null;
+  private async loadCredentials(tenantId: string | null | undefined): Promise<{ projectId: string; clientEmail: string; privateKey: string } | null> {
+    // findOwn() lê só o escopo exato (nunca mistura com o global) — uma franquia sem
+    // chave própria salva fica em dry-run, nunca herda silenciosamente o projeto
+    // Firebase da Matriz nem de outra franquia; os 3 campos têm que vir do mesmo lugar.
+    const isGlobal = !tenantId;
+    const settings = await this.settingsService.findOwn(tenantId ?? null);
+    const projectId = settings.FCM_PROJECT_ID || (isGlobal ? this.config.get<string>('FCM_PROJECT_ID', '') : '');
+    const clientEmail = settings.FCM_CLIENT_EMAIL || (isGlobal ? this.config.get<string>('FCM_CLIENT_EMAIL', '') : '');
+    const privateKey = settings.FCM_PRIVATE_KEY || (isGlobal ? this.config.get<string>('FCM_PRIVATE_KEY', '') : '');
+    if (!projectId || !clientEmail || !privateKey) return null;
+    return { projectId, clientEmail, privateKey };
+  }
 
-    if (this.dryRun) {
-      this.logger.warn('Credenciais do FCM não configuradas — push notifications em modo dry-run');
-      return false;
-    }
-
+  private async initApp(key: string, creds: { projectId: string; clientEmail: string; privateKey: string } | null): Promise<FcmInstance> {
+    if (!creds) return { messaging: null, projectId: null };
     try {
       const { initializeApp, getApps, deleteApp, cert } = await import('firebase-admin/app');
       const { getMessaging } = await import('firebase-admin/messaging');
 
-      for (const app of getApps()) await deleteApp(app);
-      initializeApp({
-        credential: cert({ projectId, clientEmail, privateKey: privateKey.replace(/\\n/g, '\n') }),
-      });
-      this.messaging = getMessaging();
-      this.projectId = projectId;
-      this.logger.log('Firebase Admin inicializado com sucesso');
-      return true;
+      const name = `fcm-${key}`;
+      const existing = getApps().find((a) => a.name === name);
+      if (existing) await deleteApp(existing);
+
+      const app = initializeApp(
+        { credential: cert({ projectId: creds.projectId, clientEmail: creds.clientEmail, privateKey: creds.privateKey.replace(/\\n/g, '\n') }) },
+        name,
+      );
+      this.logger.log(`Firebase Admin inicializado com sucesso (${key})`);
+      return { messaging: getMessaging(app), projectId: creds.projectId };
     } catch (err) {
-      this.dryRun = true;
-      this.messaging = null;
-      this.projectId = null;
-      this.logger.error('Falha ao inicializar Firebase Admin:', err.message);
-      return false;
+      this.logger.error(`Falha ao inicializar Firebase Admin (${key}):`, err.message);
+      return { messaging: null, projectId: null };
     }
   }
 
-  // Chamado por POST /notifications/fcm-config (tela Configurações) — grava as
-  // credenciais como settings globais via SettingsService (que já rejeita quem não é
-  // MASTER_ADMIN/SUPER_ADMIN) e reinicializa o Firebase Admin em runtime, sem exigir
-  // restart do servidor.
+  // Lazy: só inicializa o Firebase Admin de um escopo (Matriz ou franquia) no primeiro
+  // uso, não no boot do servidor — evita inicializar N franquias que talvez nunca
+  // configurem push. Deduplica inicializações concorrentes do mesmo escopo.
+  private async ensure(tenantId: string | null | undefined): Promise<FcmInstance> {
+    const key = this.scopeKey(tenantId);
+    const cached = this.instances.get(key);
+    if (cached) return cached;
+
+    const inFlight = this.pending.get(key);
+    if (inFlight) return inFlight;
+
+    const promise = (async () => {
+      const creds = await this.loadCredentials(tenantId);
+      const instance = await this.initApp(key, creds);
+      this.instances.set(key, instance);
+      this.pending.delete(key);
+      return instance;
+    })();
+    this.pending.set(key, promise);
+    return promise;
+  }
+
+  // Chamado por POST /notifications/fcm-config — grava as credenciais como settings
+  // (globais se tenantId nulo/ausente — só MASTER_ADMIN/SUPER_ADMIN, ver
+  // SettingsService.upsertMany; do próprio tenant caso contrário) e reinicializa
+  // só a instância desse escopo em runtime, sem afetar as demais nem exigir restart.
   async configureAndPersist(
+    tenantId: string | null | undefined,
     projectId: string,
     clientEmail: string,
     privateKey: string,
@@ -69,49 +99,55 @@ export class FcmService implements OnModuleInit {
     role: string | undefined,
   ): Promise<boolean> {
     await this.settingsService.upsertMany(
-      null,
+      tenantId ?? null,
       { FCM_PROJECT_ID: projectId, FCM_CLIENT_EMAIL: clientEmail, FCM_PRIVATE_KEY: privateKey },
       userId,
       role,
     );
-    return this.initFirebase(projectId, clientEmail, privateKey);
+    const instance = await this.initApp(this.scopeKey(tenantId), { projectId, clientEmail, privateKey });
+    this.instances.set(this.scopeKey(tenantId), instance);
+    return instance.messaging !== null;
   }
 
-  async sendToToken(token: string, title: string, body: string, data?: Record<string, string>): Promise<void> {
-    if (this.dryRun || !this.messaging) {
-      this.logger.log(`[DRY-RUN] FCM → ${token.substring(0, 12)}... | ${title}: ${body}`);
+  async sendToToken(tenantId: string | null | undefined, token: string, title: string, body: string, data?: Record<string, string>): Promise<void> {
+    const instance = await this.ensure(tenantId);
+    if (!instance.messaging) {
+      this.logger.log(`[DRY-RUN] FCM(${this.scopeKey(tenantId)}) → ${token.substring(0, 12)}... | ${title}: ${body}`);
       return;
     }
     try {
-      await this.messaging.send({ token, notification: { title, body }, data: data ?? {} });
+      await instance.messaging.send({ token, notification: { title, body }, data: data ?? {} });
     } catch (err) {
       this.logger.error(`FCM send error for token ${token.substring(0, 12)}: ${err.message}`);
     }
   }
 
-  // Usado por GET /notifications/fcm-status — nunca expõe as credenciais, só se o
-  // servidor foi de fato configurado com FCM_PROJECT_ID/CLIENT_EMAIL/PRIVATE_KEY.
-  isConfigured(): boolean {
-    return !this.dryRun && this.messaging !== null;
-  }
-
-  getProjectId(): string | null {
-    return this.projectId;
-  }
-
-  async sendToMultiple(tokens: string[], title: string, body: string, data?: Record<string, string>): Promise<void> {
+  async sendToMultiple(tenantId: string | null | undefined, tokens: string[], title: string, body: string, data?: Record<string, string>): Promise<void> {
     if (!tokens.length) return;
-    if (this.dryRun || !this.messaging) {
-      this.logger.log(`[DRY-RUN] FCM multicast → ${tokens.length} tokens | ${title}`);
+    const instance = await this.ensure(tenantId);
+    if (!instance.messaging) {
+      this.logger.log(`[DRY-RUN] FCM(${this.scopeKey(tenantId)}) multicast → ${tokens.length} tokens | ${title}`);
       return;
     }
     try {
-      const response = await this.messaging.sendEachForMulticast({ tokens, notification: { title, body }, data: data ?? {} });
+      const response = await instance.messaging.sendEachForMulticast({ tokens, notification: { title, body }, data: data ?? {} });
       if (response.failureCount > 0) {
         this.logger.warn(`FCM multicast: ${response.failureCount}/${tokens.length} tokens falharam`);
       }
     } catch (err) {
       this.logger.error(`FCM multicast error: ${err.message}`);
     }
+  }
+
+  // Usado por GET /notifications/fcm-status — nunca expõe as credenciais, só se o
+  // escopo (Matriz ou a franquia do chamador) foi de fato configurado.
+  async isConfigured(tenantId: string | null | undefined): Promise<boolean> {
+    const instance = await this.ensure(tenantId);
+    return instance.messaging !== null;
+  }
+
+  async getProjectId(tenantId: string | null | undefined): Promise<string | null> {
+    const instance = await this.ensure(tenantId);
+    return instance.projectId;
   }
 }

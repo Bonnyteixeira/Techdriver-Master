@@ -37,6 +37,15 @@ export class SettingsService {
     return merged;
   }
 
+  // Lê só o escopo exato (sem herdar o global como base) — para credenciais que
+  // precisam ser um conjunto coerente e nunca uma mistura tenant+global, como o FCM de
+  // cada franquia em FcmService. findAll() mistura por design (ex.: GOOGLE_MAPS_API_KEY);
+  // este método é o par de leitura do escopo gravado por upsertMany(tenantId, ...).
+  async findOwn(tenantId: string | null): Promise<Record<string, string>> {
+    const rows = await this.settingsRepository.find({ where: { tenantId: tenantId === null ? IsNull() : tenantId } });
+    return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  }
+
   async upsertMany(tenantId: string | null | undefined, updates: Record<string, string>, userId?: string, role?: string): Promise<Record<string, string>> {
     const scope = tenantId ?? null;
     if (scope === null && !PAPEIS_CONFIG_GLOBAL.includes(role ?? '')) {
