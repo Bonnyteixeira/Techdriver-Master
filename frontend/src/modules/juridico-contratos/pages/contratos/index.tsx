@@ -114,7 +114,7 @@ const Contratos: React.FC = () => {
         ))}
       </div>
 
-      <SectionCard title="Contratos Cadastrados" className="!p-0">
+      <SectionCard title="Contratos Cadastrados" className="!p-0" helpKey="juridico_contratos.contratos">
         <div className="overflow-x-auto rounded-xl">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

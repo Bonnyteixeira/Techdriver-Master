@@ -70,7 +70,7 @@ const ComissoesPage: React.FC = () => {
         <StatTile icon={<DollarSign size={18} />} label="Comissões Pendentes" value={loading ? "—" : fmtBRL(pendentes)} accent="text-amber-400" />
       </div>
 
-      <SectionCard title="Comissões" description={`${comissoes.length} registro(s) cadastrado(s).`}>
+      <SectionCard title="Comissões" description={`${comissoes.length} registro(s) cadastrado(s).`} helpKey="marketplace.comissoes">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

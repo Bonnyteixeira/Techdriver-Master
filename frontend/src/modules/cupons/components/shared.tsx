@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { StatusCampanha, StatusEventoCalendario } from "../../../services/marketing-mock.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -64,11 +65,14 @@ export const MarketingPageHeader: React.FC<{ title: string; subtitle?: React.Rea
 
 /* ─── Card de seção ─────────────────────────────────────────────────────── */
 
-export const SectionCard: React.FC<{ title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode; className?: string }> = ({ title, description, actions, children, className }) => (
+export const SectionCard: React.FC<{ title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode; className?: string; helpKey?: string }> = ({ title, description, actions, children, className, helpKey }) => (
   <section className={`rounded-xl border border-neutral-800 bg-neutral-900 p-4 ${className ?? ""}`}>
     <div className="flex items-start justify-between gap-3">
       <div>
-        <h2 className="text-lg font-semibold text-white">{title}</h2>
+        <h2 className="flex items-center gap-1.5 text-lg font-semibold text-white">
+          {title}
+          {helpKey && <GlobalHelp helpKey={helpKey} />}
+        </h2>
         {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
       </div>
       {actions}

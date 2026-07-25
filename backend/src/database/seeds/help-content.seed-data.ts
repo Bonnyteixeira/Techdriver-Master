@@ -480,4 +480,83 @@ export const HELP_CONTENT_SEED: HelpContentSeedItem[] = [
     impacto: 'Alterar permissões de uma Função afeta todos os funcionários vinculados a ela — para um caso individual, edite o funcionário diretamente.',
     boasPraticas: 'Prefira conceder permissões por Função em vez de por funcionário individual — mais fácil de auditar e manter consistente ao longo do tempo.',
   },
+
+  // ── Jurídico & Contratos, Marketing & Promoções, Marketplace (5º pacote) ─
+  // "Taxas" (Marketplace) ficou de fora — não existe em nenhum lugar do
+  // módulo; o mecanismo real de cobrança lá é "Comissões"/"Comissão (%)",
+  // já coberto. Em Jurídico & Contratos, "Contrato" e "Licença" só existem
+  // como plural ("Contratos"/"Licenças") em título de tela — não há card
+  // isolado no singular.
+  {
+    codigo: 'juridico_contratos.contratos',
+    modulo: 'juridico-contratos', subpagina: 'contratos',
+    titulo: 'Contratos',
+    descricao: 'Cadastro de contratos entre a Matriz e franquias/parceiros/prestadores — a única sub-tela do módulo com backend real (as demais são protótipo).',
+    exemplo: 'Contrato de Franquia, vigência 24 meses, renovação automática',
+    impacto: 'Contratos vencidos ou próximos do vencimento aparecem em Pendências Jurídicas — acompanhe para não deixar renovações passarem batido.',
+    boasPraticas: 'Sempre anexe o arquivo do contrato assinado — o campo "Arquivo do Contrato" fica vinculado ao registro para consulta futura.',
+  },
+  {
+    codigo: 'juridico_contratos.licencas',
+    modulo: 'juridico-contratos', subpagina: 'licencas-autorizacoes',
+    titulo: 'Licenças',
+    descricao: 'Licenças e alvarás necessários para a operação legal da franquia em cada cidade (ex.: alvará de transporte, licença municipal).',
+    exemplo: 'Alvará de Transporte Municipal — São Paulo/SP',
+    impacto: 'Licenças vencidas podem impedir legalmente a operação da franquia na cidade — acompanhe junto com Pendências Jurídicas.',
+    boasPraticas: 'Cadastre a Data de Validade assim que a licença for emitida — é o campo que alimenta os alertas de vencimento.',
+  },
+  {
+    codigo: 'juridico_contratos.validade',
+    modulo: 'juridico-contratos', campo: 'validade',
+    titulo: 'Validade',
+    descricao: 'Data limite até quando a licença, autorização ou assinatura permanece válida — depois dela, o documento passa a status vencido.',
+    exemplo: '31/12/2026',
+    impacto: 'Documentos vencidos aparecem automaticamente em Pendências Jurídicas e nos StatTiles de "Vencendo"/"Vencidos" do Dashboard.',
+    boasPraticas: 'Cadastre a validade assim que o documento for emitido, não só quando for renovar — é isso que permite alertas com antecedência.',
+  },
+  {
+    codigo: 'marketing_promocoes.campanhas',
+    modulo: 'cupons', subpagina: 'campanhas',
+    titulo: 'Campanhas',
+    descricao: 'Campanhas de marketing com período, público-alvo e regras próprias — podem combinar cupons, cashback ou outros incentivos.',
+    exemplo: 'Campanha "Verão 2026" — 15% de desconto em corridas de praia, válida até 31/03',
+    impacto: 'Campanhas ativas consomem orçamento de marketing e afetam diretamente o indicador de Conversões em Analytics.',
+    boasPraticas: 'Defina sempre uma data de encerramento — campanhas sem prazo tendem a ser esquecidas ativas, consumindo orçamento sem necessidade.',
+  },
+  {
+    codigo: 'marketing_promocoes.cashback',
+    modulo: 'cupons', subpagina: 'cashback',
+    titulo: 'Cashback',
+    descricao: 'Regras de devolução de parte do valor da corrida como crédito para o passageiro usar em corridas futuras.',
+    exemplo: '5% de cashback em corridas acima de R$ 20,00',
+    impacto: 'Cashback gerado é passivo financeiro da franquia — cresce o saldo de crédito dos passageiros até ser efetivamente utilizado.',
+    boasPraticas: 'Monitore Cashback Gerado vs. Cashback Utilizado — uma diferença muito grande pode indicar que o valor oferecido não está sendo atrativo o suficiente.',
+  },
+  {
+    codigo: 'marketing_promocoes.cupons',
+    modulo: 'cupons', subpagina: 'cupons',
+    titulo: 'Cupons',
+    descricao: 'Códigos promocionais que o passageiro aplica manualmente na corrida para obter desconto — diferente de Cashback, que é automático.',
+    exemplo: 'BEMVINDO10 — 10% de desconto na primeira corrida',
+    impacto: 'Cupons expirados continuam visíveis no histórico, mas não podem mais ser aplicados — acompanhe Cupons Expirados para limpar campanhas encerradas.',
+    boasPraticas: 'Use códigos curtos e memoráveis para cupons de campanhas amplas (redes sociais, rádio); use códigos únicos gerados pelo sistema para indicações/parcerias.',
+  },
+  {
+    codigo: 'marketplace.comissoes',
+    modulo: 'marketplace', subpagina: 'comissoes',
+    titulo: 'Comissões',
+    descricao: 'Percentual retido pela plataforma sobre vendas de produtos/serviços de parceiros do Marketplace — é o mecanismo de monetização do módulo.',
+    exemplo: '12% sobre cada venda de produto de parceiro',
+    impacto: 'Comissões Pendentes represam receita ainda não reconhecida — acompanhe para não deixar valores parados sem cobrança.',
+    boasPraticas: 'Revise o percentual de comissão por categoria de parceiro — nem todo produto/serviço tem a mesma margem para sustentar a mesma taxa.',
+  },
+  {
+    codigo: 'marketplace.parceiros',
+    modulo: 'marketplace', subpagina: 'parceiros',
+    titulo: 'Parceiros',
+    descricao: 'Empresas e prestadores cadastrados no Marketplace para vender produtos, serviços, cursos ou benefícios aos motoristas e passageiros da rede.',
+    exemplo: 'Oficina Mecânica Parceira — categoria Manutenção Veicular',
+    impacto: 'Parceiros inativos deixam de aparecer no catálogo do app, mas o histórico de comissões e pedidos anteriores é mantido.',
+    boasPraticas: 'Valide a documentação do parceiro antes de ativá-lo — ele passa a representar a marca TechDriver para motoristas/passageiros.',
+  },
 ];

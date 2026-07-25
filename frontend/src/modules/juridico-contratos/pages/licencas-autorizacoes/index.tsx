@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, Download, Paperclip } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { CategoriaSelect } from "../../../../components/ui/categoria-select";
+import GlobalHelp from "../../../../components/help/GlobalHelp";
 import {
   licencasService, Licenca, autorizacoesService, Autorizacao, calcularStatusVencimento,
 } from "../../../../services/juridico-mock.service";
@@ -139,7 +140,7 @@ const LicencasAutorizacoes: React.FC = () => {
       </div>
 
       {aba === "LICENCAS" ? (
-        <SectionCard title="Licenças" className="!p-0">
+        <SectionCard title="Licenças" className="!p-0" helpKey="juridico_contratos.licencas">
           <div className="overflow-x-auto rounded-xl">
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
@@ -248,7 +249,10 @@ const LicencasAutorizacoes: React.FC = () => {
                 <input type="date" value={formLicenca.dataEmissao} onChange={(e) => setFormLicenca({ ...formLicenca, dataEmissao: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Data de Validade *</label>
+                <label className="flex items-center gap-1.5 text-xs uppercase tracking-[0.15em] text-neutral-400">
+                  Data de Validade *
+                  <GlobalHelp helpKey="juridico_contratos.validade" />
+                </label>
                 <input type="date" value={formLicenca.dataValidade} onChange={(e) => setFormLicenca({ ...formLicenca, dataValidade: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
               </div>
             </div>
@@ -281,7 +285,10 @@ const LicencasAutorizacoes: React.FC = () => {
                 <input value={formAutorizacao.orgaoEmissor} onChange={(e) => setFormAutorizacao({ ...formAutorizacao, orgaoEmissor: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Validade *</label>
+                <label className="flex items-center gap-1.5 text-xs uppercase tracking-[0.15em] text-neutral-400">
+                  Validade *
+                  <GlobalHelp helpKey="juridico_contratos.validade" />
+                </label>
                 <input type="date" value={formAutorizacao.validade} onChange={(e) => setFormAutorizacao({ ...formAutorizacao, validade: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
               </div>
             </div>

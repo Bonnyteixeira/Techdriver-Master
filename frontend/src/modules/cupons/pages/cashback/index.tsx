@@ -67,7 +67,7 @@ const CashbackPage: React.FC = () => {
       <MarketingTopNav />
       <RedeVisaoBar />
 
-      <SectionCard title="Regras de Cashback" description={`${cashbacks.length} regra(s) cadastrada(s).`}>
+      <SectionCard title="Regras de Cashback" description={`${cashbacks.length} regra(s) cadastrada(s).`} helpKey="marketing_promocoes.cashback">
         {loading ? (
           <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
         ) : cashbacks.length === 0 ? (
