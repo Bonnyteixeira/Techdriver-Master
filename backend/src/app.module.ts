@@ -29,6 +29,7 @@ import { DispatchModule } from './dispatch/dispatch.module';
 import { GeofencesModule } from './geofences/geofences.module';
 import { HrModule } from './hr/hr.module';
 import { AccountingModule } from './accounting/accounting.module';
+import { NotificationCampaignsModule } from './notification-campaigns/notification-campaigns.module';
 import { DynamicFaresModule } from './dynamic-fares/dynamic-fares.module';
 import { AdminCargosModule } from './admin-cargos/admin-cargos.module';
 import { EventsModule } from './events/events.module';
@@ -160,6 +161,10 @@ import { AccessControlModule } from './common/access-control.module';
     // Contabilidade — escritórios contábeis (login real por tenant), usuários contábeis,
     // documentos fiscais, obrigações fiscais, folha de pagamento
     AccountingModule,
+
+    // Central de Notificações — modelos, segmentações e campanhas Push reais (FCM),
+    // com scheduler próprio para agendamentos
+    NotificationCampaignsModule,
 
     // Tarifas Dinâmicas — regras de acréscimo percentual por dia/horário (não é pricing-rules)
     DynamicFaresModule,

@@ -122,20 +122,27 @@ export class FcmService {
     }
   }
 
-  async sendToMultiple(tenantId: string | null | undefined, tokens: string[], title: string, body: string, data?: Record<string, string>): Promise<void> {
-    if (!tokens.length) return;
+  // Retorna contagens reais de sucesso/falha — usado por Central de Notificações
+  // (backend/src/notification-campaigns) para gravar métricas de entrega
+  // verdadeiras em vez de simuladas. Em dry-run (sem Firebase configurado) ou sem
+  // nenhum token, todos os destinatários contam como falha — é a realidade hoje
+  // (nenhum dispositivo real registrou token ainda, sem app mobile em produção).
+  async sendToMultiple(tenantId: string | null | undefined, tokens: string[], title: string, body: string, data?: Record<string, string>): Promise<{ successCount: number; failureCount: number }> {
+    if (!tokens.length) return { successCount: 0, failureCount: 0 };
     const instance = await this.ensure(tenantId);
     if (!instance.messaging) {
       this.logger.log(`[DRY-RUN] FCM(${this.scopeKey(tenantId)}) multicast → ${tokens.length} tokens | ${title}`);
-      return;
+      return { successCount: 0, failureCount: tokens.length };
     }
     try {
       const response = await instance.messaging.sendEachForMulticast({ tokens, notification: { title, body }, data: data ?? {} });
       if (response.failureCount > 0) {
         this.logger.warn(`FCM multicast: ${response.failureCount}/${tokens.length} tokens falharam`);
       }
+      return { successCount: response.successCount, failureCount: response.failureCount };
     } catch (err) {
       this.logger.error(`FCM multicast error: ${err.message}`);
+      return { successCount: 0, failureCount: tokens.length };
     }
   }
 

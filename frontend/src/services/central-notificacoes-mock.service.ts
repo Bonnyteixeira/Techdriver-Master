@@ -1,29 +1,15 @@
-// Módulo Central de Notificações: criação, envio, agendamento, histórico,
-// modelos e segmentações de campanhas Push para motoristas e passageiros. Não
-// existe infraestrutura de disparo real no backend hoje — mesmo padrão local/
-// localStorage já usado em Controladoria, Jurídico, Contabilidade e RH. O
-// tamanho de audiência (destinatários) é sempre calculado a partir de dados
-// reais (motoristas.service/passageiros.service) pelas telas; este arquivo só
-// simula o que nenhum backend rastreia (entrega/abertura de push). A exceção é
-// a integração FCM em si (aba Configurações), que é 100% real — ver seção
-// "Configurações / Integração" no fim do arquivo.
+// Módulo Central de Notificações: modelos, segmentações, campanhas (envio,
+// agendamento e histórico) — real (backend/src/notification-campaigns). A
+// integração FCM em si (aba Configurações) já era real antes desta mudança —
+// ver "Configurações / Integração" no fim do arquivo, não tocada aqui.
+//
+// Resolução de audiência (quantos motoristas/passageiros uma campanha alcança)
+// agora é sempre calculada no servidor, contra os dados reais de motoristas/
+// passageiros — nunca mais client-side. "Categorias" existia como critério de
+// segmentação no protótipo mas nunca teve vínculo real com ServiceCategory em
+// Motorista/Passageiro — removido por honestidade (mesmo motivo que já tirou o
+// filtro de categoria fictício do Mapa de Calor).
 import api from "./api";
-
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 /* ─── Destinatários / Segmentação ────────────────────────────────────────── */
 
@@ -41,7 +27,6 @@ export const TIPOS_DESTINATARIO: { value: TipoDestinatario; label: string }[] = 
 export interface CriteriosSegmentacao {
   franquiaIds: string[];
   cidades: string[];
-  categorias: string[];
   publico: "MOTORISTAS" | "PASSAGEIROS" | "AMBOS";
   status: "ATIVOS" | "INATIVOS" | "TODOS";
   cadastradoApos: string | null;
@@ -50,27 +35,23 @@ export interface CriteriosSegmentacao {
 }
 
 export const criteriosVazios = (): CriteriosSegmentacao => ({
-  franquiaIds: [], cidades: [], categorias: [], publico: "AMBOS", status: "TODOS",
+  franquiaIds: [], cidades: [], publico: "AMBOS", status: "TODOS",
   cadastradoApos: null, faixaUtilizacaoMin: null, faixaUtilizacaoMax: null,
 });
 
-/* ─── Cálculo de métricas simuladas (base sempre real) ───────────────────── */
-
-export function calcularMetricasEnvio(destinatarios: number): { entregues: number; abertos: number; falhas: number } {
-  const entregues = Math.round(destinatarios * 0.96);
-  const abertos = Math.round(entregues * 0.42);
-  const falhas = destinatarios - entregues;
-  return { entregues, abertos, falhas };
+export async function previewAudiencia(tenantId: string | null | undefined, destinatarioTipo: TipoDestinatario, criterios?: CriteriosSegmentacao | null): Promise<number> {
+  const { data } = await api.post("/notification-campaigns/audiencia/preview", { destinatarioTipo, criterios }, tenantId ? { params: { tenantId } } : undefined);
+  return data.data.count;
 }
 
-/* ─── Notificações (envios/agendamentos) ─────────────────────────────────── */
+/* ─── Notificações (envios/agendamentos/histórico) ───────────────────────── */
 
 export type TipoEnvio = "AGORA" | "AGENDADO";
 export type StatusNotificacao = "AGENDADA" | "EM_PROCESSAMENTO" | "CONCLUIDA" | "CANCELADA";
 
 export interface Notificacao {
   id: string;
-  tenantId: string;
+  tenantId: string | null;
   titulo: string;
   mensagem: string;
   imagem: string | null;
@@ -91,76 +72,34 @@ export interface Notificacao {
   enviadoEm: string | null;
 }
 
-const KEY_NOTIFICACOES = "techdriver-central-notificacoes-envios";
+function normalizarNotificacao(raw: any): Notificacao {
+  return {
+    ...raw,
+    dataAgendada: raw.dataAgendada ? String(raw.dataAgendada).slice(0, 10) : raw.dataAgendada,
+  };
+}
 
 export const notificacoesService = {
   async list(tenantId?: string): Promise<Notificacao[]> {
-    await delay();
-    const all = readList<Notificacao>(KEY_NOTIFICACOES);
-    return (tenantId ? all.filter((n) => n.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
+    const { data } = await api.get("/notification-campaigns", tenantId ? { params: { tenantId } } : undefined);
+    return (data.data as any[]).map(normalizarNotificacao);
   },
-  async create(payload: Omit<Notificacao, "id" | "criadoEm" | "status" | "entreguesCount" | "abertosCount" | "falhasCount" | "enviadoEm">): Promise<Notificacao> {
-    await delay();
-    const agora = new Date().toISOString();
-    const enviaAgora = payload.tipoEnvio === "AGORA";
-    const metricas = enviaAgora ? calcularMetricasEnvio(payload.destinatariosCount) : { entregues: 0, abertos: 0, falhas: 0 };
-    const novo: Notificacao = {
-      ...payload,
-      id: genId("notif"),
-      criadoEm: agora,
-      status: enviaAgora ? "CONCLUIDA" : "AGENDADA",
-      entreguesCount: metricas.entregues,
-      abertosCount: metricas.abertos,
-      falhasCount: metricas.falhas,
-      enviadoEm: enviaAgora ? agora : null,
-    };
-    const all = readList<Notificacao>(KEY_NOTIFICACOES);
-    all.unshift(novo);
-    writeList(KEY_NOTIFICACOES, all);
-    return novo;
+  async create(payload: Omit<Notificacao, "id" | "criadoEm" | "status" | "entreguesCount" | "abertosCount" | "falhasCount" | "enviadoEm" | "destinatariosCount">): Promise<Notificacao> {
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post("/notification-campaigns", body, tenantId ? { params: { tenantId } } : undefined);
+    return normalizarNotificacao(data.data);
   },
-  async update(id: string, payload: Partial<Pick<Notificacao, "titulo" | "mensagem" | "imagem" | "imagemNome" | "urlDestino" | "dataAgendada" | "horaAgendada">>): Promise<Notificacao | null> {
-    await delay();
-    const all = readList<Notificacao>(KEY_NOTIFICACOES);
-    const idx = all.findIndex((n) => n.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_NOTIFICACOES, all);
-    return all[idx];
+  async update(id: string, payload: Partial<Pick<Notificacao, "titulo" | "mensagem" | "dataAgendada" | "horaAgendada">>): Promise<Notificacao | null> {
+    const { data } = await api.patch(`/notification-campaigns/${id}`, payload);
+    return normalizarNotificacao(data.data);
   },
   async cancelar(id: string): Promise<Notificacao | null> {
-    await delay();
-    const all = readList<Notificacao>(KEY_NOTIFICACOES);
-    const idx = all.findIndex((n) => n.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status: "CANCELADA" };
-    writeList(KEY_NOTIFICACOES, all);
-    return all[idx];
+    const { data } = await api.post(`/notification-campaigns/${id}/cancelar`);
+    return normalizarNotificacao(data.data);
   },
   async reenviar(id: string): Promise<Notificacao | null> {
-    await delay();
-    const all = readList<Notificacao>(KEY_NOTIFICACOES);
-    const original = all.find((n) => n.id === id);
-    if (!original) return null;
-    const agora = new Date().toISOString();
-    const metricas = calcularMetricasEnvio(original.destinatariosCount);
-    const novo: Notificacao = {
-      ...original,
-      id: genId("notif"),
-      criadoEm: agora,
-      tipoEnvio: "AGORA",
-      dataAgendada: null,
-      horaAgendada: null,
-      status: "CONCLUIDA",
-      enviadoEm: agora,
-      entreguesCount: metricas.entregues,
-      abertosCount: metricas.abertos,
-      falhasCount: metricas.falhas,
-    };
-    all.unshift(novo);
-    writeList(KEY_NOTIFICACOES, all);
-    return novo;
+    const { data } = await api.post(`/notification-campaigns/${id}/reenviar`);
+    return normalizarNotificacao(data.data);
   },
 };
 
@@ -171,7 +110,7 @@ export type CategoriaModelo = typeof CATEGORIAS_MODELO[number];
 
 export interface ModeloNotificacao {
   id: string;
-  tenantId: string;
+  tenantId: string | null;
   nome: string;
   categoria: CategoriaModelo;
   titulo: string;
@@ -181,26 +120,18 @@ export interface ModeloNotificacao {
   criadoEm: string;
 }
 
-const KEY_MODELOS = "techdriver-central-notificacoes-modelos";
-
 export const modelosService = {
   async list(tenantId?: string): Promise<ModeloNotificacao[]> {
-    await delay();
-    const all = readList<ModeloNotificacao>(KEY_MODELOS);
-    return tenantId ? all.filter((m) => m.tenantId === tenantId) : all;
+    const { data } = await api.get("/notification-campaigns/templates", tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
   async create(payload: Omit<ModeloNotificacao, "id" | "criadoEm">): Promise<ModeloNotificacao> {
-    await delay();
-    const novo: ModeloNotificacao = { ...payload, id: genId("mod"), criadoEm: new Date().toISOString() };
-    const all = readList<ModeloNotificacao>(KEY_MODELOS);
-    all.unshift(novo);
-    writeList(KEY_MODELOS, all);
-    return novo;
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post("/notification-campaigns/templates", body, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    const all = readList<ModeloNotificacao>(KEY_MODELOS);
-    writeList(KEY_MODELOS, all.filter((m) => m.id !== id));
+    await api.delete(`/notification-campaigns/templates/${id}`);
   },
 };
 
@@ -208,33 +139,25 @@ export const modelosService = {
 
 export interface Segmentacao {
   id: string;
-  tenantId: string;
+  tenantId: string | null;
   nome: string;
   descricao: string;
   criterios: CriteriosSegmentacao;
   criadoEm: string;
 }
 
-const KEY_SEGMENTACOES = "techdriver-central-notificacoes-segmentacoes";
-
 export const segmentacoesService = {
   async list(tenantId?: string): Promise<Segmentacao[]> {
-    await delay();
-    const all = readList<Segmentacao>(KEY_SEGMENTACOES);
-    return tenantId ? all.filter((s) => s.tenantId === tenantId) : all;
+    const { data } = await api.get("/notification-campaigns/segments", tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
   async create(payload: Omit<Segmentacao, "id" | "criadoEm">): Promise<Segmentacao> {
-    await delay();
-    const novo: Segmentacao = { ...payload, id: genId("seg"), criadoEm: new Date().toISOString() };
-    const all = readList<Segmentacao>(KEY_SEGMENTACOES);
-    all.unshift(novo);
-    writeList(KEY_SEGMENTACOES, all);
-    return novo;
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post("/notification-campaigns/segments", body, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    const all = readList<Segmentacao>(KEY_SEGMENTACOES);
-    writeList(KEY_SEGMENTACOES, all.filter((s) => s.id !== id));
+    await api.delete(`/notification-campaigns/segments/${id}`);
   },
 };
 

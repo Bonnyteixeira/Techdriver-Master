@@ -6,7 +6,6 @@ import { Checkbox } from "../../../../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { listarCidades, City } from "../../../../services/cities.service";
-import { serviceCategoriesService, ServiceCategory } from "../../../../services/service-categories.service";
 import { segmentacoesService, Segmentacao, criteriosVazios, CriteriosSegmentacao } from "../../../../services/central-notificacoes-mock.service";
 import { CentralNotifPageHeader, CentralNotifTopNav, SectionCard } from "../../components/shared";
 
@@ -15,7 +14,6 @@ const resumoCriterios = (c: CriteriosSegmentacao): string => {
   partes.push(c.publico === "AMBOS" ? "Motoristas e Passageiros" : c.publico === "MOTORISTAS" ? "Motoristas" : "Passageiros");
   if (c.status !== "TODOS") partes.push(c.status === "ATIVOS" ? "Ativos" : "Inativos");
   if (c.cidades.length > 0) partes.push(`${c.cidades.length} cidade(s)`);
-  if (c.categorias.length > 0) partes.push(`${c.categorias.length} categoria(s)`);
   if (c.franquiaIds.length > 0) partes.push(`${c.franquiaIds.length} franquia(s)`);
   return partes.join(" · ");
 };
@@ -29,7 +27,6 @@ const Segmentacoes: React.FC = () => {
   const [descricao, setDescricao] = useState("");
   const [criterios, setCriterios] = useState<CriteriosSegmentacao>(criteriosVazios());
   const [cidades, setCidades] = useState<City[]>([]);
-  const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
   const [salvando, setSalvando] = useState(false);
 
   const carregar = () => {
@@ -40,7 +37,6 @@ const Segmentacoes: React.FC = () => {
   useEffect(carregar, [rede.tenantId]);
   useEffect(() => {
     listarCidades({ tenantId: rede.tenantId }).then(setCidades).catch(() => setCidades([]));
-    serviceCategoriesService.list(rede.tenantId).then(setCategorias).catch(() => setCategorias([]));
   }, [rede.tenantId]);
 
   const toggleEmLista = (lista: string[], valor: string) => lista.includes(valor) ? lista.filter((v) => v !== valor) : [...lista, valor];
@@ -121,19 +117,6 @@ const Segmentacoes: React.FC = () => {
               {cidades.map((c) => (
                 <label key={c.id} className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300">
                   <Checkbox checked={criterios.cidades.includes(c.name)} onCheckedChange={() => setCriterios((cr) => ({ ...cr, cidades: toggleEmLista(cr.cidades, c.name) }))} />
-                  {c.name}
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-4">
-            <label className="mb-1.5 block text-sm font-medium text-neutral-400">Categorias</label>
-            <div className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-950/60 p-3 sm:grid-cols-3">
-              {categorias.length === 0 && <p className="col-span-full text-xs text-neutral-500">Nenhuma categoria cadastrada.</p>}
-              {categorias.map((c) => (
-                <label key={c.id} className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300">
-                  <Checkbox checked={criterios.categorias.includes(c.name)} onCheckedChange={() => setCriterios((cr) => ({ ...cr, categorias: toggleEmLista(cr.categorias, c.name) }))} />
                   {c.name}
                 </label>
               ))}

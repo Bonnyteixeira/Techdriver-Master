@@ -95,6 +95,13 @@ export class Motorista {
   @Column({ name: 'zip_code', nullable: true })
   zipCode: string;
 
+  // Coluna existe desde a migration 1700000014000 mas nunca tinha sido mapeada em
+  // nenhuma entity — sem app mobile ainda, nunca foi preenchida por um dispositivo
+  // real; mapeada agora para o pipeline de Central de Notificações (backend/src/
+  // notification-campaigns) já sair pronta para quando o app mobile existir.
+  @Column({ name: 'fcm_token', nullable: true })
+  fcmToken: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

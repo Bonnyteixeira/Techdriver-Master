@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Send, Save, X, Users2, CheckCircle2 } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -8,12 +8,9 @@ import { Textarea } from "../../../../components/ui/textarea";
 import { Checkbox } from "../../../../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
 import { fmtNum } from "../../../../lib/utils";
-import { estatisticasMotoristas, listarMotoristas } from "../../../../services/motoristas.service";
-import { estatisticasPassageiros, listarPassageiros } from "../../../../services/passageiros.service";
 import { listarCidades, City } from "../../../../services/cities.service";
-import { serviceCategoriesService, ServiceCategory } from "../../../../services/service-categories.service";
 import {
-  notificacoesService, modelosService, TIPOS_DESTINATARIO, TipoDestinatario, TipoEnvio,
+  notificacoesService, modelosService, previewAudiencia, TIPOS_DESTINATARIO, TipoDestinatario, TipoEnvio,
   CriteriosSegmentacao, criteriosVazios, CATEGORIAS_MODELO, CategoriaModelo, Notificacao, ModeloNotificacao,
 } from "../../../../services/central-notificacoes-mock.service";
 import { CentralNotifPageHeader, CentralNotifTopNav, SectionCard, ImageUploadArea, NotificationPreviewCard } from "../../components/shared";
@@ -40,10 +37,7 @@ const NovaNotificacao: React.FC = () => {
   const [dataAgendada, setDataAgendada] = useState("");
   const [horaAgendada, setHoraAgendada] = useState("");
 
-  const [statsMotoristas, setStatsMotoristas] = useState({ total: 0, ativos: 0 });
-  const [statsPassageiros, setStatsPassageiros] = useState({ total: 0, ativos: 0 });
   const [cidades, setCidades] = useState<City[]>([]);
-  const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
   const [audiencia, setAudiencia] = useState<number | null>(null);
   const [calculandoAudiencia, setCalculandoAudiencia] = useState(false);
 
@@ -56,50 +50,17 @@ const NovaNotificacao: React.FC = () => {
   const [erro, setErro] = useState("");
 
   useEffect(() => {
-    Promise.all([
-      estatisticasMotoristas(rede.tenantId),
-      estatisticasPassageiros(rede.tenantId),
-      listarCidades({ tenantId: rede.tenantId }).catch(() => []),
-      serviceCategoriesService.list(rede.tenantId).catch(() => []),
-    ]).then(([mot, pax, ct, cat]) => {
-      setStatsMotoristas({ total: mot.total, ativos: mot.ativos });
-      setStatsPassageiros({ total: pax.total, ativos: pax.ativos });
-      setCidades(ct);
-      setCategorias(cat);
-    });
+    listarCidades({ tenantId: rede.tenantId }).then(setCidades).catch(() => setCidades([]));
   }, [rede.tenantId]);
 
   useEffect(() => {
     let cancelado = false;
     setCalculandoAudiencia(true);
-    (async () => {
-      let total = 0;
-      if (destinatarioTipo === "TODOS_USUARIOS") total = statsMotoristas.total + statsPassageiros.total;
-      else if (destinatarioTipo === "TODOS_MOTORISTAS") total = statsMotoristas.total;
-      else if (destinatarioTipo === "TODOS_PASSAGEIROS") total = statsPassageiros.total;
-      else if (destinatarioTipo === "MOTORISTAS") total = statsMotoristas.ativos;
-      else if (destinatarioTipo === "PASSAGEIROS") total = statsPassageiros.ativos;
-      else if (destinatarioTipo === "SEGMENTACAO_PERSONALIZADA") {
-        const tenantIds = rede.isMaster && criterios.franquiaIds.length > 0 ? criterios.franquiaIds : [rede.tenantId];
-        let contagem = 0;
-        for (const tId of tenantIds) {
-          const [motRes, paxRes] = await Promise.all([
-            criterios.publico !== "PASSAGEIROS" ? listarMotoristas({ tenantId: tId, status: criterios.status === "ATIVOS" ? "ATIVO" : criterios.status === "INATIVOS" ? "INATIVO" : undefined, limit: 500 }) : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 0, totalPages: 0 } }),
-            criterios.publico !== "MOTORISTAS" ? listarPassageiros({ tenantId: tId, status: criterios.status === "ATIVOS" ? "ATIVO" : criterios.status === "INATIVOS" ? "INATIVO" : undefined, limit: 500 }) : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 0, totalPages: 0 } }),
-          ]);
-          const filtrarCidade = <T extends { city?: string | null }>(lista: T[]) => criterios.cidades.length > 0 ? lista.filter((i) => i.city && criterios.cidades.includes(i.city)) : lista;
-          const filtrarData = <T extends { createdAt: string }>(lista: T[]) => criterios.cadastradoApos ? lista.filter((i) => new Date(i.createdAt) >= new Date(criterios.cadastradoApos!)) : lista;
-          const filtrarUso = <T extends { totalRides: number }>(lista: T[]) => lista.filter((i) =>
-            (criterios.faixaUtilizacaoMin === null || i.totalRides >= criterios.faixaUtilizacaoMin) &&
-            (criterios.faixaUtilizacaoMax === null || i.totalRides <= criterios.faixaUtilizacaoMax));
-          contagem += filtrarUso(filtrarData(filtrarCidade(motRes.data))).length + filtrarUso(filtrarData(filtrarCidade(paxRes.data))).length;
-        }
-        total = contagem;
-      }
-      if (!cancelado) { setAudiencia(total); setCalculandoAudiencia(false); }
-    })();
+    previewAudiencia(rede.tenantId, destinatarioTipo, destinatarioTipo === "SEGMENTACAO_PERSONALIZADA" ? criterios : undefined)
+      .then((total) => { if (!cancelado) setAudiencia(total); })
+      .finally(() => { if (!cancelado) setCalculandoAudiencia(false); });
     return () => { cancelado = true; };
-  }, [destinatarioTipo, criterios, statsMotoristas, statsPassageiros, rede.isMaster, rede.tenantId]);
+  }, [destinatarioTipo, criterios, rede.tenantId]);
 
   const formValido = titulo.trim().length > 0 && mensagem.trim().length > 0 && (tipoEnvio === "AGORA" || (dataAgendada && horaAgendada));
 
@@ -122,7 +83,6 @@ const NovaNotificacao: React.FC = () => {
         destinatarioTipo,
         segmentacaoNome: destinatarioTipo === "SEGMENTACAO_PERSONALIZADA" ? "Segmentação Personalizada" : null,
         criterios: destinatarioTipo === "SEGMENTACAO_PERSONALIZADA" ? criterios : null,
-        destinatariosCount: audiencia ?? 0,
       });
       setEnviado(true);
       setTimeout(() => navigate(tipoEnvio === "AGORA" ? "/central-notificacoes/historico" : "/central-notificacoes/agendamentos"), 900);
@@ -234,19 +194,6 @@ const NovaNotificacao: React.FC = () => {
                   {cidades.map((c) => (
                     <label key={c.id} className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300">
                       <Checkbox checked={criterios.cidades.includes(c.name)} onCheckedChange={() => setCriterios((cr) => ({ ...cr, cidades: toggleEmLista(cr.cidades, c.name) }))} />
-                      {c.name}
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="mt-4">
-                <label className="mb-1.5 block text-sm font-medium text-neutral-400">Categorias {criterios.categorias.length === 0 && "(nenhuma selecionada = todas)"}</label>
-                <div className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-950/60 p-3 sm:grid-cols-3">
-                  {categorias.length === 0 && <p className="col-span-full text-xs text-neutral-500">Nenhuma categoria cadastrada.</p>}
-                  {categorias.map((c) => (
-                    <label key={c.id} className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300">
-                      <Checkbox checked={criterios.categorias.includes(c.name)} onCheckedChange={() => setCriterios((cr) => ({ ...cr, categorias: toggleEmLista(cr.categorias, c.name) }))} />
                       {c.name}
                     </label>
                   ))}
