@@ -23,8 +23,9 @@ export class SettingsController {
   async update(
     @CurrentUser('tenantId') tenantId: string,
     @Body() updates: Record<string, string>,
+    @CurrentUser('sub') userId?: string,
   ) {
-    const data = await this.settingsService.upsertMany(tenantId, updates);
+    const data = await this.settingsService.upsertMany(tenantId, updates, userId);
     return { success: true, data };
   }
 }

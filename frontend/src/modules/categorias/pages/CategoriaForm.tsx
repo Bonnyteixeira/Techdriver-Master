@@ -3,6 +3,7 @@ import { Calculator, ImagePlus, Info, X } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../../components/ui/tooltip';
 import { Switch } from '../../../components/ui/switch';
 import { cn } from '../../../lib/utils';
+import GlobalHelp from '../../../components/help/GlobalHelp';
 import { ServiceType } from '../../../services/service-categories.service';
 
 export type VehicleType =
@@ -85,10 +86,13 @@ function formatCurrency(value: number) {
 
 /* input com máscara monetária — digita-se em centavos, formata-se como R$ */
 const CurrencyField = ({
-  label, value, onChange, error,
-}: { label: string; value: number; onChange: (v: number) => void; error?: string }) => (
+  label, value, onChange, error, helpKey,
+}: { label: string; value: number; onChange: (v: number) => void; error?: string; helpKey?: string }) => (
   <div className="space-y-1.5">
-    <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">{label}</label>
+    <div className="flex items-center gap-1.5">
+      <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">{label}</label>
+      {helpKey && <GlobalHelp helpKey={helpKey} />}
+    </div>
     <input
       inputMode="numeric"
       value={formatCurrency(value || 0)}
@@ -329,10 +333,10 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
         />
 
         <div className="grid gap-4 mt-5 sm:grid-cols-2 xl:grid-cols-3">
-          <CurrencyField label="Preço Base" value={form.baseFare} onChange={(v) => handleChange('baseFare', v)} error={errors.baseFare} />
-          <CurrencyField label="Preço por Quilômetro" value={form.pricePerKm} onChange={(v) => handleChange('pricePerKm', v)} error={errors.pricePerKm} />
-          <CurrencyField label="Preço por Minuto" value={form.pricePerMinute} onChange={(v) => handleChange('pricePerMinute', v)} error={errors.pricePerMinute} />
-          <CurrencyField label="Valor Mínimo da Corrida" value={form.minimumFare} onChange={(v) => handleChange('minimumFare', v)} error={errors.minimumFare} />
+          <CurrencyField label="Preço Base" value={form.baseFare} onChange={(v) => handleChange('baseFare', v)} error={errors.baseFare} helpKey="categorias.preco_base" />
+          <CurrencyField label="Preço por Quilômetro" value={form.pricePerKm} onChange={(v) => handleChange('pricePerKm', v)} error={errors.pricePerKm} helpKey="categorias.preco_por_km" />
+          <CurrencyField label="Preço por Minuto" value={form.pricePerMinute} onChange={(v) => handleChange('pricePerMinute', v)} error={errors.pricePerMinute} helpKey="categorias.preco_por_minuto" />
+          <CurrencyField label="Valor Mínimo da Corrida" value={form.minimumFare} onChange={(v) => handleChange('minimumFare', v)} error={errors.minimumFare} helpKey="categorias.valor_minimo_corrida" />
           <NumberField label="Distância Inclusa" suffix="km" value={form.includedDistanceKm} onChange={(v) => handleChange('includedDistanceKm', v)} />
           <NumberField label="Tempo Incluso" suffix="min" value={form.includedTimeMinutes} onChange={(v) => handleChange('includedTimeMinutes', v)} />
         </div>

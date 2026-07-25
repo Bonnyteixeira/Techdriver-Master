@@ -2,12 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { Setting } from './entities/setting.entity';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 @Injectable()
 export class SettingsService {
   constructor(
     @InjectRepository(Setting)
     private readonly settingsRepository: Repository<Setting>,
+    private readonly auditLogsService: AuditLogsService,
   ) {}
 
   // Sempre inclui as configurações globais (tenant_id IS NULL — definidas por
@@ -27,7 +29,7 @@ export class SettingsService {
     return merged;
   }
 
-  async upsertMany(tenantId: string | null | undefined, updates: Record<string, string>): Promise<Record<string, string>> {
+  async upsertMany(tenantId: string | null | undefined, updates: Record<string, string>, userId?: string): Promise<Record<string, string>> {
     const scope = tenantId ?? null;
     for (const [key, value] of Object.entries(updates)) {
       const existing = await this.settingsRepository.findOne({
@@ -38,6 +40,7 @@ export class SettingsService {
       } else {
         await this.settingsRepository.save(this.settingsRepository.create({ tenantId: scope, key, value }));
       }
+      await this.auditLogsService.log({ tenantId: scope ?? undefined, userId, action: 'SETTINGS_ATUALIZACAO', resource: 'settings', resourceId: key });
     }
     return this.findAll(tenantId);
   }

@@ -3,13 +3,19 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Contract, ContractStatus } from './entities/contract.entity';
 import { CreateContractDto } from './dto/create-contract.dto';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 @Injectable()
 export class ContractsService {
   constructor(
     @InjectRepository(Contract)
     private readonly repo: Repository<Contract>,
+    private readonly auditLogsService: AuditLogsService,
   ) {}
+
+  private audit(tenantId: string | null | undefined, userId: string | undefined, action: string, resourceId: string) {
+    return this.auditLogsService.log({ tenantId: tenantId ?? undefined, userId, action, resource: 'contracts', resourceId });
+  }
 
   async findAll(filters?: { tenantId?: string; contractType?: string; status?: ContractStatus }): Promise<Contract[]> {
     const where: any = {};
@@ -27,23 +33,29 @@ export class ContractsService {
 
   async create(dto: CreateContractDto, createdBy: string): Promise<Contract> {
     const contract = this.repo.create({ ...dto, createdBy, version: 1 });
-    return this.repo.save(contract);
+    const saved = await this.repo.save(contract);
+    await this.audit(saved.tenantId, createdBy, 'CONTRACT_CRIACAO', saved.id);
+    return saved;
   }
 
-  async update(id: string, dto: Partial<CreateContractDto>): Promise<Contract> {
+  async update(id: string, dto: Partial<CreateContractDto>, userId?: string): Promise<Contract> {
     const contract = await this.findOne(id);
     Object.assign(contract, dto);
-    return this.repo.save(contract);
+    const saved = await this.repo.save(contract);
+    await this.audit(saved.tenantId, userId, 'CONTRACT_EDICAO', id);
+    return saved;
   }
 
-  async sign(id: string): Promise<Contract> {
+  async sign(id: string, userId?: string): Promise<Contract> {
     const contract = await this.findOne(id);
     contract.signedAt = new Date();
     contract.status = ContractStatus.ATIVO;
-    return this.repo.save(contract);
+    const saved = await this.repo.save(contract);
+    await this.audit(saved.tenantId, userId, 'CONTRACT_ASSINATURA', id);
+    return saved;
   }
 
-  async renew(id: string, expiresAt: Date): Promise<Contract> {
+  async renew(id: string, expiresAt: Date, userId?: string): Promise<Contract> {
     const contract = await this.findOne(id);
     const renewed = this.repo.create({
       ...contract,
@@ -57,17 +69,22 @@ export class ContractsService {
       updatedAt: undefined,
     });
     await this.repo.update(id, { status: ContractStatus.RENOVADO });
-    return this.repo.save(renewed);
+    const saved = await this.repo.save(renewed);
+    await this.audit(saved.tenantId, userId, 'CONTRACT_RENOVACAO', saved.id);
+    return saved;
   }
 
-  async updateStatus(id: string, status: ContractStatus): Promise<Contract> {
+  async updateStatus(id: string, status: ContractStatus, userId?: string): Promise<Contract> {
     await this.repo.update(id, { status });
-    return this.findOne(id);
+    const updated = await this.findOne(id);
+    await this.audit(updated.tenantId, userId, `CONTRACT_STATUS_${status}`, id);
+    return updated;
   }
 
-  async remove(id: string): Promise<void> {
-    await this.findOne(id);
+  async remove(id: string, userId?: string): Promise<void> {
+    const contract = await this.findOne(id);
     await this.repo.delete(id);
+    await this.audit(contract.tenantId, userId, 'CONTRACT_EXCLUSAO', id);
   }
 
   async checkExpiring(daysAhead = 30): Promise<Contract[]> {

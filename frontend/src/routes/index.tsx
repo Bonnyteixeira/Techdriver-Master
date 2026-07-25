@@ -244,6 +244,7 @@ import PlataformaWhiteLabel from "../modules/plataforma-integracoes/pages/white-
 import PlataformaMonitoramento from "../modules/plataforma-integracoes/pages/monitoramento";
 import PlataformaConfiguracoes from "../modules/plataforma-integracoes/pages/configuracoes";
 import PlataformaAuditoria from "../modules/plataforma-integracoes/pages/auditoria";
+import PlataformaCentralAjudaGlobal from "../modules/plataforma-integracoes/pages/central-ajuda-global";
 
 /* ======================================================
    CONTABILIDADE (NOVO)
@@ -616,6 +617,7 @@ const Router: React.FC = () => {
         <Route path="plataforma-integracoes/monitoramento" element={<PlataformaMonitoramento />} />
         <Route path="plataforma-integracoes/configuracoes" element={<PlataformaConfiguracoes />} />
         <Route path="plataforma-integracoes/auditoria" element={<PlataformaAuditoria />} />
+        <Route path="plataforma-integracoes/central-ajuda-global" element={<PlataformaCentralAjudaGlobal />} />
 
         {/* ===== CONTABILIDADE ===== */}
         <Route path="contabilidade" element={<ContabDashboard />} />

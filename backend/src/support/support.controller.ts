@@ -89,32 +89,32 @@ export class SupportController {
   @Patch('tickets/:id/assign')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN)
   @ApiOperation({ summary: 'Atribuir ticket a atendente' })
-  async assign(@Param('id', ParseUUIDPipe) id: string, @Body('assignedTo') assignedTo: string) {
-    const data = await this.svc.assign(id, assignedTo);
+  async assign(@Param('id', ParseUUIDPipe) id: string, @Body('assignedTo') assignedTo: string, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.assign(id, assignedTo, userId);
     return { success: true, data };
   }
 
   @Patch('tickets/:id/resolve')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN)
   @ApiOperation({ summary: 'Resolver ticket' })
-  async resolve(@Param('id', ParseUUIDPipe) id: string, @Body('resolutionNotes') notes: string) {
-    const data = await this.svc.resolve(id, notes);
+  async resolve(@Param('id', ParseUUIDPipe) id: string, @Body('resolutionNotes') notes: string, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.resolve(id, notes, userId);
     return { success: true, message: 'Ticket resolvido', data };
   }
 
   @Patch('tickets/:id/close')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN)
   @ApiOperation({ summary: 'Fechar ticket' })
-  async close(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.svc.close(id);
+  async close(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.close(id, userId);
     return { success: true, message: 'Ticket fechado', data };
   }
 
   @Patch('tickets/:id/reopen')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE)
   @ApiOperation({ summary: 'Reabrir ticket' })
-  async reopen(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.svc.reopen(id);
+  async reopen(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.reopen(id, userId);
     return { success: true, message: 'Ticket reaberto', data };
   }
 
@@ -125,16 +125,17 @@ export class SupportController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body('rating') rating: number,
     @Body('comment') comment?: string,
+    @CurrentUser('sub') userId?: string,
   ) {
-    const data = await this.svc.rate(id, rating, comment);
+    const data = await this.svc.rate(id, rating, comment, userId);
     return { success: true, message: 'Avaliação registrada', data };
   }
 
   @Patch('tickets/:id/incident-stage')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Atualizar etapa do fluxo de incidente' })
-  async updateIncidentStage(@Param('id', ParseUUIDPipe) id: string, @Body('stage') stage: IncidentStage) {
-    const data = await this.svc.updateIncidentStage(id, stage);
+  async updateIncidentStage(@Param('id', ParseUUIDPipe) id: string, @Body('stage') stage: IncidentStage, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.updateIncidentStage(id, stage, userId);
     return { success: true, message: 'Etapa atualizada', data };
   }
 }

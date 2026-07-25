@@ -62,40 +62,40 @@ export class ContractsController {
   @Patch(':id')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Atualizar contrato' })
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: Partial<CreateContractDto>) {
-    const data = await this.svc.update(id, dto);
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: Partial<CreateContractDto>, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.update(id, dto, userId);
     return { success: true, message: 'Contrato atualizado', data };
   }
 
   @Patch(':id/sign')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Registrar assinatura do contrato' })
-  async sign(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.svc.sign(id);
+  async sign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.sign(id, userId);
     return { success: true, message: 'Contrato assinado', data };
   }
 
   @Post(':id/renew')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Renovar contrato (gera nova versão)' })
-  async renew(@Param('id', ParseUUIDPipe) id: string, @Body('expiresAt') expiresAt: string) {
-    const data = await this.svc.renew(id, new Date(expiresAt));
+  async renew(@Param('id', ParseUUIDPipe) id: string, @Body('expiresAt') expiresAt: string, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.renew(id, new Date(expiresAt), userId);
     return { success: true, message: 'Contrato renovado', data };
   }
 
   @Patch(':id/status')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Atualizar status do contrato' })
-  async updateStatus(@Param('id', ParseUUIDPipe) id: string, @Body('status') status: ContractStatus) {
-    const data = await this.svc.updateStatus(id, status);
+  async updateStatus(@Param('id', ParseUUIDPipe) id: string, @Body('status') status: ContractStatus, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.updateStatus(id, status, userId);
     return { success: true, data };
   }
 
   @Delete(':id')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Excluir contrato' })
-  async remove(@Param('id', ParseUUIDPipe) id: string) {
-    await this.svc.remove(id);
+  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId?: string) {
+    await this.svc.remove(id, userId);
     return { success: true, message: 'Contrato removido' };
   }
 }

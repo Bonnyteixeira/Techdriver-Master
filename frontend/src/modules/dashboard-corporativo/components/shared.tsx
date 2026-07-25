@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronDown } from "lucide-react";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 export const PageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode }> = ({ title, subtitle, back, actions }) => {
   const navigate = useNavigate();
@@ -28,7 +29,8 @@ export const SectionCard: React.FC<{
   className?: string;
   collapsible?: boolean;
   defaultOpen?: boolean;
-}> = ({ title, description, actions, children, className, collapsible, defaultOpen = true }) => {
+  helpKey?: string;
+}> = ({ title, description, actions, children, className, collapsible, defaultOpen = true, helpKey }) => {
   const [aberto, setAberto] = useState(defaultOpen);
   return (
     <section className={`rounded-xl border border-neutral-800 bg-neutral-900 p-4 ${className ?? ""}`}>
@@ -41,7 +43,10 @@ export const SectionCard: React.FC<{
             <ChevronDown size={18} className={`mt-1 shrink-0 text-neutral-500 transition-transform duration-200 ${aberto ? "" : "-rotate-90"}`} />
           )}
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-white">{title}</h2>
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-lg font-semibold text-white">{title}</h2>
+              {helpKey && <GlobalHelp helpKey={helpKey} />}
+            </div>
             {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
           </div>
         </div>
@@ -60,7 +65,8 @@ export const StatCardGrande: React.FC<{
   trend?: { value: number; positivo?: boolean } | null;
   accent?: string;
   actions?: React.ReactNode;
-}> = ({ icon, label, value, sub, trend, accent = "#0055FF", actions }) => (
+  helpKey?: string;
+}> = ({ icon, label, value, sub, trend, accent = "#0055FF", actions, helpKey }) => (
   <div className="min-w-0 rounded-2xl border border-neutral-800 bg-neutral-900 p-3.5 shadow-lg">
     <div className="flex items-start justify-between gap-2">
       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${accent}1A`, color: accent }}>
@@ -72,7 +78,10 @@ export const StatCardGrande: React.FC<{
         </span>
       )}
     </div>
-    <p className="mt-1.5 min-w-0 truncate text-[11px] uppercase tracking-[0.1em] text-neutral-500">{label}</p>
+    <div className="mt-1.5 flex min-w-0 items-center gap-1">
+      <p className="min-w-0 truncate text-[11px] uppercase tracking-[0.1em] text-neutral-500">{label}</p>
+      {helpKey && <GlobalHelp helpKey={helpKey} />}
+    </div>
     <p className="min-w-0 break-words text-xl font-bold leading-tight text-white">{value}</p>
     {sub && <p className="mt-0.5 min-w-0 truncate text-[11px] text-neutral-500">{sub}</p>}
     {actions && <div className="mt-1.5">{actions}</div>}

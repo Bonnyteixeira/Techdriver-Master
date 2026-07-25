@@ -7,6 +7,7 @@ import { AuditLog } from './entities/audit-log.entity';
 
 const mockQueryBuilder: any = {
   where: jest.fn().mockReturnThis(),
+  andWhere: jest.fn().mockReturnThis(),
   orderBy: jest.fn().mockReturnThis(),
   skip: jest.fn().mockReturnThis(),
   take: jest.fn().mockReturnThis(),
@@ -36,6 +37,7 @@ describe('AuditLogsService — RN-BD-003', () => {
     mockRepo.createQueryBuilder.mockReturnValue(mockQueryBuilder);
     // Chainable methods return `this`; terminal methods return resolved values
     mockQueryBuilder.where.mockReturnThis();
+    mockQueryBuilder.andWhere.mockReturnThis();
     mockQueryBuilder.orderBy.mockReturnThis();
     mockQueryBuilder.skip.mockReturnThis();
     mockQueryBuilder.take.mockReturnThis();
@@ -77,22 +79,44 @@ describe('AuditLogsService — RN-BD-003', () => {
 
   describe('findAll', () => {
     it('filtra por tenantId na query (RN-QA-006)', async () => {
-      await service.findAll('tenant-A', 1, 50);
-      expect(mockQueryBuilder.where).toHaveBeenCalledWith(
+      await service.findAll({ tenantId: 'tenant-A', page: 1, limit: 50 });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
         expect.stringContaining('tenant_id'),
         { tenantId: 'tenant-A' },
       );
     });
 
     it('retorna dados paginados com meta', async () => {
-      const result = await service.findAll('tenant-A', 1, 50);
+      const result = await service.findAll({ tenantId: 'tenant-A', page: 1, limit: 50 });
       expect(result.data).toHaveLength(2);
       expect(result.meta).toMatchObject({ total: 2, page: 1, limit: 50 });
     });
 
     it('retorna todos os logs quando tenantId não é fornecido (super admin)', async () => {
-      await service.findAll(undefined, 1, 50);
-      expect(mockQueryBuilder.where).not.toHaveBeenCalled();
+      await service.findAll({ page: 1, limit: 50 });
+      expect(mockQueryBuilder.andWhere).not.toHaveBeenCalled();
+    });
+
+    it('filtra por resource (módulo) para a consolidação de auditoria', async () => {
+      await service.findAll({ tenantId: 'tenant-A', resource: 'contracts' });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('resource'),
+        { resource: 'contracts' },
+      );
+    });
+
+    it('usa page=1/limit=50 como padrão quando não informados', async () => {
+      const result = await service.findAll({ tenantId: 'tenant-A' });
+      expect(result.meta.page).toBe(1);
+      expect(result.meta.limit).toBe(50);
+    });
+
+    it('filtra por período (from/to)', async () => {
+      const from = new Date('2026-01-01');
+      const to = new Date('2026-01-31');
+      await service.findAll({ tenantId: 'tenant-A', from, to });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(expect.stringContaining('created_at >='), { from });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(expect.stringContaining('created_at <='), { to });
     });
   });
 });

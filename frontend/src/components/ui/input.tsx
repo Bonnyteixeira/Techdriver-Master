@@ -1,10 +1,13 @@
 import * as React from 'react';
 import { cn } from '../../lib/utils';
+import GlobalHelp from '../help/GlobalHelp';
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
   icon?: React.ReactNode;
+  /** Código do TGHS (Central de Ajuda Global) — renderiza o ícone de ajuda contextual ao lado do label. */
+  helpKey?: string;
 }
 
 const inputClasses = (icon?: React.ReactNode, error?: string, className?: string) =>
@@ -72,12 +75,15 @@ const NumberModeInput = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLA
 NumberModeInput.displayName = 'NumberModeInput';
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, label, error, icon, ...props }, ref) => {
+  ({ className, type, label, error, icon, helpKey, ...props }, ref) => {
     const composed = inputClasses(icon, error, className);
     return (
       <div className="w-full">
         {label && (
-          <label className="block text-sm text-neutral-400 mb-1.5 font-medium">{label}</label>
+          <label className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-neutral-400">
+            {label}
+            {helpKey && <GlobalHelp helpKey={helpKey} />}
+          </label>
         )}
         <div className="relative">
           {icon && (

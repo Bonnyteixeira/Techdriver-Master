@@ -6,6 +6,8 @@ import { User } from '../../users/entities/user.entity';
 import { Tenant, TenantType, TenantStatus } from '../../tenants/entities/tenant.entity';
 import { Role } from '../../roles/roles.enum';
 import { typeOrmConfig } from '../typeorm.config';
+import { HelpContent } from '../../help-content/entities/help-content.entity';
+import { HELP_CONTENT_SEED } from './help-content.seed-data';
 
 // Mesma config usada pelo app e pelas migrations (synchronize: false) — o seed depende de
 // `npm run migration:run` já ter criado o schema. Uma DataSource própria com
@@ -81,6 +83,18 @@ async function runSeeds() {
     }));
     console.log(`✅ Super Admin criado: ${superEmail} / SuperAdmin@2024`);
   }
+
+  // ── TGHS — TechDriver Global Help System (conteúdo corporativo global) ────
+  const helpRepo = dataSource.getRepository(HelpContent);
+  let helpCriados = 0;
+  for (const item of HELP_CONTENT_SEED) {
+    const existe = await helpRepo.findOne({ where: { codigo: item.codigo } });
+    if (!existe) {
+      await helpRepo.save(helpRepo.create({ ...item, status: 'ATIVO' }));
+      helpCriados++;
+    }
+  }
+  console.log(helpCriados > 0 ? `✅ ${helpCriados} conteúdo(s) de ajuda (TGHS) criado(s)` : '⏭️  Conteúdos de ajuda (TGHS) já existem, pulando...');
 
   await dataSource.destroy();
 

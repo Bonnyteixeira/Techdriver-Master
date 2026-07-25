@@ -253,11 +253,11 @@ const ACAO_LABEL: Record<string, AcaoAuditoria> = {
 export const auditoriaServicosService = {
   async list(tenantId?: string): Promise<RegistroAuditoria[]> {
     const [logsResp, servicos] = await Promise.all([
-      api.get("/audit-logs", { params: { tenantId, limit: 200 } }),
+      api.get("/audit-logs", { params: { tenantId, resource: "custom_service", limit: 200 } }),
       servicosPersonalizadosService.list(tenantId),
     ]);
     const nomePorId = new Map(servicos.map((s) => [s.id, s.nome]));
-    const logs = (logsResp.data.data ?? []).filter((l: any) => l.resource === "custom_service");
+    const logs = logsResp.data.data ?? [];
     return logs.map((l: any) => ({
       id: l.id, tenantId: l.tenantId ?? "", servicoId: l.resourceId ?? "",
       servicoNome: nomePorId.get(l.resourceId) ?? "(serviço removido)",

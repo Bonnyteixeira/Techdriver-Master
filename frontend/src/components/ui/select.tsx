@@ -2,6 +2,7 @@ import * as React from 'react';
 import * as SelectPrimitive from '@radix-ui/react-select';
 import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import GlobalHelp from '../help/GlobalHelp';
 
 const Select = SelectPrimitive.Root;
 const SelectGroup = SelectPrimitive.Group;
@@ -9,10 +10,15 @@ const SelectValue = SelectPrimitive.Value;
 
 const SelectTrigger = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger> & { label?: string; error?: string }
->(({ className, children, label, error, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger> & { label?: string; error?: string; helpKey?: string }
+>(({ className, children, label, error, helpKey, ...props }, ref) => (
   <div className="w-full">
-    {label && <label className="block text-sm text-neutral-400 mb-1.5 font-medium">{label}</label>}
+    {label && (
+      <label className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-neutral-400">
+        {label}
+        {helpKey && <GlobalHelp helpKey={helpKey} />}
+      </label>
+    )}
     <SelectPrimitive.Trigger
       ref={ref}
       className={cn(

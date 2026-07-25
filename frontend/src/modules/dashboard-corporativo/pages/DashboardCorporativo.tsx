@@ -256,11 +256,11 @@ const DashboardCorporativo: React.FC = () => {
 
       {/* Cards Estratégicos */}
       <div className={`grid grid-cols-2 gap-3 ${rede.isMaster ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
-        <StatCardGrande icon={<Car size={20} />} label="Motoristas Ativos" value={loadingPrincipal ? "—" : dados!.motoristasAtivos} sub={loadingPrincipal ? undefined : `${dados!.motoristasOnline} online agora`} accent="#0055FF" />
-        <StatCardGrande icon={<Users size={20} />} label="Passageiros Ativos" value={loadingPrincipal ? "—" : dados!.passageirosAtivos} accent="#A855F7" />
+        <StatCardGrande icon={<Car size={20} />} label="Motoristas Ativos" value={loadingPrincipal ? "—" : dados!.motoristasAtivos} sub={loadingPrincipal ? undefined : `${dados!.motoristasOnline} online agora`} accent="#0055FF" helpKey="dashboard_corporativo.motoristas_ativos" />
+        <StatCardGrande icon={<Users size={20} />} label="Passageiros Ativos" value={loadingPrincipal ? "—" : dados!.passageirosAtivos} accent="#A855F7" helpKey="dashboard_corporativo.passageiros_ativos" />
         <StatCardGrande icon={<MapPin size={20} />} label="Cidades Operando" value={loadingPrincipal ? "—" : cidStats!.ativas} sub={loadingPrincipal ? undefined : `${cidStats!.total} cadastradas`} accent="#00C896" />
         {rede.isMaster && (
-          <StatCardGrande icon={<Building2 size={20} />} label="Franquias Ativas" value={rede.tenantsLoading ? "—" : rede.tenants.filter((t) => t.status === "ATIVO").length} sub={`${rede.tenants.length} no total`} accent="#F59E0B" />
+          <StatCardGrande icon={<Building2 size={20} />} label="Franquias Ativas" value={rede.tenantsLoading ? "—" : rede.tenants.filter((t) => t.status === "ATIVO").length} sub={`${rede.tenants.length} no total`} accent="#F59E0B" helpKey="dashboard_corporativo.franquias_ativas" />
         )}
       </div>
 
@@ -304,6 +304,7 @@ const DashboardCorporativo: React.FC = () => {
       <div className="grid gap-4 xl:grid-cols-2">
         <SectionCard
           title="Corridas"
+          helpKey="dashboard_corporativo.corridas"
           actions={<SeletorPeriodo opcoes={[{ value: "HORA", label: "Por Hora" }, { value: "DIA", label: "Por Dia" }, { value: "SEMANA", label: "Por Semana" }, { value: "MES", label: "Por Mês" }]} valor={corridasGranularidade} onChange={(v) => setCorridasGranularidade(v as GranularidadeCorridas)} />}
         >
           {loadingCorridasGran ? <Carregando /> : <MiniBarChart data={corridasGranDados} formatValue={(v) => `${v}`} />}
@@ -311,6 +312,7 @@ const DashboardCorporativo: React.FC = () => {
 
         <SectionCard
           title="Receita"
+          helpKey="dashboard_corporativo.receita"
           actions={<SeletorPeriodo opcoes={[{ value: "DIARIA", label: "Diária" }, { value: "SEMANAL", label: "Semanal" }, { value: "MENSAL", label: "Mensal" }, ...(rede.isMaster ? [{ value: "FRANQUIA", label: "Por Franquia" }] : [])]} valor={receitaGranularidade} onChange={(v) => setReceitaGranularidade(v as GranularidadeReceita | "FRANQUIA")} />}
         >
           {receitaGranularidade === "FRANQUIA"
@@ -415,7 +417,7 @@ const DashboardCorporativo: React.FC = () => {
           <StatCardGrande icon={<Landmark size={18} />} label="Receita do Mês" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaMes) : "—"} accent="#22C55E" />
           <StatCardGrande icon={<Receipt size={18} />} label="Receita Ontem" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaOntem) : "—"} accent="#0055FF" />
           <StatCardGrande icon={<Wallet size={18} />} label="Receita Hoje" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaHoje) : "—"} accent="#3C82FF" />
-          <StatCardGrande icon={<CreditCard size={18} />} label="Ticket Médio" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.ticketMedio) : "—"} accent="#A855F7" />
+          <StatCardGrande icon={<CreditCard size={18} />} label="Ticket Médio" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.ticketMedio) : "—"} accent="#A855F7" helpKey="dashboard_corporativo.ticket_medio" />
           <StatCardGrande icon={<Car size={18} />} label="Receita por Corrida" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaPorCorrida) : "—"} accent="#F59E0B" />
         </div>
       </SectionCard>

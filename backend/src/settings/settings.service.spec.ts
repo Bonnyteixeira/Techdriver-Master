@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { IsNull } from 'typeorm';
 import { SettingsService } from './settings.service';
 import { Setting } from './entities/setting.entity';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 // RN-QA-006: isolamento multi-tenant em configurações
 // Global (tenant_id NULL) = configuração da plataforma, definida por MASTER/SUPER admin
@@ -16,6 +17,8 @@ const mockRepo = {
   create: jest.fn(),
 };
 
+const mockAuditLogsService = { log: jest.fn() };
+
 describe('SettingsService', () => {
   let service: SettingsService;
 
@@ -24,6 +27,7 @@ describe('SettingsService', () => {
       providers: [
         SettingsService,
         { provide: getRepositoryToken(Setting), useValue: mockRepo },
+        { provide: AuditLogsService, useValue: mockAuditLogsService },
       ],
     }).compile();
 
@@ -122,6 +126,32 @@ describe('SettingsService', () => {
 
       expect(mockRepo.create).toHaveBeenCalledWith({ tenantId: null, key: 'GOOGLE_MAPS_API_KEY', value: 'AIzaXXX' });
       expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { tenantId: IsNull(), key: 'GOOGLE_MAPS_API_KEY' } });
+    });
+
+    it('registra auditoria por chave alterada, com o nome da chave mas nunca o valor (segredo)', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'cfg-1', key: 'ASAAS_API_KEY', value: 'old', tenantId: 'tenant-A' });
+
+      await service.upsertMany('tenant-A', { ASAAS_API_KEY: 'super-secret-key' }, 'user-1');
+
+      expect(mockAuditLogsService.log).toHaveBeenCalledWith({
+        tenantId: 'tenant-A',
+        userId: 'user-1',
+        action: 'SETTINGS_ATUALIZACAO',
+        resource: 'settings',
+        resourceId: 'ASAAS_API_KEY',
+      });
+      const loggedCall = mockAuditLogsService.log.mock.calls[0][0];
+      expect(JSON.stringify(loggedCall)).not.toContain('super-secret-key');
+    });
+
+    it('grava um log de auditoria por chave quando múltiplas chaves são atualizadas de uma vez', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((data: any) => data);
+      mockRepo.save.mockImplementation((data: any) => Promise.resolve({ id: 'cfg-x', ...data }));
+
+      await service.upsertMany('tenant-A', { chave1: 'v1', chave2: 'v2' }, 'user-1');
+
+      expect(mockAuditLogsService.log).toHaveBeenCalledTimes(2);
     });
   });
 });

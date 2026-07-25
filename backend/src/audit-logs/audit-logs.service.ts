@@ -23,9 +23,23 @@ export class AuditLogsService {
     await this.auditLogsRepository.save(this.auditLogsRepository.create(params));
   }
 
-  async findAll(tenantId?: string, page = 1, limit = 50) {
+  async findAll(filters?: {
+    tenantId?: string;
+    resource?: string;
+    userId?: string;
+    from?: Date;
+    to?: Date;
+    page?: number;
+    limit?: number;
+  }) {
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit ?? 50;
     const query = this.auditLogsRepository.createQueryBuilder('log');
-    if (tenantId) query.where('log.tenant_id = :tenantId', { tenantId });
+    if (filters?.tenantId) query.andWhere('log.tenant_id = :tenantId', { tenantId: filters.tenantId });
+    if (filters?.resource) query.andWhere('log.resource = :resource', { resource: filters.resource });
+    if (filters?.userId) query.andWhere('log.user_id = :userId', { userId: filters.userId });
+    if (filters?.from) query.andWhere('log.created_at >= :from', { from: filters.from });
+    if (filters?.to) query.andWhere('log.created_at <= :to', { to: filters.to });
     const total = await query.getCount();
     const data = await query
       .orderBy('log.created_at', 'DESC')

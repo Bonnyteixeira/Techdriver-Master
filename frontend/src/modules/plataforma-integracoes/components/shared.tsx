@@ -21,6 +21,7 @@ const TABS = [
   { label: "Monitoramento", to: "/plataforma-integracoes/monitoramento" },
   { label: "Configurações", to: "/plataforma-integracoes/configuracoes" },
   { label: "Auditoria", to: "/plataforma-integracoes/auditoria" },
+  { label: "Central de Ajuda Global", to: "/plataforma-integracoes/central-ajuda-global" },
 ];
 
 export const PlataformaTopNav: React.FC = () => (

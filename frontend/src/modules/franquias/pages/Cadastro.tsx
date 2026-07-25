@@ -6,6 +6,7 @@ import { Input } from "../../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
 import { Progress } from "../../../components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 import {
   createFranchise, configurarRoyalty, putTenantSettings, testGoogleMapsKey, createFranchiseAdmin,
   testGatewayKey, testAIKey, testWhatsAppKey, gerarWhatsAppQr, statusWhatsAppQr,
@@ -1134,9 +1135,9 @@ const CadastroFranquia: React.FC = () => {
 
         {activeStep === 4 && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="Valor de Setup" type="number" value={form.valorSetup} onChange={(event) => handleChange("valorSetup", event.target.value)} required />
+            <Input label="Valor de Setup" type="number" value={form.valorSetup} onChange={(event) => handleChange("valorSetup", event.target.value)} required helpKey="franquias.valor_setup" />
             <Input label="Valor da Mensalidade" type="number" value={form.valorMensalidade} onChange={(event) => handleChange("valorMensalidade", event.target.value)} required />
-            <Input label="Percentual de Royalties" type="number" value={form.percentualRoyalties} onChange={(event) => handleChange("percentualRoyalties", event.target.value)} required />
+            <Input label="Percentual de Royalties" type="number" value={form.percentualRoyalties} onChange={(event) => handleChange("percentualRoyalties", event.target.value)} required helpKey="franquias.royalties" />
             <Input label="Prazo Contratual" value={form.prazoContratual} onChange={(event) => handleChange("prazoContratual", event.target.value)} required />
             <Input label="Data de Início" type="date" value={form.dataInicio} onChange={(event) => handleChange("dataInicio", event.target.value)} required />
             <Input label="Data de Renovação" type="date" value={form.dataRenovacao} onChange={(event) => handleChange("dataRenovacao", event.target.value)} required />
@@ -1156,7 +1157,10 @@ const CadastroFranquia: React.FC = () => {
         {activeStep === 5 && (
           <div className="space-y-6">
             <div className="space-y-2">
-              <p className="text-sm text-neutral-400">Modelo de Operação</p>
+              <p className="flex items-center gap-1.5 text-sm text-neutral-400">
+                Modelo de Operação
+                <GlobalHelp helpKey="franquias.modelo_operacional" />
+              </p>
               <div className="grid gap-3 sm:grid-cols-4">
                 {(["Assinatura", "Porcentagem", "Diária", "Híbrido"] as const).map((modelo) => (
                   <label
@@ -1268,7 +1272,7 @@ const CadastroFranquia: React.FC = () => {
                 <p className="text-sm font-semibold text-white">Configuração de Porcentagem</p>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Input label="Percentual da Plataforma (%)" type="number" value={form.percentualPlataforma} onChange={(event) => handleChange("percentualPlataforma", event.target.value)} required />
+                  <Input label="Percentual da Plataforma (%)" type="number" value={form.percentualPlataforma} onChange={(event) => handleChange("percentualPlataforma", event.target.value)} required helpKey="franquias.percentual_plataforma" />
                   <Input label="Método de Cobrança" value="Desconto automático por corrida concluída." readOnly disabled />
                 </div>
 
@@ -1284,7 +1288,7 @@ const CadastroFranquia: React.FC = () => {
 
                 <div className="grid gap-4 sm:grid-cols-3">
                   <Input label="Valor Mensal da Assinatura (R$)" type="number" value={form.hibridoValorMensal} onChange={(event) => handleChange("hibridoValorMensal", event.target.value)} required />
-                  <Input label="Percentual da Plataforma (%)" type="number" value={form.hibridoPercentual} onChange={(event) => handleChange("hibridoPercentual", event.target.value)} required />
+                  <Input label="Percentual da Plataforma (%)" type="number" value={form.hibridoPercentual} onChange={(event) => handleChange("hibridoPercentual", event.target.value)} required helpKey="franquias.percentual_plataforma" />
                   <ParcelasSelect label="Parcelamento da Assinatura" value={form.hibridoMaxParcelas} onChange={(value) => handleChange("hibridoMaxParcelas", value)} />
                 </div>
 
@@ -1791,7 +1795,10 @@ const CadastroFranquia: React.FC = () => {
             <div className="grid gap-4 sm:grid-cols-2">
               <Card className="border-neutral-800 bg-neutral-950">
                 <CardHeader>
-                  <CardTitle>Modelo Operacional</CardTitle>
+                  <CardTitle className="flex items-center gap-1.5">
+                    Modelo Operacional
+                    <GlobalHelp helpKey="franquias.modelo_operacional" />
+                  </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm text-neutral-400">{form.modeloOperacao}</p>

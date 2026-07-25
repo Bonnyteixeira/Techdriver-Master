@@ -11,11 +11,12 @@ import { fmtBRL, fmtDateTime } from "../../../lib/utils";
 import {
   getTenant, updateTenant, activateTenant, suspendTenant, blockTenant,
   listTenantUsers, createFranchiseAdmin,
-  listAuditLogs,
 } from "../../../services/franchisees.service";
-import type { Tenant, TenantStatus, AdminUser, AuditLogEntry } from "../../../services/franchisees.service";
+import type { Tenant, TenantStatus, AdminUser } from "../../../services/franchisees.service";
 import { getRoyaltyConfig, configurarRoyalty, getFinancialSummary, getDashboardFranqueado } from "../../../services/franchisees.service";
 import type { FranchiseeRoyalty, FranchiseeStats } from "../../../services/franchisees.service";
+import AuditoriaConsolidada from "../../../components/auditoria/AuditoriaConsolidada";
+import GlobalHelp from "../../../components/help/GlobalHelp";
 
 const STATUS_VARIANT: Record<TenantStatus, "success" | "warning" | "destructive" | "outline" | "secondary"> = {
   ATIVO: "success",
@@ -61,8 +62,6 @@ const DetalhesFranquia: React.FC = () => {
   const [novoAdmin, setNovoAdmin] = useState({ name: "", email: "", phone: "", password: "" });
   const [criandoAdmin, setCriandoAdmin] = useState(false);
 
-  const [auditoria, setAuditoria] = useState<AuditLogEntry[]>([]);
-
   const [brandingForm, setBrandingForm] = useState({ appName: "", logoUrl: "", primaryColor: "#0055FF", secondaryColor: "#111111" });
   const [salvandoBranding, setSalvandoBranding] = useState(false);
 
@@ -79,10 +78,9 @@ const DetalhesFranquia: React.FC = () => {
         secondaryColor: t.secondaryColor ?? "#111111",
       });
 
-      const [royaltyCfg, users, logs] = await Promise.all([
+      const [royaltyCfg, users] = await Promise.all([
         getRoyaltyConfig(tenantId),
         listTenantUsers(tenantId).catch(() => []),
-        listAuditLogs(tenantId).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } })),
       ]);
       setRoyalty(royaltyCfg);
       if (royaltyCfg) {
@@ -93,7 +91,6 @@ const DetalhesFranquia: React.FC = () => {
         });
       }
       setUsuarios(users);
-      setAuditoria(logs.data);
 
       const [dash, fin] = await Promise.all([
         getDashboardFranqueado(tenantId).catch(() => null),
@@ -276,7 +273,10 @@ const DetalhesFranquia: React.FC = () => {
           <div className="grid gap-4 sm:grid-cols-2">
             <Card className="border-neutral-800">
               <CardHeader>
-                <CardTitle>Configuração de Royalty</CardTitle>
+                <CardTitle className="flex items-center gap-1.5">
+                  Configuração de Royalty
+                  <GlobalHelp helpKey="franquias.royalties" />
+                </CardTitle>
                 <CardDescription>Percentual/valor fixo repassado à Matriz — RN-MON-004.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -394,20 +394,14 @@ const DetalhesFranquia: React.FC = () => {
           <Card className="border-neutral-800">
             <CardHeader>
               <CardTitle>Histórico de Auditoria</CardTitle>
-              <CardDescription>Últimas alterações registradas para este tenant.</CardDescription>
+              <CardDescription>Todas as alterações registradas para este tenant, em qualquer módulo.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {auditoria.length === 0 ? (
-                <p className="text-sm text-neutral-500">Nenhum evento de auditoria registrado ainda para esta franquia.</p>
-              ) : (
-                auditoria.map((item) => (
-                  <div key={item.id} className="rounded-2xl border border-neutral-800 bg-neutral-950 p-4">
-                    <p className="text-sm text-neutral-400">{fmtDateTime(item.createdAt)}</p>
-                    <p className="font-semibold">{item.action}</p>
-                    <p className="text-sm text-neutral-400">{item.resource ?? "—"} {item.resourceId ? `#${item.resourceId}` : ""}</p>
-                  </div>
-                ))
-              )}
+            <CardContent>
+              <AuditoriaConsolidada
+                tenantId={franquia.id}
+                exportFileName={`auditoria-franquia-${franquia.id}`}
+                emptyMessage="Nenhum evento de auditoria registrado ainda para esta franquia."
+              />
             </CardContent>
           </Card>
         </TabsContent>

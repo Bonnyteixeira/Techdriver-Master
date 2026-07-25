@@ -48,6 +48,7 @@ import { SupportModule } from './support/support.module';
 import { ServiceCategoriesModule } from './service-categories/service-categories.module';
 import { RoyaltiesModule } from './royalties/royalties.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+import { HelpContentModule } from './help-content/help-content.module';
 import { AccessControlModule } from './common/access-control.module';
 
 @Module({
@@ -179,6 +180,9 @@ import { AccessControlModule } from './common/access-control.module';
 
     // Testes reais de conectividade de integrações (Google Maps, gateways, IA, WhatsApp) + QR Code
     IntegrationsModule,
+
+    // TGHS — TechDriver Global Help System (Plataforma & Integrações → Central de Ajuda Global)
+    HelpContentModule,
   ],
   // ThrottlerGuard global — padrão 100 req/min (ThrottlerModule.forRoot).
   // Endpoints críticos sobrescrevem o limite com @Throttle() em cada controller.

@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { TenantsService } from '../tenants/tenants.service';
 import { CitiesService } from '../cities/cities.service';
@@ -224,8 +225,8 @@ export class MasterController {
   @Put('tenants/:id/settings')
   @Roles(Role.MASTER_ADMIN)
   @ApiOperation({ summary: 'Atualizar configurações/integrações de uma franquia — PUT /master/tenants/:id/settings' })
-  async updateTenantSettings(@Param('id', ParseUUIDPipe) id: string, @Body() updates: Record<string, string>) {
-    const data = await this.settingsService.upsertMany(id, updates);
+  async updateTenantSettings(@Param('id', ParseUUIDPipe) id: string, @Body() updates: Record<string, string>, @CurrentUser('sub') userId?: string) {
+    const data = await this.settingsService.upsertMany(id, updates, userId);
     return { success: true, message: 'Configurações atualizadas', data };
   }
 
