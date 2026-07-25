@@ -13,6 +13,7 @@ import { CentralDespachoPageHeader, CentralDespachoTopNav, SectionCard, MetodoBa
 const ModelosOperacionais: React.FC = () => {
   const rede = useRedeVisao();
   const [modelos, setModelos] = useState<ModeloOperacional[]>([]);
+  const [metodosAtivos, setMetodosAtivos] = useState<MetodosConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [nome, setNome] = useState("");
@@ -20,14 +21,24 @@ const ModelosOperacionais: React.FC = () => {
   const [metodoPrincipal, setMetodoPrincipal] = useState<MetodoDistribuicao>("OFERTA_ABERTA");
   const [salvando, setSalvando] = useState(false);
   const [aplicando, setAplicando] = useState<string | null>(null);
-  const [aplicado, setAplicado] = useState<string | null>(null);
 
-  const carregar = () => {
+  const carregar = async () => {
     setLoading(true);
-    modelosOperacionaisService.list(rede.tenantId).then(setModelos).finally(() => setLoading(false));
+    const [lista, atual] = await Promise.all([
+      modelosOperacionaisService.list(rede.tenantId),
+      metodosService.get(rede.tenantId),
+    ]);
+    setModelos(lista);
+    setMetodosAtivos(atual);
+    setLoading(false);
   };
 
-  useEffect(carregar, [rede.tenantId]);
+  useEffect(() => { void carregar(); }, [rede.tenantId]);
+
+  // O modelo "em uso" é sempre derivado comparando a configuração salva do modelo com a
+  // configuração ativa de verdade (GET /dispatch/metodos) — não um estado local que
+  // sumiria depois do timeout de confirmação, nem um campo "aplicado" desatualizável.
+  const ehModeloEmUso = (m: ModeloOperacional) => !!metodosAtivos && JSON.stringify(m.configuracoes) === JSON.stringify(metodosAtivos);
 
   const criar = async () => {
     if (!nome.trim()) return;
@@ -38,21 +49,20 @@ const ModelosOperacionais: React.FC = () => {
     setSalvando(false);
     setShowForm(false);
     setNome(""); setDescricao(""); setMetodoPrincipal("OFERTA_ABERTA");
-    carregar();
+    void carregar();
   };
 
   const remover = async (id: string) => {
     if (!window.confirm("Remover este modelo?")) return;
     await modelosOperacionaisService.remove(rede.tenantId, id);
-    carregar();
+    void carregar();
   };
 
   const aplicar = async (id: string) => {
     setAplicando(id);
     await modelosOperacionaisService.aplicar(rede.tenantId, id);
+    await carregar();
     setAplicando(null);
-    setAplicado(id);
-    setTimeout(() => setAplicado(null), 2500);
   };
 
   return (
@@ -96,21 +106,33 @@ const ModelosOperacionais: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {modelos.map((m) => (
-            <div key={m.id} className="space-y-2.5 rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-              <div className="flex items-start justify-between gap-2">
-                <MetodoBadge metodo={m.metodoPrincipal} />
-                {!m.padrao && (
-                  <button onClick={() => void remover(m.id)} title="Remover" className="text-neutral-500 transition hover:text-red-400"><Trash2 size={15} /></button>
+          {modelos.map((m) => {
+            const emUso = ehModeloEmUso(m);
+            return (
+              <div key={m.id} className={`space-y-2.5 rounded-xl border p-4 ${emUso ? "border-emerald-700/60 bg-emerald-500/5" : "border-neutral-800 bg-neutral-900"}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <MetodoBadge metodo={m.metodoPrincipal} />
+                  {!m.padrao && (
+                    <button onClick={() => void remover(m.id)} title="Remover" className="text-neutral-500 transition hover:text-red-400"><Trash2 size={15} /></button>
+                  )}
+                </div>
+                <p className="font-semibold text-white">{m.nome}</p>
+                <p className="line-clamp-2 text-xs text-neutral-500">{m.descricao}</p>
+                {emUso && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-800/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                    <CheckCircle2 size={12} /> Modelo em uso
+                  </span>
                 )}
+                <button
+                  onClick={() => void aplicar(m.id)}
+                  disabled={aplicando === m.id || emUso}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {emUso ? "Já aplicado" : <><Rocket size={12} /> {aplicando === m.id ? "Aplicando..." : "Aplicar Modelo"}</>}
+                </button>
               </div>
-              <p className="font-semibold text-white">{m.nome}</p>
-              <p className="line-clamp-2 text-xs text-neutral-500">{m.descricao}</p>
-              <button onClick={() => void aplicar(m.id)} disabled={aplicando === m.id} className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-700 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-800 disabled:opacity-50">
-                {aplicado === m.id ? <><CheckCircle2 size={12} className="text-emerald-400" /> Aplicado</> : <><Rocket size={12} /> {aplicando === m.id ? "Aplicando..." : "Aplicar Modelo"}</>}
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
