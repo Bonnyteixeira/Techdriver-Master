@@ -1,0 +1,40 @@
+import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { secureStorage } from '@core/storage/secureStore';
+import { Env } from '@core/config/env';
+
+export function applyInterceptors(instance: AxiosInstance): void {
+  // Injeta token em todas as requisições
+  instance.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+    const token = await secureStorage.getToken();
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+    return config;
+  });
+
+  // Refresh automático em 401 — usa instância isolada para evitar ciclo
+  instance.interceptors.response.use(
+    (response) => response,
+    async (error: AxiosError) => {
+      const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+
+      if (error.response?.status === 401 && !original._retry) {
+        original._retry = true;
+        try {
+          const refreshToken = await secureStorage.getRefreshToken();
+          const { data } = await axios.post(
+            `${Env.API_URL}/auth/refresh`,
+            { refreshToken },
+            { headers: { 'Content-Type': 'application/json' } },
+          );
+          await secureStorage.setToken(data.data.accessToken);
+          await secureStorage.setRefreshToken(data.data.refreshToken);
+          original.headers.Authorization = `Bearer ${data.data.accessToken}`;
+          return instance(original);
+        } catch {
+          await secureStorage.clearAuth();
+        }
+      }
+
+      return Promise.reject(error);
+    },
+  );
+}

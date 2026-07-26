@@ -1,0 +1,63 @@
+{
+  "common": {
+    "confirm": "Confirmar",
+    "cancel": "Cancelar",
+    "save": "Salvar",
+    "back": "Voltar",
+    "next": "Próximo",
+    "loading": "Carregando...",
+    "error": "Algo deu errado",
+    "tryAgain": "Tentar novamente",
+    "logout": "Sair"
+  },
+  "auth": {
+    "login": "Entrar",
+    "register": "Criar conta",
+    "email": "E-mail",
+    "password": "Senha",
+    "forgotPassword": "Esqueci minha senha",
+    "noAccount": "Não tem conta?",
+    "hasAccount": "Já tem conta?"
+  },
+  "passenger": {
+    "home": "Início",
+    "whereTo": "Para onde vamos?",
+    "requestRide": "Solicitar corrida",
+    "cancelRide": "Cancelar corrida",
+    "rideHistory": "Histórico de corridas",
+    "wallet": "Carteira",
+    "payments": "Formas de pagamento",
+    "notifications": "Notificações",
+    "favorites": "Favoritos",
+    "referrals": "Indicação",
+    "sos": "SOS",
+    "language": "Idioma",
+    "complaints": "Reclamações",
+    "lostFound": "Objetos perdidos",
+    "cityCenter": "Central da cidade",
+    "about": "Sobre",
+    "account": "Minha conta",
+    "logout": "Sair"
+  },
+  "driver": {
+    "home": "Início",
+    "online": "Online",
+    "offline": "Offline",
+    "acceptRide": "Aceitar corrida",
+    "rejectRide": "Recusar",
+    "earnings": "Ganhos",
+    "history": "Histórico",
+    "wallet": "Carteira",
+    "vehicle": "Veículo",
+    "documents": "Documentos",
+    "banking": "Dados bancários",
+    "notifications": "Notificações",
+    "referrals": "Indicação",
+    "sos": "SOS",
+    "language": "Idioma",
+    "complaints": "Reclamações",
+    "about": "Sobre",
+    "account": "Minha conta",
+    "logout": "Sair"
+  }
+}

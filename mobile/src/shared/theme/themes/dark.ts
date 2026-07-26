@@ -1,0 +1,65 @@
+import { Platform } from 'react-native';
+import { ThemeDefinition } from './types';
+import { baseSpacing, baseRadius, baseTypography } from './base';
+
+export const darkTheme: ThemeDefinition = {
+  mode: 'dark',
+  colors: {
+    background: '#080E1A',
+    backgroundSecondary: '#0A1220',
+    surface: '#0F1A2E',
+    surfaceSecondary: '#132035',
+    card: '#0F1A2E',
+    cardBorder: '#1B2D45',
+    mapBg: '#0A1628',
+    text: '#FFFFFF',
+    textSecondary: '#7A8FA6',
+    textDisabled: '#4A6080',
+    textInverse: '#080E1A',
+    primary: '#00D4E8',
+    primaryLight: '#4DE3F2',
+    primaryDark: '#00A8BA',
+    turquoise: '#00D4E8',
+    turquoiseLight: '#4DE3F2',
+    turquoiseDark: '#00A8BA',
+    authBg: '#080E1A',
+    authSurface: '#0F1A2E',
+    authBorder: '#1B2D45',
+    authTextSecondary: '#7A8FA6',
+    authPlaceholder: '#4A6080',
+    white: '#FFFFFF',
+    black: '#000000',
+    starGold: '#FFD700',
+    pinOrigin: '#4A9EFF',
+    avatarPurple: '#7B68EE',
+    border: '#1B2D45',
+    overlay: 'rgba(0,0,0,0.65)',
+    success: '#27AE60',
+    warning: '#F39C12',
+    error: '#E74C3C',
+    info: '#2980B9',
+    sos: '#DC2626',
+    sosLight: '#3B0D0D',
+  },
+  spacing: baseSpacing,
+  radius: baseRadius,
+  typography: baseTypography,
+  shadows: {
+    sm: Platform.select({
+      ios: { shadowColor: '#00D4E8', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 2 },
+      android: { elevation: 2 },
+    }),
+    md: Platform.select({
+      ios: { shadowColor: '#00D4E8', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4 },
+      android: { elevation: 4 },
+    }),
+    lg: Platform.select({
+      ios: { shadowColor: '#00D4E8', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.14, shadowRadius: 8 },
+      android: { elevation: 8 },
+    }),
+    xl: Platform.select({
+      ios: { shadowColor: '#00D4E8', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.18, shadowRadius: 16 },
+      android: { elevation: 16 },
+    }),
+  },
+};

@@ -1,0 +1,63 @@
+{
+  "common": {
+    "confirm": "Confirmar",
+    "cancel": "Cancelar",
+    "save": "Guardar",
+    "back": "Volver",
+    "next": "Siguiente",
+    "loading": "Cargando...",
+    "error": "Algo salió mal",
+    "tryAgain": "Intentar de nuevo",
+    "logout": "Salir"
+  },
+  "auth": {
+    "login": "Iniciar sesión",
+    "register": "Crear cuenta",
+    "email": "Correo electrónico",
+    "password": "Contraseña",
+    "forgotPassword": "Olvidé mi contraseña",
+    "noAccount": "¿No tienes cuenta?",
+    "hasAccount": "¿Ya tienes cuenta?"
+  },
+  "passenger": {
+    "home": "Inicio",
+    "whereTo": "¿A dónde vamos?",
+    "requestRide": "Solicitar viaje",
+    "cancelRide": "Cancelar viaje",
+    "rideHistory": "Historial de viajes",
+    "wallet": "Billetera",
+    "payments": "Métodos de pago",
+    "notifications": "Notificaciones",
+    "favorites": "Favoritos",
+    "referrals": "Referidos",
+    "sos": "SOS",
+    "language": "Idioma",
+    "complaints": "Quejas",
+    "lostFound": "Objetos perdidos",
+    "cityCenter": "Central de la ciudad",
+    "about": "Acerca de",
+    "account": "Mi cuenta",
+    "logout": "Salir"
+  },
+  "driver": {
+    "home": "Inicio",
+    "online": "En línea",
+    "offline": "Fuera de línea",
+    "acceptRide": "Aceptar viaje",
+    "rejectRide": "Rechazar",
+    "earnings": "Ganancias",
+    "history": "Historial",
+    "wallet": "Billetera",
+    "vehicle": "Vehículo",
+    "documents": "Documentos",
+    "banking": "Datos bancarios",
+    "notifications": "Notificaciones",
+    "referrals": "Referidos",
+    "sos": "SOS",
+    "language": "Idioma",
+    "complaints": "Quejas",
+    "about": "Acerca de",
+    "account": "Mi cuenta",
+    "logout": "Salir"
+  }
+}

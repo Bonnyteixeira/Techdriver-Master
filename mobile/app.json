@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "TechDriver-Mobile",
+    "slug": "TechDriver-Mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#080E1A"
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#080E1A"
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "predictiveBackGestureEnabled": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#080E1A"
+      },
+      "package": "com.anonymous.TechDriverMobile"
+    }
+  }
+}

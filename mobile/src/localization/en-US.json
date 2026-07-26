@@ -1,0 +1,63 @@
+{
+  "common": {
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "save": "Save",
+    "back": "Back",
+    "next": "Next",
+    "loading": "Loading...",
+    "error": "Something went wrong",
+    "tryAgain": "Try again",
+    "logout": "Logout"
+  },
+  "auth": {
+    "login": "Login",
+    "register": "Create account",
+    "email": "Email",
+    "password": "Password",
+    "forgotPassword": "Forgot password",
+    "noAccount": "Don't have an account?",
+    "hasAccount": "Already have an account?"
+  },
+  "passenger": {
+    "home": "Home",
+    "whereTo": "Where to?",
+    "requestRide": "Request ride",
+    "cancelRide": "Cancel ride",
+    "rideHistory": "Ride history",
+    "wallet": "Wallet",
+    "payments": "Payment methods",
+    "notifications": "Notifications",
+    "favorites": "Favorites",
+    "referrals": "Referrals",
+    "sos": "SOS",
+    "language": "Language",
+    "complaints": "Complaints",
+    "lostFound": "Lost & Found",
+    "cityCenter": "City center",
+    "about": "About",
+    "account": "My account",
+    "logout": "Logout"
+  },
+  "driver": {
+    "home": "Home",
+    "online": "Online",
+    "offline": "Offline",
+    "acceptRide": "Accept ride",
+    "rejectRide": "Reject",
+    "earnings": "Earnings",
+    "history": "History",
+    "wallet": "Wallet",
+    "vehicle": "Vehicle",
+    "documents": "Documents",
+    "banking": "Banking info",
+    "notifications": "Notifications",
+    "referrals": "Referrals",
+    "sos": "SOS",
+    "language": "Language",
+    "complaints": "Complaints",
+    "about": "About",
+    "account": "My account",
+    "logout": "Logout"
+  }
+}

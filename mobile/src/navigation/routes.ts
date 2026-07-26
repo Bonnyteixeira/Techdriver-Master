@@ -1,0 +1,106 @@
+export const Routes = {
+  // Roots
+  ONBOARDING: 'Onboarding',
+  AUTH: 'Auth',
+  PASSENGER_ROOT: 'PassengerRoot',
+  DRIVER_ROOT: 'DriverRoot',
+
+  // Onboarding
+  SPLASH: 'Splash',
+  WELCOME: 'Welcome',
+  COUNTRY: 'Country',
+  STATE: 'State',
+  CITY: 'City',
+  PROFILE_SELECTION: 'ProfileSelection',
+
+  // Auth — Login
+  LOGIN: 'Login',
+  FORGOT_PASSWORD: 'ForgotPassword',
+
+  // Auth — Passenger Register (4 steps)
+  PASSENGER_SELFIE: 'PassengerSelfie',
+  PASSENGER_DATA: 'PassengerData',
+  PASSENGER_SECURITY: 'PassengerSecurity',
+  PASSENGER_TERMS: 'PassengerTerms',
+
+  // Auth — Driver Register (6 steps)
+  DRIVER_SELFIE: 'DriverSelfie',
+  DRIVER_DATA: 'DriverData',
+  DRIVER_DOCUMENTS_REGISTER: 'DriverDocumentsRegister',
+  DRIVER_BANKING_REGISTER: 'DriverBankingRegister',
+  DRIVER_CREDENTIALS: 'DriverCredentials',
+  DRIVER_CONTRACT: 'DriverContract',
+
+  // Passenger — Core
+  PASSENGER_HOME: 'PassengerHome',
+  PASSENGER_RIDES: 'PassengerRides',
+  PASSENGER_RIDE_REQUEST: 'PassengerRideRequest',
+  PASSENGER_RIDE_TRACKING: 'PassengerRideTracking',
+  PASSENGER_RIDE_ACTIVE: 'PassengerRideActive',
+  PASSENGER_RIDE_COMPLETED: 'PassengerRideCompleted',
+  PASSENGER_NOTIFICATIONS: 'PassengerNotifications',
+  PASSENGER_HISTORY: 'PassengerHistory',
+  PASSENGER_WALLET: 'PassengerWallet',
+  PASSENGER_PAYMENTS: 'PassengerPayments',
+  PASSENGER_REFERRALS: 'PassengerReferrals',
+  PASSENGER_FAVORITES: 'PassengerFavorites',
+  PASSENGER_FAQ: 'PassengerFAQ',
+  PASSENGER_SOS: 'PassengerSOS',
+  PASSENGER_LANGUAGE: 'PassengerLanguage',
+  PASSENGER_COMPLAINTS: 'PassengerComplaints',
+  PASSENGER_LOST_FOUND: 'PassengerLostFound',
+  PASSENGER_CITY_CENTER: 'PassengerCityCenter',
+  PASSENGER_ABOUT: 'PassengerAbout',
+
+  // Passenger — Account
+  PASSENGER_PROFILE: 'PassengerProfile',
+  PASSENGER_EDIT_PROFILE: 'PassengerEditProfile',
+  PASSENGER_DELETE_ACCOUNT: 'PassengerDeleteAccount',
+  PASSENGER_LOGOUT: 'PassengerLogout',
+
+  // Driver — Core
+  DRIVER_HOME: 'DriverHome',
+  DRIVER_RIDES: 'DriverRides',
+  DRIVER_RIDE_ACTIVE: 'DriverRideActive',
+  DRIVER_RIDE_COMPLETED: 'DriverRideCompleted',
+  DRIVER_NOTIFICATIONS: 'DriverNotifications',
+  DRIVER_HISTORY: 'DriverHistory',
+  DRIVER_WALLET: 'DriverWallet',
+  DRIVER_PAYMENTS: 'DriverPayments',
+  DRIVER_REFERRALS: 'DriverReferrals',
+  DRIVER_EARNINGS: 'DriverEarnings',
+  DRIVER_FAQ: 'DriverFAQ',
+  DRIVER_SOS: 'DriverSOS',
+  DRIVER_LANGUAGE: 'DriverLanguage',
+  DRIVER_COMPLAINTS: 'DriverComplaints',
+  DRIVER_ABOUT: 'DriverAbout',
+
+  // Driver — Vehicle
+  DRIVER_VEHICLE: 'DriverVehicle',
+  DRIVER_EDIT_VEHICLE: 'DriverEditVehicle',
+  DRIVER_VEHICLE_PHOTOS: 'DriverVehiclePhotos',
+  DRIVER_VEHICLE_DOCUMENTS: 'DriverVehicleDocuments',
+
+  // Driver — Documents
+  DRIVER_DOCUMENTS: 'DriverDocuments',
+  DRIVER_UPLOAD_DOCUMENT: 'DriverUploadDocument',
+  DRIVER_DOCUMENT_DETAILS: 'DriverDocumentDetails',
+  DRIVER_DOCUMENT_STATUS: 'DriverDocumentStatus',
+
+  // Driver — Banking
+  DRIVER_BANKING: 'DriverBanking',
+  DRIVER_BANK_ACCOUNT: 'DriverBankAccount',
+  DRIVER_PIX: 'DriverPix',
+  DRIVER_WITHDRAW: 'DriverWithdraw',
+
+  // Driver — Account
+  DRIVER_PROFILE: 'DriverProfile',
+  DRIVER_EDIT_PROFILE: 'DriverEditProfile',
+  DRIVER_DELETE_ACCOUNT: 'DriverDeleteAccount',
+  DRIVER_LOGOUT: 'DriverLogout',
+
+  // Settings (shared)
+  THEME_SETTINGS: 'ThemeSettings',
+} as const;
+
+export type RouteName = (typeof Routes)[keyof typeof Routes];
