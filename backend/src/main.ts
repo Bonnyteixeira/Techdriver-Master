@@ -1,12 +1,47 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
 import * as compression from 'compression';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
+// Falha o boot imediatamente se um segredo crítico não estiver setado — melhor
+// travar aqui, com uma mensagem clara, do que deixar módulos individuais
+// caírem em fallbacks inseguros (achado real: events.module.ts tinha
+// `cfg.get('JWT_SECRET', 'fallback-secret')`) ou em erros só na primeira
+// requisição/conexão WebSocket.
+const REQUIRED_ENV_VARS = ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'DB_HOST', 'DB_USERNAME', 'DB_PASSWORD', 'DB_NAME'];
+// Valores conhecidos de dev/exemplo (.env, .env.example, docker-compose.yml) — nunca devem ir para produção.
+const KNOWN_WEAK_SECRETS = [
+  'fallback-secret',
+  'techdriver_jwt_secret_super_seguro_2024',
+  'mude_este_secret_em_producao',
+  'mude_este_refresh_secret_em_producao',
+  'techdriver_jwt_secret_super_seguro_producao_2024',
+  'techdriver_refresh_secret_super_seguro_producao_2024',
+  'changeme',
+  'secret',
+];
+
+function validateEnv(): void {
+  const logger = new Logger('Bootstrap');
+  const faltando = REQUIRED_ENV_VARS.filter((key) => !process.env[key]);
+  if (faltando.length > 0) {
+    throw new Error(`Variáveis de ambiente obrigatórias ausentes: ${faltando.join(', ')}. Configure o .env antes de iniciar o servidor.`);
+  }
+  if (process.env.NODE_ENV === 'production') {
+    for (const key of ['JWT_SECRET', 'JWT_REFRESH_SECRET']) {
+      if (KNOWN_WEAK_SECRETS.includes(process.env[key] as string)) {
+        throw new Error(`${key} está usando um valor de exemplo/dev conhecido — gere um segredo forte e único para produção antes de subir.`);
+      }
+    }
+    logger.log('Variáveis de ambiente críticas validadas.');
+  }
+}
+
 async function bootstrap() {
+  validateEnv();
   const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
 
   app.use(helmet());

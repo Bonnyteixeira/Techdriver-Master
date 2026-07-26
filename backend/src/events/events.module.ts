@@ -8,7 +8,7 @@ import { EventsGateway } from './events.gateway';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (cfg: ConfigService) => ({
-        secret: cfg.get('JWT_SECRET', 'fallback-secret'),
+        secret: cfg.get('JWT_SECRET'),
         signOptions: { expiresIn: cfg.get('JWT_EXPIRES_IN', '15m') },
       }),
       inject: [ConfigService],
