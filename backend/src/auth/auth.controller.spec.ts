@@ -1,0 +1,146 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
+
+const mockAuthService = {
+  login: jest.fn(),
+  refresh: jest.fn(),
+  logout: jest.fn(),
+  me: jest.fn(),
+  changePassword: jest.fn(),
+  loginWithMfa: jest.fn(),
+  mfaSetupStart: jest.fn(),
+  mfaSetupComplete: jest.fn(),
+  forgotPassword: jest.fn(),
+  resetPassword: jest.fn(),
+};
+
+describe('AuthController', () => {
+  let controller: AuthController;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [AuthController],
+      providers: [{ provide: AuthService, useValue: mockAuthService }],
+    }).compile();
+
+    controller = module.get<AuthController>(AuthController);
+    jest.clearAllMocks();
+  });
+
+  describe('login', () => {
+    it('delega ao AuthService.login com o usuário resolvido pelo LocalAuthGuard e envelopa a resposta', async () => {
+      const user = { sub: 'user-1', email: 'a@b.com' };
+      mockAuthService.login.mockResolvedValue({ accessToken: 'at', refreshToken: 'rt' });
+
+      const result = await controller.login({ email: 'a@b.com', password: '123456' } as any, user);
+
+      expect(mockAuthService.login).toHaveBeenCalledWith(user);
+      expect(result).toEqual({
+        success: true,
+        message: 'Login realizado com sucesso',
+        data: { accessToken: 'at', refreshToken: 'rt' },
+      });
+    });
+  });
+
+  describe('refresh', () => {
+    it('passa o sub do usuário e o refreshToken do body para AuthService.refresh', async () => {
+      mockAuthService.refresh.mockResolvedValue({ accessToken: 'new-at' });
+
+      const result = await controller.refresh({ refreshToken: 'rt-123' } as any, { sub: 'user-1' });
+
+      expect(mockAuthService.refresh).toHaveBeenCalledWith('user-1', 'rt-123');
+      expect(result).toEqual({ success: true, data: { accessToken: 'new-at' } });
+    });
+  });
+
+  describe('logout', () => {
+    it('delega ao AuthService.logout com o userId', async () => {
+      mockAuthService.logout.mockResolvedValue({ success: true });
+
+      const result = await controller.logout('user-1');
+
+      expect(mockAuthService.logout).toHaveBeenCalledWith('user-1');
+      expect(result).toEqual({ success: true });
+    });
+  });
+
+  describe('me', () => {
+    it('retorna os dados do usuário logado envelopados', async () => {
+      mockAuthService.me.mockResolvedValue({ id: 'user-1', email: 'a@b.com' });
+
+      const result = await controller.me('user-1');
+
+      expect(mockAuthService.me).toHaveBeenCalledWith('user-1');
+      expect(result).toEqual({ success: true, data: { id: 'user-1', email: 'a@b.com' } });
+    });
+  });
+
+  describe('changePassword', () => {
+    it('delega ao AuthService.changePassword com userId e dto', async () => {
+      const dto = { currentPassword: 'old', newPassword: 'New@123', confirmPassword: 'New@123' };
+      mockAuthService.changePassword.mockResolvedValue({ success: true });
+
+      const result = await controller.changePassword('user-1', dto as any);
+
+      expect(mockAuthService.changePassword).toHaveBeenCalledWith('user-1', dto);
+      expect(result).toEqual({ success: true });
+    });
+  });
+
+  describe('validateMfa', () => {
+    it('troca tempToken + code por tokens finais via loginWithMfa', async () => {
+      mockAuthService.loginWithMfa.mockResolvedValue({ accessToken: 'at' });
+
+      const result = await controller.validateMfa({ tempToken: 'temp-1', code: '123456' });
+
+      expect(mockAuthService.loginWithMfa).toHaveBeenCalledWith('temp-1', '123456');
+      expect(result).toEqual({ success: true, data: { accessToken: 'at' } });
+    });
+  });
+
+  describe('mfaSetupStart', () => {
+    it('inicia o setup obrigatório de MFA a partir do tempToken', async () => {
+      mockAuthService.mfaSetupStart.mockResolvedValue({ qrCode: 'data:image/png;base64,...' });
+
+      const result = await controller.mfaSetupStart('temp-1');
+
+      expect(mockAuthService.mfaSetupStart).toHaveBeenCalledWith('temp-1');
+      expect(result).toEqual({ success: true, data: { qrCode: 'data:image/png;base64,...' } });
+    });
+  });
+
+  describe('mfaVerifySetupToken', () => {
+    it('confirma o setup de MFA e retorna os tokens finais', async () => {
+      mockAuthService.mfaSetupComplete.mockResolvedValue({ accessToken: 'at' });
+
+      const result = await controller.mfaVerifySetupToken({ tempToken: 'temp-1', code: '654321' });
+
+      expect(mockAuthService.mfaSetupComplete).toHaveBeenCalledWith('temp-1', '654321');
+      expect(result).toEqual({ success: true, data: { accessToken: 'at' } });
+    });
+  });
+
+  describe('forgotPassword', () => {
+    it('delega ao AuthService.forgotPassword com o email', async () => {
+      mockAuthService.forgotPassword.mockResolvedValue({ success: true });
+
+      const result = await controller.forgotPassword('a@b.com');
+
+      expect(mockAuthService.forgotPassword).toHaveBeenCalledWith('a@b.com');
+      expect(result).toEqual({ success: true });
+    });
+  });
+
+  describe('resetPassword', () => {
+    it('delega ao AuthService.resetPassword com token e newPassword', async () => {
+      mockAuthService.resetPassword.mockResolvedValue({ success: true });
+
+      const result = await controller.resetPassword({ token: 'reset-tok', newPassword: 'New@123' });
+
+      expect(mockAuthService.resetPassword).toHaveBeenCalledWith('reset-tok', 'New@123');
+      expect(result).toEqual({ success: true });
+    });
+  });
+});

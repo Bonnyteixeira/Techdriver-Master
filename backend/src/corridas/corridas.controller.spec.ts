@@ -1,0 +1,193 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { CorridasController } from './corridas.controller';
+import { CorridasService } from './corridas.service';
+import { CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+
+const allowGuard = { canActivate: () => true };
+
+const mockCorridasService = {
+  findAll: jest.fn(),
+  getStats: jest.fn(),
+  getHeatmapData: jest.fn(),
+  findOne: jest.fn(),
+  create: jest.fn(),
+  update: jest.fn(),
+  aceitar: jest.fn(),
+  iniciar: jest.fn(),
+  atualizarStatus: jest.fn(),
+  finalizar: jest.fn(),
+  cancelar: jest.fn(),
+};
+
+describe('CorridasController', () => {
+  let controller: CorridasController;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [CorridasController],
+      providers: [{ provide: CorridasService, useValue: mockCorridasService }],
+    })
+      .overrideGuard(JwtAuthGuard).useValue(allowGuard)
+      .overrideGuard(RolesGuard).useValue(allowGuard)
+      .overrideGuard(ModuleAccessGuard).useValue(allowGuard)
+      .compile();
+
+    controller = module.get<CorridasController>(CorridasController);
+    jest.clearAllMocks();
+  });
+
+  describe('findAll', () => {
+    it('repassa filtros e paginação numérica ao service', async () => {
+      mockCorridasService.findAll.mockResolvedValue({ data: [{ id: 'c1' }], total: 1 });
+
+      const result = await controller.findAll('t1', 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2 as any, 10 as any);
+
+      expect(mockCorridasService.findAll).toHaveBeenCalledWith('t1', 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10);
+      expect(result).toEqual({ success: true, data: [{ id: 'c1' }], total: 1 });
+    });
+  });
+
+  describe('getStats', () => {
+    it('retorna estatísticas envelopadas', async () => {
+      mockCorridasService.getStats.mockResolvedValue({ total: 42 });
+
+      const result = await controller.getStats('t1');
+
+      expect(mockCorridasService.getStats).toHaveBeenCalledWith('t1');
+      expect(result).toEqual({ success: true, data: { total: 42 } });
+    });
+  });
+
+  describe('getHeatmap', () => {
+    it('repassa os filtros como objeto único ao service', async () => {
+      mockCorridasService.getHeatmapData.mockResolvedValue({ pontos: [] });
+
+      const result = await controller.getHeatmap('t1', '2026-01-01', '2026-01-31', CorridaStatus.FINALIZADA);
+
+      expect(mockCorridasService.getHeatmapData).toHaveBeenCalledWith({
+        tenantId: 't1',
+        dataInicial: '2026-01-01',
+        dataFinal: '2026-01-31',
+        status: CorridaStatus.FINALIZADA,
+      });
+      expect(result).toEqual({ success: true, data: { pontos: [] } });
+    });
+  });
+
+  describe('findOne', () => {
+    it('retorna a corrida encontrada envelopada', async () => {
+      mockCorridasService.findOne.mockResolvedValue({ id: 'c1' });
+
+      const result = await controller.findOne('c1');
+
+      expect(mockCorridasService.findOne).toHaveBeenCalledWith('c1');
+      expect(result).toEqual({ success: true, data: { id: 'c1' } });
+    });
+  });
+
+  describe('create', () => {
+    it('solicita a corrida e envelopa com mensagem de sucesso', async () => {
+      const dto = { passageiroId: 'p1' } as any;
+      mockCorridasService.create.mockResolvedValue({ id: 'c1', ...dto });
+
+      const result = await controller.create(dto);
+
+      expect(mockCorridasService.create).toHaveBeenCalledWith(dto);
+      expect(result).toEqual({
+        success: true,
+        message: 'Corrida solicitada com sucesso',
+        data: { id: 'c1', ...dto },
+      });
+    });
+  });
+
+  describe('update', () => {
+    it('atualiza a corrida e envelopa com mensagem de sucesso', async () => {
+      const dto = { observacao: 'x' } as any;
+      mockCorridasService.update.mockResolvedValue({ id: 'c1', ...dto });
+
+      const result = await controller.update('c1', dto);
+
+      expect(mockCorridasService.update).toHaveBeenCalledWith('c1', dto);
+      expect(result).toEqual({ success: true, message: 'Corrida atualizada', data: { id: 'c1', ...dto } });
+    });
+  });
+
+  describe('aceitar', () => {
+    it('passa motoristaId e veiculoId separadamente ao service', async () => {
+      mockCorridasService.aceitar.mockResolvedValue({ id: 'c1', status: CorridaStatus.MOTORISTA_ACEITO });
+
+      const result = await controller.aceitar('c1', { motoristaId: 'm1', veiculoId: 'v1' });
+
+      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1');
+      expect(result).toEqual({
+        success: true,
+        message: 'Corrida aceita',
+        data: { id: 'c1', status: CorridaStatus.MOTORISTA_ACEITO },
+      });
+    });
+  });
+
+  describe('iniciar', () => {
+    it('inicia a corrida e envelopa com mensagem de sucesso', async () => {
+      mockCorridasService.iniciar.mockResolvedValue({ id: 'c1', status: CorridaStatus.EM_ANDAMENTO });
+
+      const result = await controller.iniciar('c1');
+
+      expect(mockCorridasService.iniciar).toHaveBeenCalledWith('c1');
+      expect(result).toEqual({
+        success: true,
+        message: 'Corrida iniciada',
+        data: { id: 'c1', status: CorridaStatus.EM_ANDAMENTO },
+      });
+    });
+  });
+
+  describe('atualizarStatus', () => {
+    it('repassa o novo status ao service', async () => {
+      mockCorridasService.atualizarStatus.mockResolvedValue({ id: 'c1', status: CorridaStatus.MOTORISTA_CHEGOU });
+
+      const result = await controller.atualizarStatus('c1', { status: CorridaStatus.MOTORISTA_CHEGOU });
+
+      expect(mockCorridasService.atualizarStatus).toHaveBeenCalledWith('c1', CorridaStatus.MOTORISTA_CHEGOU);
+      expect(result).toEqual({
+        success: true,
+        message: 'Status atualizado',
+        data: { id: 'c1', status: CorridaStatus.MOTORISTA_CHEGOU },
+      });
+    });
+  });
+
+  describe('finalizar', () => {
+    it('repassa distância, duração e valor total separadamente', async () => {
+      mockCorridasService.finalizar.mockResolvedValue({ id: 'c1', status: CorridaStatus.FINALIZADA });
+
+      const result = await controller.finalizar('c1', { distanciaKm: 12.5, duracaoMinutos: 30, valorTotal: 45.9 });
+
+      expect(mockCorridasService.finalizar).toHaveBeenCalledWith('c1', 12.5, 30, 45.9);
+      expect(result).toEqual({
+        success: true,
+        message: 'Corrida finalizada',
+        data: { id: 'c1', status: CorridaStatus.FINALIZADA },
+      });
+    });
+  });
+
+  describe('cancelar', () => {
+    it('repassa motivo e descrição opcional ao service', async () => {
+      mockCorridasService.cancelar.mockResolvedValue({ id: 'c1', status: CorridaStatus.CANCELADA });
+
+      const result = await controller.cancelar('c1', { motivo: CancelamentoMotivo.PASSAGEIRO_CANCELOU, descricao: 'mudou de ideia' });
+
+      expect(mockCorridasService.cancelar).toHaveBeenCalledWith('c1', CancelamentoMotivo.PASSAGEIRO_CANCELOU, 'mudou de ideia');
+      expect(result).toEqual({
+        success: true,
+        message: 'Corrida cancelada',
+        data: { id: 'c1', status: CorridaStatus.CANCELADA },
+      });
+    });
+  });
+});

@@ -1,0 +1,64 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { BrandingController } from './branding.controller';
+import { BrandingService } from './branding.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+
+const allowGuard = { canActivate: () => true };
+
+const mockBrandingService = {
+  findBySlug: jest.fn(),
+  findByTenantId: jest.fn(),
+  update: jest.fn(),
+};
+
+describe('BrandingController', () => {
+  let controller: BrandingController;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [BrandingController],
+      providers: [{ provide: BrandingService, useValue: mockBrandingService }],
+    })
+      .overrideGuard(JwtAuthGuard).useValue(allowGuard)
+      .overrideGuard(RolesGuard).useValue(allowGuard)
+      .compile();
+
+    controller = module.get<BrandingController>(BrandingController);
+    jest.clearAllMocks();
+  });
+
+  describe('findPublic', () => {
+    it('retorna a identidade visual pelo slug, sem autenticação', async () => {
+      mockBrandingService.findBySlug.mockResolvedValue({ appName: 'TaxiSP', primaryColor: '#000' });
+
+      const result = await controller.findPublic('taxi-sp');
+
+      expect(mockBrandingService.findBySlug).toHaveBeenCalledWith('taxi-sp');
+      expect(result).toEqual({ success: true, data: { appName: 'TaxiSP', primaryColor: '#000' } });
+    });
+  });
+
+  describe('findOwn', () => {
+    it('retorna a identidade visual do tenant do usuário logado', async () => {
+      mockBrandingService.findByTenantId.mockResolvedValue({ appName: 'TaxiSP' });
+
+      const result = await controller.findOwn('t1');
+
+      expect(mockBrandingService.findByTenantId).toHaveBeenCalledWith('t1');
+      expect(result).toEqual({ success: true, data: { appName: 'TaxiSP' } });
+    });
+  });
+
+  describe('update', () => {
+    it('atualiza a identidade visual repassando tenantId, userId e dto', async () => {
+      const dto = { primaryColor: '#FF0000' } as any;
+      mockBrandingService.update.mockResolvedValue({ appName: 'TaxiSP', ...dto });
+
+      const result = await controller.update('t1', 'u1', dto);
+
+      expect(mockBrandingService.update).toHaveBeenCalledWith('t1', 'u1', dto);
+      expect(result).toEqual({ success: true, data: { appName: 'TaxiSP', ...dto } });
+    });
+  });
+});

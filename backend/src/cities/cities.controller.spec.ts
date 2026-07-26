@@ -1,0 +1,108 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { CitiesController } from './cities.controller';
+import { CitiesService } from './cities.service';
+import { CityStatus, CityType } from './entities/city.entity';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+
+const allowGuard = { canActivate: () => true };
+
+const mockCitiesService = {
+  findAll: jest.fn(),
+  getStats: jest.fn(),
+  findByState: jest.fn(),
+  findOne: jest.fn(),
+  create: jest.fn(),
+  update: jest.fn(),
+  activate: jest.fn(),
+  deactivate: jest.fn(),
+  transfer: jest.fn(),
+  softDelete: jest.fn(),
+};
+
+describe('CitiesController', () => {
+  let controller: CitiesController;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [CitiesController],
+      providers: [{ provide: CitiesService, useValue: mockCitiesService }],
+    })
+      .overrideGuard(JwtAuthGuard).useValue(allowGuard)
+      .overrideGuard(RolesGuard).useValue(allowGuard)
+      .compile();
+
+    controller = module.get<CitiesController>(CitiesController);
+    jest.clearAllMocks();
+  });
+
+  it('findAll repassa filtros e paginação numérica', async () => {
+    mockCitiesService.findAll.mockResolvedValue({ data: [{ id: 'city1' }], total: 1 });
+
+    const result = await controller.findAll('SP', CityType.FRANQUIA, CityStatus.ATIVA, 2 as any, 30 as any);
+
+    expect(mockCitiesService.findAll).toHaveBeenCalledWith('SP', CityType.FRANQUIA, CityStatus.ATIVA, 2, 30);
+    expect(result).toEqual({ success: true, data: [{ id: 'city1' }], total: 1 });
+  });
+
+  it('getStats retorna estatísticas envelopadas', async () => {
+    mockCitiesService.getStats.mockResolvedValue({ total: 40 });
+    await expect(controller.getStats('t1')).resolves.toEqual({ success: true, data: { total: 40 } });
+  });
+
+  it('findByState retorna cidades do estado informado', async () => {
+    mockCitiesService.findByState.mockResolvedValue([{ id: 'city1' }]);
+    const result = await controller.findByState('SP');
+    expect(mockCitiesService.findByState).toHaveBeenCalledWith('SP');
+    expect(result).toEqual({ success: true, data: [{ id: 'city1' }] });
+  });
+
+  it('findOne retorna a cidade encontrada', async () => {
+    mockCitiesService.findOne.mockResolvedValue({ id: 'city1' });
+    await expect(controller.findOne('city1')).resolves.toEqual({ success: true, data: { id: 'city1' } });
+  });
+
+  it('create cria a cidade', async () => {
+    const dto = { nome: 'Campinas' } as any;
+    mockCitiesService.create.mockResolvedValue({ id: 'city1', ...dto });
+    const result = await controller.create(dto);
+    expect(mockCitiesService.create).toHaveBeenCalledWith(dto);
+    expect(result).toEqual({ success: true, message: 'Cidade criada com sucesso', data: { id: 'city1', ...dto } });
+  });
+
+  it('update atualiza a cidade', async () => {
+    const dto = { nome: 'Renomeada' } as any;
+    mockCitiesService.update.mockResolvedValue({ id: 'city1', ...dto });
+    const result = await controller.update('city1', dto);
+    expect(mockCitiesService.update).toHaveBeenCalledWith('city1', dto);
+    expect(result).toEqual({ success: true, message: 'Cidade atualizada', data: { id: 'city1', ...dto } });
+  });
+
+  it('activate ativa a cidade', async () => {
+    mockCitiesService.activate.mockResolvedValue({ id: 'city1', status: CityStatus.ATIVA });
+    const result = await controller.activate('city1');
+    expect(mockCitiesService.activate).toHaveBeenCalledWith('city1');
+    expect(result).toEqual({ success: true, message: 'Cidade ativada', data: { id: 'city1', status: CityStatus.ATIVA } });
+  });
+
+  it('deactivate desativa a cidade repassando o motivo', async () => {
+    mockCitiesService.deactivate.mockResolvedValue({ id: 'city1', status: CityStatus.INATIVA });
+    const result = await controller.deactivate('city1', 'baixa demanda');
+    expect(mockCitiesService.deactivate).toHaveBeenCalledWith('city1', 'baixa demanda');
+    expect(result).toEqual({ success: true, message: 'Cidade desativada', data: { id: 'city1', status: CityStatus.INATIVA } });
+  });
+
+  it('transfer transfere a cidade para outro tenant', async () => {
+    mockCitiesService.transfer.mockResolvedValue({ id: 'city1', tenantId: 't2' });
+    const result = await controller.transfer('city1', 't2', 'reorganização', 'u1');
+    expect(mockCitiesService.transfer).toHaveBeenCalledWith('city1', 't2', 'reorganização', 'u1');
+    expect(result).toEqual({ success: true, message: 'Cidade transferida', data: { id: 'city1', tenantId: 't2' } });
+  });
+
+  it('remove faz soft delete e retorna mensagem de sucesso', async () => {
+    mockCitiesService.softDelete.mockResolvedValue(undefined);
+    const result = await controller.remove('city1');
+    expect(mockCitiesService.softDelete).toHaveBeenCalledWith('city1');
+    expect(result).toEqual({ success: true, message: 'Cidade removida' });
+  });
+});
