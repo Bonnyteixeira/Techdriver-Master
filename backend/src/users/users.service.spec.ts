@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import { verifyPassword } from '../common/utils/password.util';
 import { UsersService } from './users.service';
 import { User, UserStatus } from './entities/user.entity';
 import { Role } from '../roles/roles.enum';
@@ -68,7 +69,7 @@ describe('UsersService', () => {
   });
 
   describe('create', () => {
-    it('cria usuário com hash de senha (nunca plain text)', async () => {
+    it('cria usuário com hash de senha em Argon2id (nunca plain text)', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       const captured: any = {};
       mockRepo.create.mockImplementation((data: any) => { Object.assign(captured, data); return data; });
@@ -78,7 +79,8 @@ describe('UsersService', () => {
 
       expect(captured.passwordHash).toBeDefined();
       expect(captured.passwordHash).not.toBe(PASSWORD);
-      expect(await bcrypt.compare(PASSWORD, captured.passwordHash)).toBe(true);
+      expect(captured.passwordHash).toMatch(/^\$argon2id\$/);
+      expect(await verifyPassword(captured.passwordHash, PASSWORD)).toBe(true);
     });
 
     it('lança ConflictException quando e-mail já existe', async () => {

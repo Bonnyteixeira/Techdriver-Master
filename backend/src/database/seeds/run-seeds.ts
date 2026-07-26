@@ -1,5 +1,5 @@
 import { DataSource } from 'typeorm';
-import * as bcrypt from 'bcryptjs';
+import { hashPassword } from '../../common/utils/password.util';
 
 // Entities
 import { User } from '../../users/entities/user.entity';
@@ -53,7 +53,7 @@ async function runSeeds() {
 
   let adminUser = await userRepo.findOne({ where: { email: adminEmail } });
   if (!adminUser) {
-    const passwordHash = await bcrypt.hash(adminPassword, 12);
+    const passwordHash = await hashPassword(adminPassword);
     adminUser = userRepo.create({
       name: adminName,
       email: adminEmail,
@@ -73,7 +73,7 @@ async function runSeeds() {
   const superEmail = 'super@techdriver.com.br';
   const superExists = await userRepo.findOne({ where: { email: superEmail } });
   if (!superExists) {
-    const passwordHash = await bcrypt.hash('SuperAdmin@2024', 12);
+    const passwordHash = await hashPassword('SuperAdmin@2024');
     await userRepo.save(userRepo.create({
       name: 'Super Admin',
       email: superEmail,

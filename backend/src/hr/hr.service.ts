@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import * as bcrypt from 'bcryptjs';
+import { hashPassword } from '../common/utils/password.util';
 import { ConfigService } from '@nestjs/config';
 import { HrDepartment } from './entities/hr-department.entity';
 import { HrFuncao } from './entities/hr-funcao.entity';
@@ -295,7 +295,7 @@ export class HrService {
     const atual = await this.getEmployee(id);
     if (!atual.userId) throw new BadRequestException('Este funcionário não possui acesso ao sistema.');
     const senha = gerarSenhaTemporaria();
-    const hash = await bcrypt.hash(senha, 12);
+    const hash = await hashPassword(senha);
     await this.usersService.updatePasswordHash(atual.userId, hash);
     await this.empRepo.update(id, { statusAcesso: HrStatusAcesso.AGUARDANDO_PRIMEIRO_ACESSO });
     await this.enviarCredenciais(atual.emailAcesso ?? atual.email, atual.nome, atual.login ?? '', senha);
@@ -310,7 +310,7 @@ export class HrService {
     const atual = await this.getEmployee(id);
     if (!atual.userId) throw new BadRequestException('Este funcionário não possui acesso ao sistema.');
     const senha = gerarSenhaTemporaria();
-    const hash = await bcrypt.hash(senha, 12);
+    const hash = await hashPassword(senha);
     await this.usersService.updatePasswordHash(atual.userId, hash);
     await this.enviarCredenciais(atual.emailAcesso ?? atual.email, atual.nome, atual.login ?? '', senha);
     await this.audit(atual.tenantId, actingUserId, 'HR_FUNCIONARIO_CREDENCIAIS_REENVIADAS', id);

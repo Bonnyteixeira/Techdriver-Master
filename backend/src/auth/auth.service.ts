@@ -8,6 +8,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { EmailService } from '../email/email.service';
 import { MfaService } from './mfa.service';
 import { UserStatus } from '../users/entities/user.entity';
+import { hashPassword, verifyPassword, isBcryptHash } from '../common/utils/password.util';
 
 @Injectable()
 export class AuthService {
@@ -22,8 +23,16 @@ export class AuthService {
   async validateUser(email: string, password: string) {
     const user = await this.usersService.findByEmail(email);
     if (!user) return null;
-    const isValid = await bcrypt.compare(password, user.passwordHash);
+    const isValid = await verifyPassword(user.passwordHash, password);
     if (!isValid) return null;
+
+    // Migração transparente: hash antigo em bcrypt vira Argon2id no primeiro
+    // login bem-sucedido, sem exigir troca de senha (doc/SECURITY_ARCHITECTURE.md §6).
+    if (isBcryptHash(user.passwordHash)) {
+      const newHash = await hashPassword(password);
+      await this.usersService.updatePasswordHash(user.id, newHash);
+    }
+
     return user;
   }
 
@@ -142,9 +151,9 @@ export class AuthService {
     const user = await this.usersService.findByEmail(
       (await this.usersService.findOne(userId)).email,
     );
-    const isValid = await bcrypt.compare(dto.currentPassword, user.passwordHash);
+    const isValid = await verifyPassword(user.passwordHash, dto.currentPassword);
     if (!isValid) throw new BadRequestException('Senha atual incorreta');
-    const hash = await bcrypt.hash(dto.newPassword, 12);
+    const hash = await hashPassword(dto.newPassword);
     await this.usersService.updatePasswordHash(userId, hash);
     return { success: true, message: 'Senha alterada com sucesso' };
   }
@@ -174,7 +183,7 @@ export class AuthService {
       throw new BadRequestException('Token expirado. Solicite um novo link.');
     }
 
-    const hash = await bcrypt.hash(newPassword, 12);
+    const hash = await hashPassword(newPassword);
     await this.usersService.updatePasswordHash(user.id, hash);
     await this.usersService.clearResetToken(user.id);
     return { success: true, message: 'Senha redefinida com sucesso.' };

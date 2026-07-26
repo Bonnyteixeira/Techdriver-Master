@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as speakeasy from 'speakeasy';
 import * as QRCode from 'qrcode';
-import * as bcrypt from 'bcryptjs';
+import { verifyPassword } from '../common/utils/password.util';
 import { User } from '../users/entities/user.entity';
 import { Role } from '../roles/roles.enum';
 
@@ -84,7 +84,7 @@ export class MfaService {
 
     if (!user) throw new BadRequestException('Usuário não encontrado');
 
-    const validPassword = await bcrypt.compare(currentPassword, user.passwordHash);
+    const validPassword = await verifyPassword(user.passwordHash, currentPassword);
     if (!validPassword) throw new UnauthorizedException('Senha incorreta');
 
     // RN-SEC-005: admins globais não podem desativar MFA

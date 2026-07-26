@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import * as bcrypt from 'bcryptjs';
+import { hashPassword } from '../common/utils/password.util';
 import { ConfigService } from '@nestjs/config';
 import { AccountingFirm, AccountingFirmStatusAcesso } from './entities/accounting-firm.entity';
 import { AccountingUser } from './entities/accounting-user.entity';
@@ -222,7 +222,7 @@ export class AccountingService {
     const atual = await this.getFirm(id);
     if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
     const senha = gerarSenhaTemporaria();
-    const hash = await bcrypt.hash(senha, 12);
+    const hash = await hashPassword(senha);
     await this.usersService.updatePasswordHash(atual.userId, hash);
     await this.firmRepo.update(id, { statusAcesso: AccountingFirmStatusAcesso.AGUARDANDO_PRIMEIRO_ACESSO });
     await this.enviarCredenciais(atual.emailAcesso ?? atual.emailPrincipal, atual.nomeFantasia, atual.login ?? '', senha);
@@ -234,7 +234,7 @@ export class AccountingService {
     const atual = await this.getFirm(id);
     if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
     const senha = gerarSenhaTemporaria();
-    const hash = await bcrypt.hash(senha, 12);
+    const hash = await hashPassword(senha);
     await this.usersService.updatePasswordHash(atual.userId, hash);
     await this.enviarCredenciais(atual.emailAcesso ?? atual.emailPrincipal, atual.nomeFantasia, atual.login ?? '', senha);
     await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_CREDENCIAIS_REENVIADAS', id);
