@@ -3,10 +3,13 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Payment, PaymentStatus } from './entities/payment.entity';
 import { PaymentsService } from './payments.service';
-import { AsaasService } from './asaas.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 import { SiemService } from '../siem/siem.service';
+import { PaymentRouterService } from '../payment-providers/payment-router.service';
+import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
+import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
+import { PassageirosService } from '../passageiros/passageiros.service';
 
 // RN-QA-004: testes financeiros obrigatórios
 
@@ -14,12 +17,16 @@ const mockRepo         = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(
 const mockAuditLogs    = { log: jest.fn() };
 const mockBillingPlans = { calculateCommission: jest.fn() };
 const mockSiem         = { emit: jest.fn() };
-const mockAsaas = {
-  createPayment: jest.fn().mockResolvedValue({ id: 'asaas-pay-1', status: 'PENDING' }),
-  getPixQrCode: jest.fn().mockResolvedValue({ encodedImage: 'base64-fake', payload: 'pix-copia-cola' }),
-  refundPayment: jest.fn().mockResolvedValue({ id: 'asaas-pay-1', status: 'REFUNDED' }),
-  getPayment: jest.fn().mockResolvedValue({ id: 'asaas-pay-1', status: 'CONFIRMED' }),
+const mockPaymentRouterService = { resolveChain: jest.fn(), findProviderById: jest.fn() };
+const mockAsaasAdapter: any = {
+  code: 'ASAAS',
+  createPix: jest.fn(),
+  createBoleto: jest.fn(),
+  refund: jest.fn(),
+  getStatus: jest.fn(),
 };
+const mockProviderRegistry = { get: jest.fn(), isImplementado: jest.fn() };
+const mockPassageirosService = { findOne: jest.fn() };
 
 const makePayment = (status: PaymentStatus, tenantId = 'tenant-A'): Partial<Payment> => ({
   id: 'pay-1',
@@ -40,16 +47,21 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       providers: [
         PaymentsService,
         { provide: getRepositoryToken(Payment), useValue: mockRepo },
-        { provide: AsaasService, useValue: mockAsaas },
         { provide: AuditLogsService, useValue: mockAuditLogs },
         { provide: BillingPlansService, useValue: mockBillingPlans },
         { provide: SiemService, useValue: mockSiem },
+        { provide: PaymentRouterService, useValue: mockPaymentRouterService },
+        { provide: AsaasAdapter, useValue: mockAsaasAdapter },
+        { provide: PaymentProviderRegistry, useValue: mockProviderRegistry },
+        { provide: PassageirosService, useValue: mockPassageirosService },
       ],
     }).compile();
 
     service = module.get<PaymentsService>(PaymentsService);
     jest.clearAllMocks();
     mockRepo.update.mockResolvedValue({ affected: 1 });
+    mockPaymentRouterService.resolveChain.mockResolvedValue([]); // sem regra configurada → cai no fallback Asaas dry-run
+    mockPassageirosService.findOne.mockResolvedValue({ id: 'pass-1', name: 'João', cpf: '000', email: 'j@x.com' });
   });
 
   describe('create', () => {
@@ -105,24 +117,77 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       );
     });
 
-    it('BOLETO chama o Asaas com billingType BOLETO e fica PENDENTE até o webhook confirmar', async () => {
+    it('PIX sem regra de roteamento cai no fallback Asaas dry-run', async () => {
       mockRepo.findOne.mockResolvedValueOnce(null);
       mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
       const saved = makePayment(PaymentStatus.PROCESSANDO);
       mockRepo.create.mockReturnValue(saved);
       mockRepo.save.mockResolvedValue(saved);
-      mockAsaas.createPayment.mockResolvedValueOnce({ id: 'asaas-boleto-1', status: 'PENDING', bankSlipUrl: 'https://asaas/boleto/1', identificationField: '00000.00000' });
+      mockAsaasAdapter.createPix.mockResolvedValueOnce({ externalId: 'asaas-pix-1', status: 'PENDING', pixQrCode: 'qr', pixPayload: 'payload' });
+      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'PIX', status: PaymentStatus.APROVADO });
+
+      await service.create({ ...dto, method: 'PIX' });
+
+      expect(mockAsaasAdapter.createPix).toHaveBeenCalledWith({ ambiente: 'Sandbox' }, expect.objectContaining({ externalReference: 'pay-1', value: 100 }));
+      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({ status: PaymentStatus.APROVADO, externalId: 'asaas-pix-1', tenantPaymentProviderId: null }));
+    });
+
+    it('PIX com gateway configurado no roteamento chama o adapter certo com as credenciais do tenant', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(null);
+      mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      const saved = makePayment(PaymentStatus.PROCESSANDO);
+      mockRepo.create.mockReturnValue(saved);
+      mockRepo.save.mockResolvedValue(saved);
+      const mpAdapter = { code: 'MERCADO_PAGO', createPix: jest.fn().mockResolvedValue({ externalId: 'mp-1', status: 'pending', pixQrCode: 'qr', pixPayload: 'payload' }) };
+      mockPaymentRouterService.resolveChain.mockResolvedValueOnce([
+        { adapter: mpAdapter, credentials: { ambiente: 'Produção', accessToken: 'tok' }, tenantPaymentProvider: { id: 'tpp-1' } },
+      ]);
+      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'PIX', status: PaymentStatus.APROVADO });
+
+      await service.create({ ...dto, method: 'PIX' });
+
+      expect(mpAdapter.createPix).toHaveBeenCalledWith({ ambiente: 'Produção', accessToken: 'tok' }, expect.anything());
+      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({ tenantPaymentProviderId: 'tpp-1' }));
+    });
+
+    it('BOLETO fica PENDENTE até o webhook confirmar', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(null);
+      mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      const saved = makePayment(PaymentStatus.PROCESSANDO);
+      mockRepo.create.mockReturnValue(saved);
+      mockRepo.save.mockResolvedValue(saved);
+      mockAsaasAdapter.createBoleto.mockResolvedValueOnce({ externalId: 'asaas-boleto-1', status: 'PENDING', boletoUrl: 'https://asaas/boleto/1', boletoLinhaDigitavel: '00000.00000' });
       mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'BOLETO', status: PaymentStatus.PENDENTE, boletoUrl: 'https://asaas/boleto/1' });
 
       const result = await service.create({ ...dto, method: 'BOLETO' });
 
-      expect(mockAsaas.createPayment).toHaveBeenCalledWith(expect.objectContaining({ billingType: 'BOLETO' }));
       expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({
         status: PaymentStatus.PENDENTE,
         boletoUrl: 'https://asaas/boleto/1',
         boletoLinhaDigitavel: '00000.00000',
       }));
       expect(result.boletoUrl).toBe('https://asaas/boleto/1');
+    });
+
+    it('tenta o próximo gateway da cadeia quando o primeiro falha (failover)', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(null);
+      mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      const saved = makePayment(PaymentStatus.PROCESSANDO);
+      mockRepo.create.mockReturnValue(saved);
+      mockRepo.save.mockResolvedValue(saved);
+      const falho = { code: 'MERCADO_PAGO', createPix: jest.fn().mockRejectedValue(new Error('indisponível')) };
+      const backup = { code: 'ASAAS', createPix: jest.fn().mockResolvedValue({ externalId: 'asaas-2', status: 'PENDING' }) };
+      mockPaymentRouterService.resolveChain.mockResolvedValueOnce([
+        { adapter: falho, credentials: { ambiente: 'Produção' }, tenantPaymentProvider: { id: 'tpp-1' } },
+        { adapter: backup, credentials: { ambiente: 'Sandbox' }, tenantPaymentProvider: { id: 'tpp-2' } },
+      ]);
+      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'PIX', status: PaymentStatus.APROVADO });
+
+      await service.create({ ...dto, method: 'PIX' });
+
+      expect(falho.createPix).toHaveBeenCalled();
+      expect(backup.createPix).toHaveBeenCalled();
+      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({ tenantPaymentProviderId: 'tpp-2' }));
     });
   });
 
@@ -138,6 +203,16 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
         status: PaymentStatus.ESTORNADO,
         refundReason: 'motivo do estorno',
       }));
+    });
+
+    it('chama o adapter certo pra estornar quando o pagamento tem externalId', async () => {
+      mockRepo.findOne
+        .mockResolvedValueOnce({ ...makePayment(PaymentStatus.APROVADO), externalId: 'asaas-1', tenantPaymentProviderId: null })
+        .mockResolvedValueOnce(makePayment(PaymentStatus.ESTORNADO));
+
+      await service.refund('pay-1', 'motivo');
+
+      expect(mockAsaasAdapter.refund).toHaveBeenCalledWith({ ambiente: 'Sandbox' }, 'asaas-1');
     });
 
     it('lança BadRequestException ao tentar estornar pagamento não aprovado', async () => {

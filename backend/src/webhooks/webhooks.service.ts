@@ -1,8 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { Payment, PaymentStatus } from '../payments/entities/payment.entity';
 import { Setting } from '../settings/entities/setting.entity';
+import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
+import { PaymentRouterService } from '../payment-providers/payment-router.service';
 
 export const GATEWAY_LAST_WEBHOOK_KEY = 'GATEWAY_LAST_WEBHOOK_ASAAS';
 
@@ -26,6 +28,8 @@ export class WebhooksService {
     private readonly paymentRepo: Repository<Payment>,
     @InjectRepository(Setting)
     private readonly settingsRepo: Repository<Setting>,
+    private readonly providerRegistry: PaymentProviderRegistry,
+    private readonly paymentRouterService: PaymentRouterService,
   ) {}
 
   // Escrita interna do sistema (disparada pelo próprio Asaas, não por um
@@ -75,6 +79,53 @@ export class WebhooksService {
     if (newStatus && newStatus !== payment.status) {
       await this.paymentRepo.update(payment.id, { status: newStatus });
       this.logger.log(`Pagamento ${payment.id} → ${newStatus}`);
+    }
+  }
+
+  // Arquitetura multi-gateway: URL de callback embute qual tenant_payment_provider
+  // recebeu o evento (`urlCallback` gerado na tela de Gateways), então não
+  // precisa adivinhar a credencial certa pra validar a assinatura — resolve
+  // direto pela linha. Mercado Pago só manda {type,data.id} no corpo — busca o
+  // pagamento real via GET antes de extrair status (Asaas já manda tudo no corpo).
+  async handleProvider(tenantPaymentProviderId: string, rawPayload: unknown, signatureHeader: string | undefined): Promise<void> {
+    void this.registrarUltimoWebhook();
+
+    const provider = await this.paymentRouterService.findProviderById(tenantPaymentProviderId);
+    if (!provider) throw new NotFoundException('Gateway não encontrado para este callback');
+
+    const adapter = this.providerRegistry.get(provider.fornecedor);
+    if (!adapter) throw new NotFoundException(`Provedor "${provider.fornecedor}" sem adapter registrado`);
+
+    const credentials = {
+      ambiente: provider.ambiente, publicKey: provider.publicKey, secretKey: provider.secretKey,
+      accessToken: provider.accessToken, webhookSecret: provider.webhookSecret,
+    };
+
+    if (!adapter.validateWebhook(credentials, signatureHeader)) {
+      throw new UnauthorizedException('Assinatura de webhook inválida');
+    }
+
+    let payload = rawPayload as any;
+    if (provider.fornecedor === 'MERCADO_PAGO' && payload?.type === 'payment' && payload?.data?.id) {
+      const remote = await adapter.getStatus(credentials, String(payload.data.id));
+      payload = { ...payload, status: remote.status, external_reference: payload.external_reference };
+    }
+
+    const result = adapter.processWebhook(payload);
+    if (!result || result.status === 'IGNORAR') return;
+
+    const payment = result.externalReference
+      ? await this.paymentRepo.findOne({ where: { id: result.externalReference } })
+      : await this.paymentRepo.findOne({ where: { externalId: result.externalId } });
+
+    if (!payment) {
+      this.logger.warn(`Pagamento não encontrado para o callback do gateway ${provider.fornecedor} (${provider.nome}) — external id ${result.externalId}`);
+      return;
+    }
+
+    if (result.status !== payment.status) {
+      await this.paymentRepo.update(payment.id, { status: result.status as PaymentStatus });
+      this.logger.log(`Pagamento ${payment.id} → ${result.status} (via ${provider.fornecedor})`);
     }
   }
 }

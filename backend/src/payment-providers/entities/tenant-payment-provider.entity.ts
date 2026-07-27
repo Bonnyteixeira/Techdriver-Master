@@ -1,0 +1,63 @@
+import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+
+export type AmbienteGateway = 'Sandbox' | 'Produção';
+export type StatusGateway = 'ATIVO' | 'INATIVO' | 'ERRO';
+
+// Uma credencial de gateway configurada por um tenant (franquia) ou pela
+// Matriz (tenant_id NULL = default global, mesmo padrão de Setting/
+// DispatchSettings). Um tenant pode ter VÁRIAS linhas — Asaas + Mercado Pago +
+// Stripe simultaneamente — não existe unicidade tenant→gateway (RN oficial:
+// "Tenant → Regras → Payment Router → Gateway", nunca "Tenant → Gateway").
+@Entity('tenant_payment_providers')
+export class TenantPaymentProvider {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ name: 'tenant_id', nullable: true })
+  tenantId: string | null;
+
+  @Column()
+  nome: string;
+
+  // Código do payment_providers.code (ASAAS/MERCADO_PAGO/...) — sem FK formal
+  // pra não exigir join só pra exibir a linha (mesmo padrão de categoriaId em
+  // Dispatch/Corporate, resolvido por lookup em memória quando precisa do nome).
+  @Column()
+  fornecedor: string;
+
+  @Column({ type: 'varchar', default: 'Sandbox' })
+  ambiente: AmbienteGateway;
+
+  @Column({ name: 'public_key', nullable: true })
+  publicKey: string | null;
+
+  @Column({ name: 'secret_key', nullable: true })
+  secretKey: string | null;
+
+  @Column({ name: 'access_token', nullable: true })
+  accessToken: string | null;
+
+  @Column({ name: 'webhook_secret', nullable: true })
+  webhookSecret: string | null;
+
+  @Column({ name: 'url_callback', nullable: true })
+  urlCallback: string | null;
+
+  @Column({ nullable: true })
+  descricao: string | null;
+
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  servicos: string[];
+
+  @Column({ type: 'varchar', default: 'INATIVO' })
+  status: StatusGateway;
+
+  @Column({ name: 'ultimo_teste', type: 'timestamp', nullable: true })
+  ultimoTeste: Date | null;
+
+  @CreateDateColumn({ name: 'created_at' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ name: 'updated_at' })
+  updatedAt: Date;
+}

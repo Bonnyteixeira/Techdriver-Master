@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Headers, UnauthorizedException, HttpCode } from '@nestjs/common';
+import { Controller, Post, Body, Headers, Param, UnauthorizedException, HttpCode } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { WebhooksService, AsaasWebhookPayload } from './webhooks.service';
@@ -28,6 +28,33 @@ export class WebhooksController {
       throw new UnauthorizedException('Token de webhook inválido');
     }
     await this.webhooksService.handleAsaas(payload);
+    return { received: true };
+  }
+
+  // Arquitetura multi-gateway: cada tenant_payment_provider (o gateway
+  // configurado por uma franquia ou pela Matriz na tela de Gateways) tem sua
+  // própria URL de callback — .../webhooks/:provider/:tenantPaymentProviderId
+  // — pra não depender de um único token global por provedor (cada tenant
+  // tem seu próprio webhookSecret). `:provider` no path é só documentação da
+  // rota; quem decide o adapter de verdade é o fornecedor salvo na linha.
+  @Public()
+  @Post(':provider/:tenantPaymentProviderId')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Receber webhook de um gateway configurado por um tenant (Asaas, Mercado Pago, ...)' })
+  async provider(
+    @Param('provider') _provider: string,
+    @Param('tenantPaymentProviderId') tenantPaymentProviderId: string,
+    @Body() payload: unknown,
+    @Headers('x-signature') xSignature: string | undefined,
+    @Headers('x-request-id') xRequestId: string | undefined,
+    @Headers('asaas-access-token') asaasToken: string | undefined,
+  ) {
+    // Mercado Pago valida com x-signature+x-request-id+data.id combinados; Asaas
+    // com o header de token direto — o adapter certo sabe interpretar o que
+    // chegar aqui (ver AsaasAdapter/MercadoPagoAdapter.validateWebhook).
+    const body = payload as { data?: { id?: string } };
+    const signature = asaasToken ?? (xSignature ? `${xSignature}|${xRequestId ?? ''}|${body?.data?.id ?? ''}` : undefined);
+    await this.webhooksService.handleProvider(tenantPaymentProviderId, payload, signature);
     return { received: true };
   }
 }

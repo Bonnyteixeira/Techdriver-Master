@@ -80,6 +80,12 @@ export class Payment {
   @Column({ name: 'boleto_vencimento', type: 'date', nullable: true })
   boletoVencimento: Date | null;
 
+  // Qual gateway (Asaas/Mercado Pago/...) do tenant processou esta cobrança —
+  // resolvido pelo PaymentRouterService, necessário pro webhook validar com o
+  // segredo certo (cada tenant_payment_provider tem seu próprio webhookSecret).
+  @Column({ name: 'tenant_payment_provider_id', nullable: true })
+  tenantPaymentProviderId: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

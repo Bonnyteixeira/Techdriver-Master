@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Link2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { Input } from "../../../../components/ui/input";
 import { Textarea } from "../../../../components/ui/textarea";
 import { Checkbox } from "../../../../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
 import { fmtDateTime } from "../../../../lib/utils";
 import {
-  gatewaysService, Gateway, SERVICOS_GATEWAY, ServicoGateway, PROVEDORES_GATEWAY,
-} from "../../../../services/plataforma-integracoes-mock.service";
+  gatewaysService, catalogoProvedores, Gateway, SERVICOS_GATEWAY, ServicoGateway, CatalogoProvedor,
+} from "../../../../services/payment-providers.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard, ConfirmarSenhaModal } from "../../components/shared";
 
 const STATUS_CFG: Record<Gateway["status"], string> = {
@@ -16,24 +16,39 @@ const STATUS_CFG: Record<Gateway["status"], string> = {
   ERRO: "text-red-300 bg-red-500/10 border-red-800/40",
 };
 
-const VAZIO = { nome: "", fornecedor: "", ambiente: "Sandbox" as Gateway["ambiente"], publicKey: "", secretKey: "", webhook: "", descricao: "", servicos: [] as ServicoGateway[] };
+const VAZIO = {
+  nome: "", fornecedor: "", ambiente: "Sandbox" as Gateway["ambiente"],
+  publicKey: "", secretKey: "", accessToken: "", webhookSecret: "", urlCallback: "",
+  descricao: "", servicos: [] as ServicoGateway[],
+};
 
-const Gateways: React.FC = () => {
+// Grade dinâmica de gateways — mesmo componente usado em Plataforma &
+// Integrações (Matriz, tenantId omitido = escopo global/default) e dentro do
+// wizard de cadastro de franquia (tenantId = franquia sendo criada/editada).
+// RN oficial: implementação reutilizável, nunca uma versão pra Matriz e outra
+// pra franquia.
+const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantId, embedded }) => {
   const [gateways, setGateways] = useState<Gateway[]>([]);
+  const [catalogo, setCatalogo] = useState<CatalogoProvedor[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(VAZIO);
   const [testando, setTestando] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
 
-  const carregar = () => { setLoading(true); gatewaysService.list().then(setGateways).finally(() => setLoading(false)); };
-  useEffect(carregar, []);
+  const carregar = () => {
+    setLoading(true);
+    Promise.all([gatewaysService.list(tenantId), catalogoProvedores()])
+      .then(([g, c]) => { setGateways(g); setCatalogo(c); })
+      .finally(() => setLoading(false));
+  };
+  useEffect(carregar, [tenantId]);
 
   const toggleServico = (s: ServicoGateway) => setForm((f) => ({ ...f, servicos: f.servicos.includes(s) ? f.servicos.filter((x) => x !== s) : [...f.servicos, s] }));
 
   const criar = async () => {
     if (!form.nome.trim() || !form.fornecedor.trim()) return;
-    await gatewaysService.create(form);
+    await gatewaysService.create(form, tenantId);
     setShowForm(false);
     setForm(VAZIO);
     carregar();
@@ -52,34 +67,48 @@ const Gateways: React.FC = () => {
     carregar();
   };
 
+  const copiarWebhook = (g: Gateway) => {
+    const url = `${window.location.origin}/api/v1/webhooks/${g.fornecedor.toLowerCase()}/${g.id}`;
+    navigator.clipboard.writeText(url);
+    window.alert(`URL de callback copiada — cadastre no painel do provedor (${g.fornecedor}):\n${url}`);
+  };
+
   return (
-    <div className="space-y-4 p-6 text-white">
-      <PlataformaPageHeader
-        title="Gateways de Pagamento"
-        subtitle="A plataforma suporta múltiplos gateways simultaneamente."
-        helpKey="plataforma_integracoes.gateways"
-        actions={<button onClick={() => setShowForm((v) => !v)} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Gateway</button>}
-      />
-      <PlataformaTopNav />
+    <div className={embedded ? "space-y-4" : "space-y-4 p-6 text-white"}>
+      {!embedded && (
+        <>
+          <PlataformaPageHeader
+            title="Gateways de Pagamento"
+            subtitle="A plataforma suporta múltiplos gateways simultaneamente — cada tenant escolhe os seus."
+            helpKey="plataforma_integracoes.gateways"
+            actions={<button onClick={() => setShowForm((v) => !v)} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Gateway</button>}
+          />
+          <PlataformaTopNav />
+        </>
+      )}
+      {embedded && (
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-white">Gateways Configurados</h2>
+            <p className="text-xs text-neutral-500">Cadastre quantos gateways forem necessários — o roteamento decide qual usar por operação.</p>
+          </div>
+          <button onClick={() => setShowForm((v) => !v)} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Gateway</button>
+        </div>
+      )}
 
       {showForm && (
         <SectionCard title="Novo Gateway">
           <div className="grid gap-3.5 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-neutral-400">Nome do Gateway *</label>
-              <Select value={form.nome} onValueChange={(v) => setForm((f) => ({ ...f, nome: v }))}>
-                <SelectTrigger><SelectValue placeholder="Selecione o gateway" /></SelectTrigger>
-                <SelectContent side="bottom" avoidCollisions={false}>
-                  {PROVEDORES_GATEWAY.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <Input value={form.nome} onChange={(e) => setForm((f) => ({ ...f, nome: e.target.value }))} placeholder="Ex.: Mercado Pago Principal" />
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-neutral-400">Fornecedor *</label>
+              <label className="mb-1.5 block text-sm font-medium text-neutral-400">Tipo do Gateway *</label>
               <Select value={form.fornecedor} onValueChange={(v) => setForm((f) => ({ ...f, fornecedor: v }))}>
-                <SelectTrigger><SelectValue placeholder="Selecione o fornecedor" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Selecione o provedor" /></SelectTrigger>
                 <SelectContent side="bottom" avoidCollisions={false}>
-                  {PROVEDORES_GATEWAY.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                  {catalogo.map((p) => <SelectItem key={p.code} value={p.code}>{p.nome}{!p.implementado ? " (só teste de conectividade)" : ""}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -95,8 +124,9 @@ const Gateways: React.FC = () => {
             </div>
             <Input label="Public Key" value={form.publicKey} onChange={(e) => setForm((f) => ({ ...f, publicKey: e.target.value }))} />
             <Input label="Secret Key" type="password" value={form.secretKey} onChange={(e) => setForm((f) => ({ ...f, secretKey: e.target.value }))} />
-            <Input label="Webhook" value={form.webhook} onChange={(e) => setForm((f) => ({ ...f, webhook: e.target.value }))} placeholder="https://..." helpKey="plataforma_integracoes.webhook" />
-            <div className="sm:col-span-2"><Textarea label="Descrição" rows={2} value={form.descricao} onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))} /></div>
+            <Input label="Access Token" type="password" value={form.accessToken} onChange={(e) => setForm((f) => ({ ...f, accessToken: e.target.value }))} />
+            <Input label="Webhook Secret" type="password" value={form.webhookSecret} onChange={(e) => setForm((f) => ({ ...f, webhookSecret: e.target.value }))} />
+            <div className="sm:col-span-2"><Textarea label="Observações" rows={2} value={form.descricao} onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))} /></div>
           </div>
 
           <div className="mt-4">
@@ -131,7 +161,7 @@ const Gateways: React.FC = () => {
               ) : gateways.map((g) => (
                 <tr key={g.id} className="border-b border-neutral-800 hover:bg-neutral-900/60">
                   <td className="px-4 py-2.5 font-semibold text-white">{g.nome}</td>
-                  <td className="px-4 py-2.5 text-neutral-400">{g.fornecedor}</td>
+                  <td className="px-4 py-2.5 text-neutral-400">{catalogo.find((p) => p.code === g.fornecedor)?.nome ?? g.fornecedor}</td>
                   <td className="px-4 py-2.5 text-neutral-400">{g.ambiente}</td>
                   <td className="px-4 py-2.5 text-neutral-400">{g.servicos.join(", ") || "—"}</td>
                   <td className="px-4 py-2.5"><span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_CFG[g.status]}`}>{g.status === "ATIVO" ? <CheckCircle2 size={11} /> : <XCircle size={11} />} {g.status}</span></td>
@@ -139,6 +169,7 @@ const Gateways: React.FC = () => {
                   <td className="px-4 py-2.5">
                     <div className="flex justify-end gap-1">
                       <button onClick={() => void testar(g.id)} disabled={testando === g.id} className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"><RefreshCw size={11} className={testando === g.id ? "animate-spin" : ""} /> Testar Integração</button>
+                      <button onClick={() => copiarWebhook(g)} title="Copiar URL de callback do webhook" className="rounded-lg p-1.5 text-neutral-500 hover:text-blue-400"><Link2 size={14} /></button>
                       <button onClick={() => void remover(g.id)} className="rounded-lg p-1.5 text-neutral-500 hover:text-red-400"><Trash2 size={14} /></button>
                     </div>
                   </td>

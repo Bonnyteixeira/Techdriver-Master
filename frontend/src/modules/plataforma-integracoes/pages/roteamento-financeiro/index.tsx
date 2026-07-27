@@ -3,7 +3,7 @@ import { CheckCircle2 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
 import {
   gatewaysService, roteamentoFinanceiroService, Gateway, RoteamentoFinanceiro,
-} from "../../../../services/plataforma-integracoes-mock.service";
+} from "../../../../services/payment-providers.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard } from "../../components/shared";
 
 const OPERACOES: { key: keyof RoteamentoFinanceiro; label: string }[] = [
@@ -17,49 +17,42 @@ const OPERACOES: { key: keyof RoteamentoFinanceiro; label: string }[] = [
   { key: "pagamentosFuturos", label: "Pagamentos Futuros" },
 ];
 
-const RoteamentoFinanceiroPage: React.FC = () => {
+// Mesmo componente reaproveitado em Plataforma & Integrações (Matriz,
+// tenantId omitido = roteamento default global) e no wizard de cadastro de
+// franquia (tenantId = franquia sendo criada/editada) — RN oficial: nunca uma
+// estrutura pra Matriz e outra pra franquia.
+const RoteamentoFinanceiroPage: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantId, embedded }) => {
   const [gateways, setGateways] = useState<Gateway[]>([]);
   const [roteamento, setRoteamento] = useState<RoteamentoFinanceiro | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
 
   useEffect(() => {
-    gatewaysService.list().then(setGateways);
-    roteamentoFinanceiroService.get().then(setRoteamento);
-  }, []);
+    gatewaysService.list(tenantId).then(setGateways);
+    roteamentoFinanceiroService.get(tenantId).then(setRoteamento);
+  }, [tenantId]);
 
   const salvar = async () => {
     if (!roteamento) return;
     setSalvando(true);
-    const novo = await roteamentoFinanceiroService.update(roteamento);
+    const novo = await roteamentoFinanceiroService.update(roteamento, tenantId);
     setRoteamento(novo);
     setSalvando(false);
     setSalvo(true);
     setTimeout(() => setSalvo(false), 2500);
   };
 
-  if (!roteamento) {
-    return (
-      <div className="space-y-4 p-6 text-white">
-        <PlataformaPageHeader title="Roteamento Financeiro" />
-        <PlataformaTopNav />
-        <p className="py-10 text-center text-neutral-500">Carregando...</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4 p-6 text-white">
-      <PlataformaPageHeader title="Roteamento Financeiro" subtitle="Define qual gateway será utilizado para cada operação financeira da plataforma." />
-      <PlataformaTopNav />
-
+  const conteudo = !roteamento ? (
+    <p className="py-10 text-center text-neutral-500">Carregando...</p>
+  ) : (
+    <>
       {gateways.length === 0 && (
         <div className="rounded-lg border border-amber-800/40 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-300">
           Nenhum gateway cadastrado ainda — cadastre pelo menos um em Gateways de Pagamento antes de configurar o roteamento.
         </div>
       )}
 
-      <SectionCard title="Roteamento por Operação" description="A plataforma realiza o roteamento automaticamente conforme configurado abaixo.">
+      <SectionCard title="Roteamento por Operação" description="Decide qual gateway processa cada operação financeira — nunca um gateway fixo por tenant.">
         <div className="grid gap-4 sm:grid-cols-2">
           {OPERACOES.map((op) => (
             <div key={op.key}>
@@ -80,6 +73,16 @@ const RoteamentoFinanceiroPage: React.FC = () => {
         <button onClick={() => void salvar()} disabled={salvando} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar Roteamento"}</button>
         {salvo && <span className="flex items-center gap-1.5 text-sm text-emerald-400"><CheckCircle2 size={16} /> Roteamento salvo.</span>}
       </div>
+    </>
+  );
+
+  if (embedded) return <div className="space-y-4">{conteudo}</div>;
+
+  return (
+    <div className="space-y-4 p-6 text-white">
+      <PlataformaPageHeader title="Roteamento Financeiro" subtitle="Define qual gateway será utilizado para cada operação financeira da plataforma." />
+      <PlataformaTopNav />
+      {conteudo}
     </div>
   );
 };

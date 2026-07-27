@@ -1,23 +1,33 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Payment, PaymentMethod, PaymentStatus } from './entities/payment.entity';
 import { CreatePaymentDto } from './dto/create-payment.dto';
-import { AsaasService } from './asaas.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 import { SiemService } from '../siem/siem.service';
 import { SiemAction } from '../siem/entities/siem-event.entity';
+import { PaymentRouterService, RoutingCandidate } from '../payment-providers/payment-router.service';
+import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
+import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
+import { OperacaoFinanceira } from '../payment-providers/entities/payment-routing-rule.entity';
+import { CreateChargeParams } from '../payment-providers/interfaces/payment-provider.interface';
+import { PassageirosService } from '../passageiros/passageiros.service';
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     @InjectRepository(Payment)
     private readonly repo: Repository<Payment>,
-    private readonly asaasService: AsaasService,
     private readonly auditLogsService: AuditLogsService,
     private readonly billingPlansService: BillingPlansService,
     private readonly siemService: SiemService,
+    private readonly paymentRouterService: PaymentRouterService,
+    private readonly asaasAdapter: AsaasAdapter,
+    private readonly providerRegistry: PaymentProviderRegistry,
+    private readonly passageirosService: PassageirosService,
   ) {}
 
   async create(dto: CreatePaymentDto): Promise<Payment> {
@@ -30,25 +40,8 @@ export class PaymentsService {
     const payment = this.repo.create({ ...dto, platformFee, driverAmount, status: PaymentStatus.PROCESSANDO });
     const saved = await this.repo.save(payment);
 
-    if (dto.method === PaymentMethod.PIX) {
-      // Create Asaas PIX payment
-      const asaasPayment = await this.asaasService.createPayment({
-        customerId: dto.asaasCustomerId || `customer_${dto.passengerId}`,
-        billingType: 'PIX',
-        value: dto.amount,
-        dueDate: new Date().toISOString().split('T')[0],
-        description: `Corrida #${dto.rideId}`,
-        externalReference: saved.id,
-      });
-      const pixData = await this.asaasService.getPixQrCode(asaasPayment.id);
-      await this.repo.update(saved.id, {
-        asaasPaymentId: asaasPayment.id,
-        pixPayload: pixData.payload,
-        pixQrCode: pixData.encodedImage,
-        status: PaymentStatus.APROVADO,
-      });
-    } else if (dto.method === PaymentMethod.BOLETO) {
-      await this.repo.update(saved.id, await this.criarBoleto(saved.id, dto.amount, dto.rideId, dto.passengerId, dto.asaasCustomerId));
+    if (dto.method === PaymentMethod.PIX || dto.method === PaymentMethod.BOLETO) {
+      await this.repo.update(saved.id, await this.processarCobranca(saved, dto.method));
     } else {
       await this.repo.update(saved.id, { status: PaymentStatus.APROVADO });
     }
@@ -68,27 +61,57 @@ export class PaymentsService {
     return this.findOne(saved.id);
   }
 
-  // BOLETO — status fica PENDENTE até o webhook do Asaas confirmar o
-  // pagamento de verdade (RN: diferente de PIX/cartão/dinheiro, que este
-  // sistema aprova na hora — um boleto emitido não é dinheiro recebido).
-  private async criarBoleto(paymentId: string, amount: number, rideId: string, passengerId: string, asaasCustomerId?: string): Promise<Partial<Payment>> {
+  // Payment Router: Tenant → Regras → Payment Router → Gateway. Resolve a
+  // cadeia de gateways configurados pro tenant+operação (ordenada por
+  // prioridade — RN de failover: se o primeiro falhar, tenta o próximo) e
+  // dispara a cobrança real no primeiro que responder. Sem nenhuma regra
+  // configurada ainda pro tenant (caso comum logo após esta migration), cai
+  // pra Asaas em dry-run — mesmo comportamento que o sistema sempre teve,
+  // só deixa de ser fixo assim que o tenant cadastrar um gateway de verdade.
+  private async processarCobranca(payment: Payment, method: PaymentMethod.PIX | PaymentMethod.BOLETO): Promise<Partial<Payment>> {
+    const operacao = method === PaymentMethod.PIX ? OperacaoFinanceira.PIX : OperacaoFinanceira.BOLETO;
+    const chain = await this.paymentRouterService.resolveChain(payment.tenantId, operacao);
+    const candidates: RoutingCandidate[] = chain.length > 0 ? chain : [{
+      adapter: this.asaasAdapter,
+      credentials: { ambiente: 'Sandbox' },
+      tenantPaymentProvider: null as any,
+    }];
+
+    const passageiro = await this.passageirosService.findOne(payment.passengerId).catch(() => null);
     const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 3);
-    const asaasPayment = await this.asaasService.createPayment({
-      customerId: asaasCustomerId || `customer_${passengerId}`,
-      billingType: 'BOLETO',
-      value: amount,
+    if (method === PaymentMethod.BOLETO) dueDate.setDate(dueDate.getDate() + 3);
+    const params: CreateChargeParams = {
+      externalReference: payment.id,
+      value: Number(payment.amount),
       dueDate: dueDate.toISOString().split('T')[0],
-      description: `Corrida #${rideId}`,
-      externalReference: paymentId,
-    });
-    return {
-      asaasPaymentId: asaasPayment.id,
-      boletoUrl: asaasPayment.bankSlipUrl ?? null,
-      boletoLinhaDigitavel: asaasPayment.identificationField ?? null,
-      boletoVencimento: dueDate,
-      status: PaymentStatus.PENDENTE,
+      description: `Corrida #${payment.rideId}`,
+      customerName: passageiro?.name ?? 'Passageiro TechDriver',
+      customerDocument: passageiro?.cpf ?? undefined,
+      customerEmail: passageiro?.email ?? undefined,
     };
+
+    let lastError: Error | null = null;
+    for (const candidate of candidates) {
+      try {
+        const result = method === PaymentMethod.PIX
+          ? await candidate.adapter.createPix(candidate.credentials, params)
+          : await candidate.adapter.createBoleto(candidate.credentials, params);
+        return {
+          externalId: result.externalId,
+          tenantPaymentProviderId: candidate.tenantPaymentProvider?.id ?? null,
+          pixPayload: result.pixPayload,
+          pixQrCode: result.pixQrCode,
+          boletoUrl: result.boletoUrl ?? null,
+          boletoLinhaDigitavel: result.boletoLinhaDigitavel ?? null,
+          boletoVencimento: method === PaymentMethod.BOLETO ? dueDate : null,
+          status: method === PaymentMethod.PIX ? PaymentStatus.APROVADO : PaymentStatus.PENDENTE,
+        };
+      } catch (err) {
+        lastError = err as Error;
+        this.logger.warn(`Gateway ${candidate.adapter.code} falhou pra ${operacao} (tenant ${payment.tenantId}): ${lastError.message}`);
+      }
+    }
+    throw lastError ?? new BadRequestException('Nenhum gateway de pagamento disponível para esta operação');
   }
 
   async findOne(id: string): Promise<Payment> {
@@ -106,13 +129,32 @@ export class PaymentsService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
+  // Resolve o adapter+credenciais que processaram um pagamento específico —
+  // usado por refund/getGatewayStatus. Sem tenant_payment_provider_id
+  // (pagamento antigo, de antes desta arquitetura, ou caiu no fallback
+  // dry-run) usa Asaas em Sandbox, mesmo comportamento de sempre.
+  private async resolverGatewayDoPagamento(payment: Payment): Promise<RoutingCandidate> {
+    if (!payment.tenantPaymentProviderId) {
+      return { adapter: this.asaasAdapter, credentials: { ambiente: 'Sandbox' }, tenantPaymentProvider: null as any };
+    }
+    const provider = await this.paymentRouterService.findProviderById(payment.tenantPaymentProviderId);
+    if (!provider) return { adapter: this.asaasAdapter, credentials: { ambiente: 'Sandbox' }, tenantPaymentProvider: null as any };
+    const adapter = this.providerRegistry.get(provider.fornecedor) ?? this.asaasAdapter;
+    return {
+      adapter,
+      credentials: { ambiente: provider.ambiente, publicKey: provider.publicKey, secretKey: provider.secretKey, accessToken: provider.accessToken, webhookSecret: provider.webhookSecret },
+      tenantPaymentProvider: provider,
+    };
+  }
+
   async refund(id: string, reason: string): Promise<Payment> {
     const payment = await this.findOne(id);
     if (payment.status !== PaymentStatus.APROVADO) {
       throw new BadRequestException('Apenas pagamentos aprovados podem ser estornados');
     }
-    if (payment.asaasPaymentId) {
-      await this.asaasService.refundPayment(payment.asaasPaymentId);
+    if (payment.externalId) {
+      const { adapter, credentials } = await this.resolverGatewayDoPagamento(payment);
+      await adapter.refund(credentials, payment.externalId);
     }
     await this.repo.update(id, { status: PaymentStatus.ESTORNADO, refundReason: reason });
     // RN-BD-003: auditoria de estorno financeiro
@@ -147,24 +189,8 @@ export class PaymentsService {
     }
     await this.repo.update(id, { status: PaymentStatus.PROCESSANDO });
 
-    if (payment.method === PaymentMethod.PIX) {
-      const asaasPayment = await this.asaasService.createPayment({
-        customerId: payment.asaasCustomerId || `customer_${payment.passengerId}`,
-        billingType: 'PIX',
-        value: Number(payment.amount),
-        dueDate: new Date().toISOString().split('T')[0],
-        description: `Reprocessamento — Corrida #${payment.rideId}`,
-        externalReference: payment.id,
-      });
-      const pixData = await this.asaasService.getPixQrCode(asaasPayment.id);
-      await this.repo.update(id, {
-        asaasPaymentId: asaasPayment.id,
-        pixPayload: pixData.payload,
-        pixQrCode: pixData.encodedImage,
-        status: PaymentStatus.APROVADO,
-      });
-    } else if (payment.method === PaymentMethod.BOLETO) {
-      await this.repo.update(id, await this.criarBoleto(payment.id, Number(payment.amount), payment.rideId, payment.passengerId, payment.asaasCustomerId));
+    if (payment.method === PaymentMethod.PIX || payment.method === PaymentMethod.BOLETO) {
+      await this.repo.update(id, await this.processarCobranca(payment, payment.method));
     } else {
       await this.repo.update(id, { status: PaymentStatus.APROVADO });
     }
@@ -180,11 +206,13 @@ export class PaymentsService {
   }
 
   // Tela "Conciliação": compara o registro local com o status/valor reportado
-  // pelo gateway (Asaas) em tempo real.
+  // pelo gateway em tempo real (o gateway certo, resolvido por
+  // tenant_payment_provider_id — não sempre Asaas como antes).
   async getGatewayStatus(id: string): Promise<{ gatewayStatus: string; gatewayValue: number } | null> {
     const payment = await this.findOne(id);
-    if (!payment.asaasPaymentId) return null;
-    const remote = await this.asaasService.getPayment(payment.asaasPaymentId);
-    return { gatewayStatus: remote.status, gatewayValue: Number(remote.value) };
+    if (!payment.externalId) return null;
+    const { adapter, credentials } = await this.resolverGatewayDoPagamento(payment);
+    const remote = await adapter.getStatus(credentials, payment.externalId);
+    return { gatewayStatus: remote.status, gatewayValue: remote.value };
   }
 }

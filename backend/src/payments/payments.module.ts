@@ -3,14 +3,15 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { PaymentsService } from './payments.service';
 import { PaymentsController } from './payments.controller';
 import { Payment } from './entities/payment.entity';
-import { AsaasService } from './asaas.service';
 import { BillingPlansModule } from '../billing-plans/billing-plans.module';
 import { SiemModule } from '../siem/siem.module';
+import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
+import { PassageirosModule } from '../passageiros/passageiros.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Payment]), BillingPlansModule, SiemModule],
+  imports: [TypeOrmModule.forFeature([Payment]), BillingPlansModule, SiemModule, PaymentProvidersModule, PassageirosModule],
   controllers: [PaymentsController],
-  providers: [PaymentsService, AsaasService],
-  exports: [PaymentsService, AsaasService],
+  providers: [PaymentsService],
+  exports: [PaymentsService],
 })
 export class PaymentsModule {}

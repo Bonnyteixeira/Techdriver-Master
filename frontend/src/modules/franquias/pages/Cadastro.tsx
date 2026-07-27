@@ -14,6 +14,9 @@ import {
 import type { CreateTenantPayload, TenantType } from "../../../services/franchisees.service";
 import { billingPlansService } from "../../../services/billing-plans.service";
 import type { BillingType } from "../../../services/billing-plans.service";
+import { gatewaysService, roteamentoFinanceiroService, catalogoProvedores } from "../../../services/payment-providers.service";
+import type { CatalogoProvedor, ServicoGateway } from "../../../services/payment-providers.service";
+import { SERVICOS_GATEWAY } from "../../../services/payment-providers.service";
 
 const estados = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 
@@ -23,6 +26,34 @@ type MeiosPagamento = {
   debito: boolean;
   boleto: boolean;
 };
+
+// Rascunho local de um gateway — materializado como tenant_payment_provider
+// real (POST /payment-providers/gateways) só depois que a franquia é criada
+// e um tenantId real existe.
+interface GatewayDraft {
+  tempId: string;
+  nome: string;
+  fornecedor: string;
+  ambiente: "Sandbox" | "Produção";
+  publicKey: string;
+  secretKey: string;
+  accessToken: string;
+  webhookSecret: string;
+  descricao: string;
+  servicos: ServicoGateway[];
+  testado: "NAO_TESTADA" | "TESTANDO" | "CONECTADA" | "ERRO";
+}
+
+const OPERACOES_FINANCEIRAS: { key: string; label: string }[] = [
+  { key: "cobrancaFranquias", label: "Cobrança de Franquias" },
+  { key: "assinaturasMotoristas", label: "Assinaturas de Motoristas" },
+  { key: "pix", label: "PIX" },
+  { key: "cartaoCredito", label: "Cartão de Crédito" },
+  { key: "parcelamento", label: "Parcelamento" },
+  { key: "boleto", label: "Boleto" },
+  { key: "diarias", label: "Diárias" },
+  { key: "pagamentosFuturos", label: "Pagamentos Futuros" },
+];
 
 const METODOS_PAGAMENTO_LABELS: Record<keyof MeiosPagamento, string> = {
   pix: "PIX",
@@ -239,6 +270,7 @@ const STEPS = [
   "Contrato Comercial",
   "Modelo de Operação",
   "Integrações",
+  "Roteamento Financeiro",
   "Módulos & Permissões",
   "White Label",
   "Administrador da Franquia",
@@ -383,6 +415,13 @@ type FormState = {
   gatewayMeiosPagamento: MeiosPagamento;
   gatewayStatus: StatusIntegracao;
   gatewaySalvo: boolean;
+  // Arquitetura multi-gateway: a franquia pode cadastrar quantos gateways
+  // quiser (não só o campo único gatewayProvedor acima, mantido por
+  // compatibilidade da aba Integrações) — materializados como
+  // tenant_payment_providers reais só depois que a franquia é criada
+  // (tenantId só existe ao final do wizard), daí o id temporário local.
+  gatewaysDraft: GatewayDraft[];
+  roteamentoDraft: Record<string, string | null>;
   whatsappMetodo: "API Key" | "QR Code";
   whatsappProvedor: "Evolution API" | "Z-API" | "Meta Cloud API" | "Outro" | "";
   whatsappUrlBase: string;
@@ -470,6 +509,8 @@ const initialState: FormState = {
   gatewayMeiosPagamento: { pix: false, credito: false, debito: false, boleto: false },
   gatewayStatus: "NAO_TESTADA",
   gatewaySalvo: false,
+  gatewaysDraft: [],
+  roteamentoDraft: Object.fromEntries(OPERACOES_FINANCEIRAS.map((op) => [op.key, null])),
   whatsappMetodo: "API Key",
   whatsappProvedor: "",
   whatsappUrlBase: "",
@@ -520,12 +561,13 @@ const stepFields: Record<number, (state: FormState) => boolean> = {
     (modelo === "Híbrido" && !!state.hibridoValorMensal && !!state.hibridoPercentual)
   ),
   6: () => true,
-  7: (state) => true,
-  8: (state) => state.unitType !== "Franquia" ? true : true,
-  9: (state) =>
+  7: () => true,
+  8: (state) => true,
+  9: (state) => state.unitType !== "Franquia" ? true : true,
+  10: (state) =>
     !!state.adminNome && !!state.adminEmail && !!state.adminTelefone &&
     senhaValida(state.adminSenha) && state.adminSenha === state.adminConfirmarSenha,
-  10: () => true,
+  11: () => true,
 };
 
 const CadastroFranquia: React.FC = () => {
@@ -706,6 +748,51 @@ const CadastroFranquia: React.FC = () => {
     handleChange("gatewayApiKeyProducao", "");
     handleChange("gatewayApiKeySandbox", "");
     handleChange("gatewayStatus", "NAO_TESTADA");
+  };
+
+  // Roteamento Financeiro — grade de gateways da franquia (multi-gateway real,
+  // materializado em backend/src/payment-providers só depois que o tenant
+  // existe, ver handleSubmit). Reaproveita o mesmo catálogo real de provedores
+  // e testGatewayKey já usados na aba Integrações.
+  const [catalogoGateways, setCatalogoGateways] = useState<CatalogoProvedor[]>([]);
+  useEffect(() => { catalogoProvedores().then(setCatalogoGateways).catch(() => setCatalogoGateways([])); }, []);
+
+  const [novoGatewayDraft, setNovoGatewayDraft] = useState<Omit<GatewayDraft, "tempId" | "testado">>({
+    nome: "", fornecedor: "", ambiente: "Sandbox", publicKey: "", secretKey: "", accessToken: "", webhookSecret: "", descricao: "", servicos: [],
+  });
+  const [gatewayDraftAberto, setGatewayDraftAberto] = useState(false);
+
+  const adicionarGatewayDraft = () => {
+    if (!novoGatewayDraft.nome.trim() || !novoGatewayDraft.fornecedor) return;
+    const draft: GatewayDraft = { ...novoGatewayDraft, tempId: `draft-${Date.now().toString(36)}`, testado: "NAO_TESTADA" };
+    setForm((prev) => ({ ...prev, gatewaysDraft: [...prev.gatewaysDraft, draft] }));
+    setNovoGatewayDraft({ nome: "", fornecedor: "", ambiente: "Sandbox", publicKey: "", secretKey: "", accessToken: "", webhookSecret: "", descricao: "", servicos: [] });
+    setGatewayDraftAberto(false);
+  };
+
+  const removerGatewayDraft = (tempId: string) => {
+    setForm((prev) => ({
+      ...prev,
+      gatewaysDraft: prev.gatewaysDraft.filter((g) => g.tempId !== tempId),
+      roteamentoDraft: Object.fromEntries(Object.entries(prev.roteamentoDraft).map(([k, v]) => [k, v === tempId ? null : v])),
+    }));
+  };
+
+  const testarGatewayDraft = async (tempId: string) => {
+    const draft = form.gatewaysDraft.find((g) => g.tempId === tempId);
+    if (!draft) return;
+    setForm((prev) => ({ ...prev, gatewaysDraft: prev.gatewaysDraft.map((g) => (g.tempId === tempId ? { ...g, testado: "TESTANDO" } : g)) }));
+    const chave = draft.secretKey || draft.accessToken || "";
+    try {
+      const resultado = await testGatewayKey(draft.fornecedor, chave.trim(), draft.ambiente);
+      setForm((prev) => ({ ...prev, gatewaysDraft: prev.gatewaysDraft.map((g) => (g.tempId === tempId ? { ...g, testado: resultado.valid ? "CONECTADA" : "ERRO" } : g)) }));
+    } catch {
+      setForm((prev) => ({ ...prev, gatewaysDraft: prev.gatewaysDraft.map((g) => (g.tempId === tempId ? { ...g, testado: "ERRO" } : g)) }));
+    }
+  };
+
+  const updateRoteamentoDraft = (key: string, value: string | null) => {
+    setForm((prev) => ({ ...prev, roteamentoDraft: { ...prev.roteamentoDraft, [key]: value } }));
   };
 
   const testarWhatsAppApiKey = async () => {
@@ -947,6 +1034,25 @@ const CadastroFranquia: React.FC = () => {
       const settings = construirSettings();
       if (Object.keys(settings).length > 0) {
         await putTenantSettings(tenant.id, settings);
+      }
+
+      // Arquitetura multi-gateway: materializa os gateways cadastrados na
+      // etapa "Roteamento Financeiro" como tenant_payment_providers reais
+      // (só é possível agora, com o tenantId real em mãos) e grava o
+      // roteamento por operação apontando pros ids reais retornados.
+      if (form.gatewaysDraft.length > 0) {
+        const idReal = new Map<string, string>();
+        for (const draft of form.gatewaysDraft) {
+          const { tempId, testado, ...payload } = draft;
+          const criado = await gatewaysService.create({ ...payload, urlCallback: null }, tenant.id);
+          idReal.set(tempId, criado.id);
+        }
+        const roteamentoReal = Object.fromEntries(
+          Object.entries(form.roteamentoDraft).map(([op, tempId]) => [op, tempId ? (idReal.get(tempId) ?? null) : null]),
+        );
+        if (Object.values(roteamentoReal).some((v) => v !== null)) {
+          await roteamentoFinanceiroService.update(roteamentoReal, tenant.id);
+        }
       }
 
       await createFranchiseAdmin({
@@ -1705,6 +1811,123 @@ const CadastroFranquia: React.FC = () => {
         {activeStep === 7 && (
           <div className="space-y-6">
             <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-white">Gateways Configurados</p>
+                  <p className="mt-1 text-xs text-neutral-500">A franquia pode cadastrar quantos gateways quiser — o roteamento abaixo decide qual usar por operação. Nunca um gateway fixo.</p>
+                </div>
+                <Button type="button" size="sm" onClick={() => setGatewayDraftAberto((v) => !v)}>+ Novo Gateway</Button>
+              </div>
+
+              {gatewayDraftAberto && (
+                <div className="mt-4 grid gap-3.5 rounded-xl border border-neutral-800 bg-neutral-950 p-4 sm:grid-cols-2">
+                  <Input label="Nome do Gateway *" value={novoGatewayDraft.nome} onChange={(e) => setNovoGatewayDraft((f) => ({ ...f, nome: e.target.value }))} placeholder="Ex.: Mercado Pago Principal" />
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-neutral-400">Tipo do Gateway *</label>
+                    <Select value={novoGatewayDraft.fornecedor} onValueChange={(v) => setNovoGatewayDraft((f) => ({ ...f, fornecedor: v }))}>
+                      <SelectTrigger><SelectValue placeholder="Selecione o provedor" /></SelectTrigger>
+                      <SelectContent side="bottom" avoidCollisions={false}>
+                        {catalogoGateways.map((p) => <SelectItem key={p.code} value={p.code}>{p.nome}{!p.implementado ? " (só teste de conectividade)" : ""}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-neutral-400">Ambiente</label>
+                    <Select value={novoGatewayDraft.ambiente} onValueChange={(v) => setNovoGatewayDraft((f) => ({ ...f, ambiente: v as "Sandbox" | "Produção" }))}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Sandbox">Sandbox</SelectItem>
+                        <SelectItem value="Produção">Produção</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Input label="Public Key" value={novoGatewayDraft.publicKey} onChange={(e) => setNovoGatewayDraft((f) => ({ ...f, publicKey: e.target.value }))} />
+                  <Input label="Secret Key" type="password" value={novoGatewayDraft.secretKey} onChange={(e) => setNovoGatewayDraft((f) => ({ ...f, secretKey: e.target.value }))} />
+                  <Input label="Access Token" type="password" value={novoGatewayDraft.accessToken} onChange={(e) => setNovoGatewayDraft((f) => ({ ...f, accessToken: e.target.value }))} />
+                  <Input label="Webhook Secret" type="password" value={novoGatewayDraft.webhookSecret} onChange={(e) => setNovoGatewayDraft((f) => ({ ...f, webhookSecret: e.target.value }))} />
+                  <div className="sm:col-span-2">
+                    <label className="mb-1.5 block text-sm font-medium text-neutral-400">Observações</label>
+                    <textarea rows={2} value={novoGatewayDraft.descricao} onChange={(e) => setNovoGatewayDraft((f) => ({ ...f, descricao: e.target.value }))} className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <p className="mb-2 text-xs uppercase tracking-[0.15em] text-neutral-500">Serviços Disponíveis</p>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {SERVICOS_GATEWAY.map((s) => (
+                        <label key={s} className="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 text-xs text-neutral-300">
+                          <input
+                            type="checkbox"
+                            checked={novoGatewayDraft.servicos.includes(s)}
+                            onChange={() => setNovoGatewayDraft((f) => ({ ...f, servicos: f.servicos.includes(s) ? f.servicos.filter((x) => x !== s) : [...f.servicos, s] }))}
+                            className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
+                          />
+                          {s}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2 flex gap-2">
+                    <Button type="button" size="sm" onClick={adicionarGatewayDraft} disabled={!novoGatewayDraft.nome.trim() || !novoGatewayDraft.fornecedor}>Adicionar Gateway</Button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => setGatewayDraftAberto(false)}>Cancelar</Button>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-4 overflow-hidden rounded-xl border border-neutral-800">
+                <table className="min-w-full text-left text-sm">
+                  <thead className="border-b border-neutral-800 bg-neutral-950 text-xs uppercase tracking-[0.15em] text-neutral-500">
+                    <tr><th className="px-3 py-2.5">Nome</th><th className="px-3 py-2.5">Fornecedor</th><th className="px-3 py-2.5">Ambiente</th><th className="px-3 py-2.5">Status</th><th className="px-3 py-2.5 text-right">Ações</th></tr>
+                  </thead>
+                  <tbody>
+                    {form.gatewaysDraft.length === 0 ? (
+                      <tr><td colSpan={5} className="px-3 py-8 text-center text-neutral-500">Nenhum gateway cadastrado ainda.</td></tr>
+                    ) : form.gatewaysDraft.map((g) => (
+                      <tr key={g.tempId} className="border-b border-neutral-800 last:border-0">
+                        <td className="px-3 py-2.5 font-semibold text-white">{g.nome}</td>
+                        <td className="px-3 py-2.5 text-neutral-400">{catalogoGateways.find((p) => p.code === g.fornecedor)?.nome ?? g.fornecedor}</td>
+                        <td className="px-3 py-2.5 text-neutral-400">{g.ambiente}</td>
+                        <td className="px-3 py-2.5"><StatusIntegracaoBadge status={g.testado} /></td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex justify-end gap-2">
+                            <button type="button" onClick={() => void testarGatewayDraft(g.tempId)} className="text-xs font-semibold text-blue-400 hover:underline">Testar</button>
+                            <button type="button" onClick={() => removerGatewayDraft(g.tempId)} className="text-xs font-semibold text-red-400 hover:underline">Remover</button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
+              <p className="text-sm font-semibold text-white">Roteamento por Operação</p>
+              <p className="mt-1 text-xs text-neutral-500">Decide qual gateway (dos cadastrados acima) processa cada operação financeira desta franquia.</p>
+              {form.gatewaysDraft.length === 0 && (
+                <div className="mt-3 rounded-lg border border-amber-800/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
+                  Cadastre pelo menos um gateway acima antes de configurar o roteamento.
+                </div>
+              )}
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                {OPERACOES_FINANCEIRAS.map((op) => (
+                  <div key={op.key}>
+                    <label className="mb-1.5 block text-sm font-medium text-neutral-400">{op.label}</label>
+                    <Select value={form.roteamentoDraft[op.key] ?? "NENHUM"} onValueChange={(v) => updateRoteamentoDraft(op.key, v === "NENHUM" ? null : v)}>
+                      <SelectTrigger><SelectValue placeholder="Selecionar Gateway" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NENHUM">Nenhum gateway selecionado</SelectItem>
+                        {form.gatewaysDraft.map((g) => <SelectItem key={g.tempId} value={g.tempId}>{g.nome} ({g.fornecedor})</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeStep === 8 && (
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
               <p className="text-sm font-semibold text-white">Aplicar Modelo</p>
               <p className="mt-1 text-xs text-neutral-500">Aplique um modelo pronto de acesso e ajuste manualmente o que precisar em seguida.</p>
               <div className="mt-3 flex flex-wrap gap-3">
@@ -1794,7 +2017,7 @@ const CadastroFranquia: React.FC = () => {
           </div>
         )}
 
-        {activeStep === 8 && (
+        {activeStep === 9 && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Nome do Aplicativo" value={form.whiteLabelAppName} onChange={(event) => handleChange("whiteLabelAppName", event.target.value)} />
             <Input label="Logo (URL)" value={form.whiteLabelLogo} onChange={(event) => handleChange("whiteLabelLogo", event.target.value)} />
@@ -1805,7 +2028,7 @@ const CadastroFranquia: React.FC = () => {
           </div>
         )}
 
-        {activeStep === 9 && (
+        {activeStep === 10 && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Nome" value={form.adminNome} onChange={(event) => handleChange("adminNome", event.target.value)} required />
             <Input label="E-mail (usado para login)" type="email" value={form.adminEmail} onChange={(event) => handleChange("adminEmail", event.target.value)} required />
@@ -1830,7 +2053,7 @@ const CadastroFranquia: React.FC = () => {
           </div>
         )}
 
-        {activeStep === 10 && (
+        {activeStep === 11 && (
           <div className="grid gap-6">
             <div className="grid gap-4 sm:grid-cols-2">
               <Card className="border-neutral-800 bg-neutral-950">

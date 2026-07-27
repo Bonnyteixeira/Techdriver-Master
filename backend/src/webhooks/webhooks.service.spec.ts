@@ -3,9 +3,13 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { WebhooksService, GATEWAY_LAST_WEBHOOK_KEY } from './webhooks.service';
 import { Payment, PaymentStatus } from '../payments/entities/payment.entity';
 import { Setting } from '../settings/entities/setting.entity';
+import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
+import { PaymentRouterService } from '../payment-providers/payment-router.service';
 
 const mockPaymentRepo = { findOne: jest.fn(), update: jest.fn() };
 const mockSettingsRepo = { findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn() };
+const mockProviderRegistry = { get: jest.fn(), isImplementado: jest.fn() };
+const mockPaymentRouterService = { resolveChain: jest.fn(), findProviderById: jest.fn() };
 
 describe('WebhooksService', () => {
   let service: WebhooksService;
@@ -16,6 +20,8 @@ describe('WebhooksService', () => {
         WebhooksService,
         { provide: getRepositoryToken(Payment), useValue: mockPaymentRepo },
         { provide: getRepositoryToken(Setting), useValue: mockSettingsRepo },
+        { provide: PaymentProviderRegistry, useValue: mockProviderRegistry },
+        { provide: PaymentRouterService, useValue: mockPaymentRouterService },
       ],
     }).compile();
 
@@ -59,5 +65,36 @@ describe('WebhooksService', () => {
 
     expect(mockSettingsRepo.update).toHaveBeenCalledWith('setting-1', expect.objectContaining({ value: expect.any(String) }));
     expect(mockSettingsRepo.save).not.toHaveBeenCalled();
+  });
+
+  describe('handleProvider (arquitetura multi-gateway)', () => {
+    const provider = { id: 'tpp-1', fornecedor: 'ASAAS', ambiente: 'Sandbox', webhookSecret: 'segredo-123' };
+    const mockAdapter = { validateWebhook: jest.fn(), processWebhook: jest.fn(), getStatus: jest.fn() };
+
+    beforeEach(() => {
+      mockSettingsRepo.findOne.mockResolvedValue(null);
+      mockPaymentRouterService.findProviderById.mockResolvedValue(provider);
+      mockProviderRegistry.get.mockReturnValue(mockAdapter);
+    });
+
+    it('lança UnauthorizedException quando a assinatura é inválida', async () => {
+      mockAdapter.validateWebhook.mockReturnValue(false);
+      await expect(service.handleProvider('tpp-1', { payment: {} }, 'assinatura-errada')).rejects.toThrow('Assinatura de webhook inválida');
+    });
+
+    it('atualiza o pagamento quando a assinatura é válida e o pagamento existe', async () => {
+      mockAdapter.validateWebhook.mockReturnValue(true);
+      mockAdapter.processWebhook.mockReturnValue({ externalId: 'asaas-1', externalReference: 'pay-1', status: 'APROVADO' });
+      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PROCESSANDO });
+
+      await service.handleProvider('tpp-1', { payment: { id: 'asaas-1' } }, 'segredo-123');
+
+      expect(mockPaymentRepo.update).toHaveBeenCalledWith('pay-1', { status: 'APROVADO' });
+    });
+
+    it('lança NotFoundException quando o tenant_payment_provider não existe', async () => {
+      mockPaymentRouterService.findProviderById.mockResolvedValue(null);
+      await expect(service.handleProvider('tpp-x', {}, 'x')).rejects.toThrow('Gateway não encontrado');
+    });
   });
 });
