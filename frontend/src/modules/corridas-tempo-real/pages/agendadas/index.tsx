@@ -64,11 +64,11 @@ const CorridasAgendadas: React.FC = () => {
     if (!passageiro || !form.origem.trim() || !form.destino.trim()) return;
     const nova = await corridasAgendadasService.create({
       tenantId: rede.tenantId, data: form.data, hora: form.hora,
-      passageiroId: passageiro.id, passageiroNome: passageiro.name,
+      passageiroId: passageiro.id,
       origem: form.origem, destino: form.destino, categoria: form.categoria, status: "AGENDADA",
-      motoristaId: null, motoristaNome: null,
+      motoristaId: null,
     });
-    setAgendadas((prev) => [nova, ...prev]);
+    setAgendadas((prev) => [{ ...nova, passageiroNome: passageiro.name, motoristaNome: null }, ...prev]);
     setModalAberto(false);
   };
 

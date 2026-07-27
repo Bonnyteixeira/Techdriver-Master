@@ -1,11 +1,18 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThanOrEqual, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { CorridaAgendada, StatusAgendamento } from './entities/corrida-agendada.entity';
 import { CreateCorridaAgendadaDto } from './dto/create-corrida-agendada.dto';
 import { UpdateCorridaAgendadaDto } from './dto/update-corrida-agendada.dto';
 import { CorridasService } from './corridas.service';
 import { PagamentoMetodo } from './entities/corrida.entity';
+import { PassageirosService } from '../passageiros/passageiros.service';
+import { MotoristasService } from '../motoristas/motoristas.service';
+
+export interface CorridaAgendadaView extends CorridaAgendada {
+  passageiroNome: string;
+  motoristaNome: string | null;
+}
 
 @Injectable()
 export class CorridasAgendadasService {
@@ -13,11 +20,30 @@ export class CorridasAgendadasService {
     @InjectRepository(CorridaAgendada)
     private readonly repo: Repository<CorridaAgendada>,
     private readonly corridasService: CorridasService,
+    private readonly passageirosService: PassageirosService,
+    private readonly motoristasService: MotoristasService,
   ) {}
 
-  async list(tenantId?: string): Promise<CorridaAgendada[]> {
+  private async withNomes(agendadas: CorridaAgendada[]): Promise<CorridaAgendadaView[]> {
+    const passageiroIds = [...new Set(agendadas.map((a) => a.passageiroId))];
+    const motoristaIds = [...new Set(agendadas.map((a) => a.motoristaId).filter((v): v is string => !!v))];
+    const [passageiros, motoristas] = await Promise.all([
+      Promise.all(passageiroIds.map((id) => this.passageirosService.findOne(id).catch(() => null))),
+      Promise.all(motoristaIds.map((id) => this.motoristasService.findOne(id).catch(() => null))),
+    ]);
+    const nomePassageiro = new Map(passageiros.filter(Boolean).map((p) => [p!.id, p!.name]));
+    const nomeMotorista = new Map(motoristas.filter(Boolean).map((m) => [m!.id, m!.name]));
+    return agendadas.map((a) => ({
+      ...a,
+      passageiroNome: nomePassageiro.get(a.passageiroId) ?? '—',
+      motoristaNome: a.motoristaId ? (nomeMotorista.get(a.motoristaId) ?? '—') : null,
+    }));
+  }
+
+  async list(tenantId?: string): Promise<CorridaAgendadaView[]> {
     const where = tenantId ? { tenantId } : {};
-    return this.repo.find({ where, order: { data: 'DESC', hora: 'DESC' } });
+    const agendadas = await this.repo.find({ where, order: { data: 'DESC', hora: 'DESC' } });
+    return this.withNomes(agendadas);
   }
 
   async findOne(id: string): Promise<CorridaAgendada> {

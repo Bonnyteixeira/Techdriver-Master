@@ -116,10 +116,10 @@ const NovaSolicitacao: React.FC = () => {
       if (form.tipoAgendamento === "AGENDADA") {
         const agendada = await corridasAgendadasService.create({
           tenantId, data: form.dataAgendamento, hora: form.horaAgendamento,
-          passageiroId, passageiroNome: form.clienteNome,
+          passageiroId,
           origem: origemEndereco, destino: destinoEndereco,
           categoria: categoriaSelecionada?.name ?? "—", status: "AGENDADA",
-          motoristaId: form.motoristaSelecionado?.id ?? null, motoristaNome: form.motoristaSelecionado?.nome ?? null,
+          motoristaId: form.motoristaSelecionado?.id ?? null,
         });
         corridaOuAgendadaId = agendada.id;
       } else {

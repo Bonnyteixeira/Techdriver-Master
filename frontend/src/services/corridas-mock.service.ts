@@ -1,7 +1,11 @@
-// Dados auxiliares do módulo Corridas sem suporte no backend ainda
-// (agendamento de corridas e central de disputas/ocorrências). Mesmo padrão
-// local/localStorage já usado em Motoristas, Passageiros, Veículos e Cercas
-// Geográficas.
+// Módulo Corridas — agendamento e disputas/ocorrências agora reais via
+// backend/src/corridas (CorridaAgendada + CorridasAgendadasSchedulerService,
+// que dispara uma Corrida real quando a data/hora chega; Ocorrencia vinculada
+// a uma corrida real). Nome do arquivo mantido (mesma convenção de
+// motoristas-mock.service.ts) — usado também por Central de Atendimento.
+// Configurações usa `settings`, mesmo mecanismo já real dos outros módulos.
+import api from "./api";
+import { settingsService } from "./settings.service";
 
 export type StatusAgendamento = "AGENDADA" | "CONFIRMADA" | "EM_EXECUCAO" | "FINALIZADA" | "CANCELADA";
 
@@ -55,87 +59,82 @@ export interface ConfiguracoesModuloCorridas {
   registrarAlteracoes: boolean;
 }
 
-const KEYS = {
-  agendadas: "techdriver-corridas-agendadas",
-  ocorrencias: "techdriver-corridas-ocorrencias",
-  configuracoes: "techdriver-corridas-configuracoes",
-};
-
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
-
 /* ─── Corridas Agendadas (Tela 04) ──────────────────────────────────────── */
+
+function mapAgendada(raw: any): CorridaAgendada {
+  return {
+    id: raw.id,
+    tenantId: raw.tenantId,
+    data: raw.data,
+    hora: raw.hora,
+    passageiroId: raw.passageiroId,
+    passageiroNome: raw.passageiroNome ?? "",
+    origem: raw.origem,
+    destino: raw.destino,
+    categoria: raw.categoria ?? "",
+    status: raw.status,
+    motoristaId: raw.motoristaId,
+    motoristaNome: raw.motoristaNome ?? null,
+    criadoEm: raw.createdAt,
+  };
+}
 
 export const corridasAgendadasService = {
   async list(tenantId?: string): Promise<CorridaAgendada[]> {
-    await delay();
-    const all = readList<CorridaAgendada>(KEYS.agendadas);
-    return tenantId ? all.filter((a) => !a.tenantId || a.tenantId === tenantId) : all;
+    const { data } = await api.get("/corridas/agendadas", { params: { tenantId } });
+    return (data.data as any[]).map(mapAgendada);
   },
-  async create(payload: Omit<CorridaAgendada, "id" | "criadoEm">): Promise<CorridaAgendada> {
-    await delay();
-    const nova: CorridaAgendada = { ...payload, id: genId("agendada"), criadoEm: new Date().toISOString() };
-    const all = readList<CorridaAgendada>(KEYS.agendadas);
-    all.unshift(nova);
-    writeList(KEYS.agendadas, all);
-    return nova;
+  async create(payload: Omit<CorridaAgendada, "id" | "criadoEm" | "passageiroNome" | "motoristaNome">): Promise<CorridaAgendada> {
+    const { data } = await api.post("/corridas/agendadas", payload);
+    return mapAgendada(data.data);
   },
-  async update(id: string, payload: Partial<CorridaAgendada>): Promise<CorridaAgendada | null> {
-    await delay();
-    const all = readList<CorridaAgendada>(KEYS.agendadas);
-    const idx = all.findIndex((a) => a.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEYS.agendadas, all);
-    return all[idx];
+  async update(id: string, payload: Partial<Pick<CorridaAgendada, "data" | "hora" | "origem" | "destino" | "categoria" | "status" | "motoristaId">>): Promise<CorridaAgendada | null> {
+    const { data } = await api.patch(`/corridas/agendadas/${id}`, payload);
+    return mapAgendada(data.data);
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    writeList(KEYS.agendadas, readList<CorridaAgendada>(KEYS.agendadas).filter((a) => a.id !== id));
+    await api.delete(`/corridas/agendadas/${id}`);
   },
 };
 
 /* ─── Disputas e Ocorrências (Tela 07) ─────────────────────────────────── */
 
+function mapOcorrencia(raw: any): Ocorrencia {
+  return {
+    id: raw.id,
+    tenantId: raw.tenantId,
+    corridaId: raw.corridaId,
+    corridaCodigo: raw.corridaCodigo,
+    motoristaId: raw.motoristaId,
+    motoristaNome: raw.motoristaNome,
+    passageiroId: raw.passageiroId,
+    passageiroNome: raw.passageiroNome,
+    tipo: raw.tipo,
+    descricao: raw.descricao,
+    anexos: raw.anexos ?? [],
+    status: raw.status,
+    criadoEm: raw.createdAt,
+  };
+}
+
 export const ocorrenciasService = {
   async list(tenantId?: string): Promise<Ocorrencia[]> {
-    await delay();
-    const all = [...readList<Ocorrencia>(KEYS.ocorrencias)].sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
-    return tenantId ? all.filter((o) => !o.tenantId || o.tenantId === tenantId) : all;
+    const { data } = await api.get("/corridas/ocorrencias", { params: { tenantId } });
+    return (data.data as any[]).map(mapOcorrencia);
   },
-  async create(payload: Omit<Ocorrencia, "id" | "criadoEm">): Promise<Ocorrencia> {
-    await delay();
-    const nova: Ocorrencia = { ...payload, id: genId("ocorrencia"), criadoEm: new Date().toISOString() };
-    const all = readList<Ocorrencia>(KEYS.ocorrencias);
-    all.unshift(nova);
-    writeList(KEYS.ocorrencias, all);
-    return nova;
+  async create(payload: { corridaId: string; tipo: TipoOcorrencia; descricao: string; anexos?: string[] }): Promise<Ocorrencia> {
+    const { data } = await api.post("/corridas/ocorrencias", payload);
+    return mapOcorrencia(data.data);
   },
   async updateStatus(id: string, status: StatusOcorrencia): Promise<Ocorrencia | null> {
-    await delay();
-    const all = readList<Ocorrencia>(KEYS.ocorrencias);
-    const idx = all.findIndex((o) => o.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status };
-    writeList(KEYS.ocorrencias, all);
-    return all[idx];
+    const { data } = await api.patch(`/corridas/ocorrencias/${id}/status`, { status });
+    return mapOcorrencia(data.data);
   },
 };
 
 /* ─── Configurações (Tela 09) ──────────────────────────────────────────── */
+
+const KEY_CONFIG = "CORRIDAS_CONFIG";
 
 const DEFAULT_CONFIG: ConfiguracoesModuloCorridas = {
   permitirCorridasAgendadas: true,
@@ -151,16 +150,19 @@ const DEFAULT_CONFIG: ConfiguracoesModuloCorridas = {
 
 export const configuracoesCorridasService = {
   async get(): Promise<ConfiguracoesModuloCorridas> {
-    await delay();
-    const raw = localStorage.getItem(KEYS.configuracoes);
-    if (!raw) { localStorage.setItem(KEYS.configuracoes, JSON.stringify(DEFAULT_CONFIG)); return DEFAULT_CONFIG; }
-    try { return { ...DEFAULT_CONFIG, ...JSON.parse(raw) } as ConfiguracoesModuloCorridas; } catch { return DEFAULT_CONFIG; }
+    const all = await settingsService.getAll();
+    const raw = all[KEY_CONFIG];
+    if (!raw) return DEFAULT_CONFIG;
+    try {
+      return { ...DEFAULT_CONFIG, ...JSON.parse(raw) } as ConfiguracoesModuloCorridas;
+    } catch {
+      return DEFAULT_CONFIG;
+    }
   },
   async update(payload: Partial<ConfiguracoesModuloCorridas>): Promise<ConfiguracoesModuloCorridas> {
-    await delay();
     const atual = await this.get();
     const atualizado = { ...atual, ...payload };
-    localStorage.setItem(KEYS.configuracoes, JSON.stringify(atualizado));
+    await settingsService.update({ [KEY_CONFIG]: JSON.stringify(atualizado) });
     return atualizado;
   },
 };

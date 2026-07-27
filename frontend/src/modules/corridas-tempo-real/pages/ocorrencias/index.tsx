@@ -72,12 +72,13 @@ const Ocorrencias: React.FC = () => {
     const motorista = corrida.motoristaId ? motoristaPorId.get(corrida.motoristaId) : null;
     const passageiro = passageiroPorId.get(corrida.passageiroId);
     const nova = await ocorrenciasService.create({
-      tenantId: rede.tenantId, corridaId: corrida.id, corridaCodigo: corrida.id.slice(0, 8).toUpperCase(),
+      corridaId: corrida.id, tipo: form.tipo, descricao: form.descricao, anexos: form.anexos,
+    });
+    setOcorrencias((prev) => [{
+      ...nova, corridaCodigo: `#${corrida.id.slice(0, 8).toUpperCase()}`,
       motoristaId: motorista?.id ?? null, motoristaNome: motorista?.name ?? null,
       passageiroId: passageiro?.id ?? null, passageiroNome: passageiro?.name ?? null,
-      tipo: form.tipo, descricao: form.descricao, anexos: form.anexos, status: "ABERTA",
-    });
-    setOcorrencias((prev) => [nova, ...prev]);
+    }, ...prev]);
     setModalAberto(false);
   };
 
