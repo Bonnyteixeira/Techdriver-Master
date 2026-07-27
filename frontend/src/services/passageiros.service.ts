@@ -20,6 +20,7 @@ export interface Passageiro {
   status: PassageiroStatus;
   rating: number;
   totalRides: number;
+  lastRideAt?: string | null;
   balance: number;
   blockReason: string | null;
   createdAt: string;

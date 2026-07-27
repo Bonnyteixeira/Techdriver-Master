@@ -31,6 +31,15 @@ export class GeofencesService {
     }
   }
 
+  // Leitura é mais permissiva que escrita (mesma regra de list()): cerca de rede
+  // (tenant_id NULL) é visível a todos, cerca de franquia só à própria franquia.
+  private assertCanRead(g: Geofence, user: CurrentUser): void {
+    if (ADMIN_ROLES.includes(user.role as any)) return;
+    if (g.tenantId && g.tenantId !== user.tenantId) {
+      throw new ForbiddenException('Você não tem permissão para ver esta cerca geográfica.');
+    }
+  }
+
   private async enrich(rows: Geofence[]): Promise<any[]> {
     const cidades = await this.citiesService.findByIds(rows.map((r) => r.cidadeId));
     const nomes = new Map(cidades.map((c) => [c.id, `${c.name}/${c.state}`]));
@@ -42,18 +51,25 @@ export class GeofencesService {
     }));
   }
 
-  // tenantId ausente = Matriz sem filtro, vê tudo; presente = suas próprias cercas +
-  // as de rede (tenant_id NULL) — mesma regra de visibilidade do protótipo local.
-  async list(tenantId?: string): Promise<any[]> {
+  // tenantId ausente + Matriz = sem filtro, vê tudo; caso contrário (franquia, ou
+  // Matriz filtrando por uma franquia específica) = só as próprias cercas + as de
+  // rede (tenant_id NULL). Franquia nunca enxerga cercas de outra franquia mesmo
+  // manipulando o query param — tenantId é sempre travado no próprio token.
+  async list(user: CurrentUser, tenantIdParam?: string): Promise<any[]> {
+    const scopedTenantId = ADMIN_ROLES.includes(user.role as any) ? tenantIdParam : (user.tenantId ?? undefined);
     const q = this.repo.createQueryBuilder('g').orderBy('g.created_at', 'DESC');
-    if (tenantId) q.where('g.tenant_id IS NULL OR g.tenant_id = :tenantId', { tenantId });
+    if (scopedTenantId) q.where('g.tenant_id IS NULL OR g.tenant_id = :tenantId', { tenantId: scopedTenantId });
     const rows = await q.getMany();
     return this.enrich(rows);
   }
 
-  async get(id: string): Promise<any> {
+  // user opcional: chamado internamente por update/toggleActive/remove (que já
+  // validaram acesso de escrita ao registro antes de chamar) sem precisar
+  // revalidar — só a rota pública GET /geofences/:id passa o user aqui.
+  async get(id: string, user?: CurrentUser): Promise<any> {
     const g = await this.repo.findOne({ where: { id } });
     if (!g) throw new NotFoundException('Cerca geográfica não encontrada');
+    if (user) this.assertCanRead(g, user);
     const [enriched] = await this.enrich([g]);
     return enriched;
   }

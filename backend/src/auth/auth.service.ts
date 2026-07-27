@@ -9,6 +9,9 @@ import { EmailService } from '../email/email.service';
 import { MfaService } from './mfa.service';
 import { UserStatus } from '../users/entities/user.entity';
 import { hashPassword, verifyPassword, isBcryptHash } from '../common/utils/password.util';
+import { TenantsService } from '../tenants/tenants.service';
+import { SiemService } from '../siem/siem.service';
+import { SiemAction } from '../siem/entities/siem-event.entity';
 
 @Injectable()
 export class AuthService {
@@ -18,6 +21,8 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly emailService: EmailService,
     private readonly mfaService: MfaService,
+    private readonly tenantsService: TenantsService,
+    private readonly siemService: SiemService,
   ) {}
 
   async validateUser(email: string, password: string) {
@@ -36,7 +41,7 @@ export class AuthService {
     return user;
   }
 
-  async login(user: any) {
+  async login(user: any, ip?: string, userAgent?: string) {
     // Bloqueio/inatividade de conta (ex.: "Bloquear Acesso" no módulo de Recursos
     // Humanos) precisa impedir login de verdade — antes desta checagem, User.status
     // era gravado mas nunca lido no fluxo de autenticação, então bloquear alguém
@@ -70,21 +75,26 @@ export class AuthService {
     const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId);
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     await this.usersService.updateLastLogin(user.id);
+    void this.siemService.emit({ tenantId: user.tenantId, userId: user.id, action: SiemAction.LOGIN_SUCCESS, ip, userAgent });
     const userData = await this.usersService.findOne(user.id);
     return { ...tokens, user: userData };
   }
 
   // Validar código MFA e trocar tempToken pelos tokens definitivos
-  async loginWithMfa(tempToken: string, mfaCode: string) {
+  async loginWithMfa(tempToken: string, mfaCode: string, ip?: string, userAgent?: string) {
     const payload = await this.verifyTempToken(tempToken, 'mfa-pending');
 
     const valid = await this.mfaService.validateCode(payload.sub, mfaCode);
-    if (!valid) throw new UnauthorizedException('Código MFA inválido');
+    if (!valid) {
+      void this.siemService.emit({ userId: payload.sub, action: SiemAction.MFA_FAILED, ip, userAgent });
+      throw new UnauthorizedException('Código MFA inválido');
+    }
 
     const user = await this.usersService.findOne(payload.sub);
     const tokens = await this.getTokens(user.id, user.email, user.role, (user as any).tenantId);
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     await this.usersService.updateLastLogin(user.id);
+    void this.siemService.emit({ tenantId: (user as any).tenantId, userId: user.id, action: SiemAction.MFA_SUCCESS, ip, userAgent });
     return { ...tokens, user };
   }
 
@@ -99,7 +109,7 @@ export class AuthService {
   // RN-SEC-005: confirma o código do app autenticador, ativa o MFA de verdade
   // (mfaEnabled=true) e só então emite os tokens finais — é o único jeito de
   // um perfil MFA-obrigatório completar o primeiro login.
-  async mfaSetupComplete(tempToken: string, code: string) {
+  async mfaSetupComplete(tempToken: string, code: string, ip?: string, userAgent?: string) {
     const payload = await this.verifyTempToken(tempToken, 'mfa-setup-required');
     await this.mfaService.verifyAndEnable(payload.sub, code);
 
@@ -107,6 +117,7 @@ export class AuthService {
     const tokens = await this.getTokens(user.id, user.email, user.role, (user as any).tenantId);
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     await this.usersService.updateLastLogin(user.id);
+    void this.siemService.emit({ tenantId: (user as any).tenantId, userId: user.id, action: SiemAction.LOGIN_SUCCESS, ip, userAgent, metadata: { mfaSetup: true } });
     return { ...tokens, user };
   }
 
@@ -135,16 +146,25 @@ export class AuthService {
     return tokens;
   }
 
-  async logout(userId: string) {
+  async logout(userId: string, ip?: string, userAgent?: string) {
     await this.usersService.updateRefreshToken(userId, null);
+    void this.siemService.emit({ userId, action: SiemAction.LOGOUT, ip, userAgent });
     return { success: true, message: 'Sessão encerrada com sucesso' };
   }
 
+  // A Sidebar do painel precisa saber quais módulos a franquia habilitou no wizard
+  // (Tenant.enabledModules) pra não exibir botões que o backend vai rejeitar com 403
+  // (ModuleAccessGuard) — sem isso, um TENANT_ADMIN via clicáveis pra módulos que a
+  // própria franquia nunca contratou. MASTER_ADMIN/SUPER_ADMIN não têm tenantId (RN:
+  // bypass global), então tenantEnabledModules fica undefined = Sidebar mostra tudo.
   async me(userId: string) {
-    return this.usersService.findOne(userId);
+    const user = await this.usersService.findOne(userId);
+    if (!user.tenantId) return user;
+    const tenant = await this.tenantsService.findOne(user.tenantId);
+    return { ...user, tenantEnabledModules: tenant.enabledModules };
   }
 
-  async changePassword(userId: string, dto: ChangePasswordDto) {
+  async changePassword(userId: string, dto: ChangePasswordDto, ip?: string, userAgent?: string) {
     if (dto.newPassword !== dto.confirmPassword) {
       throw new BadRequestException('As senhas não coincidem');
     }
@@ -155,6 +175,7 @@ export class AuthService {
     if (!isValid) throw new BadRequestException('Senha atual incorreta');
     const hash = await hashPassword(dto.newPassword);
     await this.usersService.updatePasswordHash(userId, hash);
+    void this.siemService.emit({ tenantId: (user as any).tenantId, userId, action: SiemAction.PASSWORD_CHANGED, ip, userAgent });
     return { success: true, message: 'Senha alterada com sucesso' };
   }
 
@@ -173,7 +194,7 @@ export class AuthService {
     return { success: true, message: 'Se o e-mail existir, você receberá um link de redefinição.' };
   }
 
-  async resetPassword(token: string, newPassword: string): Promise<{ success: boolean; message: string }> {
+  async resetPassword(token: string, newPassword: string, ip?: string, userAgent?: string): Promise<{ success: boolean; message: string }> {
     if (!token || !newPassword) throw new BadRequestException('Token e nova senha são obrigatórios');
 
     const user = await this.usersService.findByResetToken(token);
@@ -186,6 +207,7 @@ export class AuthService {
     const hash = await hashPassword(newPassword);
     await this.usersService.updatePasswordHash(user.id, hash);
     await this.usersService.clearResetToken(user.id);
+    void this.siemService.emit({ tenantId: (user as any).tenantId, userId: user.id, action: SiemAction.PASSWORD_RESET, ip, userAgent });
     return { success: true, message: 'Senha redefinida com sucesso.' };
   }
 

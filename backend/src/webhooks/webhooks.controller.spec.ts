@@ -48,14 +48,13 @@ describe('WebhooksController', () => {
       expect(mockWebhooksService.handleAsaas).not.toHaveBeenCalled();
     });
 
-    it('processa o payload sem checagem quando não há ASAAS_WEBHOOK_TOKEN configurado', async () => {
+    it('rejeita (fail-closed) quando ASAAS_WEBHOOK_TOKEN não está configurado — nunca aceita tudo', async () => {
       mockConfigService.get.mockReturnValue('');
-      mockWebhooksService.handleAsaas.mockResolvedValue(undefined);
 
-      const result = await controller.asaas({ event: 'PAYMENT_CONFIRMED' } as any, 'qualquer-coisa');
-
-      expect(mockWebhooksService.handleAsaas).toHaveBeenCalled();
-      expect(result).toEqual({ received: true });
+      await expect(controller.asaas({ event: 'PAYMENT_CONFIRMED' } as any, 'qualquer-coisa')).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(mockWebhooksService.handleAsaas).not.toHaveBeenCalled();
     });
   });
 });

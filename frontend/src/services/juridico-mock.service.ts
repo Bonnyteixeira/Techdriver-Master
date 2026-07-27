@@ -1,12 +1,51 @@
 // Módulo Jurídico & Contratos: central de governança jurídica e compliance da
 // rede — contratos, licenças, autorizações, procurações, termos e políticas.
-// Só "Contratos" tem entidade real (backend/src/contracts, estendida para
-// caber o shape desta tela — ver migration 1700000023000). As outras 6
+// "Contratos" tem entidade própria (backend/src/contracts). As outras 6
 // sub-telas (licenças, autorizações, assinaturas, documentos, procurações,
-// termos) não têm conceito equivalente no backend — continuam
-// local/localStorage, mesmo padrão já usado em Recursos Humanos, Contabilidade
-// e Controladoria.
+// termos) agora usam uma entidade genérica só delas (backend/src/juridico-documentos
+// — GET/POST/PATCH/DELETE /juridico-documentos, campos específicos de cada
+// tipo dentro de `metadata` jsonb); a auditoria dessas 6 já é gravada pelo
+// backend (AuditLogsService), então os serviços abaixo não chamam mais
+// `registrarAuditoria` local para elas (só `contratosService` ainda chama).
 import api from "./api";
+
+interface JuridicoDocumentoRow {
+  id: string;
+  tenantId: string;
+  tipo: string;
+  titulo: string;
+  status: string | null;
+  ativo: boolean;
+  arquivoBase64: string | null;
+  arquivoNome: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+async function listarJuridicoDocumentos(tipo: string, tenantId?: string): Promise<JuridicoDocumentoRow[]> {
+  const { data } = await api.get("/juridico-documentos", { params: { tipo, tenantId } });
+  return data.data ?? [];
+}
+
+async function criarJuridicoDocumento(payload: {
+  tenantId: string; tipo: string; titulo: string; status?: string; ativo?: boolean;
+  arquivoBase64?: string | null; arquivoNome?: string | null; metadata?: Record<string, unknown>;
+}): Promise<JuridicoDocumentoRow> {
+  const { data } = await api.post("/juridico-documentos", payload);
+  return data.data;
+}
+
+async function atualizarJuridicoDocumento(id: string, payload: Partial<{
+  titulo: string; status: string; ativo: boolean; arquivoBase64: string | null; arquivoNome: string | null; metadata: Record<string, unknown>;
+}>): Promise<JuridicoDocumentoRow> {
+  const { data } = await api.patch(`/juridico-documentos/${id}`, payload);
+  return data.data;
+}
+
+async function removerJuridicoDocumento(id: string): Promise<void> {
+  await api.delete(`/juridico-documentos/${id}`);
+}
 
 function genId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -182,39 +221,48 @@ export interface Licenca {
   criadoEm: string;
 }
 
-const KEY_LICENCAS = "techdriver-juridico-licencas";
+function licencaFromApi(row: JuridicoDocumentoRow): Licenca {
+  const m = row.metadata ?? {};
+  return {
+    id: row.id, tenantId: row.tenantId, nome: row.titulo, tipo: (m.tipo as string) ?? "",
+    orgaoEmissor: (m.orgaoEmissor as string) ?? "", numeroDocumento: m.numeroDocumento as string | undefined,
+    cidade: (m.cidade as string) ?? "", estado: (m.estado as string) ?? "",
+    vinculacao: (m.vinculacao as "Matriz" | "Franquia") ?? "Matriz",
+    dataEmissao: (m.dataEmissao as string) ?? "", dataValidade: (m.dataValidade as string) ?? "",
+    arquivo: row.arquivoBase64, arquivoNome: row.arquivoNome, criadoEm: row.createdAt,
+  };
+}
 
 export const licencasService = {
   async list(tenantId?: string): Promise<Licenca[]> {
-    await delay();
-    const all = readList<Licenca>(KEY_LICENCAS);
-    return tenantId ? all.filter((l) => l.tenantId === tenantId) : all;
+    const rows = await listarJuridicoDocumentos("LICENCA", tenantId);
+    return rows.map(licencaFromApi);
   },
-  async create(payload: Omit<Licenca, "id" | "criadoEm">, autor = "Sistema"): Promise<Licenca> {
-    await delay();
-    const novo: Licenca = { ...payload, id: genId("lic"), criadoEm: new Date().toISOString() };
-    const all = readList<Licenca>(KEY_LICENCAS);
-    all.unshift(novo);
-    writeList(KEY_LICENCAS, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação", modulo: "Licenças", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<Licenca, "id" | "criadoEm">): Promise<Licenca> {
+    const row = await criarJuridicoDocumento({
+      tenantId: payload.tenantId, tipo: "LICENCA", titulo: payload.nome,
+      arquivoBase64: payload.arquivo, arquivoNome: payload.arquivoNome,
+      metadata: {
+        tipo: payload.tipo, orgaoEmissor: payload.orgaoEmissor, numeroDocumento: payload.numeroDocumento,
+        cidade: payload.cidade, estado: payload.estado, vinculacao: payload.vinculacao,
+        dataEmissao: payload.dataEmissao, dataValidade: payload.dataValidade,
+      },
+    });
+    return licencaFromApi(row);
   },
-  async update(id: string, payload: Partial<Licenca>, autor = "Sistema"): Promise<Licenca | null> {
-    await delay();
-    const all = readList<Licenca>(KEY_LICENCAS);
-    const idx = all.findIndex((l) => l.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_LICENCAS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Edição", modulo: "Licenças", registroAfetado: all[idx].nome });
-    return all[idx];
+  async update(id: string, payload: Partial<Licenca>): Promise<Licenca | null> {
+    const row = await atualizarJuridicoDocumento(id, {
+      titulo: payload.nome, arquivoBase64: payload.arquivo, arquivoNome: payload.arquivoNome,
+      metadata: {
+        tipo: payload.tipo, orgaoEmissor: payload.orgaoEmissor, numeroDocumento: payload.numeroDocumento,
+        cidade: payload.cidade, estado: payload.estado, vinculacao: payload.vinculacao,
+        dataEmissao: payload.dataEmissao, dataValidade: payload.dataValidade,
+      },
+    });
+    return licencaFromApi(row);
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<Licenca>(KEY_LICENCAS);
-    const alvo = all.find((l) => l.id === id);
-    writeList(KEY_LICENCAS, all.filter((l) => l.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão", modulo: "Licenças", registroAfetado: alvo.nome });
+  async remove(id: string): Promise<void> {
+    await removerJuridicoDocumento(id);
   },
 };
 
@@ -232,39 +280,37 @@ export interface Autorizacao {
   criadoEm: string;
 }
 
-const KEY_AUTORIZACOES = "techdriver-juridico-autorizacoes";
+function autorizacaoFromApi(row: JuridicoDocumentoRow): Autorizacao {
+  const m = row.metadata ?? {};
+  return {
+    id: row.id, tenantId: row.tenantId, nome: row.titulo,
+    numero: m.numero as string | undefined, orgaoEmissor: (m.orgaoEmissor as string) ?? "",
+    validade: (m.validade as string) ?? "", arquivo: row.arquivoBase64, arquivoNome: row.arquivoNome, criadoEm: row.createdAt,
+  };
+}
 
 export const autorizacoesService = {
   async list(tenantId?: string): Promise<Autorizacao[]> {
-    await delay();
-    const all = readList<Autorizacao>(KEY_AUTORIZACOES);
-    return tenantId ? all.filter((a) => a.tenantId === tenantId) : all;
+    const rows = await listarJuridicoDocumentos("AUTORIZACAO", tenantId);
+    return rows.map(autorizacaoFromApi);
   },
-  async create(payload: Omit<Autorizacao, "id" | "criadoEm">, autor = "Sistema"): Promise<Autorizacao> {
-    await delay();
-    const novo: Autorizacao = { ...payload, id: genId("aut"), criadoEm: new Date().toISOString() };
-    const all = readList<Autorizacao>(KEY_AUTORIZACOES);
-    all.unshift(novo);
-    writeList(KEY_AUTORIZACOES, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação", modulo: "Autorizações", registroAfetado: novo.nome });
-    return novo;
+  async create(payload: Omit<Autorizacao, "id" | "criadoEm">): Promise<Autorizacao> {
+    const row = await criarJuridicoDocumento({
+      tenantId: payload.tenantId, tipo: "AUTORIZACAO", titulo: payload.nome,
+      arquivoBase64: payload.arquivo, arquivoNome: payload.arquivoNome,
+      metadata: { numero: payload.numero, orgaoEmissor: payload.orgaoEmissor, validade: payload.validade },
+    });
+    return autorizacaoFromApi(row);
   },
-  async update(id: string, payload: Partial<Autorizacao>, autor = "Sistema"): Promise<Autorizacao | null> {
-    await delay();
-    const all = readList<Autorizacao>(KEY_AUTORIZACOES);
-    const idx = all.findIndex((a) => a.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_AUTORIZACOES, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Edição", modulo: "Autorizações", registroAfetado: all[idx].nome });
-    return all[idx];
+  async update(id: string, payload: Partial<Autorizacao>): Promise<Autorizacao | null> {
+    const row = await atualizarJuridicoDocumento(id, {
+      titulo: payload.nome, arquivoBase64: payload.arquivo, arquivoNome: payload.arquivoNome,
+      metadata: { numero: payload.numero, orgaoEmissor: payload.orgaoEmissor, validade: payload.validade },
+    });
+    return autorizacaoFromApi(row);
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<Autorizacao>(KEY_AUTORIZACOES);
-    const alvo = all.find((a) => a.id === id);
-    writeList(KEY_AUTORIZACOES, all.filter((a) => a.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão", modulo: "Autorizações", registroAfetado: alvo.nome });
+  async remove(id: string): Promise<void> {
+    await removerJuridicoDocumento(id);
   },
 };
 
@@ -284,39 +330,34 @@ export interface Assinatura {
   criadoEm: string;
 }
 
-const KEY_ASSINATURAS = "techdriver-juridico-assinaturas";
+function assinaturaFromApi(row: JuridicoDocumentoRow): Assinatura {
+  const m = row.metadata ?? {};
+  return {
+    id: row.id, tenantId: row.tenantId, documentoNome: row.titulo,
+    assinanteNome: (m.assinanteNome as string) ?? "", assinanteEmail: (m.assinanteEmail as string) ?? "",
+    dataEnvio: (m.dataEnvio as string) ?? "", validade: m.validade as string | undefined,
+    status: (row.status as StatusAssinatura) ?? "AGUARDANDO", criadoEm: row.createdAt,
+  };
+}
 
 export const assinaturasService = {
   async list(tenantId?: string): Promise<Assinatura[]> {
-    await delay();
-    const all = readList<Assinatura>(KEY_ASSINATURAS);
-    return tenantId ? all.filter((a) => a.tenantId === tenantId) : all;
+    const rows = await listarJuridicoDocumentos("ASSINATURA", tenantId);
+    return rows.map(assinaturaFromApi);
   },
-  async create(payload: Omit<Assinatura, "id" | "criadoEm">, autor = "Sistema"): Promise<Assinatura> {
-    await delay();
-    const novo: Assinatura = { ...payload, id: genId("sig"), criadoEm: new Date().toISOString() };
-    const all = readList<Assinatura>(KEY_ASSINATURAS);
-    all.unshift(novo);
-    writeList(KEY_ASSINATURAS, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação", modulo: "Assinaturas", registroAfetado: novo.documentoNome });
-    return novo;
+  async create(payload: Omit<Assinatura, "id" | "criadoEm">): Promise<Assinatura> {
+    const row = await criarJuridicoDocumento({
+      tenantId: payload.tenantId, tipo: "ASSINATURA", titulo: payload.documentoNome, status: payload.status,
+      metadata: { assinanteNome: payload.assinanteNome, assinanteEmail: payload.assinanteEmail, dataEnvio: payload.dataEnvio, validade: payload.validade },
+    });
+    return assinaturaFromApi(row);
   },
-  async updateStatus(id: string, status: StatusAssinatura, autor = "Sistema"): Promise<Assinatura | null> {
-    await delay();
-    const all = readList<Assinatura>(KEY_ASSINATURAS);
-    const idx = all.findIndex((a) => a.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], status };
-    writeList(KEY_ASSINATURAS, all);
-    registrarAuditoria({ tenantId: all[idx].tenantId, autor, acao: "Assinatura", modulo: "Assinaturas", registroAfetado: all[idx].documentoNome });
-    return all[idx];
+  async updateStatus(id: string, status: StatusAssinatura): Promise<Assinatura | null> {
+    const row = await atualizarJuridicoDocumento(id, { status });
+    return assinaturaFromApi(row);
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<Assinatura>(KEY_ASSINATURAS);
-    const alvo = all.find((a) => a.id === id);
-    writeList(KEY_ASSINATURAS, all.filter((a) => a.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão", modulo: "Assinaturas", registroAfetado: alvo.documentoNome });
+  async remove(id: string): Promise<void> {
+    await removerJuridicoDocumento(id);
   },
 };
 
@@ -338,29 +379,30 @@ export interface DocumentoJuridico {
   criadoEm: string;
 }
 
-const KEY_DOCUMENTOS = "techdriver-juridico-documentos";
+function documentoJuridicoFromApi(row: JuridicoDocumentoRow): DocumentoJuridico {
+  const m = row.metadata ?? {};
+  return {
+    id: row.id, tenantId: row.tenantId, titulo: row.titulo, categoria: (m.categoria as string) ?? "Outros",
+    arquivo: row.arquivoBase64 ?? "", arquivoNome: row.arquivoNome ?? "", data: (m.data as string) ?? "",
+    responsavel: m.responsavel as string | undefined, observacoes: m.observacoes as string | undefined, criadoEm: row.createdAt,
+  };
+}
 
 export const documentosJuridicosService = {
   async list(tenantId?: string): Promise<DocumentoJuridico[]> {
-    await delay();
-    const all = readList<DocumentoJuridico>(KEY_DOCUMENTOS);
-    return (tenantId ? all.filter((d) => d.tenantId === tenantId) : all).sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
+    const rows = await listarJuridicoDocumentos("DOCUMENTO", tenantId);
+    return rows.map(documentoJuridicoFromApi).sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
   },
-  async create(payload: Omit<DocumentoJuridico, "id" | "criadoEm">, autor = "Sistema"): Promise<DocumentoJuridico> {
-    await delay();
-    const novo: DocumentoJuridico = { ...payload, id: genId("doc"), criadoEm: new Date().toISOString() };
-    const all = readList<DocumentoJuridico>(KEY_DOCUMENTOS);
-    all.unshift(novo);
-    writeList(KEY_DOCUMENTOS, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação", modulo: "Documentos Jurídicos", registroAfetado: novo.titulo });
-    return novo;
+  async create(payload: Omit<DocumentoJuridico, "id" | "criadoEm">): Promise<DocumentoJuridico> {
+    const row = await criarJuridicoDocumento({
+      tenantId: payload.tenantId, tipo: "DOCUMENTO", titulo: payload.titulo,
+      arquivoBase64: payload.arquivo, arquivoNome: payload.arquivoNome,
+      metadata: { categoria: payload.categoria, data: payload.data, responsavel: payload.responsavel, observacoes: payload.observacoes },
+    });
+    return documentoJuridicoFromApi(row);
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<DocumentoJuridico>(KEY_DOCUMENTOS);
-    const alvo = all.find((d) => d.id === id);
-    writeList(KEY_DOCUMENTOS, all.filter((d) => d.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão", modulo: "Documentos Jurídicos", registroAfetado: alvo.titulo });
+  async remove(id: string): Promise<void> {
+    await removerJuridicoDocumento(id);
   },
 };
 
@@ -379,29 +421,31 @@ export interface Procuracao {
   criadoEm: string;
 }
 
-const KEY_PROCURACOES = "techdriver-juridico-procuracoes";
+function procuracaoFromApi(row: JuridicoDocumentoRow): Procuracao {
+  const m = row.metadata ?? {};
+  return {
+    id: row.id, tenantId: row.tenantId, titulo: row.titulo,
+    outorgante: (m.outorgante as string) ?? "", outorgado: (m.outorgado as string) ?? "",
+    dataInicial: (m.dataInicial as string) ?? "", dataFinal: (m.dataFinal as string) ?? "",
+    arquivo: row.arquivoBase64, arquivoNome: row.arquivoNome, criadoEm: row.createdAt,
+  };
+}
 
 export const procuracoesService = {
   async list(tenantId?: string): Promise<Procuracao[]> {
-    await delay();
-    const all = readList<Procuracao>(KEY_PROCURACOES);
-    return tenantId ? all.filter((p) => p.tenantId === tenantId) : all;
+    const rows = await listarJuridicoDocumentos("PROCURACAO", tenantId);
+    return rows.map(procuracaoFromApi);
   },
-  async create(payload: Omit<Procuracao, "id" | "criadoEm">, autor = "Sistema"): Promise<Procuracao> {
-    await delay();
-    const novo: Procuracao = { ...payload, id: genId("proc"), criadoEm: new Date().toISOString() };
-    const all = readList<Procuracao>(KEY_PROCURACOES);
-    all.unshift(novo);
-    writeList(KEY_PROCURACOES, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação", modulo: "Procurações", registroAfetado: novo.titulo });
-    return novo;
+  async create(payload: Omit<Procuracao, "id" | "criadoEm">): Promise<Procuracao> {
+    const row = await criarJuridicoDocumento({
+      tenantId: payload.tenantId, tipo: "PROCURACAO", titulo: payload.titulo,
+      arquivoBase64: payload.arquivo, arquivoNome: payload.arquivoNome,
+      metadata: { outorgante: payload.outorgante, outorgado: payload.outorgado, dataInicial: payload.dataInicial, dataFinal: payload.dataFinal },
+    });
+    return procuracaoFromApi(row);
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<Procuracao>(KEY_PROCURACOES);
-    const alvo = all.find((p) => p.id === id);
-    writeList(KEY_PROCURACOES, all.filter((p) => p.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão", modulo: "Procurações", registroAfetado: alvo.titulo });
+  async remove(id: string): Promise<void> {
+    await removerJuridicoDocumento(id);
   },
 };
 
@@ -426,32 +470,32 @@ export interface TermoPolitica {
   criadoEm: string;
 }
 
-const KEY_TERMOS = "techdriver-juridico-termos";
+function termoFromApi(row: JuridicoDocumentoRow): TermoPolitica {
+  const m = row.metadata ?? {};
+  return {
+    id: row.id, tenantId: row.tenantId, tipo: (m.tipoTermo as TipoTermo) ?? "Outros Regulamentos",
+    versao: (m.versao as string) ?? "", data: (m.data as string) ?? "", responsavel: (m.responsavel as string) ?? "",
+    arquivo: row.arquivoBase64, arquivoNome: row.arquivoNome, ativo: row.ativo, criadoEm: row.createdAt,
+  };
+}
 
 export const termosPoliticasService = {
   async list(tenantId?: string): Promise<TermoPolitica[]> {
-    await delay();
-    const all = readList<TermoPolitica>(KEY_TERMOS);
-    return (tenantId ? all.filter((t) => t.tenantId === tenantId) : all).sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
+    const rows = await listarJuridicoDocumentos("TERMO", tenantId);
+    return rows.map(termoFromApi).sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
   },
   /** Cada nova versão é um registro novo — nunca sobrescreve o histórico. Se marcada
-   *  como ativa, desativa automaticamente as versões anteriores do mesmo tipo. */
-  async create(payload: Omit<TermoPolitica, "id" | "criadoEm">, autor = "Sistema"): Promise<TermoPolitica> {
-    await delay();
-    const novo: TermoPolitica = { ...payload, id: genId("term"), criadoEm: new Date().toISOString() };
-    let all = readList<TermoPolitica>(KEY_TERMOS);
-    if (novo.ativo) all = all.map((t) => (t.tipo === novo.tipo && t.tenantId === novo.tenantId ? { ...t, ativo: false } : t));
-    all.unshift(novo);
-    writeList(KEY_TERMOS, all);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação", modulo: "Termos e Políticas", registroAfetado: `${novo.tipo} v${novo.versao}` });
-    return novo;
+   *  como ativa, o backend desativa automaticamente as versões anteriores do mesmo tipo. */
+  async create(payload: Omit<TermoPolitica, "id" | "criadoEm">): Promise<TermoPolitica> {
+    const row = await criarJuridicoDocumento({
+      tenantId: payload.tenantId, tipo: "TERMO", titulo: payload.tipo, ativo: payload.ativo,
+      arquivoBase64: payload.arquivo, arquivoNome: payload.arquivoNome,
+      metadata: { tipoTermo: payload.tipo, versao: payload.versao, data: payload.data, responsavel: payload.responsavel },
+    });
+    return termoFromApi(row);
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    await delay();
-    const all = readList<TermoPolitica>(KEY_TERMOS);
-    const alvo = all.find((t) => t.id === id);
-    writeList(KEY_TERMOS, all.filter((t) => t.id !== id));
-    if (alvo) registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão", modulo: "Termos e Políticas", registroAfetado: `${alvo.tipo} v${alvo.versao}` });
+  async remove(id: string): Promise<void> {
+    await removerJuridicoDocumento(id);
   },
 };
 

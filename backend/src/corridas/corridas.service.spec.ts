@@ -1,13 +1,19 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CorridasService } from './corridas.service';
 import { Corrida, CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { EmailService } from '../email/email.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 import { TenantsService } from '../tenants/tenants.service';
+import { Role } from '../roles/roles.enum';
+
+const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
+const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN };
+const masterAdmin = { tenantId: undefined, role: Role.MASTER_ADMIN };
 
 // RN-QA-003: testes do fluxo crítico de corridas
 
@@ -31,7 +37,8 @@ const mockCorridasRepo = {
   createQueryBuilder: jest.fn(),
 };
 
-const mockMotoristasRepo = { findOne: jest.fn() };
+const mockMotoristasRepo = { findOne: jest.fn(), increment: jest.fn(), update: jest.fn() };
+const mockPassageirosRepo = { increment: jest.fn(), update: jest.fn() };
 const mockEmailService   = { corridaFinalizada: jest.fn() };
 const mockPricingService = { calculateFare: jest.fn() };
 const mockBillingService = { calculateCommission: jest.fn() };
@@ -46,6 +53,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         CorridasService,
         { provide: getRepositoryToken(Corrida), useValue: mockCorridasRepo },
         { provide: getRepositoryToken(Motorista), useValue: mockMotoristasRepo },
+        { provide: getRepositoryToken(Passageiro), useValue: mockPassageirosRepo },
         { provide: EmailService, useValue: mockEmailService },
         { provide: PricingRulesService, useValue: mockPricingService },
         { provide: BillingPlansService, useValue: mockBillingService },
@@ -56,6 +64,10 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     service = module.get<CorridasService>(CorridasService);
     jest.clearAllMocks();
     mockCorridasRepo.update.mockResolvedValue({ affected: 1 });
+    mockMotoristasRepo.increment.mockResolvedValue({ affected: 1 });
+    mockMotoristasRepo.update.mockResolvedValue({ affected: 1 });
+    mockPassageirosRepo.increment.mockResolvedValue({ affected: 1 });
+    mockPassageirosRepo.update.mockResolvedValue({ affected: 1 });
   });
 
   describe('create', () => {
@@ -199,6 +211,68 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     it('lança BadRequestException ao cancelar corrida já CANCELADA', async () => {
       mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.CANCELADA));
       await expect(service.cancelar('corrida-1', CancelamentoMotivo.PASSAGEIRO_CANCELOU)).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('atualizarStatus — máquina de estados (RN-QA-007)', () => {
+    it('permite SOLICITADA → BUSCANDO_MOTORISTA', async () => {
+      const corrida = makeCorrida(CorridaStatus.SOLICITADA);
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.BUSCANDO_MOTORISTA });
+
+      const result = await service.atualizarStatus('corrida-1', CorridaStatus.BUSCANDO_MOTORISTA, tenantAdmin);
+      expect(result.status).toBe(CorridaStatus.BUSCANDO_MOTORISTA);
+    });
+
+    it('permite MOTORISTA_ACEITO → MOTORISTA_A_CAMINHO', async () => {
+      const corrida = makeCorrida(CorridaStatus.MOTORISTA_ACEITO);
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.MOTORISTA_A_CAMINHO });
+
+      const result = await service.atualizarStatus('corrida-1', CorridaStatus.MOTORISTA_A_CAMINHO, tenantAdmin);
+      expect(result.status).toBe(CorridaStatus.MOTORISTA_A_CAMINHO);
+    });
+
+    it('lança BadRequestException ao tentar pular etapas (SOLICITADA → FINALIZADA)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.SOLICITADA));
+      await expect(
+        service.atualizarStatus('corrida-1', CorridaStatus.FINALIZADA, tenantAdmin),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('lança BadRequestException para MOTORISTA_ACEITO/EM_ANDAMENTO/CANCELADA (devem usar endpoint dedicado)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA));
+      await expect(
+        service.atualizarStatus('corrida-1', CorridaStatus.MOTORISTA_ACEITO, tenantAdmin),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('lança BadRequestException ao tentar retroceder o status', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.MOTORISTA_CHEGOU));
+      await expect(
+        service.atualizarStatus('corrida-1', CorridaStatus.MOTORISTA_A_CAMINHO, tenantAdmin),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('lança ForbiddenException quando a corrida pertence a outro tenant', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.SOLICITADA));
+      await expect(
+        service.atualizarStatus('corrida-1', CorridaStatus.BUSCANDO_MOTORISTA, otherTenantAdmin),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('MASTER_ADMIN sem tenantId consegue atualizar corrida de qualquer tenant', async () => {
+      const corrida = makeCorrida(CorridaStatus.SOLICITADA);
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.BUSCANDO_MOTORISTA });
+
+      const result = await service.atualizarStatus('corrida-1', CorridaStatus.BUSCANDO_MOTORISTA, masterAdmin);
+      expect(result.status).toBe(CorridaStatus.BUSCANDO_MOTORISTA);
     });
   });
 

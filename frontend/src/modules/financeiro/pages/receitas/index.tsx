@@ -13,7 +13,7 @@ const CATEGORIA_LABEL: Record<VeiculoCategoria, string> = {
 };
 
 const METODO_LABEL: Record<PaymentMethod, string> = {
-  CARTAO_CREDITO: "Cartão de Crédito", CARTAO_DEBITO: "Cartão de Débito", PIX: "PIX", DINHEIRO: "Dinheiro", CARTEIRA: "Carteira Digital",
+  CARTAO_CREDITO: "Cartão de Crédito", CARTAO_DEBITO: "Cartão de Débito", PIX: "PIX", DINHEIRO: "Dinheiro", CARTEIRA: "Carteira Digital", BOLETO: "Boleto",
 };
 
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias" | "90 Dias";

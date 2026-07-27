@@ -18,6 +18,19 @@ function labelDaAcao(action: string): string {
   return action;
 }
 
+const TIPO_LABEL: Record<string, string> = {
+  LICENCA: "Licença", AUTORIZACAO: "Autorização", ASSINATURA: "Assinatura",
+  DOCUMENTO: "Documento Jurídico", PROCURACAO: "Procuração", TERMO: "Termos e Políticas",
+};
+
+function labelDaAcaoJuridicoDocumento(action: string): string {
+  const match = /^JURIDICO_([A-Z]+)_(CRIACAO|EDICAO|EXCLUSAO)$/.exec(action);
+  if (!match) return action;
+  const [, tipo, acao] = match;
+  const acaoLabel = acao === "CRIACAO" ? "Criação" : acao === "EDICAO" ? "Alteração" : "Exclusão";
+  return `${acaoLabel} — ${TIPO_LABEL[tipo] ?? tipo}`;
+}
+
 const AuditoriaPage: React.FC = () => {
   const rede = useRedeVisao();
   return (
@@ -30,8 +43,16 @@ const AuditoriaPage: React.FC = () => {
         resource="contracts"
         actionLabels={labelDaAcao}
         defaultModuloLabel="Contratos"
-        exportFileName="auditoria-juridico"
-        emptyMessage="Nenhum evento de auditoria registrado ainda para Contratos. As demais sub-telas (Licenças, Autorizações, Assinaturas, Documentos Jurídicos, Procurações, Termos e Políticas) ainda não têm backend real — ver doc/ROADMAP.md."
+        exportFileName="auditoria-juridico-contratos"
+        emptyMessage="Nenhum evento de auditoria registrado ainda para Contratos."
+      />
+      <AuditoriaConsolidada
+        tenantId={rede.tenantId}
+        resource="juridico_documentos"
+        actionLabels={labelDaAcaoJuridicoDocumento}
+        defaultModuloLabel="Licenças/Autorizações/Assinaturas/Documentos/Procurações/Termos"
+        exportFileName="auditoria-juridico-documentos"
+        emptyMessage="Nenhum evento de auditoria registrado ainda para Licenças, Autorizações, Assinaturas, Documentos Jurídicos, Procurações ou Termos e Políticas."
       />
     </div>
   );

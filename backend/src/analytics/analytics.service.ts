@@ -5,6 +5,14 @@ import { Corrida } from '../corridas/entities/corrida.entity';
 import { MotoristasService } from '../motoristas/motoristas.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { TrackingService } from '../tracking/tracking.service';
+import { Role } from '../roles/roles.enum';
+
+// Chamada interna server-side (não vem de um requester HTTP autenticado): o
+// `tenantId` já chega pra este service pré-resolvido/escopado pelo controller
+// chamador, então usamos um requester "master" só para não re-filtrar aqui —
+// exatamente o mesmo comportamento de antes de PassageirosService/TrackingService
+// passarem a exigir um requester (RN-QA-010/RN-QA-009).
+const INTERNAL_REQUESTER = { role: Role.MASTER_ADMIN, tenantId: undefined };
 
 export interface BarDatum {
   label: string;
@@ -42,8 +50,8 @@ export class AnalyticsService {
   async getExecutivo(tenantId: string | undefined, isMaster: boolean) {
     const [motStats, passStats, online, totaisRow, esperaRow, duracaoRow, porHora, porDia, receitaDia, formasPagamento, comparativoMensal, porCidade, porFranquia] = await Promise.all([
       this.motoristasService.getStats(tenantId),
-      this.passageirosService.getStats(tenantId),
-      this.trackingService.getDriversOnline(tenantId),
+      this.passageirosService.getStats(INTERNAL_REQUESTER, tenantId),
+      this.trackingService.getDriversOnline(INTERNAL_REQUESTER, tenantId),
       this.db.query(
         `SELECT
            COUNT(*)::int as total,
@@ -204,7 +212,7 @@ export class AnalyticsService {
   async getMotoristas(tenantId?: string) {
     const [motStats, online, topFaturamento, topCorridas, topAvaliacoes, avaliacaoRow, aceitacaoRow] = await Promise.all([
       this.motoristasService.getStats(tenantId),
-      this.trackingService.getDriversOnline(tenantId),
+      this.trackingService.getDriversOnline(INTERNAL_REQUESTER, tenantId),
       this.db.query(
         `SELECT m.name as label, COALESCE(SUM(c.valor_motorista),0) as value FROM corridas c JOIN motoristas m ON m.id = c.motorista_id
          WHERE c.status = 'FINALIZADA' AND ($1::uuid IS NULL OR c.tenant_id = $1) GROUP BY m.id, m.name ORDER BY value DESC LIMIT 8`,
@@ -248,7 +256,7 @@ export class AnalyticsService {
 
   async getPassageiros(tenantId?: string) {
     const [passStats, ticketRow, crescimentoRows, faixaRows] = await Promise.all([
-      this.passageirosService.getStats(tenantId),
+      this.passageirosService.getStats(INTERNAL_REQUESTER, tenantId),
       this.db.query(
         `SELECT AVG(valor_total) as media FROM corridas WHERE status = 'FINALIZADA' AND ($1::uuid IS NULL OR tenant_id = $1)`,
         [tenantId ?? null],

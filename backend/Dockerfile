@@ -4,7 +4,9 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci
+RUN apk add --no-cache --virtual .build-deps python3 make g++ \
+  && npm ci \
+  && apk del .build-deps
 
 COPY . .
 RUN npm run build
@@ -20,8 +22,14 @@ ENV NODE_ENV=production
 RUN apk add --no-cache postgresql-client
 
 # apenas dependências de produção
+# python3/make/g++ são necessários temporariamente: o pacote argon2 compila um
+# binário nativo via node-gyp (não há prebuild para linux-musl/alpine) e são
+# removidos depois do install para manter a imagem final enxuta.
 COPY package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN apk add --no-cache --virtual .build-deps python3 make g++ \
+  && npm ci --omit=dev \
+  && apk del .build-deps \
+  && npm cache clean --force
 
 # build compilado
 COPY --from=builder /app/dist ./dist

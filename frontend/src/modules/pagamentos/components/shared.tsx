@@ -148,7 +148,7 @@ export const BoletoStatusBadge: React.FC<{ status: string }> = ({ status }) => {
 };
 
 export const METODO_LABEL: Record<string, string> = {
-  CARTAO_CREDITO: "Cartão de Crédito", CARTAO_DEBITO: "Cartão de Débito", PIX: "PIX", DINHEIRO: "Dinheiro", CARTEIRA: "Carteira Digital",
+  CARTAO_CREDITO: "Cartão de Crédito", CARTAO_DEBITO: "Cartão de Débito", PIX: "PIX", DINHEIRO: "Dinheiro", CARTEIRA: "Carteira Digital", BOLETO: "Boleto",
 };
 
 /** Falhas e Pendências: mensagem descritiva derivada do status real (não há campo de erro textual no Payment). */

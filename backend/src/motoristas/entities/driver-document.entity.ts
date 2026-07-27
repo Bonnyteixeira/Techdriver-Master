@@ -1,35 +1,43 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
 
-export enum DriverDocumentType {
-  CNH = 'CNH',
-  RG = 'RG',
-  CPF = 'CPF',
-  CRLV = 'CRLV',
-  COMPROVANTE_RESIDENCIA = 'COMPROVANTE_RESIDENCIA',
-}
-
 export enum DriverDocumentStatus {
   PENDENTE = 'PENDENTE',
   APROVADO = 'APROVADO',
-  REJEITADO = 'REJEITADO',
+  REPROVADO = 'REPROVADO',
 }
 
+// Documento enviado por (ou em nome de) um motorista para análise — arquivo
+// guardado inline em base64, mesmo padrão de JuridicoDocumento (sem storage
+// de objeto/S3 configurado no projeto ainda). Reaproveita a tabela física
+// `driver_documents` (existia desde a migration inicial com um shape fixo por
+// enum — CNH/RG/CPF/CRLV/COMPROVANTE_RESIDENCIA — nunca consumido por nenhum
+// service; migration 1700000034000 remodela pra referenciar o catálogo
+// dinâmico de DriverDocumentType em vez de um enum fixo).
 @Entity('driver_documents')
 export class DriverDocument {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ name: 'driver_id' })
-  driverId: string;
+  @Column({ name: 'tenant_id' })
+  tenantId: string;
 
-  @Column({ name: 'document_type', type: 'enum', enum: DriverDocumentType })
-  documentType: DriverDocumentType;
+  @Column({ name: 'motorista_id' })
+  motoristaId: string;
 
-  @Column({ name: 'file_url' })
-  fileUrl: string;
+  @Column({ name: 'tipo_documento_id' })
+  tipoDocumentoId: string;
+
+  @Column({ name: 'arquivo_base64', type: 'text', nullable: true })
+  arquivoBase64: string | null;
+
+  @Column({ name: 'arquivo_nome', nullable: true })
+  arquivoNome: string | null;
 
   @Column({ type: 'enum', enum: DriverDocumentStatus, default: DriverDocumentStatus.PENDENTE })
   status: DriverDocumentStatus;
+
+  @Column({ name: 'motivo_reprovacao', nullable: true })
+  motivoReprovacao: string | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

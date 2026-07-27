@@ -192,3 +192,19 @@ export function templateCredenciaisFuncionario(nome: string, login: string, senh
       </p>
     </div>`);
 }
+
+/* ─── Teste de configuração (E-mail Corporativo, Plataforma & Integrações) ── */
+export function templateTesteConfiguracao(remetente: string): string {
+  return base(`
+    <div class="body">
+      <p class="hi">Configuração de e-mail funcionando! ✅</p>
+      <p>Este é um e-mail de teste enviado a partir de <strong>Plataforma &amp; Integrações → E-mail Corporativo</strong>.</p>
+      <p>Se você recebeu esta mensagem, os comunicados automáticos do sistema (redefinição de senha, credenciais de novos franqueados/funcionários, notificações de corrida) serão enviados a partir de:</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+        <tr>
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Remetente configurado</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;font-family:monospace;text-align:right;">${remetente}</td>
+        </tr>
+      </table>
+    </div>`);
+}

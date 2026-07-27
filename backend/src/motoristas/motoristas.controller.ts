@@ -3,7 +3,7 @@ import {
   UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { MotoristasService } from './motoristas.service';
+import { MotoristasService, RequestingUser } from './motoristas.service';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -11,8 +11,11 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
-import { Role } from '../roles/roles.enum';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { MotoristaSatus } from './entities/motorista.entity';
+
+const MOTORISTA_MGMT_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
 @ApiTags('Motoristas')
 @ApiBearerAuth('JWT')
@@ -23,6 +26,7 @@ export class MotoristasController {
   constructor(private readonly motoService: MotoristasService) {}
 
   @Get()
+  @Roles(...MOTORISTA_MGMT_ROLES)
   @ApiOperation({ summary: 'Listar motoristas' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'status', required: false, enum: MotoristaSatus })
@@ -39,16 +43,35 @@ export class MotoristasController {
   }
 
   @Get('stats')
+  @Roles(...MOTORISTA_MGMT_ROLES)
   @ApiOperation({ summary: 'Estatísticas de motoristas' })
   async getStats(@Query('tenantId') tenantId?: string) {
     const data = await this.motoService.getStats(tenantId);
     return { success: true, data };
   }
 
+  @Get('atividades')
+  @Roles(...MOTORISTA_MGMT_ROLES)
+  @ApiOperation({ summary: 'Histórico de atividades dos motoristas' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'motoristaId', required: false })
+  async listActivities(
+    @CurrentUser() user: { role: string; tenantId?: string | null },
+    @Query('tenantId') tenantId?: string,
+    @Query('motoristaId') motoristaId?: string,
+    @Query('page') page = 1,
+    @Query('limit') limit = 50,
+  ) {
+    const scope = ADMIN_ROLES.includes(user.role as any) ? (tenantId || null) : (user.tenantId ?? null);
+    const result = await this.motoService.listActivities(scope, motoristaId, +page, +limit);
+    return { success: true, ...result };
+  }
+
   @Get(':id')
+  @Roles(...MOTORISTA_MGMT_ROLES)
   @ApiOperation({ summary: 'Buscar motorista por ID' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.motoService.findOne(id);
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.findOne(id, user);
     return { success: true, data };
   }
 
@@ -61,41 +84,42 @@ export class MotoristasController {
   }
 
   @Patch(':id')
+  @Roles(...MOTORISTA_MGMT_ROLES)
   @ApiOperation({ summary: 'Atualizar motorista' })
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMotoristaDto) {
-    const data = await this.motoService.update(id, dto);
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMotoristaDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.update(id, dto, user);
     return { success: true, message: 'Motorista atualizado', data };
   }
 
   @Patch(':id/approve')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Aprovar motorista' })
-  async approve(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.motoService.approve(id);
+  async approve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.approve(id, user);
     return { success: true, message: 'Motorista aprovado', data };
   }
 
   @Patch(':id/activate')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Ativar motorista' })
-  async activate(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.motoService.activate(id);
+  async activate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.activate(id, user);
     return { success: true, message: 'Motorista ativado', data };
   }
 
   @Patch(':id/suspend')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Suspender motorista' })
-  async suspend(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason: string }) {
-    const data = await this.motoService.suspend(id, body.reason);
+  async suspend(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason: string }, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.suspend(id, body.reason, user);
     return { success: true, message: 'Motorista suspenso', data };
   }
 
   @Patch(':id/block')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Bloquear motorista' })
-  async block(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason: string }) {
-    const data = await this.motoService.block(id, body.reason);
+  async block(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason: string }, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.block(id, body.reason, user);
     return { success: true, message: 'Motorista bloqueado', data };
   }
 
@@ -105,8 +129,9 @@ export class MotoristasController {
   async setOnlineStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { status: 'ONLINE' | 'OFFLINE' | 'BUSY' },
+    @CurrentUser() user: RequestingUser,
   ) {
-    const data = await this.motoService.setOnlineStatus(id, body.status);
+    const data = await this.motoService.setOnlineStatus(id, body.status, user);
     return { success: true, message: `Motorista ${body.status.toLowerCase()}`, data };
   }
 
@@ -116,17 +141,34 @@ export class MotoristasController {
   async submitDocuments(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { documentType: string; documentUrl: string },
+    @CurrentUser() user: RequestingUser,
   ) {
-    const data = await this.motoService.addDocument(id, body.documentType, body.documentUrl);
+    const data = await this.motoService.addDocument(id, body.documentType, body.documentUrl, user);
     return { success: true, message: 'Documento enviado para análise', data };
+  }
+
+  @Get(':id/categorias')
+  @Roles(...MOTORISTA_MGMT_ROLES)
+  @ApiOperation({ summary: 'Categorias de serviço habilitadas para o motorista' })
+  async getCategorias(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.motoService.getEnabledCategories(id);
+    return { success: true, data };
+  }
+
+  @Patch(':id/categorias')
+  @Roles(...MOTORISTA_MGMT_ROLES)
+  @ApiOperation({ summary: 'Atualizar categorias de serviço habilitadas para o motorista' })
+  async updateCategorias(@Param('id', ParseUUIDPipe) id: string, @Body() patch: Record<string, boolean>, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.updateEnabledCategories(id, patch, user);
+    return { success: true, message: 'Categorias atualizadas', data };
   }
 
   @Delete(':id')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Remover motorista (soft delete)' })
-  async remove(@Param('id', ParseUUIDPipe) id: string) {
-    await this.motoService.softDelete(id);
+  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.motoService.softDelete(id, user);
     return { success: true, message: 'Motorista removido' };
   }
 }

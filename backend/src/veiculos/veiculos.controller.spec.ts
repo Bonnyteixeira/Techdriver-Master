@@ -5,8 +5,10 @@ import { VeiculoCategoria, VeiculoStatus } from './entities/veiculo.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
+const user = { role: Role.TENANT_ADMIN, tenantId: 't1' };
 
 const mockVeiculosService = {
   findAll: jest.fn(),
@@ -39,12 +41,12 @@ describe('VeiculosController', () => {
   });
 
   describe('findAll', () => {
-    it('repassa todos os filtros e paginação numérica', async () => {
+    it('repassa o requester, todos os filtros e paginação numérica', async () => {
       mockVeiculosService.findAll.mockResolvedValue({ data: [{ id: 'v1' }], total: 1 });
 
-      const result = await controller.findAll('t1', 'm1', VeiculoCategoria.SUV, VeiculoStatus.ATIVO, 2 as any, 10 as any);
+      const result = await controller.findAll(user, 't1', 'm1', VeiculoCategoria.SUV, VeiculoStatus.ATIVO, 2 as any, 10 as any);
 
-      expect(mockVeiculosService.findAll).toHaveBeenCalledWith('t1', 'm1', VeiculoCategoria.SUV, VeiculoStatus.ATIVO, 2, 10);
+      expect(mockVeiculosService.findAll).toHaveBeenCalledWith(user, 't1', 'm1', VeiculoCategoria.SUV, VeiculoStatus.ATIVO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'v1' }], total: 1 });
     });
   });
@@ -52,17 +54,17 @@ describe('VeiculosController', () => {
   describe('getStats', () => {
     it('retorna estatísticas envelopadas', async () => {
       mockVeiculosService.getStats.mockResolvedValue({ total: 5 });
-      const result = await controller.getStats('t1');
-      expect(mockVeiculosService.getStats).toHaveBeenCalledWith('t1');
+      const result = await controller.getStats(user, 't1');
+      expect(mockVeiculosService.getStats).toHaveBeenCalledWith(user, 't1');
       expect(result).toEqual({ success: true, data: { total: 5 } });
     });
   });
 
   describe('findOne', () => {
-    it('retorna o veículo encontrado envelopado', async () => {
+    it('retorna o veículo encontrado envelopado, repassando o requester', async () => {
       mockVeiculosService.findOne.mockResolvedValue({ id: 'v1' });
-      const result = await controller.findOne('v1');
-      expect(mockVeiculosService.findOne).toHaveBeenCalledWith('v1');
+      const result = await controller.findOne('v1', user);
+      expect(mockVeiculosService.findOne).toHaveBeenCalledWith('v1', user);
       expect(result).toEqual({ success: true, data: { id: 'v1' } });
     });
   });
@@ -81,8 +83,8 @@ describe('VeiculosController', () => {
     it('atualiza o veículo e envelopa com mensagem de sucesso', async () => {
       const dto = { cor: 'Prata' } as any;
       mockVeiculosService.update.mockResolvedValue({ id: 'v1', ...dto });
-      const result = await controller.update('v1', dto);
-      expect(mockVeiculosService.update).toHaveBeenCalledWith('v1', dto);
+      const result = await controller.update('v1', dto, user);
+      expect(mockVeiculosService.update).toHaveBeenCalledWith('v1', dto, user);
       expect(result).toEqual({ success: true, message: 'Veículo atualizado', data: { id: 'v1', ...dto } });
     });
   });
@@ -90,8 +92,8 @@ describe('VeiculosController', () => {
   describe('activate', () => {
     it('ativa o veículo', async () => {
       mockVeiculosService.activate.mockResolvedValue({ id: 'v1', status: VeiculoStatus.ATIVO });
-      const result = await controller.activate('v1');
-      expect(mockVeiculosService.activate).toHaveBeenCalledWith('v1');
+      const result = await controller.activate('v1', user);
+      expect(mockVeiculosService.activate).toHaveBeenCalledWith('v1', user);
       expect(result).toEqual({ success: true, message: 'Veículo ativado', data: { id: 'v1', status: VeiculoStatus.ATIVO } });
     });
   });
@@ -99,8 +101,8 @@ describe('VeiculosController', () => {
   describe('manutencao', () => {
     it('coloca o veículo em manutenção', async () => {
       mockVeiculosService.setManutencao.mockResolvedValue({ id: 'v1', status: VeiculoStatus.EM_MANUTENCAO });
-      const result = await controller.manutencao('v1');
-      expect(mockVeiculosService.setManutencao).toHaveBeenCalledWith('v1');
+      const result = await controller.manutencao('v1', user);
+      expect(mockVeiculosService.setManutencao).toHaveBeenCalledWith('v1', user);
       expect(result).toEqual({ success: true, message: 'Veículo em manutenção', data: { id: 'v1', status: VeiculoStatus.EM_MANUTENCAO } });
     });
   });
@@ -108,8 +110,8 @@ describe('VeiculosController', () => {
   describe('block', () => {
     it('bloqueia o veículo repassando o motivo', async () => {
       mockVeiculosService.block.mockResolvedValue({ id: 'v1', status: VeiculoStatus.BLOQUEADO });
-      const result = await controller.block('v1', { reason: 'documentação irregular' });
-      expect(mockVeiculosService.block).toHaveBeenCalledWith('v1', 'documentação irregular');
+      const result = await controller.block('v1', { reason: 'documentação irregular' }, user);
+      expect(mockVeiculosService.block).toHaveBeenCalledWith('v1', 'documentação irregular', user);
       expect(result).toEqual({ success: true, message: 'Veículo bloqueado', data: { id: 'v1', status: VeiculoStatus.BLOQUEADO } });
     });
   });
@@ -117,8 +119,8 @@ describe('VeiculosController', () => {
   describe('vincular', () => {
     it('vincula o veículo ao motorista informado', async () => {
       mockVeiculosService.vincularMotorista.mockResolvedValue({ id: 'v1', motoristaId: 'm1' });
-      const result = await controller.vincular('v1', 'm1');
-      expect(mockVeiculosService.vincularMotorista).toHaveBeenCalledWith('v1', 'm1');
+      const result = await controller.vincular('v1', 'm1', user);
+      expect(mockVeiculosService.vincularMotorista).toHaveBeenCalledWith('v1', 'm1', user);
       expect(result).toEqual({ success: true, message: 'Veículo vinculado ao motorista', data: { id: 'v1', motoristaId: 'm1' } });
     });
   });

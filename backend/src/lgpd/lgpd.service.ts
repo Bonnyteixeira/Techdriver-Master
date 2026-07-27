@@ -1,8 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { ConsentRecord } from './entities/consent-record.entity';
-import { LgpdRequest, LgpdRequestType } from './entities/lgpd-request.entity';
+import { LgpdRequest, LgpdRequestType, LgpdRequestStatus } from './entities/lgpd-request.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 @Injectable()
@@ -77,12 +77,51 @@ export class LgpdService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
+  async findRequestById(id: string): Promise<LgpdRequest> {
+    const req = await this.requestRepo.findOne({ where: { id } });
+    if (!req) throw new NotFoundException('Solicitação LGPD não encontrada');
+    return req;
+  }
+
+  async updateRequestStatus(
+    id: string,
+    respondedByUserId: string,
+    status?: LgpdRequestStatus,
+    responseNotes?: string,
+  ): Promise<LgpdRequest> {
+    const req = await this.findRequestById(id);
+    if (status) req.status = status;
+    if (responseNotes !== undefined) req.responseNotes = responseNotes;
+    if (status && status !== LgpdRequestStatus.PENDENTE) req.respondedAt = new Date();
+    const saved = await this.requestRepo.save(req);
+    void this.auditLogsService.log({
+      tenantId: req.tenantId,
+      userId: respondedByUserId,
+      action: 'LGPD_REQUEST_UPDATED',
+      resource: 'lgpd_requests',
+      resourceId: saved.id,
+    });
+    return saved;
+  }
+
   // ─── §Portabilidade — RN-LGPD-004 ──────────────────────────────────────────
+  // O titular pode ser um usuário administrativo (tabela users) OU um motorista/
+  // passageiro (tabelas próprias, sem conta em users) — recordConsent já é chamado
+  // com o id de qualquer uma das três, então export/anonimização precisam checar
+  // as três em vez de assumir só `users`.
 
   async exportUserData(userId: string, tenantId?: string): Promise<Record<string, unknown>> {
-    const [user, consents, requests] = await Promise.allSettled([
+    const [user, motorista, passageiro, consents, requests] = await Promise.allSettled([
       this.dataSource.query(
         `SELECT id, name, email, phone, role, status, created_at FROM users WHERE id = $1`,
+        [userId],
+      ),
+      this.dataSource.query(
+        `SELECT id, name, email, phone, cpf, status, created_at FROM motoristas WHERE id = $1`,
+        [userId],
+      ),
+      this.dataSource.query(
+        `SELECT id, name, email, phone, cpf, status, created_at FROM passageiros WHERE id = $1`,
         [userId],
       ),
       this.consentRepo.find({ where: { userId } }),
@@ -97,9 +136,13 @@ export class LgpdService {
       resourceId: userId,
     });
 
+    const first = (r: PromiseSettledResult<unknown[]>) => (r.status === 'fulfilled' ? (r.value[0] ?? null) : null);
+
     return {
       exportedAt: new Date().toISOString(),
-      user: user.status === 'fulfilled' ? user.value[0] ?? null : null,
+      user: first(user),
+      motorista: first(motorista),
+      passageiro: first(passageiro),
       consents: consents.status === 'fulfilled' ? consents.value : [],
       lgpdRequests: requests.status === 'fulfilled' ? requests.value : [],
     };
@@ -109,12 +152,12 @@ export class LgpdService {
 
   async anonymizeUser(userId: string, tenantId?: string): Promise<void> {
     const anon = `ANONIMIZADO_${userId.slice(0, 8)}`;
-    await this.dataSource.query(
-      `UPDATE users
-         SET name = $1, email = $2, phone = NULL
-       WHERE id = $3`,
-      [anon, `${anon}@excluido.invalid`, userId],
-    );
+    const email = `${anon}@excluido.invalid`;
+    await Promise.all([
+      this.dataSource.query(`UPDATE users SET name = $1, email = $2, phone = NULL WHERE id = $3`, [anon, email, userId]),
+      this.dataSource.query(`UPDATE motoristas SET name = $1, email = $2, phone = NULL WHERE id = $3`, [anon, email, userId]),
+      this.dataSource.query(`UPDATE passageiros SET name = $1, email = $2, phone = NULL WHERE id = $3`, [anon, email, userId]),
+    ]);
     void this.auditLogsService.log({
       tenantId,
       userId,

@@ -5,12 +5,18 @@ import { CreateGeofenceDto, UpdateGeofenceDto } from './dto/geofence.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Role } from '../roles/roles.enum';
+
+// Cercas geográficas são configuração operacional de tenant/rede — sem DRIVER/PASSENGER.
+const GEOFENCE_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 
 @ApiTags('Cercas Geográficas')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@Roles(...GEOFENCE_ROLES)
 @RequireModule('cercas-geograficas')
 @Controller('geofences')
 export class GeofencesController {
@@ -18,14 +24,14 @@ export class GeofencesController {
 
   @Get()
   @ApiQuery({ name: 'tenantId', required: false })
-  async list(@Query('tenantId') tenantId?: string) {
-    const data = await this.svc.list(tenantId);
+  async list(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.list(user, tenantId);
     return { success: true, data };
   }
 
   @Get(':id')
-  async get(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.svc.get(id);
+  async get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { role: string; tenantId?: string | null }) {
+    const data = await this.svc.get(id, user);
     return { success: true, data };
   }
 

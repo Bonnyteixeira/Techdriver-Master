@@ -8,87 +8,107 @@ import { FraudStatus } from './entities/security-fraud.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+interface RequestingUser { sub?: string; role: Role; tenantId?: string | null }
+
+const SECURITY_MGMT_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
 @ApiTags('Segurança & Risco')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@Roles(...SECURITY_MGMT_ROLES)
 @RequireModule('seguranca')
 @Controller('security')
 export class SecurityController {
   constructor(private readonly svc: SecurityService) {}
 
+  // Matriz (ADMIN_ROLES) opera em nome de qualquer franquia via :tenantId; franquia
+  // sempre travada no próprio tenant do token — mesmo padrão de hr/accounting/marketing.
+  private resolveScope(user: RequestingUser, tenantIdParam?: string): string | undefined {
+    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || undefined;
+    return user.tenantId ?? undefined;
+  }
+
   // ─── Advertência (auditoria) ───────────────────────────────────────────
   @Post(':tenantId/warnings')
-  async warn(@Param('tenantId') t: string, @Body() body: { modulo: string; registroAfetado: string }, @CurrentUser('sub') u?: string) {
-    await this.svc.warn(t, u, body.modulo, body.registroAfetado);
+  async warn(@Param('tenantId') t: string, @Body() body: { modulo: string; registroAfetado: string }, @CurrentUser() user: RequestingUser) {
+    await this.svc.warn(this.resolveScope(user, t) as string, user.sub, body.modulo, body.registroAfetado);
     return { success: true, message: 'Advertência registrada' };
   }
 
   // ─── Central de Ocorrências ─────────────────────────────────────────────
   @Get('occurrences') @ApiQuery({ name: 'tenantId', required: false })
-  listOccurrences(@Query('tenantId') t?: string) { return this.svc.listOccurrences(t).then((data) => ({ success: true, data })); }
+  listOccurrences(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.listOccurrences(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/occurrences')
-  createOccurrence(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.createOccurrence(t, dto, u).then((data) => ({ success: true, message: 'Ocorrência registrada', data })); }
+  createOccurrence(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.createOccurrence(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Ocorrência registrada', data })); }
   @Patch('occurrences/:id/status')
-  updateOccurrenceStatus(@Param('id') id: string, @Body('status') status: OccurrenceStatus, @CurrentUser('sub') u?: string) { return this.svc.updateOccurrenceStatus(id, status, u).then((data) => ({ success: true, message: 'Status atualizado', data })); }
+  updateOccurrenceStatus(@Param('id') id: string, @Body('status') status: OccurrenceStatus, @CurrentUser() user: RequestingUser) { return this.svc.updateOccurrenceStatus(id, status, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Status atualizado', data })); }
 
   // ─── Gestão de Incidentes ───────────────────────────────────────────────
   @Get('incidents') @ApiQuery({ name: 'tenantId', required: false })
-  listIncidents(@Query('tenantId') t?: string) { return this.svc.listIncidents(t).then((data) => ({ success: true, data })); }
+  listIncidents(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.listIncidents(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/incidents')
-  createIncident(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.createIncident(t, dto, u).then((data) => ({ success: true, message: 'Incidente criado', data })); }
+  createIncident(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.createIncident(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Incidente criado', data })); }
   @Patch('incidents/:id/etapa')
-  advanceIncident(@Param('id') id: string, @Body('etapa') etapa: IncidentStage, @CurrentUser('sub') u?: string) { return this.svc.advanceIncidentStage(id, etapa, u).then((data) => ({ success: true, message: 'Incidente avançou de etapa', data })); }
+  advanceIncident(@Param('id') id: string, @Body('etapa') etapa: IncidentStage, @CurrentUser() user: RequestingUser) { return this.svc.advanceIncidentStage(id, etapa, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Incidente avançou de etapa', data })); }
 
   // ─── Monitoramento de Risco ─────────────────────────────────────────────
   @Get('risk-overlay') @ApiQuery({ name: 'alvoTipo', required: true }) @ApiQuery({ name: 'tenantId', required: false })
-  listRiskOverlay(@Query('alvoTipo') alvoTipo: RiskTarget, @Query('tenantId') t?: string) { return this.svc.listRiskOverlay(alvoTipo, t).then((data) => ({ success: true, data })); }
+  listRiskOverlay(@CurrentUser() user: RequestingUser, @Query('alvoTipo') alvoTipo: RiskTarget, @Query('tenantId') t?: string) { return this.svc.listRiskOverlay(alvoTipo, this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Patch('risk-overlay/:alvoTipo/:alvoId')
-  setMonitorando(@Param('alvoTipo') alvoTipo: RiskTarget, @Param('alvoId') alvoId: string, @Body() body: { tenantId: string; monitorando: boolean }, @CurrentUser('sub') u?: string) {
-    return this.svc.setMonitorando(alvoTipo, alvoId, body.tenantId, body.monitorando, u).then((data) => ({ success: true, message: 'Monitoramento atualizado', data }));
+  setMonitorando(@Param('alvoTipo') alvoTipo: RiskTarget, @Param('alvoId') alvoId: string, @Body() body: { tenantId: string; monitorando: boolean }, @CurrentUser() user: RequestingUser) {
+    return this.svc.setMonitorando(alvoTipo, alvoId, this.resolveScope(user, body.tenantId) as string, body.monitorando, user.sub).then((data) => ({ success: true, message: 'Monitoramento atualizado', data }));
   }
 
   // ─── Central de Fraudes ─────────────────────────────────────────────────
   @Get('frauds') @ApiQuery({ name: 'tenantId', required: false })
-  listFrauds(@Query('tenantId') t?: string) { return this.svc.listFrauds(t).then((data) => ({ success: true, data })); }
+  listFrauds(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.listFrauds(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/frauds')
-  createFraud(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.createFraud(t, dto, u).then((data) => ({ success: true, message: 'Fraude registrada', data })); }
+  createFraud(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.createFraud(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Fraude registrada', data })); }
   @Patch('frauds/:id/status')
-  updateFraudStatus(@Param('id') id: string, @Body('status') status: FraudStatus, @CurrentUser('sub') u?: string) { return this.svc.updateFraudStatus(id, status, u).then((data) => ({ success: true, message: 'Status atualizado', data })); }
+  updateFraudStatus(@Param('id') id: string, @Body('status') status: FraudStatus, @CurrentUser() user: RequestingUser) { return this.svc.updateFraudStatus(id, status, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Status atualizado', data })); }
 
   // ─── Bloqueios ───────────────────────────────────────────────────────────
   @Get('blocks') @ApiQuery({ name: 'tenantId', required: false })
-  listBlocks(@Query('tenantId') t?: string) { return this.svc.listBlocks(t).then((data) => ({ success: true, data })); }
+  listBlocks(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.listBlocks(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/blocks')
-  createBlock(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.createBlock(t, dto, u).then((data) => ({ success: true, message: 'Bloqueio registrado', data })); }
+  createBlock(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.createBlock(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Bloqueio registrado', data })); }
   @Patch('blocks/:id/desbloquear')
-  unblock(@Param('id') id: string, @CurrentUser('sub') u?: string) { return this.svc.unblock(id, u).then((data) => ({ success: true, message: 'Desbloqueado', data })); }
+  unblock(@Param('id') id: string, @CurrentUser() user: RequestingUser) { return this.svc.unblock(id, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Desbloqueado', data })); }
 
   // ─── Botões de Pânico ────────────────────────────────────────────────────
   @Get('panic') @ApiQuery({ name: 'tenantId', required: false })
-  listPanic(@Query('tenantId') t?: string) { return this.svc.listPanicEvents(t).then((data) => ({ success: true, data })); }
+  listPanic(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.listPanicEvents(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
+
+  // Quem aciona o pânico é a própria vítima em campo (motorista/passageiro durante uma
+  // corrida) — por isso essa rota, e só ela, também libera DRIVER/PASSENGER, mas
+  // sempre restrito ao próprio tenant (nunca aciona pânico "em nome" de outra franquia).
   @Post(':tenantId/panic')
-  triggerPanic(@Param('tenantId') t: string, @Body() dto: any) { return this.svc.triggerPanic(t, dto).then((data) => ({ success: true, message: 'Pânico acionado', data })); }
+  @Roles(...SECURITY_MGMT_ROLES, Role.DRIVER, Role.PASSENGER)
+  triggerPanic(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.triggerPanic(this.resolveScope(user, t) as string, dto).then((data) => ({ success: true, message: 'Pânico acionado', data })); }
+
   @Patch('panic/:id/reconhecer')
-  acknowledgePanic(@Param('id') id: string, @CurrentUser('sub') u?: string) { return this.svc.acknowledgePanic(id, u).then((data) => ({ success: true, message: 'Pânico reconhecido', data })); }
+  acknowledgePanic(@Param('id') id: string, @CurrentUser() user: RequestingUser) { return this.svc.acknowledgePanic(id, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Pânico reconhecido', data })); }
   @Patch('panic/:id/encerrar')
-  closePanic(@Param('id') id: string, @CurrentUser('sub') u?: string) { return this.svc.closePanic(id, u).then((data) => ({ success: true, message: 'Pânico encerrado', data })); }
+  closePanic(@Param('id') id: string, @CurrentUser() user: RequestingUser) { return this.svc.closePanic(id, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Pânico encerrado', data })); }
 
   // ─── Áreas de Risco ─────────────────────────────────────────────────────
   @Get('risk-areas') @ApiQuery({ name: 'tenantId', required: false })
-  listRiskAreas(@Query('tenantId') t?: string) { return this.svc.listRiskAreas(t).then((data) => ({ success: true, data })); }
+  listRiskAreas(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.listRiskAreas(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/risk-areas')
-  createRiskArea(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.createRiskArea(t, dto, u).then((data) => ({ success: true, message: 'Área de risco criada', data })); }
+  createRiskArea(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.createRiskArea(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Área de risco criada', data })); }
   @Patch('risk-areas/:id')
-  updateRiskArea(@Param('id') id: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.updateRiskArea(id, dto, u).then((data) => ({ success: true, message: 'Área de risco atualizada', data })); }
+  updateRiskArea(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.updateRiskArea(id, dto, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Área de risco atualizada', data })); }
   @Delete('risk-areas/:id')
-  async removeRiskArea(@Param('id') id: string, @CurrentUser('sub') u?: string) { await this.svc.removeRiskArea(id, u); return { success: true, message: 'Área de risco removida' }; }
+  async removeRiskArea(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.removeRiskArea(id, this.resolveScope(user), user.sub); return { success: true, message: 'Área de risco removida' }; }
 
   // ─── Regras de Segurança ────────────────────────────────────────────────
   @Get('rules/:tenantId')
-  getRules(@Param('tenantId') t: string) { return this.svc.getRules(t).then((data) => ({ success: true, data })); }
+  getRules(@Param('tenantId') t: string, @CurrentUser() user: RequestingUser) { return this.svc.getRules(this.resolveScope(user, t) as string).then((data) => ({ success: true, data })); }
   @Patch('rules/:tenantId')
-  updateRules(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser('sub') u?: string) { return this.svc.updateRules(t, dto, u).then((data) => ({ success: true, message: 'Regras atualizadas', data })); }
+  updateRules(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.updateRules(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Regras atualizadas', data })); }
 }

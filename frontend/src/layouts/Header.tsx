@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getFormattedDateTime } from '../utils/dateUtils';
-import { User, LogOut, ChevronDown, Sun, Moon } from 'lucide-react';
+import { User, LogOut, ChevronDown, Sun, Moon, Palette } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -128,6 +128,19 @@ const Header: React.FC = () => {
                   <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">{user?.email ?? "—"}</p>
                 </div>
               </div>
+
+              {/* Minha Marca — identidade visual da própria franquia (TENANT_ADMIN); Matriz não tem tenant próprio */}
+              {user?.tenantId && (
+                <div className="p-1.5 border-b border-neutral-100 dark:border-neutral-800">
+                  <button
+                    onClick={() => { setMenuAberto(false); navigate('/minha-marca'); }}
+                    className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-white/5 transition-all font-medium text-sm"
+                  >
+                    <Palette size={15} />
+                    <span>Minha Marca</span>
+                  </button>
+                </div>
+              )}
 
               {/* Encerrar Sessão */}
               <div className="p-1.5">

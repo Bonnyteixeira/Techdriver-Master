@@ -5,7 +5,8 @@ export type PaymentMethod =
   | "CARTAO_DEBITO"
   | "PIX"
   | "DINHEIRO"
-  | "CARTEIRA";
+  | "CARTEIRA"
+  | "BOLETO";
 
 export type PaymentStatus =
   | "PENDENTE"
@@ -32,6 +33,9 @@ export interface Payment {
   pixPayload: string | null;
   pixQrCode: string | null;
   refundReason: string | null;
+  boletoUrl: string | null;
+  boletoLinhaDigitavel: string | null;
+  boletoVencimento: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -39,6 +43,7 @@ export interface Payment {
 export async function listarPagamentos(params?: {
   tenantId?: string;
   status?: PaymentStatus;
+  method?: PaymentMethod;
   page?: number;
   limit?: number;
 }): Promise<{ data: Payment[]; meta: object }> {

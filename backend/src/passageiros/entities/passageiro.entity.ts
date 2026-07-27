@@ -42,6 +42,11 @@ export class Passageiro {
   @Column({ name: 'total_rides', default: 0 })
   totalRides: number;
 
+  // Preenchido por CorridasService.finalizar() — última corrida concluída
+  // pelo passageiro (mesmo padrão em Motorista.lastRideAt).
+  @Column({ name: 'last_ride_at', type: 'timestamp', nullable: true })
+  lastRideAt: Date | null;
+
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   balance: number;
 

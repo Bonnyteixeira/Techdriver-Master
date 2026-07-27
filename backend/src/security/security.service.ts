@@ -56,8 +56,9 @@ export class SecurityService {
     return nova;
   }
 
-  async updateOccurrenceStatus(id: string, status: OccurrenceStatus, userId?: string): Promise<SecurityOccurrence> {
-    const atual = await this.occurrenceRepo.findOne({ where: { id } });
+  async updateOccurrenceStatus(id: string, status: OccurrenceStatus, scopeTenantId: string | undefined, userId?: string): Promise<SecurityOccurrence> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const atual = await this.occurrenceRepo.findOne({ where: where as any });
     if (!atual) throw new NotFoundException('Ocorrência não encontrada');
     await this.occurrenceRepo.update(id, { status });
     await this.audit(atual.tenantId, userId, `SECURITY_OCORRENCIA_STATUS_${status}`, id);
@@ -78,8 +79,9 @@ export class SecurityService {
     return novo;
   }
 
-  async advanceIncidentStage(id: string, etapa: IncidentStage, userId?: string): Promise<SecurityIncident> {
-    const atual = await this.incidentRepo.findOne({ where: { id } });
+  async advanceIncidentStage(id: string, etapa: IncidentStage, scopeTenantId: string | undefined, userId?: string): Promise<SecurityIncident> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const atual = await this.incidentRepo.findOne({ where: where as any });
     if (!atual) throw new NotFoundException('Incidente não encontrado');
     await this.incidentRepo.update(id, { etapa });
     await this.audit(atual.tenantId, userId, `SECURITY_INCIDENTE_ETAPA_${etapa}`, id);
@@ -117,8 +119,9 @@ export class SecurityService {
     return nova;
   }
 
-  async updateFraudStatus(id: string, status: FraudStatus, userId?: string): Promise<SecurityFraud> {
-    const atual = await this.fraudRepo.findOne({ where: { id } });
+  async updateFraudStatus(id: string, status: FraudStatus, scopeTenantId: string | undefined, userId?: string): Promise<SecurityFraud> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const atual = await this.fraudRepo.findOne({ where: where as any });
     if (!atual) throw new NotFoundException('Fraude não encontrada');
     await this.fraudRepo.update(id, { status });
     await this.audit(atual.tenantId, userId, `SECURITY_FRAUDE_STATUS_${status}`, id);
@@ -139,8 +142,9 @@ export class SecurityService {
     return novo;
   }
 
-  async unblock(id: string, userId?: string): Promise<SecurityBlock> {
-    const atual = await this.blockRepo.findOne({ where: { id } });
+  async unblock(id: string, scopeTenantId: string | undefined, userId?: string): Promise<SecurityBlock> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const atual = await this.blockRepo.findOne({ where: where as any });
     if (!atual) throw new NotFoundException('Bloqueio não encontrado');
     await this.blockRepo.update(id, { ativo: false, encerradoEm: new Date() });
     await this.audit(atual.tenantId, userId, 'SECURITY_DESBLOQUEIO', id);
@@ -161,16 +165,18 @@ export class SecurityService {
     return novo;
   }
 
-  async acknowledgePanic(id: string, userId?: string): Promise<SecurityPanicEvent> {
-    const atual = await this.panicRepo.findOne({ where: { id } });
+  async acknowledgePanic(id: string, scopeTenantId: string | undefined, userId?: string): Promise<SecurityPanicEvent> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const atual = await this.panicRepo.findOne({ where: where as any });
     if (!atual) throw new NotFoundException('Evento de pânico não encontrado');
     await this.panicRepo.update(id, { status: PanicStatus.RECONHECIDO, reconhecidoPor: userId ?? null, reconhecidoEm: new Date() });
     await this.audit(atual.tenantId, userId, 'SECURITY_PANICO_RECONHECIDO', id);
     return this.panicRepo.findOne({ where: { id } }) as Promise<SecurityPanicEvent>;
   }
 
-  async closePanic(id: string, userId?: string): Promise<SecurityPanicEvent> {
-    const atual = await this.panicRepo.findOne({ where: { id } });
+  async closePanic(id: string, scopeTenantId: string | undefined, userId?: string): Promise<SecurityPanicEvent> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const atual = await this.panicRepo.findOne({ where: where as any });
     if (!atual) throw new NotFoundException('Evento de pânico não encontrado');
     await this.panicRepo.update(id, { status: PanicStatus.ENCERRADO });
     await this.audit(atual.tenantId, userId, 'SECURITY_PANICO_ENCERRADO', id);
@@ -191,16 +197,18 @@ export class SecurityService {
     return nova;
   }
 
-  async updateRiskArea(id: string, dto: Partial<SecurityRiskArea>, userId?: string): Promise<SecurityRiskArea> {
-    const atual = await this.riskAreaRepo.findOne({ where: { id } });
+  async updateRiskArea(id: string, dto: Partial<SecurityRiskArea>, scopeTenantId: string | undefined, userId?: string): Promise<SecurityRiskArea> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const atual = await this.riskAreaRepo.findOne({ where: where as any });
     if (!atual) throw new NotFoundException('Área de risco não encontrada');
     await this.riskAreaRepo.update(id, dto);
     await this.audit(atual.tenantId, userId, 'SECURITY_AREA_RISCO_EDICAO', id);
     return this.riskAreaRepo.findOne({ where: { id } }) as Promise<SecurityRiskArea>;
   }
 
-  async removeRiskArea(id: string, userId?: string): Promise<void> {
-    const atual = await this.riskAreaRepo.findOne({ where: { id } });
+  async removeRiskArea(id: string, scopeTenantId: string | undefined, userId?: string): Promise<void> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const atual = await this.riskAreaRepo.findOne({ where: where as any });
     if (!atual) throw new NotFoundException('Área de risco não encontrada');
     await this.riskAreaRepo.delete(id);
     await this.audit(atual.tenantId, userId, 'SECURITY_AREA_RISCO_EXCLUSAO', id);

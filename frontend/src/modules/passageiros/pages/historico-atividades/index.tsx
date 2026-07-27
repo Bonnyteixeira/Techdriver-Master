@@ -14,7 +14,11 @@ const TIPO_CFG: Record<TipoAtividade, { label: string; icon: React.ReactNode; cl
   SUSPENSAO: { label: "Suspensão", icon: <AlertTriangle size={13} />, cls: "text-amber-300 bg-amber-500/10 border-amber-800/40" },
   USO_CUPOM: { label: "Uso de Cupom", icon: <Ticket size={13} />, cls: "text-purple-300 bg-purple-500/10 border-purple-800/40" },
   AVALIACAO_RECEBIDA: { label: "Avaliação Recebida", icon: <CheckCircle2 size={13} />, cls: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" },
+  APROVACAO: { label: "Aprovação", icon: <CheckCircle2 size={13} />, cls: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" },
+  ADVERTENCIA: { label: "Advertência", icon: <AlertTriangle size={13} />, cls: "text-amber-300 bg-amber-500/10 border-amber-800/40" },
 };
+
+const CFG_PADRAO = { label: "Atividade", icon: <FileEdit size={13} />, cls: "text-neutral-300 bg-neutral-800 border-neutral-700" };
 
 const PERIODOS = ["Todos", "Hoje", "7 Dias", "30 Dias"] as const;
 
@@ -30,7 +34,7 @@ const HistoricoAtividades: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([atividadesPassageirosService.list(), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
+    Promise.all([atividadesPassageirosService.list(rede.tenantId), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
       .then(([lista, res]) => { setAtividades(lista); setPassageiros(res.data); })
       .finally(() => setLoading(false));
   }, [rede.tenantId]);
@@ -87,7 +91,7 @@ const HistoricoAtividades: React.FC = () => {
         ) : (
           <ol className="space-y-0">
             {filtradas.map((a, idx) => {
-              const cfg = TIPO_CFG[a.tipo];
+              const cfg = TIPO_CFG[a.tipo] ?? CFG_PADRAO;
               return (
                 <li key={a.id} className="relative flex gap-3 pb-5 pl-1 last:pb-0">
                   {idx < filtradas.length - 1 && <span className="absolute left-[15px] top-6 h-full w-px bg-neutral-800" />}

@@ -1,19 +1,26 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { HrService } from './hr.service';
+import { HrService, RequestingUser } from './hr.service';
 import { CreateHrDepartmentDto, UpdateHrDepartmentDto } from './dto/hr-department.dto';
 import { CreateHrFuncaoDto, UpdateHrFuncaoDto } from './dto/hr-funcao.dto';
 import { CreateHrEmployeeDto, UpdateHrEmployeeDto } from './dto/hr-employee.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES } from '../roles/roles.enum';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+// RH lida com dados sensíveis (CPF, provisionamento de login, reset de senha) — restrito
+// à Matriz (ADMIN_ROLES, sem FINANCIAL_ADMIN/AUDITOR_ADMIN que não administram RH) e aos
+// papéis de gestão da própria franquia. DRIVER/PASSENGER nunca têm acesso a este módulo.
+const HR_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 
 @ApiTags('Recursos Humanos')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@Roles(...HR_ROLES)
 @RequireModule('recursos-humanos')
 @Controller('hr')
 export class HrController {
@@ -22,8 +29,8 @@ export class HrController {
   // Matriz (ADMIN_ROLES) pode operar em nome de uma franquia específica passando
   // ?tenantId= ou omitir para o escopo de rede/Matriz (tenantId null). Papel de
   // franquia sempre travado no próprio tenant do token.
-  private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
-    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || null;
+  private resolveScope(user: RequestingUser, tenantIdParam?: string): string | null {
+    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || null;
     return user.tenantId ?? null;
   }
 
@@ -31,7 +38,7 @@ export class HrController {
 
   @Get('departamentos')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listDepartments(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listDepartments(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const scope = this.resolveScope(user, tenantId);
     const data = await this.svc.listDepartments(scope ?? undefined);
     return { success: true, data };
@@ -41,7 +48,7 @@ export class HrController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createDepartment(
     @Body() dto: CreateHrDepartmentDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.createDepartment(this.resolveScope(user, tenantId), dto, user.sub);
@@ -49,14 +56,14 @@ export class HrController {
   }
 
   @Patch('departamentos/:id')
-  async updateDepartment(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHrDepartmentDto, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.updateDepartment(id, dto, userId);
+  async updateDepartment(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHrDepartmentDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.updateDepartment(id, dto, user);
     return { success: true, message: 'Departamento atualizado', data };
   }
 
   @Delete('departamentos/:id')
-  async removeDepartment(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeDepartment(id, userId);
+  async removeDepartment(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removeDepartment(id, user);
     return { success: true, message: 'Departamento removido' };
   }
 
@@ -64,7 +71,7 @@ export class HrController {
 
   @Get('funcoes')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listFuncoes(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listFuncoes(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const scope = this.resolveScope(user, tenantId);
     const data = await this.svc.listFuncoes(scope ?? undefined);
     return { success: true, data };
@@ -74,7 +81,7 @@ export class HrController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createFuncao(
     @Body() dto: CreateHrFuncaoDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.createFuncao(this.resolveScope(user, tenantId), dto, user.sub);
@@ -82,20 +89,20 @@ export class HrController {
   }
 
   @Patch('funcoes/:id')
-  async updateFuncao(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHrFuncaoDto, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.updateFuncao(id, dto, userId);
+  async updateFuncao(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHrFuncaoDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.updateFuncao(id, dto, user);
     return { success: true, message: 'Função atualizada', data };
   }
 
   @Post('funcoes/:id/duplicate')
-  async duplicateFuncao(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.duplicateFuncao(id, userId);
+  async duplicateFuncao(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.duplicateFuncao(id, user);
     return { success: true, message: 'Função duplicada com sucesso', data };
   }
 
   @Delete('funcoes/:id')
-  async removeFuncao(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeFuncao(id, userId);
+  async removeFuncao(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removeFuncao(id, user);
     return { success: true, message: 'Função removida' };
   }
 
@@ -103,15 +110,15 @@ export class HrController {
 
   @Get('funcionarios')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listEmployees(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listEmployees(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const scope = this.resolveScope(user, tenantId);
     const data = await this.svc.listEmployees(scope ?? undefined);
     return { success: true, data };
   }
 
   @Get('funcionarios/:id')
-  async getEmployee(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.svc.getEmployee(id);
+  async getEmployee(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.getEmployee(id, user);
     return { success: true, data };
   }
 
@@ -119,7 +126,7 @@ export class HrController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createEmployee(
     @Body() dto: CreateHrEmployeeDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const { employee, senhaGerada } = await this.svc.createEmployee(this.resolveScope(user, tenantId), dto, user.sub);
@@ -127,38 +134,38 @@ export class HrController {
   }
 
   @Patch('funcionarios/:id')
-  async updateEmployee(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHrEmployeeDto, @CurrentUser('sub') userId: string) {
-    const { employee, senhaGerada } = await this.svc.updateEmployee(id, dto, userId);
+  async updateEmployee(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHrEmployeeDto, @CurrentUser() user: RequestingUser) {
+    const { employee, senhaGerada } = await this.svc.updateEmployee(id, dto, user);
     return { success: true, message: 'Funcionário atualizado', data: { ...employee, senhaGerada } };
   }
 
   @Delete('funcionarios/:id')
-  async removeEmployee(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeEmployee(id, userId);
+  async removeEmployee(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removeEmployee(id, user);
     return { success: true, message: 'Funcionário removido' };
   }
 
   @Post('funcionarios/:id/bloquear')
-  async bloquear(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.bloquearAcesso(id, userId);
+  async bloquear(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.bloquearAcesso(id, user);
     return { success: true, message: 'Acesso bloqueado', data };
   }
 
   @Post('funcionarios/:id/desbloquear')
-  async desbloquear(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.desbloquearAcesso(id, userId);
+  async desbloquear(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.desbloquearAcesso(id, user);
     return { success: true, message: 'Acesso desbloqueado', data };
   }
 
   @Post('funcionarios/:id/resetar-senha')
-  async resetarSenha(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const { employee, senhaGerada } = await this.svc.resetarSenha(id, userId);
+  async resetarSenha(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const { employee, senhaGerada } = await this.svc.resetarSenha(id, user);
     return { success: true, message: 'Senha redefinida e enviada por e-mail', data: { ...employee, senhaGerada } };
   }
 
   @Post('funcionarios/:id/reenviar-credenciais')
-  async reenviarCredenciais(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const { employee, senhaGerada } = await this.svc.reenviarCredenciais(id, userId);
+  async reenviarCredenciais(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const { employee, senhaGerada } = await this.svc.reenviarCredenciais(id, user);
     return { success: true, message: 'Credenciais reenviadas por e-mail', data: { ...employee, senhaGerada } };
   }
 }

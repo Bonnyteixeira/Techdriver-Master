@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, Clock, ShieldX, Star, UserPlus, Users, Zap } from "lucide-react";
+import { AlertCircle, CheckCircle2, ShieldX, Star, UserPlus, Users, Zap } from "lucide-react";
 import { estatisticasPassageiros, listarPassageiros, Passageiro } from "../../../services/passageiros.service";
-import { origemCadastroMock } from "../../../services/passageiros-mock.service";
 import { PassageirosTopNav, PassageirosPageHeader, StatTile } from "../components/shared";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -96,15 +95,8 @@ const PassageirosDashboard: React.FC = () => {
 
   const comCorridasRecentes = useMemo(() => amostra.filter((p) => p.totalRides > 0).length, [amostra]);
 
-  const origem = useMemo(() => {
-    const agrupado = { "Aplicativo": 0, "Cadastro Manual": 0, "Importação": 0 };
-    amostra.forEach((p) => { agrupado[origemCadastroMock(p.id)] += 1; });
-    return agrupado;
-  }, [amostra]);
-
   const cadastrosBucket = useMemo(() => bucketizeCadastros(amostra.map((p) => new Date(p.createdAt)), periodo), [amostra, periodo]);
 
-  const maxOrigem = Math.max(1, ...Object.values(origem));
   const pendentes = useMemo(() => amostra.filter((p) => p.status === "PENDENTE").length, [amostra]);
 
   return (
@@ -117,9 +109,8 @@ const PassageirosDashboard: React.FC = () => {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
         <StatTile icon={<Users size={16} />} label="Total de Passageiros" value={loading ? "—" : stats.total} accent="text-[#0055FF]" />
         <StatTile icon={<CheckCircle2 size={16} />} label="Passageiros Ativos" value={loading ? "—" : stats.ativos} accent="text-emerald-400" />
-        <StatTile icon={<Clock size={16} />} label="Passageiros Inativos" value={loading ? "—" : stats.inativos} accent="text-neutral-400" />
+        <StatTile icon={<AlertCircle size={16} />} label="Passageiros Suspensos" value={loading ? "—" : stats.inativos} accent="text-amber-400" />
         <StatTile icon={<ShieldX size={16} />} label="Passageiros Bloqueados" value={loading ? "—" : stats.bloqueados} accent="text-red-400" />
-        <StatTile icon={<AlertCircle size={16} />} label="Passageiros Suspensos" value="0" accent="text-amber-400" />
         <StatTile icon={<UserPlus size={16} />} label="Novos Cadastros (30d)" value={loading ? "—" : novosCadastros30d} accent="text-sky-400" />
         <StatTile icon={<Star size={16} />} label="Avaliação Média" value={loading ? "—" : avaliacaoMedia.toFixed(1)} accent="text-yellow-400" />
         <StatTile icon={<Zap size={16} />} label="Com Corridas Recentes" value={loading ? "—" : comCorridasRecentes} accent="text-purple-400" />
@@ -149,16 +140,6 @@ const PassageirosDashboard: React.FC = () => {
             <HorizontalBar label="Bloqueados" value={stats.bloqueados} max={Math.max(1, stats.total)} color="#EF4444" />
             <HorizontalBar label="Pendentes" value={pendentes} max={Math.max(1, stats.total)} color="#F59E0B" />
           </div>
-        </div>
-      </div>
-
-      {/* GRÁFICO 03 — ORIGEM DOS CADASTROS */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-        <h2 className="text-sm font-semibold text-neutral-200">Origem dos Cadastros</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <HorizontalBar label="Aplicativo" value={origem["Aplicativo"]} max={maxOrigem} color="#0055FF" />
-          <HorizontalBar label="Cadastro Manual" value={origem["Cadastro Manual"]} max={maxOrigem} color="#00C896" />
-          <HorizontalBar label="Importação" value={origem["Importação"]} max={maxOrigem} color="#A855F7" />
         </div>
       </div>
     </div>

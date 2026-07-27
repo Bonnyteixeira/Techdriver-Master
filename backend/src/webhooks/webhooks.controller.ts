@@ -20,8 +20,11 @@ export class WebhooksController {
     @Body() payload: AsaasWebhookPayload,
     @Headers('asaas-access-token') token: string,
   ) {
+    // Fail-closed: ASAAS_WEBHOOK_TOKEN não configurado é erro de configuração, não
+    // "aceitar tudo" — sem isso, qualquer payload forjado seria processado como se
+    // viesse do Asaas (ex.: confirmar pagamento falso).
     const expected = this.config.get<string>('ASAAS_WEBHOOK_TOKEN', '');
-    if (expected && token !== expected) {
+    if (!expected || token !== expected) {
       throw new UnauthorizedException('Token de webhook inválido');
     }
     await this.webhooksService.handleAsaas(payload);

@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Activity, Banknote, QrCode, CreditCard, FileText, AlertTriangle, Undo2, Percent } from "lucide-react";
 import { listarPagamentos, Payment, PaymentStatus } from "../../../services/payments.service";
-import { listarPassageiros } from "../../../services/passageiros.service";
-import { gerarBoletos } from "../../../services/pagamentos-mock.service";
 import { fmtBRL } from "../../../lib/utils";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -44,20 +42,14 @@ function transacoesPorPeriodo(pagamentos: Payment[], periodo: Periodo): BarDatum
 const PagamentosDashboard: React.FC = () => {
   const rede = useRedeVisao();
   const [pagamentos, setPagamentos] = useState<Payment[]>([]);
-  const [boletosPagos, setBoletosPagos] = useState(0);
   const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("30 Dias");
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([
-      listarPagamentos({ tenantId: rede.tenantId, limit: 500 }),
-      listarPassageiros({ tenantId: rede.tenantId, limit: 300 }),
-    ]).then(([p, u]) => {
-      setPagamentos(p.data);
-      const boletos = gerarBoletos(u.data.map((x) => ({ id: x.id, name: x.name, tenantId: x.tenantId })));
-      setBoletosPagos(boletos.filter((b) => b.status === "PAGO").length);
-    }).finally(() => setLoading(false));
+    listarPagamentos({ tenantId: rede.tenantId, limit: 500 })
+      .then((p) => setPagamentos(p.data))
+      .finally(() => setLoading(false));
   }, [rede.tenantId]);
 
   const hoje = useMemo(() => {
@@ -68,6 +60,7 @@ const PagamentosDashboard: React.FC = () => {
   const aprovados = pagamentos.filter((p) => p.status === "APROVADO");
   const volumeProcessado = aprovados.reduce((s, p) => s + Number(p.amount), 0);
   const pixProcessados = aprovados.filter((p) => p.method === "PIX").length;
+  const boletosPagos = aprovados.filter((p) => p.method === "BOLETO").length;
   const cartoesProcessados = aprovados.filter((p) => p.method === "CARTAO_CREDITO" || p.method === "CARTAO_DEBITO").length;
   const falhas = pagamentos.filter((p) => p.status === "RECUSADO").length;
   const reembolsos = pagamentos.filter((p) => p.status === "ESTORNADO").length;

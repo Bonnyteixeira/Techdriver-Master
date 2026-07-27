@@ -2,17 +2,21 @@ import { Injectable, NotFoundException, ConflictException } from '@nestjs/common
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
+import { ConfigService } from '@nestjs/config';
 import { hashPassword } from '../common/utils/password.util';
 import { User, UserStatus } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Role } from '../roles/roles.enum';
+import { EmailService } from '../email/email.service';
 
 @Injectable()
 export class UsersService {
   constructor(
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
+    private readonly emailService: EmailService,
+    private readonly configService: ConfigService,
   ) {}
 
   // Lookup em lote (não lança se algum id não existir) — usado por módulos que
@@ -55,8 +59,18 @@ export class UsersService {
     const existing = await this.usersRepository.findOne({ where: { email: dto.email } });
     if (existing) throw new ConflictException('E-mail já cadastrado');
     const passwordHash = await hashPassword(dto.password);
-    const user = this.usersRepository.create({ ...dto, passwordHash });
+    const { sendWelcomeEmail, ...campos } = dto;
+    const user = this.usersRepository.create({ ...campos, passwordHash });
     const saved = await this.usersRepository.save(user);
+
+    // Ex.: administrador de franquia recém-criado pelo wizard — credenciais nunca
+    // ficam só na tela do Master, o próprio dono da franquia recebe por e-mail
+    // (mesmo template/fluxo de HR/Contabilidade, RN de provisionamento de acesso).
+    if (sendWelcomeEmail) {
+      const loginUrl = `${this.configService.get('FRONTEND_URL', 'http://localhost:3000')}/login`;
+      void this.emailService.credenciaisFuncionario(dto.email, dto.name, dto.email, dto.password, loginUrl);
+    }
+
     delete saved.passwordHash;
     return saved;
   }

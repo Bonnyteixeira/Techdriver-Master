@@ -1,17 +1,19 @@
 import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { BillingPlansService } from './billing-plans.service';
+import { BillingPlansService, RequestingUser, assertTenantAccess } from './billing-plans.service';
 import { CreateBillingPlanDto } from './dto/create-billing-plan.dto';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
 import { CreateDailyPaymentDto } from './dto/create-daily-payment.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DriverBillingPlan } from './entities/driver-billing-plan.entity';
 import { DriverSubscription } from './entities/driver-subscription.entity';
 import { DiariaStatus } from './entities/driver-daily-payment.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Repository } from 'typeorm';
 
 @ApiTags('Billing Plans')
@@ -23,12 +25,14 @@ export class BillingPlansController {
     private readonly svc: BillingPlansService,
     @InjectRepository(DriverBillingPlan) private readonly planRepo: Repository<DriverBillingPlan>,
     @InjectRepository(DriverSubscription) private readonly subRepo: Repository<DriverSubscription>,
+    @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
   ) {}
 
   @Get('tenant/:tenantId')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Listar planos de cobrança do tenant' })
-  async findByTenant(@Param('tenantId') tenantId: string) {
+  async findByTenant(@Param('tenantId') tenantId: string, @CurrentUser() user: RequestingUser) {
+    assertTenantAccess(tenantId, user);
     const data = await this.planRepo.find({ where: { tenantId }, order: { createdAt: 'DESC' } });
     return { success: true, data };
   }
@@ -36,7 +40,8 @@ export class BillingPlansController {
   @Get('tenant/:tenantId/active')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Plano ativo do tenant' })
-  async findActive(@Param('tenantId') tenantId: string) {
+  async findActive(@Param('tenantId') tenantId: string, @CurrentUser() user: RequestingUser) {
+    assertTenantAccess(tenantId, user);
     const data = await this.svc.findActivePlan(tenantId);
     return { success: true, data };
   }
@@ -44,7 +49,8 @@ export class BillingPlansController {
   @Post('tenant/:tenantId')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Criar plano de cobrança' })
-  async create(@Param('tenantId') tenantId: string, @Body() dto: CreateBillingPlanDto) {
+  async create(@Param('tenantId') tenantId: string, @Body() dto: CreateBillingPlanDto, @CurrentUser() user: RequestingUser) {
+    assertTenantAccess(tenantId, user);
     const data = await this.svc.createPlan({ ...dto, tenantId });
     return { success: true, message: 'Plano criado com sucesso', data };
   }
@@ -52,9 +58,10 @@ export class BillingPlansController {
   @Patch(':planId/activate')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Ativar plano (desativa os outros do mesmo tenant)' })
-  async activate(@Param('planId') planId: string) {
+  async activate(@Param('planId') planId: string, @CurrentUser() user: RequestingUser) {
     const plan = await this.planRepo.findOne({ where: { id: planId } });
     if (!plan) return { success: false, message: 'Plano não encontrado' };
+    assertTenantAccess(plan.tenantId, user);
     await this.planRepo.update({ tenantId: plan.tenantId }, { active: false });
     await this.planRepo.update(planId, { active: true });
     return { success: true, message: 'Plano ativado com sucesso' };
@@ -63,10 +70,11 @@ export class BillingPlansController {
   @Post('subscriptions')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Assinar plano para motorista' })
-  async subscribe(@Body() dto: CreateSubscriptionDto) {
+  async subscribe(@Body() dto: CreateSubscriptionDto, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.createSubscription(
       dto.driverId,
       dto.planId,
+      user,
       dto.expiresAt ? new Date(dto.expiresAt) : undefined,
       dto.paymentMethod,
       dto.installments,
@@ -78,15 +86,18 @@ export class BillingPlansController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN, Role.FRANCHISEE)
   @ApiOperation({ summary: 'Listar assinaturas em rede (multi-tenant), com dados do motorista e do plano' })
   @ApiQuery({ name: 'tenantId', required: false })
-  async findSubscriptions(@Query('tenantId') tenantId?: string) {
-    const data = await this.svc.findSubscriptionsByTenant(tenantId);
+  async findSubscriptions(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.findSubscriptionsByTenant(user, tenantId);
     return { success: true, data };
   }
 
   @Get('subscriptions/driver/:driverId')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Assinaturas do motorista' })
-  async driverSubscriptions(@Param('driverId') driverId: string) {
+  async driverSubscriptions(@Param('driverId') driverId: string, @CurrentUser() user: RequestingUser) {
+    const motorista = await this.motoristaRepo.findOne({ where: { id: driverId } });
+    if (!motorista) return { success: true, data: [] };
+    assertTenantAccess(motorista.tenantId, user);
     const data = await this.subRepo.find({ where: { driverId }, order: { startedAt: 'DESC' } });
     return { success: true, data };
   }
@@ -94,7 +105,8 @@ export class BillingPlansController {
   @Post('tenant/:tenantId/simulate')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Simular divisão financeira de corrida' })
-  async simulate(@Param('tenantId') tenantId: string, @Body() body: { rideValue?: number; valorTotal?: number }) {
+  async simulate(@Param('tenantId') tenantId: string, @Body() body: { rideValue?: number; valorTotal?: number }, @CurrentUser() user: RequestingUser) {
+    assertTenantAccess(tenantId, user);
     const value = body.rideValue ?? body.valorTotal ?? 0;
     const data = await this.svc.calculateCommission(tenantId, value);
     return { success: true, data };
@@ -107,8 +119,8 @@ export class BillingPlansController {
   @ApiOperation({ summary: 'Listar pagamentos de diária (multi-tenant), com nome do motorista' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'status', required: false, enum: DiariaStatus })
-  async listDiarias(@Query('tenantId') tenantId?: string, @Query('status') status?: DiariaStatus) {
-    const data = await this.svc.listDiarias(tenantId, status);
+  async listDiarias(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string, @Query('status') status?: DiariaStatus) {
+    const data = await this.svc.listDiarias(user, tenantId, status);
     return { success: true, data };
   }
 
@@ -116,24 +128,24 @@ export class BillingPlansController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN, Role.FRANCHISEE)
   @ApiOperation({ summary: 'Totais de diárias recebidas/pendentes' })
   @ApiQuery({ name: 'tenantId', required: false })
-  async diariaStats(@Query('tenantId') tenantId?: string) {
-    const data = await this.svc.diariaStats(tenantId);
+  async diariaStats(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.diariaStats(user, tenantId);
     return { success: true, data };
   }
 
   @Post('diarias')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Registrar pagamento de diária (confirmação manual, ex.: PIX recebido)' })
-  async registrarDiaria(@Body() dto: CreateDailyPaymentDto) {
-    const data = await this.svc.registrarDiaria(dto.driverId, dto.referenceDate, dto.value, dto.status);
+  async registrarDiaria(@Body() dto: CreateDailyPaymentDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.registrarDiaria(dto.driverId, user, dto.referenceDate, dto.value, dto.status);
     return { success: true, message: 'Diária registrada com sucesso', data };
   }
 
   @Patch('diarias/:id/pagar')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Confirmar pagamento de uma diária pendente' })
-  async pagarDiaria(@Param('id') id: string) {
-    const data = await this.svc.marcarDiariaPaga(id);
+  async pagarDiaria(@Param('id') id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.marcarDiariaPaga(id, user);
     return { success: true, message: 'Diária confirmada como paga', data };
   }
 }

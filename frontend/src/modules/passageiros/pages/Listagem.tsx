@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import {
   bloquearPassageiro, listarPassageiros, Passageiro, PassageiroStatus, removerPassageiro,
 } from "../../../services/passageiros.service";
-import { disciplinaPassageirosService, ultimaCorridaMock } from "../../../services/passageiros-mock.service";
+import { disciplinaPassageirosService } from "../../../services/passageiros-mock.service";
 import {
   PassageirosPageHeader, PassageirosTopNav, PassageiroStatusBadge, MotivoDialog,
 } from "../components/shared";
@@ -100,13 +100,14 @@ const PassageirosListagem: React.FC = () => {
         toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível bloquear o passageiro." });
       }
     } else {
-      // Não há status de suspensão no backend de passageiros — fica registrado
-      // como ação disciplinar (Tela 07), sem alterar o status real do cadastro.
+      // Suspensão temporária: registra a ação disciplinar, que já aplica o
+      // status real do cadastro (PassageiroStatus.INATIVO).
       const ok = await disciplinaPassageirosService.create({
-        passageiroId: alvo.id, passageiroNome: alvo.name, tipo: "SUSPENSAO",
+        passageiroId: alvo.id, tipo: "SUSPENSAO",
         motivo, observacoes: "", dataInicial: new Date().toISOString().slice(0, 10), dataFinal: null,
       }).then(() => true).catch(() => false);
       if (ok) {
+        setPassageiros((prev) => prev.map((p) => (p.id === alvo.id ? { ...p, status: "INATIVO" as PassageiroStatus, blockReason: motivo } : p)));
         toast({ variant: "success", title: "Passageiro suspenso", description: `${alvo.name} — registrado em Bloqueios e Suspensões.` });
       } else {
         toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível registrar a suspensão." });
@@ -174,7 +175,7 @@ const PassageirosListagem: React.FC = () => {
             ) : pageItems.length === 0 ? (
               <tr><td colSpan={10} className="px-4 py-10 text-center text-neutral-400">Nenhum passageiro encontrado.</td></tr>
             ) : pageItems.map((p) => {
-              const ultimaCorrida = ultimaCorridaMock(p.id, p.totalRides);
+              const ultimaCorrida = p.lastRideAt ?? null;
               return (
                 <tr key={p.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
                   <td className="px-4 py-2 align-middle">

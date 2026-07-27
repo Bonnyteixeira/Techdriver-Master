@@ -1,4 +1,4 @@
-import { Controller, Get, Patch, Post, Param, Query, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Patch, Post, Param, Query, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { FranchiseesService } from './franchisees.service';
 import { ConfigureRoyaltyDto } from './dto/configure-royalty.dto';
@@ -9,12 +9,28 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../roles/roles.enum';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
+interface RequestingUser {
+  role: Role;
+  tenantId?: string | null;
+}
+
 @ApiTags('Franchisees — Royalties')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('franchisees')
 export class FranchiseesController {
   constructor(private readonly franchiseesService: FranchiseesService) {}
+
+  // Portal do franqueado: TENANT_ADMIN é o admin operacional real de uma franquia
+  // (criado pelo wizard) e FRANCHISEE é o papel legado/portal restrito — nenhum dos
+  // dois opera globalmente, então ambos só podem ver o portal do próprio tenant.
+  // FINANCIAL_ADMIN e master-level (MASTER_ADMIN/SUPER_ADMIN) operam globalmente por design.
+  private assertPortalAccess(tenantId: string, user: RequestingUser): void {
+    const restrito = user.role === Role.FRANCHISEE || user.role === Role.TENANT_ADMIN;
+    if (restrito && tenantId !== user.tenantId) {
+      throw new ForbiddenException('Acesso negado ao portal de outra franquia');
+    }
+  }
 
   @Get('royalty/:tenantId')
   @Roles(Role.MASTER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
@@ -48,23 +64,26 @@ export class FranchiseesController {
   }
 
   @Get(':tenantId/dashboard')
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.FINANCIAL_ADMIN)
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.TENANT_ADMIN, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Dashboard resumido para o portal do franqueado' })
-  async getPortalDashboard(@Param('tenantId', ParseUUIDPipe) tenantId: string) {
+  async getPortalDashboard(@Param('tenantId', ParseUUIDPipe) tenantId: string, @CurrentUser() user: RequestingUser) {
+    this.assertPortalAccess(tenantId, user);
     const data = await this.franchiseesService.getPortalDashboard(tenantId);
     return { success: true, data };
   }
 
   @Get(':tenantId/financial')
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.FINANCIAL_ADMIN)
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.TENANT_ADMIN, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Resumo financeiro mensal para o portal do franqueado' })
   @ApiQuery({ name: 'month', required: false })
   @ApiQuery({ name: 'year', required: false })
   async getFinancialSummary(
     @Param('tenantId', ParseUUIDPipe) tenantId: string,
+    @CurrentUser() user: RequestingUser,
     @Query('month') month?: string,
     @Query('year') year?: string,
   ) {
+    this.assertPortalAccess(tenantId, user);
     const data = await this.franchiseesService.getFinancialSummary(
       tenantId,
       month ? +month : undefined,
@@ -74,9 +93,10 @@ export class FranchiseesController {
   }
 
   @Get(':tenantId/royalties')
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.FINANCIAL_ADMIN)
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.TENANT_ADMIN, Role.FINANCIAL_ADMIN)
   @ApiOperation({ summary: 'Histórico de royalties do franqueado' })
-  async getRoyaltyHistory(@Param('tenantId', ParseUUIDPipe) tenantId: string) {
+  async getRoyaltyHistory(@Param('tenantId', ParseUUIDPipe) tenantId: string, @CurrentUser() user: RequestingUser) {
+    this.assertPortalAccess(tenantId, user);
     const data = await this.franchiseesService.getRoyaltyHistory(tenantId);
     return { success: true, data };
   }

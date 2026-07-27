@@ -22,6 +22,10 @@ export interface MeResponse {
   role: string;
   tenantId: string | null;
   mfaEnabled?: boolean;
+  /** Snapshot de permissões do próprio usuário (RH/AdminCargo) — não confundir com tenantEnabledModules. */
+  permissoes?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }> | null;
+  /** Módulos habilitados para o tenant (wizard de franquias) — ausente para MASTER_ADMIN/SUPER_ADMIN (sem tenantId, bypass global). Usado pela Sidebar pra não oferecer links que o backend vai rejeitar com 403. */
+  tenantEnabledModules?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }> | null;
 }
 
 export interface MfaSetupResponse {

@@ -1,9 +1,9 @@
 // Módulo Mapa de Calor — real (GET /corridas/heatmap, backend/src/corridas
 // CorridasService.getHeatmapData). "Região" é a franquia (tenant) real — não existem
 // sub-áreas (Centro/Zona Norte/...) nem categoria vinculada à corrida nos dados reais,
-// então esse recorte não aparece aqui (ver doc/ROADMAP.md). O protótipo antigo
-// (frontend/src/modules/mapa-calor/pages/data.ts) continua existindo só porque a tela
-// de Analytics → Geográfico (ainda 100% mock) reaproveita os mesmos geradores fictícios.
+// então esse recorte não aparece aqui (ver doc/ROADMAP.md). Também consumido por
+// Analytics → Geográfico (modules/analytics/pages/geografico) — o gerador fictício antigo
+// em modules/mapa-calor/pages/data.ts não tem mais consumidor nenhum.
 import api from "./api";
 
 export interface HeatPoint {

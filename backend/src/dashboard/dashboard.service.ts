@@ -7,6 +7,13 @@ import { PassageirosService } from '../passageiros/passageiros.service';
 import { CitiesService } from '../cities/cities.service';
 import { CorridasService } from '../corridas/corridas.service';
 import { TrackingService } from '../tracking/tracking.service';
+import { Role } from '../roles/roles.enum';
+
+// Chamada interna server-side (não vem de um requester HTTP autenticado): o
+// `tenantId` já chega pra este service pré-resolvido/escopado pelo controller
+// chamador, então usamos um requester "master" só para não re-filtrar aqui —
+// mesmo padrão de backend/src/analytics/analytics.service.ts.
+const INTERNAL_REQUESTER = { role: Role.MASTER_ADMIN, tenantId: undefined };
 
 export interface BarDatum {
   label: string;
@@ -179,8 +186,8 @@ export class DashboardService {
 
     const [motStats, passStats, online, corridasHojeRow, corridasMesRow, receitaRow] = await Promise.all([
       this.motoristasService.getStats(tenantId),
-      this.passageirosService.getStats(tenantId),
-      this.trackingService.getDriversOnline(tenantId),
+      this.passageirosService.getStats(INTERNAL_REQUESTER, tenantId),
+      this.trackingService.getDriversOnline(INTERNAL_REQUESTER, tenantId),
       this.db.query(
         `SELECT COUNT(*)::int as count FROM corridas WHERE created_at >= $1 AND ($2::uuid IS NULL OR tenant_id = $2)`,
         [hoje, tenantId ?? null],

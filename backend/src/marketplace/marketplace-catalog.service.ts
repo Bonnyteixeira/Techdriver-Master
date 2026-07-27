@@ -37,6 +37,9 @@ export class MarketplaceCatalogService {
     return this.auditLogsService.log({ tenantId, userId, action, resource: 'marketplace_catalog', resourceId });
   }
 
+  // scopeTenantId: undefined = sem restrição (Matriz); string = restringe o findOne ao
+  // tenant do requester (mesmo padrão de marketplace.service.ts findOne(id, tenantId)) —
+  // não-master nunca edita/remove registro de outro tenant.
   private crud<T extends { id: string; tenantId: string }>(repo: Repository<T>, auditPrefix: string) {
     return {
       list: async (tenantId?: string): Promise<T[]> => {
@@ -50,15 +53,17 @@ export class MarketplaceCatalogService {
         await this.audit(tenantId, userId, `${auditPrefix}_CRIACAO`, (novo as any).id);
         return novo;
       },
-      update: async (id: string, dto: Partial<T>, userId?: string, action = `${auditPrefix}_EDICAO`): Promise<T> => {
-        const atual = await repo.findOne({ where: { id } as any });
+      update: async (id: string, dto: Partial<T>, scopeTenantId: string | undefined, userId?: string, action = `${auditPrefix}_EDICAO`): Promise<T> => {
+        const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+        const atual = await repo.findOne({ where: where as any });
         if (!atual) throw new NotFoundException('Registro não encontrado');
         await repo.update(id, dto as any);
         await this.audit((atual as any).tenantId, userId, action, id);
         return repo.findOne({ where: { id } as any }) as Promise<T>;
       },
-      remove: async (id: string, userId?: string): Promise<void> => {
-        const atual = await repo.findOne({ where: { id } as any });
+      remove: async (id: string, scopeTenantId: string | undefined, userId?: string): Promise<void> => {
+        const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+        const atual = await repo.findOne({ where: where as any });
         if (!atual) throw new NotFoundException('Registro não encontrado');
         await repo.delete(id);
         await this.audit((atual as any).tenantId, userId, `${auditPrefix}_EXCLUSAO`, id);
@@ -89,8 +94,9 @@ export class MarketplaceCatalogService {
     return novo;
   }
 
-  async updateOrderStatus(id: string, status: MarketplaceOrder['status'], userId?: string): Promise<MarketplaceOrder> {
-    const pedido = await this.orderRepo.findOne({ where: { id } });
+  async updateOrderStatus(id: string, status: MarketplaceOrder['status'], scopeTenantId: string | undefined, userId?: string): Promise<MarketplaceOrder> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const pedido = await this.orderRepo.findOne({ where: where as any });
     if (!pedido) throw new NotFoundException('Pedido não encontrado');
     await this.orderRepo.update(id, { status });
     await this.audit(pedido.tenantId, userId, `MARKETPLACE_PEDIDO_${status}`, id);
@@ -109,16 +115,18 @@ export class MarketplaceCatalogService {
     return nova;
   }
 
-  async markCommissionPaid(id: string, userId?: string): Promise<MarketplaceCommission> {
-    const comissao = await this.commissionRepo.findOne({ where: { id } });
+  async markCommissionPaid(id: string, scopeTenantId: string | undefined, userId?: string): Promise<MarketplaceCommission> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const comissao = await this.commissionRepo.findOne({ where: where as any });
     if (!comissao) throw new NotFoundException('Comissão não encontrada');
     await this.commissionRepo.update(id, { status: MarketplaceCommissionStatus.PAGA });
     await this.audit(comissao.tenantId, userId, 'MARKETPLACE_COMISSAO_PAGA', id);
     return this.commissionRepo.findOne({ where: { id } }) as Promise<MarketplaceCommission>;
   }
 
-  async removeCommission(id: string, userId?: string): Promise<void> {
-    const comissao = await this.commissionRepo.findOne({ where: { id } });
+  async removeCommission(id: string, scopeTenantId: string | undefined, userId?: string): Promise<void> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const comissao = await this.commissionRepo.findOne({ where: where as any });
     if (!comissao) throw new NotFoundException('Comissão não encontrada');
     await this.commissionRepo.delete(id);
     await this.audit(comissao.tenantId, userId, 'MARKETPLACE_COMISSAO_EXCLUSAO', id);

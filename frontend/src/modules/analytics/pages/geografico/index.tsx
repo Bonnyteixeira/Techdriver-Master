@@ -1,45 +1,54 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ExternalLink, MapPin, TrendingUp, Users } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { FRANQUIAS, PERIODOS, PeriodoFiltro, buildRegioes, topRegioes } from "../../../mapa-calor/pages/data";
+import { mapaCalorService, FranquiaHeatStats, PERIODOS, PeriodoFiltro, TIPOS_VISUALIZACAO, TipoVisualizacao } from "../../../../services/mapa-calor.service";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
-
-const CATEGORIAS = ["Todas", "Econômico", "Executivo", "Premium", "SUV", "Moto"];
-const STATUS_FILTROS = ["Todos", "Finalizadas", "Canceladas"];
 
 const GeograficoAnalyticsPage: React.FC = () => {
   const navigate = useNavigate();
   const rede = useRedeVisao();
   const [cidade, setCidade] = useState("TODAS");
-  const [categoria, setCategoria] = useState("Todas");
   const [periodo, setPeriodo] = useState<PeriodoFiltro>("Últimos 7 Dias");
-  const [status, setStatus] = useState("Todos");
+  const [dataInicial, setDataInicial] = useState("");
+  const [dataFinal, setDataFinal] = useState("");
+  const [tipoVisualizacao, setTipoVisualizacao] = useState<TipoVisualizacao>("Todas as Corridas");
 
-  const franquiasEscopo = useMemo(() => {
-    if (!rede.isMaster) return FRANQUIAS.slice(0, 1);
-    if (cidade === "TODAS") return FRANQUIAS;
-    return FRANQUIAS.filter((f) => f.id === cidade);
-  }, [rede.isMaster, cidade]);
+  const [franquias, setFranquias] = useState<FranquiaHeatStats[]>([]);
+  const [diaMaisMovimentado, setDiaMaisMovimentado] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const regioes = useMemo(() => buildRegioes(franquiasEscopo, periodo, categoria === "Todas" ? [] : [categoria]), [franquiasEscopo, periodo, categoria]);
+  const tenantIdEscopo = rede.isMaster ? (cidade === "TODAS" ? undefined : cidade) : rede.tenantId;
 
-  const metrica = (r: (typeof regioes)[number]) => (status === "Finalizadas" ? r.finalizadas : status === "Canceladas" ? r.canceladas : r.corridas);
+  useEffect(() => {
+    setLoading(true);
+    mapaCalorService
+      .getHeatmapData({
+        tenantId: tenantIdEscopo,
+        periodo,
+        dataInicial: periodo === "Personalizado" ? dataInicial : undefined,
+        dataFinal: periodo === "Personalizado" ? dataFinal : undefined,
+        tipoVisualizacao,
+      })
+      .then((dados) => { setFranquias(dados.franquias); setDiaMaisMovimentado(dados.diaMaisMovimentado); })
+      .catch(() => { setFranquias([]); setDiaMaisMovimentado(null); })
+      .finally(() => setLoading(false));
+  }, [tenantIdEscopo, periodo, dataInicial, dataFinal, tipoVisualizacao]);
 
   const resumo = useMemo(() => {
-    const totalCorridas = regioes.reduce((s, r) => s + metrica(r), 0);
-    const totalPassageiros = regioes.reduce((s, r) => s + r.passageirosAtivos, 0);
-    const totalMotoristas = regioes.reduce((s, r) => s + r.motoristasAtivos, 0);
-    return { totalCorridas, totalPassageiros, totalMotoristas, regioesAtivas: regioes.length };
-  }, [regioes, status]);
+    const totalCorridas = franquias.reduce((s, f) => s + f.corridas, 0);
+    const totalPassageiros = franquias.reduce((s, f) => s + f.passageirosEnvolvidos, 0);
+    const totalMotoristas = franquias.reduce((s, f) => s + f.motoristasEnvolvidos, 0);
+    return { totalCorridas, totalPassageiros, totalMotoristas, regioesAtivas: franquias.length };
+  }, [franquias]);
 
-  const top = useMemo(() => topRegioes(regioes, 8), [regioes]);
+  const top = useMemo(() => [...franquias].sort((a, b) => b.corridas - a.corridas).slice(0, 8), [franquias]);
 
   return (
     <div className="space-y-4 p-6 text-white">
       <AnalyticsPageHeader
         title="Geográfico"
-        subtitle="Distribuição espacial de corridas, motoristas, passageiros e receita."
+        subtitle="Distribuição espacial de corridas, motoristas e passageiros — dados reais por franquia."
         actions={<button onClick={() => navigate("/mapa-calor")} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><ExternalLink size={15} /> Abrir Mapa de Calor Completo</button>}
       />
       <AnalyticsTopNav />
@@ -50,47 +59,58 @@ const GeograficoAnalyticsPage: React.FC = () => {
             <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Franquia / Cidade</label>
             <select value={cidade} onChange={(e) => setCidade(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
               <option value="TODAS">Todas</option>
-              {FRANQUIAS.map((f) => <option key={f.id} value={f.id}>{f.cidade}</option>)}
+              {rede.tenants.map((t) => <option key={t.id} value={t.id}>{t.name}{t.city ? ` — ${t.city}` : ""}</option>)}
             </select>
           </div>
         )}
-        <div className="space-y-1">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Categoria</label>
-          <select value={categoria} onChange={(e) => setCategoria(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
-            {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </div>
         <div className="space-y-1">
           <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Período</label>
           <select value={periodo} onChange={(e) => setPeriodo(e.target.value as PeriodoFiltro)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
             {PERIODOS.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
         </div>
+        {periodo === "Personalizado" && (
+          <>
+            <div className="space-y-1">
+              <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Data Inicial</label>
+              <input type="date" value={dataInicial} onChange={(e) => setDataInicial(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500" />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Data Final</label>
+              <input type="date" value={dataFinal} onChange={(e) => setDataFinal(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500" />
+            </div>
+          </>
+        )}
         <div className="space-y-1">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Status</label>
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
-            {STATUS_FILTROS.map((s) => <option key={s} value={s}>{s}</option>)}
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Tipo de Visualização</label>
+          <select value={tipoVisualizacao} onChange={(e) => setTipoVisualizacao(e.target.value as TipoVisualizacao)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
+            {TIPOS_VISUALIZACAO.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<TrendingUp size={18} />} label="Corridas no Período" value={resumo.totalCorridas.toLocaleString("pt-BR")} accent="text-[#3C82FF]" />
-        <StatTile icon={<Users size={18} />} label="Passageiros Ativos" value={resumo.totalPassageiros.toLocaleString("pt-BR")} accent="text-purple-400" />
-        <StatTile icon={<Users size={18} />} label="Motoristas Ativos" value={resumo.totalMotoristas.toLocaleString("pt-BR")} accent="text-sky-400" />
-        <StatTile icon={<MapPin size={18} />} label="Regiões Ativas" value={resumo.regioesAtivas} accent="text-amber-400" />
+        <StatTile icon={<TrendingUp size={18} />} label="Corridas no Período" value={loading ? "—" : resumo.totalCorridas.toLocaleString("pt-BR")} accent="text-[#3C82FF]" />
+        <StatTile icon={<Users size={18} />} label="Passageiros Envolvidos" value={loading ? "—" : resumo.totalPassageiros.toLocaleString("pt-BR")} accent="text-purple-400" />
+        <StatTile icon={<Users size={18} />} label="Motoristas Envolvidos" value={loading ? "—" : resumo.totalMotoristas.toLocaleString("pt-BR")} accent="text-sky-400" />
+        <StatTile icon={<MapPin size={18} />} label="Regiões Ativas" value={loading ? "—" : resumo.regioesAtivas} accent="text-amber-400" />
       </div>
 
-      <SectionCard title="Regiões de Crescimento" description="Ranking de regiões por volume de demanda, considerando os filtros aplicados.">
+      <SectionCard title="Regiões de Crescimento" description={`Ranking de franquias por volume de demanda no período. ${diaMaisMovimentado ? `Dia mais movimentado: ${diaMaisMovimentado}.` : ""}`}>
         <div className="flex flex-wrap gap-2">
-          {top.map((r, idx) => (
-            <div key={r.id} className="inline-flex items-center gap-2 rounded-full border border-neutral-800 bg-neutral-950 px-3.5 py-2 text-xs">
-              <span className="text-neutral-500">{idx + 1}º</span>
-              <span className="text-neutral-200">{r.nome} — {r.franquiaNome}</span>
-              <span className="font-semibold text-white">{metrica(r).toLocaleString("pt-BR")}</span>
-            </div>
-          ))}
-          {top.length === 0 && <p className="py-4 text-sm text-neutral-500">Sem dados para o filtro selecionado.</p>}
+          {loading ? (
+            <p className="py-4 text-sm text-neutral-500">Carregando...</p>
+          ) : top.length === 0 ? (
+            <p className="py-4 text-sm text-neutral-500">Nenhuma corrida com coordenadas para o filtro selecionado.</p>
+          ) : (
+            top.map((f, idx) => (
+              <div key={f.tenantId} className="inline-flex items-center gap-2 rounded-full border border-neutral-800 bg-neutral-950 px-3.5 py-2 text-xs">
+                <span className="text-neutral-500">{idx + 1}º</span>
+                <span className="text-neutral-200">{f.nome}</span>
+                <span className="font-semibold text-white">{f.corridas.toLocaleString("pt-BR")}</span>
+              </div>
+            ))
+          )}
         </div>
       </SectionCard>
     </div>

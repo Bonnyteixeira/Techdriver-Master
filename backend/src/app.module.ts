@@ -49,6 +49,7 @@ import { EmailModule } from './email/email.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { ContractsModule } from './contracts/contracts.module';
+import { JuridicoDocumentosModule } from './juridico-documentos/juridico-documentos.module';
 import { SupportModule } from './support/support.module';
 import { ServiceCategoriesModule } from './service-categories/service-categories.module';
 import { RoyaltiesModule } from './royalties/royalties.module';
@@ -190,6 +191,7 @@ import { AccessControlModule } from './common/access-control.module';
 
     // Contratos — franquia, white-label, parceria (doc/7)
     ContractsModule,
+    JuridicoDocumentosModule,
 
     // Suporte / Help Desk — tickets com SLA (doc/9)
     SupportModule,

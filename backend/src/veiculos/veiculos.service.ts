@@ -1,9 +1,19 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Veiculo, VeiculoStatus, VeiculoCategoria } from './entities/veiculo.entity';
 import { CreateVeiculoDto } from './dto/create-veiculo.dto';
 import { UpdateVeiculoDto } from './dto/update-veiculo.dto';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
+
+export interface RequestingUser {
+  role: Role;
+  tenantId?: string | null;
+}
+
+function scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
+  return MASTER_ROLES.includes(requester.role) ? tenantId : (requester.tenantId ?? undefined);
+}
 
 @Injectable()
 export class VeiculosService {
@@ -12,7 +22,8 @@ export class VeiculosService {
     private readonly veiculosRepository: Repository<Veiculo>,
   ) {}
 
-  async findAll(tenantId?: string, motoristaId?: string, categoria?: VeiculoCategoria, status?: VeiculoStatus, page = 1, limit = 20) {
+  async findAll(requester: RequestingUser, tenantIdParam?: string, motoristaId?: string, categoria?: VeiculoCategoria, status?: VeiculoStatus, page = 1, limit = 20) {
+    const tenantId = scopedTenantId(requester, tenantIdParam);
     const query = this.veiculosRepository
       .createQueryBuilder('v')
       .where('v.deleted_at IS NULL');
@@ -32,9 +43,14 @@ export class VeiculosService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findOne(id: string): Promise<Veiculo> {
+  // requester opcional: usado internamente por update/block/activate/etc. sem
+  // requester (a checagem de tenant já é feita por eles, mesmo padrão de HrService).
+  async findOne(id: string, requester?: RequestingUser): Promise<Veiculo> {
     const veiculo = await this.veiculosRepository.findOne({ where: { id } });
     if (!veiculo) throw new NotFoundException('Veículo não encontrado');
+    if (requester && !MASTER_ROLES.includes(requester.role) && veiculo.tenantId !== requester.tenantId) {
+      throw new ForbiddenException('Acesso negado a veículo de outro tenant');
+    }
     return veiculo;
   }
 
@@ -46,8 +62,8 @@ export class VeiculosService {
     return this.veiculosRepository.save(veiculo);
   }
 
-  async update(id: string, dto: UpdateVeiculoDto): Promise<Veiculo> {
-    await this.findOne(id);
+  async update(id: string, dto: UpdateVeiculoDto, requester: RequestingUser): Promise<Veiculo> {
+    await this.findOne(id, requester);
     await this.veiculosRepository.update(id, dto);
     return this.findOne(id);
   }
@@ -57,31 +73,32 @@ export class VeiculosService {
     await this.veiculosRepository.softDelete(id);
   }
 
-  async activate(id: string): Promise<Veiculo> {
-    await this.findOne(id);
+  async activate(id: string, requester: RequestingUser): Promise<Veiculo> {
+    await this.findOne(id, requester);
     await this.veiculosRepository.update(id, { status: VeiculoStatus.ATIVO, blockReason: null });
     return this.findOne(id);
   }
 
-  async block(id: string, reason: string): Promise<Veiculo> {
-    await this.findOne(id);
+  async block(id: string, reason: string, requester: RequestingUser): Promise<Veiculo> {
+    await this.findOne(id, requester);
     await this.veiculosRepository.update(id, { status: VeiculoStatus.BLOQUEADO, blockReason: reason });
     return this.findOne(id);
   }
 
-  async setManutencao(id: string): Promise<Veiculo> {
-    await this.findOne(id);
+  async setManutencao(id: string, requester: RequestingUser): Promise<Veiculo> {
+    await this.findOne(id, requester);
     await this.veiculosRepository.update(id, { status: VeiculoStatus.EM_MANUTENCAO });
     return this.findOne(id);
   }
 
-  async vincularMotorista(id: string, motoristaId: string): Promise<Veiculo> {
-    await this.findOne(id);
+  async vincularMotorista(id: string, motoristaId: string, requester: RequestingUser): Promise<Veiculo> {
+    await this.findOne(id, requester);
     await this.veiculosRepository.update(id, { motoristaId });
     return this.findOne(id);
   }
 
-  async getStats(tenantId?: string) {
+  async getStats(requester: RequestingUser, tenantIdParam?: string) {
+    const tenantId = scopedTenantId(requester, tenantIdParam);
     const query = this.veiculosRepository
       .createQueryBuilder('v')
       .where('v.deleted_at IS NULL');

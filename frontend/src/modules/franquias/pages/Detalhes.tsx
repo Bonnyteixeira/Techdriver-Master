@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Loader2, Save } from "lucide-react";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -17,6 +17,8 @@ import { getRoyaltyConfig, configurarRoyalty, getFinancialSummary, getDashboardF
 import type { FranchiseeRoyalty, FranchiseeStats } from "../../../services/franchisees.service";
 import AuditoriaConsolidada from "../../../components/auditoria/AuditoriaConsolidada";
 import GlobalHelp from "../../../components/help/GlobalHelp";
+import PermissoesTree from "../../../components/PermissoesTree";
+import { permissoesVazias, PermissoesState } from "../../../lib/modulosPermissao";
 
 const STATUS_VARIANT: Record<TenantStatus, "success" | "warning" | "destructive" | "outline" | "secondary"> = {
   ATIVO: "success",
@@ -45,6 +47,8 @@ const TIPO_LABEL: Record<Tenant["tenantType"], string> = {
 const DetalhesFranquia: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const abaInicial = searchParams.get("tab") ?? "royalty";
 
   const [franquia, setFranquia] = useState<Tenant | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -65,12 +69,16 @@ const DetalhesFranquia: React.FC = () => {
   const [brandingForm, setBrandingForm] = useState({ appName: "", logoUrl: "", primaryColor: "#0055FF", secondaryColor: "#111111" });
   const [salvandoBranding, setSalvandoBranding] = useState(false);
 
+  const [modulosForm, setModulosForm] = useState<PermissoesState>(permissoesVazias());
+  const [salvandoModulos, setSalvandoModulos] = useState(false);
+
   const carregarTudo = async (tenantId: string) => {
     setCarregando(true);
     setNaoEncontrada(false);
     try {
       const t = await getTenant(tenantId);
       setFranquia(t);
+      setModulosForm({ ...permissoesVazias(), ...(t.enabledModules ?? {}) });
       setBrandingForm({
         appName: t.appName ?? "",
         logoUrl: t.logoUrl ?? "",
@@ -158,6 +166,17 @@ const DetalhesFranquia: React.FC = () => {
       setFranquia(atualizada);
     } finally {
       setSalvandoBranding(false);
+    }
+  };
+
+  const salvarModulos = async () => {
+    if (!franquia) return;
+    setSalvandoModulos(true);
+    try {
+      const atualizada = await updateTenant(franquia.id, { enabledModules: modulosForm });
+      setFranquia(atualizada);
+    } finally {
+      setSalvandoModulos(false);
     }
   };
 
@@ -261,9 +280,10 @@ const DetalhesFranquia: React.FC = () => {
         </Card>
       </div>
 
-      <Tabs defaultValue="royalty">
+      <Tabs defaultValue={abaInicial}>
         <TabsList>
           <TabsTrigger value="royalty">Royalty & Financeiro</TabsTrigger>
+          <TabsTrigger value="modulos">Módulos</TabsTrigger>
           <TabsTrigger value="whitelabel">White Label</TabsTrigger>
           <TabsTrigger value="usuarios">Usuários</TabsTrigger>
           <TabsTrigger value="auditoria">Auditoria</TabsTrigger>
@@ -331,6 +351,24 @@ const DetalhesFranquia: React.FC = () => {
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+
+        <TabsContent value="modulos">
+          <Card className="border-neutral-800">
+            <CardHeader>
+              <CardTitle>Módulos & Permissões desta Franquia</CardTitle>
+              <CardDescription>
+                Habilite ou desabilite módulos e subitens específicos para esta operação. Alterações aqui têm efeito imediato no painel do franqueado — inclusive removendo ou liberando acesso a módulos já em uso.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <PermissoesTree value={modulosForm} onChange={setModulosForm} />
+              <Button size="sm" disabled={salvandoModulos} onClick={() => void salvarModulos()}>
+                <Save size={14} /> {salvandoModulos ? "Salvando..." : "Salvar módulos"}
+              </Button>
+              <p className="text-xs text-neutral-500">Se nenhum módulo estiver marcado, a franquia fica sem restrição adicional (acesso equivalente a não ter passado pelo assistente de módulos).</p>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="whitelabel">

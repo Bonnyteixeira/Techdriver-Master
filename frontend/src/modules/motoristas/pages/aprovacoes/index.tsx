@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, Eye, RefreshCw, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, RefreshCw, Upload, XCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
-import { listarMotoristas } from "../../../../services/motoristas.service";
-import { documentosEnviadosService, DocumentoEnviado, StatusDocumento, tiposDocumentoService } from "../../../../services/motoristas-mock.service";
+import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
+import { documentosEnviadosService, DocumentoEnviado, StatusDocumento, TipoDocumento, tiposDocumentoService } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav, MotivoDialog } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -27,20 +27,44 @@ const Aprovacoes: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [visualizando, setVisualizando] = useState<DocumentoEnviado | null>(null);
   const [reprovando, setReprovando] = useState<DocumentoEnviado | null>(null);
+  const [motoristas, setMotoristas] = useState<Motorista[]>([]);
+  const [tipos, setTipos] = useState<TipoDocumento[]>([]);
+  const [enviando, setEnviando] = useState(false);
+  const [enviarMotoristaId, setEnviarMotoristaId] = useState("");
+  const [enviarTipoId, setEnviarTipoId] = useState("");
+  const [enviarArquivo, setEnviarArquivo] = useState<{ base64: string; nome: string } | null>(null);
 
   const carregar = async () => {
     setLoading(true);
-    const [motoristasRes, tipos] = await Promise.all([
-      listarMotoristas({ tenantId: rede.tenantId, limit: 8 }),
-      tiposDocumentoService.list(),
+    const [motoristasRes, tiposRes, lista] = await Promise.all([
+      listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
+      tiposDocumentoService.list(rede.tenantId),
+      documentosEnviadosService.list(undefined, rede.tenantId),
     ]);
-    motoristasRes.data.forEach((m) => documentosEnviadosService.seedParaMotorista(m.id, m.name, tipos));
-    const lista = await documentosEnviadosService.list();
+    setMotoristas(motoristasRes.data);
+    setTipos(tiposRes);
     setDocumentos(lista);
     setLoading(false);
   };
 
   useEffect(() => { void carregar(); }, [rede.tenantId]);
+
+  const enviarDocumento = async () => {
+    if (!enviarMotoristaId || !enviarTipoId || !enviarArquivo) return;
+    const novo = await documentosEnviadosService.enviar(enviarMotoristaId, enviarTipoId, enviarArquivo.base64, enviarArquivo.nome);
+    setDocumentos((prev) => [novo, ...prev]);
+    setEnviando(false);
+    setEnviarMotoristaId("");
+    setEnviarTipoId("");
+    setEnviarArquivo(null);
+  };
+
+  const onArquivoSelecionado = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setEnviarArquivo({ base64: String(reader.result ?? ""), nome: file.name });
+    reader.readAsDataURL(file);
+  };
 
   const filtrados = filtro === "TODOS" ? documentos : documentos.filter((d) => d.status === filtro);
 
@@ -66,12 +90,17 @@ const Aprovacoes: React.FC = () => {
       <MotoristasTopNav />
       <RedeVisaoBar />
 
-      <div className="flex flex-nowrap gap-2 overflow-x-auto">
-        {FILTROS.map((f) => (
-          <button key={f.value} onClick={() => setFiltro(f.value)} className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition ${filtro === f.value ? "bg-[#0055FF] text-white" : "bg-neutral-900 text-neutral-300 hover:bg-neutral-800 border border-neutral-800"}`}>
-            {f.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-nowrap gap-2 overflow-x-auto">
+          {FILTROS.map((f) => (
+            <button key={f.value} onClick={() => setFiltro(f.value)} className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition ${filtro === f.value ? "bg-[#0055FF] text-white" : "bg-neutral-900 text-neutral-300 hover:bg-neutral-800 border border-neutral-800"}`}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => setEnviando(true)} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0055FF] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#0044CC] transition">
+          <Upload size={14} /> Enviar Documento
+        </button>
       </div>
 
       <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
@@ -123,6 +152,40 @@ const Aprovacoes: React.FC = () => {
             <DialogTitle>{visualizando?.tipoDocumentoNome} — {visualizando?.motoristaNome}</DialogTitle>
           </DialogHeader>
           {visualizando && <img src={visualizando.arquivoUrl} alt={visualizando.tipoDocumentoNome} className="w-full rounded-lg border border-neutral-800" />}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={enviando} onOpenChange={setEnviando}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Enviar Documento</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs uppercase tracking-[0.15em] text-neutral-400">Motorista</label>
+              <select value={enviarMotoristaId} onChange={(e) => setEnviarMotoristaId(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white">
+                <option value="">Selecione...</option>
+                {motoristas.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs uppercase tracking-[0.15em] text-neutral-400">Tipo de Documento</label>
+              <select value={enviarTipoId} onChange={(e) => setEnviarTipoId(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white">
+                <option value="">Selecione...</option>
+                {tipos.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs uppercase tracking-[0.15em] text-neutral-400">Arquivo</label>
+              <input type="file" accept="image/*,.pdf" onChange={(e) => onArquivoSelecionado(e.target.files?.[0])} className="w-full text-sm text-neutral-300" />
+              {enviarArquivo && <p className="mt-1 text-xs text-emerald-400">{enviarArquivo.nome}</p>}
+            </div>
+            <button
+              disabled={!enviarMotoristaId || !enviarTipoId || !enviarArquivo}
+              onClick={() => void enviarDocumento()}
+              className="w-full rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#0044CC] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Enviar para Análise
+            </button>
+          </div>
         </DialogContent>
       </Dialog>
 

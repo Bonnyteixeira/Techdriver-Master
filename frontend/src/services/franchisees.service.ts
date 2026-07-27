@@ -151,8 +151,12 @@ export async function listTenantUsers(tenantId: string): Promise<AdminUser[]> {
   return (data.data ?? []) as AdminUser[];
 }
 
+// TENANT_ADMIN, não FRANCHISEE — este é o admin operacional completo do tenant
+// (mesmo papel que RH atribui a um funcionário com acesso total), com acesso a
+// motoristas/veículos/settings/etc. FRANCHISEE é um papel à parte, mais restrito,
+// usado só nos endpoints de portal financeiro/royalties do franqueado.
 export async function createFranchiseAdmin(payload: { name: string; email: string; phone?: string; password: string; tenantId: string }): Promise<AdminUser> {
-  const { data } = await api.post('/users', { ...payload, role: 'FRANCHISEE' });
+  const { data } = await api.post('/users', { ...payload, role: 'TENANT_ADMIN' });
   return data.data as AdminUser;
 }
 
@@ -284,7 +288,7 @@ export async function getFinancialSummary(tenantId: string, month?: number, year
   return data.data;
 }
 
-export async function listarRoyalties(tenantId: string) {
+export async function listarRoyalties(tenantId: string): Promise<FranchiseeRoyalty[]> {
   const { data } = await api.get(`/franchisees/${tenantId}/royalties`);
-  return data;
+  return data.data ?? [];
 }

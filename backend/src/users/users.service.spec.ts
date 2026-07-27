@@ -1,11 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { verifyPassword } from '../common/utils/password.util';
 import { UsersService } from './users.service';
 import { User, UserStatus } from './entities/user.entity';
 import { Role } from '../roles/roles.enum';
+import { EmailService } from '../email/email.service';
 
 const PASSWORD = 'Pass@123';
 const HASH = bcrypt.hashSync(PASSWORD, 10);
@@ -44,6 +46,9 @@ const mockRepo = {
   createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
 };
 
+const mockEmailService = { credenciaisFuncionario: jest.fn() };
+const mockConfigService = { get: jest.fn().mockReturnValue('http://localhost:3000') };
+
 describe('UsersService', () => {
   let service: UsersService;
 
@@ -52,6 +57,8 @@ describe('UsersService', () => {
       providers: [
         UsersService,
         { provide: getRepositoryToken(User), useValue: mockRepo },
+        { provide: EmailService, useValue: mockEmailService },
+        { provide: ConfigService, useValue: mockConfigService },
       ],
     }).compile();
 
@@ -99,6 +106,46 @@ describe('UsersService', () => {
       const result = await service.create({ email: 'new@td.com', password: PASSWORD, name: 'U', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' } as any);
 
       expect(result.passwordHash).toBeUndefined();
+    });
+
+    it('envia e-mail de boas-vindas com as credenciais quando sendWelcomeEmail=true (ex.: admin de franquia)', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      const user: any = { id: 'new-1', email: 'franquia@td.com', passwordHash: HASH };
+      mockRepo.create.mockReturnValue(user);
+      mockRepo.save.mockResolvedValue(user);
+
+      await service.create({
+        email: 'franquia@td.com', password: PASSWORD, name: 'Admin Franquia',
+        role: Role.TENANT_ADMIN, tenantId: 'tenant-A', sendWelcomeEmail: true,
+      } as any);
+
+      expect(mockEmailService.credenciaisFuncionario).toHaveBeenCalledWith(
+        'franquia@td.com', 'Admin Franquia', 'franquia@td.com', PASSWORD, 'http://localhost:3000/login',
+      );
+    });
+
+    it('não envia e-mail quando sendWelcomeEmail não é passado', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      const user: any = { id: 'new-1', email: 'sem-email@td.com', passwordHash: HASH };
+      mockRepo.create.mockReturnValue(user);
+      mockRepo.save.mockResolvedValue(user);
+
+      await service.create({ email: 'sem-email@td.com', password: PASSWORD, name: 'U', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' } as any);
+
+      expect(mockEmailService.credenciaisFuncionario).not.toHaveBeenCalled();
+    });
+
+    it('nunca persiste o campo sendWelcomeEmail na entidade User', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      const captured: any = {};
+      mockRepo.create.mockImplementation((data: any) => { Object.assign(captured, data); return data; });
+      mockRepo.save.mockResolvedValue({ id: 'new-1', ...captured });
+
+      await service.create({
+        email: 'x@td.com', password: PASSWORD, name: 'X', role: Role.TENANT_ADMIN, tenantId: 'tenant-A', sendWelcomeEmail: true,
+      } as any);
+
+      expect(captured.sendWelcomeEmail).toBeUndefined();
     });
   });
 

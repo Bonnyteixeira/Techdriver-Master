@@ -56,8 +56,14 @@ describe('PaymentsController', () => {
 
       const result = await controller.findAll('t1', 2 as any, 10 as any);
 
-      expect(mockPaymentsService.findAll).toHaveBeenCalledWith('t1', 2, 10);
+      expect(mockPaymentsService.findAll).toHaveBeenCalledWith('t1', 2, 10, undefined);
       expect(result).toEqual({ success: true, data: [{ id: 'pay1' }], total: 1 });
+    });
+
+    it('repassa o filtro por method quando informado', async () => {
+      mockPaymentsService.findAll.mockResolvedValue({ data: [], total: 0 });
+      await controller.findAll('t1', 1 as any, 20 as any, 'BOLETO' as any);
+      expect(mockPaymentsService.findAll).toHaveBeenCalledWith('t1', 1, 20, 'BOLETO');
     });
   });
 

@@ -4,12 +4,15 @@ import { Repository } from 'typeorm';
 import { Tenant, TenantStatus } from './entities/tenant.entity';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 import { UpdateTenantDto } from './dto/update-tenant.dto';
+import { SiemService } from '../siem/siem.service';
+import { SiemAction } from '../siem/entities/siem-event.entity';
 
 @Injectable()
 export class TenantsService {
   constructor(
     @InjectRepository(Tenant)
     private readonly tenantsRepository: Repository<Tenant>,
+    private readonly siemService: SiemService,
   ) {}
 
   private generateSlug(name: string): string {
@@ -77,12 +80,14 @@ export class TenantsService {
   async suspend(id: string, reason: string): Promise<Tenant> {
     await this.findOne(id);
     await this.tenantsRepository.update(id, { status: TenantStatus.SUSPENSO, suspensionReason: reason });
+    void this.siemService.emit({ tenantId: id, action: SiemAction.TENANT_SUSPENDED, metadata: { reason } });
     return this.findOne(id);
   }
 
   async block(id: string, reason: string): Promise<Tenant> {
     await this.findOne(id);
     await this.tenantsRepository.update(id, { status: TenantStatus.BLOQUEADO, suspensionReason: reason });
+    void this.siemService.emit({ tenantId: id, action: SiemAction.TENANT_BLOCKED, metadata: { reason } });
     return this.findOne(id);
   }
 }

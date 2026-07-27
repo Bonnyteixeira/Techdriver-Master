@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { NotificationTemplate } from './entities/notification-template.entity';
@@ -12,6 +12,21 @@ import { CreateNotificationCampaignDto, UpdateNotificationCampaignDto, Audiencia
 import { CriteriosSegmentacaoDto } from './dto/criterios-segmentacao.dto';
 import { FcmService } from '../notifications/fcm.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+export interface RequestingUser {
+  sub?: string;
+  role: Role;
+  tenantId?: string | null;
+}
+
+// Mesmo bypass do resolveScope no controller: ADMIN_ROLES (Matriz) opera globalmente.
+function assertTenantAccess(resourceTenantId: string | null | undefined, requester: RequestingUser): void {
+  if (ADMIN_ROLES.includes(requester.role)) return;
+  if ((resourceTenantId ?? null) !== (requester.tenantId ?? null)) {
+    throw new ForbiddenException('Acesso negado a recurso de outro tenant');
+  }
+}
 
 @Injectable()
 export class NotificationCampaignsService {
@@ -43,11 +58,12 @@ export class NotificationCampaignsService {
     return novo;
   }
 
-  async removeTemplate(id: string, userId?: string): Promise<void> {
+  async removeTemplate(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.templateRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Modelo não encontrado');
+    assertTenantAccess(atual.tenantId, requester);
     await this.templateRepo.delete(id);
-    await this.audit(atual.tenantId, userId, 'NOTIF_MODELO_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'NOTIF_MODELO_EXCLUSAO', id);
   }
 
   /* ─── Segmentações ────────────────────────────────────────────────────── */
@@ -65,11 +81,12 @@ export class NotificationCampaignsService {
     return novo;
   }
 
-  async removeSegment(id: string, userId?: string): Promise<void> {
+  async removeSegment(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.segmentRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Segmentação não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.segmentRepo.delete(id);
-    await this.audit(atual.tenantId, userId, 'NOTIF_SEGMENTACAO_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'NOTIF_SEGMENTACAO_EXCLUSAO', id);
   }
 
   private normalizarCriterios(dto: CriteriosSegmentacaoDto): CriteriosSegmentacao {
@@ -228,28 +245,31 @@ export class NotificationCampaignsService {
     await this.dispatch(campanha, motoristas, passageiros);
   }
 
-  async updateCampaign(id: string, dto: UpdateNotificationCampaignDto, userId?: string): Promise<NotificationCampaign> {
+  async updateCampaign(id: string, dto: UpdateNotificationCampaignDto, requester: RequestingUser): Promise<NotificationCampaign> {
     const atual = await this.campaignRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Notificação não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     if (atual.status !== NotificationCampaignStatus.AGENDADA) {
       throw new BadRequestException('Só é possível editar notificações agendadas que ainda não foram enviadas.');
     }
     await this.campaignRepo.update(id, dto);
-    await this.audit(atual.tenantId, userId, 'NOTIF_CAMPANHA_EDICAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'NOTIF_CAMPANHA_EDICAO', id);
     return this.campaignRepo.findOne({ where: { id } }) as Promise<NotificationCampaign>;
   }
 
-  async cancelarCampaign(id: string, userId?: string): Promise<NotificationCampaign> {
+  async cancelarCampaign(id: string, requester: RequestingUser): Promise<NotificationCampaign> {
     const atual = await this.campaignRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Notificação não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.campaignRepo.update(id, { status: NotificationCampaignStatus.CANCELADA });
-    await this.audit(atual.tenantId, userId, 'NOTIF_CAMPANHA_CANCELAMENTO', id);
+    await this.audit(atual.tenantId, requester.sub, 'NOTIF_CAMPANHA_CANCELAMENTO', id);
     return this.campaignRepo.findOne({ where: { id } }) as Promise<NotificationCampaign>;
   }
 
-  async reenviarCampaign(id: string, userId?: string): Promise<NotificationCampaign> {
+  async reenviarCampaign(id: string, requester: RequestingUser): Promise<NotificationCampaign> {
     const original = await this.campaignRepo.findOne({ where: { id } });
     if (!original) throw new NotFoundException('Notificação não encontrada');
+    assertTenantAccess(original.tenantId, requester);
 
     const { motoristas, passageiros } = await this.resolverAudiencia(original.tenantId, original.destinatarioTipo, original.criterios);
     const copia = await this.campaignRepo.save(this.campaignRepo.create({
@@ -268,7 +288,7 @@ export class NotificationCampaignsService {
     }));
 
     await this.dispatch(copia, motoristas, passageiros);
-    await this.audit(original.tenantId, userId, 'NOTIF_CAMPANHA_REENVIO', copia.id);
+    await this.audit(original.tenantId, requester.sub, 'NOTIF_CAMPANHA_REENVIO', copia.id);
     return this.campaignRepo.findOne({ where: { id: copia.id } }) as Promise<NotificationCampaign>;
   }
 

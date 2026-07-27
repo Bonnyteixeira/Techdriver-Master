@@ -3,12 +3,18 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
-import { Role } from '../roles/roles.enum';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { MotoristasService } from '../motoristas/motoristas.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { CorridasService } from '../corridas/corridas.service';
 import { PaymentsService } from '../payments/payments.service';
 import { MotoristaSatus } from '../motoristas/entities/motorista.entity';
+
+interface RequestingUser {
+  role: Role;
+  tenantId?: string | null;
+}
 
 @ApiTags('Admin Panel')
 @ApiBearerAuth('JWT')
@@ -22,6 +28,13 @@ export class AdminController {
     private readonly corrService: CorridasService,
     private readonly paymentsService: PaymentsService,
   ) {}
+
+  // Não-master (aqui, só TENANT_ADMIN) é sempre restrito ao próprio tenant — ignora
+  // tenantId vindo da query (bug real: antes disso, omitir o parâmetro dava visão de
+  // toda a rede a um TENANT_ADMIN).
+  private scopedTenantId(user: RequestingUser, tenantId?: string): string | undefined {
+    return ADMIN_ROLES.includes(user.role) ? tenantId : (user.tenantId ?? undefined);
+  }
 
   @Get('notifications')
   @ApiOperation({ summary: 'Resumo de notificações do painel — motoristas pendentes' })
@@ -50,12 +63,13 @@ export class AdminController {
   @Get('dashboard')
   @ApiOperation({ summary: 'Dashboard administrativo — GET /admin/dashboard' })
   @ApiQuery({ name: 'tenantId', required: false })
-  async dashboard(@Query('tenantId') tenantId?: string) {
+  async dashboard(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const scoped = this.scopedTenantId(user, tenantId);
     const [drivers, passengers, rides, financial] = await Promise.all([
-      this.motoService.getStats(tenantId),
-      this.passService.getStats(tenantId),
-      this.corrService.getStats(tenantId),
-      this.paymentsService.getStats(tenantId),
+      this.motoService.getStats(scoped),
+      this.passService.getStats(user, tenantId),
+      this.corrService.getStats(scoped),
+      this.paymentsService.getStats(scoped),
     ]);
     return {
       success: true,
@@ -70,12 +84,13 @@ export class AdminController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async drivers(
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('status') status?: any,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.motoService.findAll(tenantId, status, +page, +limit);
+    const result = await this.motoService.findAll(this.scopedTenantId(user, tenantId), status, +page, +limit);
     return { success: true, ...result };
   }
 
@@ -85,11 +100,12 @@ export class AdminController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async passengers(
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.passService.findAll(tenantId, undefined, +page, +limit);
+    const result = await this.passService.findAll(user, tenantId, undefined, +page, +limit);
     return { success: true, ...result };
   }
 
@@ -100,12 +116,13 @@ export class AdminController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async rides(
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('status') status?: any,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.corrService.findAll(tenantId, undefined, undefined, status, +page, +limit);
+    const result = await this.corrService.findAll(this.scopedTenantId(user, tenantId), undefined, undefined, status, +page, +limit);
     return { success: true, ...result };
   }
 
@@ -122,10 +139,10 @@ export class AdminController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
   @ApiOperation({ summary: 'Relatórios consolidados — GET /admin/reports' })
   @ApiQuery({ name: 'tenantId', required: false })
-  async reports(@Query('tenantId') tenantId?: string) {
+  async reports(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const [drivers, passengers, rides, financial] = await Promise.all([
       this.motoService.getStats(tenantId),
-      this.passService.getStats(tenantId),
+      this.passService.getStats(user, tenantId),
       this.corrService.getStats(tenantId),
       this.paymentsService.getStats(tenantId),
     ]);

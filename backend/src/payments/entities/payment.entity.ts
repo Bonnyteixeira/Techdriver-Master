@@ -6,6 +6,7 @@ export enum PaymentMethod {
   PIX = 'PIX',
   DINHEIRO = 'DINHEIRO',
   CARTEIRA = 'CARTEIRA',
+  BOLETO = 'BOLETO',
 }
 
 export enum PaymentStatus {
@@ -66,6 +67,18 @@ export class Payment {
 
   @Column({ name: 'refund_reason', nullable: true })
   refundReason: string;
+
+  // Preenchidos só quando method = BOLETO (billingType real do Asaas, RN:
+  // status só vira APROVADO via webhook quando o cliente efetivamente paga —
+  // diferente de PIX/cartão, que aqui ficam aprovados na hora).
+  @Column({ name: 'boleto_url', nullable: true })
+  boletoUrl: string | null;
+
+  @Column({ name: 'boleto_linha_digitavel', nullable: true })
+  boletoLinhaDigitavel: string | null;
+
+  @Column({ name: 'boleto_vencimento', type: 'date', nullable: true })
+  boletoVencimento: Date | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

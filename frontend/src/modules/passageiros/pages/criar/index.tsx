@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { CheckCircle } from "lucide-react";
 import PassageiroForm, { PassageiroFormValues } from "../PassageiroForm";
 import { criarPassageiro, ativarPassageiro } from "../../../../services/passageiros.service";
-import { atividadesPassageirosService } from "../../../../services/passageiros-mock.service";
 import { PassageirosPageHeader, PassageirosTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -41,7 +40,8 @@ const NovoPassageiro: React.FC = () => {
       await ativarPassageiro(criado.id).catch(() => null);
     }
 
-    await atividadesPassageirosService.registrar({ passageiroId: criado.id, passageiroNome: criado.name, tipo: "CADASTRO", descricao: "Passageiro cadastrado manualmente pela franquia." });
+    // CADASTRO já é registrado no histórico de atividades pelo próprio backend
+    // (PassageirosService.create()).
 
     setSaved(true);
     setTimeout(() => navigate("/passageiros/lista"), 1400);

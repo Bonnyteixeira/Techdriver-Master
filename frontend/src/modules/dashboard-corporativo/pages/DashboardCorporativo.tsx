@@ -3,10 +3,11 @@ import { useNavigate } from "react-router-dom";
 import {
   Car, Users, MapPin, Building2, Clock, DollarSign, TrendingUp, TrendingDown, Plus, BarChart3, ServerCog,
   Receipt, Wallet, AlertTriangle, Bell, ShieldAlert, CreditCard,
-  UserPlus, Handshake, Megaphone, FileSignature, Rocket, Landmark,
+  UserPlus, Handshake, Megaphone, FileSignature, Rocket, Landmark, Star, Percent, CarFront,
 } from "lucide-react";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { useVisibilidadeModulos } from "../../../hooks/useVisibilidadeModulos";
 import { estatisticasMotoristas, MotoristasStats } from "../../../services/motoristas.service";
 import { estatisticasCidades, CidadesStats } from "../../../services/cities.service";
 import { estatisticasCorridas, CorridasStats } from "../../../services/corridas.service";
@@ -24,10 +25,11 @@ import {
 } from "../../../services/dashboard-corporativo.service";
 import { gatewaysService, integracoesIaService, whatsappService } from "../../../services/plataforma-integracoes-mock.service";
 import { campanhasService } from "../../../services/marketing-mock.service";
+import { getDashboardFranqueado, FranchiseeStats, listarRoyalties, FranchiseeRoyalty } from "../../../services/franchisees.service";
 import { CATEGORIA_LABEL } from "../../central-operacional-live/components/types";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
-import { fmtBRL, fmtDateTime } from "../../../lib/utils";
-import { PageHeader, SectionCard, StatCardGrande, SomenteMatrizAviso, SeletorPeriodo } from "../components/shared";
+import { fmtBRL, fmtDate, fmtDateTime } from "../../../lib/utils";
+import { PageHeader, SectionCard, StatCardGrande, SeletorPeriodo } from "../components/shared";
 import MapaOperacional from "../components/MapaOperacional";
 
 const Carregando: React.FC = () => <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>;
@@ -53,6 +55,7 @@ const ATIVIDADE_ICONE: Record<string, React.ReactNode> = {
 
 const DashboardCorporativo: React.FC = () => {
   const navigate = useNavigate();
+  const podeVer = useVisibilidadeModulos();
   const rede = useRedeVisao();
 
   const [loadingPrincipal, setLoadingPrincipal] = useState(true);
@@ -85,6 +88,10 @@ const DashboardCorporativo: React.FC = () => {
   const [alertas, setAlertas] = useState<AlertaInteligente[]>([]);
   const [atividades, setAtividades] = useState<AtividadeRecente[]>([]);
   const [resumoFinanceiro, setResumoFinanceiro] = useState<ResumoFinanceiroData | null>(null);
+
+  const [franchiseeStats, setFranchiseeStats] = useState<FranchiseeStats | null>(null);
+  const [royalties, setRoyalties] = useState<FranchiseeRoyalty[]>([]);
+  const [loadingFranquia, setLoadingFranquia] = useState(true);
 
   const [filtroPeriodo, setFiltroPeriodo] = useState<PeriodoEvolucao>("7D");
   const [filtroCidade, setFiltroCidade] = useState("TODAS");
@@ -179,6 +186,25 @@ const DashboardCorporativo: React.FC = () => {
     getResumoFinanceiro(rede.tenantId).then(setResumoFinanceiro).catch(() => setResumoFinanceiro(null));
   }, [rede.tenantId]);
 
+  // Painel exclusivo da franquia — dados do próprio tenant (dashboard financeiro do
+  // portal do franqueado + histórico de royalty), não faz sentido/não é buscado na visão Matriz.
+  useEffect(() => {
+    if (rede.isMaster || !rede.tenantId) { setLoadingFranquia(false); return; }
+    let cancelado = false;
+    setLoadingFranquia(true);
+    Promise.all([
+      getDashboardFranqueado(rede.tenantId),
+      listarRoyalties(rede.tenantId),
+    ]).then(([stats, roy]) => {
+      if (cancelado) return;
+      setFranchiseeStats(stats);
+      setRoyalties(roy);
+    }).catch(() => {
+      if (!cancelado) { setFranchiseeStats(null); setRoyalties([]); }
+    }).finally(() => { if (!cancelado) setLoadingFranquia(false); });
+    return () => { cancelado = true; };
+  }, [rede.tenantId, rede.isMaster]);
+
   const receitaPorFranquiaDados = dados?.receitaPorFranquia ?? [];
   const categoriasFiltradas = useMemo(
     () => filtroCategoria === "TODAS" ? categorias : categorias.filter((c) => c.label === CATEGORIA_LABEL[filtroCategoria]),
@@ -205,12 +231,30 @@ const DashboardCorporativo: React.FC = () => {
       />
 
       <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 print:hidden">
-        <button onClick={() => navigate("/franquias/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Plus size={13} /> Nova Franquia</button>
-        <button onClick={() => navigate("/recursos-humanos/funcionarios/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><UserPlus size={13} /> Novo Funcionário</button>
-        <button onClick={() => navigate("/cupons/campanhas")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Megaphone size={13} /> Nova Campanha</button>
-        <button onClick={() => navigate("/marketplace/parceiros")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Handshake size={13} /> Novo Parceiro</button>
-        <button onClick={() => navigate("/analytics")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><BarChart3 size={13} /> Abrir Analytics</button>
-        <button onClick={() => navigate("/plataforma-integracoes")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><ServerCog size={13} /> Plataforma & Integrações</button>
+        {podeVer({ masterOnly: true }) && (
+          <button onClick={() => navigate("/franquias/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Plus size={13} /> Nova Franquia</button>
+        )}
+        {!rede.isMaster && podeVer({ moduleId: "motoristas" }) && (
+          <button onClick={() => navigate("/motoristas/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><UserPlus size={13} /> Novo Motorista</button>
+        )}
+        {!rede.isMaster && podeVer({ moduleId: "veiculos" }) && (
+          <button onClick={() => navigate("/veiculos/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><CarFront size={13} /> Novo Veículo</button>
+        )}
+        {podeVer({ moduleId: "recursos-humanos" }) && (
+          <button onClick={() => navigate("/recursos-humanos/funcionarios/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><UserPlus size={13} /> Novo Funcionário</button>
+        )}
+        {podeVer({ moduleId: "marketing-promocoes" }) && (
+          <button onClick={() => navigate("/cupons/campanhas")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Megaphone size={13} /> Nova Campanha</button>
+        )}
+        {podeVer({ moduleId: "marketplace" }) && (
+          <button onClick={() => navigate("/marketplace/parceiros")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Handshake size={13} /> Novo Parceiro</button>
+        )}
+        {podeVer({ moduleId: "analytics" }) && (
+          <button onClick={() => navigate("/analytics")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><BarChart3 size={13} /> Abrir Analytics</button>
+        )}
+        {podeVer({ masterOnly: true }) && (
+          <button onClick={() => navigate("/plataforma-integracoes")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><ServerCog size={13} /> Plataforma & Integrações</button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-neutral-800 bg-neutral-900 p-3 print:hidden">
@@ -258,7 +302,15 @@ const DashboardCorporativo: React.FC = () => {
       <div className={`grid grid-cols-2 gap-3 ${rede.isMaster ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
         <StatCardGrande icon={<Car size={20} />} label="Motoristas Ativos" value={loadingPrincipal ? "—" : dados!.motoristasAtivos} sub={loadingPrincipal ? undefined : `${dados!.motoristasOnline} online agora`} accent="#0055FF" helpKey="dashboard_corporativo.motoristas_ativos" />
         <StatCardGrande icon={<Users size={20} />} label="Passageiros Ativos" value={loadingPrincipal ? "—" : dados!.passageirosAtivos} accent="#A855F7" helpKey="dashboard_corporativo.passageiros_ativos" />
-        <StatCardGrande icon={<MapPin size={20} />} label="Cidades Operando" value={loadingPrincipal ? "—" : cidStats!.ativas} sub={loadingPrincipal ? undefined : `${cidStats!.total} cadastradas`} accent="#00C896" />
+        {rede.isMaster ? (
+          <StatCardGrande icon={<MapPin size={20} />} label="Cidades Operando" value={loadingPrincipal ? "—" : cidStats!.ativas} sub={loadingPrincipal ? undefined : `${cidStats!.total} cadastradas`} accent="#00C896" />
+        ) : (
+          <StatCardGrande
+            icon={<Star size={20} />} label="Avaliação Média" accent="#FBBF24"
+            value={loadingFranquia ? "—" : franchiseeStats ? franchiseeStats.avaliacaoMedia.toFixed(1) : "—"}
+            sub="média de motoristas e passageiros"
+          />
+        )}
         {rede.isMaster && (
           <StatCardGrande icon={<Building2 size={20} />} label="Franquias Ativas" value={rede.tenantsLoading ? "—" : rede.tenants.filter((t) => t.status === "ATIVO").length} sub={`${rede.tenants.length} no total`} accent="#F59E0B" helpKey="dashboard_corporativo.franquias_ativas" />
         )}
@@ -277,7 +329,7 @@ const DashboardCorporativo: React.FC = () => {
         <StatCardGrande icon={<DollarSign size={20} />} label="Faturamento Mensal" value={loadingPrincipal ? "—" : fmtBRL(dados!.receitaBruta)} accent="#22C55E" />
         <StatCardGrande
           icon={crescimento && crescimento.percentual != null && crescimento.percentual < 0 ? <TrendingDown size={20} /> : <TrendingUp size={20} />}
-          label="Crescimento da Rede" value={crescimento?.percentual != null ? `${crescimento.percentual >= 0 ? "+" : ""}${crescimento.percentual.toFixed(1)}%` : "—"}
+          label={rede.isMaster ? "Crescimento da Rede" : "Crescimento da Franquia"} value={crescimento?.percentual != null ? `${crescimento.percentual >= 0 ? "+" : ""}${crescimento.percentual.toFixed(1)}%` : "—"}
           sub="vs. mês anterior" trend={crescimento?.percentual != null ? { value: crescimento.percentual, positivo: crescimento.percentual >= 0 } : null}
           accent={crescimento?.percentual != null && crescimento.percentual < 0 ? "#EF4444" : "#22C55E"}
         />
@@ -285,17 +337,21 @@ const DashboardCorporativo: React.FC = () => {
 
       {/* Gráficos Executivos */}
       <SectionCard
-        title="Evolução da Rede"
-        description="Crescimento cumulativo de motoristas, passageiros, franquias e cidades."
+        title={rede.isMaster ? "Evolução da Rede" : "Evolução da Franquia"}
+        description={rede.isMaster ? "Crescimento cumulativo de motoristas, passageiros, franquias e cidades." : "Crescimento cumulativo de motoristas, passageiros e corridas da sua franquia."}
         collapsible
         defaultOpen
         actions={<SeletorPeriodo opcoes={[{ value: "7D", label: "7 dias" }, { value: "30D", label: "30 dias" }, { value: "90D", label: "90 dias" }, { value: "12M", label: "12 meses" }]} valor={evolucaoPeriodo} onChange={(v) => setEvolucaoPeriodo(v as PeriodoEvolucao)} />}
       >
         {loadingEvolucao ? <Carregando /> : (
-          <div className={`grid gap-4 ${rede.isMaster ? "xl:grid-cols-2" : "md:grid-cols-2"}`}>
+          <div className={`grid gap-4 ${rede.isMaster ? "xl:grid-cols-2" : "md:grid-cols-3"}`}>
             <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Motoristas</p><MiniBarChart data={evolucao!.motoristas} formatValue={(v) => `${v}`} /></div>
             <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Passageiros</p><MiniBarChart data={evolucao!.passageiros} formatValue={(v) => `${v}`} /></div>
-            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Cidades</p><MiniBarChart data={evolucao!.cidades} formatValue={(v) => `${v}`} /></div>
+            {rede.isMaster ? (
+              <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Cidades</p><MiniBarChart data={evolucao!.cidades} formatValue={(v) => `${v}`} /></div>
+            ) : (
+              <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Corridas</p>{loadingCorridasGran ? <Carregando /> : <MiniBarChart data={corridasGranDados} formatValue={(v) => `${v}`} />}</div>
+            )}
             {rede.isMaster && <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Franquias</p><MiniBarChart data={evolucao!.franquias} formatValue={(v) => `${v}`} /></div>}
           </div>
         )}
@@ -369,7 +425,66 @@ const DashboardCorporativo: React.FC = () => {
           )}
         </SectionCard>
       ) : (
-        <SomenteMatrizAviso recurso="O Ranking de Franquias" />
+        <SectionCard
+          title="Minha Franquia — Desempenho & Contrato"
+          description="Indicadores consolidados da sua operação e a situação atual do seu contrato de royalties."
+        >
+          {loadingFranquia ? <Carregando /> : (
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                <StatCardGrande icon={<DollarSign size={18} />} label="Faturamento Total" value={franchiseeStats ? fmtBRL(franchiseeStats.faturamento) : "—"} accent="#22C55E" />
+                <StatCardGrande icon={<Wallet size={18} />} label="Faturamento Hoje" value={franchiseeStats ? fmtBRL(franchiseeStats.faturamentoHoje) : "—"} accent="#3C82FF" />
+                <StatCardGrande icon={<Car size={18} />} label="Corridas Totais" value={franchiseeStats ? franchiseeStats.totalCorridas.toLocaleString("pt-BR") : "—"} accent="#0055FF" />
+                <StatCardGrande icon={<Clock size={18} />} label="Corridas Hoje" value={franchiseeStats ? franchiseeStats.corridasHoje.toLocaleString("pt-BR") : "—"} accent="#F59E0B" />
+                <StatCardGrande icon={<Percent size={18} />} label="Royalty Estimado" value={franchiseeStats ? fmtBRL(franchiseeStats.royaltyEstimado) : "—"} sub="referente ao período atual" accent="#A855F7" />
+              </div>
+
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Contrato de Royalty</p>
+                {royalties.length === 0 ? (
+                  <p className="rounded-lg border border-neutral-800 bg-neutral-950 px-4 py-6 text-center text-sm text-neutral-500">Nenhum contrato de royalty configurado para esta franquia.</p>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-neutral-800">
+                    <table className="min-w-full text-left text-sm">
+                      <thead className="border-b border-neutral-800 bg-neutral-950 text-xs uppercase tracking-[0.1em] text-neutral-400">
+                        <tr>
+                          <th className="px-4 py-2.5">Tipo</th>
+                          <th className="px-4 py-2.5 text-right">Percentual / Valor Fixo</th>
+                          <th className="px-4 py-2.5 text-right">Mensalidade</th>
+                          <th className="px-4 py-2.5">Vigência</th>
+                          <th className="px-4 py-2.5">Renovação</th>
+                          <th className="px-4 py-2.5 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {royalties.map((r) => (
+                          <tr key={r.id} className="border-b border-neutral-800 transition last:border-0 hover:bg-neutral-800/40">
+                            <td className="px-4 py-2.5 font-semibold text-white">{r.royaltyType}</td>
+                            <td className="px-4 py-2.5 text-right text-neutral-300">
+                              {r.royaltyType === "FIXED"
+                                ? (r.fixedAmount != null ? fmtBRL(r.fixedAmount) : "—")
+                                : (r.percentual != null ? `${r.percentual}%` : "—")}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-neutral-300">{r.monthlyFee != null ? fmtBRL(r.monthlyFee) : "—"}</td>
+                            <td className="px-4 py-2.5 text-neutral-400">
+                              {r.startDate ? fmtDate(r.startDate) : "—"}{r.renewalDate ? ` até ${fmtDate(r.renewalDate)}` : ""}
+                            </td>
+                            <td className="px-4 py-2.5 text-neutral-400">{r.autoRenew ? "Automática" : "Manual"}</td>
+                            <td className="px-4 py-2.5 text-right">
+                              <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${r.active ? "border-emerald-800/40 bg-emerald-500/10 text-emerald-300" : "border-neutral-700 bg-neutral-800 text-neutral-400"}`}>
+                                {r.active ? "Ativo" : "Inativo"}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </SectionCard>
       )}
 
       {/* Alertas Inteligentes */}

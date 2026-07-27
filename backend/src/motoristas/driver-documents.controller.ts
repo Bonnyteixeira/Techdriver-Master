@@ -1,0 +1,60 @@
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { DriverDocumentsService } from './driver-documents.service';
+import { CreateDriverDocumentDto } from './dto/create-driver-document.dto';
+import { DecideDriverDocumentDto } from './dto/decide-driver-document.dto';
+import { DriverDocumentStatus } from './entities/driver-document.entity';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+const MOTORISTA_MGMT_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
+
+@ApiTags('Motoristas — Documentos')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@Roles(...MOTORISTA_MGMT_ROLES)
+@RequireModule('motoristas')
+@Controller('motoristas/documentos')
+export class DriverDocumentsController {
+  constructor(private readonly svc: DriverDocumentsService) {}
+
+  private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
+    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || null;
+    return user.tenantId ?? null;
+  }
+
+  @Get()
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'status', required: false, enum: DriverDocumentStatus })
+  async list(
+    @CurrentUser() user: { role: string; tenantId?: string | null },
+    @Query('tenantId') tenantId?: string,
+    @Query('status') status?: DriverDocumentStatus,
+  ) {
+    const data = await this.svc.list(this.resolveScope(user, tenantId), status);
+    return { success: true, data };
+  }
+
+  @Post()
+  async create(@Body() dto: CreateDriverDocumentDto, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.create(dto, userId);
+    return { success: true, message: 'Documento enviado para análise', data };
+  }
+
+  @Patch(':id/decidir')
+  async decidir(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DecideDriverDocumentDto, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.decidir(id, dto.status, dto.motivoReprovacao, userId);
+    return { success: true, message: `Documento ${dto.status.toLowerCase()}`, data };
+  }
+
+  @Patch(':id/solicitar-reenvio')
+  async solicitarReenvio(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId?: string) {
+    const data = await this.svc.solicitarReenvio(id, userId);
+    return { success: true, message: 'Reenvio solicitado', data };
+  }
+}

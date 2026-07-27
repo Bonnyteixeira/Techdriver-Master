@@ -3,8 +3,10 @@ import { TrackingController } from './tracking.controller';
 import { TrackingService } from './tracking.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
+const user = { role: Role.TENANT_ADMIN, tenantId: 't1' };
 
 const mockTrackingService = {
   updateLocation: jest.fn(),
@@ -45,28 +47,28 @@ describe('TrackingController', () => {
   });
 
   describe('getLatestByRide', () => {
-    it('retorna a última localização da corrida', async () => {
+    it('retorna a última localização da corrida, repassando o requester', async () => {
       mockTrackingService.getLatestByRide.mockResolvedValue({ lat: -23.5, lng: -46.6 });
-      const result = await controller.getLatestByRide('r1');
-      expect(mockTrackingService.getLatestByRide).toHaveBeenCalledWith('r1');
+      const result = await controller.getLatestByRide('r1', user);
+      expect(mockTrackingService.getLatestByRide).toHaveBeenCalledWith('r1', user);
       expect(result).toEqual({ success: true, data: { lat: -23.5, lng: -46.6 } });
     });
   });
 
   describe('getHistory', () => {
-    it('repassa o limit convertido para número', async () => {
+    it('repassa o limit convertido para número e o requester', async () => {
       mockTrackingService.getHistoryByRide.mockResolvedValue([{ lat: -23.5, lng: -46.6 }]);
-      const result = await controller.getHistory('r1', 50 as any);
-      expect(mockTrackingService.getHistoryByRide).toHaveBeenCalledWith('r1', 50);
+      const result = await controller.getHistory('r1', user, 50 as any);
+      expect(mockTrackingService.getHistoryByRide).toHaveBeenCalledWith('r1', user, 50);
       expect(result).toEqual({ success: true, data: [{ lat: -23.5, lng: -46.6 }] });
     });
   });
 
   describe('getLatestByDriver', () => {
-    it('retorna a última localização do motorista', async () => {
+    it('retorna a última localização do motorista, repassando o requester', async () => {
       mockTrackingService.getLatestByDriver.mockResolvedValue({ lat: -23.5, lng: -46.6 });
-      const result = await controller.getLatestByDriver('m1');
-      expect(mockTrackingService.getLatestByDriver).toHaveBeenCalledWith('m1');
+      const result = await controller.getLatestByDriver('m1', user);
+      expect(mockTrackingService.getLatestByDriver).toHaveBeenCalledWith('m1', user);
       expect(result).toEqual({ success: true, data: { lat: -23.5, lng: -46.6 } });
     });
   });
@@ -74,8 +76,8 @@ describe('TrackingController', () => {
   describe('getDriversOnline', () => {
     it('retorna os motoristas online do tenant', async () => {
       mockTrackingService.getDriversOnline.mockResolvedValue([{ id: 'm1' }]);
-      const result = await controller.getDriversOnline('t1');
-      expect(mockTrackingService.getDriversOnline).toHaveBeenCalledWith('t1');
+      const result = await controller.getDriversOnline(user, 't1');
+      expect(mockTrackingService.getDriversOnline).toHaveBeenCalledWith(user, 't1');
       expect(result).toEqual({ success: true, data: [{ id: 'm1' }] });
     });
   });
@@ -83,8 +85,8 @@ describe('TrackingController', () => {
   describe('getDriverPositions', () => {
     it('retorna as últimas posições conhecidas', async () => {
       mockTrackingService.getDriverPositions.mockResolvedValue([{ id: 'm1', lat: -23.5 }]);
-      const result = await controller.getDriverPositions('t1');
-      expect(mockTrackingService.getDriverPositions).toHaveBeenCalledWith('t1');
+      const result = await controller.getDriverPositions(user, 't1');
+      expect(mockTrackingService.getDriverPositions).toHaveBeenCalledWith(user, 't1');
       expect(result).toEqual({ success: true, data: [{ id: 'm1', lat: -23.5 }] });
     });
   });

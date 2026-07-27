@@ -4,6 +4,7 @@ import { NotificationCampaignsService } from './notification-campaigns.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
 
@@ -24,8 +25,8 @@ const mockSvc = {
 
 describe('NotificationCampaignsController', () => {
   let controller: NotificationCampaignsController;
-  const franquia = { role: 'TENANT_ADMIN', tenantId: 't-propria', sub: 'u1' };
-  const matriz = { role: 'MASTER_ADMIN', tenantId: null, sub: 'u2' };
+  const franquia = { role: Role.TENANT_ADMIN, tenantId: 't-propria', sub: 'u1' };
+  const matriz = { role: Role.MASTER_ADMIN, tenantId: null, sub: 'u2' };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -68,9 +69,10 @@ describe('NotificationCampaignsController', () => {
     expect(result).toEqual({ success: true, message: 'Modelo criado com sucesso', data: { id: 'tpl1' } });
   });
 
-  it('removeTemplate remove o modelo', async () => {
+  it('removeTemplate remove o modelo, repassando o requester', async () => {
     mockSvc.removeTemplate.mockResolvedValue(undefined);
-    await expect(controller.removeTemplate('tpl1', 'u1')).resolves.toEqual({ success: true, message: 'Modelo removido' });
+    await expect(controller.removeTemplate('tpl1', franquia)).resolves.toEqual({ success: true, message: 'Modelo removido' });
+    expect(mockSvc.removeTemplate).toHaveBeenCalledWith('tpl1', franquia);
   });
 
   it('listSegments/createSegment/removeSegment delegam com o escopo resolvido', async () => {
@@ -83,7 +85,7 @@ describe('NotificationCampaignsController', () => {
     expect(mockSvc.createSegment).toHaveBeenCalledWith('t-propria', { nome: 'Ativos' }, 'u1');
 
     mockSvc.removeSegment.mockResolvedValue(undefined);
-    await expect(controller.removeSegment('seg1', 'u1')).resolves.toEqual({ success: true, message: 'Segmentação removida' });
+    await expect(controller.removeSegment('seg1', franquia)).resolves.toEqual({ success: true, message: 'Segmentação removida' });
   });
 
   it('previewAudiencia repassa o escopo resolvido e o dto', async () => {
@@ -116,22 +118,22 @@ describe('NotificationCampaignsController', () => {
 
   it('updateCampaign atualiza o agendamento', async () => {
     mockSvc.updateCampaign.mockResolvedValue({ id: 'camp1' });
-    const result = await controller.updateCampaign('camp1', { titulo: 'x' } as any, 'u1');
-    expect(mockSvc.updateCampaign).toHaveBeenCalledWith('camp1', { titulo: 'x' }, 'u1');
+    const result = await controller.updateCampaign('camp1', { titulo: 'x' } as any, franquia);
+    expect(mockSvc.updateCampaign).toHaveBeenCalledWith('camp1', { titulo: 'x' }, franquia);
     expect(result).toEqual({ success: true, message: 'Agendamento atualizado', data: { id: 'camp1' } });
   });
 
   it('cancelarCampaign cancela o agendamento', async () => {
     mockSvc.cancelarCampaign.mockResolvedValue({ id: 'camp1', status: 'CANCELADA' });
-    const result = await controller.cancelarCampaign('camp1', 'u1');
-    expect(mockSvc.cancelarCampaign).toHaveBeenCalledWith('camp1', 'u1');
+    const result = await controller.cancelarCampaign('camp1', franquia);
+    expect(mockSvc.cancelarCampaign).toHaveBeenCalledWith('camp1', franquia);
     expect(result).toEqual({ success: true, message: 'Agendamento cancelado', data: { id: 'camp1', status: 'CANCELADA' } });
   });
 
   it('reenviarCampaign reenvia a campanha', async () => {
     mockSvc.reenviarCampaign.mockResolvedValue({ id: 'camp1' });
-    const result = await controller.reenviarCampaign('camp1', 'u1');
-    expect(mockSvc.reenviarCampaign).toHaveBeenCalledWith('camp1', 'u1');
+    const result = await controller.reenviarCampaign('camp1', franquia);
+    expect(mockSvc.reenviarCampaign).toHaveBeenCalledWith('camp1', franquia);
     expect(result).toEqual({ success: true, message: 'Notificação reenviada', data: { id: 'camp1' } });
   });
 });

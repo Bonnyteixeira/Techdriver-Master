@@ -62,7 +62,7 @@ const MotoristasListagem: React.FC = () => {
     setLoading(true);
     Promise.all([
       listarMotoristas({ tenantId, limit: 200 }),
-      categoriasHabilitadasService.list(),
+      categoriasHabilitadasService.list(tenantId),
     ])
       .then(([res, cats]) => {
         setMotoristas(res.data);

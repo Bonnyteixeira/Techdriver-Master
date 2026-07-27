@@ -5,8 +5,10 @@ import { PassageiroStatus } from './entities/passageiro.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
+const user = { role: Role.TENANT_ADMIN, tenantId: 't1' };
 
 const mockPassageirosService = {
   findAll: jest.fn(),
@@ -17,6 +19,7 @@ const mockPassageirosService = {
   activate: jest.fn(),
   block: jest.fn(),
   softDelete: jest.fn(),
+  listActivities: jest.fn(),
 };
 
 describe('PassageirosController', () => {
@@ -37,12 +40,12 @@ describe('PassageirosController', () => {
   });
 
   describe('findAll', () => {
-    it('repassa filtros e paginação numérica', async () => {
+    it('repassa o requester, filtros e paginação numérica', async () => {
       mockPassageirosService.findAll.mockResolvedValue({ data: [{ id: 'p1' }], total: 1 });
 
-      const result = await controller.findAll('t1', PassageiroStatus.ATIVO, 2 as any, 10 as any);
+      const result = await controller.findAll(user, 't1', PassageiroStatus.ATIVO, 2 as any, 10 as any);
 
-      expect(mockPassageirosService.findAll).toHaveBeenCalledWith('t1', PassageiroStatus.ATIVO, 2, 10);
+      expect(mockPassageirosService.findAll).toHaveBeenCalledWith(user, 't1', PassageiroStatus.ATIVO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'p1' }], total: 1 });
     });
   });
@@ -50,17 +53,17 @@ describe('PassageirosController', () => {
   describe('getStats', () => {
     it('retorna estatísticas envelopadas', async () => {
       mockPassageirosService.getStats.mockResolvedValue({ total: 20 });
-      const result = await controller.getStats('t1');
-      expect(mockPassageirosService.getStats).toHaveBeenCalledWith('t1');
+      const result = await controller.getStats(user, 't1');
+      expect(mockPassageirosService.getStats).toHaveBeenCalledWith(user, 't1');
       expect(result).toEqual({ success: true, data: { total: 20 } });
     });
   });
 
   describe('findOne', () => {
-    it('retorna o passageiro encontrado envelopado', async () => {
+    it('retorna o passageiro encontrado envelopado, repassando o requester', async () => {
       mockPassageirosService.findOne.mockResolvedValue({ id: 'p1' });
-      const result = await controller.findOne('p1');
-      expect(mockPassageirosService.findOne).toHaveBeenCalledWith('p1');
+      const result = await controller.findOne('p1', user);
+      expect(mockPassageirosService.findOne).toHaveBeenCalledWith('p1', user);
       expect(result).toEqual({ success: true, data: { id: 'p1' } });
     });
   });
@@ -79,8 +82,8 @@ describe('PassageirosController', () => {
     it('atualiza o passageiro e envelopa com mensagem de sucesso', async () => {
       const dto = { nome: 'Atualizada' } as any;
       mockPassageirosService.update.mockResolvedValue({ id: 'p1', ...dto });
-      const result = await controller.update('p1', dto);
-      expect(mockPassageirosService.update).toHaveBeenCalledWith('p1', dto);
+      const result = await controller.update('p1', dto, user);
+      expect(mockPassageirosService.update).toHaveBeenCalledWith('p1', dto, user);
       expect(result).toEqual({ success: true, message: 'Passageiro atualizado', data: { id: 'p1', ...dto } });
     });
   });
@@ -88,8 +91,8 @@ describe('PassageirosController', () => {
   describe('activate', () => {
     it('ativa o passageiro', async () => {
       mockPassageirosService.activate.mockResolvedValue({ id: 'p1', status: PassageiroStatus.ATIVO });
-      const result = await controller.activate('p1');
-      expect(mockPassageirosService.activate).toHaveBeenCalledWith('p1');
+      const result = await controller.activate('p1', user);
+      expect(mockPassageirosService.activate).toHaveBeenCalledWith('p1', user);
       expect(result).toEqual({ success: true, message: 'Passageiro ativado', data: { id: 'p1', status: PassageiroStatus.ATIVO } });
     });
   });
@@ -97,8 +100,8 @@ describe('PassageirosController', () => {
   describe('block', () => {
     it('bloqueia o passageiro repassando o motivo', async () => {
       mockPassageirosService.block.mockResolvedValue({ id: 'p1', status: PassageiroStatus.BLOQUEADO });
-      const result = await controller.block('p1', { reason: 'abuso' });
-      expect(mockPassageirosService.block).toHaveBeenCalledWith('p1', 'abuso');
+      const result = await controller.block('p1', { reason: 'abuso' }, user);
+      expect(mockPassageirosService.block).toHaveBeenCalledWith('p1', 'abuso', user);
       expect(result).toEqual({ success: true, message: 'Passageiro bloqueado', data: { id: 'p1', status: PassageiroStatus.BLOQUEADO } });
     });
   });
@@ -109,6 +112,20 @@ describe('PassageirosController', () => {
       const result = await controller.remove('p1');
       expect(mockPassageirosService.softDelete).toHaveBeenCalledWith('p1');
       expect(result).toEqual({ success: true, message: 'Passageiro removido' });
+    });
+  });
+
+  describe('listActivities', () => {
+    it('Matriz sem tenantId na query enxerga a rede inteira (null)', async () => {
+      mockPassageirosService.listActivities.mockResolvedValue({ data: [], meta: { total: 0 } });
+      await controller.listActivities({ role: Role.MASTER_ADMIN, tenantId: undefined }, undefined, undefined, 1 as any, 50 as any);
+      expect(mockPassageirosService.listActivities).toHaveBeenCalledWith(null, undefined, 1, 50);
+    });
+
+    it('franquia fica travada no próprio tenant mesmo passando tenantId de outro', async () => {
+      mockPassageirosService.listActivities.mockResolvedValue({ data: [], meta: { total: 0 } });
+      await controller.listActivities({ role: Role.TENANT_ADMIN, tenantId: 't1' }, 't2', 'p1', 1 as any, 50 as any);
+      expect(mockPassageirosService.listActivities).toHaveBeenCalledWith('t1', 'p1', 1, 50);
     });
   });
 });

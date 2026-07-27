@@ -7,6 +7,8 @@ import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { MfaService } from './mfa.service';
 import { EmailService } from '../email/email.service';
+import { TenantsService } from '../tenants/tenants.service';
+import { SiemService } from '../siem/siem.service';
 import { Role } from '../roles/roles.enum';
 
 const PASSWORD = 'Password@123';
@@ -53,6 +55,14 @@ const mockEmailService = {
   resetSenha: jest.fn(),
 };
 
+const mockTenantsService = {
+  findOne: jest.fn(),
+};
+
+const mockSiemService = {
+  emit: jest.fn(),
+};
+
 describe('AuthService', () => {
   let service: AuthService;
 
@@ -65,6 +75,8 @@ describe('AuthService', () => {
         { provide: ConfigService, useValue: mockConfigService },
         { provide: MfaService, useValue: mockMfaService },
         { provide: EmailService, useValue: mockEmailService },
+        { provide: TenantsService, useValue: mockTenantsService },
+        { provide: SiemService, useValue: mockSiemService },
       ],
     }).compile();
 
@@ -287,6 +299,29 @@ describe('AuthService', () => {
       const result = await service.resetPassword('valid-token', 'NewPass@123');
       expect(result.success).toBe(true);
       expect(mockUsersService.clearResetToken).toHaveBeenCalledWith(validUser.id);
+    });
+  });
+
+  // RN-QA-012: Sidebar do painel precisa saber os módulos habilitados do tenant pra
+  // não oferecer links pra módulos que ModuleAccessGuard vai rejeitar com 403.
+  describe('me', () => {
+    it('inclui tenantEnabledModules quando o usuário pertence a um tenant', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      mockTenantsService.findOne.mockResolvedValue({ id: 'tenant-1', enabledModules: { motoristas: { habilitado: true, itens: {} } } });
+
+      const result = await service.me('user-uuid-1');
+
+      expect(mockTenantsService.findOne).toHaveBeenCalledWith('tenant-1');
+      expect((result as any).tenantEnabledModules).toEqual({ motoristas: { habilitado: true, itens: {} } });
+    });
+
+    it('não busca tenant e não inclui tenantEnabledModules para usuário sem tenantId (MASTER_ADMIN)', async () => {
+      mockUsersService.findOne.mockResolvedValue({ ...mockUser, tenantId: null });
+
+      const result = await service.me('user-uuid-1');
+
+      expect(mockTenantsService.findOne).not.toHaveBeenCalled();
+      expect((result as any).tenantEnabledModules).toBeUndefined();
     });
   });
 });

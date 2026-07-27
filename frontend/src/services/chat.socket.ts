@@ -1,9 +1,11 @@
 import { io, Socket } from 'socket.io-client';
 import { TOKEN_KEY } from './api';
 
+// Fallback vazio (mesma origem) — não "http://localhost:3001". Com string vazia,
+// io(`${SOCKET_URL}/chat`) resolve para o host atual via proxy (Vite em dev, nginx em produção).
 const SOCKET_URL =
   import.meta.env.VITE_WS_URL ||
-  (import.meta.env.VITE_API_BASE_URL?.replace('/api/v1', '') ?? 'http://localhost:3001');
+  (import.meta.env.VITE_API_BASE_URL?.replace('/api/v1', '') ?? '');
 
 let chatSocket: Socket | null = null;
 

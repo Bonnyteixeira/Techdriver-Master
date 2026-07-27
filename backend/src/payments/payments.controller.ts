@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler';
 import { PaymentsService } from './payments.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { PaymentMethod } from './entities/payment.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -39,12 +40,14 @@ export class PaymentsController {
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'method', required: false, enum: PaymentMethod })
   async findAll(
     @Query('tenantId') tenantId?: string,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
+    @Query('method') method?: PaymentMethod,
   ) {
-    const result = await this.paymentsService.findAll(tenantId, +page, +limit);
+    const result = await this.paymentsService.findAll(tenantId, +page, +limit, method);
     return { success: true, ...result };
   }
 
@@ -58,6 +61,7 @@ export class PaymentsController {
   }
 
   @Get(':id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
   @ApiOperation({ summary: 'Consultar pagamento — GET /payments/:id' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.paymentsService.findOne(id);

@@ -19,10 +19,14 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: techdriver
-      POSTGRES_PASSWORD: techdriver_password
+      # Lida do .env (nunca commitado) — mesma tratativa do JWT_SECRET, ver .env.production.example.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env — veja .env.production.example}
       POSTGRES_DB: techdriver_db
     ports:
-      - '${POSTGRES_HOST_PORT:-5432}:5432'
+      # Só em 127.0.0.1 — backend/frontend acessam via rede interna do Docker
+      # (host "postgres"); publicar em 0.0.0.0 exporia o banco à rede externa se
+      # este compose rodar direto numa VPS.
+      - '127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -40,15 +44,17 @@ services:
     image: redis:7-alpine
     container_name: techdriver_redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass techdriver_redis
+    # Senha lida do .env (nunca commitada) — mesma tratativa do JWT_SECRET/POSTGRES_PASSWORD.
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Defina REDIS_PASSWORD no .env — veja .env.production.example}
     ports:
-      - '${REDIS_HOST_PORT:-6379}:6379'
+      # Só em 127.0.0.1 — backend acessa via rede interna do Docker (host "redis").
+      - '127.0.0.1:${REDIS_HOST_PORT:-6379}:6379'
     volumes:
       - redis_data:/data
     networks:
       - techdriver_network
     healthcheck:
-      test: ['CMD', 'redis-cli', '-a', 'techdriver_redis', 'ping']
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD}', 'ping']
       interval: 10s
       timeout: 3s
       retries: 5
@@ -70,13 +76,14 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USERNAME: techdriver
-      DB_PASSWORD: techdriver_password
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env — veja .env.production.example}
       DB_NAME: techdriver_db
 
-      # JWT
-      JWT_SECRET: techdriver_jwt_secret_super_seguro_producao_2024
+      # JWT — lido do .env (nunca commitado, ver .gitignore). Copie .env.production.example
+      # para .env e gere valores com `openssl rand -hex 64`. Sem isso, o compose recusa subir.
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env — veja .env.production.example}
       JWT_EXPIRES_IN: 15m
-      JWT_REFRESH_SECRET: techdriver_refresh_secret_super_seguro_producao_2024
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Defina JWT_REFRESH_SECRET no .env — veja .env.production.example}
       JWT_REFRESH_EXPIRES_IN: 7d
 
       # CORS — frontend servido pelo nginx na porta 3000
@@ -85,7 +92,7 @@ services:
       # Redis
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_PASSWORD: techdriver_redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Defina REDIS_PASSWORD no .env — veja .env.production.example}
 
       # E-mail (Resend) — substitua pela chave real em produção
       RESEND_API_KEY: ${RESEND_API_KEY:-disabled}
@@ -124,7 +131,7 @@ services:
     networks:
       - techdriver_network
     healthcheck:
-      test: ['CMD-SHELL', 'wget -qO- http://localhost/health || exit 1']
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1/health || exit 1']
       interval: 15s
       timeout: 5s
       retries: 3

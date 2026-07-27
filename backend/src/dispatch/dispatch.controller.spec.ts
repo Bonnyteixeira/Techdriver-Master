@@ -147,10 +147,10 @@ describe('DispatchController', () => {
     expect(result).toEqual({ success: true, message: 'Modelo criado com sucesso', data: { id: 'model1' } });
   });
 
-  it('removeModel remove o modelo pelo id', async () => {
+  it('removeModel remove o modelo pelo id, repassando o requester', async () => {
     mockSvc.removeModel.mockResolvedValue(undefined);
-    const result = await controller.removeModel('model1', 'u1');
-    expect(mockSvc.removeModel).toHaveBeenCalledWith('model1', 'u1');
+    const result = await controller.removeModel('model1', franchiseUser);
+    expect(mockSvc.removeModel).toHaveBeenCalledWith('model1', franchiseUser);
     expect(result).toEqual({ success: true, message: 'Modelo removido' });
   });
 

@@ -8,8 +8,15 @@ import { FraudStatus } from './entities/security-fraud.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
+// Matriz é usada na maioria dos testes porque resolveScope(matriz, 't1') => 't1'
+// (repassa o tenantId da URL sem alteração) — franquia é testada à parte abaixo,
+// já que ela sempre ignora o parâmetro e usa o próprio tenantId do token.
+const matriz = { role: Role.MASTER_ADMIN, tenantId: null, sub: 'u1' };
+const franquia = { role: Role.TENANT_ADMIN, tenantId: 't-propria', sub: 'u2' };
+const driver = { role: Role.DRIVER, tenantId: 't-propria', sub: 'u3' };
 
 const mockSvc = {
   warn: jest.fn(),
@@ -58,142 +65,154 @@ describe('SecurityController', () => {
 
   it('warn registra advertência', async () => {
     mockSvc.warn.mockResolvedValue(undefined);
-    const result = await controller.warn('t1', { modulo: 'financeiro', registroAfetado: 'pay-1' }, 'u1');
+    const result = await controller.warn('t1', { modulo: 'financeiro', registroAfetado: 'pay-1' }, matriz);
     expect(mockSvc.warn).toHaveBeenCalledWith('t1', 'u1', 'financeiro', 'pay-1');
     expect(result).toEqual({ success: true, message: 'Advertência registrada' });
   });
 
   it('listOccurrences retorna ocorrências envelopadas', async () => {
     mockSvc.listOccurrences.mockResolvedValue([{ id: 'o1' }]);
-    const result = await controller.listOccurrences('t1');
+    const result = await controller.listOccurrences(matriz, 't1');
     expect(mockSvc.listOccurrences).toHaveBeenCalledWith('t1');
     expect(result).toEqual({ success: true, data: [{ id: 'o1' }] });
   });
 
   it('createOccurrence cria ocorrência', async () => {
     mockSvc.createOccurrence.mockResolvedValue({ id: 'o1' });
-    const result = await controller.createOccurrence('t1', { descricao: 'x' }, 'u1');
+    const result = await controller.createOccurrence('t1', { descricao: 'x' }, matriz);
     expect(mockSvc.createOccurrence).toHaveBeenCalledWith('t1', { descricao: 'x' }, 'u1');
     expect(result).toEqual({ success: true, message: 'Ocorrência registrada', data: { id: 'o1' } });
   });
 
-  it('updateOccurrenceStatus atualiza status', async () => {
+  it('updateOccurrenceStatus atualiza status, escopado ao tenant resolvido', async () => {
     mockSvc.updateOccurrenceStatus.mockResolvedValue({ id: 'o1', status: OccurrenceStatus.RESOLVIDA });
-    const result = await controller.updateOccurrenceStatus('o1', OccurrenceStatus.RESOLVIDA, 'u1');
-    expect(mockSvc.updateOccurrenceStatus).toHaveBeenCalledWith('o1', OccurrenceStatus.RESOLVIDA, 'u1');
+    const result = await controller.updateOccurrenceStatus('o1', OccurrenceStatus.RESOLVIDA, matriz);
+    expect(mockSvc.updateOccurrenceStatus).toHaveBeenCalledWith('o1', OccurrenceStatus.RESOLVIDA, undefined, 'u1');
     expect(result).toEqual({ success: true, message: 'Status atualizado', data: { id: 'o1', status: OccurrenceStatus.RESOLVIDA } });
+  });
+
+  it('franquia sempre escopa update ao próprio tenant, ignorando qualquer outro valor', async () => {
+    mockSvc.updateOccurrenceStatus.mockResolvedValue({ id: 'o1' });
+    await controller.updateOccurrenceStatus('o1', OccurrenceStatus.RESOLVIDA, franquia);
+    expect(mockSvc.updateOccurrenceStatus).toHaveBeenCalledWith('o1', OccurrenceStatus.RESOLVIDA, 't-propria', 'u2');
   });
 
   it('listIncidents retorna incidentes', async () => {
     mockSvc.listIncidents.mockResolvedValue([{ id: 'i1' }]);
-    await expect(controller.listIncidents('t1')).resolves.toEqual({ success: true, data: [{ id: 'i1' }] });
+    await expect(controller.listIncidents(matriz, 't1')).resolves.toEqual({ success: true, data: [{ id: 'i1' }] });
   });
 
   it('createIncident cria incidente', async () => {
     mockSvc.createIncident.mockResolvedValue({ id: 'i1' });
-    await expect(controller.createIncident('t1', {}, 'u1')).resolves.toEqual({ success: true, message: 'Incidente criado', data: { id: 'i1' } });
+    await expect(controller.createIncident('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Incidente criado', data: { id: 'i1' } });
   });
 
   it('advanceIncident avança etapa', async () => {
     mockSvc.advanceIncidentStage.mockResolvedValue({ id: 'i1', etapa: IncidentStage.INVESTIGACAO });
-    await expect(controller.advanceIncident('i1', IncidentStage.INVESTIGACAO, 'u1')).resolves.toEqual({
+    await expect(controller.advanceIncident('i1', IncidentStage.INVESTIGACAO, matriz)).resolves.toEqual({
       success: true,
       message: 'Incidente avançou de etapa',
       data: { id: 'i1', etapa: IncidentStage.INVESTIGACAO },
     });
-    expect(mockSvc.advanceIncidentStage).toHaveBeenCalledWith('i1', IncidentStage.INVESTIGACAO, 'u1');
+    expect(mockSvc.advanceIncidentStage).toHaveBeenCalledWith('i1', IncidentStage.INVESTIGACAO, undefined, 'u1');
   });
 
-  it('listRiskOverlay repassa alvoTipo e tenantId', async () => {
+  it('listRiskOverlay repassa alvoTipo e tenantId resolvido', async () => {
     mockSvc.listRiskOverlay.mockResolvedValue([{ alvoId: 'm1' }]);
-    await controller.listRiskOverlay(RiskTarget.MOTORISTA, 't1');
+    await controller.listRiskOverlay(matriz, RiskTarget.MOTORISTA, 't1');
     expect(mockSvc.listRiskOverlay).toHaveBeenCalledWith(RiskTarget.MOTORISTA, 't1');
   });
 
   it('setMonitorando atualiza o monitoramento', async () => {
     mockSvc.setMonitorando.mockResolvedValue({ monitorando: true });
-    await controller.setMonitorando(RiskTarget.MOTORISTA, 'm1', { tenantId: 't1', monitorando: true }, 'u1');
+    await controller.setMonitorando(RiskTarget.MOTORISTA, 'm1', { tenantId: 't1', monitorando: true }, matriz);
     expect(mockSvc.setMonitorando).toHaveBeenCalledWith(RiskTarget.MOTORISTA, 'm1', 't1', true, 'u1');
   });
 
   it('listFrauds retorna fraudes', async () => {
     mockSvc.listFrauds.mockResolvedValue([{ id: 'f1' }]);
-    await expect(controller.listFrauds('t1')).resolves.toEqual({ success: true, data: [{ id: 'f1' }] });
+    await expect(controller.listFrauds(matriz, 't1')).resolves.toEqual({ success: true, data: [{ id: 'f1' }] });
   });
 
   it('createFraud registra fraude', async () => {
     mockSvc.createFraud.mockResolvedValue({ id: 'f1' });
-    await expect(controller.createFraud('t1', {}, 'u1')).resolves.toEqual({ success: true, message: 'Fraude registrada', data: { id: 'f1' } });
+    await expect(controller.createFraud('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Fraude registrada', data: { id: 'f1' } });
   });
 
   it('updateFraudStatus atualiza status da fraude', async () => {
     mockSvc.updateFraudStatus.mockResolvedValue({ id: 'f1', status: FraudStatus.CONFIRMADA });
-    await controller.updateFraudStatus('f1', FraudStatus.CONFIRMADA, 'u1');
-    expect(mockSvc.updateFraudStatus).toHaveBeenCalledWith('f1', FraudStatus.CONFIRMADA, 'u1');
+    await controller.updateFraudStatus('f1', FraudStatus.CONFIRMADA, matriz);
+    expect(mockSvc.updateFraudStatus).toHaveBeenCalledWith('f1', FraudStatus.CONFIRMADA, undefined, 'u1');
   });
 
   it('listBlocks retorna bloqueios', async () => {
     mockSvc.listBlocks.mockResolvedValue([{ id: 'b1' }]);
-    await expect(controller.listBlocks('t1')).resolves.toEqual({ success: true, data: [{ id: 'b1' }] });
+    await expect(controller.listBlocks(matriz, 't1')).resolves.toEqual({ success: true, data: [{ id: 'b1' }] });
   });
 
   it('createBlock registra bloqueio', async () => {
     mockSvc.createBlock.mockResolvedValue({ id: 'b1' });
-    await expect(controller.createBlock('t1', {}, 'u1')).resolves.toEqual({ success: true, message: 'Bloqueio registrado', data: { id: 'b1' } });
+    await expect(controller.createBlock('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Bloqueio registrado', data: { id: 'b1' } });
   });
 
   it('unblock desbloqueia', async () => {
     mockSvc.unblock.mockResolvedValue({ id: 'b1' });
-    await expect(controller.unblock('b1', 'u1')).resolves.toEqual({ success: true, message: 'Desbloqueado', data: { id: 'b1' } });
+    await expect(controller.unblock('b1', matriz)).resolves.toEqual({ success: true, message: 'Desbloqueado', data: { id: 'b1' } });
   });
 
   it('listPanic retorna eventos de pânico', async () => {
     mockSvc.listPanicEvents.mockResolvedValue([{ id: 'p1' }]);
-    await expect(controller.listPanic('t1')).resolves.toEqual({ success: true, data: [{ id: 'p1' }] });
+    await expect(controller.listPanic(matriz, 't1')).resolves.toEqual({ success: true, data: [{ id: 'p1' }] });
   });
 
   it('triggerPanic aciona pânico', async () => {
     mockSvc.triggerPanic.mockResolvedValue({ id: 'p1' });
-    await expect(controller.triggerPanic('t1', {})).resolves.toEqual({ success: true, message: 'Pânico acionado', data: { id: 'p1' } });
+    await expect(controller.triggerPanic('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Pânico acionado', data: { id: 'p1' } });
+  });
+
+  it('DRIVER aciona pânico só no próprio tenant, mesmo passando outro na URL', async () => {
+    mockSvc.triggerPanic.mockResolvedValue({ id: 'p1' });
+    await controller.triggerPanic('outro-tenant', {}, driver);
+    expect(mockSvc.triggerPanic).toHaveBeenCalledWith('t-propria', {});
   });
 
   it('acknowledgePanic reconhece', async () => {
     mockSvc.acknowledgePanic.mockResolvedValue({ id: 'p1' });
-    await expect(controller.acknowledgePanic('p1', 'u1')).resolves.toEqual({ success: true, message: 'Pânico reconhecido', data: { id: 'p1' } });
+    await expect(controller.acknowledgePanic('p1', matriz)).resolves.toEqual({ success: true, message: 'Pânico reconhecido', data: { id: 'p1' } });
   });
 
   it('closePanic encerra', async () => {
     mockSvc.closePanic.mockResolvedValue({ id: 'p1' });
-    await expect(controller.closePanic('p1', 'u1')).resolves.toEqual({ success: true, message: 'Pânico encerrado', data: { id: 'p1' } });
+    await expect(controller.closePanic('p1', matriz)).resolves.toEqual({ success: true, message: 'Pânico encerrado', data: { id: 'p1' } });
   });
 
   it('listRiskAreas retorna áreas', async () => {
     mockSvc.listRiskAreas.mockResolvedValue([{ id: 'a1' }]);
-    await expect(controller.listRiskAreas('t1')).resolves.toEqual({ success: true, data: [{ id: 'a1' }] });
+    await expect(controller.listRiskAreas(matriz, 't1')).resolves.toEqual({ success: true, data: [{ id: 'a1' }] });
   });
 
   it('createRiskArea cria área', async () => {
     mockSvc.createRiskArea.mockResolvedValue({ id: 'a1' });
-    await expect(controller.createRiskArea('t1', {}, 'u1')).resolves.toEqual({ success: true, message: 'Área de risco criada', data: { id: 'a1' } });
+    await expect(controller.createRiskArea('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Área de risco criada', data: { id: 'a1' } });
   });
 
   it('updateRiskArea atualiza área', async () => {
     mockSvc.updateRiskArea.mockResolvedValue({ id: 'a1' });
-    await expect(controller.updateRiskArea('a1', {}, 'u1')).resolves.toEqual({ success: true, message: 'Área de risco atualizada', data: { id: 'a1' } });
+    await expect(controller.updateRiskArea('a1', {}, matriz)).resolves.toEqual({ success: true, message: 'Área de risco atualizada', data: { id: 'a1' } });
   });
 
   it('removeRiskArea remove área', async () => {
     mockSvc.removeRiskArea.mockResolvedValue(undefined);
-    await expect(controller.removeRiskArea('a1', 'u1')).resolves.toEqual({ success: true, message: 'Área de risco removida' });
+    await expect(controller.removeRiskArea('a1', matriz)).resolves.toEqual({ success: true, message: 'Área de risco removida' });
   });
 
   it('getRules retorna regras do tenant', async () => {
     mockSvc.getRules.mockResolvedValue({ regra: 'x' });
-    await expect(controller.getRules('t1')).resolves.toEqual({ success: true, data: { regra: 'x' } });
+    await expect(controller.getRules('t1', matriz)).resolves.toEqual({ success: true, data: { regra: 'x' } });
   });
 
   it('updateRules atualiza regras', async () => {
     mockSvc.updateRules.mockResolvedValue({ regra: 'y' });
-    await expect(controller.updateRules('t1', { regra: 'y' }, 'u1')).resolves.toEqual({ success: true, message: 'Regras atualizadas', data: { regra: 'y' } });
+    await expect(controller.updateRules('t1', { regra: 'y' }, matriz)).resolves.toEqual({ success: true, message: 'Regras atualizadas', data: { regra: 'y' } });
   });
 });

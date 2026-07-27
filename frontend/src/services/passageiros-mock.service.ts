@@ -1,20 +1,19 @@
-// Dados auxiliares do módulo Passageiros sem suporte no backend ainda
-// (fila de aprovação de cadastro, disciplina, cupons vinculados, histórico
-// de atividades e configurações). Mesmo padrão local/localStorage já usado
-// em Cercas Geográficas e Motoristas. Avaliações (mais abaixo) já é real —
-// backend/src/ratings.
+// Módulo Passageiros — dados auxiliares (disciplina, cupons vinculados,
+// histórico de atividades e configurações) agora reais via backend/src/
+// passageiros (PassengerDisciplinaryAction/CupomVinculado + histórico de
+// atividades reaproveitando AuditLogsService com resource='passageiro').
+// Nome do arquivo mantido (mesma convenção de motoristas-mock.service.ts) pra
+// não precisar tocar em todas as telas que importam daqui. Aprovações de
+// cadastro não tem service próprio — deriva direto de Passageiro.status/
+// blockReason (ver pages/aprovacoes). Configurações usa `settings` (key/value
+// por tenant), mesmo mecanismo já real de Motoristas/Plataforma & Integrações.
+import api from "./api";
+import { settingsService } from "./settings.service";
 import { listarAvaliacoes } from "./ratings.service";
 import { listarMotoristas } from "./motoristas.service";
 import { listarPassageiros } from "./passageiros.service";
 
 export type StatusAprovacao = "PENDENTE" | "APROVADO" | "REPROVADO";
-
-export interface AprovacaoPassageiro {
-  passageiroId: string;
-  status: StatusAprovacao;
-  motivoReprovacao?: string;
-  decididoEm?: string;
-}
 
 export type TipoAcaoDisciplinar = "ADVERTENCIA" | "SUSPENSAO" | "BLOQUEIO_PERMANENTE";
 
@@ -55,9 +54,7 @@ export interface CupomVinculado {
   vinculadoEm: string;
 }
 
-export type TipoAtividade =
-  | "CADASTRO" | "ALTERACAO_CADASTRAL" | "TROCA_SENHA"
-  | "BLOQUEIO" | "SUSPENSAO" | "USO_CUPOM" | "AVALIACAO_RECEBIDA";
+export type TipoAtividade = string;
 
 export interface AtividadePassageiro {
   id: string;
@@ -80,63 +77,29 @@ export interface ConfiguracoesModuloPassageiros {
   enviarNotificacoesAutomaticas: boolean;
 }
 
-const KEYS = {
-  aprovacoes: "techdriver-passageiros-aprovacoes",
-  disciplina: "techdriver-passageiros-disciplina",
-  avaliacoes: "techdriver-passageiros-avaliacoes",
-  cupons: "techdriver-passageiros-cupons-vinculados",
-  atividades: "techdriver-passageiros-atividades",
-  configuracoes: "techdriver-passageiros-configuracoes",
-};
-
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
-
-/* ─── Aprovações (Tela 04) ──────────────────────────────────────────────── */
-
-export const aprovacoesPassageirosService = {
-  async list(): Promise<AprovacaoPassageiro[]> {
-    await delay();
-    return readList<AprovacaoPassageiro>(KEYS.aprovacoes);
-  },
-  async decidir(passageiroId: string, status: "APROVADO" | "REPROVADO", motivoReprovacao?: string): Promise<AprovacaoPassageiro> {
-    await delay();
-    const all = readList<AprovacaoPassageiro>(KEYS.aprovacoes);
-    const idx = all.findIndex((a) => a.passageiroId === passageiroId);
-    const registro: AprovacaoPassageiro = { passageiroId, status, motivoReprovacao, decididoEm: new Date().toISOString() };
-    if (idx >= 0) all[idx] = registro; else all.push(registro);
-    writeList(KEYS.aprovacoes, all);
-    return registro;
-  },
-};
-
 /* ─── Bloqueios e Suspensões (Tela 07) ──────────────────────────────────── */
 
 export const disciplinaPassageirosService = {
-  async list(): Promise<AcaoDisciplinar[]> {
-    await delay();
-    return [...readList<AcaoDisciplinar>(KEYS.disciplina)].sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
+  async list(tenantId?: string): Promise<AcaoDisciplinar[]> {
+    const { data } = await api.get("/passageiros/disciplina", { params: { tenantId } });
+    return (data.data as any[]).map((a) => ({
+      id: a.id,
+      passageiroId: a.passageiroId,
+      passageiroNome: a.passageiroNome,
+      tipo: a.tipo,
+      motivo: a.motivo,
+      observacoes: a.observacoes ?? "",
+      dataInicial: a.dataInicial,
+      dataFinal: a.dataFinal,
+      criadoEm: a.createdAt,
+    }));
   },
-  async create(payload: Omit<AcaoDisciplinar, "id" | "criadoEm">): Promise<AcaoDisciplinar> {
-    await delay();
-    const nova: AcaoDisciplinar = { ...payload, id: genId("disciplina"), criadoEm: new Date().toISOString() };
-    const all = readList<AcaoDisciplinar>(KEYS.disciplina);
-    all.unshift(nova);
-    writeList(KEYS.disciplina, all);
-    return nova;
+  // SUSPENSAO/BLOQUEIO_PERMANENTE já aplicam o status real do passageiro e já
+  // registram atividade no backend (sem necessidade de registrar de novo).
+  async create(payload: Omit<AcaoDisciplinar, "id" | "criadoEm" | "passageiroNome">): Promise<AcaoDisciplinar> {
+    const { data } = await api.post("/passageiros/disciplina", payload);
+    const a = data.data;
+    return { id: a.id, passageiroId: a.passageiroId, passageiroNome: "", tipo: a.tipo, motivo: a.motivo, observacoes: a.observacoes ?? "", dataInicial: a.dataInicial, dataFinal: a.dataFinal, criadoEm: a.createdAt };
   },
 };
 
@@ -170,46 +133,51 @@ export const avaliacoesPassageirosService = {
 
 /* ─── Cupons Vinculados (Tela 06) ───────────────────────────────────────── */
 
+function mapCupomVinculado(raw: any): CupomVinculado {
+  return {
+    id: raw.id,
+    passageiroId: raw.passageiroId,
+    cupomId: raw.cupomId,
+    codigo: raw.codigo,
+    tipo: raw.tipo,
+    valor: Number(raw.valor),
+    validade: raw.validade,
+    status: raw.status,
+    dataUtilizacao: raw.dataUtilizacao,
+    vinculadoEm: raw.createdAt,
+  };
+}
+
 export const cuponsVinculadosService = {
   async listPorPassageiro(passageiroId: string): Promise<CupomVinculado[]> {
-    await delay();
-    return readList<CupomVinculado>(KEYS.cupons).filter((c) => c.passageiroId === passageiroId);
+    const { data } = await api.get("/passageiros/cupons-vinculados", { params: { passageiroId } });
+    return (data.data as any[]).map(mapCupomVinculado);
   },
-  async listAll(): Promise<CupomVinculado[]> {
-    await delay();
-    return readList<CupomVinculado>(KEYS.cupons);
+  async listAll(tenantId?: string): Promise<CupomVinculado[]> {
+    const { data } = await api.get("/passageiros/cupons-vinculados", { params: { tenantId } });
+    return (data.data as any[]).map(mapCupomVinculado);
   },
-  async vincular(payload: Omit<CupomVinculado, "id" | "vinculadoEm">): Promise<CupomVinculado> {
-    await delay();
-    const novo: CupomVinculado = { ...payload, id: genId("cupom-vinc"), vinculadoEm: new Date().toISOString() };
-    const all = readList<CupomVinculado>(KEYS.cupons);
-    all.unshift(novo);
-    writeList(KEYS.cupons, all);
-    return novo;
+  async vincular(payload: { passageiroId: string; cupomId: string }): Promise<CupomVinculado> {
+    const { data } = await api.post("/passageiros/cupons-vinculados", payload);
+    return mapCupomVinculado(data.data);
   },
   async remover(id: string): Promise<void> {
-    await delay();
-    writeList(KEYS.cupons, readList<CupomVinculado>(KEYS.cupons).filter((c) => c.id !== id));
+    await api.delete(`/passageiros/cupons-vinculados/${id}`);
   },
 };
 
 /* ─── Histórico de Atividades (Tela 08) ─────────────────────────────────── */
 
 export const atividadesPassageirosService = {
-  async list(): Promise<AtividadePassageiro[]> {
-    await delay();
-    return [...readList<AtividadePassageiro>(KEYS.atividades)].sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
-  },
-  async registrar(payload: Omit<AtividadePassageiro, "id" | "data">): Promise<AtividadePassageiro> {
-    const nova: AtividadePassageiro = { ...payload, id: genId("atividade"), data: new Date().toISOString() };
-    const all = readList<AtividadePassageiro>(KEYS.atividades);
-    all.unshift(nova);
-    writeList(KEYS.atividades, all);
-    return nova;
+  async list(tenantId?: string): Promise<AtividadePassageiro[]> {
+    const { data } = await api.get("/passageiros/atividades", { params: { tenantId, limit: 200 } });
+    return data.data as AtividadePassageiro[];
   },
 };
 
 /* ─── Configurações (Tela 09) ───────────────────────────────────────────── */
+
+const KEY_CONFIG = "PASSAGEIROS_CONFIG";
 
 const DEFAULT_CONFIG: ConfiguracoesModuloPassageiros = {
   permitirAutoCadastro: true,
@@ -225,38 +193,19 @@ const DEFAULT_CONFIG: ConfiguracoesModuloPassageiros = {
 
 export const configuracoesPassageirosService = {
   async get(): Promise<ConfiguracoesModuloPassageiros> {
-    await delay();
-    const raw = localStorage.getItem(KEYS.configuracoes);
-    if (!raw) {
-      localStorage.setItem(KEYS.configuracoes, JSON.stringify(DEFAULT_CONFIG));
+    const all = await settingsService.getAll();
+    const raw = all[KEY_CONFIG];
+    if (!raw) return DEFAULT_CONFIG;
+    try {
+      return { ...DEFAULT_CONFIG, ...JSON.parse(raw) } as ConfiguracoesModuloPassageiros;
+    } catch {
       return DEFAULT_CONFIG;
     }
-    try { return { ...DEFAULT_CONFIG, ...JSON.parse(raw) } as ConfiguracoesModuloPassageiros; } catch { return DEFAULT_CONFIG; }
   },
   async update(payload: Partial<ConfiguracoesModuloPassageiros>): Promise<ConfiguracoesModuloPassageiros> {
-    await delay();
     const atual = await this.get();
     const atualizado = { ...atual, ...payload };
-    localStorage.setItem(KEYS.configuracoes, JSON.stringify(atualizado));
+    await settingsService.update({ [KEY_CONFIG]: JSON.stringify(atualizado) });
     return atualizado;
   },
 };
-
-/* ─── Origem do cadastro / última corrida (overlay local ilustrativo) ───── */
-
-export function origemCadastroMock(passageiroId: string): "Aplicativo" | "Cadastro Manual" | "Importação" {
-  let h = 0;
-  for (let i = 0; i < passageiroId.length; i++) h = (h * 31 + passageiroId.charCodeAt(i)) >>> 0;
-  const opcoes: ("Aplicativo" | "Cadastro Manual" | "Importação")[] = ["Aplicativo", "Aplicativo", "Cadastro Manual", "Importação"];
-  return opcoes[h % opcoes.length];
-}
-
-export function ultimaCorridaMock(passageiroId: string, totalRides: number): string | null {
-  if (totalRides === 0) return null;
-  let h = 0;
-  for (let i = 0; i < passageiroId.length; i++) h = (h * 31 + passageiroId.charCodeAt(i)) >>> 0;
-  const diasAtras = h % 30;
-  const data = new Date();
-  data.setDate(data.getDate() - diasAtras);
-  return data.toISOString();
-}

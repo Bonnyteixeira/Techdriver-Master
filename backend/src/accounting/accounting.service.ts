@@ -16,9 +16,24 @@ import { CreateFiscalObligationDto, UpdateFiscalObligationDto } from './dto/fisc
 import { CreatePayrollEntryDto, UpdatePayrollEntryDto } from './dto/payroll-entry.dto';
 import { UsersService } from '../users/users.service';
 import { UserStatus } from '../users/entities/user.entity';
-import { Role } from '../roles/roles.enum';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+
+export interface RequestingUser {
+  sub?: string;
+  role: Role;
+  tenantId?: string | null;
+}
+
+// ADMIN_ROLES (Matriz) opera globalmente por design (mesmo bypass usado em resolveScope,
+// no controller) — franquia (TENANT_ADMIN/MANAGER/FRANCHISEE) só mexe no próprio tenant.
+function assertTenantAccess(resourceTenantId: string | null | undefined, requester: RequestingUser): void {
+  if (ADMIN_ROLES.includes(requester.role)) return;
+  if ((resourceTenantId ?? null) !== (requester.tenantId ?? null)) {
+    throw new ForbiddenException('Acesso negado a recurso de outro tenant');
+  }
+}
 
 // Mesmo mapeamento/restrição de HrService.resolveRole — SUPPORT_ADMIN/FINANCIAL_ADMIN/
 // AUDITOR_ADMIN são papéis GLOBAIS da Matriz, só concedíveis quando o escritório é
@@ -100,9 +115,13 @@ export class AccountingService {
     return q.getMany();
   }
 
-  async getFirm(id: string): Promise<AccountingFirm> {
+  // requester opcional: chamado internamente por update/remove/bloquear/etc. sem
+  // requester (a checagem de tenant já é feita por eles logo em seguida, sobre o
+  // mesmo registro) — só a rota pública GET /escritorios/:id passa requester aqui.
+  async getFirm(id: string, requester?: RequestingUser): Promise<AccountingFirm> {
     const firm = await this.firmRepo.findOne({ where: { id } });
     if (!firm) throw new NotFoundException('Escritório contábil não encontrado');
+    if (requester) assertTenantAccess(firm.tenantId, requester);
     return firm;
   }
 
@@ -138,8 +157,10 @@ export class AccountingService {
     return { firm: novo, senhaGerada };
   }
 
-  async updateFirm(id: string, dto: UpdateAccountingFirmDto, actingUserId?: string): Promise<{ firm: AccountingFirm; senhaGerada?: string }> {
+  async updateFirm(id: string, dto: UpdateAccountingFirmDto, requester: RequestingUser): Promise<{ firm: AccountingFirm; senhaGerada?: string }> {
     const atual = await this.getFirm(id);
+    assertTenantAccess(atual.tenantId, requester);
+    const actingUserId = requester.sub;
     const permissoesAlteradas = dto.permissoes !== undefined && JSON.stringify(dto.permissoes) !== JSON.stringify(atual.permissoes);
 
     let userId = atual.userId;
@@ -180,64 +201,71 @@ export class AccountingService {
     return { firm: await this.getFirm(id), senhaGerada };
   }
 
-  async removeFirm(id: string, actingUserId?: string): Promise<void> {
+  async removeFirm(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.getFirm(id);
+    assertTenantAccess(atual.tenantId, requester);
     await this.firmRepo.delete(id);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_EXCLUSAO', id);
   }
 
-  async ativarFirm(id: string, actingUserId?: string): Promise<AccountingFirm> {
+  async ativarFirm(id: string, requester: RequestingUser): Promise<AccountingFirm> {
     const atual = await this.getFirm(id);
+    assertTenantAccess(atual.tenantId, requester);
     await this.firmRepo.update(id, { status: 'ATIVO' as any });
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_ATIVACAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_ATIVACAO', id);
     return this.getFirm(id);
   }
 
-  async desativarFirm(id: string, actingUserId?: string): Promise<AccountingFirm> {
+  async desativarFirm(id: string, requester: RequestingUser): Promise<AccountingFirm> {
     const atual = await this.getFirm(id);
+    assertTenantAccess(atual.tenantId, requester);
     await this.firmRepo.update(id, { status: 'INATIVO' as any });
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_DESATIVACAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_DESATIVACAO', id);
     return this.getFirm(id);
   }
 
-  async bloquearAcesso(id: string, actingUserId?: string): Promise<AccountingFirm> {
+  async bloquearAcesso(id: string, requester: RequestingUser): Promise<AccountingFirm> {
     const atual = await this.getFirm(id);
+    assertTenantAccess(atual.tenantId, requester);
     if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
     await this.usersService.update(atual.userId, { status: UserStatus.BLOQUEADO });
     await this.firmRepo.update(id, { statusAcesso: AccountingFirmStatusAcesso.BLOQUEADO });
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_ACESSO_BLOQUEADO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_ACESSO_BLOQUEADO', id);
     return this.getFirm(id);
   }
 
-  async desbloquearAcesso(id: string, actingUserId?: string): Promise<AccountingFirm> {
+  async desbloquearAcesso(id: string, requester: RequestingUser): Promise<AccountingFirm> {
     const atual = await this.getFirm(id);
+    assertTenantAccess(atual.tenantId, requester);
     if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
     await this.usersService.update(atual.userId, { status: UserStatus.ATIVO });
     await this.firmRepo.update(id, { statusAcesso: AccountingFirmStatusAcesso.ATIVO });
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_ACESSO_DESBLOQUEADO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_ACESSO_DESBLOQUEADO', id);
     return this.getFirm(id);
   }
 
-  async resetarSenha(id: string, actingUserId?: string): Promise<{ firm: AccountingFirm; senhaGerada: string }> {
+  async resetarSenha(id: string, requester: RequestingUser): Promise<{ firm: AccountingFirm; senhaGerada: string }> {
     const atual = await this.getFirm(id);
+    assertTenantAccess(atual.tenantId, requester);
     if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
     const senha = gerarSenhaTemporaria();
     const hash = await hashPassword(senha);
     await this.usersService.updatePasswordHash(atual.userId, hash);
     await this.firmRepo.update(id, { statusAcesso: AccountingFirmStatusAcesso.AGUARDANDO_PRIMEIRO_ACESSO });
     await this.enviarCredenciais(atual.emailAcesso ?? atual.emailPrincipal, atual.nomeFantasia, atual.login ?? '', senha);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_SENHA_RESETADA', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_SENHA_RESETADA', id);
     return { firm: await this.getFirm(id), senhaGerada: senha };
   }
 
-  async reenviarCredenciais(id: string, actingUserId?: string): Promise<{ firm: AccountingFirm; senhaGerada: string }> {
+  async reenviarCredenciais(id: string, requester: RequestingUser): Promise<{ firm: AccountingFirm; senhaGerada: string }> {
     const atual = await this.getFirm(id);
+    assertTenantAccess(atual.tenantId, requester);
     if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
     const senha = gerarSenhaTemporaria();
     const hash = await hashPassword(senha);
     await this.usersService.updatePasswordHash(atual.userId, hash);
     await this.enviarCredenciais(atual.emailAcesso ?? atual.emailPrincipal, atual.nomeFantasia, atual.login ?? '', senha);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_CREDENCIAIS_REENVIADAS', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_CREDENCIAIS_REENVIADAS', id);
     return { firm: await this.getFirm(id), senhaGerada: senha };
   }
 
@@ -255,19 +283,21 @@ export class AccountingService {
     return novo;
   }
 
-  async updateAccountingUser(id: string, dto: UpdateAccountingUserDto, actingUserId?: string): Promise<AccountingUser> {
+  async updateAccountingUser(id: string, dto: UpdateAccountingUserDto, requester: RequestingUser): Promise<AccountingUser> {
     const atual = await this.accUserRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Usuário contábil não encontrado');
+    assertTenantAccess(atual.tenantId, requester);
     await this.accUserRepo.update(id, dto);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_USUARIO_EDICAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_USUARIO_EDICAO', id);
     return this.accUserRepo.findOne({ where: { id } }) as Promise<AccountingUser>;
   }
 
-  async removeAccountingUser(id: string, actingUserId?: string): Promise<void> {
+  async removeAccountingUser(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.accUserRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Usuário contábil não encontrado');
+    assertTenantAccess(atual.tenantId, requester);
     await this.accUserRepo.delete(id);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_USUARIO_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_USUARIO_EXCLUSAO', id);
   }
 
   /* ─── Documentos Contábeis ───────────────────────────────────────────── */
@@ -284,11 +314,12 @@ export class AccountingService {
     return novo;
   }
 
-  async removeDocument(id: string, actingUserId?: string): Promise<void> {
+  async removeDocument(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.docRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Documento não encontrado');
+    assertTenantAccess(atual.tenantId, requester);
     await this.docRepo.delete(id);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_DOCUMENTO_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_DOCUMENTO_EXCLUSAO', id);
   }
 
   /* ─── Obrigações Fiscais ─────────────────────────────────────────────── */
@@ -305,19 +336,21 @@ export class AccountingService {
     return novo;
   }
 
-  async updateObligation(id: string, dto: UpdateFiscalObligationDto, actingUserId?: string): Promise<FiscalObligation> {
+  async updateObligation(id: string, dto: UpdateFiscalObligationDto, requester: RequestingUser): Promise<FiscalObligation> {
     const atual = await this.obligationRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Obrigação fiscal não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.obligationRepo.update(id, dto as unknown as Partial<FiscalObligation>);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_OBRIGACAO_EDICAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_OBRIGACAO_EDICAO', id);
     return this.obligationRepo.findOne({ where: { id } }) as Promise<FiscalObligation>;
   }
 
-  async removeObligation(id: string, actingUserId?: string): Promise<void> {
+  async removeObligation(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.obligationRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Obrigação fiscal não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.obligationRepo.delete(id);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_OBRIGACAO_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_OBRIGACAO_EXCLUSAO', id);
   }
 
   /* ─── Folha de Pagamento ─────────────────────────────────────────────── */
@@ -342,7 +375,13 @@ export class AccountingService {
   private calcularValorLiquido(dto: { salarioBase: number; descontoInss?: number; descontoIrrf?: number; outrosDescontos?: number; valeTransporte?: number; valeRefeicao?: number; outrosBeneficios?: number }): number {
     const descontos = Number(dto.descontoInss ?? 0) + Number(dto.descontoIrrf ?? 0) + Number(dto.outrosDescontos ?? 0);
     const beneficios = Number(dto.valeTransporte ?? 0) + Number(dto.valeRefeicao ?? 0) + Number(dto.outrosBeneficios ?? 0);
-    return Number((Number(dto.salarioBase) - descontos + beneficios).toFixed(2));
+    const valorLiquido = Number((Number(dto.salarioBase) - descontos + beneficios).toFixed(2));
+    // Descontos digitados errado (maiores que salário + benefícios) não devem virar um
+    // lançamento de folha com valor líquido negativo silencioso.
+    if (valorLiquido < 0) {
+      throw new BadRequestException('Valor líquido não pode ser negativo — confira os descontos informados.');
+    }
+    return valorLiquido;
   }
 
   async createPayrollEntry(tenantId: string | null, dto: CreatePayrollEntryDto, actingUserId?: string): Promise<any> {
@@ -353,22 +392,24 @@ export class AccountingService {
     return enriched;
   }
 
-  async updatePayrollEntry(id: string, dto: UpdatePayrollEntryDto, actingUserId?: string): Promise<any> {
+  async updatePayrollEntry(id: string, dto: UpdatePayrollEntryDto, requester: RequestingUser): Promise<any> {
     const atual = await this.payrollRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Lançamento de folha não encontrado');
+    assertTenantAccess(atual.tenantId, requester);
     const mesclado = { ...atual, ...dto };
     const valorLiquido = this.calcularValorLiquido(mesclado);
     await this.payrollRepo.update(id, { ...dto, valorLiquido } as unknown as Partial<PayrollEntry>);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_FOLHA_EDICAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_FOLHA_EDICAO', id);
     const atualizado = await this.payrollRepo.findOne({ where: { id } });
     const [enriched] = await this.enrichPayroll([atualizado as PayrollEntry]);
     return enriched;
   }
 
-  async removePayrollEntry(id: string, actingUserId?: string): Promise<void> {
+  async removePayrollEntry(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.payrollRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Lançamento de folha não encontrado');
+    assertTenantAccess(atual.tenantId, requester);
     await this.payrollRepo.delete(id);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_FOLHA_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'CONTAB_FOLHA_EXCLUSAO', id);
   }
 }

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Plus, ShieldAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
-import { bloquearMotorista, listarMotoristas, Motorista, suspenderMotorista } from "../../../../services/motoristas.service";
-import { AcaoDisciplinar, atividadesService, disciplinaService, TipoAcaoDisciplinar } from "../../../../services/motoristas-mock.service";
+import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
+import { AcaoDisciplinar, disciplinaService, TipoAcaoDisciplinar } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -32,7 +32,7 @@ const BloqueiosSuspensoes: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([disciplinaService.list(), listarMotoristas({ tenantId: rede.tenantId, limit: 100 })])
+    Promise.all([disciplinaService.list(rede.tenantId), listarMotoristas({ tenantId: rede.tenantId, limit: 100 })])
       .then(([lista, res]) => { setAcoes(lista); setMotoristas(res.data); })
       .finally(() => setLoading(false));
   }, [rede.tenantId]);
@@ -47,20 +47,14 @@ const BloqueiosSuspensoes: React.FC = () => {
     if (!motorista) return;
     setSalvando(true);
 
-    if (form.tipo === "SUSPENSAO") await suspenderMotorista(motorista.id, form.motivo).catch(() => null);
-    if (form.tipo === "BLOQUEIO_PERMANENTE") await bloquearMotorista(motorista.id, form.motivo).catch(() => null);
-
+    // SUSPENSAO/BLOQUEIO_PERMANENTE já aplicam o status real do motorista e já
+    // registram atividade no backend (DriverDisciplinaryService.create).
     const nova = await disciplinaService.create({
-      motoristaId: motorista.id, motoristaNome: motorista.name, tipo: form.tipo, motivo: form.motivo,
+      motoristaId: motorista.id, tipo: form.tipo, motivo: form.motivo,
       observacoes: form.observacoes, dataInicial: form.dataInicial, dataFinal: form.dataFinal || null,
     });
-    await atividadesService.registrar({
-      motoristaId: motorista.id, motoristaNome: motorista.name,
-      tipo: form.tipo === "BLOQUEIO_PERMANENTE" ? "BLOQUEIO" : form.tipo === "SUSPENSAO" ? "SUSPENSAO" : "ALTERACAO_CADASTRAL",
-      descricao: `${TIPOS.find((t) => t.value === form.tipo)?.label}: ${form.motivo}`,
-    });
 
-    setAcoes((prev) => [nova, ...prev]);
+    setAcoes((prev) => [{ ...nova, motoristaNome: motorista.name }, ...prev]);
     setSalvando(false);
     setModalAberto(false);
   };

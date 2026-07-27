@@ -1,12 +1,17 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { WalletsService } from './wallets.service';
 import { Wallet, WalletOwnerType } from './entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from './entities/wallet-transaction.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { Role } from '../roles/roles.enum';
+
+const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
+const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN };
+const masterAdmin = { tenantId: undefined, role: Role.MASTER_ADMIN };
 
 // RN-QA-004: testes financeiros obrigatórios para carteiras
 
@@ -95,7 +100,7 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       mockTxRepo.save.mockResolvedValue(tx);
       mockMotRepo.findOne.mockResolvedValue(null);
 
-      const result = await service.withdraw(dto, 'tenant-A');
+      const result = await service.withdraw(dto, tenantAdmin);
 
       expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 120 });
       expect(result.type).toBe(TransactionType.SAQUE);
@@ -103,22 +108,37 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
 
     it('lança BadRequestException quando saldo é insuficiente', async () => {
       mockWalletRepo.findOne.mockResolvedValue(makeWallet(30));
-      await expect(service.withdraw({ ...dto, amount: 100 }, 'tenant-A')).rejects.toThrow(BadRequestException);
+      await expect(service.withdraw({ ...dto, amount: 100 }, tenantAdmin)).rejects.toThrow(BadRequestException);
     });
 
     it('lança NotFoundException quando carteira não existe', async () => {
       mockWalletRepo.findOne.mockResolvedValue(null);
-      await expect(service.withdraw(dto, 'tenant-A')).rejects.toThrow(NotFoundException);
+      await expect(service.withdraw(dto, tenantAdmin)).rejects.toThrow(NotFoundException);
     });
 
-    it('registra auditLog WALLET_WITHDRAW após saque (RN-BD-003)', async () => {
+    it('lança ForbiddenException quando a carteira pertence a outro tenant', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(200));
+      await expect(service.withdraw(dto, otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+      expect(mockWalletRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('MASTER_ADMIN sem tenantId consegue sacar de qualquer carteira', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(200));
+      mockTxRepo.create.mockReturnValue(makeTx(TransactionType.SAQUE));
+      mockTxRepo.save.mockResolvedValue(makeTx(TransactionType.SAQUE));
+      mockMotRepo.findOne.mockResolvedValue(null);
+
+      await expect(service.withdraw(dto, masterAdmin)).resolves.not.toThrow();
+    });
+
+    it('registra auditLog WALLET_WITHDRAW após saque (RN-BD-003), com o tenantId da carteira', async () => {
       mockWalletRepo.findOne.mockResolvedValue(makeWallet(200));
       const tx = { ...makeTx(TransactionType.SAQUE), id: 'tx-new' };
       mockTxRepo.create.mockReturnValue(tx);
       mockTxRepo.save.mockResolvedValue(tx);
       mockMotRepo.findOne.mockResolvedValue(null);
 
-      await service.withdraw(dto, 'tenant-A');
+      await service.withdraw(dto, tenantAdmin);
 
       await new Promise(setImmediate);
       expect(mockAudit.log).toHaveBeenCalledWith(
@@ -132,7 +152,7 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       mockTxRepo.save.mockResolvedValue(makeTx(TransactionType.SAQUE));
       mockMotRepo.findOne.mockResolvedValue(null);
 
-      await expect(service.withdraw(dto, 'tenant-A')).resolves.not.toThrow();
+      await expect(service.withdraw(dto, tenantAdmin)).resolves.not.toThrow();
       expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 0 });
     });
   });
@@ -140,12 +160,23 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
   describe('getBalance', () => {
     it('lança NotFoundException quando carteira não existe', async () => {
       mockWalletRepo.findOne.mockResolvedValue(null);
-      await expect(service.getBalance('ghost')).rejects.toThrow(NotFoundException);
+      await expect(service.getBalance('ghost', tenantAdmin)).rejects.toThrow(NotFoundException);
     });
 
     it('retorna carteira existente', async () => {
       mockWalletRepo.findOne.mockResolvedValue(makeWallet(500));
-      const result = await service.getBalance('driver-1');
+      const result = await service.getBalance('driver-1', tenantAdmin);
+      expect(result.balance).toBe(500);
+    });
+
+    it('lança ForbiddenException quando a carteira pertence a outro tenant', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(500));
+      await expect(service.getBalance('driver-1', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('MASTER_ADMIN sem tenantId consegue ler carteira de qualquer tenant', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(500));
+      const result = await service.getBalance('driver-1', masterAdmin);
       expect(result.balance).toBe(500);
     });
   });

@@ -17,7 +17,10 @@ const TIPO_CFG: Record<TipoAtividade, { label: string; icon: React.ReactNode; cl
   BLOQUEIO: { label: "Bloqueio", icon: <ShieldX size={13} />, cls: "text-red-300 bg-red-500/10 border-red-800/40" },
   SUSPENSAO: { label: "Suspensão", icon: <AlertTriangle size={13} />, cls: "text-amber-300 bg-amber-500/10 border-amber-800/40" },
   TROCA_CATEGORIA: { label: "Troca de Categoria", icon: <Shuffle size={13} />, cls: "text-purple-300 bg-purple-500/10 border-purple-800/40" },
+  ADVERTENCIA: { label: "Advertência", icon: <AlertTriangle size={13} />, cls: "text-amber-300 bg-amber-500/10 border-amber-800/40" },
 };
+
+const CFG_PADRAO = { label: "Atividade", icon: <FileEdit size={13} />, cls: "text-neutral-300 bg-neutral-800 border-neutral-700" };
 
 const PERIODOS = ["Todos", "Hoje", "7 Dias", "30 Dias"] as const;
 
@@ -33,7 +36,7 @@ const HistoricoAtividades: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([atividadesService.list(), listarMotoristas({ tenantId: rede.tenantId, limit: 100 })])
+    Promise.all([atividadesService.list(rede.tenantId), listarMotoristas({ tenantId: rede.tenantId, limit: 100 })])
       .then(([lista, res]) => { setAtividades(lista); setMotoristas(res.data); })
       .finally(() => setLoading(false));
   }, [rede.tenantId]);
@@ -91,7 +94,7 @@ const HistoricoAtividades: React.FC = () => {
         ) : (
           <ol className="space-y-0">
             {filtradas.map((a, idx) => {
-              const cfg = TIPO_CFG[a.tipo];
+              const cfg = TIPO_CFG[a.tipo] ?? CFG_PADRAO;
               return (
                 <li key={a.id} className="relative flex gap-3 pb-5 pl-1 last:pb-0">
                   {idx < filtradas.length - 1 && <span className="absolute left-[15px] top-6 h-full w-px bg-neutral-800" />}

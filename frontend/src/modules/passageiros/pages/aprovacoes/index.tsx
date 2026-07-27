@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, MessageCircleWarning, XCircle } from "lucide-react";
-import { ativarPassageiro, listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
-import { aprovacoesPassageirosService, AprovacaoPassageiro, StatusAprovacao } from "../../../../services/passageiros-mock.service";
+import { ativarPassageiro, bloquearPassageiro, listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
+import { StatusAprovacao } from "../../../../services/passageiros-mock.service";
 import { PassageirosPageHeader, PassageirosTopNav, MotivoDialog } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -22,7 +22,6 @@ const STATUS_CLS: Record<StatusAprovacao, string> = {
 const Aprovacoes: React.FC = () => {
   const rede = useRedeVisao();
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
-  const [decisoes, setDecisoes] = useState<AprovacaoPassageiro[]>([]);
   const [filtro, setFiltro] = useState<StatusAprovacao | "TODOS">("PENDENTE");
   const [loading, setLoading] = useState(true);
   const [reprovando, setReprovando] = useState<Passageiro | null>(null);
@@ -30,34 +29,33 @@ const Aprovacoes: React.FC = () => {
 
   const carregar = () => {
     setLoading(true);
-    Promise.all([listarPassageiros({ tenantId: rede.tenantId, limit: 200 }), aprovacoesPassageirosService.list()])
-      .then(([res, dec]) => { setPassageiros(res.data); setDecisoes(dec); })
+    listarPassageiros({ tenantId: rede.tenantId, limit: 200 })
+      .then((res) => setPassageiros(res.data))
       .finally(() => setLoading(false));
   };
 
   useEffect(carregar, [rede.tenantId]);
 
-  const decisaoMap = useMemo(() => new Map(decisoes.map((d) => [d.passageiroId, d])), [decisoes]);
-
+  // Deriva direto do status real do passageiro — sem registro paralelo de
+  // "decisão": PENDENTE ainda não avaliado, BLOQUEADO (com motivo) é a
+  // reprovação, qualquer outro status é uma aprovação.
   const linhas = useMemo(() => {
     return passageiros
       .map((p) => {
-        const decisao = decisaoMap.get(p.id);
-        const status: StatusAprovacao = decisao?.status ?? (p.status === "PENDENTE" ? "PENDENTE" : "APROVADO");
-        return { passageiro: p, status, motivoReprovacao: decisao?.motivoReprovacao };
+        const status: StatusAprovacao = p.status === "PENDENTE" ? "PENDENTE" : p.status === "BLOQUEADO" ? "REPROVADO" : "APROVADO";
+        return { passageiro: p, status, motivoReprovacao: status === "REPROVADO" ? (p.blockReason ?? undefined) : undefined };
       })
       .filter((linha) => filtro === "TODOS" || linha.status === filtro);
-  }, [passageiros, decisaoMap, filtro]);
+  }, [passageiros, filtro]);
 
   const aprovar = async (p: Passageiro) => {
     await ativarPassageiro(p.id).catch(() => null);
-    await aprovacoesPassageirosService.decidir(p.id, "APROVADO");
     carregar();
   };
 
   const reprovar = async (motivo: string) => {
     if (!reprovando) return;
-    await aprovacoesPassageirosService.decidir(reprovando.id, "REPROVADO", motivo);
+    await bloquearPassageiro(reprovando.id, motivo).catch(() => null);
     carregar();
   };
 

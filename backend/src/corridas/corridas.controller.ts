@@ -6,7 +6,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler';
 import { IsEnum, IsOptional, IsString, IsNumber, IsUUID } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
-import { CorridasService } from './corridas.service';
+import { CorridasService, RequestingUser } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -14,6 +14,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
 
@@ -128,9 +129,13 @@ export class CorridasController {
 
   @Patch(':id/status')
   @Roles(Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN)
-  @ApiOperation({ summary: 'Atualizar status da corrida' })
-  async atualizarStatus(@Param('id', ParseUUIDPipe) id: string, @Body() body: { status: CorridaStatus }) {
-    const data = await this.corrService.atualizarStatus(id, body.status);
+  @ApiOperation({ summary: 'Atualizar status da corrida (apenas transições intermediárias sem efeito colateral)' })
+  async atualizarStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { status: CorridaStatus },
+    @CurrentUser() requester: RequestingUser,
+  ) {
+    const data = await this.corrService.atualizarStatus(id, body.status, requester);
     return { success: true, message: 'Status atualizado', data };
   }
 

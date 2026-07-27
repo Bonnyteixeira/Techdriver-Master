@@ -35,17 +35,17 @@ describe('GeofencesController', () => {
     jest.clearAllMocks();
   });
 
-  it('list retorna as cercas do tenant', async () => {
+  it('list repassa o usuário atual (tenant scoping) e o tenantId da query', async () => {
     mockSvc.list.mockResolvedValue([{ id: 'g1' }]);
-    const result = await controller.list('t1');
-    expect(mockSvc.list).toHaveBeenCalledWith('t1');
+    const result = await controller.list(user, 't1');
+    expect(mockSvc.list).toHaveBeenCalledWith(user, 't1');
     expect(result).toEqual({ success: true, data: [{ id: 'g1' }] });
   });
 
-  it('get retorna a cerca encontrada', async () => {
+  it('get repassa o usuário atual (tenant scoping)', async () => {
     mockSvc.get.mockResolvedValue({ id: 'g1' });
-    const result = await controller.get('g1');
-    expect(mockSvc.get).toHaveBeenCalledWith('g1');
+    const result = await controller.get('g1', user);
+    expect(mockSvc.get).toHaveBeenCalledWith('g1', user);
     expect(result).toEqual({ success: true, data: { id: 'g1' } });
   });
 

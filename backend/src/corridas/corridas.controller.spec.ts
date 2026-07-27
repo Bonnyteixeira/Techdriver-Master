@@ -5,8 +5,10 @@ import { CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
+const requester = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
 
 const mockCorridasService = {
   findAll: jest.fn(),
@@ -150,9 +152,9 @@ describe('CorridasController', () => {
     it('repassa o novo status ao service', async () => {
       mockCorridasService.atualizarStatus.mockResolvedValue({ id: 'c1', status: CorridaStatus.MOTORISTA_CHEGOU });
 
-      const result = await controller.atualizarStatus('c1', { status: CorridaStatus.MOTORISTA_CHEGOU });
+      const result = await controller.atualizarStatus('c1', { status: CorridaStatus.MOTORISTA_CHEGOU }, requester);
 
-      expect(mockCorridasService.atualizarStatus).toHaveBeenCalledWith('c1', CorridaStatus.MOTORISTA_CHEGOU);
+      expect(mockCorridasService.atualizarStatus).toHaveBeenCalledWith('c1', CorridaStatus.MOTORISTA_CHEGOU, requester);
       expect(result).toEqual({
         success: true,
         message: 'Status atualizado',

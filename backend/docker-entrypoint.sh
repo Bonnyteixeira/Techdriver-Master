@@ -20,7 +20,11 @@ until pg_isready -h "${DB_HOST:-postgres}" -p "${DB_PORT:-5432}" -U "${DB_USERNA
 done
 echo "✅ PostgreSQL pronto!\n"
 
-# Roda o seed (idempotente — cria tabelas + dados iniciais se não existirem)
+# Aplica migrations pendentes (schema é gerenciado por migrations, não por synchronize)
+echo "🔧 Executando migrations..."
+node ./node_modules/typeorm/cli.js migration:run -d dist/database/typeorm.config.js
+
+# Roda o seed (idempotente — cria dados iniciais se não existirem)
 echo "🌱 Executando seed..."
 node dist/database/seeds/run-seeds.js
 

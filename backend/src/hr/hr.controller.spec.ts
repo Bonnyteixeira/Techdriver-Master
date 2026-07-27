@@ -4,6 +4,7 @@ import { HrService } from './hr.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
 
@@ -30,8 +31,8 @@ const mockSvc = {
 
 describe('HrController', () => {
   let controller: HrController;
-  const franquia = { role: 'TENANT_ADMIN', tenantId: 't-propria', sub: 'u1' };
-  const matriz = { role: 'MASTER_ADMIN', tenantId: null, sub: 'u2' };
+  const franquia = { role: Role.TENANT_ADMIN, tenantId: 't-propria', sub: 'u1' };
+  const matriz = { role: Role.MASTER_ADMIN, tenantId: null, sub: 'u2' };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -74,17 +75,19 @@ describe('HrController', () => {
     expect(result).toEqual({ success: true, message: 'Departamento criado com sucesso', data: { id: 'dep1' } });
   });
 
-  it('updateDepartment/removeDepartment delegam por id', async () => {
+  it('updateDepartment/removeDepartment delegam por id, repassando o requester', async () => {
     mockSvc.updateDepartment.mockResolvedValue({ id: 'dep1', nome: 'Renomeado' });
-    await expect(controller.updateDepartment('dep1', { nome: 'Renomeado' } as any, 'u1')).resolves.toEqual({
+    await expect(controller.updateDepartment('dep1', { nome: 'Renomeado' } as any, franquia)).resolves.toEqual({
       success: true, message: 'Departamento atualizado', data: { id: 'dep1', nome: 'Renomeado' },
     });
+    expect(mockSvc.updateDepartment).toHaveBeenCalledWith('dep1', { nome: 'Renomeado' }, franquia);
 
     mockSvc.removeDepartment.mockResolvedValue(undefined);
-    await expect(controller.removeDepartment('dep1', 'u1')).resolves.toEqual({ success: true, message: 'Departamento removido' });
+    await expect(controller.removeDepartment('dep1', franquia)).resolves.toEqual({ success: true, message: 'Departamento removido' });
+    expect(mockSvc.removeDepartment).toHaveBeenCalledWith('dep1', franquia);
   });
 
-  it('listFuncoes/createFuncao/updateFuncao/duplicateFuncao/removeFuncao delegam com o escopo resolvido', async () => {
+  it('listFuncoes/createFuncao/updateFuncao/duplicateFuncao/removeFuncao delegam com o escopo resolvido e o requester', async () => {
     mockSvc.listFuncoes.mockResolvedValue([]);
     await controller.listFuncoes(franquia, undefined);
     expect(mockSvc.listFuncoes).toHaveBeenCalledWith('t-propria');
@@ -95,26 +98,27 @@ describe('HrController', () => {
     expect(created).toEqual({ success: true, message: 'Função criada com sucesso', data: { id: 'fn1' } });
 
     mockSvc.updateFuncao.mockResolvedValue({ id: 'fn1' });
-    await controller.updateFuncao('fn1', {} as any, 'u1');
-    expect(mockSvc.updateFuncao).toHaveBeenCalledWith('fn1', {}, 'u1');
+    await controller.updateFuncao('fn1', {} as any, franquia);
+    expect(mockSvc.updateFuncao).toHaveBeenCalledWith('fn1', {}, franquia);
 
     mockSvc.duplicateFuncao.mockResolvedValue({ id: 'fn2' });
-    const duplicated = await controller.duplicateFuncao('fn1', 'u1');
-    expect(mockSvc.duplicateFuncao).toHaveBeenCalledWith('fn1', 'u1');
+    const duplicated = await controller.duplicateFuncao('fn1', franquia);
+    expect(mockSvc.duplicateFuncao).toHaveBeenCalledWith('fn1', franquia);
     expect(duplicated).toEqual({ success: true, message: 'Função duplicada com sucesso', data: { id: 'fn2' } });
 
     mockSvc.removeFuncao.mockResolvedValue(undefined);
-    await expect(controller.removeFuncao('fn1', 'u1')).resolves.toEqual({ success: true, message: 'Função removida' });
+    await expect(controller.removeFuncao('fn1', franquia)).resolves.toEqual({ success: true, message: 'Função removida' });
   });
 
   describe('funcionários', () => {
-    it('listEmployees/getEmployee delegam corretamente', async () => {
+    it('listEmployees/getEmployee delegam corretamente, getEmployee repassando o requester', async () => {
       mockSvc.listEmployees.mockResolvedValue([]);
       await controller.listEmployees(franquia, undefined);
       expect(mockSvc.listEmployees).toHaveBeenCalledWith('t-propria');
 
       mockSvc.getEmployee.mockResolvedValue({ id: 'emp1' });
-      await expect(controller.getEmployee('emp1')).resolves.toEqual({ success: true, data: { id: 'emp1' } });
+      await expect(controller.getEmployee('emp1', franquia)).resolves.toEqual({ success: true, data: { id: 'emp1' } });
+      expect(mockSvc.getEmployee).toHaveBeenCalledWith('emp1', franquia);
     });
 
     it('createEmployee funde employee + senhaGerada em um único objeto de dados', async () => {
@@ -132,30 +136,31 @@ describe('HrController', () => {
 
     it('updateEmployee também funde employee + senhaGerada', async () => {
       mockSvc.updateEmployee.mockResolvedValue({ employee: { id: 'emp1' }, senhaGerada: undefined });
-      const result = await controller.updateEmployee('emp1', {} as any, 'u1');
+      const result = await controller.updateEmployee('emp1', {} as any, franquia);
       expect(result).toEqual({ success: true, message: 'Funcionário atualizado', data: { id: 'emp1', senhaGerada: undefined } });
+      expect(mockSvc.updateEmployee).toHaveBeenCalledWith('emp1', {}, franquia);
     });
 
     it('removeEmployee remove o funcionário', async () => {
       mockSvc.removeEmployee.mockResolvedValue(undefined);
-      await expect(controller.removeEmployee('emp1', 'u1')).resolves.toEqual({ success: true, message: 'Funcionário removido' });
+      await expect(controller.removeEmployee('emp1', franquia)).resolves.toEqual({ success: true, message: 'Funcionário removido' });
     });
 
     it('bloquear/desbloquear acesso delegam por id', async () => {
       mockSvc.bloquearAcesso.mockResolvedValue({ id: 'emp1', bloqueado: true });
-      await expect(controller.bloquear('emp1', 'u1')).resolves.toEqual({ success: true, message: 'Acesso bloqueado', data: { id: 'emp1', bloqueado: true } });
+      await expect(controller.bloquear('emp1', franquia)).resolves.toEqual({ success: true, message: 'Acesso bloqueado', data: { id: 'emp1', bloqueado: true } });
 
       mockSvc.desbloquearAcesso.mockResolvedValue({ id: 'emp1', bloqueado: false });
-      await expect(controller.desbloquear('emp1', 'u1')).resolves.toEqual({ success: true, message: 'Acesso desbloqueado', data: { id: 'emp1', bloqueado: false } });
+      await expect(controller.desbloquear('emp1', franquia)).resolves.toEqual({ success: true, message: 'Acesso desbloqueado', data: { id: 'emp1', bloqueado: false } });
     });
 
     it('resetarSenha e reenviarCredenciais também fundem employee + senhaGerada', async () => {
       mockSvc.resetarSenha.mockResolvedValue({ employee: { id: 'emp1' }, senhaGerada: 'NovaSenh@1' });
-      const reset = await controller.resetarSenha('emp1', 'u1');
+      const reset = await controller.resetarSenha('emp1', franquia);
       expect(reset).toEqual({ success: true, message: 'Senha redefinida e enviada por e-mail', data: { id: 'emp1', senhaGerada: 'NovaSenh@1' } });
 
       mockSvc.reenviarCredenciais.mockResolvedValue({ employee: { id: 'emp1' }, senhaGerada: 'OutraSenh@1' });
-      const resend = await controller.reenviarCredenciais('emp1', 'u1');
+      const resend = await controller.reenviarCredenciais('emp1', franquia);
       expect(resend).toEqual({ success: true, message: 'Credenciais reenviadas por e-mail', data: { id: 'emp1', senhaGerada: 'OutraSenh@1' } });
     });
   });

@@ -24,7 +24,7 @@ const CategoriasHabilitadasPage: React.FC = () => {
     setLoading(true);
     Promise.all([
       listarMotoristas({ tenantId: rede.tenantId, limit: 100 }),
-      categoriasHabilitadasService.list(),
+      categoriasHabilitadasService.list(rede.tenantId),
     ]).then(([res, cats]) => {
       setMotoristas(res.data);
       setMapa(new Map(cats.map((c) => [c.motoristaId, c])));

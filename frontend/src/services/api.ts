@@ -1,6 +1,9 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001/api/v1";
+// Fallback relativo (não "http://localhost:3001") — funciona tanto no proxy do Vite em
+// dev quanto no proxy do nginx em produção (docker-compose), sem apontar silenciosamente
+// para localhost caso VITE_API_BASE_URL não seja injetada no build.
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
 export const TOKEN_KEY = "@techdriver:token";
 export const REFRESH_KEY = "@techdriver:refresh";

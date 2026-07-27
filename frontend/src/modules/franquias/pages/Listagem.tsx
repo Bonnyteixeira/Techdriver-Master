@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Eye, Lock, Ban, RefreshCw, Trash2, Loader2 } from "lucide-react";
+import { Plus, Eye, Pencil, Lock, Ban, RefreshCw, Trash2, Loader2 } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Badge } from "../../../components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
@@ -231,6 +231,9 @@ const ListagemFranquias: React.FC = () => {
                           <DropdownMenuContent>
                             <DropdownMenuItem onClick={() => navigate(`/franquias/${franquia.id}`)}>
                               <Eye size={16} /> Visualizar
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => navigate(`/franquias/${franquia.id}?tab=modulos`)}>
+                              <Pencil size={16} /> Editar Módulos
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             {franquia.status !== "ATIVO" && (

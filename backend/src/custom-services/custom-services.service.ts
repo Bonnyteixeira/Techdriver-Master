@@ -1,10 +1,29 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CustomService, CustomServiceStatus } from './entities/custom-service.entity';
 import { CustomServiceCategory } from './entities/custom-service-category.entity';
 import { CreateCustomServiceDto, UpdateCustomServiceDto, CreateCustomServiceCategoryDto, UpdateCustomServiceCategoryDto } from './dto/custom-service.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+export interface RequestingUser {
+  sub?: string;
+  role: Role;
+  tenantId?: string | null;
+}
+
+function assertTenantAccess(resourceTenantId: string | null | undefined, requester: RequestingUser): void {
+  if (ADMIN_ROLES.includes(requester.role)) return;
+  if ((resourceTenantId ?? null) !== (requester.tenantId ?? null)) {
+    throw new ForbiddenException('Acesso negado a recurso de outro tenant');
+  }
+}
+
+function resolveTenantForCreate(tenantId: string, requester: RequestingUser): string {
+  assertTenantAccess(tenantId, requester);
+  return tenantId;
+}
 
 export interface ResumoServicos {
   total: number;
@@ -40,18 +59,23 @@ export class CustomServicesService {
     return q.getMany();
   }
 
-  async createCategory(tenantId: string, dto: CreateCustomServiceCategoryDto): Promise<CustomServiceCategory> {
+  async createCategory(tenantId: string, dto: CreateCustomServiceCategoryDto, requester: RequestingUser): Promise<CustomServiceCategory> {
+    tenantId = resolveTenantForCreate(tenantId, requester);
     return this.categoryRepo.save(this.categoryRepo.create({ ...dto, tenantId }));
   }
 
-  async updateCategory(id: string, dto: UpdateCustomServiceCategoryDto): Promise<CustomServiceCategory> {
+  async updateCategory(id: string, dto: UpdateCustomServiceCategoryDto, requester: RequestingUser): Promise<CustomServiceCategory> {
     const cat = await this.categoryRepo.findOne({ where: { id } });
     if (!cat) throw new NotFoundException('Categoria não encontrada');
+    assertTenantAccess(cat.tenantId, requester);
     await this.categoryRepo.update(id, dto);
     return { ...cat, ...dto };
   }
 
-  async removeCategory(id: string): Promise<void> {
+  async removeCategory(id: string, requester: RequestingUser): Promise<void> {
+    const cat = await this.categoryRepo.findOne({ where: { id } });
+    if (!cat) throw new NotFoundException('Categoria não encontrada');
+    assertTenantAccess(cat.tenantId, requester);
     await this.categoryRepo.delete(id);
   }
 
@@ -63,50 +87,58 @@ export class CustomServicesService {
     return q.getMany();
   }
 
-  async get(id: string): Promise<CustomService> {
+  // requester opcional: chamado internamente por update/setStatus/duplicate/remove sem
+  // requester (a checagem de tenant já é feita por eles logo em seguida) — só a rota
+  // pública GET /:id passa requester aqui.
+  async get(id: string, requester?: RequestingUser): Promise<CustomService> {
     const svc = await this.repo.findOne({ where: { id } });
     if (!svc) throw new NotFoundException('Serviço não encontrado');
+    if (requester) assertTenantAccess(svc.tenantId, requester);
     return svc;
   }
 
-  async create(tenantId: string, dto: CreateCustomServiceDto, userId?: string): Promise<CustomService> {
+  async create(tenantId: string, dto: CreateCustomServiceDto, requester: RequestingUser): Promise<CustomService> {
+    tenantId = resolveTenantForCreate(tenantId, requester);
     const novo = await this.repo.save(this.repo.create({ ...dto, tenantId }));
-    await this.auditLogsService.log({ tenantId, userId, action: 'CUSTOM_SERVICE_CRIACAO', resource: 'custom_service', resourceId: novo.id });
+    await this.auditLogsService.log({ tenantId, userId: requester.sub, action: 'CUSTOM_SERVICE_CRIACAO', resource: 'custom_service', resourceId: novo.id });
     return novo;
   }
 
-  async update(id: string, dto: UpdateCustomServiceDto, userId?: string, action = 'CUSTOM_SERVICE_EDICAO'): Promise<CustomService> {
+  async update(id: string, dto: UpdateCustomServiceDto, requester: RequestingUser, action = 'CUSTOM_SERVICE_EDICAO'): Promise<CustomService> {
     const svc = await this.get(id);
+    assertTenantAccess(svc.tenantId, requester);
     // `config` é JSONB — TypeORM .update() substitui a coluna inteira, então
     // um patch parcial (ex.: só mudou o nome) não pode mandar um config
     // truncado sem perder o resto (precificação, compatibilidade etc.).
     // Sempre fundir com o config já salvo.
     const merged = dto.config ? { ...dto, config: { ...svc.config, ...dto.config } } : dto;
     await this.repo.update(id, merged);
-    await this.auditLogsService.log({ tenantId: svc.tenantId, userId, action, resource: 'custom_service', resourceId: id });
+    await this.auditLogsService.log({ tenantId: svc.tenantId, userId: requester.sub, action, resource: 'custom_service', resourceId: id });
     return this.get(id);
   }
 
-  async setStatus(id: string, status: CustomServiceStatus, userId?: string): Promise<CustomService> {
+  async setStatus(id: string, status: CustomServiceStatus, requester: RequestingUser): Promise<CustomService> {
     const action = status === CustomServiceStatus.ATIVO ? 'CUSTOM_SERVICE_ATIVACAO'
       : status === CustomServiceStatus.ARQUIVADO ? 'CUSTOM_SERVICE_ARQUIVAMENTO' : 'CUSTOM_SERVICE_DESATIVACAO';
-    return this.update(id, { status }, userId, action);
+    return this.update(id, { status }, requester, action);
   }
 
-  async duplicate(id: string, userId?: string): Promise<CustomService> {
+  async duplicate(id: string, requester: RequestingUser): Promise<CustomService> {
     const orig = await this.get(id);
+    assertTenantAccess(orig.tenantId, requester);
     const copia = await this.repo.save(this.repo.create({
       ...orig, id: undefined, nome: `${orig.nome} (cópia)`, codigo: orig.codigo ? `${orig.codigo}-2` : undefined,
       utilizacao: 0, receita: 0,
     }));
-    await this.auditLogsService.log({ tenantId: orig.tenantId, userId, action: 'CUSTOM_SERVICE_DUPLICACAO', resource: 'custom_service', resourceId: copia.id });
+    await this.auditLogsService.log({ tenantId: orig.tenantId, userId: requester.sub, action: 'CUSTOM_SERVICE_DUPLICACAO', resource: 'custom_service', resourceId: copia.id });
     return copia;
   }
 
-  async remove(id: string, userId?: string): Promise<void> {
+  async remove(id: string, requester: RequestingUser): Promise<void> {
     const svc = await this.get(id);
+    assertTenantAccess(svc.tenantId, requester);
     await this.repo.delete(id);
-    await this.auditLogsService.log({ tenantId: svc.tenantId, userId, action: 'CUSTOM_SERVICE_EXCLUSAO', resource: 'custom_service', resourceId: id });
+    await this.auditLogsService.log({ tenantId: svc.tenantId, userId: requester.sub, action: 'CUSTOM_SERVICE_EXCLUSAO', resource: 'custom_service', resourceId: id });
   }
 
   // ─── Resumo ───────────────────────────────────────────────────────────────

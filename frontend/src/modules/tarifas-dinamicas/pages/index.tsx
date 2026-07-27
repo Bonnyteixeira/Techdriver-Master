@@ -80,6 +80,15 @@ const TarifasDinamicas: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex flex-nowrap gap-2">
+        <button className="shrink-0 rounded-full px-4 py-2 text-sm font-medium transition bg-[#0055FF] text-white">
+          Regras Dinâmicas
+        </button>
+        <button onClick={() => navigate('/tarifas-dinamicas/tarifa-base')} className="shrink-0 rounded-full px-4 py-2 text-sm font-medium transition bg-neutral-900 text-neutral-300 hover:bg-neutral-800">
+          Tarifa Base
+        </button>
+      </div>
+
       <div className="grid gap-4 md:grid-cols-3">
         <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5 shadow-md">
           <p className="text-xs uppercase tracking-[0.2em] text-neutral-500">Total de Regras</p>

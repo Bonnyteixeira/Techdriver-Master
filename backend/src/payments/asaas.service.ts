@@ -16,6 +16,9 @@ export interface AsaasPayment {
   netValue?: number;
   billingType: string;
   pixQrCode?: { encodedImage: string; payload: string };
+  bankSlipUrl?: string;
+  identificationField?: string;
+  dueDate?: string;
 }
 
 export interface CreateAsaasPaymentDto {
@@ -75,7 +78,11 @@ export class AsaasService {
   }
 
   async createPayment(dto: CreateAsaasPaymentDto): Promise<AsaasPayment> {
-    return this.request<AsaasPayment>('POST', '/payments', dto);
+    const payment = await this.request<AsaasPayment>('POST', '/payments', dto);
+    if (this.dryRun && dto.billingType === 'BOLETO') {
+      return { ...payment, bankSlipUrl: `https://sandbox.asaas.com/dry-run/${payment.id}`, identificationField: `00000.00000 00000.000000 00000.000000 0 00000000000000`, dueDate: dto.dueDate };
+    }
+    return payment;
   }
 
   async getPayment(id: string): Promise<AsaasPayment> {

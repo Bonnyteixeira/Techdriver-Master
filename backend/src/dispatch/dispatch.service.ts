@@ -5,6 +5,13 @@ import { DispatchSettings } from './entities/dispatch-settings.entity';
 import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
 import { DispatchModel } from './entities/dispatch-model.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+export interface RequestingUser {
+  sub?: string;
+  role: Role;
+  tenantId?: string | null;
+}
 
 const aplicabilidadeVazia = () => ({ tipo: 'TODAS', categoriaIds: [] as string[] });
 
@@ -179,12 +186,15 @@ export class DispatchService {
     return novo;
   }
 
-  async removeModel(id: string, userId?: string): Promise<void> {
+  async removeModel(id: string, requester: RequestingUser): Promise<void> {
     const modelo = await this.modelRepo.findOne({ where: { id } });
     if (!modelo) throw new NotFoundException('Modelo não encontrado');
+    if (!ADMIN_ROLES.includes(requester.role) && modelo.tenantId !== (requester.tenantId ?? null)) {
+      throw new ForbiddenException('Acesso negado a modelo de outro tenant');
+    }
     if (modelo.padrao) throw new ForbiddenException('Modelos padrão da plataforma não podem ser removidos.');
     await this.modelRepo.delete(id);
-    await this.audit(modelo.tenantId, userId, 'DISPATCH_MODELO_EXCLUSAO', id);
+    await this.audit(modelo.tenantId, requester.sub, 'DISPATCH_MODELO_EXCLUSAO', id);
   }
 
   async applyModel(tenantId: string | null, id: string, userId?: string): Promise<Record<string, any>> {

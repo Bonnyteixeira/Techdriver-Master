@@ -353,7 +353,8 @@ type FormState = {
   dataInicio: string;
   dataRenovacao: string;
   renovacaoAutomatica: boolean;
-  modeloOperacao: "Assinatura" | "Porcentagem" | "Diária" | "Híbrido" | "";
+  modelosOperacao: ("Assinatura" | "Porcentagem" | "Diária" | "Híbrido")[];
+  modeloPrincipal: "Assinatura" | "Porcentagem" | "Diária" | "Híbrido" | "";
   assinaturaValorMensal: string;
   assinaturaMaxParcelas: ParcelasOpcao;
   assinaturaMeios: MeiosPagamento;
@@ -439,7 +440,8 @@ const initialState: FormState = {
   dataInicio: "",
   dataRenovacao: "",
   renovacaoAutomatica: true,
-  modeloOperacao: "",
+  modelosOperacao: [],
+  modeloPrincipal: "",
   assinaturaValorMensal: "",
   assinaturaMaxParcelas: "1",
   assinaturaMeios: { pix: false, credito: false, debito: false, boleto: false },
@@ -511,7 +513,12 @@ const stepFields: Record<number, (state: FormState) => boolean> = {
   2: (state) => !!state.responsavelNome && state.responsavelCPF.length >= 14 && !!state.responsavelEmail,
   3: (state) => !!state.cep && !!state.rua && !!state.numero && !!state.bairro && !!state.cidade && !!state.estado,
   4: (state) => !!state.valorSetup && !!state.valorMensalidade && !!state.percentualRoyalties && !!state.prazoContratual && !!state.dataInicio && !!state.dataRenovacao,
-  5: (state) => !!state.modeloOperacao && ((state.modeloOperacao === "Assinatura" && !!state.assinaturaValorMensal) || (state.modeloOperacao === "Diária" && !!state.diariaValor) || (state.modeloOperacao === "Porcentagem" && !!state.percentualPlataforma) || (state.modeloOperacao === "Híbrido" && !!state.hibridoValorMensal && !!state.hibridoPercentual)),
+  5: (state) => state.modelosOperacao.length > 0 && !!state.modeloPrincipal && state.modelosOperacao.every((modelo) =>
+    (modelo === "Assinatura" && !!state.assinaturaValorMensal) ||
+    (modelo === "Diária" && !!state.diariaValor) ||
+    (modelo === "Porcentagem" && !!state.percentualPlataforma) ||
+    (modelo === "Híbrido" && !!state.hibridoValorMensal && !!state.hibridoPercentual)
+  ),
   6: () => true,
   7: (state) => true,
   8: (state) => state.unitType !== "Franquia" ? true : true,
@@ -543,6 +550,24 @@ const CadastroFranquia: React.FC = () => {
 
   const handleChange = (field: keyof FormState, value: string | boolean) => {
     setForm((current) => ({ ...current, [field]: value }));
+  };
+
+  // A franquia pode oferecer várias formas de cobrança simultaneamente na sua cidade (ex.: Assinatura
+  // + Diária, pro motorista escolher). O cálculo automático de comissão por corrida continua olhando
+  // um único plano "ativo" do tenant (RN-MON-002), por isso sempre existe um "Plano Principal" entre
+  // os selecionados — os demais ficam disponíveis para atribuição manual por motorista depois, em
+  // Financeiro > Assinaturas.
+  const toggleModeloOperacao = (modelo: FormState["modelosOperacao"][number]) => {
+    setForm((current) => {
+      const jaSelecionado = current.modelosOperacao.includes(modelo);
+      const modelosOperacao = jaSelecionado
+        ? current.modelosOperacao.filter((m) => m !== modelo)
+        : [...current.modelosOperacao, modelo];
+      const modeloPrincipal = modelosOperacao.includes(current.modeloPrincipal)
+        ? current.modeloPrincipal
+        : (modelosOperacao[0] ?? "");
+      return { ...current, modelosOperacao, modeloPrincipal };
+    });
   };
 
   const [modulosExpandidos, setModulosExpandidos] = useState<Set<string>>(new Set());
@@ -786,49 +811,58 @@ const CadastroFranquia: React.FC = () => {
     "": undefined,
   };
 
-  const construirPlanoCobranca = (): { billingType: BillingType; value: number; secondaryValue?: number; name: string; paymentConfig: Record<string, unknown> } | null => {
+  const construirPlanosCobranca = (): { billingType: BillingType; value: number; secondaryValue?: number; name: string; paymentConfig: Record<string, unknown>; active: boolean }[] => {
     const nomeBase = form.nomeFantasia || form.razaoSocial || "Franquia";
-    switch (form.modeloOperacao) {
-      case "Assinatura":
-        return {
-          billingType: "MONTHLY_SUBSCRIPTION",
-          value: parseValor(form.assinaturaValorMensal),
-          name: `${nomeBase} — Assinatura`,
-          paymentConfig: {
-            maxParcelas: form.assinaturaMaxParcelas, meios: form.assinaturaMeios,
-            creditoMaxParcelas: form.assinaturaCreditoMaxParcelas, creditoJurosMotorista: form.assinaturaCreditoJurosMotorista,
-            boletoMaxParcelas: form.assinaturaBoletoMaxParcelas, boletoRepasseCustos: form.assinaturaBoletoRepasseCustos,
-          },
-        };
-      case "Diária":
-        return {
-          billingType: "DAILY_FEE",
-          value: parseValor(form.diariaValor),
-          name: `${nomeBase} — Diária`,
-          paymentConfig: { liberacaoAutomatica: form.diariaLiberacaoAutomatica },
-        };
-      case "Porcentagem":
-        return {
-          billingType: "COMMISSION",
-          value: parseValor(form.percentualPlataforma),
-          name: `${nomeBase} — Comissão`,
-          paymentConfig: {},
-        };
-      case "Híbrido":
-        return {
-          billingType: "HYBRID",
-          value: parseValor(form.hibridoValorMensal),
-          secondaryValue: parseValor(form.hibridoPercentual),
-          name: `${nomeBase} — Híbrido`,
-          paymentConfig: {
-            maxParcelas: form.hibridoMaxParcelas, meios: form.hibridoMeios,
-            creditoMaxParcelas: form.hibridoCreditoMaxParcelas, creditoJurosMotorista: form.hibridoCreditoJurosMotorista,
-            boletoMaxParcelas: form.hibridoBoletoMaxParcelas, boletoRepasseCustos: form.hibridoBoletoRepasseCustos,
-          },
-        };
-      default:
-        return null;
-    }
+    const construirPorModelo = (modelo: FormState["modelosOperacao"][number]): { billingType: BillingType; value: number; secondaryValue?: number; name: string; paymentConfig: Record<string, unknown> } | null => {
+      switch (modelo) {
+        case "Assinatura":
+          return {
+            billingType: "MONTHLY_SUBSCRIPTION",
+            value: parseValor(form.assinaturaValorMensal),
+            name: `${nomeBase} — Assinatura`,
+            paymentConfig: {
+              maxParcelas: form.assinaturaMaxParcelas, meios: form.assinaturaMeios,
+              creditoMaxParcelas: form.assinaturaCreditoMaxParcelas, creditoJurosMotorista: form.assinaturaCreditoJurosMotorista,
+              boletoMaxParcelas: form.assinaturaBoletoMaxParcelas, boletoRepasseCustos: form.assinaturaBoletoRepasseCustos,
+            },
+          };
+        case "Diária":
+          return {
+            billingType: "DAILY_FEE",
+            value: parseValor(form.diariaValor),
+            name: `${nomeBase} — Diária`,
+            paymentConfig: { liberacaoAutomatica: form.diariaLiberacaoAutomatica },
+          };
+        case "Porcentagem":
+          return {
+            billingType: "COMMISSION",
+            value: parseValor(form.percentualPlataforma),
+            name: `${nomeBase} — Comissão`,
+            paymentConfig: {},
+          };
+        case "Híbrido":
+          return {
+            billingType: "HYBRID",
+            value: parseValor(form.hibridoValorMensal),
+            secondaryValue: parseValor(form.hibridoPercentual),
+            name: `${nomeBase} — Híbrido`,
+            paymentConfig: {
+              maxParcelas: form.hibridoMaxParcelas, meios: form.hibridoMeios,
+              creditoMaxParcelas: form.hibridoCreditoMaxParcelas, creditoJurosMotorista: form.hibridoCreditoJurosMotorista,
+              boletoMaxParcelas: form.hibridoBoletoMaxParcelas, boletoRepasseCustos: form.hibridoBoletoRepasseCustos,
+            },
+          };
+        default:
+          return null;
+      }
+    };
+
+    return form.modelosOperacao
+      .map((modelo) => {
+        const base = construirPorModelo(modelo);
+        return base ? { ...base, active: modelo === form.modeloPrincipal } : null;
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
   };
 
   const construirSettings = (): Record<string, string> => {
@@ -905,8 +939,8 @@ const CadastroFranquia: React.FC = () => {
         active: true,
       });
 
-      const plano = construirPlanoCobranca();
-      if (plano) {
+      const planos = construirPlanosCobranca();
+      for (const plano of planos) {
         await billingPlansService.create(tenant.id, plano);
       }
 
@@ -1158,26 +1192,27 @@ const CadastroFranquia: React.FC = () => {
           <div className="space-y-6">
             <div className="space-y-2">
               <p className="flex items-center gap-1.5 text-sm text-neutral-400">
-                Modelo de Operação
+                Formas de Cobrança Aceitas nesta Cidade
                 <GlobalHelp helpKey="franquias.modelo_operacional" />
               </p>
+              <p className="text-xs text-neutral-500">Marque uma ou mais formas — o motorista escolhe entre as habilitadas ao ser cadastrado.</p>
               <div className="grid gap-3 sm:grid-cols-4">
                 {(["Assinatura", "Porcentagem", "Diária", "Híbrido"] as const).map((modelo) => (
                   <label
                     key={modelo}
                     className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm cursor-pointer transition ${
-                      form.modeloOperacao === modelo
+                      form.modelosOperacao.includes(modelo)
                         ? "border-blue-500 bg-blue-500/10 text-white"
                         : "border-neutral-700 bg-neutral-950 text-neutral-300"
                     }`}
                   >
                     <input
-                      type="radio"
-                      name="modeloOperacao"
+                      type="checkbox"
+                      name="modelosOperacao"
                       value={modelo}
-                      checked={form.modeloOperacao === modelo}
-                      onChange={() => handleChange("modeloOperacao", modelo)}
-                      className="h-4 w-4 border-neutral-700 bg-neutral-800 text-blue-500"
+                      checked={form.modelosOperacao.includes(modelo)}
+                      onChange={() => toggleModeloOperacao(modelo)}
+                      className="h-4 w-4 rounded border-neutral-700 bg-neutral-800 text-blue-500"
                     />
                     {modelo}
                   </label>
@@ -1185,7 +1220,33 @@ const CadastroFranquia: React.FC = () => {
               </div>
             </div>
 
-            {form.modeloOperacao === "Assinatura" && (
+            {form.modelosOperacao.length > 1 && (
+              <div className="space-y-2 rounded-xl border border-amber-800/40 bg-amber-500/10 p-4">
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-300">
+                  Plano Principal
+                  <GlobalHelp helpKey="franquias.plano_principal" />
+                </p>
+                <p className="text-xs text-amber-200/70">
+                  Usado no cálculo automático de comissão da corrida para o tenant. As demais formas ficam disponíveis para atribuir a motoristas específicos depois, em Financeiro &gt; Assinaturas.
+                </p>
+                <div className="flex flex-wrap gap-3 pt-1">
+                  {form.modelosOperacao.map((modelo) => (
+                    <label key={modelo} className="flex items-center gap-2 text-sm text-neutral-200">
+                      <input
+                        type="radio"
+                        name="modeloPrincipal"
+                        checked={form.modeloPrincipal === modelo}
+                        onChange={() => handleChange("modeloPrincipal", modelo)}
+                        className="h-4 w-4 border-neutral-700 bg-neutral-800 text-amber-500"
+                      />
+                      {modelo}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {form.modelosOperacao.includes("Assinatura") && (
               <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
                 <p className="text-sm font-semibold text-white">Configuração da Assinatura</p>
 
@@ -1239,7 +1300,7 @@ const CadastroFranquia: React.FC = () => {
               </div>
             )}
 
-            {form.modeloOperacao === "Diária" && (
+            {form.modelosOperacao.includes("Diária") && (
               <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
                 <p className="text-sm font-semibold text-white">Configuração da Diária</p>
 
@@ -1267,7 +1328,7 @@ const CadastroFranquia: React.FC = () => {
               </div>
             )}
 
-            {form.modeloOperacao === "Porcentagem" && (
+            {form.modelosOperacao.includes("Porcentagem") && (
               <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
                 <p className="text-sm font-semibold text-white">Configuração de Porcentagem</p>
 
@@ -1282,7 +1343,7 @@ const CadastroFranquia: React.FC = () => {
               </div>
             )}
 
-            {form.modeloOperacao === "Híbrido" && (
+            {form.modelosOperacao.includes("Híbrido") && (
               <div className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
                 <p className="text-sm font-semibold text-white">Configuração Híbrida</p>
 
@@ -1801,7 +1862,8 @@ const CadastroFranquia: React.FC = () => {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-sm text-neutral-400">{form.modeloOperacao}</p>
+                  <p className="text-sm text-neutral-400">{form.modelosOperacao.join(", ") || "—"}</p>
+                  {form.modeloPrincipal && <p className="mt-1 text-xs text-neutral-500">Principal: {form.modeloPrincipal}</p>}
                 </CardContent>
               </Card>
               <Card className="border-neutral-800 bg-neutral-950">

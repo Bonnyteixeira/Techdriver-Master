@@ -5,13 +5,19 @@ import { ServiceCategoriesService } from '../service-categories/service-categori
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES } from '../roles/roles.enum';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+// Configuração operacional (métodos de despacho, raio, exceções, modelos) — nunca
+// exposta a DRIVER/PASSENGER, só gestão tenant-level/Matriz.
+const DISPATCH_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 
 @ApiTags('Central de Despacho')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@Roles(...DISPATCH_ROLES)
 @RequireModule('central-despacho')
 @Controller('dispatch')
 export class DispatchController {
@@ -128,8 +134,8 @@ export class DispatchController {
   }
 
   @Delete('modelos/:id')
-  async removeModel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeModel(id, userId);
+  async removeModel(@Param('id') id: string, @CurrentUser() user: { role: string; tenantId?: string | null; sub: string }) {
+    await this.svc.removeModel(id, user as any);
     return { success: true, message: 'Modelo removido' };
   }
 

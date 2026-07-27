@@ -47,15 +47,19 @@ async function bootstrap() {
   app.use(helmet());
   app.use(compression());
 
+  // Em produção, restringe a allowlist a FRONTEND_URL/WEBSITE_URL — origins de
+  // localhost só entram fora de produção (resíduo de dev não deve sobreviver ao deploy).
+  const corsOrigins = new Set([
+    process.env.FRONTEND_URL || 'http://localhost:5173',
+    process.env.WEBSITE_URL || 'http://localhost:3000',
+  ]);
+  if (process.env.NODE_ENV !== 'production') {
+    corsOrigins.add('http://localhost:3000');
+    corsOrigins.add('http://localhost:5173');
+  }
+
   app.enableCors({
-    origin: [
-      ...new Set([
-        process.env.FRONTEND_URL || 'http://localhost:5173',
-        process.env.WEBSITE_URL || 'http://localhost:3000',
-        'http://localhost:3000',
-        'http://localhost:5173',
-      ]),
-    ],
+    origin: [...corsOrigins],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-ID'],

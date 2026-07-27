@@ -1,10 +1,31 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DriverBillingPlan, BillingType } from './entities/driver-billing-plan.entity';
 import { DriverSubscription, SubscriptionStatus, SubscriptionPaymentMethod } from './entities/driver-subscription.entity';
 import { DriverDailyPayment, DiariaStatus } from './entities/driver-daily-payment.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+export interface RequestingUser {
+  sub?: string;
+  role: Role;
+  tenantId?: string | null;
+}
+
+// ADMIN_ROLES (Matriz + funcional global) opera em qualquer tenant por design — franquia
+// (TENANT_ADMIN/MANAGER/FRANCHISEE) só mexe/enxerga o próprio tenant.
+export function assertTenantAccess(resourceTenantId: string | null | undefined, requester: RequestingUser): void {
+  if (ADMIN_ROLES.includes(requester.role)) return;
+  if ((resourceTenantId ?? null) !== (requester.tenantId ?? null)) {
+    throw new ForbiddenException('Acesso negado a recurso de outro tenant');
+  }
+}
+
+// Não-master é sempre restrito ao próprio tenant — ignora tenantId vindo da query.
+export function scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
+  return ADMIN_ROLES.includes(requester.role) ? tenantId : (requester.tenantId ?? undefined);
+}
 
 export interface SubscriptionWithDetails {
   id: string;
@@ -89,7 +110,11 @@ export class BillingPlansService {
     switch (plan.billingType) {
       case BillingType.COMMISSION:
       case BillingType.HYBRID: {
-        const rate = Number(plan.value) / 100;
+        // Clamp defensivo: plan.value é digitado como % no wizard, sem limite superior
+        // na validação do DTO (o mesmo campo serve de valor em R$ pra DAILY_FEE/
+        // MONTHLY_SUBSCRIPTION, então não dá pra travar em @Max(100) lá). Sem isso, um
+        // plano configurado por engano acima de 100% geraria valorMotorista negativo.
+        const rate = Math.min(Math.max(Number(plan.value), 0), 100) / 100;
         const comissaoPlataforma = +(valorTotal * rate).toFixed(2);
         return {
           comissaoPlataforma,
@@ -123,7 +148,8 @@ export class BillingPlansService {
   // da rede (ou de uma franquia), não apenas por motorista — a entidade
   // DriverSubscription não tem tenantId próprio, então o filtro é feito via
   // join com o motorista dono da assinatura.
-  async findSubscriptionsByTenant(tenantId?: string): Promise<SubscriptionWithDetails[]> {
+  async findSubscriptionsByTenant(requester: RequestingUser, tenantId?: string): Promise<SubscriptionWithDetails[]> {
+    const scoped = scopedTenantId(requester, tenantId);
     const q = this.subscriptionRepo
       .createQueryBuilder('sub')
       .innerJoin(Motorista, 'mot', 'mot.id = sub.driver_id')
@@ -142,7 +168,7 @@ export class BillingPlansService {
       .addSelect('plan.value', 'planoValor')
       .addSelect('plan.billingType', 'billingType')
       .orderBy('sub.startedAt', 'DESC');
-    if (tenantId) q.andWhere('mot.tenant_id = :tenantId', { tenantId });
+    if (scoped) q.andWhere('mot.tenant_id = :tenantId', { tenantId: scoped });
     return q.getRawMany();
   }
 
@@ -153,10 +179,14 @@ export class BillingPlansService {
   async createSubscription(
     driverId: string,
     planId: string,
+    requester: RequestingUser,
     expiresAt?: Date,
     paymentMethod: SubscriptionPaymentMethod = SubscriptionPaymentMethod.A_VISTA,
     installments = 1,
   ): Promise<DriverSubscription> {
+    const motorista = await this.motoristaRepo.findOne({ where: { id: driverId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado');
+    assertTenantAccess(motorista.tenantId, requester);
     const sub = this.subscriptionRepo.create({
       driverId,
       planId,
@@ -175,7 +205,8 @@ export class BillingPlansService {
   // o registro é feito manualmente pela operação (ex.: confirmando um PIX
   // recebido fora do sistema), o mesmo padrão usado hoje para conciliação manual
   // em outras telas do Financeiro.
-  async listDiarias(tenantId?: string, status?: DiariaStatus): Promise<DiariaComMotorista[]> {
+  async listDiarias(requester: RequestingUser, tenantId?: string, status?: DiariaStatus): Promise<DiariaComMotorista[]> {
+    const scoped = scopedTenantId(requester, tenantId);
     const q = this.diariaRepo
       .createQueryBuilder('d')
       .innerJoin(Motorista, 'mot', 'mot.id = d.driver_id')
@@ -188,15 +219,16 @@ export class BillingPlansService {
       .addSelect('d.status', 'status')
       .addSelect('d.paidAt', 'paidAt')
       .orderBy('d.referenceDate', 'DESC');
-    if (tenantId) q.andWhere('d.tenant_id = :tenantId', { tenantId });
+    if (scoped) q.andWhere('d.tenant_id = :tenantId', { tenantId: scoped });
     if (status) q.andWhere('d.status = :status', { status });
     const rows = await q.getRawMany();
     return rows.map((r) => ({ ...r, value: Number(r.value) }));
   }
 
-  async diariaStats(tenantId?: string): Promise<DiariaStats> {
+  async diariaStats(requester: RequestingUser, tenantId?: string): Promise<DiariaStats> {
+    const scoped = scopedTenantId(requester, tenantId);
     const base = this.diariaRepo.createQueryBuilder('d');
-    if (tenantId) base.where('d.tenant_id = :tenantId', { tenantId });
+    if (scoped) base.where('d.tenant_id = :tenantId', { tenantId: scoped });
 
     const [pagas, pendentes] = await Promise.all([
       base.clone().andWhere('d.status = :s', { s: DiariaStatus.PAGA }).select('COALESCE(SUM(d.value),0)', 'total').getRawOne(),
@@ -210,9 +242,10 @@ export class BillingPlansService {
     };
   }
 
-  async registrarDiaria(driverId: string, referenceDate?: string, value?: number, status: DiariaStatus = DiariaStatus.PENDENTE): Promise<DriverDailyPayment> {
+  async registrarDiaria(driverId: string, requester: RequestingUser, referenceDate?: string, value?: number, status: DiariaStatus = DiariaStatus.PENDENTE): Promise<DriverDailyPayment> {
     const motorista = await this.motoristaRepo.findOne({ where: { id: driverId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
+    assertTenantAccess(motorista.tenantId, requester);
 
     let valorFinal = value;
     if (valorFinal == null) {
@@ -239,9 +272,10 @@ export class BillingPlansService {
     }
   }
 
-  async marcarDiariaPaga(id: string): Promise<DriverDailyPayment> {
+  async marcarDiariaPaga(id: string, requester: RequestingUser): Promise<DriverDailyPayment> {
     const diaria = await this.diariaRepo.findOne({ where: { id } });
     if (!diaria) throw new NotFoundException('Diária não encontrada');
+    assertTenantAccess(diaria.tenantId, requester);
     diaria.status = DiariaStatus.PAGA;
     diaria.paidAt = new Date();
     return this.diariaRepo.save(diaria);

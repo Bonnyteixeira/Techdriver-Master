@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Plus, ShieldAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
-import { bloquearPassageiro, listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
-import { AcaoDisciplinar, atividadesPassageirosService, disciplinaPassageirosService, TipoAcaoDisciplinar } from "../../../../services/passageiros-mock.service";
+import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
+import { AcaoDisciplinar, disciplinaPassageirosService, TipoAcaoDisciplinar } from "../../../../services/passageiros-mock.service";
 import { PassageirosPageHeader, PassageirosTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -32,7 +32,7 @@ const BloqueiosSuspensoes: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([disciplinaPassageirosService.list(), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
+    Promise.all([disciplinaPassageirosService.list(rede.tenantId), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
       .then(([lista, res]) => { setAcoes(lista); setPassageiros(res.data); })
       .finally(() => setLoading(false));
   }, [rede.tenantId]);
@@ -47,22 +47,14 @@ const BloqueiosSuspensoes: React.FC = () => {
     if (!passageiro) return;
     setSalvando(true);
 
-    // O backend de passageiros não tem status de "suspensão" — só ativo/bloqueado.
-    // Advertência e Suspensão ficam apenas registradas aqui; só o Bloqueio
-    // Permanente altera o status real do cadastro.
-    if (form.tipo === "BLOQUEIO_PERMANENTE") await bloquearPassageiro(passageiro.id, form.motivo).catch(() => null);
-
+    // SUSPENSAO/BLOQUEIO_PERMANENTE já aplicam o status real do cadastro e já
+    // registram atividade no backend (PassengerDisciplinaryService.create).
     const nova = await disciplinaPassageirosService.create({
-      passageiroId: passageiro.id, passageiroNome: passageiro.name, tipo: form.tipo, motivo: form.motivo,
+      passageiroId: passageiro.id, tipo: form.tipo, motivo: form.motivo,
       observacoes: form.observacoes, dataInicial: form.dataInicial, dataFinal: form.dataFinal || null,
     });
-    await atividadesPassageirosService.registrar({
-      passageiroId: passageiro.id, passageiroNome: passageiro.name,
-      tipo: form.tipo === "BLOQUEIO_PERMANENTE" ? "BLOQUEIO" : form.tipo === "SUSPENSAO" ? "SUSPENSAO" : "ALTERACAO_CADASTRAL",
-      descricao: `${TIPOS.find((t) => t.value === form.tipo)?.label}: ${form.motivo}`,
-    });
 
-    setAcoes((prev) => [nova, ...prev]);
+    setAcoes((prev) => [{ ...nova, passageiroNome: passageiro.name }, ...prev]);
     setSalvando(false);
     setModalAberto(false);
   };

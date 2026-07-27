@@ -39,6 +39,8 @@ export interface Motorista {
   // Não persistido de forma confiável no backend atual (o endpoint existe,
   // mas a entidade não tem essa coluna) — tratado como overlay local no módulo.
   onlineStatus?: "ONLINE" | "OFFLINE" | "BUSY";
+  enabledCategories?: Record<string, boolean> | null;
+  lastRideAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

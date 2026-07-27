@@ -60,10 +60,7 @@ const CuponsVinculados: React.FC = () => {
   const adicionarCupom = async () => {
     const cupom = cupons.find((c) => c.id === cupomEscolhido);
     if (!cupom || !passageiroId) return;
-    await cuponsVinculadosService.vincular({
-      passageiroId, cupomId: cupom.id, codigo: cupom.codigo, tipo: cupom.tipoDesconto, valor: cupom.valorDesconto,
-      validade: cupom.validoAte, status: "DISPONIVEL", dataUtilizacao: null,
-    });
+    await cuponsVinculadosService.vincular({ passageiroId, cupomId: cupom.id });
     carregarVinculados(passageiroId);
     setModalAberto(false);
     setCupomEscolhido("");

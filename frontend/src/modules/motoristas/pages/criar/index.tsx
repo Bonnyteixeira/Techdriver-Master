@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { CheckCircle } from "lucide-react";
 import MotoristaForm, { MotoristaFormValues } from "../MotoristaForm";
 import { criarMotorista, ativarMotorista } from "../../../../services/motoristas.service";
-import { categoriasHabilitadasService, atividadesService } from "../../../../services/motoristas-mock.service";
+import { categoriasHabilitadasService } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -44,7 +44,8 @@ const NovoMotorista: React.FC = () => {
     }
 
     await categoriasHabilitadasService.update(criado.id, values.categorias);
-    await atividadesService.registrar({ motoristaId: criado.id, motoristaNome: criado.name, tipo: "CADASTRO", descricao: "Motorista cadastrado manualmente pela franquia." });
+    // CADASTRO já é registrado no histórico de atividades pelo próprio backend
+    // (MotoristasService.create()).
 
     setSaved(true);
     setTimeout(() => navigate("/motoristas/lista"), 1400);

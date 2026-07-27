@@ -5,7 +5,7 @@ import PassageiroForm, { PassageiroFormValues } from "../PassageiroForm";
 import {
   ativarPassageiro, atualizarPassageiro, bloquearPassageiro, buscarPassageiro, Passageiro, removerPassageiro,
 } from "../../../../services/passageiros.service";
-import { atividadesPassageirosService, disciplinaPassageirosService } from "../../../../services/passageiros-mock.service";
+import { disciplinaPassageirosService } from "../../../../services/passageiros-mock.service";
 import { PassageirosPageHeader, PassageirosTopNav, PassageiroStatusBadge, MotivoDialog } from "../../components/shared";
 import { useToast } from "../../../../components/ui/toast";
 
@@ -48,7 +48,8 @@ const EditarPassageiro: React.FC = () => {
       return;
     }
     setPassageiro(atualizado);
-    await atividadesPassageirosService.registrar({ passageiroId: id, passageiroNome: values.name, tipo: "ALTERACAO_CADASTRAL", descricao: "Dados cadastrais atualizados." });
+    // ALTERACAO_CADASTRAL já é registrada no histórico de atividades pelo
+    // próprio backend (PassageirosService.update()).
     toast({ variant: "success", title: "Passageiro atualizado", description: "As alterações foram salvas com sucesso." });
   };
 
@@ -72,12 +73,14 @@ const EditarPassageiro: React.FC = () => {
       if (atualizado) { setPassageiro(atualizado); ok = true; }
     } else {
       ok = await disciplinaPassageirosService.create({
-        passageiroId: alvo.id, passageiroNome: alvo.name, tipo: "SUSPENSAO",
+        passageiroId: alvo.id, tipo: "SUSPENSAO",
         motivo, observacoes: "", dataInicial: new Date().toISOString().slice(0, 10), dataFinal: null,
       }).then(() => true).catch(() => false);
+      if (ok) setPassageiro({ ...alvo, status: "INATIVO", blockReason: motivo });
     }
     if (ok) {
-      await atividadesPassageirosService.registrar({ passageiroId: alvo.id, passageiroNome: alvo.name, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO" : "SUSPENSAO", descricao: motivo });
+      // BLOQUEIO/SUSPENSAO já são registrados no histórico de atividades pelo
+      // próprio backend.
       toast({ variant: "success", title: tipoAcao === "BLOQUEAR" ? "Passageiro bloqueado" : "Passageiro suspenso", description: `${alvo.name} — motivo registrado.` });
     } else {
       toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível atualizar o status do passageiro." });

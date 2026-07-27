@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { SettingsController } from './settings.controller';
 import { SettingsService } from './settings.service';
+import { EmailService } from '../email/email.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
 const allowGuard = { canActivate: () => true };
@@ -10,13 +11,20 @@ const mockSettingsService = {
   upsertMany: jest.fn(),
 };
 
+const mockEmailService = {
+  enviarTeste: jest.fn(),
+};
+
 describe('SettingsController', () => {
   let controller: SettingsController;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [SettingsController],
-      providers: [{ provide: SettingsService, useValue: mockSettingsService }],
+      providers: [
+        { provide: SettingsService, useValue: mockSettingsService },
+        { provide: EmailService, useValue: mockEmailService },
+      ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
       .compile();
@@ -52,6 +60,25 @@ describe('SettingsController', () => {
       await controller.update(undefined as any, { FEATURE_X: 'on' }, 'u1', 'MASTER_ADMIN');
 
       expect(mockSettingsService.upsertMany).toHaveBeenCalledWith(undefined, { FEATURE_X: 'on' }, 'u1', 'MASTER_ADMIN');
+    });
+  });
+
+  describe('testEmail', () => {
+    it('repassa o destinatário ao EmailService e retorna o resultado real do envio', async () => {
+      mockEmailService.enviarTeste.mockResolvedValue({ sent: true, from: 'TechDriver <noreply@techdriver.com.br>' });
+
+      const result = await controller.testEmail('admin@techdriver.com.br');
+
+      expect(mockEmailService.enviarTeste).toHaveBeenCalledWith('admin@techdriver.com.br');
+      expect(result).toEqual({ success: true, data: { sent: true, from: 'TechDriver <noreply@techdriver.com.br>' } });
+    });
+
+    it('retorna success:false quando o envio falha (nunca finge sucesso)', async () => {
+      mockEmailService.enviarTeste.mockResolvedValue({ sent: false, from: 'TechDriver <noreply@techdriver.com.br>', error: 'RESEND_API_KEY não está configurada' });
+
+      const result = await controller.testEmail('admin@techdriver.com.br');
+
+      expect(result.success).toBe(false);
     });
   });
 });

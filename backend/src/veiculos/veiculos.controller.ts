@@ -3,7 +3,7 @@ import {
   UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { VeiculosService } from './veiculos.service';
+import { VeiculosService, RequestingUser } from './veiculos.service';
 import { CreateVeiculoDto } from './dto/create-veiculo.dto';
 import { UpdateVeiculoDto } from './dto/update-veiculo.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -11,8 +11,11 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { VeiculoCategoria, VeiculoStatus } from './entities/veiculo.entity';
+
+const VEICULO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
 @ApiTags('Veículos')
 @ApiBearerAuth('JWT')
@@ -23,6 +26,7 @@ export class VeiculosController {
   constructor(private readonly veicService: VeiculosService) {}
 
   @Get()
+  @Roles(...VEICULO_ROLES)
   @ApiOperation({ summary: 'Listar veículos' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'motoristaId', required: false })
@@ -31,6 +35,7 @@ export class VeiculosController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async findAll(
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('motoristaId') motoristaId?: string,
     @Query('categoria') categoria?: VeiculoCategoria,
@@ -38,21 +43,23 @@ export class VeiculosController {
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.veicService.findAll(tenantId, motoristaId, categoria, status, +page, +limit);
+    const result = await this.veicService.findAll(user, tenantId, motoristaId, categoria, status, +page, +limit);
     return { success: true, ...result };
   }
 
   @Get('stats')
+  @Roles(...VEICULO_ROLES)
   @ApiOperation({ summary: 'Estatísticas de veículos' })
-  async getStats(@Query('tenantId') tenantId?: string) {
-    const data = await this.veicService.getStats(tenantId);
+  async getStats(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.veicService.getStats(user, tenantId);
     return { success: true, data };
   }
 
   @Get(':id')
+  @Roles(...VEICULO_ROLES)
   @ApiOperation({ summary: 'Buscar veículo por ID' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.veicService.findOne(id);
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.veicService.findOne(id, user);
     return { success: true, data };
   }
 
@@ -65,33 +72,34 @@ export class VeiculosController {
   }
 
   @Patch(':id')
+  @Roles(...VEICULO_ROLES)
   @ApiOperation({ summary: 'Atualizar veículo' })
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateVeiculoDto) {
-    const data = await this.veicService.update(id, dto);
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateVeiculoDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.veicService.update(id, dto, user);
     return { success: true, message: 'Veículo atualizado', data };
   }
 
   @Patch(':id/activate')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Ativar veículo' })
-  async activate(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.veicService.activate(id);
+  async activate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.veicService.activate(id, user);
     return { success: true, message: 'Veículo ativado', data };
   }
 
   @Patch(':id/manutencao')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Colocar veículo em manutenção' })
-  async manutencao(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.veicService.setManutencao(id);
+  async manutencao(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.veicService.setManutencao(id, user);
     return { success: true, message: 'Veículo em manutenção', data };
   }
 
   @Patch(':id/block')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Bloquear veículo' })
-  async block(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason: string }) {
-    const data = await this.veicService.block(id, body.reason);
+  async block(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason: string }, @CurrentUser() user: RequestingUser) {
+    const data = await this.veicService.block(id, body.reason, user);
     return { success: true, message: 'Veículo bloqueado', data };
   }
 
@@ -101,8 +109,9 @@ export class VeiculosController {
   async vincular(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('motoristaId', ParseUUIDPipe) motoristaId: string,
+    @CurrentUser() user: RequestingUser,
   ) {
-    const data = await this.veicService.vincularMotorista(id, motoristaId);
+    const data = await this.veicService.vincularMotorista(id, motoristaId, user);
     return { success: true, message: 'Veículo vinculado ao motorista', data };
   }
 

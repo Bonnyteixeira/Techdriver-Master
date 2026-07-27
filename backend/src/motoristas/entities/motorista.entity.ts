@@ -71,6 +71,11 @@ export class Motorista {
   @Column({ name: 'total_rides', default: 0 })
   totalRides: number;
 
+  // Preenchido por CorridasService.finalizar() — última corrida concluída
+  // pelo motorista.
+  @Column({ name: 'last_ride_at', type: 'timestamp', nullable: true })
+  lastRideAt: Date | null;
+
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   balance: number;
 
@@ -101,6 +106,12 @@ export class Motorista {
   // notification-campaigns) já sair pronta para quando o app mobile existir.
   @Column({ name: 'fcm_token', nullable: true })
   fcmToken: string | null;
+
+  // Categorias de serviço que o motorista está habilitado a atender (Tela
+  // "Categorias Habilitadas") — jsonb, mesmo padrão de Tenant.enabledModules;
+  // null = nunca configurado, frontend aplica o default (só "economico" ativo).
+  @Column({ name: 'enabled_categories', type: 'jsonb', nullable: true })
+  enabledCategories: Record<string, boolean> | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

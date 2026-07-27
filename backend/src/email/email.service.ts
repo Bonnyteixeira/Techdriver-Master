@@ -1,23 +1,25 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
+import { SettingsService } from '../settings/settings.service';
 import {
   templateMotoristaAprovado,
   templateCorridaFinalizada,
   templateSaqueSolicitado,
   templateResetSenha,
   templateCredenciaisFuncionario,
+  templateTesteConfiguracao,
 } from './email.templates';
 
 @Injectable()
 export class EmailService {
   private readonly resend: Resend | null;
-  private readonly from: string;
+  private readonly fallbackFrom: string;
   private readonly logger = new Logger(EmailService.name);
 
-  constructor(cfg: ConfigService) {
+  constructor(cfg: ConfigService, private readonly settingsService: SettingsService) {
     const apiKey = cfg.get<string>('RESEND_API_KEY');
-    this.from    = cfg.get<string>('EMAIL_FROM', 'TechDriver <noreply@techdriver.com.br>');
+    this.fallbackFrom = cfg.get<string>('EMAIL_FROM', 'TechDriver <noreply@techdriver.com.br>');
 
     if (!apiKey || apiKey === 'disabled') {
       this.resend = null;
@@ -27,14 +29,23 @@ export class EmailService {
     }
   }
 
+  // E-mail Corporativo (Plataforma & Integrações) — MASTER_ADMIN/SUPER_ADMIN podem
+  // configurar o remetente pela UI (settings globais, tenant_id NULL) em vez de exigir
+  // redeploy para trocar EMAIL_FROM; sem configuração, cai no valor do .env.
+  private async resolveFrom(): Promise<string> {
+    const globalSettings = await this.settingsService.findOwn(null);
+    return globalSettings.EMAIL_FROM || this.fallbackFrom;
+  }
+
   private async send(to: string, subject: string, html: string): Promise<void> {
     if (!this.resend) {
       this.logger.debug(`[DEV] E-mail não enviado para ${to} — "${subject}"`);
       return;
     }
     try {
+      const from = await this.resolveFrom();
       const { error } = await this.resend.emails.send({
-        from: this.from,
+        from,
         to,
         subject,
         html,
@@ -91,5 +102,27 @@ export class EmailService {
       'Bem-vindo à Plataforma TechDriver — suas credenciais de acesso',
       templateCredenciaisFuncionario(nome, login, senha, loginUrl),
     );
+  }
+
+  // "Testar Conexão" de E-mail Corporativo (Plataforma & Integrações) — diferente de
+  // send() (que nunca lança, só loga em dev), aqui o admin precisa de um resultado
+  // explícito de sucesso/erro real, igual ao "Asaas respondeu 401" do gateway.
+  async enviarTeste(to: string): Promise<{ sent: boolean; from: string; error?: string }> {
+    const from = await this.resolveFrom();
+    if (!this.resend) {
+      return { sent: false, from, error: 'RESEND_API_KEY não está configurada no ambiente — e-mails ficam desativados independentemente do remetente configurado aqui.' };
+    }
+    try {
+      const { error } = await this.resend.emails.send({
+        from,
+        to,
+        subject: 'Teste de configuração de e-mail — TechDriver',
+        html: templateTesteConfiguracao(from),
+      });
+      if (error) return { sent: false, from, error: JSON.stringify(error) };
+      return { sent: true, from };
+    } catch (err) {
+      return { sent: false, from, error: String(err) };
+    }
   }
 }

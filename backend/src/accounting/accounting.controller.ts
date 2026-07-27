@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { AccountingService } from './accounting.service';
+import { AccountingService, RequestingUser } from './accounting.service';
 import { CreateAccountingFirmDto, UpdateAccountingFirmDto } from './dto/accounting-firm.dto';
 import { CreateAccountingUserDto, UpdateAccountingUserDto } from './dto/accounting-user.dto';
 import { UploadAccountingDocumentDto } from './dto/accounting-document.dto';
@@ -9,13 +9,20 @@ import { CreatePayrollEntryDto, UpdatePayrollEntryDto } from './dto/payroll-entr
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES } from '../roles/roles.enum';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+// Contabilidade lida com dados sensíveis (provisionamento de login, reset de senha,
+// folha de pagamento) — restrito à Matriz (ADMIN_ROLES) e aos papéis de gestão da
+// própria franquia, mesmo conjunto usado em HR. DRIVER/PASSENGER nunca têm acesso.
+const ACCOUNTING_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 
 @ApiTags('Contabilidade')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@Roles(...ACCOUNTING_ROLES)
 @RequireModule('contabilidade')
 @Controller('accounting')
 export class AccountingController {
@@ -24,8 +31,8 @@ export class AccountingController {
   // Matriz (ADMIN_ROLES) pode operar em nome de uma franquia específica passando
   // ?tenantId= ou omitir para o escopo de rede/Matriz (tenantId null). Papel de
   // franquia sempre travado no próprio tenant do token.
-  private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
-    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || null;
+  private resolveScope(user: RequestingUser, tenantIdParam?: string): string | null {
+    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || null;
     return user.tenantId ?? null;
   }
 
@@ -33,15 +40,15 @@ export class AccountingController {
 
   @Get('escritorios')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listFirms(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listFirms(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const scope = this.resolveScope(user, tenantId);
     const data = await this.svc.listFirms(scope ?? undefined);
     return { success: true, data };
   }
 
   @Get('escritorios/:id')
-  async getFirm(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.svc.getFirm(id);
+  async getFirm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.getFirm(id, user);
     return { success: true, data };
   }
 
@@ -49,7 +56,7 @@ export class AccountingController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createFirm(
     @Body() dto: CreateAccountingFirmDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const { firm, senhaGerada } = await this.svc.createFirm(this.resolveScope(user, tenantId), dto, user.sub);
@@ -57,50 +64,50 @@ export class AccountingController {
   }
 
   @Patch('escritorios/:id')
-  async updateFirm(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAccountingFirmDto, @CurrentUser('sub') userId: string) {
-    const { firm, senhaGerada } = await this.svc.updateFirm(id, dto, userId);
+  async updateFirm(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAccountingFirmDto, @CurrentUser() user: RequestingUser) {
+    const { firm, senhaGerada } = await this.svc.updateFirm(id, dto, user);
     return { success: true, message: 'Escritório contábil atualizado', data: { ...firm, senhaGerada } };
   }
 
   @Delete('escritorios/:id')
-  async removeFirm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeFirm(id, userId);
+  async removeFirm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removeFirm(id, user);
     return { success: true, message: 'Escritório contábil removido' };
   }
 
   @Post('escritorios/:id/ativar')
-  async ativarFirm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.ativarFirm(id, userId);
+  async ativarFirm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.ativarFirm(id, user);
     return { success: true, message: 'Escritório ativado', data };
   }
 
   @Post('escritorios/:id/desativar')
-  async desativarFirm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.desativarFirm(id, userId);
+  async desativarFirm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.desativarFirm(id, user);
     return { success: true, message: 'Escritório desativado', data };
   }
 
   @Post('escritorios/:id/bloquear')
-  async bloquear(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.bloquearAcesso(id, userId);
+  async bloquear(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.bloquearAcesso(id, user);
     return { success: true, message: 'Acesso bloqueado', data };
   }
 
   @Post('escritorios/:id/desbloquear')
-  async desbloquear(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.desbloquearAcesso(id, userId);
+  async desbloquear(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.desbloquearAcesso(id, user);
     return { success: true, message: 'Acesso desbloqueado', data };
   }
 
   @Post('escritorios/:id/resetar-senha')
-  async resetarSenha(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const { firm, senhaGerada } = await this.svc.resetarSenha(id, userId);
+  async resetarSenha(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const { firm, senhaGerada } = await this.svc.resetarSenha(id, user);
     return { success: true, message: 'Senha redefinida e enviada por e-mail', data: { ...firm, senhaGerada } };
   }
 
   @Post('escritorios/:id/reenviar-credenciais')
-  async reenviarCredenciais(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const { firm, senhaGerada } = await this.svc.reenviarCredenciais(id, userId);
+  async reenviarCredenciais(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const { firm, senhaGerada } = await this.svc.reenviarCredenciais(id, user);
     return { success: true, message: 'Credenciais reenviadas por e-mail', data: { ...firm, senhaGerada } };
   }
 
@@ -108,7 +115,7 @@ export class AccountingController {
 
   @Get('usuarios')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listAccountingUsers(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listAccountingUsers(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const scope = this.resolveScope(user, tenantId);
     const data = await this.svc.listAccountingUsers(scope ?? undefined);
     return { success: true, data };
@@ -118,7 +125,7 @@ export class AccountingController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createAccountingUser(
     @Body() dto: CreateAccountingUserDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.createAccountingUser(this.resolveScope(user, tenantId), dto, user.sub);
@@ -126,14 +133,14 @@ export class AccountingController {
   }
 
   @Patch('usuarios/:id')
-  async updateAccountingUser(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAccountingUserDto, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.updateAccountingUser(id, dto, userId);
+  async updateAccountingUser(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAccountingUserDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.updateAccountingUser(id, dto, user);
     return { success: true, message: 'Usuário contábil atualizado', data };
   }
 
   @Delete('usuarios/:id')
-  async removeAccountingUser(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeAccountingUser(id, userId);
+  async removeAccountingUser(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removeAccountingUser(id, user);
     return { success: true, message: 'Usuário contábil removido' };
   }
 
@@ -141,7 +148,7 @@ export class AccountingController {
 
   @Get('documentos')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listDocuments(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listDocuments(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const scope = this.resolveScope(user, tenantId);
     const data = await this.svc.listDocuments(scope ?? undefined);
     return { success: true, data };
@@ -151,7 +158,7 @@ export class AccountingController {
   @ApiQuery({ name: 'tenantId', required: false })
   async uploadDocument(
     @Body() dto: UploadAccountingDocumentDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.uploadDocument(this.resolveScope(user, tenantId), dto, user.sub);
@@ -159,8 +166,8 @@ export class AccountingController {
   }
 
   @Delete('documentos/:id')
-  async removeDocument(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeDocument(id, userId);
+  async removeDocument(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removeDocument(id, user);
     return { success: true, message: 'Documento removido' };
   }
 
@@ -168,7 +175,7 @@ export class AccountingController {
 
   @Get('obrigacoes-fiscais')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listObligations(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listObligations(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const scope = this.resolveScope(user, tenantId);
     const data = await this.svc.listObligations(scope ?? undefined);
     return { success: true, data };
@@ -178,7 +185,7 @@ export class AccountingController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createObligation(
     @Body() dto: CreateFiscalObligationDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.createObligation(this.resolveScope(user, tenantId), dto, user.sub);
@@ -186,14 +193,14 @@ export class AccountingController {
   }
 
   @Patch('obrigacoes-fiscais/:id')
-  async updateObligation(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateFiscalObligationDto, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.updateObligation(id, dto, userId);
+  async updateObligation(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateFiscalObligationDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.updateObligation(id, dto, user);
     return { success: true, message: 'Obrigação fiscal atualizada', data };
   }
 
   @Delete('obrigacoes-fiscais/:id')
-  async removeObligation(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeObligation(id, userId);
+  async removeObligation(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removeObligation(id, user);
     return { success: true, message: 'Obrigação fiscal removida' };
   }
 
@@ -201,7 +208,7 @@ export class AccountingController {
 
   @Get('folha-pagamento')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listPayroll(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listPayroll(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const scope = this.resolveScope(user, tenantId);
     const data = await this.svc.listPayroll(scope ?? undefined);
     return { success: true, data };
@@ -211,7 +218,7 @@ export class AccountingController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createPayrollEntry(
     @Body() dto: CreatePayrollEntryDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.createPayrollEntry(this.resolveScope(user, tenantId), dto, user.sub);
@@ -219,14 +226,14 @@ export class AccountingController {
   }
 
   @Patch('folha-pagamento/:id')
-  async updatePayrollEntry(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePayrollEntryDto, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.updatePayrollEntry(id, dto, userId);
+  async updatePayrollEntry(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePayrollEntryDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.updatePayrollEntry(id, dto, user);
     return { success: true, message: 'Lançamento de folha atualizado', data };
   }
 
   @Delete('folha-pagamento/:id')
-  async removePayrollEntry(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removePayrollEntry(id, userId);
+  async removePayrollEntry(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removePayrollEntry(id, user);
     return { success: true, message: 'Lançamento de folha removido' };
   }
 }

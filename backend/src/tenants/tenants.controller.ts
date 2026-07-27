@@ -29,6 +29,7 @@ export class TenantsController {
   }
 
   @Get(':id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.AUDITOR_ADMIN)
   @ApiOperation({ summary: 'Buscar operação por ID' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.tenantsService.findOne(id);

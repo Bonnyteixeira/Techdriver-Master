@@ -5,8 +5,10 @@ import { MotoristaSatus } from './entities/motorista.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
+const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
 
 const mockMotoristasService = {
   findAll: jest.fn(),
@@ -21,6 +23,9 @@ const mockMotoristasService = {
   setOnlineStatus: jest.fn(),
   addDocument: jest.fn(),
   softDelete: jest.fn(),
+  getEnabledCategories: jest.fn(),
+  updateEnabledCategories: jest.fn(),
+  listActivities: jest.fn(),
 };
 
 describe('MotoristasController', () => {
@@ -61,10 +66,10 @@ describe('MotoristasController', () => {
   });
 
   describe('findOne', () => {
-    it('retorna o motorista encontrado envelopado', async () => {
+    it('retorna o motorista encontrado envelopado, repassando o requester', async () => {
       mockMotoristasService.findOne.mockResolvedValue({ id: 'm1' });
-      const result = await controller.findOne('m1');
-      expect(mockMotoristasService.findOne).toHaveBeenCalledWith('m1');
+      const result = await controller.findOne('m1', user);
+      expect(mockMotoristasService.findOne).toHaveBeenCalledWith('m1', user);
       expect(result).toEqual({ success: true, data: { id: 'm1' } });
     });
   });
@@ -83,8 +88,8 @@ describe('MotoristasController', () => {
     it('atualiza o motorista e envelopa com mensagem de sucesso', async () => {
       const dto = { nome: 'Atualizado' } as any;
       mockMotoristasService.update.mockResolvedValue({ id: 'm1', ...dto });
-      const result = await controller.update('m1', dto);
-      expect(mockMotoristasService.update).toHaveBeenCalledWith('m1', dto);
+      const result = await controller.update('m1', dto, user);
+      expect(mockMotoristasService.update).toHaveBeenCalledWith('m1', dto, user);
       expect(result).toEqual({ success: true, message: 'Motorista atualizado', data: { id: 'm1', ...dto } });
     });
   });
@@ -92,8 +97,8 @@ describe('MotoristasController', () => {
   describe('approve', () => {
     it('aprova o motorista', async () => {
       mockMotoristasService.approve.mockResolvedValue({ id: 'm1', status: MotoristaSatus.ATIVO });
-      const result = await controller.approve('m1');
-      expect(mockMotoristasService.approve).toHaveBeenCalledWith('m1');
+      const result = await controller.approve('m1', user);
+      expect(mockMotoristasService.approve).toHaveBeenCalledWith('m1', user);
       expect(result).toEqual({ success: true, message: 'Motorista aprovado', data: { id: 'm1', status: MotoristaSatus.ATIVO } });
     });
   });
@@ -101,8 +106,8 @@ describe('MotoristasController', () => {
   describe('activate', () => {
     it('ativa o motorista', async () => {
       mockMotoristasService.activate.mockResolvedValue({ id: 'm1', status: MotoristaSatus.ATIVO });
-      const result = await controller.activate('m1');
-      expect(mockMotoristasService.activate).toHaveBeenCalledWith('m1');
+      const result = await controller.activate('m1', user);
+      expect(mockMotoristasService.activate).toHaveBeenCalledWith('m1', user);
       expect(result).toEqual({ success: true, message: 'Motorista ativado', data: { id: 'm1', status: MotoristaSatus.ATIVO } });
     });
   });
@@ -110,8 +115,8 @@ describe('MotoristasController', () => {
   describe('suspend', () => {
     it('suspende o motorista repassando o motivo', async () => {
       mockMotoristasService.suspend.mockResolvedValue({ id: 'm1', status: MotoristaSatus.SUSPENSO });
-      const result = await controller.suspend('m1', { reason: 'doc vencido' });
-      expect(mockMotoristasService.suspend).toHaveBeenCalledWith('m1', 'doc vencido');
+      const result = await controller.suspend('m1', { reason: 'doc vencido' }, user);
+      expect(mockMotoristasService.suspend).toHaveBeenCalledWith('m1', 'doc vencido', user);
       expect(result).toEqual({ success: true, message: 'Motorista suspenso', data: { id: 'm1', status: MotoristaSatus.SUSPENSO } });
     });
   });
@@ -119,8 +124,8 @@ describe('MotoristasController', () => {
   describe('block', () => {
     it('bloqueia o motorista repassando o motivo', async () => {
       mockMotoristasService.block.mockResolvedValue({ id: 'm1', status: MotoristaSatus.BLOQUEADO });
-      const result = await controller.block('m1', { reason: 'fraude' });
-      expect(mockMotoristasService.block).toHaveBeenCalledWith('m1', 'fraude');
+      const result = await controller.block('m1', { reason: 'fraude' }, user);
+      expect(mockMotoristasService.block).toHaveBeenCalledWith('m1', 'fraude', user);
       expect(result).toEqual({ success: true, message: 'Motorista bloqueado', data: { id: 'm1', status: MotoristaSatus.BLOQUEADO } });
     });
   });
@@ -128,8 +133,8 @@ describe('MotoristasController', () => {
   describe('setOnlineStatus', () => {
     it('altera o status online e a mensagem reflete o novo status em minúsculas', async () => {
       mockMotoristasService.setOnlineStatus.mockResolvedValue({ id: 'm1', online: 'ONLINE' });
-      const result = await controller.setOnlineStatus('m1', { status: 'ONLINE' });
-      expect(mockMotoristasService.setOnlineStatus).toHaveBeenCalledWith('m1', 'ONLINE');
+      const result = await controller.setOnlineStatus('m1', { status: 'ONLINE' }, user);
+      expect(mockMotoristasService.setOnlineStatus).toHaveBeenCalledWith('m1', 'ONLINE', user);
       expect(result).toEqual({ success: true, message: 'Motorista online', data: { id: 'm1', online: 'ONLINE' } });
     });
   });
@@ -137,8 +142,8 @@ describe('MotoristasController', () => {
   describe('submitDocuments', () => {
     it('envia documento repassando tipo e url separadamente', async () => {
       mockMotoristasService.addDocument.mockResolvedValue({ id: 'm1' });
-      const result = await controller.submitDocuments('m1', { documentType: 'CNH', documentUrl: 'http://x/doc.png' });
-      expect(mockMotoristasService.addDocument).toHaveBeenCalledWith('m1', 'CNH', 'http://x/doc.png');
+      const result = await controller.submitDocuments('m1', { documentType: 'CNH', documentUrl: 'http://x/doc.png' }, user);
+      expect(mockMotoristasService.addDocument).toHaveBeenCalledWith('m1', 'CNH', 'http://x/doc.png', user);
       expect(result).toEqual({ success: true, message: 'Documento enviado para análise', data: { id: 'm1' } });
     });
   });
@@ -146,9 +151,39 @@ describe('MotoristasController', () => {
   describe('remove', () => {
     it('faz soft delete e retorna mensagem de sucesso', async () => {
       mockMotoristasService.softDelete.mockResolvedValue(undefined);
-      const result = await controller.remove('m1');
-      expect(mockMotoristasService.softDelete).toHaveBeenCalledWith('m1');
+      const result = await controller.remove('m1', user);
+      expect(mockMotoristasService.softDelete).toHaveBeenCalledWith('m1', user);
       expect(result).toEqual({ success: true, message: 'Motorista removido' });
+    });
+  });
+
+  describe('getCategorias/updateCategorias', () => {
+    it('getCategorias retorna as categorias habilitadas envelopadas', async () => {
+      mockMotoristasService.getEnabledCategories.mockResolvedValue({ economico: true });
+      const result = await controller.getCategorias('m1');
+      expect(mockMotoristasService.getEnabledCategories).toHaveBeenCalledWith('m1');
+      expect(result).toEqual({ success: true, data: { economico: true } });
+    });
+
+    it('updateCategorias repassa o patch e o requester', async () => {
+      mockMotoristasService.updateEnabledCategories.mockResolvedValue({ economico: true, suv: true });
+      const result = await controller.updateCategorias('m1', { suv: true }, user);
+      expect(mockMotoristasService.updateEnabledCategories).toHaveBeenCalledWith('m1', { suv: true }, user);
+      expect(result).toEqual({ success: true, message: 'Categorias atualizadas', data: { economico: true, suv: true } });
+    });
+  });
+
+  describe('listActivities', () => {
+    it('Matriz sem tenantId na query enxerga a rede inteira (null)', async () => {
+      mockMotoristasService.listActivities.mockResolvedValue({ data: [], meta: { total: 0 } });
+      await controller.listActivities({ role: 'MASTER_ADMIN', tenantId: undefined }, undefined, undefined, 1 as any, 50 as any);
+      expect(mockMotoristasService.listActivities).toHaveBeenCalledWith(null, undefined, 1, 50);
+    });
+
+    it('franquia fica travada no próprio tenant mesmo passando tenantId de outro', async () => {
+      mockMotoristasService.listActivities.mockResolvedValue({ data: [], meta: { total: 0 } });
+      await controller.listActivities({ role: 'TENANT_ADMIN', tenantId: 't1' }, 't2', 'm1', 1 as any, 50 as any);
+      expect(mockMotoristasService.listActivities).toHaveBeenCalledWith('t1', 'm1', 1, 50);
     });
   });
 });

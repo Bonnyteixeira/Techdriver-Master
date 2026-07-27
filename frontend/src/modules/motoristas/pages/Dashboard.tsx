@@ -106,7 +106,7 @@ const MotoristasDashboard: React.FC = () => {
       listarMotoristas({ tenantId, limit: 100 }),
       listarMotoristas({ tenantId, status: "BLOQUEADO", limit: 1 }),
       listarMotoristas({ tenantId, status: "EM_ANALISE", limit: 1 }),
-      categoriasHabilitadasService.list(),
+      categoriasHabilitadasService.list(tenantId),
       listarPosicoesMotoristas(tenantId),
       listarCorridas({ tenantId, limit: 300 }),
     ])

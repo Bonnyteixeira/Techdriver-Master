@@ -12,12 +12,14 @@ import { User } from '../users/entities/user.entity';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
 import { LocalStrategy } from './strategies/local.strategy';
+import { SiemModule } from '../siem/siem.module';
 
 @Module({
   imports: [
     UsersModule,
     TypeOrmModule.forFeature([User]),
     PassportModule,
+    SiemModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (cfg: ConfigService) => ({

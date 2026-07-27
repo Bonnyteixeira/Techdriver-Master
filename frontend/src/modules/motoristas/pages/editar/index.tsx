@@ -6,7 +6,7 @@ import {
   atualizarMotorista, ativarMotorista, aprovarMotorista, bloquearMotorista, buscarMotorista,
   Motorista, removerMotorista, suspenderMotorista,
 } from "../../../../services/motoristas.service";
-import { categoriasHabilitadasService, atividadesService } from "../../../../services/motoristas-mock.service";
+import { categoriasHabilitadasService } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, MotivoDialog } from "../../components/shared";
 import { useToast } from "../../../../components/ui/toast";
 
@@ -53,7 +53,8 @@ const EditarMotorista: React.FC = () => {
     }
     setMotorista(atualizado);
     await categoriasHabilitadasService.update(id, values.categorias);
-    await atividadesService.registrar({ motoristaId: id, motoristaNome: values.name, tipo: "ALTERACAO_CADASTRAL", descricao: "Dados cadastrais atualizados." });
+    // ALTERACAO_CADASTRAL já é registrada no histórico de atividades pelo
+    // próprio backend (MotoristasService.update()).
     toast({ variant: "success", title: "Motorista atualizado", description: "As alterações foram salvas com sucesso." });
   };
 
@@ -77,7 +78,8 @@ const EditarMotorista: React.FC = () => {
       : await suspenderMotorista(motorista.id, motivo).catch(() => null);
     if (atualizado) {
       setMotorista(atualizado);
-      await atividadesService.registrar({ motoristaId: motorista.id, motoristaNome: motorista.name, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO" : "SUSPENSAO", descricao: motivo });
+      // BLOQUEIO/SUSPENSAO já são registrados no histórico de atividades pelo
+      // próprio backend (MotoristasService.block()/suspend()).
       toast({ variant: "success", title: tipoAcao === "BLOQUEAR" ? "Motorista bloqueado" : "Motorista suspenso", description: `${atualizado.name} — motivo registrado.` });
     } else {
       toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível atualizar o status do motorista." });

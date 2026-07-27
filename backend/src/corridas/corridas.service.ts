@@ -1,16 +1,39 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Corrida, CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { EmailService } from '../email/email.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 import { TenantsService } from '../tenants/tenants.service';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
 
 const DIAS_SEMANA_ISO = ['', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
+
+export interface RequestingUser {
+  tenantId?: string;
+  role: Role;
+}
+
+// Ordem canônica do ciclo de vida (ver CLAUDE.md). MOTORISTA_ACEITO, EM_ANDAMENTO,
+// FINALIZADA e CANCELADA só podem ser atingidos pelos endpoints dedicados
+// (aceitar/iniciar/finalizar/cancelar), que aplicam efeitos colaterais obrigatórios
+// (cálculo de tarifa/comissão, e-mails, motoristaId). PATCH /:id/status (atualizarStatus)
+// é de uso genérico só para os estados de transição "sem efeito colateral" abaixo.
+const LIFECYCLE_ORDER = [
+  CorridaStatus.SOLICITADA,
+  CorridaStatus.BUSCANDO_MOTORISTA,
+  CorridaStatus.MOTORISTA_ACEITO,
+  CorridaStatus.MOTORISTA_A_CAMINHO,
+  CorridaStatus.MOTORISTA_CHEGOU,
+  CorridaStatus.EM_ANDAMENTO,
+  CorridaStatus.FINALIZADA,
+];
+const GENERIC_STATUS_TARGETS = [CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_A_CAMINHO, CorridaStatus.MOTORISTA_CHEGOU];
 
 @Injectable()
 export class CorridasService {
@@ -19,6 +42,8 @@ export class CorridasService {
     private readonly corridasRepository: Repository<Corrida>,
     @InjectRepository(Motorista)
     private readonly motoristasRepository: Repository<Motorista>,
+    @InjectRepository(Passageiro)
+    private readonly passageirosRepository: Repository<Passageiro>,
     private readonly emailService: EmailService,
     private readonly pricingRulesService: PricingRulesService,
     private readonly billingPlansService: BillingPlansService,
@@ -126,9 +151,17 @@ export class CorridasService {
     });
     const corridaFinalizada = await this.findOne(id);
 
+    // RN: contadores de "corridas realizadas" e "última corrida" exibidos nos
+    // módulos Motoristas/Passageiros vêm daqui — única transição que fecha
+    // uma corrida de verdade (increment em SQL pra evitar race condition).
+    await this.passageirosRepository.increment({ id: corrida.passageiroId }, 'totalRides', 1);
+    await this.passageirosRepository.update(corrida.passageiroId, { lastRideAt: finalizadoAt });
+
     if (corrida.motoristaId) {
       const motorista = await this.motoristasRepository.findOne({ where: { id: corrida.motoristaId } });
       if (motorista) {
+        await this.motoristasRepository.increment({ id: corrida.motoristaId }, 'totalRides', 1);
+        await this.motoristasRepository.update(corrida.motoristaId, { lastRideAt: finalizadoAt });
         void this.emailService.corridaFinalizada(
           motorista.email,
           motorista.name,
@@ -166,8 +199,21 @@ export class CorridasService {
     return this.findOne(id);
   }
 
-  async atualizarStatus(id: string, status: CorridaStatus): Promise<Corrida> {
-    await this.findOne(id);
+  async atualizarStatus(id: string, status: CorridaStatus, requester: RequestingUser): Promise<Corrida> {
+    const corrida = await this.findOne(id);
+    if (!MASTER_ROLES.includes(requester.role) && corrida.tenantId !== requester.tenantId) {
+      throw new ForbiddenException('Acesso negado a corrida de outro tenant');
+    }
+    if (!GENERIC_STATUS_TARGETS.includes(status)) {
+      throw new BadRequestException(
+        `Transição para ${status} deve usar o endpoint dedicado (aceitar/iniciar/finalizar/cancelar), não PATCH /:id/status`,
+      );
+    }
+    const currentIndex = LIFECYCLE_ORDER.indexOf(corrida.status);
+    const targetIndex = LIFECYCLE_ORDER.indexOf(status);
+    if (currentIndex === -1 || targetIndex !== currentIndex + 1) {
+      throw new BadRequestException(`Corrida não pode ir de ${corrida.status} para ${status}`);
+    }
     await this.corridasRepository.update(id, { status });
     return this.findOne(id);
   }

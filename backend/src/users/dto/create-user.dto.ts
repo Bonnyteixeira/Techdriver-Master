@@ -45,4 +45,8 @@ export class CreateUserDto {
   @IsOptional()
   @IsObject()
   permissoes?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
+
+  @ApiPropertyOptional({ description: 'Envia e-mail de boas-vindas com as credenciais de acesso para o e-mail cadastrado (ex.: administrador de franquia recém-criado)' })
+  @IsOptional()
+  sendWelcomeEmail?: boolean;
 }

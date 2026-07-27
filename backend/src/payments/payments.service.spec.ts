@@ -6,12 +6,14 @@ import { PaymentsService } from './payments.service';
 import { AsaasService } from './asaas.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
+import { SiemService } from '../siem/siem.service';
 
 // RN-QA-004: testes financeiros obrigatórios
 
 const mockRepo         = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn(), createQueryBuilder: jest.fn() };
 const mockAuditLogs    = { log: jest.fn() };
 const mockBillingPlans = { calculateCommission: jest.fn() };
+const mockSiem         = { emit: jest.fn() };
 const mockAsaas = {
   createPayment: jest.fn().mockResolvedValue({ id: 'asaas-pay-1', status: 'PENDING' }),
   getPixQrCode: jest.fn().mockResolvedValue({ encodedImage: 'base64-fake', payload: 'pix-copia-cola' }),
@@ -41,6 +43,7 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
         { provide: AsaasService, useValue: mockAsaas },
         { provide: AuditLogsService, useValue: mockAuditLogs },
         { provide: BillingPlansService, useValue: mockBillingPlans },
+        { provide: SiemService, useValue: mockSiem },
       ],
     }).compile();
 
@@ -100,6 +103,26 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       expect(mockAuditLogs.log).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'PAYMENT_PROCESSED', tenantId: 'tenant-A' }),
       );
+    });
+
+    it('BOLETO chama o Asaas com billingType BOLETO e fica PENDENTE até o webhook confirmar', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(null);
+      mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      const saved = makePayment(PaymentStatus.PROCESSANDO);
+      mockRepo.create.mockReturnValue(saved);
+      mockRepo.save.mockResolvedValue(saved);
+      mockAsaas.createPayment.mockResolvedValueOnce({ id: 'asaas-boleto-1', status: 'PENDING', bankSlipUrl: 'https://asaas/boleto/1', identificationField: '00000.00000' });
+      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'BOLETO', status: PaymentStatus.PENDENTE, boletoUrl: 'https://asaas/boleto/1' });
+
+      const result = await service.create({ ...dto, method: 'BOLETO' });
+
+      expect(mockAsaas.createPayment).toHaveBeenCalledWith(expect.objectContaining({ billingType: 'BOLETO' }));
+      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({
+        status: PaymentStatus.PENDENTE,
+        boletoUrl: 'https://asaas/boleto/1',
+        boletoLinhaDigitavel: '00000.00000',
+      }));
+      expect(result.boletoUrl).toBe('https://asaas/boleto/1');
     });
   });
 

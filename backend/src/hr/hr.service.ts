@@ -11,9 +11,24 @@ import { CreateHrFuncaoDto, UpdateHrFuncaoDto } from './dto/hr-funcao.dto';
 import { CreateHrEmployeeDto, UpdateHrEmployeeDto } from './dto/hr-employee.dto';
 import { UsersService } from '../users/users.service';
 import { UserStatus } from '../users/entities/user.entity';
-import { Role } from '../roles/roles.enum';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+
+export interface RequestingUser {
+  sub?: string;
+  role: Role;
+  tenantId?: string | null;
+}
+
+// ADMIN_ROLES (Matriz) opera globalmente por design (mesmo bypass usado em resolveScope,
+// no controller) — franquia (TENANT_ADMIN/MANAGER/FRANCHISEE) só mexe no próprio tenant.
+function assertTenantAccess(resourceTenantId: string | null | undefined, requester: RequestingUser): void {
+  if (ADMIN_ROLES.includes(requester.role)) return;
+  if ((resourceTenantId ?? null) !== (requester.tenantId ?? null)) {
+    throw new ForbiddenException('Acesso negado a recurso de outro tenant');
+  }
+}
 
 // Mapeamento de "Perfil de Acesso" (tela de RH) para o Role real do RBAC.
 // SUPPORT_ADMIN/FINANCIAL_ADMIN/AUDITOR_ADMIN são papéis GLOBAIS da Matriz (ver
@@ -101,19 +116,21 @@ export class HrService {
     return novo;
   }
 
-  async updateDepartment(id: string, dto: UpdateHrDepartmentDto, userId?: string): Promise<HrDepartment> {
+  async updateDepartment(id: string, dto: UpdateHrDepartmentDto, requester: RequestingUser): Promise<HrDepartment> {
     const atual = await this.deptRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Departamento não encontrado');
+    assertTenantAccess(atual.tenantId, requester);
     await this.deptRepo.update(id, dto);
-    await this.audit(atual.tenantId, userId, 'HR_DEPARTAMENTO_EDICAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'HR_DEPARTAMENTO_EDICAO', id);
     return this.deptRepo.findOne({ where: { id } }) as Promise<HrDepartment>;
   }
 
-  async removeDepartment(id: string, userId?: string): Promise<void> {
+  async removeDepartment(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.deptRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Departamento não encontrado');
+    assertTenantAccess(atual.tenantId, requester);
     await this.deptRepo.delete(id);
-    await this.audit(atual.tenantId, userId, 'HR_DEPARTAMENTO_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'HR_DEPARTAMENTO_EXCLUSAO', id);
   }
 
   /* ─── Funções e Cargos ───────────────────────────────────────────────── */
@@ -130,17 +147,19 @@ export class HrService {
     return novo;
   }
 
-  async updateFuncao(id: string, dto: UpdateHrFuncaoDto, userId?: string): Promise<HrFuncao> {
+  async updateFuncao(id: string, dto: UpdateHrFuncaoDto, requester: RequestingUser): Promise<HrFuncao> {
     const atual = await this.funcaoRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Função não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.funcaoRepo.update(id, dto);
-    await this.audit(atual.tenantId, userId, 'HR_FUNCAO_EDICAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'HR_FUNCAO_EDICAO', id);
     return this.funcaoRepo.findOne({ where: { id } }) as Promise<HrFuncao>;
   }
 
-  async duplicateFuncao(id: string, userId?: string): Promise<HrFuncao> {
+  async duplicateFuncao(id: string, requester: RequestingUser): Promise<HrFuncao> {
     const original = await this.funcaoRepo.findOne({ where: { id } });
     if (!original) throw new NotFoundException('Função não encontrada');
+    assertTenantAccess(original.tenantId, requester);
     const copia = await this.funcaoRepo.save(this.funcaoRepo.create({
       tenantId: original.tenantId,
       nome: `${original.nome} (Cópia)`,
@@ -149,15 +168,16 @@ export class HrService {
       nivelHierarquico: original.nivelHierarquico,
       permissoesPadrao: JSON.parse(JSON.stringify(original.permissoesPadrao)),
     }));
-    await this.audit(original.tenantId, userId, 'HR_FUNCAO_DUPLICACAO', copia.id);
+    await this.audit(original.tenantId, requester.sub, 'HR_FUNCAO_DUPLICACAO', copia.id);
     return copia;
   }
 
-  async removeFuncao(id: string, userId?: string): Promise<void> {
+  async removeFuncao(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.funcaoRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Função não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.funcaoRepo.delete(id);
-    await this.audit(atual.tenantId, userId, 'HR_FUNCAO_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'HR_FUNCAO_EXCLUSAO', id);
   }
 
   /* ─── Funcionários ───────────────────────────────────────────────────── */
@@ -179,9 +199,13 @@ export class HrService {
     return this.enrichEmployees(rows);
   }
 
-  async getEmployee(id: string): Promise<any> {
+  // requester opcional: chamado internamente por update/remove/bloquear/etc. sem
+  // requester (a checagem de tenant já é feita por eles logo em seguida, sobre o
+  // mesmo registro) — só a rota pública GET /funcionarios/:id passa requester aqui.
+  async getEmployee(id: string, requester?: RequestingUser): Promise<any> {
     const emp = await this.empRepo.findOne({ where: { id } });
     if (!emp) throw new NotFoundException('Funcionário não encontrado');
+    if (requester) assertTenantAccess(emp.tenantId, requester);
     const [enriched] = await this.enrichEmployees([emp]);
     return enriched;
   }
@@ -221,8 +245,10 @@ export class HrService {
     return { employee: novo, senhaGerada };
   }
 
-  async updateEmployee(id: string, dto: UpdateHrEmployeeDto, actingUserId?: string): Promise<{ employee: HrEmployee; senhaGerada?: string }> {
+  async updateEmployee(id: string, dto: UpdateHrEmployeeDto, requester: RequestingUser): Promise<{ employee: HrEmployee; senhaGerada?: string }> {
     const atual = await this.getEmployee(id);
+    assertTenantAccess(atual.tenantId, requester);
+    const actingUserId = requester.sub;
     const permissoesAlteradas = dto.permissoes !== undefined && JSON.stringify(dto.permissoes) !== JSON.stringify(atual.permissoes);
 
     let userId = atual.userId;
@@ -267,53 +293,58 @@ export class HrService {
     return { employee: await this.getEmployee(id), senhaGerada };
   }
 
-  async removeEmployee(id: string, actingUserId?: string): Promise<void> {
+  async removeEmployee(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.getEmployee(id);
+    assertTenantAccess(atual.tenantId, requester);
     await this.empRepo.delete(id);
-    await this.audit(atual.tenantId, actingUserId, 'HR_FUNCIONARIO_EXCLUSAO', id);
+    await this.audit(atual.tenantId, requester.sub, 'HR_FUNCIONARIO_EXCLUSAO', id);
   }
 
-  async bloquearAcesso(id: string, actingUserId?: string): Promise<HrEmployee> {
+  async bloquearAcesso(id: string, requester: RequestingUser): Promise<HrEmployee> {
     const atual = await this.getEmployee(id);
+    assertTenantAccess(atual.tenantId, requester);
     if (!atual.userId) throw new BadRequestException('Este funcionário não possui acesso ao sistema.');
     await this.usersService.update(atual.userId, { status: UserStatus.BLOQUEADO });
     await this.empRepo.update(id, { statusAcesso: HrStatusAcesso.BLOQUEADO });
-    await this.audit(atual.tenantId, actingUserId, 'HR_FUNCIONARIO_ACESSO_BLOQUEADO', id);
+    await this.audit(atual.tenantId, requester.sub, 'HR_FUNCIONARIO_ACESSO_BLOQUEADO', id);
     return this.getEmployee(id);
   }
 
-  async desbloquearAcesso(id: string, actingUserId?: string): Promise<HrEmployee> {
+  async desbloquearAcesso(id: string, requester: RequestingUser): Promise<HrEmployee> {
     const atual = await this.getEmployee(id);
+    assertTenantAccess(atual.tenantId, requester);
     if (!atual.userId) throw new BadRequestException('Este funcionário não possui acesso ao sistema.');
     await this.usersService.update(atual.userId, { status: UserStatus.ATIVO });
     await this.empRepo.update(id, { statusAcesso: HrStatusAcesso.ATIVO });
-    await this.audit(atual.tenantId, actingUserId, 'HR_FUNCIONARIO_ACESSO_DESBLOQUEADO', id);
+    await this.audit(atual.tenantId, requester.sub, 'HR_FUNCIONARIO_ACESSO_DESBLOQUEADO', id);
     return this.getEmployee(id);
   }
 
-  async resetarSenha(id: string, actingUserId?: string): Promise<{ employee: HrEmployee; senhaGerada: string }> {
+  async resetarSenha(id: string, requester: RequestingUser): Promise<{ employee: HrEmployee; senhaGerada: string }> {
     const atual = await this.getEmployee(id);
+    assertTenantAccess(atual.tenantId, requester);
     if (!atual.userId) throw new BadRequestException('Este funcionário não possui acesso ao sistema.');
     const senha = gerarSenhaTemporaria();
     const hash = await hashPassword(senha);
     await this.usersService.updatePasswordHash(atual.userId, hash);
     await this.empRepo.update(id, { statusAcesso: HrStatusAcesso.AGUARDANDO_PRIMEIRO_ACESSO });
     await this.enviarCredenciais(atual.emailAcesso ?? atual.email, atual.nome, atual.login ?? '', senha);
-    await this.audit(atual.tenantId, actingUserId, 'HR_FUNCIONARIO_SENHA_RESETADA', id);
+    await this.audit(atual.tenantId, requester.sub, 'HR_FUNCIONARIO_SENHA_RESETADA', id);
     return { employee: await this.getEmployee(id), senhaGerada: senha };
   }
 
   // Sem a senha antiga em texto puro (só o hash fica salvo), reenviar credenciais tem
   // exatamente o mesmo efeito de resetar a senha: gera uma nova e reenvia por e-mail —
   // só muda a ação registrada na auditoria.
-  async reenviarCredenciais(id: string, actingUserId?: string): Promise<{ employee: HrEmployee; senhaGerada: string }> {
+  async reenviarCredenciais(id: string, requester: RequestingUser): Promise<{ employee: HrEmployee; senhaGerada: string }> {
     const atual = await this.getEmployee(id);
+    assertTenantAccess(atual.tenantId, requester);
     if (!atual.userId) throw new BadRequestException('Este funcionário não possui acesso ao sistema.');
     const senha = gerarSenhaTemporaria();
     const hash = await hashPassword(senha);
     await this.usersService.updatePasswordHash(atual.userId, hash);
     await this.enviarCredenciais(atual.emailAcesso ?? atual.email, atual.nome, atual.login ?? '', senha);
-    await this.audit(atual.tenantId, actingUserId, 'HR_FUNCIONARIO_CREDENCIAIS_REENVIADAS', id);
+    await this.audit(atual.tenantId, requester.sub, 'HR_FUNCIONARIO_CREDENCIAIS_REENVIADAS', id);
     return { employee: await this.getEmployee(id), senhaGerada: senha };
   }
 }

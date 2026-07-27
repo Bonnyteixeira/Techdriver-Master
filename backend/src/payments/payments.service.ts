@@ -6,6 +6,8 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { AsaasService } from './asaas.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
+import { SiemService } from '../siem/siem.service';
+import { SiemAction } from '../siem/entities/siem-event.entity';
 
 @Injectable()
 export class PaymentsService {
@@ -15,6 +17,7 @@ export class PaymentsService {
     private readonly asaasService: AsaasService,
     private readonly auditLogsService: AuditLogsService,
     private readonly billingPlansService: BillingPlansService,
+    private readonly siemService: SiemService,
   ) {}
 
   async create(dto: CreatePaymentDto): Promise<Payment> {
@@ -44,6 +47,8 @@ export class PaymentsService {
         pixQrCode: pixData.encodedImage,
         status: PaymentStatus.APROVADO,
       });
+    } else if (dto.method === PaymentMethod.BOLETO) {
+      await this.repo.update(saved.id, await this.criarBoleto(saved.id, dto.amount, dto.rideId, dto.passengerId, dto.asaasCustomerId));
     } else {
       await this.repo.update(saved.id, { status: PaymentStatus.APROVADO });
     }
@@ -56,7 +61,34 @@ export class PaymentsService {
       resource: 'payments',
       resourceId: saved.id,
     });
+    void this.siemService.emit({
+      tenantId: dto.tenantId, userId: dto.passengerId, action: SiemAction.PAYMENT_PROCESSED,
+      metadata: { paymentId: saved.id, amount: dto.amount, method: dto.method },
+    });
     return this.findOne(saved.id);
+  }
+
+  // BOLETO — status fica PENDENTE até o webhook do Asaas confirmar o
+  // pagamento de verdade (RN: diferente de PIX/cartão/dinheiro, que este
+  // sistema aprova na hora — um boleto emitido não é dinheiro recebido).
+  private async criarBoleto(paymentId: string, amount: number, rideId: string, passengerId: string, asaasCustomerId?: string): Promise<Partial<Payment>> {
+    const dueDate = new Date();
+    dueDate.setDate(dueDate.getDate() + 3);
+    const asaasPayment = await this.asaasService.createPayment({
+      customerId: asaasCustomerId || `customer_${passengerId}`,
+      billingType: 'BOLETO',
+      value: amount,
+      dueDate: dueDate.toISOString().split('T')[0],
+      description: `Corrida #${rideId}`,
+      externalReference: paymentId,
+    });
+    return {
+      asaasPaymentId: asaasPayment.id,
+      boletoUrl: asaasPayment.bankSlipUrl ?? null,
+      boletoLinhaDigitavel: asaasPayment.identificationField ?? null,
+      boletoVencimento: dueDate,
+      status: PaymentStatus.PENDENTE,
+    };
   }
 
   async findOne(id: string): Promise<Payment> {
@@ -65,9 +97,10 @@ export class PaymentsService {
     return payment;
   }
 
-  async findAll(tenantId?: string, page = 1, limit = 20) {
+  async findAll(tenantId?: string, page = 1, limit = 20, method?: PaymentMethod) {
     const q = this.repo.createQueryBuilder('p');
     if (tenantId) q.where('p.tenant_id = :tenantId', { tenantId });
+    if (method) q.andWhere('p.method = :method', { method });
     const total = await q.getCount();
     const data = await q.skip((page - 1) * limit).take(limit).orderBy('p.created_at', 'DESC').getMany();
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
@@ -89,6 +122,10 @@ export class PaymentsService {
       action: 'PAYMENT_REFUNDED',
       resource: 'payments',
       resourceId: id,
+    });
+    void this.siemService.emit({
+      tenantId: payment.tenantId, userId: payment.passengerId, action: SiemAction.PAYMENT_REFUNDED,
+      metadata: { paymentId: id, reason },
     });
     return this.findOne(id);
   }
@@ -126,6 +163,8 @@ export class PaymentsService {
         pixQrCode: pixData.encodedImage,
         status: PaymentStatus.APROVADO,
       });
+    } else if (payment.method === PaymentMethod.BOLETO) {
+      await this.repo.update(id, await this.criarBoleto(payment.id, Number(payment.amount), payment.rideId, payment.passengerId, payment.asaasCustomerId));
     } else {
       await this.repo.update(id, { status: PaymentStatus.APROVADO });
     }

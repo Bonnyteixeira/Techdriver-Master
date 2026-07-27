@@ -1,10 +1,16 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import { NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { MotoristasService } from './motoristas.service';
 import { Motorista, MotoristaSatus } from './entities/motorista.entity';
 import { EmailService } from '../email/email.service';
 import { LgpdService } from '../lgpd/lgpd.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { Role } from '../roles/roles.enum';
+
+const tenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-1', sub: 'u1' };
+const otherTenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-2', sub: 'u2' };
+const masterAdmin = { role: Role.MASTER_ADMIN, tenantId: undefined, sub: 'u3' };
 
 const mockMotorista: Partial<Motorista> = {
   id: 'motorista-uuid-1',
@@ -54,6 +60,7 @@ describe('MotoristasService', () => {
         { provide: getRepositoryToken(Motorista), useValue: mockRepo },
         { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn() } },
         { provide: LgpdService, useValue: { recordConsent: jest.fn() } },
+        { provide: AuditLogsService, useValue: { log: jest.fn(), findAll: jest.fn() } },
       ],
     }).compile();
 
@@ -139,7 +146,7 @@ describe('MotoristasService', () => {
     it('updates status to ATIVO and clears suspensionReason', async () => {
       mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.SUSPENSO });
       mockRepo.update.mockResolvedValue(undefined);
-      await service.activate('motorista-uuid-1');
+      await service.activate('motorista-uuid-1', tenantAdmin);
       expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', {
         status: MotoristaSatus.ATIVO,
         suspensionReason: null,
@@ -148,7 +155,19 @@ describe('MotoristasService', () => {
 
     it('throws NotFoundException when motorista does not exist', async () => {
       mockRepo.findOne.mockResolvedValue(null);
-      await expect(service.activate('nonexistent')).rejects.toThrow(NotFoundException);
+      await expect(service.activate('nonexistent', tenantAdmin)).rejects.toThrow(NotFoundException);
+    });
+
+    it('lança ForbiddenException quando o motorista pertence a outro tenant', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      await expect(service.activate('motorista-uuid-1', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('MASTER_ADMIN consegue ativar motorista de qualquer tenant', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.SUSPENSO });
+      mockRepo.update.mockResolvedValue(undefined);
+      await expect(service.activate('motorista-uuid-1', masterAdmin)).resolves.not.toThrow();
     });
   });
 
@@ -156,11 +175,16 @@ describe('MotoristasService', () => {
     it('updates status to SUSPENSO with provided reason', async () => {
       mockRepo.findOne.mockResolvedValue({ ...mockMotorista });
       mockRepo.update.mockResolvedValue(undefined);
-      await service.suspend('motorista-uuid-1', 'Violação dos termos');
+      await service.suspend('motorista-uuid-1', 'Violação dos termos', tenantAdmin);
       expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', {
         status: MotoristaSatus.SUSPENSO,
         suspensionReason: 'Violação dos termos',
       });
+    });
+
+    it('lança ForbiddenException quando o motorista pertence a outro tenant', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      await expect(service.suspend('motorista-uuid-1', 'x', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -168,11 +192,16 @@ describe('MotoristasService', () => {
     it('updates status to BLOQUEADO with provided reason', async () => {
       mockRepo.findOne.mockResolvedValue({ ...mockMotorista });
       mockRepo.update.mockResolvedValue(undefined);
-      await service.block('motorista-uuid-1', 'Fraude detectada');
+      await service.block('motorista-uuid-1', 'Fraude detectada', tenantAdmin);
       expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', {
         status: MotoristaSatus.BLOQUEADO,
         suspensionReason: 'Fraude detectada',
       });
+    });
+
+    it('lança ForbiddenException quando o motorista pertence a outro tenant', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      await expect(service.block('motorista-uuid-1', 'x', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -180,10 +209,15 @@ describe('MotoristasService', () => {
     it('updates status to ATIVO', async () => {
       mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.EM_ANALISE });
       mockRepo.update.mockResolvedValue(undefined);
-      await service.approve('motorista-uuid-1');
+      await service.approve('motorista-uuid-1', tenantAdmin);
       expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', {
         status: MotoristaSatus.ATIVO,
       });
+    });
+
+    it('lança ForbiddenException quando o motorista pertence a outro tenant', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.EM_ANALISE });
+      await expect(service.approve('motorista-uuid-1', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -218,14 +252,62 @@ describe('MotoristasService', () => {
     it('calls softDelete on repository when motorista exists', async () => {
       mockRepo.findOne.mockResolvedValue(mockMotorista);
       mockRepo.softDelete.mockResolvedValue(undefined);
-      await service.softDelete('motorista-uuid-1');
+      await service.softDelete('motorista-uuid-1', tenantAdmin);
       expect(mockRepo.softDelete).toHaveBeenCalledWith('motorista-uuid-1');
     });
 
     it('throws NotFoundException before deleting when motorista does not exist', async () => {
       mockRepo.findOne.mockResolvedValue(null);
-      await expect(service.softDelete('nonexistent')).rejects.toThrow(NotFoundException);
+      await expect(service.softDelete('nonexistent', tenantAdmin)).rejects.toThrow(NotFoundException);
       expect(mockRepo.softDelete).not.toHaveBeenCalled();
+    });
+
+    it('lança ForbiddenException quando o motorista pertence a outro tenant', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      await expect(service.softDelete('motorista-uuid-1', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+      expect(mockRepo.softDelete).not.toHaveBeenCalled();
+    });
+  });
+
+  // ────────────────────────────────────────────
+  // categorias habilitadas
+  // ────────────────────────────────────────────
+  describe('getEnabledCategories/updateEnabledCategories', () => {
+    it('getEnabledCategories retorna o default (só econômico) quando nunca configurado', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, enabledCategories: null });
+      const result = await service.getEnabledCategories('motorista-uuid-1');
+      expect(result).toEqual({ moto: false, economico: true, executivo: false, suv: false, taxi: false });
+    });
+
+    it('updateEnabledCategories aplica patch por cima do valor atual e persiste', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, enabledCategories: { moto: false, economico: true, executivo: false, suv: false, taxi: false } });
+      const result = await service.updateEnabledCategories('motorista-uuid-1', { suv: true }, tenantAdmin);
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', { enabledCategories: expect.objectContaining({ suv: true, economico: true }) });
+      expect(result.suv).toBe(true);
+    });
+
+    it('updateEnabledCategories lança ForbiddenException pra motorista de outro tenant', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      await expect(service.updateEnabledCategories('motorista-uuid-1', { suv: true }, otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  // ────────────────────────────────────────────
+  // histórico de atividades
+  // ────────────────────────────────────────────
+  describe('listActivities', () => {
+    it('mapeia audit logs pro shape de atividade, resolvendo o nome do motorista', async () => {
+      const auditLogsService = (service as any).auditLogsService;
+      auditLogsService.findAll.mockResolvedValue({
+        data: [{ id: 'log-1', resourceId: 'motorista-uuid-1', action: 'APROVACAO', metadata: { descricao: 'João aprovado' }, createdAt: new Date('2026-01-01') }],
+        meta: { total: 1, page: 1, limit: 50, totalPages: 1 },
+      });
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+
+      const result = await service.listActivities('tenant-1');
+
+      expect(auditLogsService.findAll).toHaveBeenCalledWith({ tenantId: 'tenant-1', resource: 'motorista', resourceId: undefined, page: 1, limit: 50 });
+      expect(result.data[0]).toEqual(expect.objectContaining({ motoristaNome: 'João Silva', tipo: 'APROVACAO', descricao: 'João aprovado' }));
     });
   });
 });

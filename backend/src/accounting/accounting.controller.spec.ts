@@ -4,6 +4,7 @@ import { AccountingService } from './accounting.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
 
@@ -19,8 +20,8 @@ const mockSvc = {
 
 describe('AccountingController', () => {
   let controller: AccountingController;
-  const franquia = { role: 'TENANT_ADMIN', tenantId: 't-propria', sub: 'u1' };
-  const matriz = { role: 'MASTER_ADMIN', tenantId: null, sub: 'u2' };
+  const franquia = { role: Role.TENANT_ADMIN, tenantId: 't-propria', sub: 'u1' };
+  const matriz = { role: Role.MASTER_ADMIN, tenantId: null, sub: 'u2' };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -54,9 +55,10 @@ describe('AccountingController', () => {
   });
 
   describe('escritórios contábeis', () => {
-    it('getFirm retorna o escritório encontrado', async () => {
+    it('getFirm retorna o escritório encontrado, repassando o requester', async () => {
       mockSvc.getFirm.mockResolvedValue({ id: 'f1' });
-      await expect(controller.getFirm('f1')).resolves.toEqual({ success: true, data: { id: 'f1' } });
+      await expect(controller.getFirm('f1', franquia)).resolves.toEqual({ success: true, data: { id: 'f1' } });
+      expect(mockSvc.getFirm).toHaveBeenCalledWith('f1', franquia);
     });
 
     it('createFirm funde firm + senhaGerada (login provisionado, uma linha por tenant — não multi-tenant)', async () => {
@@ -72,43 +74,50 @@ describe('AccountingController', () => {
       });
     });
 
-    it('updateFirm também funde firm + senhaGerada', async () => {
+    it('updateFirm também funde firm + senhaGerada, repassando o requester', async () => {
       mockSvc.updateFirm.mockResolvedValue({ firm: { id: 'f1' }, senhaGerada: undefined });
-      const result = await controller.updateFirm('f1', {} as any, 'u1');
+      const result = await controller.updateFirm('f1', {} as any, franquia);
       expect(result).toEqual({ success: true, message: 'Escritório contábil atualizado', data: { id: 'f1', senhaGerada: undefined } });
+      expect(mockSvc.updateFirm).toHaveBeenCalledWith('f1', {}, franquia);
     });
 
     it('removeFirm remove o escritório', async () => {
       mockSvc.removeFirm.mockResolvedValue(undefined);
-      await expect(controller.removeFirm('f1', 'u1')).resolves.toEqual({ success: true, message: 'Escritório contábil removido' });
+      await expect(controller.removeFirm('f1', franquia)).resolves.toEqual({ success: true, message: 'Escritório contábil removido' });
     });
 
     it('ativarFirm/desativarFirm delegam por id', async () => {
       mockSvc.ativarFirm.mockResolvedValue({ id: 'f1', ativo: true });
-      await expect(controller.ativarFirm('f1', 'u1')).resolves.toEqual({ success: true, message: 'Escritório ativado', data: { id: 'f1', ativo: true } });
+      await expect(controller.ativarFirm('f1', franquia)).resolves.toEqual({ success: true, message: 'Escritório ativado', data: { id: 'f1', ativo: true } });
 
       mockSvc.desativarFirm.mockResolvedValue({ id: 'f1', ativo: false });
-      await expect(controller.desativarFirm('f1', 'u1')).resolves.toEqual({ success: true, message: 'Escritório desativado', data: { id: 'f1', ativo: false } });
+      await expect(controller.desativarFirm('f1', franquia)).resolves.toEqual({ success: true, message: 'Escritório desativado', data: { id: 'f1', ativo: false } });
     });
 
     it('bloquear/desbloquear acesso delegam por id', async () => {
       mockSvc.bloquearAcesso.mockResolvedValue({ id: 'f1', bloqueado: true });
-      await expect(controller.bloquear('f1', 'u1')).resolves.toEqual({ success: true, message: 'Acesso bloqueado', data: { id: 'f1', bloqueado: true } });
+      await expect(controller.bloquear('f1', franquia)).resolves.toEqual({ success: true, message: 'Acesso bloqueado', data: { id: 'f1', bloqueado: true } });
 
       mockSvc.desbloquearAcesso.mockResolvedValue({ id: 'f1', bloqueado: false });
-      await expect(controller.desbloquear('f1', 'u1')).resolves.toEqual({ success: true, message: 'Acesso desbloqueado', data: { id: 'f1', bloqueado: false } });
+      await expect(controller.desbloquear('f1', franquia)).resolves.toEqual({ success: true, message: 'Acesso desbloqueado', data: { id: 'f1', bloqueado: false } });
     });
 
     it('resetarSenha e reenviarCredenciais fundem firm + senhaGerada', async () => {
       mockSvc.resetarSenha.mockResolvedValue({ firm: { id: 'f1' }, senhaGerada: 'NovaSenh@1' });
-      await expect(controller.resetarSenha('f1', 'u1')).resolves.toEqual({
+      await expect(controller.resetarSenha('f1', franquia)).resolves.toEqual({
         success: true, message: 'Senha redefinida e enviada por e-mail', data: { id: 'f1', senhaGerada: 'NovaSenh@1' },
       });
 
       mockSvc.reenviarCredenciais.mockResolvedValue({ firm: { id: 'f1' }, senhaGerada: 'OutraSenh@1' });
-      await expect(controller.reenviarCredenciais('f1', 'u1')).resolves.toEqual({
+      await expect(controller.reenviarCredenciais('f1', franquia)).resolves.toEqual({
         success: true, message: 'Credenciais reenviadas por e-mail', data: { id: 'f1', senhaGerada: 'OutraSenh@1' },
       });
+    });
+
+    it('matriz (MASTER_ADMIN) consegue operar sobre qualquer escritório', async () => {
+      mockSvc.resetarSenha.mockResolvedValue({ firm: { id: 'f1' }, senhaGerada: 'NovaSenh@1' });
+      await controller.resetarSenha('f1', matriz);
+      expect(mockSvc.resetarSenha).toHaveBeenCalledWith('f1', matriz);
     });
   });
 
@@ -123,11 +132,11 @@ describe('AccountingController', () => {
     expect(created).toEqual({ success: true, message: 'Usuário contábil cadastrado com sucesso', data: { id: 'au1' } });
 
     mockSvc.updateAccountingUser.mockResolvedValue({ id: 'au1' });
-    await controller.updateAccountingUser('au1', {} as any, 'u1');
-    expect(mockSvc.updateAccountingUser).toHaveBeenCalledWith('au1', {}, 'u1');
+    await controller.updateAccountingUser('au1', {} as any, franquia);
+    expect(mockSvc.updateAccountingUser).toHaveBeenCalledWith('au1', {}, franquia);
 
     mockSvc.removeAccountingUser.mockResolvedValue(undefined);
-    await expect(controller.removeAccountingUser('au1', 'u1')).resolves.toEqual({ success: true, message: 'Usuário contábil removido' });
+    await expect(controller.removeAccountingUser('au1', franquia)).resolves.toEqual({ success: true, message: 'Usuário contábil removido' });
   });
 
   it('documentos contábeis — list/upload/remove delegam com o escopo resolvido', async () => {
@@ -141,7 +150,7 @@ describe('AccountingController', () => {
     expect(uploaded).toEqual({ success: true, message: 'Documento enviado com sucesso', data: { id: 'doc1' } });
 
     mockSvc.removeDocument.mockResolvedValue(undefined);
-    await expect(controller.removeDocument('doc1', 'u1')).resolves.toEqual({ success: true, message: 'Documento removido' });
+    await expect(controller.removeDocument('doc1', franquia)).resolves.toEqual({ success: true, message: 'Documento removido' });
   });
 
   it('obrigações fiscais — list/create/update/remove delegam com o escopo resolvido', async () => {
@@ -155,11 +164,11 @@ describe('AccountingController', () => {
     expect(created).toEqual({ success: true, message: 'Obrigação fiscal cadastrada com sucesso', data: { id: 'ob1' } });
 
     mockSvc.updateObligation.mockResolvedValue({ id: 'ob1' });
-    await controller.updateObligation('ob1', {} as any, 'u1');
-    expect(mockSvc.updateObligation).toHaveBeenCalledWith('ob1', {}, 'u1');
+    await controller.updateObligation('ob1', {} as any, franquia);
+    expect(mockSvc.updateObligation).toHaveBeenCalledWith('ob1', {}, franquia);
 
     mockSvc.removeObligation.mockResolvedValue(undefined);
-    await expect(controller.removeObligation('ob1', 'u1')).resolves.toEqual({ success: true, message: 'Obrigação fiscal removida' });
+    await expect(controller.removeObligation('ob1', franquia)).resolves.toEqual({ success: true, message: 'Obrigação fiscal removida' });
   });
 
   it('folha de pagamento — list/create/update/remove delegam com o escopo resolvido', async () => {
@@ -173,10 +182,10 @@ describe('AccountingController', () => {
     expect(created).toEqual({ success: true, message: 'Lançamento de folha criado com sucesso', data: { id: 'pay1' } });
 
     mockSvc.updatePayrollEntry.mockResolvedValue({ id: 'pay1' });
-    await controller.updatePayrollEntry('pay1', {} as any, 'u1');
-    expect(mockSvc.updatePayrollEntry).toHaveBeenCalledWith('pay1', {}, 'u1');
+    await controller.updatePayrollEntry('pay1', {} as any, franquia);
+    expect(mockSvc.updatePayrollEntry).toHaveBeenCalledWith('pay1', {}, franquia);
 
     mockSvc.removePayrollEntry.mockResolvedValue(undefined);
-    await expect(controller.removePayrollEntry('pay1', 'u1')).resolves.toEqual({ success: true, message: 'Lançamento de folha removido' });
+    await expect(controller.removePayrollEntry('pay1', franquia)).resolves.toEqual({ success: true, message: 'Lançamento de folha removido' });
   });
 });

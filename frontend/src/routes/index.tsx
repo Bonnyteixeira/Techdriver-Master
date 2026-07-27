@@ -35,6 +35,7 @@ import CorridasConfiguracoes from "../modules/corridas-tempo-real/pages/configur
    EXPANSÃO & VENDAS
 ====================================================== */
 import ListagemFranquias from "../modules/franquias/pages/Listagem";
+import MinhaMarca from "../modules/minha-marca/pages";
 import CadastroFranquia from "../modules/franquias/pages/Cadastro";
 import DetalhesFranquia from "../modules/franquias/pages/Detalhes";
 
@@ -135,6 +136,7 @@ import VisualizarCategoriaMain from "../modules/categorias/pages/visualizar-cate
    TARIFAS & PREÇOS
 ====================================================== */
 import TarifasDinamicas from "../modules/tarifas-dinamicas/pages";
+import TarifaBase from "../modules/tarifas-dinamicas/pages/TarifaBase";
 import NovaTarifaDinamica from "../modules/tarifas-dinamicas/pages/Nova";
 import EditarTarifaDinamica from "../modules/tarifas-dinamicas/pages/Editar";
 import VisualizarTarifaDinamica from "../modules/tarifas-dinamicas/pages/Visualizar";
@@ -209,6 +211,7 @@ import SegurancaAreasRisco from "../modules/seguranca-risco/pages/areas-risco";
 import SegurancaRegras from "../modules/seguranca-risco/pages/regras";
 import SegurancaRelatorios from "../modules/seguranca-risco/pages/relatorios";
 import SegurancaAuditoria from "../modules/seguranca-risco/pages/auditoria";
+import SegurancaLgpd from "../modules/seguranca-risco/pages/lgpd";
 
 /* ======================================================
    PAGAMENTOS
@@ -236,6 +239,7 @@ import UsuariosAdministrativosCargos from "../modules/usuarios-administrativos/p
 import PlataformaDashboard from "../modules/plataforma-integracoes/pages/Dashboard";
 import PlataformaAplicativoMobile from "../modules/plataforma-integracoes/pages/aplicativo-mobile";
 import PlataformaGoogleMaps from "../modules/plataforma-integracoes/pages/google-maps";
+import PlataformaEmailCorporativo from "../modules/plataforma-integracoes/pages/email-corporativo";
 import PlataformaWhatsApp from "../modules/plataforma-integracoes/pages/whatsapp";
 import PlataformaGateways from "../modules/plataforma-integracoes/pages/gateways";
 import PlataformaPushFcm from "../modules/plataforma-integracoes/pages/push-fcm";
@@ -439,6 +443,7 @@ const Router: React.FC = () => {
 
         {/* ===== EXPANSÃO & VENDAS ===== */}
         <Route path="franquias" element={<ListagemFranquias />} />
+        <Route path="minha-marca" element={<MinhaMarca />} />
         <Route path="franquias/novo" element={<CadastroFranquia />} />
         <Route path="franquias/:id" element={<DetalhesFranquia />} />
 
@@ -524,6 +529,7 @@ const Router: React.FC = () => {
 
         {/* ===== TARIFAS & PREÇOS ===== */}
         <Route path="tarifas-dinamicas" element={<TarifasDinamicas />} />
+        <Route path="tarifas-dinamicas/tarifa-base" element={<TarifaBase />} />
         <Route path="tarifas-dinamicas/novo" element={<NovaTarifaDinamica />} />
         <Route path="tarifas-dinamicas/:id" element={<VisualizarTarifaDinamica />} />
         <Route path="tarifas-dinamicas/:id/editar" element={<EditarTarifaDinamica />} />
@@ -590,6 +596,7 @@ const Router: React.FC = () => {
         <Route path="seguranca-risco/regras" element={<SegurancaRegras />} />
         <Route path="seguranca-risco/relatorios" element={<SegurancaRelatorios />} />
         <Route path="seguranca-risco/auditoria" element={<SegurancaAuditoria />} />
+        <Route path="seguranca-risco/lgpd" element={<SegurancaLgpd />} />
 
         {/* ===== PAGAMENTOS ===== */}
         <Route path="pagamentos" element={<PagamentosDashboard />} />
@@ -611,6 +618,7 @@ const Router: React.FC = () => {
         <Route path="plataforma-integracoes" element={<PlataformaDashboard />} />
         <Route path="plataforma-integracoes/aplicativo-mobile" element={<PlataformaAplicativoMobile />} />
         <Route path="plataforma-integracoes/google-maps" element={<PlataformaGoogleMaps />} />
+        <Route path="plataforma-integracoes/email-corporativo" element={<PlataformaEmailCorporativo />} />
         <Route path="plataforma-integracoes/whatsapp" element={<PlataformaWhatsApp />} />
         <Route path="plataforma-integracoes/gateways" element={<PlataformaGateways />} />
         <Route path="plataforma-integracoes/push-fcm" element={<PlataformaPushFcm />} />

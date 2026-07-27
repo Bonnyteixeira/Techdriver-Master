@@ -33,6 +33,11 @@ export class MarketingService {
   // simples e independentes entre si (sem FK cruzada), então o padrão
   // list/create/update/remove é idêntico; só muda o repositório e o prefixo
   // da ação de auditoria.
+  //
+  // scopeTenantId (update/remove/toggleAtivo): undefined = sem restrição (Matriz
+  // operando em rede); string = restringe o findOne ao tenant do requester, igual
+  // ao padrão já usado em marketplace.service.ts (findOne(id, tenantId) via WHERE)
+  // — não-master nunca edita/remove/ativa registro de outro tenant.
   private crud<T extends { id: string; tenantId: string }>(repo: Repository<T>, auditPrefix: string) {
     return {
       list: async (tenantId?: string): Promise<T[]> => {
@@ -46,21 +51,24 @@ export class MarketingService {
         await this.audit(tenantId, userId, `${auditPrefix}_CRIACAO`, (novo as any).id);
         return novo;
       },
-      update: async (id: string, dto: Partial<T>, userId?: string, action = `${auditPrefix}_EDICAO`): Promise<T> => {
-        const atual = await repo.findOne({ where: { id } as any });
+      update: async (id: string, dto: Partial<T>, scopeTenantId: string | undefined, userId?: string, action = `${auditPrefix}_EDICAO`): Promise<T> => {
+        const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+        const atual = await repo.findOne({ where: where as any });
         if (!atual) throw new NotFoundException('Registro não encontrado');
         await repo.update(id, dto as any);
         await this.audit((atual as any).tenantId, userId, action, id);
         return repo.findOne({ where: { id } as any }) as Promise<T>;
       },
-      remove: async (id: string, userId?: string): Promise<void> => {
-        const atual = await repo.findOne({ where: { id } as any });
+      remove: async (id: string, scopeTenantId: string | undefined, userId?: string): Promise<void> => {
+        const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+        const atual = await repo.findOne({ where: where as any });
         if (!atual) throw new NotFoundException('Registro não encontrado');
         await repo.delete(id);
         await this.audit((atual as any).tenantId, userId, `${auditPrefix}_EXCLUSAO`, id);
       },
-      toggleAtivo: async (id: string, ativo: boolean, userId?: string): Promise<T> => {
-        const atual = await repo.findOne({ where: { id } as any });
+      toggleAtivo: async (id: string, ativo: boolean, scopeTenantId: string | undefined, userId?: string): Promise<T> => {
+        const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+        const atual = await repo.findOne({ where: where as any });
         if (!atual) throw new NotFoundException('Registro não encontrado');
         await repo.update(id, { ativo } as any);
         await this.audit((atual as any).tenantId, userId, ativo ? `${auditPrefix}_ATIVACAO` : `${auditPrefix}_DESATIVACAO`, id);
@@ -78,8 +86,9 @@ export class MarketingService {
   segments = this.crud(this.segmentRepo, 'MARKETING_SEGMENTO');
   calendarEvents = this.crud(this.calendarRepo, 'MARKETING_CALENDARIO');
 
-  async duplicateCalendarEvent(id: string, novaData: string, userId?: string): Promise<MarketingCalendarEvent> {
-    const original = await this.calendarRepo.findOne({ where: { id } });
+  async duplicateCalendarEvent(id: string, novaData: string, scopeTenantId: string | undefined, userId?: string): Promise<MarketingCalendarEvent> {
+    const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
+    const original = await this.calendarRepo.findOne({ where: where as any });
     if (!original) throw new NotFoundException('Evento não encontrado');
     const copia = await this.calendarRepo.save(this.calendarRepo.create({
       ...original, id: undefined, data: novaData, status: 'PLANEJADO' as any,

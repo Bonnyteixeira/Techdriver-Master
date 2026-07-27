@@ -4,6 +4,7 @@ import { getConversations, getContacts, getMessages, Conversation, Contact, Mess
 import { comunicadosService } from "../../../services/comunicacao-mock.service";
 import { listarTenants, Tenant } from "../../../services/tenants.service";
 import { useMessaging } from "../../../hooks/useMessaging";
+import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, SectionCard, StatTile } from "../components/shared";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
 
@@ -39,6 +40,7 @@ function mensagensPorPeriodo(mensagens: Message[], periodo: Periodo): BarDatum[]
 
 const CentralComunicacaoDashboard: React.FC = () => {
   const { onlineUserIds } = useMessaging();
+  const rede = useRedeVisao();
   const [conversas, setConversas] = useState<Conversation[]>([]);
   const [contatos, setContatos] = useState<Contact[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
@@ -74,6 +76,10 @@ const CentralComunicacaoDashboard: React.FC = () => {
     return tenantIdsOnline.size;
   }, [contatos, onlineUserIds]);
 
+  const equipeOnline = useMemo(() => {
+    return contatos.filter((c) => c.tenantId === rede.tenantId && onlineUserIds.has(c.id)).length;
+  }, [contatos, onlineUserIds, rede.tenantId]);
+
   const graficoPeriodo = useMemo(() => mensagensPorPeriodo(mensagens, periodo), [mensagens, periodo]);
 
   const graficoDepartamento: BarDatum[] = useMemo(() => {
@@ -96,6 +102,17 @@ const CentralComunicacaoDashboard: React.FC = () => {
     return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#00C896" })).sort((a, b) => b.value - a.value).slice(0, 10);
   }, [mensagens, contatos, tenants]);
 
+  const graficoColaboradores: BarDatum[] = useMemo(() => {
+    const contatoPorId = new Map(contatos.map((c) => [c.id, c]));
+    const contagem = new Map<string, number>();
+    mensagens.forEach((m) => {
+      const contato = contatoPorId.get(m.senderId);
+      if (!contato || contato.tenantId !== rede.tenantId) return;
+      contagem.set(contato.name, (contagem.get(contato.name) ?? 0) + 1);
+    });
+    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#00C896" })).sort((a, b) => b.value - a.value).slice(0, 10);
+  }, [mensagens, contatos, rede.tenantId]);
+
   return (
     <div className="space-y-4 p-6 text-white">
       <CentralComunicacaoPageHeader title="Dashboard" subtitle="Visão geral da comunicação corporativa da rede TechDriver." />
@@ -109,7 +126,11 @@ const CentralComunicacaoDashboard: React.FC = () => {
         <StatTile icon={<Paperclip size={18} />} label="Arquivos Compartilhados" value={loading ? "—" : arquivosCompartilhados} accent="text-sky-400" />
         <StatTile icon={<Megaphone size={18} />} label="Comunicados Publicados" value={loading ? "—" : comunicadosPublicados} accent="text-amber-400" />
         <StatTile icon={<MessagesSquare size={18} />} label="Conversas Ativas" value={loading ? "—" : conversasAtivas} accent="text-[#0055FF]" />
-        <StatTile icon={<Building2 size={18} />} label="Franquias Conectadas" value={loading ? "—" : franquiasConectadas} accent="text-emerald-400" />
+        {rede.isMaster ? (
+          <StatTile icon={<Building2 size={18} />} label="Franquias Conectadas" value={loading ? "—" : franquiasConectadas} accent="text-emerald-400" />
+        ) : (
+          <StatTile icon={<Users size={18} />} label="Equipe Online" value={loading ? "—" : equipeOnline} accent="text-emerald-400" />
+        )}
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -129,9 +150,15 @@ const CentralComunicacaoDashboard: React.FC = () => {
         </SectionCard>
       </div>
 
-      <SectionCard title="Atividade das Franquias" description="Mensagens enviadas por colaboradores de cada franquia (amostra recente).">
-        {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoFranquias} formatValue={(v) => `${v} mensagens`} />}
-      </SectionCard>
+      {rede.isMaster ? (
+        <SectionCard title="Atividade das Franquias" description="Mensagens enviadas por colaboradores de cada franquia (amostra recente).">
+          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoFranquias} formatValue={(v) => `${v} mensagens`} />}
+        </SectionCard>
+      ) : (
+        <SectionCard title="Colaboradores Mais Ativos" description="Colaboradores da sua franquia com mais mensagens enviadas (amostra recente).">
+          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoColaboradores} formatValue={(v) => `${v} mensagens`} />}
+        </SectionCard>
+      )}
     </div>
   );
 };

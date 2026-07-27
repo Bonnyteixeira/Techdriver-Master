@@ -23,6 +23,9 @@ export class AuditLog {
   @Column({ nullable: true })
   ip: string;
 
+  @Column({ type: 'jsonb', nullable: true })
+  metadata: Record<string, unknown> | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

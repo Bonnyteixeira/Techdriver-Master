@@ -34,11 +34,13 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
+import { useVisibilidadeModulos } from "../hooks/useVisibilidadeModulos";
 
 const Sidebar: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [unreadMessages, setUnreadMessages] = useState(0);
   const navigate = useNavigate();
+  const podeVer = useVisibilidadeModulos();
 
   useEffect(() => {
     let cancelled = false;
@@ -124,172 +126,236 @@ const Sidebar: React.FC = () => {
       {/* MENU */}
       <div className={`flex-1 py-8 ${isCollapsed ? "px-2" : "px-3"} space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar`}>
 
-        {/* Prioridade de uso */}
+        {/* Prioridade de uso — Dashboard é a home universal (Matriz vê a rede toda,
+           franquia vê só o próprio tenant, o backend já escopa certo); nunca gated por
+           módulo do wizard, senão a franquia fica sem página inicial nenhuma. */}
         <button onClick={() => navigate("/dashboard-corporativo")} className={buttonClass}>
           <Building2 className="w-5 h-5 text-white" />
           {!isCollapsed && "Dashboard Corporativo"}
         </button>
 
-        <button onClick={() => navigate("/franquias")} className={buttonClass}>
-          <TrendingUp className="w-5 h-5 text-white" />
-          {!isCollapsed && "Franquias"}
-        </button>
+        {podeVer({ masterOnly: true }) && (
+          <button onClick={() => navigate("/franquias")} className={buttonClass}>
+            <TrendingUp className="w-5 h-5 text-white" />
+            {!isCollapsed && "Franquias"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/categorias")} className={buttonClass}>
-          <Layers className="w-5 h-5 text-white" />
-          {!isCollapsed && "Categorias"}
-        </button>
+        {podeVer({ moduleId: "categorias" }) && (
+          <button onClick={() => navigate("/categorias")} className={buttonClass}>
+            <Layers className="w-5 h-5 text-white" />
+            {!isCollapsed && "Categorias"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/motoristas")} className={buttonClass}>
-          <Car className="w-5 h-5 text-white" />
-          {!isCollapsed && "Motoristas"}
-        </button>
+        {podeVer({ moduleId: "motoristas" }) && (
+          <button onClick={() => navigate("/motoristas")} className={buttonClass}>
+            <Car className="w-5 h-5 text-white" />
+            {!isCollapsed && "Motoristas"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/passageiros")} className={buttonClass}>
-          <UserCircle className="w-5 h-5 text-white" />
-          {!isCollapsed && "Passageiros"}
-        </button>
+        {podeVer({ moduleId: "passageiros" }) && (
+          <button onClick={() => navigate("/passageiros")} className={buttonClass}>
+            <UserCircle className="w-5 h-5 text-white" />
+            {!isCollapsed && "Passageiros"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/veiculos")} className={buttonClass}>
-          <CarFront className="w-5 h-5 text-white" />
-          {!isCollapsed && "Veículos"}
-        </button>
+        {podeVer({ moduleId: "veiculos" }) && (
+          <button onClick={() => navigate("/veiculos")} className={buttonClass}>
+            <CarFront className="w-5 h-5 text-white" />
+            {!isCollapsed && "Veículos"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/corridas-tempo-real")} className={buttonClass}>
-          <Clock4 className="w-5 h-5 text-white" />
-          {!isCollapsed && "Corridas"}
-        </button>
+        {podeVer({ moduleId: "corridas" }) && (
+          <button onClick={() => navigate("/corridas-tempo-real")} className={buttonClass}>
+            <Clock4 className="w-5 h-5 text-white" />
+            {!isCollapsed && "Corridas"}
+          </button>
+        )}
 
         {/* Gestão financeira */}
-        <button onClick={() => navigate("/financeiro")} className={buttonClass}>
-          <Wallet className="w-5 h-5 text-white" />
-          {!isCollapsed && "Financeiro"}
-        </button>
+        {podeVer({ moduleId: "financeiro" }) && (
+          <button onClick={() => navigate("/financeiro")} className={buttonClass}>
+            <Wallet className="w-5 h-5 text-white" />
+            {!isCollapsed && "Financeiro"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/pagamentos")} className={buttonClass}>
-          <CreditCard className="w-5 h-5 text-white" />
-          {!isCollapsed && "Pagamentos"}
-        </button>
+        {podeVer({ moduleId: "pagamentos" }) && (
+          <button onClick={() => navigate("/pagamentos")} className={buttonClass}>
+            <CreditCard className="w-5 h-5 text-white" />
+            {!isCollapsed && "Pagamentos"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/controladoria")} className={buttonClass}>
-          <BarChart3 className="w-5 h-5 text-white" />
-          {!isCollapsed && "Controladoria"}
-        </button>
+        {podeVer({ moduleId: "controladoria" }) && (
+          <button onClick={() => navigate("/controladoria")} className={buttonClass}>
+            <BarChart3 className="w-5 h-5 text-white" />
+            {!isCollapsed && "Controladoria"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
-          <Calculator className="w-5 h-5 text-white" />
-          {!isCollapsed && "Contabilidade"}
-        </button>
+        {podeVer({ moduleId: "contabilidade" }) && (
+          <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
+            <Calculator className="w-5 h-5 text-white" />
+            {!isCollapsed && "Contabilidade"}
+          </button>
+        )}
 
         {/* Gestão empresarial */}
-        <button onClick={() => navigate("/multi-empresa")} className={buttonClass}>
-          <Briefcase className="w-5 h-5 text-white" />
-          {!isCollapsed && "Corporativo"}
-        </button>
+        {podeVer({ moduleId: "corporativo" }) && (
+          <button onClick={() => navigate("/multi-empresa")} className={buttonClass}>
+            <Briefcase className="w-5 h-5 text-white" />
+            {!isCollapsed && "Corporativo"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/marketplace")} className={buttonClass}>
-          <Store className="w-5 h-5 text-white" />
-          {!isCollapsed && "Marketplace"}
-        </button>
+        {podeVer({ moduleId: "marketplace" }) && (
+          <button onClick={() => navigate("/marketplace")} className={buttonClass}>
+            <Store className="w-5 h-5 text-white" />
+            {!isCollapsed && "Marketplace"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/analytics")} className={buttonClass}>
-          <LineChart className="w-5 h-5 text-white" />
-          {!isCollapsed && "Analytics"}
-        </button>
+        {podeVer({ moduleId: "analytics" }) && (
+          <button onClick={() => navigate("/analytics")} className={buttonClass}>
+            <LineChart className="w-5 h-5 text-white" />
+            {!isCollapsed && "Analytics"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
-          <ShieldCheck className="w-5 h-5 text-white" />
-          {!isCollapsed && "Segurança"}
-        </button>
+        {podeVer({ moduleId: "seguranca" }) && (
+          <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
+            <ShieldCheck className="w-5 h-5 text-white" />
+            {!isCollapsed && "Segurança"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/recursos-humanos")} className={buttonClass}>
-          <Users className="w-5 h-5 text-white" />
-          {!isCollapsed && "Recursos Humanos"}
-        </button>
+        {podeVer({ moduleId: "recursos-humanos" }) && (
+          <button onClick={() => navigate("/recursos-humanos")} className={buttonClass}>
+            <Users className="w-5 h-5 text-white" />
+            {!isCollapsed && "Recursos Humanos"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/ia-insights")} className={buttonClass}>
-          <Brain className="w-5 h-5 text-white" />
-          {!isCollapsed && "IA & Insights"}
-        </button>
+        {podeVer({ moduleId: "ia-insights" }) && (
+          <button onClick={() => navigate("/ia-insights")} className={buttonClass}>
+            <Brain className="w-5 h-5 text-white" />
+            {!isCollapsed && "IA & Insights"}
+          </button>
+        )}
 
         {/* Configurações operacionais avançadas */}
-        <button onClick={() => navigate("/mapa-calor")} className={buttonClass}>
-          <MapPin className="w-5 h-5 text-white" />
-          {!isCollapsed && "Mapa de Calor"}
-        </button>
+        {podeVer({ moduleId: "mapa-calor" }) && (
+          <button onClick={() => navigate("/mapa-calor")} className={buttonClass}>
+            <MapPin className="w-5 h-5 text-white" />
+            {!isCollapsed && "Mapa de Calor"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/tarifas-dinamicas")} className={buttonClass}>
-          <Wallet className="w-5 h-5 text-white" />
-          {!isCollapsed && "Tarifas Dinâmicas"}
-        </button>
+        {podeVer({ moduleId: "tarifas-dinamicas" }) && (
+          <button onClick={() => navigate("/tarifas-dinamicas")} className={buttonClass}>
+            <Wallet className="w-5 h-5 text-white" />
+            {!isCollapsed && "Tarifas Dinâmicas"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/cercas-geograficas")} className={buttonClass}>
-          <Hexagon className="w-5 h-5 text-white" />
-          {!isCollapsed && "Cercas Geográficas"}
-        </button>
+        {podeVer({ moduleId: "cercas-geograficas" }) && (
+          <button onClick={() => navigate("/cercas-geograficas")} className={buttonClass}>
+            <Hexagon className="w-5 h-5 text-white" />
+            {!isCollapsed && "Cercas Geográficas"}
+          </button>
+        )}
 
         {/* Centrais */}
-        <button onClick={() => navigate("/central-despacho")} className={buttonClass}>
-          <Radar className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central de Despacho"}
-        </button>
+        {podeVer({ moduleId: "central-despacho" }) && (
+          <button onClick={() => navigate("/central-despacho")} className={buttonClass}>
+            <Radar className="w-5 h-5 text-white" />
+            {!isCollapsed && "Central de Despacho"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/central-atendimento")} className={buttonClass}>
-          <Headset className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central de Atendimento"}
-        </button>
+        {podeVer({ moduleId: "central-atendimento" }) && (
+          <button onClick={() => navigate("/central-atendimento")} className={buttonClass}>
+            <Headset className="w-5 h-5 text-white" />
+            {!isCollapsed && "Central de Atendimento"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/central-comunicacao")} className={`${buttonClass} relative`}>
-          <MessageSquare className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central de Comunicação"}
-          {unreadMessages > 0 && (
-            <span className="absolute top-1 right-2 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
-              {unreadMessages > 99 ? '99+' : unreadMessages}
-            </span>
-          )}
-        </button>
+        {podeVer({ moduleId: "central-comunicacao" }) && (
+          <button onClick={() => navigate("/central-comunicacao")} className={`${buttonClass} relative`}>
+            <MessageSquare className="w-5 h-5 text-white" />
+            {!isCollapsed && "Central de Comunicação"}
+            {unreadMessages > 0 && (
+              <span className="absolute top-1 right-2 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
+                {unreadMessages > 99 ? '99+' : unreadMessages}
+              </span>
+            )}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/central-notificacoes")} className={buttonClass}>
-          <BellRing className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central de Notificações"}
-        </button>
+        {podeVer({ moduleId: "central-notificacoes" }) && (
+          <button onClick={() => navigate("/central-notificacoes")} className={buttonClass}>
+            <BellRing className="w-5 h-5 text-white" />
+            {!isCollapsed && "Central de Notificações"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/central-suporte")} className={buttonClass}>
-          <LifeBuoy className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central de Suporte"}
-        </button>
+        {podeVer({ moduleId: "central-suporte" }) && (
+          <button onClick={() => navigate("/central-suporte")} className={buttonClass}>
+            <LifeBuoy className="w-5 h-5 text-white" />
+            {!isCollapsed && "Central de Suporte"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/central-operacional-live")} className={buttonClass}>
-          <Activity className="w-5 h-5 text-white" />
-          {!isCollapsed && "Central Operacional Live"}
-        </button>
+        {podeVer({ moduleId: "central-operacional-live" }) && (
+          <button onClick={() => navigate("/central-operacional-live")} className={buttonClass}>
+            <Activity className="w-5 h-5 text-white" />
+            {!isCollapsed && "Central Operacional Live"}
+          </button>
+        )}
 
         {/* Nomes extensos */}
-        <button onClick={() => navigate("/servicos-personalizados")} className={buttonClass}>
-          <Gift className="w-5 h-5 text-white" />
-          {!isCollapsed && "Serviços Personalizados"}
-        </button>
+        {podeVer({ moduleId: "servicos-personalizados" }) && (
+          <button onClick={() => navigate("/servicos-personalizados")} className={buttonClass}>
+            <Gift className="w-5 h-5 text-white" />
+            {!isCollapsed && "Serviços Personalizados"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/cupons")} className={buttonClass}>
-          <Megaphone className="w-5 h-5 text-white" />
-          {!isCollapsed && "Marketing & Promoções"}
-        </button>
+        {podeVer({ moduleId: "marketing-promocoes" }) && (
+          <button onClick={() => navigate("/cupons")} className={buttonClass}>
+            <Megaphone className="w-5 h-5 text-white" />
+            {!isCollapsed && "Marketing & Promoções"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
-          <Scale className="w-5 h-5 text-white" />
-          {!isCollapsed && "Jurídico & Contratos"}
-        </button>
+        {podeVer({ moduleId: "juridico-contratos" }) && (
+          <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
+            <Scale className="w-5 h-5 text-white" />
+            {!isCollapsed && "Jurídico & Contratos"}
+          </button>
+        )}
 
-        <button onClick={() => navigate("/usuarios-administrativos")} className={buttonClass}>
-          <Users className="w-5 h-5 text-white" />
-          {!isCollapsed && "Usuários Administrativos"}
-        </button>
+        {/* Usuários Administrativos: restrito a MASTER_ADMIN/SUPER_ADMIN/SUPPORT_ADMIN
+           no próprio módulo (usuarios-administrativos/pages/index.tsx) — Matriz, não franquia. */}
+        {podeVer({ masterOnly: true }) && (
+          <button onClick={() => navigate("/usuarios-administrativos")} className={buttonClass}>
+            <Users className="w-5 h-5 text-white" />
+            {!isCollapsed && "Usuários Administrativos"}
+          </button>
+        )}
 
         {/* Plataforma & Integrações — deve permanecer sempre como último item */}
-        <button onClick={() => navigate("/plataforma-integracoes")} className={buttonClass}>
-          <ServerCog className="w-5 h-5 text-white" />
-          {!isCollapsed && "Plataforma & Integrações"}
-        </button>
+        {podeVer({ masterOnly: true }) && (
+          <button onClick={() => navigate("/plataforma-integracoes")} className={buttonClass}>
+            <ServerCog className="w-5 h-5 text-white" />
+            {!isCollapsed && "Plataforma & Integrações"}
+          </button>
+        )}
 
       </div>
     </aside>

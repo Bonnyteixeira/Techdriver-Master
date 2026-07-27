@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, FileText, CheckCircle2, AlertTriangle, XCircle, Info } from "lucide-react";
-import { listarPassageiros } from "../../../../services/passageiros.service";
-import { gerarBoletos, Boleto, StatusBoleto } from "../../../../services/pagamentos-mock.service";
+import { Download, FileText, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
+import { listarPagamentos, Payment } from "../../../../services/payments.service";
+import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -9,48 +9,60 @@ import { PagamentosPageHeader, PagamentosTopNav, StatTile, BoletoStatusBadge, ex
 
 const PAGE_SIZE = 10;
 
+type StatusBoleto = "EMITIDO" | "PAGO" | "VENCIDO" | "CANCELADO";
+
+function statusBoleto(p: Payment): StatusBoleto {
+  if (p.status === "APROVADO") return "PAGO";
+  if (p.status === "CANCELADO" || p.status === "RECUSADO" || p.status === "ESTORNADO") return "CANCELADO";
+  if (p.boletoVencimento && new Date(p.boletoVencimento) < new Date()) return "VENCIDO";
+  return "EMITIDO";
+}
+
 const Boletos: React.FC = () => {
   const rede = useRedeVisao();
-  const [boletos, setBoletos] = useState<Boleto[]>([]);
+  const [boletos, setBoletos] = useState<Payment[]>([]);
+  const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFiltro, setStatusFiltro] = useState<StatusBoleto | "TODOS">("TODOS");
   const [pagina, setPagina] = useState(1);
 
   useEffect(() => {
     setLoading(true);
-    listarPassageiros({ tenantId: rede.tenantId, limit: 300 })
-      .then((r) => setBoletos(gerarBoletos(r.data.map((p) => ({ id: p.id, name: p.name, tenantId: p.tenantId })), 60)))
+    Promise.all([
+      listarPagamentos({ tenantId: rede.tenantId, method: "BOLETO", limit: 300 }),
+      listarPassageiros({ tenantId: rede.tenantId, limit: 300 }),
+    ]).then(([p, u]) => { setBoletos(p.data); setPassageiros(u.data); })
       .finally(() => setLoading(false));
   }, [rede.tenantId]);
 
-  const filtrados = useMemo(() => boletos.filter((b) => statusFiltro === "TODOS" || b.status === statusFiltro), [boletos, statusFiltro]);
+  const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);
 
-  const emitidos = boletos.filter((b) => b.status === "EMITIDO").length;
-  const pagos = boletos.filter((b) => b.status === "PAGO").length;
-  const vencidos = boletos.filter((b) => b.status === "VENCIDO").length;
-  const cancelados = boletos.filter((b) => b.status === "CANCELADO").length;
+  const filtrados = useMemo(() => boletos.filter((b) => statusFiltro === "TODOS" || statusBoleto(b) === statusFiltro), [boletos, statusFiltro]);
+
+  const emitidos = boletos.filter((b) => statusBoleto(b) === "EMITIDO").length;
+  const pagos = boletos.filter((b) => statusBoleto(b) === "PAGO").length;
+  const vencidos = boletos.filter((b) => statusBoleto(b) === "VENCIDO").length;
+  const cancelados = boletos.filter((b) => statusBoleto(b) === "CANCELADO").length;
 
   const totalPaginas = Math.max(1, Math.ceil(filtrados.length / PAGE_SIZE));
   const paginaSegura = Math.min(pagina, totalPaginas);
   const pageItems = filtrados.slice((paginaSegura - 1) * PAGE_SIZE, paginaSegura * PAGE_SIZE);
 
-  const linhas = () => filtrados.map((b) => [b.codigo, b.usuarioNome, b.valor.toFixed(2), fmtDate(b.vencimento), b.status]);
+  const linhas = () => filtrados.map((b) => [
+    `#${b.id.slice(0, 8).toUpperCase()}`, passageiroPorId.get(b.passengerId)?.name ?? "—",
+    Number(b.amount).toFixed(2), b.boletoVencimento ? fmtDate(b.boletoVencimento) : "—", statusBoleto(b),
+  ]);
   const header = ["Código", "Usuário", "Valor", "Vencimento", "Status"];
 
   return (
     <div className="space-y-4 p-6 text-white">
       <PagamentosPageHeader
         title="Boletos"
-        subtitle="Emissão e acompanhamento de boletos bancários."
+        subtitle="Emissão e acompanhamento de boletos bancários (Asaas)."
         actions={<button onClick={() => exportarCsv("boletos", header, linhas())} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
       />
       <PagamentosTopNav />
       <RedeVisaoBar />
-
-      <div className="flex items-start gap-2.5 rounded-xl border border-blue-800/40 bg-blue-500/10 px-4 py-3 text-xs text-blue-200">
-        <Info size={15} className="mt-0.5 shrink-0" />
-        <p>Tela ilustrativa — o gateway de pagamento integrado (Asaas) ainda não tem boleto habilitado como método na plataforma; estes dados são simulados para fins de demonstração do fluxo operacional.</p>
-      </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile icon={<FileText size={18} />} label="Emitidos" value={loading ? "—" : emitidos} accent="text-blue-400" />
@@ -79,20 +91,24 @@ const Boletos: React.FC = () => {
               <th className="px-4 py-3 text-right">Valor</th>
               <th className="px-4 py-3">Vencimento</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Boleto</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={5} className="px-4 py-10 text-center text-neutral-500">Carregando boletos...</td></tr>
+              <tr><td colSpan={6} className="px-4 py-10 text-center text-neutral-500">Carregando boletos...</td></tr>
             ) : pageItems.length === 0 ? (
-              <tr><td colSpan={5} className="px-4 py-10 text-center text-neutral-400">Nenhum boleto encontrado.</td></tr>
+              <tr><td colSpan={6} className="px-4 py-10 text-center text-neutral-400">Nenhum boleto encontrado.</td></tr>
             ) : pageItems.map((b) => (
               <tr key={b.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
-                <td className="px-4 py-2.5 align-middle font-mono text-xs font-semibold text-white">{b.codigo}</td>
-                <td className="px-4 py-2.5 align-middle text-neutral-300">{b.usuarioNome}</td>
-                <td className="px-4 py-2.5 align-middle text-right text-white">{fmtBRL(b.valor)}</td>
-                <td className="px-4 py-2.5 align-middle text-neutral-400">{fmtDate(b.vencimento)}</td>
-                <td className="px-4 py-2.5 align-middle"><BoletoStatusBadge status={b.status} /></td>
+                <td className="px-4 py-2.5 align-middle font-mono text-xs font-semibold text-white">#{b.id.slice(0, 8).toUpperCase()}</td>
+                <td className="px-4 py-2.5 align-middle text-neutral-300">{passageiroPorId.get(b.passengerId)?.name ?? "—"}</td>
+                <td className="px-4 py-2.5 align-middle text-right text-white">{fmtBRL(Number(b.amount))}</td>
+                <td className="px-4 py-2.5 align-middle text-neutral-400">{b.boletoVencimento ? fmtDate(b.boletoVencimento) : "—"}</td>
+                <td className="px-4 py-2.5 align-middle"><BoletoStatusBadge status={statusBoleto(b)} /></td>
+                <td className="px-4 py-2.5 align-middle">
+                  {b.boletoUrl ? <a href={b.boletoUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#3C82FF] hover:underline">Abrir</a> : "—"}
+                </td>
               </tr>
             ))}
           </tbody>

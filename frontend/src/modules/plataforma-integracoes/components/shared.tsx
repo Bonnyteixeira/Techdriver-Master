@@ -13,6 +13,7 @@ const TABS = [
   { label: "Dashboard", to: "/plataforma-integracoes", end: true },
   { label: "Aplicativo Mobile", to: "/plataforma-integracoes/aplicativo-mobile" },
   { label: "Google Maps", to: "/plataforma-integracoes/google-maps" },
+  { label: "E-mail Corporativo", to: "/plataforma-integracoes/email-corporativo" },
   { label: "WhatsApp", to: "/plataforma-integracoes/whatsapp" },
   { label: "Gateways de Pagamento", to: "/plataforma-integracoes/gateways" },
   { label: "Push / FCM", to: "/plataforma-integracoes/push-fcm" },

@@ -1,26 +1,32 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { NotificationCampaignsService } from './notification-campaigns.service';
+import { NotificationCampaignsService, RequestingUser } from './notification-campaigns.service';
 import { CreateNotificationTemplateDto } from './dto/notification-template.dto';
 import { CreateNotificationSegmentDto } from './dto/notification-segment.dto';
 import { CreateNotificationCampaignDto, UpdateNotificationCampaignDto, AudienciaPreviewDto } from './dto/notification-campaign.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES } from '../roles/roles.enum';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+// Disparo de campanhas push/notificação para a base de usuários — nunca DRIVER/PASSENGER
+// (vetor de abuso/spam se aberto), só quem administra a operação do tenant ou a Matriz.
+const NOTIF_CAMPAIGN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
 @ApiTags('Central de Notificações')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@Roles(...NOTIF_CAMPAIGN_ROLES)
 @RequireModule('central-notificacoes')
 @Controller('notification-campaigns')
 export class NotificationCampaignsController {
   constructor(private readonly svc: NotificationCampaignsService) {}
 
-  private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
-    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || null;
+  private resolveScope(user: RequestingUser, tenantIdParam?: string): string | null {
+    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || null;
     return user.tenantId ?? null;
   }
 
@@ -28,7 +34,7 @@ export class NotificationCampaignsController {
 
   @Get('templates')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listTemplates(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listTemplates(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.listTemplates(this.resolveScope(user, tenantId) ?? undefined);
     return { success: true, data };
   }
@@ -37,7 +43,7 @@ export class NotificationCampaignsController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createTemplate(
     @Body() dto: CreateNotificationTemplateDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.createTemplate(this.resolveScope(user, tenantId), dto, user.sub);
@@ -45,8 +51,8 @@ export class NotificationCampaignsController {
   }
 
   @Delete('templates/:id')
-  async removeTemplate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeTemplate(id, userId);
+  async removeTemplate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removeTemplate(id, user);
     return { success: true, message: 'Modelo removido' };
   }
 
@@ -54,7 +60,7 @@ export class NotificationCampaignsController {
 
   @Get('segments')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listSegments(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listSegments(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.listSegments(this.resolveScope(user, tenantId) ?? undefined);
     return { success: true, data };
   }
@@ -63,7 +69,7 @@ export class NotificationCampaignsController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createSegment(
     @Body() dto: CreateNotificationSegmentDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.createSegment(this.resolveScope(user, tenantId), dto, user.sub);
@@ -71,8 +77,8 @@ export class NotificationCampaignsController {
   }
 
   @Delete('segments/:id')
-  async removeSegment(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    await this.svc.removeSegment(id, userId);
+  async removeSegment(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.removeSegment(id, user);
     return { success: true, message: 'Segmentação removida' };
   }
 
@@ -82,7 +88,7 @@ export class NotificationCampaignsController {
   @ApiQuery({ name: 'tenantId', required: false })
   async previewAudiencia(
     @Body() dto: AudienciaPreviewDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.previewAudiencia(this.resolveScope(user, tenantId), dto);
@@ -93,7 +99,7 @@ export class NotificationCampaignsController {
 
   @Get()
   @ApiQuery({ name: 'tenantId', required: false })
-  async listCampaigns(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+  async listCampaigns(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.listCampaigns(this.resolveScope(user, tenantId) ?? undefined);
     return { success: true, data };
   }
@@ -102,7 +108,7 @@ export class NotificationCampaignsController {
   @ApiQuery({ name: 'tenantId', required: false })
   async createCampaign(
     @Body() dto: CreateNotificationCampaignDto,
-    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
     const data = await this.svc.createCampaign(this.resolveScope(user, tenantId), dto, user.sub);
@@ -110,20 +116,20 @@ export class NotificationCampaignsController {
   }
 
   @Patch(':id')
-  async updateCampaign(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateNotificationCampaignDto, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.updateCampaign(id, dto, userId);
+  async updateCampaign(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateNotificationCampaignDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.updateCampaign(id, dto, user);
     return { success: true, message: 'Agendamento atualizado', data };
   }
 
   @Post(':id/cancelar')
-  async cancelarCampaign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.cancelarCampaign(id, userId);
+  async cancelarCampaign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.cancelarCampaign(id, user);
     return { success: true, message: 'Agendamento cancelado', data };
   }
 
   @Post(':id/reenviar')
-  async reenviarCampaign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
-    const data = await this.svc.reenviarCampaign(id, userId);
+  async reenviarCampaign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.reenviarCampaign(id, user);
     return { success: true, message: 'Notificação reenviada', data };
   }
 }

@@ -7,8 +7,12 @@ import { PaymentsService } from '../payments/payments.service';
 import { MotoristaSatus } from '../motoristas/entities/motorista.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
+const masterAdmin = { role: Role.MASTER_ADMIN, tenantId: null };
+const tenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 't1' };
+const otherTenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 't2' };
 
 const mockMoto = { findAll: jest.fn(), getStats: jest.fn() };
 const mockPass = { findAll: jest.fn(), getStats: jest.fn() };
@@ -59,16 +63,16 @@ describe('AdminController', () => {
   });
 
   describe('dashboard', () => {
-    it('agrega estatísticas de motoristas/passageiros/corridas/financeiro em paralelo', async () => {
+    it('agrega estatísticas de motoristas/passageiros/corridas/financeiro em paralelo (Master usa tenantId da query)', async () => {
       mockMoto.getStats.mockResolvedValue({ total: 10 });
       mockPass.getStats.mockResolvedValue({ total: 20 });
       mockCorr.getStats.mockResolvedValue({ total: 30 });
       mockPayments.getStats.mockResolvedValue({ total: 40 });
 
-      const result = await controller.dashboard('t1');
+      const result = await controller.dashboard(masterAdmin, 't1');
 
       expect(mockMoto.getStats).toHaveBeenCalledWith('t1');
-      expect(mockPass.getStats).toHaveBeenCalledWith('t1');
+      expect(mockPass.getStats).toHaveBeenCalledWith(masterAdmin, 't1');
       expect(mockCorr.getStats).toHaveBeenCalledWith('t1');
       expect(mockPayments.getStats).toHaveBeenCalledWith('t1');
       expect(result).toEqual({
@@ -76,23 +80,40 @@ describe('AdminController', () => {
         data: { drivers: { total: 10 }, passengers: { total: 20 }, rides: { total: 30 }, financial: { total: 40 } },
       });
     });
+
+    it('TENANT_ADMIN sempre usa o próprio tenantId, mesmo pedindo outro na query — bug de vazamento de rede corrigido', async () => {
+      mockMoto.getStats.mockResolvedValue({});
+      mockPass.getStats.mockResolvedValue({});
+      mockCorr.getStats.mockResolvedValue({});
+      mockPayments.getStats.mockResolvedValue({});
+
+      await controller.dashboard(otherTenantAdmin, undefined);
+
+      expect(mockMoto.getStats).toHaveBeenCalledWith('t2');
+    });
   });
 
   it('drivers repassa filtros e paginação numérica', async () => {
     mockMoto.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
-    await controller.drivers('t1', MotoristaSatus.ATIVO, 2 as any, 10 as any);
+    await controller.drivers(masterAdmin, 't1', MotoristaSatus.ATIVO, 2 as any, 10 as any);
     expect(mockMoto.findAll).toHaveBeenCalledWith('t1', MotoristaSatus.ATIVO, 2, 10);
   });
 
-  it('passengers repassa tenantId e paginação (sem filtro de status)', async () => {
+  it('drivers restringe TENANT_ADMIN ao próprio tenant mesmo se omitir o parâmetro', async () => {
+    mockMoto.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
+    await controller.drivers(tenantAdmin, undefined, undefined, 1 as any, 20 as any);
+    expect(mockMoto.findAll).toHaveBeenCalledWith('t1', undefined, 1, 20);
+  });
+
+  it('passengers repassa requester/tenantId e paginação (sem filtro de status) — o próprio PassageirosService escopa por tenant', async () => {
     mockPass.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
-    await controller.passengers('t1', 2 as any, 10 as any);
-    expect(mockPass.findAll).toHaveBeenCalledWith('t1', undefined, 2, 10);
+    await controller.passengers(masterAdmin, 't1', 2 as any, 10 as any);
+    expect(mockPass.findAll).toHaveBeenCalledWith(masterAdmin, 't1', undefined, 2, 10);
   });
 
   it('rides repassa tenantId/status/paginação (sem filtro de passageiro/motorista)', async () => {
     mockCorr.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
-    await controller.rides('t1', 'EM_ANDAMENTO', 2 as any, 10 as any);
+    await controller.rides(masterAdmin, 't1', 'EM_ANDAMENTO', 2 as any, 10 as any);
     expect(mockCorr.findAll).toHaveBeenCalledWith('t1', undefined, undefined, 'EM_ANDAMENTO', 2, 10);
   });
 
@@ -108,7 +129,7 @@ describe('AdminController', () => {
       mockCorr.getStats.mockResolvedValue({ total: 3 });
       mockPayments.getStats.mockResolvedValue({ total: 4 });
 
-      const result = await controller.reports(undefined);
+      const result = await controller.reports(masterAdmin, undefined);
 
       expect(result.success).toBe(true);
       expect(result.data.tenantId).toBe('global');
@@ -122,7 +143,7 @@ describe('AdminController', () => {
       mockCorr.getStats.mockResolvedValue({});
       mockPayments.getStats.mockResolvedValue({});
 
-      const result = await controller.reports('t1');
+      const result = await controller.reports(masterAdmin, 't1');
 
       expect(result.data.tenantId).toBe('t1');
     });

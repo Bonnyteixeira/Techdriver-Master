@@ -1,10 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Switch } from "../../../../components/ui/switch";
 import NumberInput from "../../../../components/ui/number-input";
-import { configuracoesPagamentosService, ConfiguracoesPagamentos, detalheGateway } from "../../../../services/pagamentos-mock.service";
-import { franquias } from "../../../franquias/data";
-import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { configuracoesPagamentosService, ConfiguracoesPagamentos, ultimaConexaoGateway } from "../../../../services/pagamentos-mock.service";
 import { fmtDateTime } from "../../../../lib/utils";
 import { PagamentosPageHeader, PagamentosTopNav, SectionCard } from "../../components/shared";
 
@@ -15,24 +13,17 @@ const CheckRow: React.FC<{ label: string; checked: boolean; onChange: (v: boolea
   </label>
 );
 
-function ambienteDaChave(chave: string): "Produção" | "Sandbox" {
-  return /live|prod/i.test(chave) ? "Produção" : "Sandbox";
-}
-
 const ConfiguracoesPagamentosPage: React.FC = () => {
-  const rede = useRedeVisao();
   const [config, setConfig] = useState<ConfiguracoesPagamentos | null>(null);
+  const [ultimaConexao, setUltimaConexao] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [salvo, setSalvo] = useState(false);
 
   useEffect(() => {
-    configuracoesPagamentosService.get().then(setConfig).finally(() => setLoading(false));
+    Promise.all([configuracoesPagamentosService.get(), ultimaConexaoGateway()])
+      .then(([c, u]) => { setConfig(c); setUltimaConexao(u); })
+      .finally(() => setLoading(false));
   }, []);
-
-  const gateways = useMemo(
-    () => franquias.filter((f) => !rede.tenantId || f.tenantId === rede.tenantId),
-    [rede.tenantId]
-  );
 
   const update = <K extends keyof ConfiguracoesPagamentos>(key: K, value: ConfiguracoesPagamentos[K]) => {
     if (!config) return;
@@ -54,41 +45,10 @@ const ConfiguracoesPagamentosPage: React.FC = () => {
       <PagamentosPageHeader title="Configurações" subtitle="Gateways, regras de processamento e segurança do módulo Pagamentos." />
       <PagamentosTopNav />
 
-      <SectionCard title="Gateways" description="Gateways cadastrados no Wizard de Integrações de cada franquia." helpKey="pagamentos.gateway">
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-neutral-800 text-xs uppercase tracking-[0.15em] text-neutral-400">
-              <tr>
-                <th className="px-3 py-2">Nome</th>
-                <th className="px-3 py-2">Franquia</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2">Ambiente</th>
-                <th className="px-3 py-2">Webhook</th>
-                <th className="px-3 py-2">Última Conexão</th>
-              </tr>
-            </thead>
-            <tbody>
-              {gateways.length === 0 ? (
-                <tr><td colSpan={6} className="px-3 py-6 text-center text-neutral-500">Nenhum gateway configurado no escopo selecionado.</td></tr>
-              ) : gateways.map((f) => {
-                const overlay = detalheGateway(f.integracoes.gateway, f.tenantId);
-                return (
-                  <tr key={f.id} className="border-b border-neutral-800/60">
-                    <td className="px-3 py-2.5 text-white">{f.integracoes.gateway || "—"}</td>
-                    <td className="px-3 py-2.5 text-neutral-400">{f.nome}</td>
-                    <td className="px-3 py-2.5">
-                      <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${f.status === "Ativa" ? "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" : "text-neutral-400 bg-neutral-800 border-neutral-700"}`}>{f.status}</span>
-                    </td>
-                    <td className="px-3 py-2.5 text-neutral-300">{ambienteDaChave(f.integracoes.gatewayKey)}</td>
-                    <td className="px-3 py-2.5">
-                      <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${overlay.webhookAtivo ? "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" : "text-red-300 bg-red-500/10 border-red-800/40"}`}>{overlay.webhookAtivo ? "Ativo" : "Inativo"}</span>
-                    </td>
-                    <td className="px-3 py-2.5 text-neutral-400">{fmtDateTime(overlay.ultimaConexao)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      <SectionCard title="Gateway" description="A plataforma processa pagamentos por uma única integração Asaas (não por franquia) — configurada em Plataforma & Integrações › Gateways." helpKey="pagamentos.gateway">
+        <div className="flex flex-wrap items-center gap-4 rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-3">
+          <span className="text-sm font-semibold text-white">Asaas</span>
+          <span className="text-xs text-neutral-400">Último webhook recebido: <span className="text-neutral-200">{ultimaConexao ? fmtDateTime(ultimaConexao) : "Nenhum recebido ainda"}</span></span>
         </div>
       </SectionCard>
 

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Wallet, WalletOwnerType } from './entities/wallet.entity';
@@ -7,6 +7,12 @@ import { WithdrawDto } from './dto/withdraw.dto';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
+
+export interface RequestingUser {
+  tenantId?: string;
+  role: Role;
+}
 
 @Injectable()
 export class WalletsService {
@@ -27,13 +33,29 @@ export class WalletsService {
     return wallet;
   }
 
-  async getBalance(ownerId: string): Promise<Wallet> {
+  private assertTenantAccess(wallet: Wallet, requester: RequestingUser): void {
+    if (MASTER_ROLES.includes(requester.role)) return;
+    if (wallet.tenantId !== requester.tenantId) {
+      throw new ForbiddenException('Acesso negado a carteira de outro tenant');
+    }
+  }
+
+  /** Não-master sempre é restrito ao próprio tenant — ignora tenantId vindo da query. */
+  private scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
+    return MASTER_ROLES.includes(requester.role) ? tenantId : requester.tenantId;
+  }
+
+  async getBalance(ownerId: string, requester: RequestingUser): Promise<Wallet> {
     const wallet = await this.walletRepo.findOne({ where: { ownerId } });
     if (!wallet) throw new NotFoundException('Carteira não encontrada');
+    this.assertTenantAccess(wallet, requester);
     return wallet;
   }
 
-  async getTransactions(walletId: string, page = 1, limit = 20) {
+  async getTransactions(walletId: string, requester: RequestingUser, page = 1, limit = 20) {
+    const wallet = await this.walletRepo.findOne({ where: { id: walletId } });
+    if (!wallet) throw new NotFoundException('Carteira não encontrada');
+    this.assertTenantAccess(wallet, requester);
     const q = this.txRepo.createQueryBuilder('tx')
       .where('tx.wallet_id = :walletId', { walletId })
       .orderBy('tx.created_at', 'DESC');
@@ -45,22 +67,25 @@ export class WalletsService {
   // Extrato financeiro em rede (multi-tenant) — usado pelo módulo Financeiro para
   // Repasses / Extrato / Fluxo de Caixa, que precisam ver transações de toda a
   // franquia (ou de toda a rede), não apenas de UMA carteira específica.
-  async listTransactionsByTenant(tenantId?: string, type?: TransactionType, page = 1, limit = 20) {
+  // Requester não-master é sempre restrito ao próprio tenant (RN de isolamento multi-tenant).
+  async listTransactionsByTenant(requester: RequestingUser, tenantId?: string, type?: TransactionType, page = 1, limit = 20) {
+    const scopedTenantId = this.scopedTenantId(requester, tenantId);
     const q = this.txRepo.createQueryBuilder('tx').orderBy('tx.created_at', 'DESC');
-    if (tenantId) q.andWhere('tx.tenant_id = :tenantId', { tenantId });
+    if (scopedTenantId) q.andWhere('tx.tenant_id = :tenantId', { tenantId: scopedTenantId });
     if (type) q.andWhere('tx.type = :type', { type });
     const total = await q.getCount();
     const data = await q.skip((page - 1) * limit).take(limit).getMany();
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async getStats(tenantId?: string) {
+  async getStats(requester: RequestingUser, tenantId?: string) {
+    const scopedTenantId = this.scopedTenantId(requester, tenantId);
     const q = this.txRepo.createQueryBuilder('tx')
       .select('tx.type', 'type')
       .addSelect('SUM(tx.amount)', 'total')
       .addSelect('COUNT(*)', 'count')
       .where('tx.status = :status', { status: TransactionStatus.CONCLUIDO });
-    if (tenantId) q.andWhere('tx.tenant_id = :tenantId', { tenantId });
+    if (scopedTenantId) q.andWhere('tx.tenant_id = :tenantId', { tenantId: scopedTenantId });
     q.groupBy('tx.type');
     const rows: { type: TransactionType; total: string; count: string }[] = await q.getRawMany();
 
@@ -84,14 +109,15 @@ export class WalletsService {
     return this.txRepo.save(tx);
   }
 
-  async withdraw(dto: WithdrawDto, tenantId: string): Promise<WalletTransaction> {
+  async withdraw(dto: WithdrawDto, requester: RequestingUser): Promise<WalletTransaction> {
     const wallet = await this.walletRepo.findOne({ where: { id: dto.walletId } });
     if (!wallet) throw new NotFoundException('Carteira não encontrada');
+    this.assertTenantAccess(wallet, requester);
     if (Number(wallet.balance) < dto.amount) throw new BadRequestException('Saldo insuficiente');
     await this.walletRepo.update(dto.walletId, { balance: Number(wallet.balance) - dto.amount });
     const tx = this.txRepo.create({
       walletId: dto.walletId,
-      tenantId,
+      tenantId: wallet.tenantId,
       type: TransactionType.SAQUE,
       amount: dto.amount,
       status: TransactionStatus.PENDENTE,
@@ -101,7 +127,7 @@ export class WalletsService {
 
     // RN-BD-003: auditoria de movimentação financeira
     void this.auditLogsService.log({
-      tenantId,
+      tenantId: wallet.tenantId,
       userId: wallet.ownerId,
       action: 'WALLET_WITHDRAW',
       resource: 'wallet_transactions',

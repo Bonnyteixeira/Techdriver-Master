@@ -29,6 +29,7 @@ export class UsersController {
   }
 
   @Get(':id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN)
   @ApiOperation({ summary: 'Buscar usuário por ID' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.usersService.findOne(id);

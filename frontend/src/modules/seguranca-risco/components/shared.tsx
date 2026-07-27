@@ -38,6 +38,7 @@ const TABS = [
   { label: "Áreas de Risco", to: "/seguranca-risco/areas-risco" },
   { label: "Regras de Segurança", to: "/seguranca-risco/regras" },
   { label: "Relatórios", to: "/seguranca-risco/relatorios" },
+  { label: "LGPD", to: "/seguranca-risco/lgpd" },
   { label: "Auditoria", to: "/seguranca-risco/auditoria" },
 ];
 

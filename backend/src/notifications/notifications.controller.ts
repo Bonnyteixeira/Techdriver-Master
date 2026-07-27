@@ -5,7 +5,9 @@ import { FcmService } from './fcm.service';
 import { ConfigureFcmDto } from './dto/configure-fcm.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Role } from '../roles/roles.enum';
 
 @ApiTags('Notifications')
 @ApiBearerAuth('JWT')
@@ -56,6 +58,7 @@ export class NotificationsController {
   // independentes, ver FcmService. Isso é deliberado: cada um só vê/edita a própria
   // configuração de push, nunca a de outro tenant nem a da Matriz.
   @Get('fcm-status')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN)
   @ApiOperation({ summary: 'Status real da integração de push (Firebase Cloud Messaging) do escopo do chamador — nunca expõe credenciais' })
   async fcmStatus(@CurrentUser('tenantId') tenantId: string | null) {
     const [configured, projectId] = await Promise.all([
@@ -66,6 +69,7 @@ export class NotificationsController {
   }
 
   @Post('fcm-config')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN)
   @ApiOperation({ summary: 'Configura o FCM do escopo do chamador colando o JSON da conta de serviço do Firebase — grava em settings e reinicializa em runtime' })
   async fcmConfig(
     @Body() dto: ConfigureFcmDto,
