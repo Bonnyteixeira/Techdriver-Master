@@ -1,15 +1,15 @@
 {
-  "extends": "expo/tsconfig.base",
+  "extends": "./node_modules/expo/tsconfig.base.json",
   "compilerOptions": {
     "strict": true,
     "paths": {
-      "@/*":           ["./src/*"],
-      "@core/*":       ["./src/core/*"],
-      "@shared/*":     ["./src/shared/*"],
-      "@modules/*":    ["./src/modules/*"],
-      "@store/*":      ["./src/store/*"],
+      "@/*": ["./src/*"],
+      "@core/*": ["./src/core/*"],
+      "@shared/*": ["./src/shared/*"],
+      "@modules/*": ["./src/modules/*"],
+      "@store/*": ["./src/store/*"],
       "@navigation/*": ["./src/navigation/*"],
-      "@types-app/*":  ["./src/types/*"]
+      "@types-app/*": ["./src/types/*"]
     }
   }
 }
