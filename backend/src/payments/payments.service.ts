@@ -10,7 +10,7 @@ import { SiemAction } from '../siem/entities/siem-event.entity';
 import { PaymentRouterService, RoutingCandidate } from '../payment-providers/payment-router.service';
 import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
 import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
-import { OperacaoFinanceira } from '../payment-providers/entities/payment-routing-rule.entity';
+import { ContextoNegocio, MetodoPagamento } from '../payment-providers/entities/payment-routing-rule.entity';
 import { CreateChargeParams } from '../payment-providers/interfaces/payment-provider.interface';
 import { PassageirosService } from '../passageiros/passageiros.service';
 
@@ -69,8 +69,8 @@ export class PaymentsService {
   // pra Asaas em dry-run — mesmo comportamento que o sistema sempre teve,
   // só deixa de ser fixo assim que o tenant cadastrar um gateway de verdade.
   private async processarCobranca(payment: Payment, method: PaymentMethod.PIX | PaymentMethod.BOLETO): Promise<Partial<Payment>> {
-    const operacao = method === PaymentMethod.PIX ? OperacaoFinanceira.PIX : OperacaoFinanceira.BOLETO;
-    const chain = await this.paymentRouterService.resolveChain(payment.tenantId, operacao);
+    const metodoPagamento = method === PaymentMethod.PIX ? MetodoPagamento.PIX : MetodoPagamento.BOLETO;
+    const chain = await this.paymentRouterService.resolveChain(payment.tenantId, ContextoNegocio.CORRIDA, metodoPagamento);
     const candidates: RoutingCandidate[] = chain.length > 0 ? chain : [{
       adapter: this.asaasAdapter,
       credentials: { ambiente: 'Sandbox' },
@@ -108,7 +108,7 @@ export class PaymentsService {
         };
       } catch (err) {
         lastError = err as Error;
-        this.logger.warn(`Gateway ${candidate.adapter.code} falhou pra ${operacao} (tenant ${payment.tenantId}): ${lastError.message}`);
+        this.logger.warn(`Gateway ${candidate.adapter.code} falhou pra ${ContextoNegocio.CORRIDA}/${metodoPagamento} (tenant ${payment.tenantId}): ${lastError.message}`);
       }
     }
     throw lastError ?? new BadRequestException('Nenhum gateway de pagamento disponível para esta operação');
@@ -142,7 +142,7 @@ export class PaymentsService {
     const adapter = this.providerRegistry.get(provider.fornecedor) ?? this.asaasAdapter;
     return {
       adapter,
-      credentials: { ambiente: provider.ambiente, publicKey: provider.publicKey, secretKey: provider.secretKey, accessToken: provider.accessToken, webhookSecret: provider.webhookSecret },
+      credentials: { ambiente: provider.ambiente, publicKey: provider.publicKey, secretKey: provider.secretKey, accessToken: provider.accessToken, webhookSecret: provider.webhookSecret, certificado: provider.certificado, chavePix: provider.chavePix },
       tenantPaymentProvider: provider,
     };
   }

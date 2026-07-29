@@ -34,6 +34,9 @@ export interface Gateway {
   status: StatusGateway;
   ultimoTeste: string | null;
   criadoEm: string;
+  // Só a Efí exige — certificado mTLS (.p12 em base64) e a chave Pix da conta.
+  certificado?: string | null;
+  chavePix?: string | null;
 }
 
 function mapGateway(raw: any): Gateway {
@@ -42,6 +45,7 @@ function mapGateway(raw: any): Gateway {
     publicKey: raw.publicKey, secretKey: raw.secretKey, accessToken: raw.accessToken, webhookSecret: raw.webhookSecret,
     urlCallback: raw.urlCallback, descricao: raw.descricao, servicos: raw.servicos ?? [], status: raw.status,
     ultimoTeste: raw.ultimoTeste, criadoEm: raw.createdAt,
+    certificado: raw.certificado ?? null, chavePix: raw.chavePix ?? null,
   };
 }
 
@@ -72,24 +76,63 @@ export const gatewaysService = {
   },
 };
 
-export interface RoteamentoFinanceiro {
-  cobrancaFranquias: string | null;
-  assinaturasMotoristas: string | null;
-  pix: string | null;
-  cartaoCredito: string | null;
-  parcelamento: string | null;
-  boleto: string | null;
-  diarias: string | null;
-  pagamentosFuturos: string | null;
+// Payment Routing Engine (Fase 1 — diretriz oficial): nunca decide o gateway
+// só pelo método de pagamento — o mesmo PIX pode apontar pra gateways
+// diferentes conforme o contexto (corrida, royalty, assinatura...). Uma
+// regra é (tenant, contexto, método) → até 4 gateways em cadeia de
+// prioridade (failover automático se o 1º falhar).
+export type ContextoNegocio = "CORRIDA" | "SERVICO" | "ASSINATURA" | "ROYALTY" | "MENSALIDADE" | "OUTROS";
+export type MetodoPagamento = "PIX" | "BOLETO" | "CARTAO_CREDITO" | "CARTAO_DEBITO" | "TRANSFERENCIA";
+
+export const CONTEXTOS_NEGOCIO: { value: ContextoNegocio; label: string }[] = [
+  { value: "CORRIDA", label: "Corrida" },
+  { value: "SERVICO", label: "Serviço" },
+  { value: "ASSINATURA", label: "Assinatura" },
+  { value: "ROYALTY", label: "Royalty" },
+  { value: "MENSALIDADE", label: "Mensalidade" },
+  { value: "OUTROS", label: "Outros" },
+];
+
+export const METODOS_PAGAMENTO: { value: MetodoPagamento; label: string }[] = [
+  { value: "PIX", label: "PIX" },
+  { value: "BOLETO", label: "Boleto" },
+  { value: "CARTAO_CREDITO", label: "Cartão de Crédito" },
+  { value: "CARTAO_DEBITO", label: "Cartão de Débito" },
+  { value: "TRANSFERENCIA", label: "Transferência" },
+];
+
+export interface RegraRoteamento {
+  id: string;
+  tenantId: string | null;
+  contexto: ContextoNegocio;
+  metodoPagamento: MetodoPagamento;
+  gatewayPrioridade1: string | null;
+  gatewayPrioridade2: string | null;
+  gatewayPrioridade3: string | null;
+  gatewayPrioridade4: string | null;
+  ativo: boolean;
+}
+
+export interface UpsertRegraRoteamento {
+  contexto: ContextoNegocio;
+  metodoPagamento: MetodoPagamento;
+  gatewayPrioridade1?: string | null;
+  gatewayPrioridade2?: string | null;
+  gatewayPrioridade3?: string | null;
+  gatewayPrioridade4?: string | null;
+  ativo?: boolean;
 }
 
 export const roteamentoFinanceiroService = {
-  async get(tenantId?: string): Promise<RoteamentoFinanceiro> {
+  async list(tenantId?: string): Promise<RegraRoteamento[]> {
     const { data } = await api.get("/payment-providers/routing", { params: { tenantId } });
     return data.data;
   },
-  async update(payload: Partial<RoteamentoFinanceiro>, tenantId?: string): Promise<RoteamentoFinanceiro> {
-    const { data } = await api.put("/payment-providers/routing", payload, { params: { tenantId } });
+  async upsert(payload: UpsertRegraRoteamento, tenantId?: string): Promise<RegraRoteamento> {
+    const { data } = await api.post("/payment-providers/routing", payload, { params: { tenantId } });
     return data.data;
+  },
+  async remove(id: string): Promise<void> {
+    await api.delete(`/payment-providers/routing/${id}`);
   },
 };

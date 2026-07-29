@@ -137,7 +137,7 @@ const MapaOperacional: React.FC = () => {
   const cercasClassificadas = useMemo(() => new Map(cercas.map((c) => [c.id, c.status === "Ativa"])), [cercas]);
 
   const toggleClass = (ativo: boolean) =>
-    `rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${ativo ? "border-[#0047DD] bg-[#0055FF] text-white" : "border-neutral-700 bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`;
+    `shrink-0 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition ${ativo ? "border-[#0047DD] bg-[#0055FF] text-white" : "border-neutral-700 bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`;
 
   return (
     <section className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
@@ -156,22 +156,22 @@ const MapaOperacional: React.FC = () => {
         </button>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 print:hidden">
+      <div className="mt-3 flex flex-nowrap items-center gap-1.5 overflow-x-auto print:hidden">
         <button onClick={() => setCamadaMotoristas((v) => !v)} className={toggleClass(camadaMotoristas)}>Motoristas Online</button>
         <button onClick={() => setCamadaCorridas((v) => !v)} className={toggleClass(camadaCorridas)}>Corridas em Andamento</button>
         <button onClick={() => setCamadaAreas((v) => !v)} className={toggleClass(camadaAreas)}>Áreas de Operação</button>
 
-        <span className="mx-1 h-5 w-px bg-neutral-800" />
+        <span className="mx-1 h-5 w-px shrink-0 bg-neutral-800" />
 
-        <select value={filtroCidade} onChange={(e) => setFiltroCidade(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-white outline-none focus:border-blue-500">
+        <select value={filtroCidade} onChange={(e) => setFiltroCidade(e.target.value)} className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-[11px] text-white outline-none focus:border-blue-500">
           <option value="TODAS">Cidade: Todas</option>
           {cidades.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value as VeiculoCategoria | "TODAS")} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-white outline-none focus:border-blue-500">
+        <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value as VeiculoCategoria | "TODAS")} className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-[11px] text-white outline-none focus:border-blue-500">
           <option value="TODAS">Categoria: Todas</option>
           {(Object.keys(CATEGORIA_LABEL) as VeiculoCategoria[]).map((c) => <option key={c} value={c}>{CATEGORIA_LABEL[c]}</option>)}
         </select>
-        <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value as CorridaStatus | "TODOS")} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-white outline-none focus:border-blue-500">
+        <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value as CorridaStatus | "TODOS")} className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-[11px] text-white outline-none focus:border-blue-500">
           <option value="TODOS">Status: Todos</option>
           {ATIVAS.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
         </select>

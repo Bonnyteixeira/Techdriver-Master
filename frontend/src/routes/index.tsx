@@ -164,6 +164,15 @@ import FinanceiroExtrato from "../modules/financeiro/pages/extrato";
 import FinanceiroFluxoCaixa from "../modules/financeiro/pages/fluxo-caixa";
 import FinanceiroRelatorios from "../modules/financeiro/pages/relatorios";
 import FinanceiroConfiguracoes from "../modules/financeiro/pages/configuracoes";
+import GestaoOperacionalDashboard from "../modules/gestao-operacional/pages/Dashboard";
+import GestaoOperacionalCarteiras from "../modules/gestao-operacional/pages/carteiras";
+import GestaoOperacionalRepasses from "../modules/gestao-operacional/pages/repasses";
+import GestaoOperacionalSaques from "../modules/gestao-operacional/pages/saques";
+import GestaoOperacionalAssinaturas from "../modules/gestao-operacional/pages/assinaturas";
+import GestaoOperacionalDiarias from "../modules/gestao-operacional/pages/diarias";
+import GestaoOperacionalLiquidacao from "../modules/gestao-operacional/pages/liquidacao";
+import GestaoOperacionalRegrasOperacionais from "../modules/gestao-operacional/pages/regras-operacionais";
+import GestaoOperacionalAuditoria from "../modules/gestao-operacional/pages/auditoria";
 
 /* ======================================================
    JURÍDICO & CONTRATOS
@@ -552,6 +561,15 @@ const Router: React.FC = () => {
         <Route path="financeiro/extrato" element={<FinanceiroExtrato />} />
         <Route path="financeiro/fluxo-caixa" element={<FinanceiroFluxoCaixa />} />
         <Route path="financeiro/relatorios" element={<FinanceiroRelatorios />} />
+        <Route path="gestao-operacional" element={<GestaoOperacionalDashboard />} />
+        <Route path="gestao-operacional/carteiras" element={<GestaoOperacionalCarteiras />} />
+        <Route path="gestao-operacional/repasses" element={<GestaoOperacionalRepasses />} />
+        <Route path="gestao-operacional/saques" element={<GestaoOperacionalSaques />} />
+        <Route path="gestao-operacional/assinaturas" element={<GestaoOperacionalAssinaturas />} />
+        <Route path="gestao-operacional/diarias" element={<GestaoOperacionalDiarias />} />
+        <Route path="gestao-operacional/liquidacao" element={<GestaoOperacionalLiquidacao />} />
+        <Route path="gestao-operacional/regras-operacionais" element={<GestaoOperacionalRegrasOperacionais />} />
+        <Route path="gestao-operacional/auditoria" element={<GestaoOperacionalAuditoria />} />
         <Route path="financeiro/configuracoes" element={<FinanceiroConfiguracoes />} />
 
         {/* ===== JURÍDICO & CONTRATOS ===== */}

@@ -31,6 +31,7 @@ import {
   CreditCard,
   Gift,
   LineChart,
+  Landmark,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
@@ -183,6 +184,16 @@ const Sidebar: React.FC = () => {
             {!isCollapsed && "Financeiro"}
           </button>
         )}
+
+        {/* Gestão Operacional — como o dinheiro recebido é distribuído (carteiras,
+           repasses, saques, assinaturas, diárias). Não gated por moduleId de
+           propósito, mesmo raciocínio do Dashboard Corporativo: é infraestrutura
+           usada tanto pela Matriz quanto por toda franquia, não uma feature
+           opcional do wizard — a segurança real é o RBAC do backend. */}
+        <button onClick={() => navigate("/gestao-operacional")} className={buttonClass}>
+          <Landmark className="w-5 h-5 text-white" />
+          {!isCollapsed && "Gestão Operacional"}
+        </button>
 
         {podeVer({ moduleId: "pagamentos" }) && (
           <button onClick={() => navigate("/pagamentos")} className={buttonClass}>

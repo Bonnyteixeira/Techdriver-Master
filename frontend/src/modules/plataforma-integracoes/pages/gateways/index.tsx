@@ -19,7 +19,7 @@ const STATUS_CFG: Record<Gateway["status"], string> = {
 const VAZIO = {
   nome: "", fornecedor: "", ambiente: "Sandbox" as Gateway["ambiente"],
   publicKey: "", secretKey: "", accessToken: "", webhookSecret: "", urlCallback: "",
-  descricao: "", servicos: [] as ServicoGateway[],
+  descricao: "", servicos: [] as ServicoGateway[], certificado: "", chavePix: "",
 };
 
 // Grade dinâmica de gateways — mesmo componente usado em Plataforma &
@@ -126,6 +126,8 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
             <Input label="Secret Key" type="password" value={form.secretKey} onChange={(e) => setForm((f) => ({ ...f, secretKey: e.target.value }))} />
             <Input label="Access Token" type="password" value={form.accessToken} onChange={(e) => setForm((f) => ({ ...f, accessToken: e.target.value }))} />
             <Input label="Webhook Secret" type="password" value={form.webhookSecret} onChange={(e) => setForm((f) => ({ ...f, webhookSecret: e.target.value }))} />
+            <Input label="Chave Pix (só Efí)" value={form.chavePix} onChange={(e) => setForm((f) => ({ ...f, chavePix: e.target.value }))} />
+            <div className="sm:col-span-2"><Textarea label="Certificado mTLS em base64 — .p12 (só Efí)" rows={2} value={form.certificado} onChange={(e) => setForm((f) => ({ ...f, certificado: e.target.value }))} /></div>
             <div className="sm:col-span-2"><Textarea label="Observações" rows={2} value={form.descricao} onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))} /></div>
           </div>
 

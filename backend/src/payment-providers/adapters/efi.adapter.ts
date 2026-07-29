@@ -1,0 +1,214 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { request as httpsRequest } from 'https';
+import { randomUUID } from 'crypto';
+import {
+  IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, ChargeResult, WebhookResult,
+} from '../interfaces/payment-provider.interface';
+
+// Adapter real da Efí (ex-Gerencianet) — é o único gateway do catálogo cuja
+// API Pix (v2) exige mTLS: certificado .p12 (base64, sem senha — assumido,
+// não há como confirmar isso genericamente) em TODA requisição, inclusive a
+// de obter o token OAuth2. Por isso usa o módulo `https` nativo do Node (com
+// `pfx` no agente) em vez do `fetch` global usado no resto do sistema — fetch/
+// undici não expõe um jeito simples de anexar certificado cliente por
+// requisição sem uma dependência extra. Boleto é uma API totalmente separada
+// (Cobranças v1, sem mTLS) — usa `fetch` normalmente, como os outros adapters.
+@Injectable()
+export class EfiAdapter implements IPaymentProvider {
+  readonly code = 'EFI';
+  private readonly logger = new Logger(EfiAdapter.name);
+
+  private hostPix(credentials: PaymentProviderCredentials): string {
+    return credentials.ambiente === 'Produção' ? 'pix.api.efipay.com.br' : 'pix-h.api.efipay.com.br';
+  }
+
+  private baseCobrancas(credentials: PaymentProviderCredentials): string {
+    return credentials.ambiente === 'Produção' ? 'https://cobrancas.api.efipay.com.br' : 'https://cobrancas-h.api.efipay.com.br';
+  }
+
+  // Requisição HTTPS com certificado cliente (mTLS) — sem cache de token (a
+  // cada chamada refaz o OAuth2); simplificação aceitável dado o volume baixo
+  // de chamadas neste sistema, documentada aqui em vez de escondida.
+  private httpsComCertificado<T>(host: string, method: string, path: string, body: unknown, headers: Record<string, string>, certificadoBase64: string): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const payload = body ? JSON.stringify(body) : undefined;
+      const req = httpsRequest({
+        host,
+        path,
+        method,
+        headers: { ...headers, ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}) },
+        pfx: Buffer.from(certificadoBase64, 'base64'),
+        passphrase: '',
+      }, (res) => {
+        let data = '';
+        res.on('data', (chunk) => { data += chunk; });
+        res.on('end', () => {
+          if ((res.statusCode ?? 0) >= 400) return reject(new Error(`Efí ${method} ${path} → ${res.statusCode}: ${data}`));
+          try { resolve(data ? JSON.parse(data) : ({} as T)); } catch (err) { reject(err as Error); }
+        });
+      });
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+  }
+
+  private async obterTokenPix(credentials: PaymentProviderCredentials): Promise<string> {
+    const auth = Buffer.from(`${credentials.publicKey}:${credentials.secretKey}`).toString('base64');
+    const res = await this.httpsComCertificado<{ access_token: string }>(
+      this.hostPix(credentials), 'POST', '/oauth/token', { grant_type: 'client_credentials' },
+      { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' }, credentials.certificado!,
+    );
+    return res.access_token;
+  }
+
+  private async requestPix<T>(credentials: PaymentProviderCredentials, method: string, path: string, body?: unknown): Promise<T> {
+    const clientId = credentials.publicKey?.trim();
+    const clientSecret = credentials.secretKey?.trim();
+    const certificado = credentials.certificado?.trim();
+    const chave = credentials.chavePix?.trim();
+    if (!clientId || !clientSecret || !certificado || !chave) {
+      this.logger.warn(`[DRY-RUN] Efí sem client_id/client_secret/certificado/chave Pix configurados — ${method} ${path}`);
+      return { txid: `dry_${Date.now()}`, status: 'ATIVA', pixCopiaECola: `00020126360014br.gov.bcb.pix0114dry_${Date.now()}`, loc: { location: 'dry-run' } } as unknown as T;
+    }
+    const token = await this.obterTokenPix(credentials);
+    return this.httpsComCertificado<T>(this.hostPix(credentials), method, path, body, { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, certificado);
+  }
+
+  private async obterTokenCobrancas(credentials: PaymentProviderCredentials): Promise<string> {
+    const auth = Buffer.from(`${credentials.publicKey}:${credentials.secretKey}`).toString('base64');
+    const res = await fetch(`${this.baseCobrancas(credentials)}/v1/authorize`, {
+      method: 'POST', headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) throw new Error(`Efí /v1/authorize → ${res.status}: ${await res.text()}`);
+    const json: any = await res.json();
+    return json.data?.access_token ?? json.access_token;
+  }
+
+  private async requestCobrancas<T>(credentials: PaymentProviderCredentials, method: string, path: string, body?: unknown): Promise<T> {
+    const clientId = credentials.publicKey?.trim();
+    const clientSecret = credentials.secretKey?.trim();
+    if (!clientId || !clientSecret) {
+      this.logger.warn(`[DRY-RUN] Efí sem client_id/client_secret configurados — ${method} ${path}`);
+      return { data: { charge_id: `dry_${Date.now()}`, status: 'waiting', barcode: '00000.00000 00000.000000 00000.000000 0 00000000000000', link: 'https://efipay.com.br/dry-run' } } as unknown as T;
+    }
+    const token = await this.obterTokenCobrancas(credentials);
+    const res = await fetch(`${this.baseCobrancas(credentials)}${path}`, {
+      method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) throw new Error(`Efí ${method} ${path} → ${res.status}: ${await res.text()}`);
+    return res.json() as Promise<T>;
+  }
+
+  // txid do Pix: só alfanumérico, 26 a 35 caracteres (spec Bacen) — nosso
+  // externalReference é um UUID interno, então só remove os hífens (32
+  // caracteres, dentro da faixa válida).
+  private paraTxid(externalReference: string): string {
+    return externalReference.replace(/-/g, '');
+  }
+
+  async createPix(credentials: PaymentProviderCredentials, params: CreateChargeParams): Promise<ChargeResult> {
+    const txid = this.paraTxid(params.externalReference);
+    const documento = params.customerDocument?.replace(/\D/g, '');
+    const cob = await this.requestPix<any>(credentials, 'PUT', `/v2/cob/${txid}`, {
+      calendario: { expiracao: 3600 },
+      ...(documento ? { devedor: documento.length > 11 ? { cnpj: documento, nome: params.customerName } : { cpf: documento, nome: params.customerName } } : {}),
+      valor: { original: params.value.toFixed(2) },
+      chave: credentials.chavePix,
+      solicitacaoPagador: params.description ?? 'Corrida TechDriver',
+    });
+    const location = cob.loc?.location ? (cob.loc.location.startsWith('http') ? cob.loc.location : `https://${cob.loc.location}`) : 'dry_run_qr_base64';
+    return { externalId: cob.txid, status: cob.status, pixQrCode: location, pixPayload: cob.pixCopiaECola };
+  }
+
+  // Cartão exige tokenização client-side (SDK Efí) — mesma limitação honesta
+  // já usada nos outros adapters.
+  async createCreditCard(): Promise<ChargeResult> {
+    throw new Error('Efí: cobrança de cartão requer tokenização client-side (SDK Efí), não coletada por este painel administrativo.');
+  }
+
+  async createDebitCard(): Promise<ChargeResult> {
+    throw new Error('Efí: cobrança de cartão requer tokenização client-side (SDK Efí), não coletada por este painel administrativo.');
+  }
+
+  // API de Cobranças (v1) — produto separado da API Pix, sem mTLS. O endpoint
+  // "one-step" exige endereço e telefone do pagador que este sistema não
+  // coleta em CreateChargeParams — preenchidos com placeholder genérico só
+  // pra satisfazer o schema obrigatório, mesmo espírito do e-mail placeholder
+  // já usado em outros adapters quando falta um dado real.
+  async createBoleto(credentials: PaymentProviderCredentials, params: CreateChargeParams): Promise<ChargeResult> {
+    const documento = params.customerDocument?.replace(/\D/g, '') ?? '';
+    const result = await this.requestCobrancas<any>(credentials, 'POST', '/v1/charge/one-step', {
+      items: [{ name: params.description ?? 'Corrida TechDriver', value: Math.round(params.value * 100), amount: 1 }],
+      payment: {
+        banking_billet: {
+          customer: {
+            name: params.customerName,
+            cpf: documento,
+            email: params.customerEmail || 'sem-email@techdriver.local',
+            phone_number: '11999999999',
+            address: { street: 'Não informado', number: 'S/N', neighborhood: 'Centro', zipcode: '01000000', city: 'São Paulo', complement: '', state: 'SP' },
+          },
+          expire_at: params.dueDate,
+        },
+      },
+    });
+    const data = result.data ?? result;
+    return {
+      externalId: String(data.charge_id),
+      status: data.status,
+      boletoUrl: data.link ?? data.billet_link ?? `https://efipay.com.br/dry-run/${data.charge_id}`,
+      boletoLinhaDigitavel: data.barcode ?? '00000.00000 00000.000000 00000.000000 0 00000000000000',
+    };
+  }
+
+  // Pix Automático (recorrência) é um contrato à parte, com fluxo de adesão
+  // próprio — não modelado neste sistema. Sem nenhum chamador real hoje
+  // (assinatura de motorista fica pra uma fase futura), honesto recusar em
+  // vez de inventar um endpoint não confirmado.
+  async createSubscription(): Promise<ChargeResult> {
+    throw new Error('Efí: assinatura recorrente (Pix Automático) exige um fluxo de adesão contratual separado, não modelado neste sistema ainda.');
+  }
+
+  async getStatus(credentials: PaymentProviderCredentials, externalId: string) {
+    const cob = await this.requestPix<any>(credentials, 'GET', `/v2/cob/${externalId}`);
+    return { status: cob.status, value: Number(cob.valor?.original ?? 0) };
+  }
+
+  // Estorno de Pix exige o endToEndId da transação paga (não o txid) — busca
+  // a cobrança primeiro pra resolver esse identificador, só disponível depois
+  // que o pagamento foi de fato recebido.
+  async refund(credentials: PaymentProviderCredentials, externalId: string) {
+    const cob = await this.requestPix<any>(credentials, 'GET', `/v2/cob/${externalId}`);
+    const e2eId = cob.pix?.[0]?.endToEndId;
+    if (!e2eId) throw new Error('Efí: cobrança ainda sem pagamento confirmado (sem endToEndId) — não é possível estornar.');
+    const valor = cob.pix[0].valor ?? cob.valor?.original;
+    const refundId = randomUUID().replace(/-/g, '').slice(0, 26);
+    const devolucao = await this.requestPix<any>(credentials, 'PUT', `/v2/pix/${e2eId}/devolucao/${refundId}`, { valor: String(valor) });
+    return { status: devolucao.status ?? 'EM_PROCESSAMENTO' };
+  }
+
+  async cancel(credentials: PaymentProviderCredentials, externalId: string) {
+    await this.requestPix(credentials, 'PATCH', `/v2/cob/${externalId}`, { status: 'REMOVIDA_PELO_USUARIO_RECEBEDOR' });
+    return { status: 'REMOVIDA_PELO_USUARIO_RECEBEDOR' };
+  }
+
+  // Efí não assina o payload — a segurança é um hmac fixo anexado como query
+  // string na URL de webhook no momento do cadastro (`?hmac=xyz`), comparado
+  // direto contra o valor salvo (webhookSecret), igual ao modelo já usado
+  // pela Asaas (token direto, sem HMAC sobre o corpo).
+  validateWebhook(credentials: PaymentProviderCredentials, signature: string | undefined): boolean {
+    if (!credentials.webhookSecret || !signature) return false;
+    return signature === credentials.webhookSecret;
+  }
+
+  // Webhook da API Pix só notifica recebimento confirmado (não existe evento
+  // de falha/pendência pro lado do recebedor) — payload documentado como
+  // `{ pix: [{ txid, valor, endToEndId, ... }] }`, possivelmente com mais de
+  // um pix por chamada; tratamos só o primeiro.
+  processWebhook(payload: any): WebhookResult | null {
+    const pix = payload?.pix?.[0];
+    if (!pix?.txid) return null;
+    return { externalId: pix.txid, status: 'APROVADO' };
+  }
+}

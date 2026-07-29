@@ -1,0 +1,61 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { WithdrawalsController } from './withdrawals.controller';
+import { WithdrawalsService } from './withdrawals.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Role } from '../roles/roles.enum';
+
+const allowGuard = { canActivate: () => true };
+const mockSvc = {
+  solicitar: jest.fn(), list: jest.fn(), stats: jest.fn(), marcarEmAnalise: jest.fn(),
+  aprovar: jest.fn(), rejeitar: jest.fn(), processar: jest.fn(), marcarPago: jest.fn(),
+};
+const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
+
+describe('WithdrawalsController', () => {
+  let controller: WithdrawalsController;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [WithdrawalsController],
+      providers: [{ provide: WithdrawalsService, useValue: mockSvc }],
+    })
+      .overrideGuard(JwtAuthGuard).useValue(allowGuard)
+      .overrideGuard(RolesGuard).useValue(allowGuard)
+      .compile();
+
+    controller = module.get(WithdrawalsController);
+    jest.clearAllMocks();
+  });
+
+  it('solicitar repassa dto e user pro service', async () => {
+    mockSvc.solicitar.mockResolvedValue({ id: 's1' });
+    const dto = { driverId: 'mot-1', amount: 100 };
+    const result = await controller.solicitar(dto as any, user);
+    expect(mockSvc.solicitar).toHaveBeenCalledWith(dto, user);
+    expect(result).toEqual({ success: true, message: 'Saque solicitado', data: { id: 's1' } });
+  });
+
+  it('list repassa filtros e paginação', async () => {
+    mockSvc.list.mockResolvedValue({ data: [], meta: {} });
+    await controller.list(user, 't2', undefined, 2, 10);
+    expect(mockSvc.list).toHaveBeenCalledWith(user, 't2', undefined, 2, 10);
+  });
+
+  it('aprovar/rejeitar/processar/pagar repassam id e user', async () => {
+    mockSvc.aprovar.mockResolvedValue({ id: 's1' });
+    mockSvc.rejeitar.mockResolvedValue({ id: 's1' });
+    mockSvc.processar.mockResolvedValue({ id: 's1' });
+    mockSvc.marcarPago.mockResolvedValue({ id: 's1' });
+
+    await controller.aprovar('s1', user);
+    await controller.rejeitar('s1', { motivo: 'x' }, user);
+    await controller.processar('s1', user);
+    await controller.pagar('s1', user);
+
+    expect(mockSvc.aprovar).toHaveBeenCalledWith('s1', user);
+    expect(mockSvc.rejeitar).toHaveBeenCalledWith('s1', 'x', user);
+    expect(mockSvc.processar).toHaveBeenCalledWith('s1', user);
+    expect(mockSvc.marcarPago).toHaveBeenCalledWith('s1', user);
+  });
+});

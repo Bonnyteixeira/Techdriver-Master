@@ -35,6 +35,16 @@ export class CreateTenantPaymentProviderDto {
   @IsString()
   webhookSecret?: string;
 
+  @ApiPropertyOptional({ description: 'Certificado mTLS em base64 (.p12/.pem) — só a Efí exige' })
+  @IsOptional()
+  @IsString()
+  certificado?: string;
+
+  @ApiPropertyOptional({ description: 'Chave Pix registrada na conta — só a Efí exige' })
+  @IsOptional()
+  @IsString()
+  chavePix?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

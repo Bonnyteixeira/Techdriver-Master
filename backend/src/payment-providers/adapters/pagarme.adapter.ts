@@ -1,0 +1,153 @@
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, CreateSubscriptionParams, ChargeResult, WebhookResult,
+} from '../interfaces/payment-provider.interface';
+
+// Adapter real da Pagar.me (Orders API v5) — autentica com Basic auth usando a
+// secretKey como usuário e senha vazia (padrão da API v5, igual usado em
+// IntegrationsService.testGateway pro teste de conectividade da tela de
+// Gateways). Um "order" pode ter vários "payments"; aqui sempre 1:1 com a
+// cobrança (mesmo padrão de granularidade da Asaas/Mercado Pago no sistema).
+@Injectable()
+export class PagarmeAdapter implements IPaymentProvider {
+  readonly code = 'PAGARME';
+  private readonly logger = new Logger(PagarmeAdapter.name);
+  private readonly baseUrl = 'https://api.pagar.me/core/v5';
+
+  private async request<T>(credentials: PaymentProviderCredentials, method: string, path: string, body?: unknown): Promise<T> {
+    const key = credentials.secretKey?.trim();
+    if (!key) {
+      this.logger.warn(`[DRY-RUN] Pagar.me sem secretKey configurada — ${method} ${path}`);
+      return { id: `dry_${Date.now()}`, status: 'pending' } as unknown as T;
+    }
+    const auth = Buffer.from(`${key}:`).toString('base64');
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Pagar.me ${method} ${path} → ${res.status}: ${err}`);
+    }
+    return res.json() as Promise<T>;
+  }
+
+  private customerPayload(params: CreateChargeParams) {
+    const document = params.customerDocument?.replace(/\D/g, '');
+    return {
+      name: params.customerName,
+      email: params.customerEmail || 'sem-email@techdriver.local',
+      document,
+      type: document && document.length > 11 ? 'company' : 'individual',
+    };
+  }
+
+  private async createOrder(credentials: PaymentProviderCredentials, params: CreateChargeParams, paymentMethod: 'pix' | 'boleto' | 'credit_card' | 'debit_card'): Promise<ChargeResult> {
+    const paymentConfig: Record<string, unknown> =
+      paymentMethod === 'pix'
+        ? { pix: { expires_in: 3600 } }
+        : { boleto: { due_at: `${params.dueDate}T23:59:59Z`, instructions: params.description } };
+
+    const order = await this.request<any>(credentials, 'POST', '/orders', {
+      code: params.externalReference,
+      items: [{ amount: Math.round(params.value * 100), description: params.description ?? 'Corrida TechDriver', quantity: 1 }],
+      customer: this.customerPayload(params),
+      payments: [{ payment_method: paymentMethod, [paymentMethod]: paymentConfig[paymentMethod] }],
+    });
+
+    const charge = order.charges?.[0];
+    const result: ChargeResult = { externalId: charge?.id ?? order.id, status: charge?.status ?? order.status };
+    const transaction = charge?.last_transaction;
+    if (paymentMethod === 'pix') {
+      result.pixQrCode = transaction?.qr_code_url ?? 'dry_run_qr_base64';
+      result.pixPayload = transaction?.qr_code ?? `00020126360014br.gov.bcb.pix0114dry_${result.externalId}`;
+    }
+    if (paymentMethod === 'boleto') {
+      result.boletoUrl = transaction?.url ?? `https://api.pagar.me/dry-run/${result.externalId}`;
+      result.boletoLinhaDigitavel = transaction?.line ?? '00000.00000 00000.000000 00000.000000 0 00000000000000';
+    }
+    return result;
+  }
+
+  createPix(credentials: PaymentProviderCredentials, params: CreateChargeParams) {
+    return this.createOrder(credentials, params, 'pix');
+  }
+
+  // Cartão via Orders API exige card_id/token gerado client-side (pagarme.js)
+  // — não coletado por este painel administrativo, mesma limitação honesta já
+  // usada em MercadoPagoAdapter pra cartão.
+  async createCreditCard(): Promise<ChargeResult> {
+    throw new Error('Pagar.me: cobrança de cartão requer token gerado pelo SDK client-side (pagarme.js), não coletado por este painel administrativo.');
+  }
+
+  async createDebitCard(): Promise<ChargeResult> {
+    throw new Error('Pagar.me: cobrança de cartão requer token gerado pelo SDK client-side (pagarme.js), não coletado por este painel administrativo.');
+  }
+
+  createBoleto(credentials: PaymentProviderCredentials, params: CreateChargeParams) {
+    return this.createOrder(credentials, params, 'boleto');
+  }
+
+  async createSubscription(credentials: PaymentProviderCredentials, params: CreateSubscriptionParams): Promise<ChargeResult> {
+    const subscription = await this.request<any>(credentials, 'POST', '/subscriptions', {
+      code: params.externalReference,
+      payment_method: 'boleto',
+      interval: params.cycle === 'WEEKLY' ? 'week' : 'month',
+      interval_count: 1,
+      billing_type: 'prepaid',
+      customer: this.customerPayload(params),
+      items: [{ description: params.description ?? 'Assinatura TechDriver', quantity: 1, pricing_scheme: { price: Math.round(params.value * 100) } }],
+    });
+    return { externalId: subscription.id, status: subscription.status };
+  }
+
+  async getStatus(credentials: PaymentProviderCredentials, externalId: string) {
+    const charge = await this.request<any>(credentials, 'GET', `/charges/${externalId}`);
+    return { status: charge.status, value: Number(charge.amount) / 100 };
+  }
+
+  async refund(credentials: PaymentProviderCredentials, externalId: string) {
+    const result = await this.request<{ status: string }>(credentials, 'DELETE', `/charges/${externalId}`);
+    return { status: result?.status ?? 'canceled' };
+  }
+
+  async cancel(credentials: PaymentProviderCredentials, externalId: string) {
+    const result = await this.request<{ status: string }>(credentials, 'DELETE', `/charges/${externalId}`);
+    return { status: result?.status ?? 'canceled' };
+  }
+
+  // Levantamento em docs.pagar.me (referência da Orders API, visão geral de
+  // Webhooks e a página de IP Allowlist) não encontrou nenhum mecanismo de
+  // assinatura de payload documentado pra webhooks do Core API v5 — o objeto
+  // de webhook expõe só url/event/status/attempts, sem campo de secret; e
+  // "IP Allowlist" ali é sobre quem pode CHAMAR a API deles (entrada), não
+  // sobre os IPs de saída de quem envia o webhook. Sem um esquema real pra
+  // validar, a segurança de fato é a própria URL de callback por tenant
+  // (`.../webhooks/pagarme/:tenantPaymentProviderId`, um UUID nunca exposto
+  // fora do painel admin) — mesmo modelo que o resto do sistema já usa em vez
+  // de um token global único. Fingir um HMAC aqui rejeitaria 100% dos
+  // webhooks reais pra sempre (fail-closed silencioso); se a Pagar.me vier a
+  // documentar um esquema de assinatura no futuro, é só endurecer isto aqui.
+  validateWebhook(_credentials: PaymentProviderCredentials, _signature: string | undefined): boolean {
+    return true;
+  }
+
+  processWebhook(payload: any): WebhookResult | null {
+    const charge = payload?.data;
+    if (!charge?.id) return null;
+    const statusMap: Record<string, WebhookResult['status']> = {
+      paid: 'APROVADO',
+      processing: 'PENDENTE',
+      pending: 'PENDENTE',
+      failed: 'RECUSADO',
+      canceled: 'CANCELADO',
+      chargeback: 'ESTORNADO',
+      overpaid: 'APROVADO',
+    };
+    const eventStatus: string | undefined = charge.status ?? (payload.type as string | undefined)?.split('.')[1];
+    const status = statusMap[eventStatus ?? ''];
+    if (!status) return null;
+    return { externalId: charge.id, externalReference: charge.order?.code ?? charge.code, status };
+  }
+}

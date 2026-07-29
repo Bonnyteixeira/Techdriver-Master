@@ -42,7 +42,10 @@ function validateEnv(): void {
 
 async function bootstrap() {
   validateEnv();
-  const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
+  // rawBody:true expõe req.rawBody (Buffer) sem afetar o parsing normal de
+  // @Body() — necessário pra validar assinatura HMAC de webhooks que assinam
+  // os bytes exatos do corpo (Stripe/Pagar.me), não o JSON reparseado.
+  const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'], rawBody: true });
 
   app.use(helmet());
   app.use(compression());

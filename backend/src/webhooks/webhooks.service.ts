@@ -99,6 +99,7 @@ export class WebhooksService {
     const credentials = {
       ambiente: provider.ambiente, publicKey: provider.publicKey, secretKey: provider.secretKey,
       accessToken: provider.accessToken, webhookSecret: provider.webhookSecret,
+      certificado: provider.certificado, chavePix: provider.chavePix,
     };
 
     if (!adapter.validateWebhook(credentials, signatureHeader)) {

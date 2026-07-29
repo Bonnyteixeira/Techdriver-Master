@@ -1,6 +1,7 @@
-import { Controller, Post, Body, Headers, Param, UnauthorizedException, HttpCode } from '@nestjs/common';
+import { Controller, Post, Body, Headers, Param, Query, Req, UnauthorizedException, HttpCode, RawBodyRequest } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Request } from 'express';
 import { WebhooksService, AsaasWebhookPayload } from './webhooks.service';
 import { Public } from '../auth/decorators/public.decorator';
 
@@ -40,20 +41,38 @@ export class WebhooksController {
   @Public()
   @Post(':provider/:tenantPaymentProviderId')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Receber webhook de um gateway configurado por um tenant (Asaas, Mercado Pago, ...)' })
+  @ApiOperation({ summary: 'Receber webhook de um gateway configurado por um tenant (Asaas, Mercado Pago, Pagar.me, Stripe, PagBank, Efí)' })
   async provider(
     @Param('provider') _provider: string,
     @Param('tenantPaymentProviderId') tenantPaymentProviderId: string,
     @Body() payload: unknown,
+    @Req() req: RawBodyRequest<Request>,
     @Headers('x-signature') xSignature: string | undefined,
     @Headers('x-request-id') xRequestId: string | undefined,
     @Headers('asaas-access-token') asaasToken: string | undefined,
+    @Headers('stripe-signature') stripeSignature: string | undefined,
+    @Headers('x-authenticity-token') pagbankToken: string | undefined,
+    @Query('hmac') efiHmac: string | undefined,
   ) {
-    // Mercado Pago valida com x-signature+x-request-id+data.id combinados; Asaas
-    // com o header de token direto — o adapter certo sabe interpretar o que
-    // chegar aqui (ver AsaasAdapter/MercadoPagoAdapter.validateWebhook).
+    // Cada gateway manda seu próprio header (ou query param) distintivo de
+    // assinatura — dá pra escolher o formato certo só olhando qual chegou,
+    // sem precisar saber o fornecedor aqui (quem resolve o adapter de verdade
+    // é o tenant_payment_provider_id, no service). Stripe/PagBank assinam os
+    // bytes crus do corpo (HMAC sobre rawBody), não o JSON reparseado — exige
+    // rawBody:true habilitado em main.ts. Efí manda um hmac fixo na query
+    // string da URL cadastrada, não um header. Pagar.me não manda nenhuma
+    // assinatura (v5 não documenta esse mecanismo — ver
+    // PagarmeAdapter.validateWebhook); `signature` fica undefined e o adapter
+    // aceita de qualquer forma, contando com a URL por tenant.
+    const rawBody = req.rawBody?.toString('utf8') ?? '';
     const body = payload as { data?: { id?: string } };
-    const signature = asaasToken ?? (xSignature ? `${xSignature}|${xRequestId ?? ''}|${body?.data?.id ?? ''}` : undefined);
+    let signature: string | undefined;
+    if (asaasToken) signature = asaasToken;
+    else if (stripeSignature) signature = `${stripeSignature}|${rawBody}`;
+    else if (pagbankToken) signature = `${pagbankToken}|${rawBody}`;
+    else if (efiHmac) signature = efiHmac;
+    else if (xSignature) signature = `${xSignature}|${xRequestId ?? ''}|${body?.data?.id ?? ''}`;
+
     await this.webhooksService.handleProvider(tenantPaymentProviderId, payload, signature);
     return { received: true };
   }

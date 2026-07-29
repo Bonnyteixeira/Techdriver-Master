@@ -42,3 +42,6 @@ backend/coverage
 *.sw?
 ---
 docker-compose.override.yml
+
+# Expo (mobile)
+mobile/.expo/

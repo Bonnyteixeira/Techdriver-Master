@@ -5,6 +5,10 @@ import { TenantPaymentProvider } from './entities/tenant-payment-provider.entity
 import { PaymentRoutingRule } from './entities/payment-routing-rule.entity';
 import { AsaasAdapter } from './adapters/asaas.adapter';
 import { MercadoPagoAdapter } from './adapters/mercado-pago.adapter';
+import { PagarmeAdapter } from './adapters/pagarme.adapter';
+import { StripeAdapter } from './adapters/stripe.adapter';
+import { PagBankAdapter } from './adapters/pagbank.adapter';
+import { EfiAdapter } from './adapters/efi.adapter';
 import { PaymentProviderRegistry } from './payment-provider.registry';
 import { PaymentRouterService } from './payment-router.service';
 import { TenantPaymentProvidersService } from './tenant-payment-providers.service';
@@ -20,7 +24,7 @@ import { IntegrationsModule } from '../integrations/integrations.module';
     IntegrationsModule,
   ],
   controllers: [TenantPaymentProvidersController, PaymentRoutingRulesController, PaymentProvidersCatalogController],
-  providers: [AsaasAdapter, MercadoPagoAdapter, PaymentProviderRegistry, PaymentRouterService, TenantPaymentProvidersService, PaymentRoutingRulesService],
+  providers: [AsaasAdapter, MercadoPagoAdapter, PagarmeAdapter, StripeAdapter, PagBankAdapter, EfiAdapter, PaymentProviderRegistry, PaymentRouterService, TenantPaymentProvidersService, PaymentRoutingRulesService],
   exports: [PaymentRouterService, PaymentProviderRegistry, AsaasAdapter],
 })
 export class PaymentProvidersModule {}

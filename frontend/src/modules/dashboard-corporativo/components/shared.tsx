@@ -67,24 +67,24 @@ export const StatCardGrande: React.FC<{
   actions?: React.ReactNode;
   helpKey?: string;
 }> = ({ icon, label, value, sub, trend, accent = "#0055FF", actions, helpKey }) => (
-  <div className="min-w-0 rounded-2xl border border-neutral-800 bg-neutral-900 p-3.5 shadow-lg">
+  <div className="min-w-0 rounded-xl border border-neutral-800 bg-neutral-900 p-2.5 shadow-lg">
     <div className="flex items-start justify-between gap-2">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${accent}1A`, color: accent }}>
+      <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${accent}1A`, color: accent }}>
         {icon}
       </div>
       {trend && (
-        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${trend.positivo !== false ? "border-emerald-800/40 bg-emerald-500/10 text-emerald-300" : "border-red-800/40 bg-red-500/10 text-red-300"}`}>
+        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${trend.positivo !== false ? "border-emerald-800/40 bg-emerald-500/10 text-emerald-300" : "border-red-800/40 bg-red-500/10 text-red-300"}`}>
           {trend.positivo !== false ? "+" : ""}{trend.value.toFixed(1)}%
         </span>
       )}
     </div>
-    <div className="mt-1.5 flex min-w-0 items-center gap-1">
-      <p className="min-w-0 truncate text-[11px] uppercase tracking-[0.1em] text-neutral-500">{label}</p>
+    <div className="mt-1 flex min-w-0 items-center gap-1">
+      <p className="min-w-0 truncate text-[10px] uppercase tracking-[0.1em] text-neutral-500">{label}</p>
       {helpKey && <GlobalHelp helpKey={helpKey} />}
     </div>
-    <p className="min-w-0 break-words text-xl font-bold leading-tight text-white">{value}</p>
-    {sub && <p className="mt-0.5 min-w-0 truncate text-[11px] text-neutral-500">{sub}</p>}
-    {actions && <div className="mt-1.5">{actions}</div>}
+    <p className="min-w-0 break-words text-base font-bold leading-tight text-white">{value}</p>
+    {sub && <p className="mt-0.5 min-w-0 truncate text-[10px] text-neutral-500">{sub}</p>}
+    {actions && <div className="mt-1">{actions}</div>}
   </div>
 );
 

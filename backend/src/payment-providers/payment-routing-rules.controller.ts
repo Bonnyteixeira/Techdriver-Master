@@ -1,6 +1,7 @@
-import { Controller, Get, Put, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { PaymentRoutingRulesService, RoteamentoFinanceiro } from './payment-routing-rules.service';
+import { PaymentRoutingRulesService } from './payment-routing-rules.service';
+import { UpsertRoutingRuleDto } from './dto/upsert-routing-rule.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -24,15 +25,22 @@ export class PaymentRoutingRulesController {
 
   @Get()
   @ApiQuery({ name: 'tenantId', required: false })
-  async get(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
-    const data = await this.svc.get(this.resolveScope(user, tenantId));
+  async list(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.list(this.resolveScope(user, tenantId));
     return { success: true, data };
   }
 
-  @Put()
+  @Post()
   @ApiQuery({ name: 'tenantId', required: false })
-  async update(@CurrentUser() user: { role: string; tenantId?: string | null }, @Body() patch: Partial<RoteamentoFinanceiro>, @Query('tenantId') tenantId?: string) {
-    const data = await this.svc.update(this.resolveScope(user, tenantId), patch);
+  async upsert(@CurrentUser() user: { role: string; tenantId?: string | null }, @Body() dto: UpsertRoutingRuleDto, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.upsert(this.resolveScope(user, tenantId), dto);
     return { success: true, data };
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async remove(@Param('id', ParseUUIDPipe) id: string) {
+    await this.svc.remove(id);
+    return { success: true };
   }
 }

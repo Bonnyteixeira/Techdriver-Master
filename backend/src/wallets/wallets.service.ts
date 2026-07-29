@@ -4,6 +4,9 @@ import { Repository } from 'typeorm';
 import { Wallet, WalletOwnerType } from './entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from './entities/wallet-transaction.entity';
 import { WithdrawDto } from './dto/withdraw.dto';
+import { AdjustBalanceDto } from './dto/adjust-balance.dto';
+import { BlockBalanceDto } from './dto/block-balance.dto';
+import { ReleaseBalanceDto } from './dto/release-balance.dto';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -12,6 +15,7 @@ import { MASTER_ROLES, Role } from '../roles/roles.enum';
 export interface RequestingUser {
   tenantId?: string;
   role: Role;
+  sub?: string;
 }
 
 @Injectable()
@@ -147,5 +151,156 @@ export class WalletsService {
     }
 
     return saved;
+  }
+
+  // ─── Gestão Operacional — submódulo Carteiras ──────────────────────────
+
+  // amount positivo credita, negativo debita — operação administrativa (ex.:
+  // correção de um erro de cálculo de comissão), sempre com motivo obrigatório
+  // e auditada, diferente de credit()/withdraw() que representam movimento
+  // financeiro real (comissão de corrida, saque).
+  async ajustarSaldo(dto: AdjustBalanceDto, requester: RequestingUser): Promise<WalletTransaction> {
+    const wallet = await this.walletRepo.findOne({ where: { id: dto.walletId } });
+    if (!wallet) throw new NotFoundException('Carteira não encontrada');
+    this.assertTenantAccess(wallet, requester);
+    const novoSaldo = Number(wallet.balance) + dto.amount;
+    if (novoSaldo < 0) throw new BadRequestException('Ajuste deixaria o saldo negativo');
+
+    await this.walletRepo.update(wallet.id, { balance: novoSaldo });
+    const tx = await this.txRepo.save(this.txRepo.create({
+      walletId: wallet.id, tenantId: wallet.tenantId,
+      type: dto.amount >= 0 ? TransactionType.CREDITO : TransactionType.DEBITO,
+      amount: Math.abs(dto.amount), status: TransactionStatus.CONCLUIDO,
+      description: `Ajuste manual: ${dto.motivo}`,
+    }));
+
+    void this.auditLogsService.log({
+      tenantId: wallet.tenantId, userId: requester.sub, action: 'WALLET_AJUSTE', resource: 'wallet_transactions',
+      resourceId: tx.id, metadata: { walletId: wallet.id, amount: dto.amount, motivo: dto.motivo },
+    });
+    return tx;
+  }
+
+  async bloquearSaldo(dto: BlockBalanceDto, requester: RequestingUser): Promise<Wallet> {
+    const wallet = await this.walletRepo.findOne({ where: { id: dto.walletId } });
+    if (!wallet) throw new NotFoundException('Carteira não encontrada');
+    this.assertTenantAccess(wallet, requester);
+    if (Number(wallet.balance) < dto.amount) throw new BadRequestException('Saldo disponível insuficiente pra bloquear');
+
+    await this.walletRepo.update(wallet.id, {
+      balance: Number(wallet.balance) - dto.amount,
+      balanceBlocked: Number(wallet.balanceBlocked) + dto.amount,
+    });
+    void this.auditLogsService.log({
+      tenantId: wallet.tenantId, userId: requester.sub, action: 'WALLET_BLOQUEIO', resource: 'wallets',
+      resourceId: wallet.id, metadata: { amount: dto.amount, motivo: dto.motivo },
+    });
+    return (await this.walletRepo.findOne({ where: { id: wallet.id } }))!;
+  }
+
+  async liberarSaldo(dto: ReleaseBalanceDto, requester: RequestingUser): Promise<Wallet> {
+    const wallet = await this.walletRepo.findOne({ where: { id: dto.walletId } });
+    if (!wallet) throw new NotFoundException('Carteira não encontrada');
+    this.assertTenantAccess(wallet, requester);
+    if (Number(wallet.balanceBlocked) < dto.amount) throw new BadRequestException('Saldo bloqueado insuficiente pra liberar');
+
+    await this.walletRepo.update(wallet.id, {
+      balance: Number(wallet.balance) + dto.amount,
+      balanceBlocked: Number(wallet.balanceBlocked) - dto.amount,
+    });
+    void this.auditLogsService.log({
+      tenantId: wallet.tenantId, userId: requester.sub, action: 'WALLET_LIBERACAO', resource: 'wallets',
+      resourceId: wallet.id, metadata: { amount: dto.amount },
+    });
+    return (await this.walletRepo.findOne({ where: { id: wallet.id } }))!;
+  }
+
+  // Campos extras da tela "Carteira Motorista" que não vivem na tabela wallets
+  // — computados a partir do histórico de transações.
+  async resumoCarteiraMotorista(driverId: string, requester: RequestingUser): Promise<{
+    wallet: Wallet; totalRecebido: number; totalSacado: number; ultimoSaque: Date | null;
+  }> {
+    const wallet = await this.walletRepo.findOne({ where: { ownerId: driverId } });
+    if (!wallet) throw new NotFoundException('Carteira não encontrada');
+    this.assertTenantAccess(wallet, requester);
+
+    const [recebido, sacado, ultimo] = await Promise.all([
+      this.txRepo.createQueryBuilder('tx')
+        .where('tx.wallet_id = :id', { id: wallet.id })
+        .andWhere('tx.type IN (:...tipos)', { tipos: [TransactionType.CREDITO, TransactionType.COMISSAO] })
+        .andWhere('tx.status = :status', { status: TransactionStatus.CONCLUIDO })
+        .select('COALESCE(SUM(tx.amount),0)', 'total').getRawOne(),
+      this.txRepo.createQueryBuilder('tx')
+        .where('tx.wallet_id = :id', { id: wallet.id })
+        .andWhere('tx.type = :tipo', { tipo: TransactionType.SAQUE })
+        .andWhere('tx.status = :status', { status: TransactionStatus.CONCLUIDO })
+        .select('COALESCE(SUM(tx.amount),0)', 'total').getRawOne(),
+      this.txRepo.createQueryBuilder('tx')
+        .where('tx.wallet_id = :id', { id: wallet.id })
+        .andWhere('tx.type = :tipo', { tipo: TransactionType.SAQUE })
+        .andWhere('tx.status = :status', { status: TransactionStatus.CONCLUIDO })
+        .orderBy('tx.created_at', 'DESC').limit(1).select('tx.created_at', 'createdAt').getRawOne(),
+    ]);
+
+    return {
+      wallet, totalRecebido: Number(recebido?.total ?? 0), totalSacado: Number(sacado?.total ?? 0),
+      ultimoSaque: ultimo?.createdAt ?? null,
+    };
+  }
+
+  // Carteira Franquia: saldo da carteira TENANT + receita total de corridas +
+  // repasses feitos aos motoristas + royalty pago à Matriz, todos no tenant.
+  async resumoFranquia(tenantId: string, requester: RequestingUser): Promise<{
+    saldo: number; receitaTotal: number; repasses: number; royalties: number;
+  }> {
+    if (!MASTER_ROLES.includes(requester.role) && requester.tenantId !== tenantId) {
+      throw new ForbiddenException('Acesso negado a dados financeiros de outro tenant');
+    }
+    const wallet = await this.walletRepo.findOne({ where: { ownerId: tenantId, ownerType: WalletOwnerType.TENANT } });
+    const manager = this.walletRepo.manager;
+
+    const [receitaRow] = await manager.query(
+      `SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE tenant_id = $1 AND status = 'APROVADO'`,
+      [tenantId],
+    );
+    const [repassesRow] = await manager.query(
+      `SELECT COALESCE(SUM(amount),0) AS total FROM wallet_transactions WHERE tenant_id = $1 AND type IN ('CREDITO','COMISSAO') AND status = 'CONCLUIDO'`,
+      [tenantId],
+    );
+    const [royaltiesRow] = await manager.query(
+      `SELECT COALESCE(SUM(amount),0) AS total FROM wallet_transactions WHERE tenant_id = $1 AND type = 'ROYALTY' AND status = 'CONCLUIDO'`,
+      [tenantId],
+    );
+
+    return {
+      saldo: Number(wallet?.balance ?? 0),
+      receitaTotal: Number(receitaRow?.total ?? 0),
+      repasses: Number(repassesRow?.total ?? 0),
+      royalties: Number(royaltiesRow?.total ?? 0),
+    };
+  }
+
+  // Carteira Matriz: agregado de toda a rede — receita da plataforma (comissão
+  // retida em cada corrida), royalties recebidos das franquias e mensalidades
+  // de plataforma (FranchiseeRoyalty.monthlyFee dos contratos ativos).
+  async resumoMatriz(requester: RequestingUser): Promise<{ receitaPlataforma: number; royalties: number; mensalidades: number }> {
+    if (!MASTER_ROLES.includes(requester.role)) {
+      throw new ForbiddenException('Carteira da Matriz é restrita a papéis de Matriz');
+    }
+    const manager = this.walletRepo.manager;
+    const [receitaRow] = await manager.query(
+      `SELECT COALESCE(SUM(platform_fee),0) AS total FROM payments WHERE status = 'APROVADO'`,
+    );
+    const [royaltiesRow] = await manager.query(
+      `SELECT COALESCE(SUM(amount),0) AS total FROM wallet_transactions WHERE type = 'ROYALTY' AND status = 'CONCLUIDO'`,
+    );
+    const [mensalidadesRow] = await manager.query(
+      `SELECT COALESCE(SUM(monthly_fee),0) AS total FROM franchisee_royalties WHERE active = true`,
+    );
+    return {
+      receitaPlataforma: Number(receitaRow?.total ?? 0),
+      royalties: Number(royaltiesRow?.total ?? 0),
+      mensalidades: Number(mensalidadesRow?.total ?? 0),
+    };
   }
 }

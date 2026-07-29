@@ -232,28 +232,28 @@ const DashboardCorporativo: React.FC = () => {
 
       <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 print:hidden">
         {podeVer({ masterOnly: true }) && (
-          <button onClick={() => navigate("/franquias/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Plus size={13} /> Nova Franquia</button>
+          <button onClick={() => navigate("/franquias/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#0047DD] bg-[#0055FF] px-3 py-1.5 text-xs font-semibold text-white shadow-[0_0_10px_#3C82FFAA] transition-all duration-200"><Plus size={13} /> Nova Franquia</button>
         )}
         {!rede.isMaster && podeVer({ moduleId: "motoristas" }) && (
-          <button onClick={() => navigate("/motoristas/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><UserPlus size={13} /> Novo Motorista</button>
+          <button onClick={() => navigate("/motoristas/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-300 transition-all duration-200 hover:border-[#0047DD] hover:bg-[#0055FF] hover:text-white"><UserPlus size={13} /> Novo Motorista</button>
         )}
         {!rede.isMaster && podeVer({ moduleId: "veiculos" }) && (
-          <button onClick={() => navigate("/veiculos/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><CarFront size={13} /> Novo Veículo</button>
+          <button onClick={() => navigate("/veiculos/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-300 transition-all duration-200 hover:border-[#0047DD] hover:bg-[#0055FF] hover:text-white"><CarFront size={13} /> Novo Veículo</button>
         )}
         {podeVer({ moduleId: "recursos-humanos" }) && (
-          <button onClick={() => navigate("/recursos-humanos/funcionarios/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><UserPlus size={13} /> Novo Funcionário</button>
+          <button onClick={() => navigate("/recursos-humanos/funcionarios/novo")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-300 transition-all duration-200 hover:border-[#0047DD] hover:bg-[#0055FF] hover:text-white"><UserPlus size={13} /> Novo Funcionário</button>
         )}
         {podeVer({ moduleId: "marketing-promocoes" }) && (
-          <button onClick={() => navigate("/cupons/campanhas")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Megaphone size={13} /> Nova Campanha</button>
+          <button onClick={() => navigate("/cupons/campanhas")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-300 transition-all duration-200 hover:border-[#0047DD] hover:bg-[#0055FF] hover:text-white"><Megaphone size={13} /> Nova Campanha</button>
         )}
         {podeVer({ moduleId: "marketplace" }) && (
-          <button onClick={() => navigate("/marketplace/parceiros")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><Handshake size={13} /> Novo Parceiro</button>
+          <button onClick={() => navigate("/marketplace/parceiros")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-300 transition-all duration-200 hover:border-[#0047DD] hover:bg-[#0055FF] hover:text-white"><Handshake size={13} /> Novo Parceiro</button>
         )}
         {podeVer({ moduleId: "analytics" }) && (
-          <button onClick={() => navigate("/analytics")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><BarChart3 size={13} /> Abrir Analytics</button>
+          <button onClick={() => navigate("/analytics")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-300 transition-all duration-200 hover:border-[#0047DD] hover:bg-[#0055FF] hover:text-white"><BarChart3 size={13} /> Abrir Analytics</button>
         )}
         {podeVer({ masterOnly: true }) && (
-          <button onClick={() => navigate("/plataforma-integracoes")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700"><ServerCog size={13} /> Plataforma & Integrações</button>
+          <button onClick={() => navigate("/plataforma-integracoes")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-300 transition-all duration-200 hover:border-[#0047DD] hover:bg-[#0055FF] hover:text-white"><ServerCog size={13} /> Plataforma & Integrações</button>
         )}
       </div>
 
@@ -299,36 +299,36 @@ const DashboardCorporativo: React.FC = () => {
       <RedeVisaoBar />
 
       {/* Cards Estratégicos */}
-      <div className={`grid grid-cols-2 gap-3 ${rede.isMaster ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
-        <StatCardGrande icon={<Car size={20} />} label="Motoristas Ativos" value={loadingPrincipal ? "—" : dados!.motoristasAtivos} sub={loadingPrincipal ? undefined : `${dados!.motoristasOnline} online agora`} accent="#0055FF" helpKey="dashboard_corporativo.motoristas_ativos" />
-        <StatCardGrande icon={<Users size={20} />} label="Passageiros Ativos" value={loadingPrincipal ? "—" : dados!.passageirosAtivos} accent="#A855F7" helpKey="dashboard_corporativo.passageiros_ativos" />
+      <div className={`grid grid-cols-2 gap-2.5 ${rede.isMaster ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
+        <StatCardGrande icon={<Car size={16} />} label="Motoristas Ativos" value={loadingPrincipal ? "—" : dados!.motoristasAtivos} sub={loadingPrincipal ? undefined : `${dados!.motoristasOnline} online agora`} accent="#0055FF" helpKey="dashboard_corporativo.motoristas_ativos" />
+        <StatCardGrande icon={<Users size={16} />} label="Passageiros Ativos" value={loadingPrincipal ? "—" : dados!.passageirosAtivos} accent="#A855F7" helpKey="dashboard_corporativo.passageiros_ativos" />
         {rede.isMaster ? (
-          <StatCardGrande icon={<MapPin size={20} />} label="Cidades Operando" value={loadingPrincipal ? "—" : cidStats!.ativas} sub={loadingPrincipal ? undefined : `${cidStats!.total} cadastradas`} accent="#00C896" />
+          <StatCardGrande icon={<MapPin size={16} />} label="Cidades Operando" value={loadingPrincipal ? "—" : cidStats!.ativas} sub={loadingPrincipal ? undefined : `${cidStats!.total} cadastradas`} accent="#00C896" />
         ) : (
           <StatCardGrande
-            icon={<Star size={20} />} label="Avaliação Média" accent="#FBBF24"
+            icon={<Star size={16} />} label="Avaliação Média" accent="#FBBF24"
             value={loadingFranquia ? "—" : franchiseeStats ? franchiseeStats.avaliacaoMedia.toFixed(1) : "—"}
             sub="média de motoristas e passageiros"
           />
         )}
         {rede.isMaster && (
-          <StatCardGrande icon={<Building2 size={20} />} label="Franquias Ativas" value={rede.tenantsLoading ? "—" : rede.tenants.filter((t) => t.status === "ATIVO").length} sub={`${rede.tenants.length} no total`} accent="#F59E0B" helpKey="dashboard_corporativo.franquias_ativas" />
+          <StatCardGrande icon={<Building2 size={16} />} label="Franquias Ativas" value={rede.tenantsLoading ? "—" : rede.tenants.filter((t) => t.status === "ATIVO").length} sub={`${rede.tenants.length} no total`} accent="#F59E0B" helpKey="dashboard_corporativo.franquias_ativas" />
         )}
       </div>
 
       {/* Cards Operacionais */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
         <StatCardGrande
-          icon={<Clock size={20} />} label="Motoristas Pendentes" value={loadingPrincipal ? "—" : motStats!.pendentes} accent="#F59E0B"
+          icon={<Clock size={16} />} label="Motoristas Pendentes" value={loadingPrincipal ? "—" : motStats!.pendentes} accent="#F59E0B"
           actions={<button onClick={() => navigate("/motoristas/aprovacoes")} className="text-xs font-semibold text-[#3C82FF] hover:underline">Analisar Cadastros →</button>}
         />
         <StatCardGrande
-          icon={<Car size={20} />} label="Corridas Hoje" value={loadingPrincipal ? "—" : dados!.corridasHoje}
+          icon={<Car size={16} />} label="Corridas Hoje" value={loadingPrincipal ? "—" : dados!.corridasHoje}
           sub={loadingPrincipal ? undefined : `${corridasStats?.emAndamento ?? 0} em andamento agora`} accent="#0055FF"
         />
-        <StatCardGrande icon={<DollarSign size={20} />} label="Faturamento Mensal" value={loadingPrincipal ? "—" : fmtBRL(dados!.receitaBruta)} accent="#22C55E" />
+        <StatCardGrande icon={<DollarSign size={16} />} label="Faturamento Mensal" value={loadingPrincipal ? "—" : fmtBRL(dados!.receitaBruta)} accent="#22C55E" />
         <StatCardGrande
-          icon={crescimento && crescimento.percentual != null && crescimento.percentual < 0 ? <TrendingDown size={20} /> : <TrendingUp size={20} />}
+          icon={crescimento && crescimento.percentual != null && crescimento.percentual < 0 ? <TrendingDown size={16} /> : <TrendingUp size={16} />}
           label={rede.isMaster ? "Crescimento da Rede" : "Crescimento da Franquia"} value={crescimento?.percentual != null ? `${crescimento.percentual >= 0 ? "+" : ""}${crescimento.percentual.toFixed(1)}%` : "—"}
           sub="vs. mês anterior" trend={crescimento?.percentual != null ? { value: crescimento.percentual, positivo: crescimento.percentual >= 0 } : null}
           accent={crescimento?.percentual != null && crescimento.percentual < 0 ? "#EF4444" : "#22C55E"}
@@ -361,6 +361,8 @@ const DashboardCorporativo: React.FC = () => {
         <SectionCard
           title="Corridas"
           helpKey="dashboard_corporativo.corridas"
+          collapsible
+          defaultOpen
           actions={<SeletorPeriodo opcoes={[{ value: "HORA", label: "Por Hora" }, { value: "DIA", label: "Por Dia" }, { value: "SEMANA", label: "Por Semana" }, { value: "MES", label: "Por Mês" }]} valor={corridasGranularidade} onChange={(v) => setCorridasGranularidade(v as GranularidadeCorridas)} />}
         >
           {loadingCorridasGran ? <Carregando /> : <MiniBarChart data={corridasGranDados} formatValue={(v) => `${v}`} />}
@@ -369,6 +371,8 @@ const DashboardCorporativo: React.FC = () => {
         <SectionCard
           title="Receita"
           helpKey="dashboard_corporativo.receita"
+          collapsible
+          defaultOpen
           actions={<SeletorPeriodo opcoes={[{ value: "DIARIA", label: "Diária" }, { value: "SEMANAL", label: "Semanal" }, { value: "MENSAL", label: "Mensal" }, ...(rede.isMaster ? [{ value: "FRANQUIA", label: "Por Franquia" }] : [])]} valor={receitaGranularidade} onChange={(v) => setReceitaGranularidade(v as GranularidadeReceita | "FRANQUIA")} />}
         >
           {receitaGranularidade === "FRANQUIA"
@@ -528,12 +532,12 @@ const DashboardCorporativo: React.FC = () => {
 
       {/* Resumo Financeiro */}
       <SectionCard title="Resumo Financeiro">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-          <StatCardGrande icon={<Landmark size={18} />} label="Receita do Mês" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaMes) : "—"} accent="#22C55E" />
-          <StatCardGrande icon={<Receipt size={18} />} label="Receita Ontem" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaOntem) : "—"} accent="#0055FF" />
-          <StatCardGrande icon={<Wallet size={18} />} label="Receita Hoje" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaHoje) : "—"} accent="#3C82FF" />
-          <StatCardGrande icon={<CreditCard size={18} />} label="Ticket Médio" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.ticketMedio) : "—"} accent="#A855F7" helpKey="dashboard_corporativo.ticket_medio" />
-          <StatCardGrande icon={<Car size={18} />} label="Receita por Corrida" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaPorCorrida) : "—"} accent="#F59E0B" />
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-5">
+          <StatCardGrande icon={<Landmark size={16} />} label="Receita do Mês" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaMes) : "—"} accent="#22C55E" />
+          <StatCardGrande icon={<Receipt size={16} />} label="Receita Ontem" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaOntem) : "—"} accent="#0055FF" />
+          <StatCardGrande icon={<Wallet size={16} />} label="Receita Hoje" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaHoje) : "—"} accent="#3C82FF" />
+          <StatCardGrande icon={<CreditCard size={16} />} label="Ticket Médio" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.ticketMedio) : "—"} accent="#A855F7" helpKey="dashboard_corporativo.ticket_medio" />
+          <StatCardGrande icon={<Car size={16} />} label="Receita por Corrida" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaPorCorrida) : "—"} accent="#F59E0B" />
         </div>
       </SectionCard>
     </div>

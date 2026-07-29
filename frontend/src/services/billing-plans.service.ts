@@ -15,7 +15,7 @@ export interface BillingPlan {
   updatedAt?: string;
 }
 
-export type SubscriptionStatus = "ATIVO" | "INATIVO" | "EXPIRADO" | "CANCELADO";
+export type SubscriptionStatus = "ATIVO" | "INATIVO" | "EXPIRADO" | "CANCELADO" | "INADIMPLENTE";
 export type SubscriptionPaymentMethod = "A_VISTA" | "DEBITO" | "CREDITO" | "PARCELADO";
 
 export interface DriverSubscription {
@@ -37,7 +37,7 @@ export interface SubscriptionWithDetails extends DriverSubscription {
   billingType: BillingType;
 }
 
-export type DiariaStatus = "PAGA" | "PENDENTE";
+export type DiariaStatus = "PAGA" | "PENDENTE" | "ATRASADA";
 
 export interface DiariaPagamento {
   id: string;
@@ -101,6 +101,16 @@ export const billingPlansService = {
   async listarAssinaturas(tenantId?: string): Promise<SubscriptionWithDetails[]> {
     const { data } = await api.get(`/billing-plans/subscriptions`, { params: { tenantId } });
     return data.data ?? [];
+  },
+
+  async renovarAssinatura(id: string, expiresAt?: string): Promise<DriverSubscription> {
+    const { data } = await api.patch(`/billing-plans/subscriptions/${id}/renovar`, { expiresAt });
+    return data.data;
+  },
+
+  async cancelarAssinatura(id: string): Promise<DriverSubscription> {
+    const { data } = await api.patch(`/billing-plans/subscriptions/${id}/cancelar`);
+    return data.data;
   },
 
   async listarDiarias(tenantId?: string, status?: DiariaStatus): Promise<DiariaPagamento[]> {

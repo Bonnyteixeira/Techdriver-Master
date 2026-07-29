@@ -5,6 +5,7 @@ export enum SubscriptionStatus {
   INATIVO = 'INATIVO',
   EXPIRADO = 'EXPIRADO',
   CANCELADO = 'CANCELADO',
+  INADIMPLENTE = 'INADIMPLENTE',
 }
 
 export enum SubscriptionPaymentMethod {

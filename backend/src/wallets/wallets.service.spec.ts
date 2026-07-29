@@ -17,25 +17,30 @@ const masterAdmin = { tenantId: undefined, role: Role.MASTER_ADMIN };
 
 const mockQBTx: any = {
   where: jest.fn().mockReturnThis(),
+  andWhere: jest.fn().mockReturnThis(),
   orderBy: jest.fn().mockReturnThis(),
+  select: jest.fn().mockReturnThis(),
+  limit: jest.fn().mockReturnThis(),
   skip: jest.fn().mockReturnThis(),
   take: jest.fn().mockReturnThis(),
   getCount: jest.fn().mockResolvedValue(0),
   getMany: jest.fn().mockResolvedValue([]),
+  getRawOne: jest.fn().mockResolvedValue({ total: '0' }),
 };
 
-const mockWalletRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn() };
+const mockWalletRepo: any = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn(), manager: { query: jest.fn() } };
 const mockTxRepo     = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn().mockReturnValue(mockQBTx) };
 const mockMotRepo    = { findOne: jest.fn() };
 const mockEmail      = { saqueSolicitado: jest.fn() };
 const mockAudit      = { log: jest.fn() };
 
-const makeWallet = (balance: number, ownerType = WalletOwnerType.DRIVER): Partial<Wallet> => ({
+const makeWallet = (balance: number, ownerType = WalletOwnerType.DRIVER, balanceBlocked = 0): Partial<Wallet> => ({
   id: 'wallet-1',
   ownerId: 'driver-1',
   ownerType,
   tenantId: 'tenant-A',
   balance,
+  balanceBlocked,
 });
 
 const makeTx = (type: TransactionType): Partial<WalletTransaction> => ({
@@ -178,6 +183,110 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       mockWalletRepo.findOne.mockResolvedValue(makeWallet(500));
       const result = await service.getBalance('driver-1', masterAdmin);
       expect(result.balance).toBe(500);
+    });
+  });
+
+  describe('ajustarSaldo (Gestão Operacional)', () => {
+    it('credita quando amount é positivo', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(100));
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'tx-1', ...v }));
+
+      const result = await service.ajustarSaldo({ walletId: 'wallet-1', amount: 50, motivo: 'correção' }, tenantAdmin);
+
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 150 });
+      expect(result.type).toBe(TransactionType.CREDITO);
+    });
+
+    it('debita quando amount é negativo', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(100));
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'tx-1', ...v }));
+
+      const result = await service.ajustarSaldo({ walletId: 'wallet-1', amount: -30, motivo: 'estorno indevido' }, tenantAdmin);
+
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 70 });
+      expect(result.type).toBe(TransactionType.DEBITO);
+      expect(result.amount).toBe(30);
+    });
+
+    it('rejeita ajuste que deixaria o saldo negativo', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(20));
+      await expect(service.ajustarSaldo({ walletId: 'wallet-1', amount: -50, motivo: 'x' }, tenantAdmin)).rejects.toThrow(BadRequestException);
+      expect(mockWalletRepo.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('bloquearSaldo / liberarSaldo (Gestão Operacional)', () => {
+    it('move do saldo disponível pro bloqueado', async () => {
+      mockWalletRepo.findOne.mockResolvedValueOnce(makeWallet(200, WalletOwnerType.DRIVER, 0)).mockResolvedValueOnce(makeWallet(100, WalletOwnerType.DRIVER, 100));
+      await service.bloquearSaldo({ walletId: 'wallet-1', amount: 100, motivo: 'pendência documental' }, tenantAdmin);
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 100, balanceBlocked: 100 });
+    });
+
+    it('rejeita bloqueio maior que o saldo disponível', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(50));
+      await expect(service.bloquearSaldo({ walletId: 'wallet-1', amount: 100, motivo: 'x' }, tenantAdmin)).rejects.toThrow(BadRequestException);
+    });
+
+    it('move do saldo bloqueado de volta pro disponível', async () => {
+      mockWalletRepo.findOne.mockResolvedValueOnce(makeWallet(100, WalletOwnerType.DRIVER, 100)).mockResolvedValueOnce(makeWallet(200, WalletOwnerType.DRIVER, 0));
+      await service.liberarSaldo({ walletId: 'wallet-1', amount: 100 }, tenantAdmin);
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 200, balanceBlocked: 0 });
+    });
+
+    it('rejeita liberação maior que o saldo bloqueado', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(100, WalletOwnerType.DRIVER, 20));
+      await expect(service.liberarSaldo({ walletId: 'wallet-1', amount: 100 }, tenantAdmin)).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('resumoCarteiraMotorista (Gestão Operacional)', () => {
+    it('agrega total recebido, total sacado e data do último saque', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(300));
+      mockQBTx.getRawOne
+        .mockResolvedValueOnce({ total: '500' })
+        .mockResolvedValueOnce({ total: '200' })
+        .mockResolvedValueOnce({ createdAt: '2026-01-01T00:00:00.000Z' });
+
+      const result = await service.resumoCarteiraMotorista('driver-1', tenantAdmin);
+
+      expect(result.totalRecebido).toBe(500);
+      expect(result.totalSacado).toBe(200);
+      expect(result.ultimoSaque).toBe('2026-01-01T00:00:00.000Z');
+    });
+  });
+
+  describe('resumoFranquia / resumoMatriz (Gestão Operacional)', () => {
+    it('resumoFranquia agrega saldo + receita + repasses + royalties do tenant', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(1000, WalletOwnerType.TENANT), ownerId: 'tenant-A' });
+      mockWalletRepo.manager.query
+        .mockResolvedValueOnce([{ total: '10000' }])
+        .mockResolvedValueOnce([{ total: '7000' }])
+        .mockResolvedValueOnce([{ total: '500' }]);
+
+      const result = await service.resumoFranquia('tenant-A', tenantAdmin);
+
+      expect(result).toEqual({ saldo: 1000, receitaTotal: 10000, repasses: 7000, royalties: 500 });
+    });
+
+    it('resumoFranquia nega acesso a franqueado de outro tenant', async () => {
+      await expect(service.resumoFranquia('tenant-A', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('resumoMatriz agrega receita da plataforma + royalties + mensalidades da rede', async () => {
+      mockWalletRepo.manager.query
+        .mockResolvedValueOnce([{ total: '50000' }])
+        .mockResolvedValueOnce([{ total: '3000' }])
+        .mockResolvedValueOnce([{ total: '12000' }]);
+
+      const result = await service.resumoMatriz(masterAdmin);
+
+      expect(result).toEqual({ receitaPlataforma: 50000, royalties: 3000, mensalidades: 12000 });
+    });
+
+    it('resumoMatriz é restrito a papéis de Matriz', async () => {
+      await expect(service.resumoMatriz(tenantAdmin)).rejects.toThrow(ForbiddenException);
     });
   });
 });

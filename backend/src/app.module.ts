@@ -55,6 +55,10 @@ import { ServiceCategoriesModule } from './service-categories/service-categories
 import { RoyaltiesModule } from './royalties/royalties.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { PaymentProvidersModule } from './payment-providers/payment-providers.module';
+import { WithdrawalsModule } from './withdrawals/withdrawals.module';
+import { OperationalRulesModule } from './operational-rules/operational-rules.module';
+import { LiquidacaoModule } from './liquidacao/liquidacao.module';
+import { OperationalDashboardModule } from './operational-dashboard/operational-dashboard.module';
 import { HelpContentModule } from './help-content/help-content.module';
 import { AccessControlModule } from './common/access-control.module';
 
@@ -208,6 +212,13 @@ import { AccessControlModule } from './common/access-control.module';
 
     // Arquitetura multi-gateway: Tenant → Regras → Payment Router → Gateway
     PaymentProvidersModule,
+
+    // Gestão Operacional — como o dinheiro recebido é distribuído (distinto do
+    // Payment Routing Engine, que resolve só "como o dinheiro entra")
+    WithdrawalsModule,
+    OperationalRulesModule,
+    LiquidacaoModule,
+    OperationalDashboardModule,
 
     // TGHS — TechDriver Global Help System (Plataforma & Integrações → Central de Ajuda Global)
     HelpContentModule,

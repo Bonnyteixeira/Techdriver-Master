@@ -91,6 +91,22 @@ export class BillingPlansController {
     return { success: true, data };
   }
 
+  @Patch('subscriptions/:id/renovar')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Renovar assinatura por mais um ciclo' })
+  async renovar(@Param('id') id: string, @Body() body: { expiresAt?: string }, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.renovarAssinatura(id, user, body?.expiresAt ? new Date(body.expiresAt) : undefined);
+    return { success: true, message: 'Assinatura renovada', data };
+  }
+
+  @Patch('subscriptions/:id/cancelar')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN)
+  @ApiOperation({ summary: 'Cancelar assinatura' })
+  async cancelar(@Param('id') id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.cancelarAssinatura(id, user);
+    return { success: true, message: 'Assinatura cancelada', data };
+  }
+
   @Get('subscriptions/driver/:driverId')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Assinaturas do motorista' })

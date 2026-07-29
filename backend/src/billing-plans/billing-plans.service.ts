@@ -149,6 +149,7 @@ export class BillingPlansService {
   // DriverSubscription não tem tenantId próprio, então o filtro é feito via
   // join com o motorista dono da assinatura.
   async findSubscriptionsByTenant(requester: RequestingUser, tenantId?: string): Promise<SubscriptionWithDetails[]> {
+    await this.atualizarInadimplentes();
     const scoped = scopedTenantId(requester, tenantId);
     const q = this.subscriptionRepo
       .createQueryBuilder('sub')
@@ -206,6 +207,7 @@ export class BillingPlansService {
   // recebido fora do sistema), o mesmo padrão usado hoje para conciliação manual
   // em outras telas do Financeiro.
   async listDiarias(requester: RequestingUser, tenantId?: string, status?: DiariaStatus): Promise<DiariaComMotorista[]> {
+    await this.atualizarDiariasAtrasadas(scopedTenantId(requester, tenantId));
     const scoped = scopedTenantId(requester, tenantId);
     const q = this.diariaRepo
       .createQueryBuilder('d')
@@ -226,6 +228,7 @@ export class BillingPlansService {
   }
 
   async diariaStats(requester: RequestingUser, tenantId?: string): Promise<DiariaStats> {
+    await this.atualizarDiariasAtrasadas(scopedTenantId(requester, tenantId));
     const scoped = scopedTenantId(requester, tenantId);
     const base = this.diariaRepo.createQueryBuilder('d');
     if (scoped) base.where('d.tenant_id = :tenantId', { tenantId: scoped });
@@ -279,5 +282,63 @@ export class BillingPlansService {
     diaria.status = DiariaStatus.PAGA;
     diaria.paidAt = new Date();
     return this.diariaRepo.save(diaria);
+  }
+
+  // Diária PENDENTE cuja data de referência já passou vira ATRASADA — calculado
+  // sob demanda (sem cron dedicado ainda) sempre que a lista/estatística é
+  // consultada, mesmo espírito de "sem dado de demonstração pré-calculado"
+  // usado no resto do sistema.
+  async atualizarDiariasAtrasadas(tenantId?: string): Promise<void> {
+    const q = this.diariaRepo.createQueryBuilder()
+      .update(DriverDailyPayment)
+      .set({ status: DiariaStatus.ATRASADA })
+      .where('status = :pendente', { pendente: DiariaStatus.PENDENTE })
+      .andWhere('reference_date < CURRENT_DATE');
+    if (tenantId) q.andWhere('tenant_id = :tenantId', { tenantId });
+    await q.execute();
+  }
+
+  // Assinatura ATIVA cuja expiresAt já passou sem renovação vira INADIMPLENTE
+  // — usado pelas Regras Operacionais (bloqueio "assinatura vencida").
+  async atualizarInadimplentes(tenantId?: string): Promise<void> {
+    const q = this.subscriptionRepo.createQueryBuilder()
+      .update(DriverSubscription)
+      .set({ status: SubscriptionStatus.INADIMPLENTE })
+      .where('status = :ativo', { ativo: SubscriptionStatus.ATIVO })
+      .andWhere('expires_at IS NOT NULL AND expires_at < NOW()');
+    if (tenantId) {
+      q.andWhere('driver_id IN (SELECT id FROM motoristas WHERE tenant_id = :tenantId)', { tenantId });
+    }
+    await q.execute();
+  }
+
+  // Renova por mais um ciclo mensal a partir da data de expiração atual (ou de
+  // hoje, se já tiver vencido) — o plano ainda não guarda "duração" configurável
+  // por ciclo, então o padrão é sempre mensal (mesmo ciclo usado pelo billingType
+  // MONTHLY_SUBSCRIPTION).
+  async renovarAssinatura(id: string, requester: RequestingUser, novaExpiresAt?: Date): Promise<DriverSubscription> {
+    const sub = await this.subscriptionRepo.findOne({ where: { id } });
+    if (!sub) throw new NotFoundException('Assinatura não encontrada');
+    const motorista = await this.motoristaRepo.findOne({ where: { id: sub.driverId } });
+    assertTenantAccess(motorista?.tenantId, requester);
+
+    let proximaData = novaExpiresAt;
+    if (!proximaData) {
+      const base = sub.expiresAt && sub.expiresAt.getTime() > Date.now() ? new Date(sub.expiresAt) : new Date();
+      base.setMonth(base.getMonth() + 1);
+      proximaData = base;
+    }
+    sub.status = SubscriptionStatus.ATIVO;
+    sub.expiresAt = proximaData;
+    return this.subscriptionRepo.save(sub);
+  }
+
+  async cancelarAssinatura(id: string, requester: RequestingUser): Promise<DriverSubscription> {
+    const sub = await this.subscriptionRepo.findOne({ where: { id } });
+    if (!sub) throw new NotFoundException('Assinatura não encontrada');
+    const motorista = await this.motoristaRepo.findOne({ where: { id: sub.driverId } });
+    assertTenantAccess(motorista?.tenantId, requester);
+    sub.status = SubscriptionStatus.CANCELADO;
+    return this.subscriptionRepo.save(sub);
   }
 }

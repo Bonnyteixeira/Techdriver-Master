@@ -8,6 +8,11 @@ export interface PaymentProviderCredentials {
   secretKey?: string | null;
   accessToken?: string | null;
   webhookSecret?: string | null;
+  // Específico da Efí — a API Pix exige certificado mTLS (.p12/.pem em
+  // base64) em toda requisição, e a cobrança PIX exige a chave Pix já
+  // registrada na conta do tenant. Nenhum outro gateway usa estes campos.
+  certificado?: string | null;
+  chavePix?: string | null;
 }
 
 export interface CreateChargeParams {

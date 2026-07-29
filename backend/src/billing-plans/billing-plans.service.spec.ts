@@ -3,7 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { ForbiddenException } from '@nestjs/common';
 import { BillingPlansService } from './billing-plans.service';
 import { DriverBillingPlan, BillingType } from './entities/driver-billing-plan.entity';
-import { DriverSubscription } from './entities/driver-subscription.entity';
+import { DriverSubscription, SubscriptionStatus } from './entities/driver-subscription.entity';
 import { DriverDailyPayment, DiariaStatus } from './entities/driver-daily-payment.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Role } from '../roles/roles.enum';
@@ -15,7 +15,17 @@ const masterAdmin = { role: Role.MASTER_ADMIN, tenantId: null };
 // RN-QA-004: testes financeiros obrigatórios
 
 const mockPlanRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn() };
-const mockSubRepo  = { findOne: jest.fn(), save: jest.fn(), create: jest.fn() };
+const mockSubRepo  = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn() };
+
+function mockUpdateQueryBuilder() {
+  const qb: any = {};
+  qb.update = jest.fn().mockReturnValue(qb);
+  qb.set = jest.fn().mockReturnValue(qb);
+  qb.where = jest.fn().mockReturnValue(qb);
+  qb.andWhere = jest.fn().mockReturnValue(qb);
+  qb.execute = jest.fn().mockResolvedValue({ affected: 1 });
+  return qb;
+}
 const mockDiariaRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn() };
 const mockMotoristaRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn() };
 
@@ -179,6 +189,58 @@ describe('BillingPlansService — calculateCommission (RN-QA-004)', () => {
       mockDiariaRepo.findOne.mockResolvedValue({ id: 'dia1', tenantId: 'tenant-A', status: 'PENDENTE' });
       mockDiariaRepo.save.mockImplementation((d: any) => Promise.resolve(d));
       await expect(service.marcarDiariaPaga('dia1', masterAdmin)).resolves.toBeDefined();
+    });
+  });
+
+  describe('atualizarDiariasAtrasadas (Gestão Operacional)', () => {
+    it('marca diárias PENDENTE com data passada como ATRASADA, escopado por tenant', async () => {
+      const qb = mockUpdateQueryBuilder();
+      mockDiariaRepo.createQueryBuilder.mockReturnValue(qb);
+      await service.atualizarDiariasAtrasadas('tenant-A');
+      expect(qb.set).toHaveBeenCalledWith({ status: DiariaStatus.ATRASADA });
+      expect(qb.andWhere).toHaveBeenCalledWith('tenant_id = :tenantId', { tenantId: 'tenant-A' });
+      expect(qb.execute).toHaveBeenCalled();
+    });
+  });
+
+  describe('atualizarInadimplentes (Gestão Operacional)', () => {
+    it('marca assinaturas ATIVO vencidas como INADIMPLENTE', async () => {
+      const qb = mockUpdateQueryBuilder();
+      mockSubRepo.createQueryBuilder.mockReturnValue(qb);
+      await service.atualizarInadimplentes();
+      expect(qb.set).toHaveBeenCalledWith({ status: SubscriptionStatus.INADIMPLENTE });
+      expect(qb.execute).toHaveBeenCalled();
+    });
+  });
+
+  describe('renovarAssinatura (Gestão Operacional)', () => {
+    it('reativa e avança expiresAt em 1 mês a partir de hoje quando já venceu', async () => {
+      mockSubRepo.findOne.mockResolvedValue({ id: 'sub1', driverId: 'mot1', expiresAt: new Date('2020-01-01'), status: SubscriptionStatus.INADIMPLENTE });
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot1', tenantId: 'tenant-A' });
+      mockSubRepo.save.mockImplementation((s: any) => Promise.resolve(s));
+
+      const result = await service.renovarAssinatura('sub1', tenantAdmin);
+
+      expect(result.status).toBe(SubscriptionStatus.ATIVO);
+      expect(result.expiresAt!.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('nega renovação de assinatura de motorista de outro tenant', async () => {
+      mockSubRepo.findOne.mockResolvedValue({ id: 'sub1', driverId: 'mot1' });
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot1', tenantId: 'tenant-A' });
+      await expect(service.renovarAssinatura('sub1', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('cancelarAssinatura (Gestão Operacional)', () => {
+    it('marca a assinatura como CANCELADO', async () => {
+      mockSubRepo.findOne.mockResolvedValue({ id: 'sub1', driverId: 'mot1', status: SubscriptionStatus.ATIVO });
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot1', tenantId: 'tenant-A' });
+      mockSubRepo.save.mockImplementation((s: any) => Promise.resolve(s));
+
+      const result = await service.cancelarAssinatura('sub1', tenantAdmin);
+
+      expect(result.status).toBe(SubscriptionStatus.CANCELADO);
     });
   });
 });

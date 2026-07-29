@@ -15,7 +15,7 @@ import type { CreateTenantPayload, TenantType } from "../../../services/franchis
 import { billingPlansService } from "../../../services/billing-plans.service";
 import type { BillingType } from "../../../services/billing-plans.service";
 import { gatewaysService, roteamentoFinanceiroService, catalogoProvedores } from "../../../services/payment-providers.service";
-import type { CatalogoProvedor, ServicoGateway } from "../../../services/payment-providers.service";
+import type { CatalogoProvedor, ServicoGateway, ContextoNegocio, MetodoPagamento } from "../../../services/payment-providers.service";
 import { SERVICOS_GATEWAY } from "../../../services/payment-providers.service";
 
 const estados = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
@@ -44,15 +44,17 @@ interface GatewayDraft {
   testado: "NAO_TESTADA" | "TESTANDO" | "CONECTADA" | "ERRO";
 }
 
-const OPERACOES_FINANCEIRAS: { key: string; label: string }[] = [
-  { key: "cobrancaFranquias", label: "Cobrança de Franquias" },
-  { key: "assinaturasMotoristas", label: "Assinaturas de Motoristas" },
-  { key: "pix", label: "PIX" },
-  { key: "cartaoCredito", label: "Cartão de Crédito" },
-  { key: "parcelamento", label: "Parcelamento" },
-  { key: "boleto", label: "Boleto" },
-  { key: "diarias", label: "Diárias" },
-  { key: "pagamentosFuturos", label: "Pagamentos Futuros" },
+// Payment Routing Engine (Fase 1): cada combinação contexto+método é uma
+// regra independente — o wizard só configura a prioridade 1 de um conjunto
+// inicial de combos comuns; prioridades 2-4 (failover) e outros contextos
+// ficam pra tela completa de Roteamento Financeiro depois da franquia criada.
+const OPERACOES_FINANCEIRAS: { key: string; contexto: ContextoNegocio; metodoPagamento: MetodoPagamento; label: string }[] = [
+  { key: "corrida-pix", contexto: "CORRIDA", metodoPagamento: "PIX", label: "Corrida — PIX" },
+  { key: "corrida-boleto", contexto: "CORRIDA", metodoPagamento: "BOLETO", label: "Corrida — Boleto" },
+  { key: "corrida-cartao", contexto: "CORRIDA", metodoPagamento: "CARTAO_CREDITO", label: "Corrida — Cartão de Crédito" },
+  { key: "royalty-boleto", contexto: "ROYALTY", metodoPagamento: "BOLETO", label: "Royalty — Boleto" },
+  { key: "mensalidade-pix", contexto: "MENSALIDADE", metodoPagamento: "PIX", label: "Mensalidade — PIX" },
+  { key: "assinatura-pix", contexto: "ASSINATURA", metodoPagamento: "PIX", label: "Assinatura — PIX" },
 ];
 
 const METODOS_PAGAMENTO_LABELS: Record<keyof MeiosPagamento, string> = {
@@ -1038,8 +1040,9 @@ const CadastroFranquia: React.FC = () => {
 
       // Arquitetura multi-gateway: materializa os gateways cadastrados na
       // etapa "Roteamento Financeiro" como tenant_payment_providers reais
-      // (só é possível agora, com o tenantId real em mãos) e grava o
-      // roteamento por operação apontando pros ids reais retornados.
+      // (só é possível agora, com o tenantId real em mãos) e grava, pra cada
+      // combo contexto+método configurado, uma regra real de roteamento
+      // (só prioridade 1 — failover de backup fica pra tela completa depois).
       if (form.gatewaysDraft.length > 0) {
         const idReal = new Map<string, string>();
         for (const draft of form.gatewaysDraft) {
@@ -1047,11 +1050,11 @@ const CadastroFranquia: React.FC = () => {
           const criado = await gatewaysService.create({ ...payload, urlCallback: null }, tenant.id);
           idReal.set(tempId, criado.id);
         }
-        const roteamentoReal = Object.fromEntries(
-          Object.entries(form.roteamentoDraft).map(([op, tempId]) => [op, tempId ? (idReal.get(tempId) ?? null) : null]),
-        );
-        if (Object.values(roteamentoReal).some((v) => v !== null)) {
-          await roteamentoFinanceiroService.update(roteamentoReal, tenant.id);
+        for (const op of OPERACOES_FINANCEIRAS) {
+          const tempId = form.roteamentoDraft[op.key];
+          const gatewayId = tempId ? idReal.get(tempId) : null;
+          if (!gatewayId) continue;
+          await roteamentoFinanceiroService.upsert({ contexto: op.contexto, metodoPagamento: op.metodoPagamento, gatewayPrioridade1: gatewayId }, tenant.id);
         }
       }
 

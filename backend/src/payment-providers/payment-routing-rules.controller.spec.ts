@@ -4,9 +4,10 @@ import { PaymentRoutingRulesService } from './payment-routing-rules.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Role } from '../roles/roles.enum';
+import { ContextoNegocio, MetodoPagamento } from './entities/payment-routing-rule.entity';
 
 const allowGuard = { canActivate: () => true };
-const mockSvc = { get: jest.fn(), update: jest.fn() };
+const mockSvc = { list: jest.fn(), upsert: jest.fn(), remove: jest.fn() };
 
 describe('PaymentRoutingRulesController', () => {
   let controller: PaymentRoutingRulesController;
@@ -24,16 +25,28 @@ describe('PaymentRoutingRulesController', () => {
     jest.clearAllMocks();
   });
 
-  it('get() trava franquia no próprio tenant', async () => {
-    mockSvc.get.mockResolvedValue({});
-    await controller.get({ role: Role.TENANT_ADMIN, tenantId: 't1' }, 't2');
-    expect(mockSvc.get).toHaveBeenCalledWith('t1');
+  it('list() trava franquia no próprio tenant, ignorando o tenantId da query', async () => {
+    mockSvc.list.mockResolvedValue([]);
+    await controller.list({ role: Role.TENANT_ADMIN, tenantId: 't1' }, 't2');
+    expect(mockSvc.list).toHaveBeenCalledWith('t1');
   });
 
-  it('update() repassa o patch pro escopo resolvido', async () => {
-    mockSvc.update.mockResolvedValue({});
-    const patch = { pix: 'tpp-1' };
-    await controller.update({ role: Role.MASTER_ADMIN, tenantId: undefined }, patch, 't2');
-    expect(mockSvc.update).toHaveBeenCalledWith('t2', patch);
+  it('list() deixa a Matriz consultar qualquer tenant via query', async () => {
+    mockSvc.list.mockResolvedValue([]);
+    await controller.list({ role: Role.MASTER_ADMIN, tenantId: undefined }, 't2');
+    expect(mockSvc.list).toHaveBeenCalledWith('t2');
+  });
+
+  it('upsert() repassa o dto pro escopo resolvido', async () => {
+    mockSvc.upsert.mockResolvedValue({});
+    const dto = { contexto: ContextoNegocio.CORRIDA, metodoPagamento: MetodoPagamento.PIX, gatewayPrioridade1: 'tpp-1' };
+    await controller.upsert({ role: Role.MASTER_ADMIN, tenantId: undefined }, dto, 't2');
+    expect(mockSvc.upsert).toHaveBeenCalledWith('t2', dto);
+  });
+
+  it('remove() repassa o id', async () => {
+    mockSvc.remove.mockResolvedValue(undefined);
+    await controller.remove('rule-1');
+    expect(mockSvc.remove).toHaveBeenCalledWith('rule-1');
   });
 });

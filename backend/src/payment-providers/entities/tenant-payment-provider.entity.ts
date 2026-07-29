@@ -40,6 +40,15 @@ export class TenantPaymentProvider {
   @Column({ name: 'webhook_secret', nullable: true })
   webhookSecret: string | null;
 
+  // Específicos da Efí (API Pix) — certificado mTLS (.p12/.pem em base64,
+  // exigido em toda chamada) e a chave Pix já registrada na conta. Ficam
+  // nulos pra qualquer outro fornecedor.
+  @Column({ type: 'text', nullable: true })
+  certificado: string | null;
+
+  @Column({ name: 'chave_pix', nullable: true })
+  chavePix: string | null;
+
   @Column({ name: 'url_callback', nullable: true })
   urlCallback: string | null;
 

@@ -3,6 +3,7 @@ import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateCol
 export enum DiariaStatus {
   PAGA = 'PAGA',
   PENDENTE = 'PENDENTE',
+  ATRASADA = 'ATRASADA',
 }
 
 // Registro individual de pagamento de diária — motoristas no modelo de cobrança
