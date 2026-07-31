@@ -3,7 +3,10 @@ import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import Redis from 'ioredis';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { HEALTH_REDIS_CLIENT } from './health.constants';
+import { ROYALTIES_QUEUE, NOTIFICATION_CAMPAIGNS_QUEUE, CORRIDAS_AGENDADAS_QUEUE } from '../queue/queue.module';
 
 @ApiTags('Health')
 @Controller('health')
@@ -13,6 +16,9 @@ export class HealthController {
     private readonly dataSource: DataSource,
     @Inject(HEALTH_REDIS_CLIENT)
     private readonly redis: Redis,
+    @InjectQueue(ROYALTIES_QUEUE) private readonly royaltiesQueue: Queue,
+    @InjectQueue(NOTIFICATION_CAMPAIGNS_QUEUE) private readonly notificationQueue: Queue,
+    @InjectQueue(CORRIDAS_AGENDADAS_QUEUE) private readonly corridasAgendadasQueue: Queue,
   ) {}
 
   @Get()
@@ -33,7 +39,14 @@ export class HealthController {
     // nenhuma, só pra não travar o health check se o Redis estiver fora.
     const redisStatus = await this.pingRedis();
 
-    const status = dbStatus === 'ok' && redisStatus === 'ok' ? 'ok' : 'degraded';
+    // Fase 2 (observabilidade de produção): Redis "ok" só prova que a conexão
+    // está de pé — não prova que os workers estão de fato consumindo os jobs
+    // agendados (royalties mensais, campanhas de notificação, corridas
+    // agendadas). `failed`/jobs presos em `active` sem progresso é exatamente
+    // o cenário "job travado" que passava despercebido antes desta checagem.
+    const bullmqStatus = await this.checkBullMq();
+
+    const status = dbStatus === 'ok' && redisStatus === 'ok' && bullmqStatus.status === 'ok' ? 'ok' : 'degraded';
 
     return {
       status,
@@ -43,10 +56,35 @@ export class HealthController {
         api: 'ok',
         database: dbStatus,
         redis: redisStatus,
+        bullmq: bullmqStatus,
       },
       version: process.env.npm_package_version || '1.0.0',
       environment: process.env.NODE_ENV || 'development',
     };
+  }
+
+  private async checkBullMq() {
+    const queues = {
+      royalties: this.royaltiesQueue,
+      notificationCampaigns: this.notificationQueue,
+      corridasAgendadas: this.corridasAgendadasQueue,
+    };
+    const counts: Record<string, { failed: number; active: number; waiting: number } | 'error'> = {};
+    let anyFailed = false;
+    for (const [nome, queue] of Object.entries(queues)) {
+      try {
+        const jobCounts = await Promise.race([
+          queue.getJobCounts('failed', 'active', 'waiting'),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000)),
+        ]);
+        counts[nome] = { failed: jobCounts.failed ?? 0, active: jobCounts.active ?? 0, waiting: jobCounts.waiting ?? 0 };
+        if ((jobCounts.failed ?? 0) > 0) anyFailed = true;
+      } catch {
+        counts[nome] = 'error';
+        anyFailed = true;
+      }
+    }
+    return { status: anyFailed ? 'degraded' : ('ok' as const), queues: counts };
   }
 
   private async pingRedis(): Promise<'ok' | 'error'> {

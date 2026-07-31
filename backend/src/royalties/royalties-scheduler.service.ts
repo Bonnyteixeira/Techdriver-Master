@@ -8,6 +8,7 @@ import { FranchiseesService } from '../franchisees/franchisees.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { ROYALTIES_QUEUE } from '../queue/queue.module';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
 
 export interface RoyaltyReport {
   tenantId: string;
@@ -74,7 +75,10 @@ export class RoyaltiesSchedulerService implements OnModuleInit {
         // nunca era de fato debitada, Matriz nunca via a receita refletida em
         // resumoMatriz(). Idempotente por período: reprocessar o mesmo mês
         // não duplica o lançamento (mesmo referenceId).
-        const referenceId = `royalty-${config.tenantId}-${y}-${String(m).padStart(2, '0')}`;
+        // reference_id é uuid no Postgres — não dá pra usar a chave composta
+        // direto (ver deterministic-uuid.util.ts), mas o UUID derivado dela
+        // preserva a mesma propriedade de idempotência por período.
+        const referenceId = deterministicUuid(`royalty-${config.tenantId}-${y}-${String(m).padStart(2, '0')}`);
         const lancamento = await this.walletsService.registrarRoyalty(
           config.tenantId,
           royaltyCalc.royaltyAmount,

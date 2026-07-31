@@ -46,13 +46,42 @@ describe('RoyaltiesSchedulerService — Financial Settlement Engine (P2)', () =>
 
     const reports = await service.runMonthlyCalculation(3, 2026);
 
-    expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-A', 500, 'royalty-tenant-A-2026-03', expect.any(String));
-    expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-B', 500, 'royalty-tenant-B-2026-03', expect.any(String));
+    // referenceId precisa ser um uuid valido (wallet_transactions.reference_id
+    // e uuid no Postgres — achado real: a versao anterior passava a string
+    // composta "royalty-tenant-A-2026-03" direto, o que quebrava com
+    // "invalid input syntax for type uuid" pra qualquer franquia com
+    // royaltyAmount > 0, mascarado pelo mock deste teste). Mesma entrada
+    // (tenant+ano+mes) deve sempre gerar o mesmo uuid, por isso comparamos as
+    // duas chamadas entre si em vez de fixar um valor esperado.
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-A', 500, expect.stringMatching(UUID_REGEX), expect.any(String));
+    expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-B', 500, expect.stringMatching(UUID_REGEX), expect.any(String));
     expect(reports).toHaveLength(2);
     expect(reports.every((r) => r.lancado)).toBe(true);
     // P7 (hardening): lançamento de royalty precisa deixar trilha em audit_logs, não só log de aplicação.
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-A', action: 'ROYALTY_LANCAMENTO', resource: 'wallet_transactions' }));
     expect(mockAuditLogsService.log).toHaveBeenCalledTimes(2);
+  });
+
+  it('gera o mesmo referenceId ao reprocessar o mesmo período (idempotência real, não só no mock)', async () => {
+    mockRoyaltyRepo.find.mockResolvedValue([{ tenantId: 'tenant-A' }]);
+    mockFranchiseesService.getFinancialSummary.mockResolvedValue({ receitaBruta: 10000 });
+    mockFranchiseesService.calculate.mockResolvedValue({ royaltyAmount: 500 });
+    mockWalletsService.registrarRoyalty.mockResolvedValue({ id: 'tx-1' });
+
+    await service.runMonthlyCalculation(3, 2026);
+    const [, , primeiraReferenceId] = mockWalletsService.registrarRoyalty.mock.calls[0];
+
+    jest.clearAllMocks();
+    mockRoyaltyRepo.find.mockResolvedValue([{ tenantId: 'tenant-A' }]);
+    mockFranchiseesService.getFinancialSummary.mockResolvedValue({ receitaBruta: 10000 });
+    mockFranchiseesService.calculate.mockResolvedValue({ royaltyAmount: 500 });
+    mockWalletsService.registrarRoyalty.mockResolvedValue({ id: 'tx-1' });
+
+    await service.runMonthlyCalculation(3, 2026);
+    const [, , segundaReferenceId] = mockWalletsService.registrarRoyalty.mock.calls[0];
+
+    expect(segundaReferenceId).toBe(primeiraReferenceId);
   });
 
   it('marca lancado=false quando não há valor de royalty a lançar (ex.: franquia sem faturamento no período)', async () => {

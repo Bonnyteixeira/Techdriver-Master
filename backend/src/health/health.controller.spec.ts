@@ -1,7 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
+import { getQueueToken } from '@nestjs/bullmq';
 import { HealthController } from './health.controller';
 import { HEALTH_REDIS_CLIENT } from './health.constants';
+import { ROYALTIES_QUEUE, NOTIFICATION_CAMPAIGNS_QUEUE, CORRIDAS_AGENDADAS_QUEUE } from '../queue/queue.module';
 
 const mockDataSource = {
   query: jest.fn(),
@@ -14,6 +16,15 @@ const mockRedis = {
   ping: jest.fn(),
 };
 
+// Fase 2 (observabilidade de produção): mesma lógica para as 3 filas BullMQ —
+// getJobCounts mockado, sem precisar de Redis/worker real no CI.
+function mockQueue() {
+  return { getJobCounts: jest.fn() };
+}
+const mockRoyaltiesQueue = mockQueue();
+const mockNotificationQueue = mockQueue();
+const mockCorridasAgendadasQueue = mockQueue();
+
 describe('HealthController', () => {
   let controller: HealthController;
 
@@ -23,22 +34,32 @@ describe('HealthController', () => {
       providers: [
         { provide: getDataSourceToken(), useValue: mockDataSource },
         { provide: HEALTH_REDIS_CLIENT, useValue: mockRedis },
+        { provide: getQueueToken(ROYALTIES_QUEUE), useValue: mockRoyaltiesQueue },
+        { provide: getQueueToken(NOTIFICATION_CAMPAIGNS_QUEUE), useValue: mockNotificationQueue },
+        { provide: getQueueToken(CORRIDAS_AGENDADAS_QUEUE), useValue: mockCorridasAgendadasQueue },
       ],
     }).compile();
 
     controller = module.get<HealthController>(HealthController);
     jest.clearAllMocks();
     mockRedis.ping.mockResolvedValue('PONG');
+    const zeroCounts = { failed: 0, active: 0, waiting: 0 };
+    mockRoyaltiesQueue.getJobCounts.mockResolvedValue(zeroCounts);
+    mockNotificationQueue.getJobCounts.mockResolvedValue(zeroCounts);
+    mockCorridasAgendadasQueue.getJobCounts.mockResolvedValue(zeroCounts);
   });
 
-  it('retorna status "ok" quando banco e Redis respondem normalmente', async () => {
+  it('retorna status "ok" quando banco, Redis e filas respondem normalmente', async () => {
     mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
 
     const result = await controller.check();
 
     expect(mockDataSource.query).toHaveBeenCalledWith('SELECT 1');
     expect(result.status).toBe('ok');
-    expect(result.services).toEqual({ api: 'ok', database: 'ok', redis: 'ok' });
+    expect(result.services.api).toBe('ok');
+    expect(result.services.database).toBe('ok');
+    expect(result.services.redis).toBe('ok');
+    expect(result.services.bullmq.status).toBe('ok');
     expect(typeof result.timestamp).toBe('string');
     expect(typeof result.uptime).toBe('number');
   });
@@ -49,7 +70,8 @@ describe('HealthController', () => {
     const result = await controller.check();
 
     expect(result.status).toBe('degraded');
-    expect(result.services).toEqual({ api: 'ok', database: 'error', redis: 'ok' });
+    expect(result.services.database).toBe('error');
+    expect(result.services.redis).toBe('ok');
   });
 
   it('retorna status "degraded" quando o Redis não responde', async () => {
@@ -59,6 +81,17 @@ describe('HealthController', () => {
     const result = await controller.check();
 
     expect(result.status).toBe('degraded');
-    expect(result.services).toEqual({ api: 'ok', database: 'ok', redis: 'error' });
+    expect(result.services.redis).toBe('error');
+  });
+
+  it('retorna status "degraded" quando alguma fila BullMQ tem jobs falhados', async () => {
+    mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
+    mockRoyaltiesQueue.getJobCounts.mockResolvedValue({ failed: 2, active: 0, waiting: 0 });
+
+    const result = await controller.check();
+
+    expect(result.status).toBe('degraded');
+    expect(result.services.bullmq.status).toBe('degraded');
+    expect(result.services.bullmq.queues.royalties).toEqual({ failed: 2, active: 0, waiting: 0 });
   });
 });
