@@ -9,6 +9,7 @@ import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
 const requester = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
+const master = { tenantId: undefined, role: Role.MASTER_ADMIN };
 
 const mockCorridasService = {
   findAll: jest.fn(),
@@ -42,24 +43,35 @@ describe('CorridasController', () => {
   });
 
   describe('findAll', () => {
-    it('repassa filtros e paginação numérica ao service', async () => {
+    it('repassa requester/filtros e paginação numérica ao service', async () => {
       mockCorridasService.findAll.mockResolvedValue({ data: [{ id: 'c1' }], total: 1 });
 
-      const result = await controller.findAll('t1', 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2 as any, 10 as any);
+      const result = await controller.findAll(master, 't1', 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2 as any, 10 as any);
 
-      expect(mockCorridasService.findAll).toHaveBeenCalledWith('t1', 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10);
+      expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, 't1', 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'c1' }], total: 1 });
     });
   });
 
   describe('getStats', () => {
-    it('retorna estatísticas envelopadas', async () => {
+    // P7 (hardening): achado real de vazamento multi-tenant — getStats não
+    // escopava por tenant nenhum, permitindo a um TENANT_ADMIN ler estatísticas
+    // de qualquer franquia via ?tenantId=.
+    it('MASTER_ADMIN usa o tenantId da query livremente', async () => {
       mockCorridasService.getStats.mockResolvedValue({ total: 42 });
 
-      const result = await controller.getStats('t1');
+      const result = await controller.getStats(master, 't1');
 
       expect(mockCorridasService.getStats).toHaveBeenCalledWith('t1');
       expect(result).toEqual({ success: true, data: { total: 42 } });
+    });
+
+    it('TENANT_ADMIN é restrito ao próprio tenant mesmo pedindo outro na query', async () => {
+      mockCorridasService.getStats.mockResolvedValue({ total: 7 });
+
+      await controller.getStats(requester, 'outro-tenant');
+
+      expect(mockCorridasService.getStats).toHaveBeenCalledWith('tenant-A');
     });
   });
 
@@ -80,12 +92,12 @@ describe('CorridasController', () => {
   });
 
   describe('findOne', () => {
-    it('retorna a corrida encontrada envelopada', async () => {
+    it('retorna a corrida encontrada envelopada, repassando o requester pro service checar acesso', async () => {
       mockCorridasService.findOne.mockResolvedValue({ id: 'c1' });
 
-      const result = await controller.findOne('c1');
+      const result = await controller.findOne('c1', requester);
 
-      expect(mockCorridasService.findOne).toHaveBeenCalledWith('c1');
+      expect(mockCorridasService.findOne).toHaveBeenCalledWith('c1', requester);
       expect(result).toEqual({ success: true, data: { id: 'c1' } });
     });
   });

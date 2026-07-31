@@ -16,6 +16,8 @@ import { CreateTenantDto } from '../tenants/dto/create-tenant.dto';
 import { UpdateTenantDto } from '../tenants/dto/update-tenant.dto';
 import { CreateCityDto } from '../cities/dto/create-city.dto';
 import { TenantType } from '../tenants/entities/tenant.entity';
+import { MasterService } from './master.service';
+import { CreateFranchiseOnboardingDto } from './dto/create-franchise-onboarding.dto';
 
 @ApiTags('Master Panel')
 @ApiBearerAuth('JWT')
@@ -31,6 +33,7 @@ export class MasterController {
     private readonly corrService: CorridasService,
     private readonly paymentsService: PaymentsService,
     private readonly settingsService: SettingsService,
+    private readonly masterService: MasterService,
   ) {}
 
   @Get('dashboard')
@@ -139,6 +142,19 @@ export class MasterController {
   async createFranchise(@Body() dto: CreateTenantDto) {
     const data = await this.tenantsService.create({ ...dto, tenantType: TenantType.FRANQUIA } as any);
     return { success: true, message: 'Franquia criada com sucesso', data };
+  }
+
+  // P6 (hardening): substitui a orquestração de ~6 chamadas HTTP sequenciais
+  // que o wizard de franquia (frontend) fazia sozinho — tenant, royalty, plano
+  // de cobrança, gateways, configurações e o usuário administrador nascem
+  // dentro de UMA transação de banco. Falha em qualquer etapa reverte tudo,
+  // sem tenant/royalty/plano órfão e sem duplicar o cadastro num reenvio.
+  @Post('franchises/onboarding')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Cadastro completo e transacional de franquia (wizard) — POST /master/franchises/onboarding' })
+  async onboardFranchise(@Body() dto: CreateFranchiseOnboardingDto, @CurrentUser('sub') requesterId: string) {
+    const data = await this.masterService.onboardFranchise(dto, requesterId);
+    return { success: true, message: 'Franquia cadastrada com sucesso', data };
   }
 
   // ─── White Labels (GET /master/whitelabels, POST /master/whitelabels) ───

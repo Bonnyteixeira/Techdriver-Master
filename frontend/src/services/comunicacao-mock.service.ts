@@ -1,16 +1,17 @@
 // Dados auxiliares da Central de Comunicação sem suporte no backend ainda.
 // Conversas, mensagens (texto/imagem/arquivo), grupos, digitação em tempo real,
 // presença online/offline e contagem de não lidas são 100% reais (módulo
-// messaging + WebSocket). O que falta:
-//  - Comunicados oficiais: não existe essa entidade no backend — mensagens são
-//    conversas 1:1/grupo, não um canal de "publicação" com categoria/anexo.
+// messaging + WebSocket).
+//
+// P8 (hardening): "Comunicados oficiais" era 100% localStorage (achado da
+// auditoria — tela de CRUD completa que aparentava produção real) — agora
+// chama backend/src/messaging (Comunicado real), mantendo os mesmos
+// shapes/assinaturas exportados. O que segue local, e por quê:
 //  - Status manual "Ausente"/"Ocupado": o backend só sabe conectado/desconectado
 //    (usado como "Online"/"Offline"); os outros dois são uma preferência local.
 //  - Configurações do módulo: sem endpoint próprio — localStorage.
-
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
+//  - Permissões de grupo: overlay local (Conversation não tem esse campo).
+import api from "./api";
 
 function readList<T>(key: string): T[] {
   const raw = localStorage.getItem(key);
@@ -42,24 +43,26 @@ export interface Comunicado {
   criadoEm: string;
 }
 
-const KEY_COMUNICADOS = "techdriver-comunicacao-comunicados";
+function normalizarComunicado(raw: any): Comunicado {
+  return {
+    id: raw.id, titulo: raw.titulo, categoria: raw.categoria, descricao: raw.descricao,
+    imagemUrl: raw.imagemUrl ?? null, anexoUrl: raw.anexoUrl ?? null, anexoNome: raw.anexoNome ?? null,
+    autorId: raw.autorId, autorNome: raw.autorNome, dataPublicacao: raw.dataPublicacao, criadoEm: raw.createdAt,
+  };
+}
 
 export const comunicadosService = {
   async list(): Promise<Comunicado[]> {
-    await delay();
-    return [...readList<Comunicado>(KEY_COMUNICADOS)].sort((a, b) => new Date(b.dataPublicacao).getTime() - new Date(a.dataPublicacao).getTime());
+    const { data } = await api.get("/comunicados");
+    return (data.data ?? []).map(normalizarComunicado);
   },
-  async create(payload: Omit<Comunicado, "id" | "criadoEm">): Promise<Comunicado> {
-    await delay();
-    const novo: Comunicado = { ...payload, id: genId("comunicado"), criadoEm: new Date().toISOString() };
-    const all = readList<Comunicado>(KEY_COMUNICADOS);
-    all.unshift(novo);
-    writeList(KEY_COMUNICADOS, all);
-    return novo;
+  async create(payload: Omit<Comunicado, "id" | "criadoEm">, publicarParaRede = false): Promise<Comunicado> {
+    const { autorId, autorNome, ...corpo } = payload as any; // autor é sempre resolvido no servidor a partir do token
+    const { data } = await api.post("/comunicados", corpo, { params: publicarParaRede ? { rede: "true" } : undefined });
+    return normalizarComunicado(data.data);
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    writeList(KEY_COMUNICADOS, readList<Comunicado>(KEY_COMUNICADOS).filter((c) => c.id !== id));
+    await api.delete(`/comunicados/${id}`);
   },
 };
 

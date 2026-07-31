@@ -8,6 +8,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { EmailService } from '../email/email.service';
 import { MfaService } from './mfa.service';
 import { UserStatus } from '../users/entities/user.entity';
+import { TenantStatus } from '../tenants/entities/tenant.entity';
 import { hashPassword, verifyPassword, isBcryptHash } from '../common/utils/password.util';
 import { TenantsService } from '../tenants/tenants.service';
 import { SiemService } from '../siem/siem.service';
@@ -48,6 +49,19 @@ export class AuthService {
     // não tinha efeito nenhum na prática.
     if (user.status === UserStatus.BLOQUEADO) throw new ForbiddenException('Sua conta está bloqueada. Fale com o administrador.');
     if (user.status === UserStatus.INATIVO) throw new ForbiddenException('Sua conta está inativa.');
+
+    // P5 (hardening): mesma lacuna do achado acima, só que no nível da franquia
+    // — TenantsService.suspend()/block() gravavam tenant.status no banco, mas
+    // nada no login olhava pra esse campo. Um usuário de uma franquia suspensa
+    // por inadimplência/fraude continuava logando e operando normalmente.
+    // MASTER_ADMIN/SUPER_ADMIN/papéis funcionais globais não têm tenantId —
+    // bypass intencional, igual ao resto do sistema.
+    if (user.tenantId) {
+      const tenant = await this.tenantsService.findOne(user.tenantId);
+      if (tenant.status === TenantStatus.SUSPENSO || tenant.status === TenantStatus.BLOQUEADO || tenant.status === TenantStatus.ENCERRADO) {
+        throw new ForbiddenException('A operação (franquia) deste usuário está suspensa ou bloqueada. Fale com a Matriz.');
+      }
+    }
 
     // RN-SEC-005: se MFA ativo, exige código TOTP antes de emitir tokens
     if (user.mfaEnabled) {

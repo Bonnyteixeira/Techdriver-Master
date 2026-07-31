@@ -9,6 +9,20 @@ export enum MotoristaSatus {
   INATIVO = 'INATIVO',
 }
 
+// P7 (hardening — certificação nacional): achado real na homologação E2E —
+// POST /motoristas/:id/status sempre retornava 500, gravando em
+// `onlineStatus` sem essa coluna existir na entity nem no banco (`as any`
+// escondia o erro de tipo). Endpoint existia, DTO existia, mas nunca
+// funcionou. Nullable: o dispatch real não lê este campo (usa a posição
+// real via `tracking`, ver dispatch.service.ts) — é só o status manual que
+// o próprio motorista/atendimento pode alternar na tela, sem efeito no
+// motor de despacho.
+export enum MotoristaOnlineStatus {
+  ONLINE = 'ONLINE',
+  OFFLINE = 'OFFLINE',
+  BUSY = 'BUSY',
+}
+
 export enum CnhCategoria {
   A = 'A',
   B = 'B',
@@ -52,6 +66,9 @@ export class Motorista {
 
   @Column({ type: 'enum', enum: MotoristaSatus, default: MotoristaSatus.PENDENTE })
   status: MotoristaSatus;
+
+  @Column({ name: 'online_status', type: 'enum', enum: MotoristaOnlineStatus, nullable: true })
+  onlineStatus: MotoristaOnlineStatus | null;
 
   @Column({ name: 'profile_photo_url', nullable: true })
   profilePhotoUrl: string;

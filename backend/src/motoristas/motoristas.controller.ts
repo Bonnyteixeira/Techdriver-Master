@@ -3,7 +3,7 @@ import {
   UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { MotoristasService, RequestingUser } from './motoristas.service';
+import { MotoristasService, RequestingUser, scopedTenantId } from './motoristas.service';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -13,7 +13,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
-import { MotoristaSatus } from './entities/motorista.entity';
+import { MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 
 const MOTORISTA_MGMT_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
@@ -33,20 +33,21 @@ export class MotoristasController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async findAll(
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('status') status?: MotoristaSatus,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.motoService.findAll(tenantId, status, +page, +limit);
+    const result = await this.motoService.findAll(user, tenantId, status, +page, +limit);
     return { success: true, ...result };
   }
 
   @Get('stats')
   @Roles(...MOTORISTA_MGMT_ROLES)
   @ApiOperation({ summary: 'Estatísticas de motoristas' })
-  async getStats(@Query('tenantId') tenantId?: string) {
-    const data = await this.motoService.getStats(tenantId);
+  async getStats(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.motoService.getStats(scopedTenantId(user, tenantId));
     return { success: true, data };
   }
 
@@ -128,7 +129,7 @@ export class MotoristasController {
   @ApiOperation({ summary: 'Alterar status online do motorista — POST /drivers/status (ONLINE/OFFLINE/BUSY)' })
   async setOnlineStatus(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { status: 'ONLINE' | 'OFFLINE' | 'BUSY' },
+    @Body() body: { status: MotoristaOnlineStatus },
     @CurrentUser() user: RequestingUser,
   ) {
     const data = await this.motoService.setOnlineStatus(id, body.status, user);

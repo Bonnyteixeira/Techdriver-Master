@@ -5,9 +5,10 @@ import { WebhooksService } from './webhooks.service';
 import { Payment } from '../payments/entities/payment.entity';
 import { Setting } from '../settings/entities/setting.entity';
 import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
+import { PaymentsModule } from '../payments/payments.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Payment, Setting]), PaymentProvidersModule],
+  imports: [TypeOrmModule.forFeature([Payment, Setting]), PaymentProvidersModule, PaymentsModule],
   controllers: [WebhooksController],
   providers: [WebhooksService],
 })

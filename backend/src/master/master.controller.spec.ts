@@ -10,6 +10,7 @@ import { SettingsService } from '../settings/settings.service';
 import { TenantType } from '../tenants/entities/tenant.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { MasterService } from './master.service';
 
 const allowGuard = { canActivate: () => true };
 
@@ -20,6 +21,7 @@ const mockPass = { getStats: jest.fn() };
 const mockCorr = { getStats: jest.fn() };
 const mockPayments = { getStats: jest.fn() };
 const mockSettings = { findAll: jest.fn(), upsertMany: jest.fn() };
+const mockMasterService = { onboardFranchise: jest.fn() };
 
 describe('MasterController', () => {
   let controller: MasterController;
@@ -35,6 +37,7 @@ describe('MasterController', () => {
         { provide: CorridasService, useValue: mockCorr },
         { provide: PaymentsService, useValue: mockPayments },
         { provide: SettingsService, useValue: mockSettings },
+        { provide: MasterService, useValue: mockMasterService },
       ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
@@ -198,5 +201,18 @@ describe('MasterController', () => {
     const result = await controller.updateTenantSettings('t1', { GOOGLE_MAPS_API_KEY: 'nova' }, 'u1');
     expect(mockSettings.upsertMany).toHaveBeenCalledWith('t1', { GOOGLE_MAPS_API_KEY: 'nova' }, 'u1');
     expect(result).toEqual({ success: true, message: 'Configurações atualizadas', data: { GOOGLE_MAPS_API_KEY: 'nova' } });
+  });
+
+  describe('onboardFranchise — wizard transacional (P6 — hardening)', () => {
+    it('delega para MasterService.onboardFranchise com o requesterId do token', async () => {
+      const dto: any = { tenant: { name: 'Franquia X' }, admin: { name: 'Admin', email: 'a@x.com', password: 'Senha@Forte123' } };
+      const criado = { tenant: { id: 't1' }, royalty: null, billingPlans: [], gateways: [], adminUserId: 'u1' };
+      mockMasterService.onboardFranchise.mockResolvedValue(criado);
+
+      const result = await controller.onboardFranchise(dto, 'requester-1');
+
+      expect(mockMasterService.onboardFranchise).toHaveBeenCalledWith(dto, 'requester-1');
+      expect(result).toEqual({ success: true, message: 'Franquia cadastrada com sucesso', data: criado });
+    });
   });
 });

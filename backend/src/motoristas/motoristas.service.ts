@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Motorista, MotoristaSatus } from './entities/motorista.entity';
+import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { EmailService } from '../email/email.service';
@@ -24,6 +24,16 @@ function assertTenantAccess(resourceTenantId: string | null | undefined, request
   }
 }
 
+// P7 (hardening — certificação nacional): achado CRÍTICO real por teste de
+// isolamento multi-tenant contra a API viva — findAll/getStats não recebiam
+// requester nem escopavam por tenant, então `tenantId` na query string era
+// 100% controlado pelo cliente (um TENANT_ADMIN via GET /motoristas
+// conseguia listar motoristas de qualquer outra franquia). findOne já usava
+// esse mesmo padrão corretamente — só faltava aplicar em findAll/getStats.
+export function scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
+  return MASTER_ROLES.includes(requester.role) ? tenantId : (requester.tenantId ?? undefined);
+}
+
 @Injectable()
 export class MotoristasService {
   constructor(
@@ -34,7 +44,11 @@ export class MotoristasService {
     private readonly auditLogsService: AuditLogsService,
   ) {}
 
-  async findAll(tenantId?: string, status?: MotoristaSatus, page = 1, limit = 20) {
+  // requester opcional: chamadores internos (ex.: AdminController) que já
+  // pré-escopam o tenantId sozinhos passam undefined aqui — mesmo padrão de
+  // findOne logo abaixo. O GET /motoristas público SEMPRE passa requester.
+  async findAll(requester: RequestingUser | undefined, tenantIdParam?: string, status?: MotoristaSatus, page = 1, limit = 20) {
+    const tenantId = requester ? scopedTenantId(requester, tenantIdParam) : tenantIdParam;
     const query = this.motoristasRepository
       .createQueryBuilder('m')
       .where('m.deleted_at IS NULL');
@@ -124,10 +138,10 @@ export class MotoristasService {
     return motorista;
   }
 
-  async setOnlineStatus(id: string, onlineStatus: 'ONLINE' | 'OFFLINE' | 'BUSY', requester: RequestingUser): Promise<Motorista> {
+  async setOnlineStatus(id: string, onlineStatus: MotoristaOnlineStatus, requester: RequestingUser): Promise<Motorista> {
     const atual = await this.findOne(id);
     assertTenantAccess(atual.tenantId, requester);
-    await this.motoristasRepository.update(id, { onlineStatus } as any);
+    await this.motoristasRepository.update(id, { onlineStatus });
     return this.findOne(id);
   }
 

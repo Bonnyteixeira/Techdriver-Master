@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { encryptedColumn } from '../../common/crypto/encrypted-column.transformer';
 
 export type AmbienteGateway = 'Sandbox' | 'Produção';
 export type StatusGateway = 'ATIVO' | 'INATIVO' | 'ERRO';
@@ -31,22 +32,26 @@ export class TenantPaymentProvider {
   @Column({ name: 'public_key', nullable: true })
   publicKey: string | null;
 
-  @Column({ name: 'secret_key', nullable: true })
+  // P7 (hardening): credenciais reais de gateway — criptografadas em repouso
+  // (AES-256-GCM, transparente via encryptedColumn — nenhum service precisou
+  // mudar). Antes desta mudança, um dump do banco expunha em texto puro as
+  // credenciais de pagamento de toda a rede de franquias.
+  @Column({ name: 'secret_key', nullable: true, transformer: encryptedColumn })
   secretKey: string | null;
 
-  @Column({ name: 'access_token', nullable: true })
+  @Column({ name: 'access_token', nullable: true, transformer: encryptedColumn })
   accessToken: string | null;
 
-  @Column({ name: 'webhook_secret', nullable: true })
+  @Column({ name: 'webhook_secret', nullable: true, transformer: encryptedColumn })
   webhookSecret: string | null;
 
   // Específicos da Efí (API Pix) — certificado mTLS (.p12/.pem em base64,
   // exigido em toda chamada) e a chave Pix já registrada na conta. Ficam
   // nulos pra qualquer outro fornecedor.
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encryptedColumn })
   certificado: string | null;
 
-  @Column({ name: 'chave_pix', nullable: true })
+  @Column({ name: 'chave_pix', nullable: true, transformer: encryptedColumn })
   chavePix: string | null;
 
   @Column({ name: 'url_callback', nullable: true })

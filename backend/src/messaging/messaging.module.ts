@@ -8,18 +8,21 @@ import { MessagingGateway } from './messaging.gateway';
 import { Conversation } from './entities/conversation.entity';
 import { ConversationMember } from './entities/conversation-member.entity';
 import { Message } from './entities/message.entity';
+import { Comunicado } from './entities/comunicado.entity';
+import { ComunicadosService } from './comunicados.service';
+import { ComunicadosController } from './comunicados.controller';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Conversation, ConversationMember, Message]),
+    TypeOrmModule.forFeature([Conversation, ConversationMember, Message, Comunicado]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (cfg: ConfigService) => ({ secret: cfg.get('JWT_SECRET') }),
       inject: [ConfigService],
     }),
   ],
-  controllers: [MessagingController],
-  providers: [MessagingService, MessagingGateway],
+  controllers: [MessagingController, ComunicadosController],
+  providers: [MessagingService, MessagingGateway, ComunicadosService],
   exports: [MessagingService, MessagingGateway],
 })
 export class MessagingModule {}

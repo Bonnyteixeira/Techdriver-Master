@@ -6,11 +6,14 @@ import { DispatchSettings } from './entities/dispatch-settings.entity';
 import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
 import { DispatchModel } from './entities/dispatch-model.entity';
 import { ServiceCategoriesModule } from '../service-categories/service-categories.module';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { TrackingModule } from '../tracking/tracking.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([DispatchSettings, DispatchCategoryRule, DispatchModel]),
+    TypeOrmModule.forFeature([DispatchSettings, DispatchCategoryRule, DispatchModel, Motorista]),
     ServiceCategoriesModule,
+    TrackingModule,
   ],
   controllers: [DispatchController],
   providers: [DispatchService],

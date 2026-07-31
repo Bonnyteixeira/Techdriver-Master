@@ -27,6 +27,19 @@ export class UsersService {
     return this.usersRepository.createQueryBuilder('user').where('user.id IN (:...ids)', { ids: [...new Set(ids)] }).getMany();
   }
 
+  // Invalida a sessão de toda a franquia de uma vez (P5 — hardening): chamado
+  // por TenantsService.suspend()/block(). Sem isso, "bloquear uma franquia"
+  // só impedia login NOVO — quem já tinha um refresh token válido continuava
+  // renovando a sessão indefinidamente até decidir deslogar sozinho.
+  async invalidateRefreshTokensByTenant(tenantId: string): Promise<void> {
+    await this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({ refreshToken: null as any })
+      .where('tenant_id = :tenantId', { tenantId })
+      .execute();
+  }
+
   async findAll(tenantId?: string, role?: Role, page = 1, limit = 20) {
     const query = this.usersRepository.createQueryBuilder('user').where('user.deleted_at IS NULL');
     if (tenantId) query.andWhere('user.tenant_id = :tenantId', { tenantId });

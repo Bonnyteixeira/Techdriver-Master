@@ -10,6 +10,7 @@ import { EmailService } from '../email/email.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { SiemService } from '../siem/siem.service';
 import { Role } from '../roles/roles.enum';
+import { TenantStatus } from '../tenants/entities/tenant.entity';
 
 const PASSWORD = 'Password@123';
 const PASSWORD_HASH = bcrypt.hashSync(PASSWORD, 10);
@@ -86,6 +87,7 @@ describe('AuthService', () => {
     mockUsersService.updateRefreshToken.mockResolvedValue(undefined);
     mockUsersService.updateLastLogin.mockResolvedValue(undefined);
     mockMfaService.isMfaRequired.mockReturnValue(false);
+    mockTenantsService.findOne.mockResolvedValue({ id: 'tenant-1', status: TenantStatus.ATIVO });
   });
 
   describe('validateUser', () => {
@@ -120,6 +122,46 @@ describe('AuthService', () => {
       await service.login(mockUser);
       expect(mockUsersService.updateRefreshToken).toHaveBeenCalledWith(mockUser.id, 'signed-token');
       expect(mockUsersService.updateLastLogin).toHaveBeenCalledWith(mockUser.id);
+    });
+  });
+
+  describe('login — bloqueio por franquia suspensa/bloqueada (P5 — hardening)', () => {
+    it('rejeita login quando a franquia (tenant) está SUSPENSO', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      mockTenantsService.findOne.mockResolvedValue({ id: 'tenant-1', status: TenantStatus.SUSPENSO });
+
+      await expect(service.login(mockUser)).rejects.toThrow('A operação (franquia) deste usuário está suspensa ou bloqueada. Fale com a Matriz.');
+      expect(mockUsersService.updateRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('rejeita login quando a franquia está BLOQUEADO', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      mockTenantsService.findOne.mockResolvedValue({ id: 'tenant-1', status: TenantStatus.BLOQUEADO });
+
+      await expect(service.login(mockUser)).rejects.toThrow(/suspensa ou bloqueada/);
+    });
+
+    it('rejeita login quando a franquia está ENCERRADO', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      mockTenantsService.findOne.mockResolvedValue({ id: 'tenant-1', status: TenantStatus.ENCERRADO });
+
+      await expect(service.login(mockUser)).rejects.toThrow(/suspensa ou bloqueada/);
+    });
+
+    it('permite login normalmente quando a franquia está ATIVO', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      mockTenantsService.findOne.mockResolvedValue({ id: 'tenant-1', status: TenantStatus.ATIVO });
+
+      const result: any = await service.login(mockUser);
+      expect(result.access_token).toBe('signed-token');
+    });
+
+    it('não consulta tenant nenhum para usuário global (sem tenantId — MASTER_ADMIN/SUPER_ADMIN)', async () => {
+      const userGlobal = { ...mockUser, tenantId: undefined };
+      mockUsersService.findOne.mockResolvedValue(userGlobal);
+
+      await service.login(userGlobal);
+      expect(mockTenantsService.findOne).not.toHaveBeenCalled();
     });
   });
 

@@ -120,6 +120,44 @@ export async function createFranchise(payload: CreateTenantPayload): Promise<Ten
   return data.data as Tenant;
 }
 
+// P6 (hardening): cadastro completo do wizard de franquia numa única chamada
+// transacional — antes, o wizard fazia ~6 chamadas HTTP sequenciais
+// (createFranchise → configurarRoyalty → billingPlansService.create × N →
+// putTenantSettings → gateways → createFranchiseAdmin); uma falha no meio
+// deixava tenant/royalty/planos órfãos no banco, sem administrador, e
+// reenviar duplicava o tenant. Ver backend/src/master/master.service.ts.
+export interface OnboardFranchisePayload {
+  tenant: CreateTenantPayload;
+  royalty?: {
+    royaltyType: "PERCENTUAL" | "FIXED" | "HYBRID";
+    percentual?: number;
+    fixedAmount?: number;
+    setupFee?: number;
+    monthlyFee?: number;
+    contractTerm?: string;
+    startDate?: string;
+    renewalDate?: string;
+    autoRenew?: boolean;
+  };
+  billingPlans?: { name: string; billingType: string; value: number; secondaryValue?: number; paymentConfig?: Record<string, unknown>; active?: boolean }[];
+  gateways?: { nome: string; fornecedor: string; ambiente?: "Sandbox" | "Produção"; publicKey?: string; secretKey?: string; accessToken?: string; webhookSecret?: string; certificado?: string; chavePix?: string }[];
+  settings?: Record<string, string>;
+  admin: { name: string; email: string; phone?: string; password: string };
+}
+
+export interface OnboardFranchiseResult {
+  tenant: Tenant;
+  royalty: FranchiseeRoyalty | null;
+  billingPlans: { id: string }[];
+  gateways: { id: string }[];
+  adminUserId: string;
+}
+
+export async function onboardFranchise(payload: OnboardFranchisePayload): Promise<OnboardFranchiseResult> {
+  const { data } = await api.post('/master/franchises/onboarding', payload);
+  return data.data as OnboardFranchiseResult;
+}
+
 export async function updateTenant(id: string, payload: Partial<CreateTenantPayload>): Promise<Tenant> {
   const { data } = await api.patch(`/master/tenants/${id}`, payload);
   return data.data as Tenant;

@@ -1,0 +1,54 @@
+import { ArgumentsHost, BadRequestException, NotFoundException } from '@nestjs/common';
+import { HttpExceptionFilter } from './http-exception.filter';
+import * as sentry from '../observability/sentry';
+
+jest.mock('../observability/sentry', () => ({ captureException: jest.fn() }));
+
+function makeHost(): { host: ArgumentsHost; response: any; request: any } {
+  const response: any = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+  const request: any = { method: 'GET', url: '/qualquer' };
+  const host: any = { switchToHttp: () => ({ getResponse: () => response, getRequest: () => request }) };
+  return { host, response, request };
+}
+
+// P9 (hardening): antes era @Catch(HttpException) — uma exceção verdadeiramente
+// inesperada (erro de driver do banco, bug não tratado) nunca passava por
+// aqui, então nunca era reportada a lugar nenhum. Agora @Catch() pega tudo, e
+// só erros 5xx (ou não-HTTP) vão para o Sentry — 4xx esperados não poluem o
+// monitoramento de erros reais.
+describe('HttpExceptionFilter (P9 — observabilidade)', () => {
+  let filter: HttpExceptionFilter;
+
+  beforeEach(() => {
+    filter = new HttpExceptionFilter();
+    jest.clearAllMocks();
+  });
+
+  it('trata uma HttpException 4xx normalmente e NÃO reporta ao Sentry', () => {
+    const { host, response } = makeHost();
+    filter.catch(new NotFoundException('não encontrado'), host);
+
+    expect(response.status).toHaveBeenCalledWith(404);
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('reporta ao Sentry uma HttpException 5xx', () => {
+    const { host } = makeHost();
+    const erro500: any = new BadRequestException('x');
+    jest.spyOn(erro500, 'getStatus').mockReturnValue(500);
+    filter.catch(erro500, host);
+
+    expect(sentry.captureException).toHaveBeenCalledWith(erro500);
+  });
+
+  it('captura e reporta uma exceção não-HTTP (erro inesperado) como 500, em vez de deixar escapar sem tratamento', () => {
+    const { host, response } = makeHost();
+    const erroInesperado = new Error('falha de driver do banco');
+
+    filter.catch(erroInesperado, host);
+
+    expect(response.status).toHaveBeenCalledWith(500);
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, statusCode: 500 }));
+    expect(sentry.captureException).toHaveBeenCalledWith(erroInesperado);
+  });
+});

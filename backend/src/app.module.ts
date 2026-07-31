@@ -29,6 +29,7 @@ import { DispatchModule } from './dispatch/dispatch.module';
 import { GeofencesModule } from './geofences/geofences.module';
 import { HrModule } from './hr/hr.module';
 import { AccountingModule } from './accounting/accounting.module';
+import { ControladoriaModule } from './controladoria/controladoria.module';
 import { NotificationCampaignsModule } from './notification-campaigns/notification-campaigns.module';
 import { DynamicFaresModule } from './dynamic-fares/dynamic-fares.module';
 import { AdminCargosModule } from './admin-cargos/admin-cargos.module';
@@ -61,10 +62,22 @@ import { LiquidacaoModule } from './liquidacao/liquidacao.module';
 import { OperationalDashboardModule } from './operational-dashboard/operational-dashboard.module';
 import { HelpContentModule } from './help-content/help-content.module';
 import { AccessControlModule } from './common/access-control.module';
+import { ObservabilityModule } from './observability/observability.module';
+import { QueueModule } from './queue/queue.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env' }),
+
+    // Observabilidade (P9 — hardening): métricas Prometheus (GET /metrics) +
+    // captura de erros via Sentry (ver main.ts/HttpExceptionFilter) — antes
+    // desta sessão, zero monitoramento existia.
+    ObservabilityModule,
+
+    // Fila com lock distribuído via Redis (P10 — hardening): substitui os
+    // schedulers em setInterval (royalties, campanhas de notificação), que
+    // duplicavam disparo em múltiplas réplicas.
+    QueueModule,
 
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
@@ -167,6 +180,10 @@ import { AccessControlModule } from './common/access-control.module';
     // Contabilidade — escritórios contábeis (login real por tenant), usuários contábeis,
     // documentos fiscais, obrigações fiscais, folha de pagamento
     AccountingModule,
+
+    // Controladoria — centros de custo e lançamentos manuais de receitas/despesas
+    // (P8 — hardening: antes viviam só em localStorage no frontend)
+    ControladoriaModule,
 
     // Central de Notificações — modelos, segmentações e campanhas Push reais (FCM),
     // com scheduler próprio para agendamentos

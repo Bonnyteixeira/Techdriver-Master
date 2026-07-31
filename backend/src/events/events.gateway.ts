@@ -12,6 +12,8 @@ import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
+import { getAllowedOrigins } from '../common/utils/cors-origins.util';
+import { MetricsService } from '../observability/metrics.service';
 
 interface JwtPayload {
   sub: string;
@@ -20,8 +22,11 @@ interface JwtPayload {
   tenantId?: string;
 }
 
+// P7/P9 (hardening): CORS aberto (`*`) combinado com `credentials: true` era
+// um achado de segurança real (doc/SECURITY.md §22) — agora usa a mesma
+// allowlist do CORS HTTP.
 @WebSocketGateway({
-  cors: { origin: '*', credentials: true },
+  cors: { origin: getAllowedOrigins(), credentials: true },
   namespace: '/events',
   transports: ['websocket', 'polling'],
 })
@@ -37,6 +42,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly metricsService: MetricsService,
   ) {}
 
   // ─────────────────────────────────────────────────────────────────────
@@ -51,6 +57,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
 
+    this.metricsService.recordWebsocketConnection('events');
     client.data.userId   = payload.sub;
     client.data.role     = payload.role;
     client.data.tenantId = payload.tenantId;

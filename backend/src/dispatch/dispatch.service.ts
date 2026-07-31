@@ -1,11 +1,13 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { DispatchSettings } from './entities/dispatch-settings.entity';
 import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
 import { DispatchModel } from './entities/dispatch-model.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { TrackingService } from '../tracking/tracking.service';
 
 export interface RequestingUser {
   sub?: string;
@@ -70,14 +72,154 @@ function modelosPadrao(tenantId: string | null): Partial<DispatchModel>[] {
   ];
 }
 
+// Elegível pra receber corrida: aprovado e sem bloqueio administrativo. Sem
+// coluna "online" própria — a exceção "exigeOnline" é aplicada via
+// TrackingService (ping recente), não via status do cadastro.
+const STATUS_APTOS = [MotoristaSatus.ATIVO];
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export interface DispatchResolveParams {
+  tenantId: string;
+  origemLat?: number | null;
+  origemLng?: number | null;
+  categoriaId?: string | null;
+  /** Motoristas do tenant já em outra corrida ativa (calculado pelo chamador — evita
+   * o DispatchModule precisar importar CorridasModule e criar um ciclo de módulos). */
+  ocupados?: Set<string>;
+}
+
+export interface DispatchResolveResult {
+  metodo: string;
+  convocados: string[];
+}
+
 @Injectable()
 export class DispatchService {
+  private readonly logger = new Logger(DispatchService.name);
+
   constructor(
     @InjectRepository(DispatchSettings) private readonly settingsRepo: Repository<DispatchSettings>,
     @InjectRepository(DispatchCategoryRule) private readonly ruleRepo: Repository<DispatchCategoryRule>,
     @InjectRepository(DispatchModel) private readonly modelRepo: Repository<DispatchModel>,
+    @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
     private readonly auditLogsService: AuditLogsService,
+    private readonly trackingService: TrackingService,
   ) {}
+
+  // ─── Matching real (P3 — hardening) ─────────────────────────────────────
+  // Antes desta implementação, `metodos`/`raio`/`excecoes`/modelos existiam só
+  // como configuração — nada no fluxo de criação de uma corrida real consultava
+  // isso. `resolve()` é o motor de fato: busca motoristas elegíveis (status
+  // ATIVO + ping recente via TrackingService + sem bloqueio administrativo +
+  // não ocupados em outra corrida), aplica o método configurado pro tenant
+  // (ou pela regra da categoria, se houver) e devolve quem foi convocado —
+  // 1 motorista pros métodos determinísticos (Proximidade/Rodízio/Prioridade/
+  // Específico), N motoristas pra Oferta Aberta/Leilão (o primeiro que aceitar
+  // via `CorridasService.aceitar()` — agora com trava de concorrência real,
+  // ver esse método — leva a corrida).
+  // Honestidade: sem app mobile ainda enviando ping real (ver doc/ROADMAP.md),
+  // `getDriverPositions` sempre devolve lista vazia hoje — o motor está pronto
+  // e é chamado de verdade a cada corrida, mas não "inventa" motorista online
+  // que não existe. `ESPECIFICO`/`FAVORITO` não têm modelagem de motorista
+  // preferido por passageiro ainda — caem no fallback de proximidade,
+  // documentado abaixo, em vez de fingir uma escolha que não existe.
+  async resolve(params: DispatchResolveParams): Promise<DispatchResolveResult> {
+    const [metodos, raio, excecoes] = await Promise.all([
+      this.getMetodos(params.tenantId),
+      this.getRaio(params.tenantId),
+      this.getExcecoes(params.tenantId),
+    ]);
+
+    let metodo = String(metodos.metodoAtivo ?? 'OFERTA_ABERTA');
+    if (params.categoriaId) {
+      const regra = await this.ruleRepo.findOne({ where: { tenantId: params.tenantId, categoriaId: params.categoriaId, ativo: true } });
+      if (regra) metodo = regra.metodo;
+    }
+
+    const online = await this.trackingService.getDriverPositions(
+      { role: Role.MASTER_ADMIN, tenantId: undefined },
+      params.tenantId,
+    );
+    const posicaoPorMotorista = new Map(
+      online.filter((o) => o.onlineSinceMinutes !== null).map((o) => [o.driverId, o]),
+    );
+    if (posicaoPorMotorista.size === 0) {
+      this.logger.log(`Dispatch tenant=${params.tenantId}: nenhum motorista com ping recente — sem candidato pra convocar (método ${metodo}).`);
+      return { metodo, convocados: [] };
+    }
+
+    const candidatosRepo = await this.motoristaRepo.find({
+      where: { id: In([...posicaoPorMotorista.keys()]), tenantId: params.tenantId, status: In(STATUS_APTOS) },
+    });
+    const ocupados = params.ocupados ?? new Set<string>();
+    const elegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
+      .map((m) => {
+        const pos = posicaoPorMotorista.get(m.id)!;
+        const distanciaKm =
+          params.origemLat != null && params.origemLng != null
+            ? haversineKm(Number(params.origemLat), Number(params.origemLng), Number(pos.lat), Number(pos.lng))
+            : 0;
+        return { motorista: m, distanciaKm };
+      })
+      .filter((c) => c.distanciaKm <= Number(raio.raioMaximoKm ?? 10));
+
+    if (elegiveis.length === 0) return { metodo, convocados: [] };
+
+    switch (metodo) {
+      case 'FILA_ROTATIVA': {
+        // Rodízio: prioriza quem está há mais tempo sem corrida (ou nunca rodou).
+        const ordenados = [...elegiveis].sort((a, b) => {
+          const aTime = a.motorista.lastRideAt ? new Date(a.motorista.lastRideAt).getTime() : 0;
+          const bTime = b.motorista.lastRideAt ? new Date(b.motorista.lastRideAt).getTime() : 0;
+          return aTime - bTime;
+        });
+        return { metodo, convocados: [ordenados[0].motorista.id] };
+      }
+      case 'FAVORITO': {
+        // Prioridade: sem motorista preferido modelado ainda, usa a melhor avaliação.
+        const ordenados = [...elegiveis].sort((a, b) => Number(b.motorista.rating) - Number(a.motorista.rating));
+        return { metodo, convocados: [ordenados[0].motorista.id] };
+      }
+      case 'ESPECIFICO': {
+        // Sem vínculo de "motorista específico solicitado" na Corrida ainda —
+        // fallback honesto pro mais próximo, documentado acima.
+        const ordenados = [...elegiveis].sort((a, b) => a.distanciaKm - b.distanciaKm);
+        return { metodo, convocados: [ordenados[0].motorista.id] };
+      }
+      case 'INTELIGENTE': {
+        // Híbrido: normaliza distância e avaliação numa pontuação combinada.
+        const maxDist = Math.max(...elegiveis.map((c) => c.distanciaKm), 1);
+        const ordenados = [...elegiveis].sort((a, b) => {
+          const scoreA = (1 - a.distanciaKm / maxDist) * 0.6 + (Number(a.motorista.rating) / 5) * 0.4;
+          const scoreB = (1 - b.distanciaKm / maxDist) * 0.6 + (Number(b.motorista.rating) / 5) * 0.4;
+          return scoreB - scoreA;
+        });
+        return { metodo, convocados: [ordenados[0].motorista.id] };
+      }
+      case 'OFERTA_ABERTA': {
+        // Leilão/oferta aberta: convoca os N mais próximos simultaneamente —
+        // a corrida pertence a quem aceitar primeiro (ver aceitar(), com trava
+        // de concorrência real).
+        const max = Number(metodos.ofertaAberta?.maxMotoristas ?? 10);
+        const ordenados = [...elegiveis].sort((a, b) => a.distanciaKm - b.distanciaKm).slice(0, max);
+        return { metodo, convocados: ordenados.map((c) => c.motorista.id) };
+      }
+      case 'PROXIMIDADE':
+      default: {
+        const ordenados = [...elegiveis].sort((a, b) => a.distanciaKm - b.distanciaKm);
+        return { metodo, convocados: [ordenados[0].motorista.id] };
+      }
+    }
+  }
 
   private audit(tenantId: string | null, userId: string | undefined, action: string, resourceId: string) {
     return this.auditLogsService.log({ tenantId: tenantId ?? undefined, userId, action, resource: 'dispatch', resourceId });

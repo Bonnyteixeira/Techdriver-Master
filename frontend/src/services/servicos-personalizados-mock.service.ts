@@ -48,6 +48,11 @@ export interface DistribuicaoConfig {
   motorista: number;
   franquia: number;
   matriz: number;
+  // Se o split herda do modelo operacional da franquia (DriverBillingPlan real)
+  // ou usa override manual (motorista/franquia acima). Persistido no mesmo
+  // `config` JSONB do serviço — antes vivia em localStorage, uma configuração
+  // financeira que não sincronizava entre dispositivos/usuários.
+  herdarSplitPadrao?: boolean;
 }
 
 export interface RegrasConfig {
@@ -138,7 +143,7 @@ export function compatibilidadePadrao(): CompatibilidadeConfig {
   return { aceitaPet: false, avaliacaoMinima: 0, tempoPlataformaMeses: 0, documentacaoObrigatoria: false, veiculosPermitidos: [], veiculosBloqueados: [], categoriasPermitidas: [] };
 }
 export function distribuicaoPadrao(): DistribuicaoConfig {
-  return { modo: "PERCENTUAL", motorista: 70, franquia: 20, matriz: 10 };
+  return { modo: "PERCENTUAL", motorista: 70, franquia: 20, matriz: 10, herdarSplitPadrao: true };
 }
 export function regrasPadrao(): RegrasConfig {
   return {

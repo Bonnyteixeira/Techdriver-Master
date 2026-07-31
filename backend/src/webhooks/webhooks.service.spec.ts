@@ -5,11 +5,13 @@ import { Payment, PaymentStatus } from '../payments/entities/payment.entity';
 import { Setting } from '../settings/entities/setting.entity';
 import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
 import { PaymentRouterService } from '../payment-providers/payment-router.service';
+import { PaymentsService } from '../payments/payments.service';
 
 const mockPaymentRepo = { findOne: jest.fn(), update: jest.fn() };
 const mockSettingsRepo = { findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn() };
 const mockProviderRegistry = { get: jest.fn(), isImplementado: jest.fn() };
 const mockPaymentRouterService = { resolveChain: jest.fn(), findProviderById: jest.fn() };
+const mockPaymentsService = { settleIfApproved: jest.fn() };
 
 describe('WebhooksService', () => {
   let service: WebhooksService;
@@ -22,6 +24,7 @@ describe('WebhooksService', () => {
         { provide: getRepositoryToken(Setting), useValue: mockSettingsRepo },
         { provide: PaymentProviderRegistry, useValue: mockProviderRegistry },
         { provide: PaymentRouterService, useValue: mockPaymentRouterService },
+        { provide: PaymentsService, useValue: mockPaymentsService },
       ],
     }).compile();
 
@@ -36,6 +39,24 @@ describe('WebhooksService', () => {
     await service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CONFIRMED', value: 100, netValue: 95, externalReference: 'pay-1' } });
 
     expect(mockPaymentRepo.update).toHaveBeenCalledWith('pay-1', { status: PaymentStatus.APROVADO });
+  });
+
+  it('handleAsaas aciona o Financial Settlement Engine quando o status vira APROVADO (P1 — hardening)', async () => {
+    mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PENDENTE });
+    mockSettingsRepo.findOne.mockResolvedValue(null);
+
+    await service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CONFIRMED', value: 100, netValue: 95, externalReference: 'pay-1' } });
+
+    expect(mockPaymentsService.settleIfApproved).toHaveBeenCalledWith('pay-1');
+  });
+
+  it('handleAsaas NÃO aciona a liquidação quando o novo status não é APROVADO', async () => {
+    mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PENDENTE });
+    mockSettingsRepo.findOne.mockResolvedValue(null);
+
+    await service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CANCELLED', value: 100, netValue: 95, externalReference: 'pay-1' } });
+
+    expect(mockPaymentsService.settleIfApproved).not.toHaveBeenCalled();
   });
 
   it('handleAsaas não quebra quando o pagamento não é encontrado', async () => {
@@ -90,6 +111,7 @@ describe('WebhooksService', () => {
       await service.handleProvider('tpp-1', { payment: { id: 'asaas-1' } }, 'segredo-123');
 
       expect(mockPaymentRepo.update).toHaveBeenCalledWith('pay-1', { status: 'APROVADO' });
+      expect(mockPaymentsService.settleIfApproved).toHaveBeenCalledWith('pay-1');
     });
 
     it('lança NotFoundException quando o tenant_payment_provider não existe', async () => {

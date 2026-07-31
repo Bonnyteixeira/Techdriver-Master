@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Save, Users, Building2, Briefcase, Lock, Info, AlertTriangle, CheckCircle2, Calculator } from "lucide-react";
 import { fmtBRL } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,46 +7,46 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { useToast } from "../../../../components/ui/toast";
 import { ServicosPageHeader, ServicosTopNav, SectionCard, Toggle, ServicoIcon, FranquiaGuard } from "../../components/shared";
 import { servicosPersonalizadosService, Servico } from "../../../../services/servicos-personalizados-mock.service";
-import { franquias, OperationModelType } from "../../../franquias/data";
+import { billingPlansService, BillingType } from "../../../../services/billing-plans.service";
 
 /* ─────────────────────────────────────────────────────────────────────────
-   Modelo operacional da franquia — carregado do cadastro da franquia.
+   Modelo operacional da franquia — carregado do plano de cobrança REAL
+   (DriverBillingPlan, backend/src/billing-plans), não de um cadastro mock.
    REGRA DE NEGÓCIO: a Matriz NÃO participa da receita dos Serviços
    Personalizados (é remunerada por royalties/licenciamento/mensalidades).
    A divisão é sempre Motorista × Franquia.
    ──────────────────────────────────────────────────────────────────────── */
 
+export type OperationModelType = "Assinatura" | "Diária" | "Percentual" | "Híbrido";
+
 interface ModeloFranquia {
   modelo: OperationModelType;
   comissaoFranquia: number;   // % da franquia (0 em Assinatura/Diária)
   valorReferencia: number;    // mensalidade/diária de referência
-  origem: string | null;      // nome da franquia (quando resolvida)
+  origem: string | null;      // nome do plano de cobrança ativo (quando existe)
 }
 
-function hash(str: string): number {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
-  return h;
-}
+const BILLING_TYPE_TO_MODELO: Record<BillingType, OperationModelType> = {
+  COMMISSION: "Percentual",
+  DAILY_FEE: "Diária",
+  MONTHLY_SUBSCRIPTION: "Assinatura",
+  HYBRID: "Híbrido",
+};
 
-// Comissão padrão da franquia por modelo (config financeira definida no cadastro
-// da franquia). Assinatura/Diária = 0% (motorista fica com 100%).
-function comissaoPadrao(modelo: OperationModelType): number {
-  if (modelo === "Percentual") return 15;
-  if (modelo === "Híbrido") return 5;
-  return 0;
-}
+// Sem plano de cobrança ativo configurado pra franquia, não há como saber o
+// split real — cai em Percentual 0% (motorista fica com 100%) em vez de
+// inventar um valor, até que o operador configure um plano em Financeiro ▸
+// Planos de Cobrança.
+const MODELO_SEM_PLANO: ModeloFranquia = { modelo: "Percentual", comissaoFranquia: 0, valorReferencia: 0, origem: null };
 
-function resolverModeloFranquia(tenantId: string | undefined): ModeloFranquia {
-  const f = tenantId ? franquias.find((x) => x.tenantId === tenantId) : undefined;
-  if (f) {
-    const valorReferencia = f.modeloOperacao === "Diária" ? 25 : f.contrato.mensalidade || 0;
-    return { modelo: f.modeloOperacao, comissaoFranquia: comissaoPadrao(f.modeloOperacao), valorReferencia, origem: f.nome };
-  }
-  // Fallback determinístico para tenants reais ainda não vinculados ao cadastro mock.
-  const modelos: OperationModelType[] = ["Percentual", "Híbrido", "Assinatura", "Diária"];
-  const modelo = modelos[tenantId ? hash(tenantId) % modelos.length : 0];
-  return { modelo, comissaoFranquia: comissaoPadrao(modelo), valorReferencia: modelo === "Diária" ? 25 : modelo === "Assinatura" ? 450 : modelo === "Híbrido" ? 199 : 0, origem: null };
+async function resolverModeloFranquia(tenantId: string | undefined): Promise<ModeloFranquia> {
+  if (!tenantId) return MODELO_SEM_PLANO;
+  const plano = await billingPlansService.getActive(tenantId);
+  if (!plano) return MODELO_SEM_PLANO;
+  const modelo = BILLING_TYPE_TO_MODELO[plano.billingType];
+  const comissaoFranquia = modelo === "Percentual" || modelo === "Híbrido" ? Number(plano.value) : 0;
+  const valorReferencia = modelo === "Diária" || modelo === "Assinatura" ? Number(plano.value) : 0;
+  return { modelo, comissaoFranquia, valorReferencia, origem: plano.name };
 }
 
 // Split herdado do modelo operacional (Motorista × Franquia).
@@ -61,17 +61,6 @@ const MENSAGEM_MODELO: Record<OperationModelType, string | null> = {
   Percentual: null,
   Híbrido: null,
 };
-
-/* ─── Persistência local do flag "herdar" (por serviço) — isolada nesta tela ── */
-const KEY_HERDAR = "techdriver-sp-distrib-herdar";
-function lerHerdar(servicoId: string): boolean {
-  try { const map = JSON.parse(localStorage.getItem(KEY_HERDAR) || "{}"); return servicoId in map ? !!map[servicoId] : true; }
-  catch { return true; }
-}
-function salvarHerdar(servicoId: string, valor: boolean): void {
-  try { const map = JSON.parse(localStorage.getItem(KEY_HERDAR) || "{}"); map[servicoId] = valor; localStorage.setItem(KEY_HERDAR, JSON.stringify(map)); }
-  catch { /* noop */ }
-}
 
 /* ─── Input numérico que permite ficar TOTALMENTE vazio (sem "0" persistente) ── */
 const NumberField: React.FC<{ value: string; onChange: (v: string) => void; placeholder?: string; suffix?: string; disabled?: boolean; erro?: boolean }> = ({ value, onChange, placeholder, suffix, disabled, erro }) => (
@@ -112,7 +101,10 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
   const { user } = useAuth();
   const { toast } = useToast();
 
-  const modeloFranquia = useMemo(() => resolverModeloFranquia(rede.tenantId), [rede.tenantId]);
+  const [modeloFranquia, setModeloFranquia] = useState<ModeloFranquia>(MODELO_SEM_PLANO);
+  useEffect(() => {
+    resolverModeloFranquia(rede.tenantId).then(setModeloFranquia);
+  }, [rede.tenantId]);
 
   const [servicos, setServicos] = useState<Servico[]>([]);
   const [loading, setLoading] = useState(true);
@@ -128,8 +120,10 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
 
   const carregarServico = (svc: Servico | undefined) => {
     if (!svc) { setManualMot(""); setManualFr(""); return; }
-    const h = lerHerdar(svc.id);
-    setHerdar(h);
+    // Persistido no próprio serviço (config.distribuicao.herdarSplitPadrao) —
+    // antes vivia em localStorage, uma configuração financeira que não
+    // sincronizava entre dispositivos/usuários. Ausente (registro legado) = true.
+    setHerdar(svc.distribuicao.herdarSplitPadrao ?? true);
     // valores manuais partem da distribuição salva (Matriz é ignorada)
     setManualMot(svc.distribuicao.motorista ? String(svc.distribuicao.motorista) : "");
     setManualFr(svc.distribuicao.franquia ? String(svc.distribuicao.franquia) : "");
@@ -181,13 +175,13 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
     setSalvando(true);
     try {
       // Matriz sempre 0 — não participa da receita dos Serviços Personalizados.
+      const novaDistribuicao = { ...svc.distribuicao, motorista, franquia, matriz: 0, herdarSplitPadrao: herdar };
       await servicosPersonalizadosService.update(
         svc.id,
-        { distribuicao: { ...svc.distribuicao, motorista, franquia, matriz: 0 } },
+        { distribuicao: novaDistribuicao },
         user?.name, "ALTERACAO_DISTRIBUICAO", `Distribuição de “${svc.nome}” — Motorista ${motorista}% / Franquia ${franquia}%${herdar ? " (herdado do modelo da franquia)" : ""}.`,
       );
-      salvarHerdar(svc.id, herdar);
-      setServicos((prev) => prev.map((x) => x.id === svc.id ? { ...x, distribuicao: { ...x.distribuicao, motorista, franquia, matriz: 0 } } : x));
+      setServicos((prev) => prev.map((x) => x.id === svc.id ? { ...x, distribuicao: novaDistribuicao } : x));
       toast({ variant: "success", title: "Distribuição salva", description: `Motorista ${motorista}% · Franquia ${franquia}%.` });
     } catch {
       toast({ variant: "destructive", title: "Erro ao salvar", description: "Tente novamente." });

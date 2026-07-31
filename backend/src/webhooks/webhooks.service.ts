@@ -5,6 +5,7 @@ import { Payment, PaymentStatus } from '../payments/entities/payment.entity';
 import { Setting } from '../settings/entities/setting.entity';
 import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
 import { PaymentRouterService } from '../payment-providers/payment-router.service';
+import { PaymentsService } from '../payments/payments.service';
 
 export const GATEWAY_LAST_WEBHOOK_KEY = 'GATEWAY_LAST_WEBHOOK_ASAAS';
 
@@ -30,6 +31,7 @@ export class WebhooksService {
     private readonly settingsRepo: Repository<Setting>,
     private readonly providerRegistry: PaymentProviderRegistry,
     private readonly paymentRouterService: PaymentRouterService,
+    private readonly paymentsService: PaymentsService,
   ) {}
 
   // Escrita interna do sistema (disparada pelo próprio Asaas, não por um
@@ -79,6 +81,13 @@ export class WebhooksService {
     if (newStatus && newStatus !== payment.status) {
       await this.paymentRepo.update(payment.id, { status: newStatus });
       this.logger.log(`Pagamento ${payment.id} → ${newStatus}`);
+      // Financial Settlement Engine: webhook é o único jeito de um PIX/boleto
+      // pendente virar APROVADO de forma assíncrona — sem este gatilho, o
+      // pagamento fica marcado como aprovado no banco mas a carteira do
+      // motorista/franquia nunca é creditada.
+      if (newStatus === PaymentStatus.APROVADO) {
+        await this.paymentsService.settleIfApproved(payment.id);
+      }
     }
   }
 
@@ -127,6 +136,9 @@ export class WebhooksService {
     if (result.status !== payment.status) {
       await this.paymentRepo.update(payment.id, { status: result.status as PaymentStatus });
       this.logger.log(`Pagamento ${payment.id} → ${result.status} (via ${provider.fornecedor})`);
+      if (result.status === PaymentStatus.APROVADO) {
+        await this.paymentsService.settleIfApproved(payment.id);
+      }
     }
   }
 }

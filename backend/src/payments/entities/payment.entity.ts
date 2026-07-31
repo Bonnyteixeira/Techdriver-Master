@@ -23,7 +23,15 @@ export class Payment {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ name: 'ride_id' })
+  // P7 (hardening — certificação nacional): sem unicidade real no banco,
+  // duas requisições POST /payments concorrentes para a mesma corrida
+  // passavam ambas pela checagem em código (`findOne({rideId}) → null`)
+  // antes de qualquer uma commitar, criando dois Payments com referenceId
+  // (payment.id) distintos — o índice único de idempotência do settlement
+  // (wallet_transactions) é por referenceId, então não pega esse caso: a
+  // franquia e o motorista eram creditados em dobro por uma única corrida.
+  // Achado real por teste de concorrência HTTP contra Postgres real.
+  @Column({ name: 'ride_id', unique: true })
   rideId: string;
 
   @Column({ name: 'tenant_id' })

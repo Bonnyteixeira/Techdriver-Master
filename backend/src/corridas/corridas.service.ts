@@ -21,6 +21,24 @@ export interface RequestingUser {
   role: Role;
 }
 
+// P7 (hardening — certificação nacional): achado CRÍTICO real por teste de
+// isolamento multi-tenant contra a API viva — findAll/findOne não recebiam
+// o requester nem escopavam por tenant, então `tenantId` na query string era
+// 100% controlado pelo cliente (um TENANT_ADMIN da Franquia A conseguia
+// listar/ler corridas de qualquer outra franquia, inclusive por IDOR direto
+// via GET /corridas/:id). Mesmo padrão já usado corretamente em
+// VeiculosService/PassageirosService.
+export function scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
+  return MASTER_ROLES.includes(requester.role) ? tenantId : (requester.tenantId ?? undefined);
+}
+
+function assertTenantAccess(resourceTenantId: string, requester: RequestingUser): void {
+  if (MASTER_ROLES.includes(requester.role)) return;
+  if (resourceTenantId !== requester.tenantId) {
+    throw new ForbiddenException('Acesso negado a corrida de outro tenant');
+  }
+}
+
 // Ordem canônica do ciclo de vida (ver CLAUDE.md). MOTORISTA_ACEITO, EM_ANDAMENTO,
 // FINALIZADA e CANCELADA só podem ser atingidos pelos endpoints dedicados
 // (aceitar/iniciar/finalizar/cancelar), que aplicam efeitos colaterais obrigatórios
@@ -63,14 +81,21 @@ export class CorridasService {
     private readonly dynamicFaresService: DynamicFaresService,
   ) {}
 
+  // requester opcional: chamado internamente (create/aceitar/iniciar/finalizar/
+  // cancelar/update) sem requester, pra devolver o estado fresco do registro
+  // que a própria operação acabou de tocar — a checagem de acesso já foi
+  // feita (ou não se aplica) nesses pontos. O controller SEMPRE passa
+  // requester nas rotas GET públicas.
   async findAll(
-    tenantId?: string,
+    requester?: RequestingUser,
+    tenantIdParam?: string,
     passageiroId?: string,
     motoristaId?: string,
     status?: CorridaStatus,
     page = 1,
     limit = 20,
   ) {
+    const tenantId = requester ? scopedTenantId(requester, tenantIdParam) : tenantIdParam;
     const query = this.corridasRepository.createQueryBuilder('c');
 
     if (tenantId) query.andWhere('c.tenant_id = :tenantId', { tenantId });
@@ -88,9 +113,10 @@ export class CorridasService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findOne(id: string): Promise<Corrida> {
+  async findOne(id: string, requester?: RequestingUser): Promise<Corrida> {
     const corrida = await this.corridasRepository.findOne({ where: { id } });
     if (!corrida) throw new NotFoundException('Corrida não encontrada');
+    if (requester) assertTenantAccess(corrida.tenantId, requester);
     return corrida;
   }
 

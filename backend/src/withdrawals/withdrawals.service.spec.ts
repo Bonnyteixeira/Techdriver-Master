@@ -24,7 +24,10 @@ function mockQb() {
   return qb;
 }
 
-const mockRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn() };
+const mockRepo = {
+  findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn(),
+  manager: { transaction: jest.fn() },
+};
 const mockWalletRepo = { findOne: jest.fn(), update: jest.fn() };
 const mockTxRepo = { save: jest.fn(), create: jest.fn() };
 const mockMotoristaRepo = { findOne: jest.fn() };
@@ -52,6 +55,17 @@ describe('WithdrawalsService', () => {
     mockRepo.create.mockImplementation((v) => v);
     mockRepo.save.mockImplementation((v) => Promise.resolve({ id: 'saque-1', ...v }));
     mockMfaService.validateCode.mockResolvedValue(true); // MFA válido por padrão nos testes que não são sobre MFA
+    // solicitar/rejeitar/marcarPago rodam dentro de manager.transaction() (SELECT FOR
+    // UPDATE) — o "manager" fake devolve os mesmos mocks de sempre por entidade.
+    mockRepo.manager.transaction.mockImplementation(async (cb: any) =>
+      cb({
+        getRepository: (entity: any) => {
+          if (entity === Wallet) return mockWalletRepo;
+          if (entity === WalletTransaction) return mockTxRepo;
+          return mockRepo;
+        },
+      }),
+    );
   });
 
   describe('solicitar', () => {

@@ -26,7 +26,16 @@ export class RedisIoAdapter extends IoAdapter {
     const port = Number(process.env.REDIS_PORT) || 6379;
     const password = process.env.REDIS_PASSWORD || undefined;
 
-    const pubClient = new Redis({ host, port, password });
+    // P7 (hardening — certificação nacional): achado real por teste de
+    // failover — sem connectTimeout/retryStrategy limitados, uma queda de
+    // Redis fazia estes clientes tentar reconectar repetidamente até o
+    // timeout TCP padrão do SO (bem mais que 10s), e com múltiplos clientes
+    // ioredis na mesma instância (este + as filas BullMQ) fazendo isso ao
+    // mesmo tempo, requisições HTTP completamente alheias ao Redis (ex.: GET
+    // /corridas) chegaram a levar ~40s. connectTimeout curto + backoff
+    // limitado fazem cada tentativa falhar rápido e não competir por
+    // recursos do processo.
+    const pubClient = new Redis({ host, port, password, connectTimeout: 3000, retryStrategy: (times) => Math.min(times * 500, 5000) });
     const subClient = pubClient.duplicate();
     this.adapterConstructor = createAdapter(pubClient, subClient);
     this.logger.log(`Redis adapter conectado (${host}:${port}) — eventos WebSocket agora se propagam entre múltiplas instâncias do backend.`);

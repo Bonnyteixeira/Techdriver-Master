@@ -1,29 +1,23 @@
 // Módulo Controladoria: camada de gestão financeira gerencial acima do
-// Financeiro/Pagamentos/Motoristas/Franquias/Corridas. Receitas e despesas
-// manuais, centros de custo e configurações são locais/localStorage (não
-// existe essa modelagem no backend); as "Receitas Automáticas" são MONTADAS
-// a partir de dados reais já buscados pelas páginas (Payments, Corridas,
-// Assinaturas, Royalties, Diárias) — este arquivo só normaliza, nunca busca
-// dados reais sozinho, para não duplicar a fonte da verdade dos outros módulos.
+// Financeiro/Pagamentos/Motoristas/Franquias/Corridas.
+//
+// P8 (hardening): Centros de Custo e lançamentos manuais de Receitas/Despesas
+// eram locais/localStorage (achado da auditoria — dado financeiro real
+// tratado como preferência de navegador) — agora chamam
+// backend/src/controladoria real, mantendo os mesmos shapes/assinaturas
+// exportados (nenhuma das 11 telas que já usavam este arquivo precisou mudar).
+// "Configurações" continua local (mesmo motivo de RH/Contabilidade: não existe
+// infraestrutura de enforcement por tenant pra essas preferências ainda).
+// "Receitas/Despesas Automáticas" seguem MONTADAS a partir de dados reais já
+// buscados pelas páginas (Payments, Corridas, Assinaturas, Royalties,
+// Diárias) — este arquivo só normaliza, nunca busca dado real sozinho, pra
+// não duplicar a fonte da verdade dos outros módulos.
+import api from "./api";
 import { Payment } from "./payments.service";
 import { Corrida } from "./corridas.service";
 import { SubscriptionWithDetails } from "./billing-plans.service";
 import { ServiceCategory } from "./service-categories.service";
 import { DiariaPagamento } from "./financeiro-mock.service";
-
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
 
 const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
 
@@ -38,34 +32,27 @@ export interface CentroCusto {
   criadoEm: string;
 }
 
-const KEY_CENTROS = "techdriver-controladoria-centros-custo";
+function normalizarCentroCusto(raw: any): CentroCusto {
+  return { id: raw.id, tenantId: raw.tenantId, nome: raw.nome, descricao: raw.descricao ?? undefined, responsavel: raw.responsavel ?? undefined, criadoEm: raw.createdAt };
+}
 
 export const centrosCustoService = {
   async list(tenantId?: string): Promise<CentroCusto[]> {
-    await delay();
-    const all = readList<CentroCusto>(KEY_CENTROS);
-    return tenantId ? all.filter((c) => c.tenantId === tenantId) : all;
+    const { data } = await api.get("/controladoria/centros-custo", { params: tenantId ? { tenantId } : undefined });
+    return (data.data ?? []).map(normalizarCentroCusto);
   },
   async create(payload: Omit<CentroCusto, "id" | "criadoEm">): Promise<CentroCusto> {
-    await delay();
-    const novo: CentroCusto = { ...payload, id: genId("cc"), criadoEm: new Date().toISOString() };
-    const all = readList<CentroCusto>(KEY_CENTROS);
-    all.unshift(novo);
-    writeList(KEY_CENTROS, all);
-    return novo;
+    const { tenantId, ...corpo } = payload;
+    const { data } = await api.post("/controladoria/centros-custo", corpo, { params: tenantId ? { tenantId } : undefined });
+    return normalizarCentroCusto(data.data);
   },
   async update(id: string, payload: Partial<CentroCusto>): Promise<CentroCusto | null> {
-    await delay();
-    const all = readList<CentroCusto>(KEY_CENTROS);
-    const idx = all.findIndex((c) => c.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_CENTROS, all);
-    return all[idx];
+    const { tenantId, criadoEm, ...corpo } = payload as any;
+    const { data } = await api.patch(`/controladoria/centros-custo/${id}`, corpo);
+    return normalizarCentroCusto(data.data);
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    writeList(KEY_CENTROS, readList<CentroCusto>(KEY_CENTROS).filter((c) => c.id !== id));
+    await api.delete(`/controladoria/centros-custo/${id}`);
   },
 };
 
@@ -87,34 +74,31 @@ export interface ReceitaManual {
   criadoEm: string;
 }
 
-const KEY_RECEITAS = "techdriver-controladoria-receitas-manuais";
+function normalizarReceitaManual(raw: any): ReceitaManual {
+  return {
+    id: raw.id, tenantId: raw.tenantId, descricao: raw.descricao, categoria: raw.categoria,
+    centroCustoId: raw.centroCustoId, valor: Number(raw.valor), data: raw.data,
+    observacao: raw.observacao ?? undefined, criadoEm: raw.createdAt,
+  };
+}
 
 export const receitasManuaisService = {
   async list(tenantId?: string): Promise<ReceitaManual[]> {
-    await delay();
-    const all = readList<ReceitaManual>(KEY_RECEITAS);
-    return tenantId ? all.filter((r) => r.tenantId === tenantId) : all;
+    const { data } = await api.get("/controladoria/lancamentos", { params: { tipo: "RECEITA", ...(tenantId ? { tenantId } : {}) } });
+    return (data.data ?? []).map(normalizarReceitaManual);
   },
   async create(payload: Omit<ReceitaManual, "id" | "criadoEm">): Promise<ReceitaManual> {
-    await delay();
-    const novo: ReceitaManual = { ...payload, id: genId("rec"), criadoEm: new Date().toISOString() };
-    const all = readList<ReceitaManual>(KEY_RECEITAS);
-    all.unshift(novo);
-    writeList(KEY_RECEITAS, all);
-    return novo;
+    const { tenantId, ...corpo } = payload;
+    const { data } = await api.post("/controladoria/lancamentos", { ...corpo, tipo: "RECEITA" }, { params: tenantId ? { tenantId } : undefined });
+    return normalizarReceitaManual(data.data);
   },
   async update(id: string, payload: Partial<ReceitaManual>): Promise<ReceitaManual | null> {
-    await delay();
-    const all = readList<ReceitaManual>(KEY_RECEITAS);
-    const idx = all.findIndex((r) => r.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_RECEITAS, all);
-    return all[idx];
+    const { tenantId, criadoEm, ...corpo } = payload as any;
+    const { data } = await api.patch(`/controladoria/lancamentos/${id}`, corpo);
+    return normalizarReceitaManual(data.data);
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    writeList(KEY_RECEITAS, readList<ReceitaManual>(KEY_RECEITAS).filter((r) => r.id !== id));
+    await api.delete(`/controladoria/lancamentos/${id}`);
   },
 };
 
@@ -148,34 +132,39 @@ export interface Despesa {
   criadoEm: string;
 }
 
-const KEY_DESPESAS = "techdriver-controladoria-despesas";
+function normalizarDespesa(raw: any): Despesa {
+  return {
+    id: raw.id, tenantId: raw.tenantId, descricao: raw.descricao, categoria: raw.categoria,
+    fornecedor: raw.fornecedor ?? undefined, centroCustoId: raw.centroCustoId,
+    formaPagamento: raw.formaPagamento, documentoFiscal: raw.documentoFiscal ?? undefined,
+    valor: Number(raw.valor), competencia: raw.competencia, vencimento: raw.vencimento,
+    dataPagamento: raw.dataPagamento ?? null, status: raw.status,
+    anexo: raw.anexoBase64 ?? null, anexoNome: raw.anexoNome ?? null,
+    recorrente: raw.recorrente, periodicidade: raw.periodicidade ?? null, criadoEm: raw.createdAt,
+  };
+}
 
 export const despesasService = {
   async list(tenantId?: string): Promise<Despesa[]> {
-    await delay();
-    const all = readList<Despesa>(KEY_DESPESAS);
-    return tenantId ? all.filter((d) => d.tenantId === tenantId) : all;
+    const { data } = await api.get("/controladoria/lancamentos", { params: { tipo: "DESPESA", ...(tenantId ? { tenantId } : {}) } });
+    return (data.data ?? []).map(normalizarDespesa);
   },
   async create(payload: Omit<Despesa, "id" | "criadoEm">): Promise<Despesa> {
-    await delay();
-    const novo: Despesa = { ...payload, id: genId("desp"), criadoEm: new Date().toISOString() };
-    const all = readList<Despesa>(KEY_DESPESAS);
-    all.unshift(novo);
-    writeList(KEY_DESPESAS, all);
-    return novo;
+    const { tenantId, anexo, ...resto } = payload as any;
+    // Backend guarda uma data de referência única (`data`) além dos campos
+    // próprios de despesa — usamos o vencimento, que é sempre preenchido.
+    const corpo = { ...resto, data: resto.vencimento, anexoBase64: anexo ?? undefined };
+    const { data } = await api.post("/controladoria/lancamentos", { ...corpo, tipo: "DESPESA" }, { params: tenantId ? { tenantId } : undefined });
+    return normalizarDespesa(data.data);
   },
   async update(id: string, payload: Partial<Despesa>): Promise<Despesa | null> {
-    await delay();
-    const all = readList<Despesa>(KEY_DESPESAS);
-    const idx = all.findIndex((d) => d.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    writeList(KEY_DESPESAS, all);
-    return all[idx];
+    const { tenantId, criadoEm, anexo, ...resto } = payload as any;
+    const corpo = { ...resto, ...(anexo !== undefined ? { anexoBase64: anexo } : {}) };
+    const { data } = await api.patch(`/controladoria/lancamentos/${id}`, corpo);
+    return normalizarDespesa(data.data);
   },
   async remove(id: string): Promise<void> {
-    await delay();
-    writeList(KEY_DESPESAS, readList<Despesa>(KEY_DESPESAS).filter((d) => d.id !== id));
+    await api.delete(`/controladoria/lancamentos/${id}`);
   },
 };
 

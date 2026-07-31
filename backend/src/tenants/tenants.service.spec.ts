@@ -1,0 +1,150 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { TenantsService } from './tenants.service';
+import { Tenant, TenantStatus, TenantType } from './entities/tenant.entity';
+import { SiemService } from '../siem/siem.service';
+import { UsersService } from '../users/users.service';
+
+// P5 (hardening): antes desta sessão não existia nenhum teste pra
+// TenantsService. Cobre os dois achados críticos da auditoria — regra "uma
+// cidade = uma franquia" (doc/BUSINESS_RULES.md §4) ausente, e suspensão de
+// franquia não invalidando sessões já emitidas.
+
+const mockQB: any = {
+  where: jest.fn().mockReturnThis(),
+  andWhere: jest.fn().mockReturnThis(),
+  getOne: jest.fn().mockResolvedValue(null),
+  getCount: jest.fn().mockResolvedValue(0),
+  getMany: jest.fn().mockResolvedValue([]),
+  skip: jest.fn().mockReturnThis(),
+  take: jest.fn().mockReturnThis(),
+  orderBy: jest.fn().mockReturnThis(),
+};
+
+const mockRepo: any = {
+  findOne: jest.fn(), create: jest.fn(), save: jest.fn(), update: jest.fn(),
+  createQueryBuilder: jest.fn().mockReturnValue(mockQB),
+};
+const mockSiem = { emit: jest.fn() };
+const mockUsersService = { invalidateRefreshTokensByTenant: jest.fn() };
+
+describe('TenantsService — P5 (multi-tenant real)', () => {
+  let service: TenantsService;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        TenantsService,
+        { provide: getRepositoryToken(Tenant), useValue: mockRepo },
+        { provide: SiemService, useValue: mockSiem },
+        { provide: UsersService, useValue: mockUsersService },
+      ],
+    }).compile();
+
+    service = module.get(TenantsService);
+    jest.clearAllMocks();
+    mockRepo.createQueryBuilder.mockReturnValue(mockQB);
+    mockQB.getOne.mockResolvedValue(null);
+    mockUsersService.invalidateRefreshTokensByTenant.mockResolvedValue(undefined);
+  });
+
+  describe('regra "uma cidade = uma franquia" (create/update)', () => {
+    const dto = { name: 'Franquia SP Centro', tenantType: TenantType.FRANQUIA, city: 'São Paulo', state: 'SP' } as any;
+
+    it('cria franquia normalmente quando a cidade ainda não tem franquia', async () => {
+      mockRepo.findOne.mockResolvedValue(null); // sem slug duplicado
+      mockQB.getOne.mockResolvedValue(null); // sem franquia na cidade
+      mockRepo.create.mockImplementation((v: any) => v);
+      mockRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 't1', ...v }));
+
+      await expect(service.create(dto)).resolves.toBeDefined();
+    });
+
+    it('rejeita criar uma segunda franquia na mesma cidade/estado', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockQB.getOne.mockResolvedValue({ id: 'existing', city: 'São Paulo', state: 'SP' });
+
+      await expect(service.create(dto)).rejects.toThrow(ConflictException);
+      expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('comparação de cidade é case-insensitive', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockQB.getOne.mockResolvedValue({ id: 'existing' });
+
+      await expect(service.create({ ...dto, city: 'SÃO PAULO' })).rejects.toThrow(ConflictException);
+      expect(mockQB.andWhere).toHaveBeenCalledWith('LOWER(tenant.city) = LOWER(:city)', { city: 'SÃO PAULO' });
+    });
+
+    it('não aplica a regra para unidade PRÓPRIA ou White Label (só FRANQUIA compete pelo território)', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((v: any) => v);
+      mockRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 't1', ...v }));
+
+      await service.create({ ...dto, tenantType: TenantType.PROPRIA });
+      expect(mockQB.getOne).not.toHaveBeenCalled();
+    });
+
+    it('não aplica a regra quando cidade/estado não foram informados', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((v: any) => v);
+      mockRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 't1', ...v }));
+
+      await service.create({ name: 'Franquia sem cidade', tenantType: TenantType.FRANQUIA } as any);
+      expect(mockQB.getOne).not.toHaveBeenCalled();
+    });
+
+    it('update() rejeita mudar a cidade de uma franquia para uma cidade já ocupada por outra', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', city: 'Campinas', state: 'SP', tenantType: TenantType.FRANQUIA });
+      mockQB.getOne.mockResolvedValue({ id: 'outra-franquia' });
+
+      await expect(service.update('t1', { city: 'São Paulo', state: 'SP' } as any)).rejects.toThrow(ConflictException);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('update() exclui a própria franquia da checagem de conflito (não conflita consigo mesma)', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', city: 'São Paulo', state: 'SP', tenantType: TenantType.FRANQUIA });
+      mockQB.getOne.mockResolvedValue(null);
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+
+      await service.update('t1', { name: 'Novo nome' } as any);
+      expect(mockQB.andWhere).toHaveBeenCalledWith('tenant.id != :excludeId', { excludeId: 't1' });
+    });
+
+    it('converte violação de índice único do banco (23505, corrida de concorrência) em ConflictException', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockQB.getOne.mockResolvedValue(null); // passou na checagem em código...
+      mockRepo.create.mockImplementation((v: any) => v);
+      mockRepo.save.mockRejectedValue(Object.assign(new Error('duplicate'), { code: '23505', constraint: 'idx_tenants_uma_cidade_uma_franquia' }));
+
+      await expect(service.create(dto)).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('suspend / block — invalidação real de sessão (P5 — hardening)', () => {
+    it('suspend() muda o status e invalida os refresh tokens de todos os usuários do tenant', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', status: TenantStatus.ATIVO });
+
+      await service.suspend('t1', 'inadimplência');
+
+      expect(mockRepo.update).toHaveBeenCalledWith('t1', expect.objectContaining({ status: TenantStatus.SUSPENSO }));
+      expect(mockUsersService.invalidateRefreshTokensByTenant).toHaveBeenCalledWith('t1');
+    });
+
+    it('block() muda o status e invalida os refresh tokens de todos os usuários do tenant', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', status: TenantStatus.ATIVO });
+
+      await service.block('t1', 'fraude confirmada');
+
+      expect(mockRepo.update).toHaveBeenCalledWith('t1', expect.objectContaining({ status: TenantStatus.BLOQUEADO }));
+      expect(mockUsersService.invalidateRefreshTokensByTenant).toHaveBeenCalledWith('t1');
+    });
+
+    it('lança NotFoundException ao suspender tenant inexistente', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(service.suspend('inexistente', 'x')).rejects.toThrow(NotFoundException);
+      expect(mockUsersService.invalidateRefreshTokensByTenant).not.toHaveBeenCalled();
+    });
+  });
+});

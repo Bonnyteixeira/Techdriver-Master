@@ -8,11 +8,16 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
 import { MessagingService } from './messaging.service';
+import { getAllowedOrigins } from '../common/utils/cors-origins.util';
+import { MetricsService } from '../observability/metrics.service';
 
 interface JwtPayload { sub: string; email: string; role: string; tenantId?: string; name?: string }
 
+// P7/P9 (hardening): CORS aberto (`*`) combinado com `credentials: true` era
+// um achado de segurança real (doc/SECURITY.md §22) — agora usa a mesma
+// allowlist do CORS HTTP.
 @WebSocketGateway({
-  cors: { origin: '*', credentials: true },
+  cors: { origin: getAllowedOrigins(), credentials: true },
   namespace: '/chat',
   transports: ['websocket', 'polling'],
 })
@@ -27,12 +32,14 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly messagingService: MessagingService,
+    private readonly metricsService: MetricsService,
   ) {}
 
   async handleConnection(client: Socket) {
     const payload = this.verifyToken(client);
     if (!payload) { client.disconnect(); return; }
 
+    this.metricsService.recordWebsocketConnection('chat');
     client.data = { userId: payload.sub, tenantId: payload.tenantId, name: payload.name ?? payload.email };
     await client.join(`user:${payload.sub}`);
     if (payload.tenantId) await client.join(`tenant:${payload.tenantId}`);

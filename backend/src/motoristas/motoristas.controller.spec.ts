@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { MotoristasController } from './motoristas.controller';
 import { MotoristasService } from './motoristas.service';
-import { MotoristaSatus } from './entities/motorista.entity';
+import { MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -9,6 +9,8 @@ import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
 const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
+const master = { role: Role.MASTER_ADMIN, tenantId: undefined, sub: 'u2' };
+const otherTenantUser = { role: Role.TENANT_ADMIN, tenantId: 't2', sub: 'u3' };
 
 const mockMotoristasService = {
   findAll: jest.fn(),
@@ -46,22 +48,31 @@ describe('MotoristasController', () => {
   });
 
   describe('findAll', () => {
-    it('repassa filtros e paginação numérica', async () => {
+    it('repassa requester/filtros e paginação numérica', async () => {
       mockMotoristasService.findAll.mockResolvedValue({ data: [{ id: 'm1' }], total: 1 });
 
-      const result = await controller.findAll('t1', MotoristaSatus.ATIVO, 2 as any, 10 as any);
+      const result = await controller.findAll(master, 't1', MotoristaSatus.ATIVO, 2 as any, 10 as any);
 
-      expect(mockMotoristasService.findAll).toHaveBeenCalledWith('t1', MotoristaSatus.ATIVO, 2, 10);
+      expect(mockMotoristasService.findAll).toHaveBeenCalledWith(master, 't1', MotoristaSatus.ATIVO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'm1' }], total: 1 });
     });
   });
 
   describe('getStats', () => {
-    it('retorna estatísticas envelopadas', async () => {
+    // P7 (hardening): achado real de vazamento multi-tenant — getStats não
+    // escopava por tenant nenhum, permitindo a um TENANT_ADMIN ler estatísticas
+    // de qualquer franquia via ?tenantId=.
+    it('MASTER_ADMIN usa o tenantId da query livremente', async () => {
       mockMotoristasService.getStats.mockResolvedValue({ total: 10 });
-      const result = await controller.getStats('t1');
+      const result = await controller.getStats(master, 't1');
       expect(mockMotoristasService.getStats).toHaveBeenCalledWith('t1');
       expect(result).toEqual({ success: true, data: { total: 10 } });
+    });
+
+    it('TENANT_ADMIN é restrito ao próprio tenant mesmo pedindo outro na query', async () => {
+      mockMotoristasService.getStats.mockResolvedValue({ total: 3 });
+      await controller.getStats(otherTenantUser, 't1');
+      expect(mockMotoristasService.getStats).toHaveBeenCalledWith('t2');
     });
   });
 
@@ -133,7 +144,7 @@ describe('MotoristasController', () => {
   describe('setOnlineStatus', () => {
     it('altera o status online e a mensagem reflete o novo status em minúsculas', async () => {
       mockMotoristasService.setOnlineStatus.mockResolvedValue({ id: 'm1', online: 'ONLINE' });
-      const result = await controller.setOnlineStatus('m1', { status: 'ONLINE' }, user);
+      const result = await controller.setOnlineStatus('m1', { status: MotoristaOnlineStatus.ONLINE }, user);
       expect(mockMotoristasService.setOnlineStatus).toHaveBeenCalledWith('m1', 'ONLINE', user);
       expect(result).toEqual({ success: true, message: 'Motorista online', data: { id: 'm1', online: 'ONLINE' } });
     });

@@ -18,9 +18,11 @@ export class CreateUserDto {
   @IsString()
   phone?: string;
 
-  @ApiProperty({ example: 'MinhaS3nh@Forte', minLength: 8 })
+  // P7 (hardening): doc/SECURITY.md §6 exige mínimo de 12 caracteres — o DTO
+  // ficava em 8, achado real da auditoria (política de senha abaixo do exigido).
+  @ApiProperty({ example: 'MinhaS3nh@ForteDeVerdade', minLength: 12 })
   @IsNotEmpty({ message: 'Senha é obrigatória' })
-  @MinLength(8, { message: 'Senha deve ter no mínimo 8 caracteres' })
+  @MinLength(12, { message: 'Senha deve ter no mínimo 12 caracteres' })
   @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, {
     message: 'Senha deve conter: maiúscula, minúscula, número e símbolo',
   })

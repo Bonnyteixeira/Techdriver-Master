@@ -1,0 +1,157 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { DispatchService } from './dispatch.service';
+import { DispatchSettings } from './entities/dispatch-settings.entity';
+import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
+import { DispatchModel } from './entities/dispatch-model.entity';
+import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { TrackingService } from '../tracking/tracking.service';
+
+// P3 (hardening): antes desta implementação, nada no backend consumia os
+// métodos/raio/exceções configurados — CorridasService.create() nunca
+// convocava motorista nenhum. Estes testes travam o comportamento novo do
+// motor de matching real (`resolve()`), método a método.
+
+const mockSettingsRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn() };
+const mockRuleRepo = { findOne: jest.fn() };
+const mockModelRepo = { find: jest.fn(), save: jest.fn(), create: jest.fn() };
+const mockMotoristaRepo = { find: jest.fn() };
+const mockAudit = { log: jest.fn() };
+const mockTracking = { getDriverPositions: jest.fn() };
+
+const motorista = (id: string, overrides: Partial<Motorista> = {}): Partial<Motorista> => ({
+  id, tenantId: 'tenant-A', status: MotoristaSatus.ATIVO, rating: 4.5, lastRideAt: null, ...overrides,
+});
+
+describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
+  let service: DispatchService;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DispatchService,
+        { provide: getRepositoryToken(DispatchSettings), useValue: mockSettingsRepo },
+        { provide: getRepositoryToken(DispatchCategoryRule), useValue: mockRuleRepo },
+        { provide: getRepositoryToken(DispatchModel), useValue: mockModelRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: AuditLogsService, useValue: mockAudit },
+        { provide: TrackingService, useValue: mockTracking },
+      ],
+    }).compile();
+
+    service = module.get(DispatchService);
+    jest.clearAllMocks();
+    mockSettingsRepo.findOne.mockResolvedValue(null); // sem config salva → defaults
+    mockSettingsRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'settings-1', ...v }));
+    mockSettingsRepo.create.mockImplementation((v: any) => v);
+    mockRuleRepo.findOne.mockResolvedValue(null); // sem regra de categoria → usa método do tenant
+  });
+
+  it('não convoca ninguém quando nenhum motorista tem ping recente (realidade sem app mobile)', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.convocados).toEqual([]);
+    expect(mockMotoristaRepo.find).not.toHaveBeenCalled();
+  });
+
+  it('PROXIMIDADE (default): convoca o motorista elegível mais próximo dentro do raio', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-longe', lat: -23.9, lng: -47.0, onlineSinceMinutes: 10 },
+      { driverId: 'd-perto', lat: -23.501, lng: -46.601, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-longe'), motorista('d-perto')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.metodo).toBe('OFERTA_ABERTA'); // default de DEFAULT_METODOS.metodoAtivo
+    expect(result.convocados).toEqual(expect.arrayContaining(['d-perto']));
+  });
+
+  it('FILA_ROTATIVA: convoca quem está há mais tempo sem corrida', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'FILA_ROTATIVA' } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-recente', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd-antigo', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([
+      motorista('d-recente', { lastRideAt: new Date('2026-07-29T00:00:00Z') }),
+      motorista('d-antigo', { lastRideAt: new Date('2026-01-01T00:00:00Z') }),
+    ]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(result.metodo).toBe('FILA_ROTATIVA');
+    expect(result.convocados).toEqual(['d-antigo']);
+  });
+
+  it('FAVORITO: convoca o motorista com a melhor avaliação (fallback de prioridade)', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'FAVORITO' } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-nota-baixa', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd-nota-alta', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([
+      motorista('d-nota-baixa', { rating: 3.2 }),
+      motorista('d-nota-alta', { rating: 4.9 }),
+    ]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(result.convocados).toEqual(['d-nota-alta']);
+  });
+
+  it('OFERTA_ABERTA (Leilão): convoca até maxMotoristas mais próximos simultaneamente', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'OFERTA_ABERTA', ofertaAberta: { maxMotoristas: 2 } } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd1', lat: -23.501, lng: -46.601, onlineSinceMinutes: 5 },
+      { driverId: 'd2', lat: -23.502, lng: -46.602, onlineSinceMinutes: 5 },
+      { driverId: 'd3', lat: -23.9, lng: -47.0, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1'), motorista('d2'), motorista('d3')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.convocados).toHaveLength(2);
+    expect(result.convocados).toEqual(expect.arrayContaining(['d1', 'd2']));
+  });
+
+  it('exclui motoristas ocupados em outra corrida quando a exceção não permite múltiplas corridas simultâneas', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-ocupado', lat: -23.501, lng: -46.601, onlineSinceMinutes: 5 },
+      { driverId: 'd-livre', lat: -23.9, lng: -47.0, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-ocupado'), motorista('d-livre')]);
+
+    const result = await service.resolve({
+      tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6,
+      ocupados: new Set(['d-ocupado']),
+    });
+
+    expect(result.convocados).not.toContain('d-ocupado');
+  });
+
+  it('não convoca motorista fora do raio máximo configurado', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', raio: { raioMaximoKm: 5 } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-muito-longe', lat: -24.5, lng: -47.6, onlineSinceMinutes: 5 }, // ~140km de distância
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-muito-longe')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.convocados).toEqual([]);
+  });
+
+  it('regra de categoria sobrepõe o método padrão do tenant quando existe e está ativa', async () => {
+    mockRuleRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A', categoriaId: 'cat-1', metodo: 'FAVORITO', ativo: true });
+    mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 }]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1', { rating: 5 })]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-1' });
+
+    expect(result.metodo).toBe('FAVORITO');
+  });
+});

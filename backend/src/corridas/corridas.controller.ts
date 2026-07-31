@@ -6,7 +6,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler';
 import { IsEnum, IsOptional, IsString, IsNumber, IsUUID } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
-import { CorridasService, RequestingUser } from './corridas.service';
+import { CorridasService, RequestingUser, scopedTenantId } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -51,6 +51,7 @@ export class CorridasController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async findAll(
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('passageiroId') passageiroId?: string,
     @Query('motoristaId') motoristaId?: string,
@@ -58,14 +59,14 @@ export class CorridasController {
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.corrService.findAll(tenantId, passageiroId, motoristaId, status, +page, +limit);
+    const result = await this.corrService.findAll(user, tenantId, passageiroId, motoristaId, status, +page, +limit);
     return { success: true, ...result };
   }
 
   @Get('stats')
   @ApiOperation({ summary: 'Estatísticas de corridas' })
-  async getStats(@Query('tenantId') tenantId?: string) {
-    const data = await this.corrService.getStats(tenantId);
+  async getStats(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.corrService.getStats(scopedTenantId(user, tenantId));
     return { success: true, data };
   }
 
@@ -90,8 +91,8 @@ export class CorridasController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Buscar corrida por ID' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.corrService.findOne(id);
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.corrService.findOne(id, user);
     return { success: true, data };
   }
 

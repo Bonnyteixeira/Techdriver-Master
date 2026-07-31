@@ -93,6 +93,13 @@ export class PaymentsService {
     await this.settle(payment);
   }
 
+  // P7 (hardening — certificação nacional): a checagem findOne+save abaixo
+  // tem uma janela de corrida — achado real por teste de concorrência HTTP
+  // contra Postgres real, duas requisições simultâneas criavam dois Payments
+  // pra mesma corrida, duplicando o crédito de settlement. A constraint
+  // única em `payments.ride_id` (migration 1700000055000) fecha a janela de
+  // verdade; o catch do 23505 aqui só transforma o erro de banco genérico
+  // numa resposta HTTP limpa, igual ao padrão já usado em WalletsService.
   async create(dto: CreatePaymentDto): Promise<Payment> {
     const existing = await this.repo.findOne({ where: { rideId: dto.rideId } });
     if (existing) throw new BadRequestException('Pagamento já registrado para esta corrida');
@@ -101,7 +108,13 @@ export class PaymentsService {
       await this.billingPlansService.calculateCommission(dto.tenantId, dto.amount);
 
     const payment = this.repo.create({ ...dto, platformFee, driverAmount, status: PaymentStatus.PROCESSANDO });
-    const saved = await this.repo.save(payment);
+    let saved: Payment;
+    try {
+      saved = await this.repo.save(payment);
+    } catch (err: any) {
+      if (err.code === '23505') throw new BadRequestException('Pagamento já registrado para esta corrida');
+      throw err;
+    }
 
     if (dto.method === PaymentMethod.PIX || dto.method === PaymentMethod.BOLETO) {
       await this.repo.update(saved.id, await this.processarCobranca(saved, dto.method));

@@ -34,37 +34,51 @@ export class WithdrawalsService {
     private readonly mfaService: MfaService,
   ) {}
 
+  // P7 (hardening — certificação nacional): achado real por teste de
+  // concorrência HTTP contra Postgres real — solicitar/rejeitar/marcarPago
+  // faziam findOne() → checagem de saldo em memória → update() em passos
+  // separados (mesmo TOCTOU já corrigido em WalletsService.withdraw/
+  // bloquearSaldo/liberarSaldo/ajustarSaldo, mas nunca replicado aqui, que é
+  // o fluxo que a tela de Saques Administrativos realmente usa). 20
+  // solicitações concorrentes de R$10 contra um saldo de R$69,60 geraram 20
+  // registros SOLICITADO (R$200) quando só 6 deveriam ter sido aceitos.
+  // Corrigido com o mesmo padrão: transação + SELECT ... FOR UPDATE.
   async solicitar(dto: CreateWithdrawalRequestDto, requester: RequestingUser): Promise<WithdrawalRequest> {
     const motorista = await this.motoristaRepo.findOne({ where: { id: dto.driverId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
     assertTenantAccess(motorista.tenantId, requester);
 
-    const wallet = await this.walletRepo.findOne({ where: { ownerId: dto.driverId } });
-    if (!wallet) throw new NotFoundException('Motorista ainda não tem carteira');
-    if (Number(wallet.balance) < dto.amount) throw new BadRequestException('Saldo disponível insuficiente');
+    return this.repo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const withdrawalRepo = manager.getRepository(WithdrawalRequest);
 
-    const pixKey = dto.pixKey || wallet.pixKey;
-    if (!pixKey) throw new BadRequestException('Motorista não tem chave Pix cadastrada — informe uma no pedido');
+      const wallet = await walletRepo.findOne({ where: { ownerId: dto.driverId }, lock: { mode: 'pessimistic_write' } });
+      if (!wallet) throw new NotFoundException('Motorista ainda não tem carteira');
+      if (Number(wallet.balance) < dto.amount) throw new BadRequestException('Saldo disponível insuficiente');
 
-    await this.walletRepo.update(wallet.id, {
-      balance: Number(wallet.balance) - dto.amount,
-      balanceBlocked: Number(wallet.balanceBlocked) + dto.amount,
+      const pixKey = dto.pixKey || wallet.pixKey;
+      if (!pixKey) throw new BadRequestException('Motorista não tem chave Pix cadastrada — informe uma no pedido');
+
+      await walletRepo.update(wallet.id, {
+        balance: Number(wallet.balance) - dto.amount,
+        balanceBlocked: Number(wallet.balanceBlocked) + dto.amount,
+      });
+
+      const saved = await withdrawalRepo.save(withdrawalRepo.create({
+        tenantId: motorista.tenantId,
+        driverId: dto.driverId,
+        walletId: wallet.id,
+        amount: dto.amount,
+        pixKey,
+        status: WithdrawalStatus.SOLICITADO,
+      }));
+
+      void this.auditLogsService.log({
+        tenantId: motorista.tenantId, userId: requester.sub, action: 'WITHDRAWAL_SOLICITADO',
+        resource: 'withdrawal_requests', resourceId: saved.id, metadata: { amount: dto.amount, driverId: dto.driverId },
+      });
+      return saved;
     });
-
-    const saved = await this.repo.save(this.repo.create({
-      tenantId: motorista.tenantId,
-      driverId: dto.driverId,
-      walletId: wallet.id,
-      amount: dto.amount,
-      pixKey,
-      status: WithdrawalStatus.SOLICITADO,
-    }));
-
-    void this.auditLogsService.log({
-      tenantId: motorista.tenantId, userId: requester.sub, action: 'WITHDRAWAL_SOLICITADO',
-      resource: 'withdrawal_requests', resourceId: saved.id, metadata: { amount: dto.amount, driverId: dto.driverId },
-    });
-    return saved;
   }
 
   async list(requester: RequestingUser, tenantId?: string, status?: WithdrawalStatus, page = 1, limit = 20) {
@@ -112,22 +126,29 @@ export class WithdrawalsService {
   }
 
   async rejeitar(id: string, motivo: string, requester: RequestingUser): Promise<WithdrawalRequest> {
-    const saque = await this.findOne(id, requester);
-    if ([WithdrawalStatus.PAGO, WithdrawalStatus.REJEITADO].includes(saque.status)) {
-      throw new BadRequestException('Saque já finalizado — não pode ser rejeitado');
-    }
-    const wallet = await this.walletRepo.findOne({ where: { id: saque.walletId } });
-    if (wallet) {
-      await this.walletRepo.update(wallet.id, {
-        balance: Number(wallet.balance) + Number(saque.amount),
-        balanceBlocked: Number(wallet.balanceBlocked) - Number(saque.amount),
-      });
-    }
-    saque.status = WithdrawalStatus.REJEITADO;
-    saque.motivoRejeicao = motivo;
-    const saved = await this.repo.save(saque);
-    void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_REJEITADO', resource: 'withdrawal_requests', resourceId: id, metadata: { motivo } });
-    return saved;
+    return this.repo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const withdrawalRepo = manager.getRepository(WithdrawalRequest);
+
+      const saque = await withdrawalRepo.findOne({ where: { id } });
+      if (!saque) throw new NotFoundException('Solicitação de saque não encontrada');
+      assertTenantAccess(saque.tenantId, requester);
+      if ([WithdrawalStatus.PAGO, WithdrawalStatus.REJEITADO].includes(saque.status)) {
+        throw new BadRequestException('Saque já finalizado — não pode ser rejeitado');
+      }
+      const wallet = await walletRepo.findOne({ where: { id: saque.walletId }, lock: { mode: 'pessimistic_write' } });
+      if (wallet) {
+        await walletRepo.update(wallet.id, {
+          balance: Number(wallet.balance) + Number(saque.amount),
+          balanceBlocked: Number(wallet.balanceBlocked) - Number(saque.amount),
+        });
+      }
+      saque.status = WithdrawalStatus.REJEITADO;
+      saque.motivoRejeicao = motivo;
+      const saved = await withdrawalRepo.save(saque);
+      void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_REJEITADO', resource: 'withdrawal_requests', resourceId: id, metadata: { motivo } });
+      return saved;
+    });
   }
 
   async processar(id: string, requester: RequestingUser): Promise<WithdrawalRequest> {
@@ -142,24 +163,32 @@ export class WithdrawalsService {
   // operação financeira crítica (doc/SECURITY.md §19) — exige MFA.
   async marcarPago(id: string, requester: RequestingUser, mfaCode?: string, ip?: string): Promise<WithdrawalRequest> {
     await assertMfaStepUp(this.mfaService, requester.sub, mfaCode);
-    const saque = await this.findOne(id, requester);
-    if (![WithdrawalStatus.APROVADO, WithdrawalStatus.PROCESSANDO].includes(saque.status)) {
-      throw new BadRequestException('Só um saque APROVADO ou PROCESSANDO pode ser marcado como pago');
-    }
-    const wallet = await this.walletRepo.findOne({ where: { id: saque.walletId } });
-    if (wallet) {
-      await this.walletRepo.update(wallet.id, { balanceBlocked: Number(wallet.balanceBlocked) - Number(saque.amount) });
-      await this.txRepo.save(this.txRepo.create({
-        walletId: wallet.id, tenantId: saque.tenantId, type: TransactionType.SAQUE, amount: saque.amount,
-        balanceAfter: Number(wallet.balance),
-        status: TransactionStatus.CONCLUIDO, referenceId: saque.id, description: `Saque via Pix: ${saque.pixKey}`,
-      }));
-    }
-    saque.status = WithdrawalStatus.PAGO;
-    saque.pagoEm = new Date();
-    const saved = await this.repo.save(saque);
-    void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_PAGO', resource: 'withdrawal_requests', resourceId: id, metadata: { amount: saque.amount }, ip });
-    return saved;
+    return this.repo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const txRepo = manager.getRepository(WalletTransaction);
+      const withdrawalRepo = manager.getRepository(WithdrawalRequest);
+
+      const saque = await withdrawalRepo.findOne({ where: { id } });
+      if (!saque) throw new NotFoundException('Solicitação de saque não encontrada');
+      assertTenantAccess(saque.tenantId, requester);
+      if (![WithdrawalStatus.APROVADO, WithdrawalStatus.PROCESSANDO].includes(saque.status)) {
+        throw new BadRequestException('Só um saque APROVADO ou PROCESSANDO pode ser marcado como pago');
+      }
+      const wallet = await walletRepo.findOne({ where: { id: saque.walletId }, lock: { mode: 'pessimistic_write' } });
+      if (wallet) {
+        await walletRepo.update(wallet.id, { balanceBlocked: Number(wallet.balanceBlocked) - Number(saque.amount) });
+        await txRepo.save(txRepo.create({
+          walletId: wallet.id, tenantId: saque.tenantId, type: TransactionType.SAQUE, amount: saque.amount,
+          balanceAfter: Number(wallet.balance),
+          status: TransactionStatus.CONCLUIDO, referenceId: saque.id, description: `Saque via Pix: ${saque.pixKey}`,
+        }));
+      }
+      saque.status = WithdrawalStatus.PAGO;
+      saque.pagoEm = new Date();
+      const saved = await withdrawalRepo.save(saque);
+      void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_PAGO', resource: 'withdrawal_requests', resourceId: id, metadata: { amount: saque.amount }, ip });
+      return saved;
+    });
   }
 
   async stats(requester: RequestingUser, tenantId?: string) {

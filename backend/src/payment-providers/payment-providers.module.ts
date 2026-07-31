@@ -17,11 +17,13 @@ import { PaymentRoutingRulesService } from './payment-routing-rules.service';
 import { PaymentRoutingRulesController } from './payment-routing-rules.controller';
 import { PaymentProvidersCatalogController } from './payment-providers-catalog.controller';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([PaymentProvider, TenantPaymentProvider, PaymentRoutingRule]),
     IntegrationsModule,
+    AuthModule,
   ],
   controllers: [TenantPaymentProvidersController, PaymentRoutingRulesController, PaymentProvidersCatalogController],
   providers: [AsaasAdapter, MercadoPagoAdapter, PagarmeAdapter, StripeAdapter, PagBankAdapter, EfiAdapter, PaymentProviderRegistry, PaymentRouterService, TenantPaymentProvidersService, PaymentRoutingRulesService],

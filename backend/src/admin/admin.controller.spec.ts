@@ -47,9 +47,9 @@ describe('AdminController', () => {
         meta: { total: 3 },
       });
 
-      const result = await controller.notifications();
+      const result = await controller.notifications(masterAdmin);
 
-      expect(mockMoto.findAll).toHaveBeenCalledWith(undefined, MotoristaSatus.PENDENTE, 1, 5);
+      expect(mockMoto.findAll).toHaveBeenCalledWith(undefined, undefined, MotoristaSatus.PENDENTE, 1, 5);
       expect(result).toEqual({
         success: true,
         data: {
@@ -59,6 +59,15 @@ describe('AdminController', () => {
           },
         },
       });
+    });
+
+    // P7 (hardening): achado real — este endpoint não tinha @CurrentUser() nenhum,
+    // TENANT_ADMIN (incluído em @Roles desta classe) via um resumo de motoristas
+    // PENDENTE de toda a rede, não só da própria franquia.
+    it('restringe TENANT_ADMIN ao próprio tenant', async () => {
+      mockMoto.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
+      await controller.notifications(tenantAdmin);
+      expect(mockMoto.findAll).toHaveBeenCalledWith(undefined, 't1', MotoristaSatus.PENDENTE, 1, 5);
     });
   });
 
@@ -93,16 +102,16 @@ describe('AdminController', () => {
     });
   });
 
-  it('drivers repassa filtros e paginação numérica', async () => {
+  it('drivers repassa filtros e paginação numérica (já pré-escopado, passa undefined como requester)', async () => {
     mockMoto.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
     await controller.drivers(masterAdmin, 't1', MotoristaSatus.ATIVO, 2 as any, 10 as any);
-    expect(mockMoto.findAll).toHaveBeenCalledWith('t1', MotoristaSatus.ATIVO, 2, 10);
+    expect(mockMoto.findAll).toHaveBeenCalledWith(undefined, 't1', MotoristaSatus.ATIVO, 2, 10);
   });
 
   it('drivers restringe TENANT_ADMIN ao próprio tenant mesmo se omitir o parâmetro', async () => {
     mockMoto.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
     await controller.drivers(tenantAdmin, undefined, undefined, 1 as any, 20 as any);
-    expect(mockMoto.findAll).toHaveBeenCalledWith('t1', undefined, 1, 20);
+    expect(mockMoto.findAll).toHaveBeenCalledWith(undefined, 't1', undefined, 1, 20);
   });
 
   it('passengers repassa requester/tenantId e paginação (sem filtro de status) — o próprio PassageirosService escopa por tenant', async () => {
@@ -111,10 +120,10 @@ describe('AdminController', () => {
     expect(mockPass.findAll).toHaveBeenCalledWith(masterAdmin, 't1', undefined, 2, 10);
   });
 
-  it('rides repassa tenantId/status/paginação (sem filtro de passageiro/motorista)', async () => {
+  it('rides repassa tenantId/status/paginação (já pré-escopado, passa undefined como requester)', async () => {
     mockCorr.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
     await controller.rides(masterAdmin, 't1', 'EM_ANDAMENTO', 2 as any, 10 as any);
-    expect(mockCorr.findAll).toHaveBeenCalledWith('t1', undefined, undefined, 'EM_ANDAMENTO', 2, 10);
+    expect(mockCorr.findAll).toHaveBeenCalledWith(undefined, 't1', undefined, undefined, 'EM_ANDAMENTO', 2, 10);
   });
 
   it('financial retorna as estatísticas financeiras envelopadas', async () => {

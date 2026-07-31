@@ -1,6 +1,7 @@
 import { IsString, IsEnum, IsOptional, IsNumber, IsBoolean, IsDateString, Min } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { ContractStatus } from '../entities/contract.entity';
+import { IsSafeFileBase64 } from '../../common/validators/safe-file-base64.validator';
 
 export class CreateContractDto {
   @ApiProperty({ example: 'Contrato de Franquia', description: 'Texto livre — ver CONTRACT_TYPES_SUGERIDOS para a lista usada pelo frontend' })
@@ -83,6 +84,7 @@ export class CreateContractDto {
   @ApiProperty({ required: false, description: 'Arquivo do contrato em base64 (mesmo padrão de upload usado no restante do módulo Jurídico)' })
   @IsOptional()
   @IsString()
+  @IsSafeFileBase64({ message: 'Documento inválido — apenas PDF, JPG e PNG são permitidos, até 10MB' })
   arquivoBase64?: string;
 
   @ApiProperty({ required: false })

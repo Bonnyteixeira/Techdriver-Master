@@ -51,7 +51,7 @@ const Comunicados: React.FC = () => {
       titulo: form.titulo.trim(), categoria: form.categoria, descricao: form.descricao.trim(),
       imagemUrl: imagem, anexoUrl: anexo?.url ?? null, anexoNome: anexo?.nome ?? null,
       autorId: user?.id ?? "", autorNome: user?.name ?? "Operador", dataPublicacao: form.dataPublicacao,
-    });
+    }, podePublicar);
     setModalAberto(false);
     carregar();
   };

@@ -5,7 +5,7 @@ import helmet from 'helmet';
 import * as compression from 'compression';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
-import { initSentry } from './common/observability/sentry';
+import { initSentry, captureException } from './common/observability/sentry';
 import { getAllowedOrigins } from './common/utils/cors-origins.util';
 import { StructuredLogger } from './common/observability/structured-logger.service';
 import { RedisIoAdapter } from './common/websocket/redis-io.adapter';
@@ -52,8 +52,37 @@ function validateEnv(): void {
   }
 }
 
+// P7 (hardening — certificação nacional): achado real por teste de failover
+// — derrubar o Postgres (docker stop) crashava o processo Node inteiro
+// (erro 57P01 "terminating connection due to administrator command" saindo
+// como exceção não tratada), em vez de as requisições em andamento falharem
+// e o driver reconectar sozinho quando o banco voltasse. TypeORM já
+// registra seu próprio handler no `error` do pool (evita a maior parte
+// disso), mas uma conexão derrubada no meio de uma query ativa ainda pode
+// rejeitar de um jeito que escapa como unhandledRejection/uncaughtException
+// dependendo do timing exato — sem um handler de último nível, isso derruba
+// o processo inteiro e só volta por causa do restart:unless-stopped do
+// Docker (~30s de indisponibilidade total, incluindo re-rodar migrations e
+// seed, em vez de alguns segundos de requisições com erro). Registra o erro
+// (agora com stack trace de verdade — ver structured-logger.service.ts — e
+// no Sentry, se configurado) e mantém o processo de pé; requisições que
+// dependem do banco continuam falhando normalmente enquanto ele estiver
+// fora, e voltam a funcionar sozinhas quando o TypeORM reconectar.
+function registrarHandlersGlobaisDeErro(): void {
+  const logger = new Logger('UnhandledError');
+  process.on('unhandledRejection', (reason) => {
+    logger.error(reason instanceof Error ? reason : new Error(String(reason)));
+    captureException(reason);
+  });
+  process.on('uncaughtException', (err) => {
+    logger.error(err);
+    captureException(err);
+  });
+}
+
 async function bootstrap() {
   validateEnv();
+  registrarHandlersGlobaisDeErro();
   initSentry();
   // rawBody:true expõe req.rawBody (Buffer) sem afetar o parsing normal de
   // @Body() — necessário pra validar assinatura HMAC de webhooks que assinam

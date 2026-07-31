@@ -80,7 +80,7 @@ describe('MotoristasService', () => {
     it('returns paginated list with correct meta', async () => {
       qbMock.getCount.mockResolvedValue(1);
       qbMock.getMany.mockResolvedValue([mockMotorista]);
-      const result = await service.findAll();
+      const result = await service.findAll(masterAdmin);
       expect(result.data).toHaveLength(1);
       expect(result.meta.total).toBe(1);
       expect(result.meta.page).toBe(1);
@@ -90,8 +90,33 @@ describe('MotoristasService', () => {
     it('calculates totalPages correctly for multiple pages', async () => {
       qbMock.getCount.mockResolvedValue(45);
       qbMock.getMany.mockResolvedValue([]);
-      const result = await service.findAll(undefined, undefined, 1, 20);
+      const result = await service.findAll(masterAdmin, undefined, undefined, 1, 20);
       expect(result.meta.totalPages).toBe(3);
+    });
+
+    // P7 (hardening — certificação nacional): achado CRÍTICO real por teste de
+    // isolamento multi-tenant contra a API viva — findAll não escopava por
+    // tenant nenhum, um TENANT_ADMIN via GET /motoristas listava motoristas
+    // de qualquer franquia.
+    it('TENANT_ADMIN é restrito ao próprio tenant mesmo pedindo outro na query', async () => {
+      qbMock.getCount.mockResolvedValue(0);
+      qbMock.getMany.mockResolvedValue([]);
+      await service.findAll(otherTenantAdmin, 'tenant-1');
+      expect(qbMock.andWhere).toHaveBeenCalledWith('m.tenant_id = :tenantId', { tenantId: 'tenant-2' });
+    });
+
+    it('MASTER_ADMIN usa o tenantId da query livremente', async () => {
+      qbMock.getCount.mockResolvedValue(0);
+      qbMock.getMany.mockResolvedValue([]);
+      await service.findAll(masterAdmin, 'tenant-1');
+      expect(qbMock.andWhere).toHaveBeenCalledWith('m.tenant_id = :tenantId', { tenantId: 'tenant-1' });
+    });
+
+    it('sem requester (chamada interna pré-escopada), usa o tenantId recebido como final', async () => {
+      qbMock.getCount.mockResolvedValue(0);
+      qbMock.getMany.mockResolvedValue([]);
+      await service.findAll(undefined, 'tenant-1');
+      expect(qbMock.andWhere).toHaveBeenCalledWith('m.tenant_id = :tenantId', { tenantId: 'tenant-1' });
     });
   });
 

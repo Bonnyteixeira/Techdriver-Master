@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MasterController } from './master.controller';
+import { MasterService } from './master.service';
 import { TenantsModule } from '../tenants/tenants.module';
 import { CitiesModule } from '../cities/cities.module';
 import { MotoristasModule } from '../motoristas/motoristas.module';
@@ -11,5 +12,6 @@ import { SettingsModule } from '../settings/settings.module';
 @Module({
   imports: [TenantsModule, CitiesModule, MotoristasModule, PassageirosModule, CorridasModule, PaymentsModule, SettingsModule],
   controllers: [MasterController],
+  providers: [MasterService],
 })
 export class MasterModule {}

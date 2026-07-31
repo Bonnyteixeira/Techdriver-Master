@@ -38,8 +38,11 @@ export class AdminController {
 
   @Get('notifications')
   @ApiOperation({ summary: 'Resumo de notificações do painel — motoristas pendentes' })
-  async notifications() {
-    const pendingResult = await this.motoService.findAll(undefined, MotoristaSatus.PENDENTE, 1, 5);
+  async notifications(@CurrentUser() user: RequestingUser) {
+    // P7 (hardening): achado real — endpoint não tinha @CurrentUser() nenhum,
+    // TENANT_ADMIN (incluído em @Roles desta classe) via GET /admin/notifications
+    // via cada motorista PENDENTE de qualquer franquia, não só a própria.
+    const pendingResult = await this.motoService.findAll(undefined, this.scopedTenantId(user, undefined), MotoristaSatus.PENDENTE, 1, 5);
 
     return {
       success: true,
@@ -90,7 +93,7 @@ export class AdminController {
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.motoService.findAll(this.scopedTenantId(user, tenantId), status, +page, +limit);
+    const result = await this.motoService.findAll(undefined, this.scopedTenantId(user, tenantId), status, +page, +limit);
     return { success: true, ...result };
   }
 
@@ -122,7 +125,9 @@ export class AdminController {
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.corrService.findAll(this.scopedTenantId(user, tenantId), undefined, undefined, status, +page, +limit);
+    // já escopado por this.scopedTenantId acima — passa undefined como requester pra
+    // findAll não reaplicar escopo em cima de um valor que já é o final.
+    const result = await this.corrService.findAll(undefined, this.scopedTenantId(user, tenantId), undefined, undefined, status, +page, +limit);
     return { success: true, ...result };
   }
 

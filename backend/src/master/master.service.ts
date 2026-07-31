@@ -1,0 +1,148 @@
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, EntityManager } from 'typeorm';
+import { Tenant, TenantType } from '../tenants/entities/tenant.entity';
+import { generateTenantSlug } from '../tenants/tenants.service';
+import { FranchiseeRoyalty, RoyaltyType } from '../franchisees/entities/franchisee-royalty.entity';
+import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan.entity';
+import { TenantPaymentProvider } from '../payment-providers/entities/tenant-payment-provider.entity';
+import { Setting } from '../settings/entities/setting.entity';
+import { User, UserStatus } from '../users/entities/user.entity';
+import { Role } from '../roles/roles.enum';
+import { hashPassword } from '../common/utils/password.util';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { EmailService } from '../email/email.service';
+import { CreateFranchiseOnboardingDto } from './dto/create-franchise-onboarding.dto';
+
+// P6 (hardening) — achado da auditoria: o wizard de franquia (frontend,
+// `Cadastro.tsx` `ativarFranquia`) orquestrava ~6 chamadas HTTP sequenciais
+// independentes (createFranchise → configurarRoyalty → billingPlansService.create
+// → putTenantSettings → gateways → createFranchiseAdmin). Uma falha no meio
+// (ex.: e-mail do admin já cadastrado, timeout de rede) deixava tenant/royalty/
+// planos/gateways já criados como órfãos no banco, sem nenhum usuário
+// administrador — e reenviar o formulário duplicava o tenant.
+//
+// `onboardFranchise()` é o endpoint composto que substitui essa orquestração:
+// tudo roda dentro de uma ÚNICA transação de banco (`DataSource.transaction`).
+// Qualquer erro em qualquer etapa reverte TUDO — nenhum registro parcial fica
+// para trás. A lógica de negócio (slug/CNPJ/cidade únicos) é replicada aqui
+// deliberadamente em vez de chamar TenantsService.create() porque os serviços
+// existentes não são transaction-aware (usam seu próprio repositório
+// injetado, não o `manager` desta transação) — duplicação pequena e
+// documentada, não descuido.
+@Injectable()
+export class MasterService {
+  private readonly logger = new Logger(MasterService.name);
+
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly auditLogsService: AuditLogsService,
+    private readonly emailService: EmailService,
+  ) {}
+
+  async onboardFranchise(dto: CreateFranchiseOnboardingDto, requesterId?: string): Promise<{
+    tenant: Tenant;
+    royalty: FranchiseeRoyalty | null;
+    billingPlans: DriverBillingPlan[];
+    gateways: TenantPaymentProvider[];
+    adminUserId: string;
+  }> {
+    const result = await this.dataSource.transaction(async (manager: EntityManager) => {
+      const tenantRepo = manager.getRepository(Tenant);
+      const royaltyRepo = manager.getRepository(FranchiseeRoyalty);
+      const planRepo = manager.getRepository(DriverBillingPlan);
+      const gatewayRepo = manager.getRepository(TenantPaymentProvider);
+      const settingRepo = manager.getRepository(Setting);
+      const userRepo = manager.getRepository(User);
+
+      // ─── 1. Tenant ──────────────────────────────────────────────────────
+      const tenantDto = dto.tenant;
+      const slug = generateTenantSlug(tenantDto.name);
+      if (await tenantRepo.findOne({ where: { slug } })) {
+        throw new ConflictException('Já existe uma operação com este nome');
+      }
+      if (tenantDto.document && (await tenantRepo.findOne({ where: { document: tenantDto.document } }))) {
+        throw new ConflictException('Já existe uma operação cadastrada com este CNPJ/documento.');
+      }
+      const tenantType = tenantDto.tenantType ?? TenantType.FRANQUIA;
+      if (tenantType === TenantType.FRANQUIA && tenantDto.city && tenantDto.state) {
+        const conflito = await tenantRepo
+          .createQueryBuilder('tenant')
+          .where('tenant.tenant_type = :franquia', { franquia: TenantType.FRANQUIA })
+          .andWhere('tenant.deleted_at IS NULL')
+          .andWhere('LOWER(tenant.city) = LOWER(:city)', { city: tenantDto.city })
+          .andWhere('LOWER(tenant.state) = LOWER(:state)', { state: tenantDto.state })
+          .getOne();
+        if (conflito) {
+          throw new ConflictException(`Já existe uma franquia operando em ${tenantDto.city}/${tenantDto.state} — a plataforma permite apenas uma franquia por cidade.`);
+        }
+      }
+      const tenant = await tenantRepo.save(tenantRepo.create({ ...tenantDto, tenantType, slug }));
+
+      // ─── 2. Royalty (contrato comercial franquia↔Matriz) ────────────────
+      let royalty: FranchiseeRoyalty | null = null;
+      if (dto.royalty) {
+        royalty = await royaltyRepo.save(
+          royaltyRepo.create({ tenantId: tenant.id, royaltyType: dto.royalty.royaltyType ?? RoyaltyType.PERCENTUAL, ...dto.royalty }),
+        );
+      }
+
+      // ─── 3. Planos de cobrança do motorista (uma franquia pode oferecer
+      // mais de um modelo — ex.: Assinatura + Diária, só um `active`) ───────
+      const billingPlans: DriverBillingPlan[] = [];
+      for (const plano of dto.billingPlans ?? []) {
+        billingPlans.push(await planRepo.save(planRepo.create({ tenantId: tenant.id, ...plano })));
+      }
+
+      // ─── 4. Gateways de pagamento ────────────────────────────────────────
+      const gateways: TenantPaymentProvider[] = [];
+      for (const g of dto.gateways ?? []) {
+        gateways.push(await gatewayRepo.save(gatewayRepo.create({ tenantId: tenant.id, ambiente: 'Sandbox', ...g })));
+      }
+
+      // ─── 5. Configurações (Google Maps/WhatsApp/IA — mesmas chaves do wizard) ──
+      for (const [key, value] of Object.entries(dto.settings ?? {})) {
+        await settingRepo.save(settingRepo.create({ tenantId: tenant.id, key, value }));
+      }
+
+      // ─── 6. Administrador da franquia ────────────────────────────────────
+      if (await userRepo.findOne({ where: { email: dto.admin.email } })) {
+        throw new ConflictException('E-mail do administrador já cadastrado');
+      }
+      const passwordHash = await hashPassword(dto.admin.password);
+      const admin = await userRepo.save(
+        userRepo.create({
+          tenantId: tenant.id,
+          name: dto.admin.name,
+          email: dto.admin.email,
+          phone: dto.admin.phone,
+          passwordHash,
+          role: Role.TENANT_ADMIN,
+          status: UserStatus.ATIVO,
+        }),
+      );
+
+      return { tenant, royalty, billingPlans, gateways, adminUserId: admin.id, adminPassword: dto.admin.password };
+    });
+
+    // Efeitos colaterais não-transacionais (auditoria/e-mail) — só depois do
+    // commit. Uma falha aqui não deveria desfazer a franquia já criada com
+    // sucesso; o pior caso é o e-mail de boas-vindas não sair, não o
+    // onboarding inteiro falhar.
+    void this.auditLogsService.log({
+      tenantId: result.tenant.id,
+      userId: requesterId,
+      action: 'FRANCHISE_ONBOARDING',
+      resource: 'tenants',
+      resourceId: result.tenant.id,
+      metadata: { adminUserId: result.adminUserId },
+    });
+    const loginUrl = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/login`;
+    void this.emailService
+      .credenciaisFuncionario(dto.admin.email, dto.admin.name, dto.admin.email, dto.admin.password, loginUrl)
+      .catch((err: Error) => this.logger.warn(`Falha ao enviar e-mail de boas-vindas ao admin da franquia ${result.tenant.id}: ${err.message}`));
+
+    const { adminPassword: _adminPassword, ...publicResult } = result as any;
+    return publicResult;
+  }
+}

@@ -1,23 +1,47 @@
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { captureException } from '../observability/sentry';
 
-@Catch(HttpException)
+// P9 (hardening): era @Catch(HttpException) — só pegava exceções HTTP
+// "esperadas" (BadRequestException, NotFoundException etc.). Qualquer erro
+// verdadeiramente inesperado (exceção não tratada, erro de driver do banco)
+// passava direto pelo handler default do Nest, sem nunca chegar aqui — ou
+// seja, exatamente os erros mais importantes de monitorar nunca eram
+// reportados a lugar nenhum. `@Catch()` sem argumento pega tudo; só os erros
+// 5xx (ou não-HTTP) de fato vão pro Sentry — 4xx esperados (validação,
+// não encontrado, RBAC) não poluem o monitoramento de erros reais.
+@Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
 
-  catch(exception: HttpException, host: ArgumentsHost) {
+  catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
-    const status = exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
+    const isHttpException = exception instanceof HttpException;
+    const status = isHttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
 
-    const exceptionResponse = exception.getResponse();
-    const message =
-      typeof exceptionResponse === 'string'
-        ? exceptionResponse
-        : (exceptionResponse as any).message || 'Erro interno do servidor';
+    let message: string | string[];
+    if (isHttpException) {
+      const exceptionResponse = exception.getResponse();
+      message = typeof exceptionResponse === 'string' ? exceptionResponse : (exceptionResponse as any).message || 'Erro interno do servidor';
+    } else {
+      message = 'Erro interno do servidor';
+    }
 
     this.logger.error(`[${request.method}] ${request.url} — ${status}: ${JSON.stringify(message)}`);
+
+    if (!isHttpException || status >= 500) {
+      // P7 (hardening — certificação nacional): achado real ao vivo — a
+      // linha acima só loga uma string formatada, nunca o objeto de exceção
+      // em si, então nenhum 500 inesperado (erro de driver, bug real)
+      // deixava stack trace em lugar nenhum, nem no log estruturado nem
+      // (sem Sentry configurado) em qualquer outro lugar. Loga o objeto de
+      // exceção completo — StructuredLogger já serializa Error corretamente
+      // (name/message/stack) desde a correção anterior.
+      this.logger.error(exception instanceof Error ? exception : new Error(String(exception)));
+      captureException(exception);
+    }
 
     response.status(status).json({
       success: false,

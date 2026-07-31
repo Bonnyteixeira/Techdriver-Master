@@ -8,13 +8,12 @@ import { Progress } from "../../../components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import GlobalHelp from "../../../components/help/GlobalHelp";
 import {
-  createFranchise, configurarRoyalty, putTenantSettings, testGoogleMapsKey, createFranchiseAdmin,
+  onboardFranchise, testGoogleMapsKey,
   testGatewayKey, testAIKey, testWhatsAppKey, gerarWhatsAppQr, statusWhatsAppQr,
 } from "../../../services/franchisees.service";
 import type { CreateTenantPayload, TenantType } from "../../../services/franchisees.service";
-import { billingPlansService } from "../../../services/billing-plans.service";
 import type { BillingType } from "../../../services/billing-plans.service";
-import { gatewaysService, roteamentoFinanceiroService, catalogoProvedores } from "../../../services/payment-providers.service";
+import { roteamentoFinanceiroService, catalogoProvedores } from "../../../services/payment-providers.service";
 import type { CatalogoProvedor, ServicoGateway, ContextoNegocio, MetodoPagamento } from "../../../services/payment-providers.service";
 import { SERVICOS_GATEWAY } from "../../../services/payment-providers.service";
 
@@ -607,7 +606,7 @@ const CadastroFranquia: React.FC = () => {
       const modelosOperacao = jaSelecionado
         ? current.modelosOperacao.filter((m) => m !== modelo)
         : [...current.modelosOperacao, modelo];
-      const modeloPrincipal = modelosOperacao.includes(current.modeloPrincipal)
+      const modeloPrincipal = current.modeloPrincipal && modelosOperacao.includes(current.modeloPrincipal)
         ? current.modeloPrincipal
         : (modelosOperacao[0] ?? "");
       return { ...current, modelosOperacao, modeloPrincipal };
@@ -980,11 +979,19 @@ const CadastroFranquia: React.FC = () => {
     return settings;
   };
 
+  // P6 (hardening): antes, este método fazia ~6 chamadas HTTP sequenciais
+  // independentes (createFranchise → configurarRoyalty → billingPlansService.create
+  // × N → putTenantSettings → gateways → createFranchiseAdmin) — uma falha no
+  // meio deixava tenant/royalty/planos órfãos no banco, sem administrador, e
+  // reenviar o formulário duplicava o tenant. Agora tudo (exceto as regras de
+  // roteamento financeiro, que dependem do ID real do gateway já criado) vai
+  // num único POST transacional — falha em qualquer parte reverte tudo no
+  // banco (ver backend/src/master/master.service.ts).
   const ativarFranquia = async () => {
     setEnviando(true);
     setErroEnvio(null);
     try {
-      const payload: CreateTenantPayload = {
+      const tenantPayload: CreateTenantPayload = {
         name: form.nomeFantasia,
         legalName: form.razaoSocial,
         tenantType: TENANT_TYPE_MAP[form.unitType],
@@ -1014,42 +1021,35 @@ const CadastroFranquia: React.FC = () => {
         splashUrl: form.whiteLabelSplash || undefined,
       };
 
-      const tenant = await createFranchise(payload);
+      const gatewaysPayload = form.gatewaysDraft.map(({ tempId, testado, ...resto }) => resto);
 
-      await configurarRoyalty(tenant.id, {
-        royaltyType: "PERCENTUAL",
-        percentual: Number(form.percentualRoyalties) || 0,
-        setupFee: parseValor(form.valorSetup),
-        monthlyFee: parseValor(form.valorMensalidade),
-        contractTerm: form.prazoContratual,
-        startDate: form.dataInicio || undefined,
-        renewalDate: form.dataRenovacao || undefined,
-        autoRenew: form.renovacaoAutomatica,
-        active: true,
+      const onboardResult = await onboardFranchise({
+        tenant: tenantPayload,
+        royalty: {
+          royaltyType: "PERCENTUAL",
+          percentual: Number(form.percentualRoyalties) || 0,
+          setupFee: parseValor(form.valorSetup),
+          monthlyFee: parseValor(form.valorMensalidade),
+          contractTerm: form.prazoContratual,
+          startDate: form.dataInicio || undefined,
+          renewalDate: form.dataRenovacao || undefined,
+          autoRenew: form.renovacaoAutomatica,
+        },
+        billingPlans: construirPlanosCobranca(),
+        gateways: gatewaysPayload,
+        settings: construirSettings(),
+        admin: { name: form.adminNome, email: form.adminEmail, phone: form.adminTelefone, password: form.adminSenha },
       });
 
-      const planos = construirPlanosCobranca();
-      for (const plano of planos) {
-        await billingPlansService.create(tenant.id, plano);
-      }
+      const tenant = onboardResult.tenant;
 
-      const settings = construirSettings();
-      if (Object.keys(settings).length > 0) {
-        await putTenantSettings(tenant.id, settings);
-      }
-
-      // Arquitetura multi-gateway: materializa os gateways cadastrados na
-      // etapa "Roteamento Financeiro" como tenant_payment_providers reais
-      // (só é possível agora, com o tenantId real em mãos) e grava, pra cada
-      // combo contexto+método configurado, uma regra real de roteamento
-      // (só prioridade 1 — failover de backup fica pra tela completa depois).
-      if (form.gatewaysDraft.length > 0) {
+      // Regras de roteamento financeiro dependem do ID real de cada gateway
+      // recém-criado — único passo que ainda acontece depois do onboarding
+      // atômico (a criação do próprio gateway já está garantida na transação
+      // acima; isto só mapeia "qual gateway atende qual operação").
+      if (form.gatewaysDraft.length > 0 && onboardResult.gateways.length === form.gatewaysDraft.length) {
         const idReal = new Map<string, string>();
-        for (const draft of form.gatewaysDraft) {
-          const { tempId, testado, ...payload } = draft;
-          const criado = await gatewaysService.create({ ...payload, urlCallback: null }, tenant.id);
-          idReal.set(tempId, criado.id);
-        }
+        form.gatewaysDraft.forEach((draft, i) => idReal.set(draft.tempId, onboardResult.gateways[i].id));
         for (const op of OPERACOES_FINANCEIRAS) {
           const tempId = form.roteamentoDraft[op.key];
           const gatewayId = tempId ? idReal.get(tempId) : null;
@@ -1057,14 +1057,6 @@ const CadastroFranquia: React.FC = () => {
           await roteamentoFinanceiroService.upsert({ contexto: op.contexto, metodoPagamento: op.metodoPagamento, gatewayPrioridade1: gatewayId }, tenant.id);
         }
       }
-
-      await createFranchiseAdmin({
-        name: form.adminNome,
-        email: form.adminEmail,
-        phone: form.adminTelefone,
-        password: form.adminSenha,
-        tenantId: tenant.id,
-      });
 
       setResultado({ tenantId: tenant.id, tenantName: tenant.name, adminEmail: form.adminEmail });
       clearDraft();
