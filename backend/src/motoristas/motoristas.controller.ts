@@ -6,6 +6,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { MotoristasService, RequestingUser, scopedTenantId } from './motoristas.service';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
+import { SubmitDriverDocumentDto } from './dto/submit-document.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -141,7 +142,7 @@ export class MotoristasController {
   @ApiOperation({ summary: 'Enviar documentos do motorista — POST /drivers/documents' })
   async submitDocuments(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { documentType: string; documentUrl: string },
+    @Body() body: SubmitDriverDocumentDto,
     @CurrentUser() user: RequestingUser,
   ) {
     const data = await this.motoService.addDocument(id, body.documentType, body.documentUrl, user);

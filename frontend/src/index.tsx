@@ -8,8 +8,12 @@ import { RedeVisaoProvider } from './contexts/RedeVisaoContext';
 import { GlobalHelpProvider } from './contexts/GlobalHelpContext';
 import { ToasterProvider } from './components/ui/toast';
 import EnterKeyNavigation from './components/EnterKeyNavigation';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { initSentry } from './lib/sentry';
 
 import './styles/global.css';
+
+initSentry();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -20,19 +24,21 @@ const root = ReactDOM.createRoot(rootElement);
 
 root.render(
   <React.StrictMode>
-    <BrowserRouter>
-      <ThemeProvider>
-        <AuthProvider>
-          <GlobalHelpProvider>
-            <RedeVisaoProvider>
-              <ToasterProvider>
-                <EnterKeyNavigation />
-                <Router />
-              </ToasterProvider>
-            </RedeVisaoProvider>
-          </GlobalHelpProvider>
-        </AuthProvider>
-      </ThemeProvider>
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <ThemeProvider>
+          <AuthProvider>
+            <GlobalHelpProvider>
+              <RedeVisaoProvider>
+                <ToasterProvider>
+                  <EnterKeyNavigation />
+                  <Router />
+                </ToasterProvider>
+              </RedeVisaoProvider>
+            </GlobalHelpProvider>
+          </AuthProvider>
+        </ThemeProvider>
+      </BrowserRouter>
+    </ErrorBoundary>
   </React.StrictMode>
 );

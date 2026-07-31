@@ -1,4 +1,5 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
+import { captureException } from "../lib/sentry";
 
 // Fallback relativo (não "http://localhost:3001") — funciona tanto no proxy do Vite em
 // dev quanto no proxy do nginx em produção (docker-compose), sem apontar silenciosamente
@@ -37,6 +38,12 @@ api.interceptors.response.use(
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
     if (error.response?.status !== 401 || original._retry) {
+      // Fase 2 (observabilidade) — só reporta falha real (5xx/sem resposta), igual ao
+      // HttpExceptionFilter do backend: 4xx esperado (validação, RBAC, não encontrado)
+      // não deve poluir o monitoramento de erros.
+      if (!error.response || error.response.status >= 500) {
+        captureException(error);
+      }
       return Promise.reject(error);
     }
 
