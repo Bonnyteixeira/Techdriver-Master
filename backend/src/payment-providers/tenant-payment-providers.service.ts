@@ -6,6 +6,8 @@ import { CreateTenantPaymentProviderDto } from './dto/create-tenant-payment-prov
 import { UpdateTenantPaymentProviderDto } from './dto/update-tenant-payment-provider.dto';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MfaService } from '../auth/mfa.service';
+import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
 
 @Injectable()
 export class TenantPaymentProvidersService {
@@ -14,6 +16,7 @@ export class TenantPaymentProvidersService {
     private readonly repo: Repository<TenantPaymentProvider>,
     private readonly integrationsService: IntegrationsService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly mfaService: MfaService,
   ) {}
 
   async list(tenantId: string | null): Promise<TenantPaymentProvider[]> {
@@ -33,10 +36,14 @@ export class TenantPaymentProvidersService {
     return saved;
   }
 
-  async update(id: string, dto: UpdateTenantPaymentProviderDto, userId?: string): Promise<TenantPaymentProvider> {
+  // P7 (hardening): editar um gateway já configurado ("troca de gateway") é
+  // operação financeira crítica (doc/SECURITY.md §19) — exige MFA.
+  async update(id: string, dto: UpdateTenantPaymentProviderDto, userId?: string, ip?: string): Promise<TenantPaymentProvider> {
+    await assertMfaStepUp(this.mfaService, userId, dto.mfaCode);
     const atual = await this.findOne(id);
-    await this.repo.update(id, dto);
-    void this.auditLogsService.log({ tenantId: atual.tenantId ?? undefined, userId, action: 'PAYMENT_GATEWAY_EDICAO', resource: 'tenant_payment_provider', resourceId: id });
+    const { mfaCode: _mfaCode, ...campos } = dto;
+    await this.repo.update(id, campos);
+    void this.auditLogsService.log({ tenantId: atual.tenantId ?? undefined, userId, action: 'PAYMENT_GATEWAY_EDICAO', resource: 'tenant_payment_provider', resourceId: id, ip });
     return this.findOne(id);
   }
 

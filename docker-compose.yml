@@ -86,6 +86,11 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Defina JWT_REFRESH_SECRET no .env — veja .env.production.example}
       JWT_REFRESH_EXPIRES_IN: 7d
 
+      # P7 (hardening — certificação nacional): sem isso, credenciais de gateway/
+      # segredos MFA eram cifrados com a chave de dev fixa do código-fonte —
+      # main.ts falha o boot em produção se ausente (ver validateEnv()).
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Defina ENCRYPTION_KEY no .env — veja .env.production.example}
+
       # CORS — frontend servido pelo nginx na porta 3000
       FRONTEND_URL: http://localhost:3000
 

@@ -43,4 +43,12 @@ export class CreateCorridaDto {
   @IsOptional()
   @IsEnum(PagamentoMetodo)
   pagamentoMetodo?: PagamentoMetodo;
+
+  // Categoria real do serviço solicitado — sem isso, regras de Tarifa
+  // Dinâmica com aplicação ESPECIFICAS (por categoria) não têm como ser
+  // resolvidas no fechamento automático da corrida (ver DynamicFaresService.calcularAcrescimoTotal).
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  categoriaId?: string;
 }

@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { WalletsService } from './wallets.service';
 import { Wallet, WalletOwnerType } from './entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from './entities/wallet-transaction.entity';
@@ -8,10 +8,11 @@ import { Motorista } from '../motoristas/entities/motorista.entity';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
+import { MfaService } from '../auth/mfa.service';
 
-const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
-const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN };
-const masterAdmin = { tenantId: undefined, role: Role.MASTER_ADMIN };
+const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN, sub: 'admin-1' };
+const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN, sub: 'admin-2' };
+const masterAdmin = { tenantId: undefined, role: Role.MASTER_ADMIN, sub: 'master-1' };
 
 // RN-QA-004: testes financeiros obrigatórios para carteiras
 
@@ -28,11 +29,16 @@ const mockQBTx: any = {
   getRawOne: jest.fn().mockResolvedValue({ total: '0' }),
 };
 
-const mockWalletRepo: any = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn(), manager: { query: jest.fn() } };
-const mockTxRepo     = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn().mockReturnValue(mockQBTx) };
+const mockWalletRepo: any = {
+  findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn(),
+  increment: jest.fn(), decrement: jest.fn(),
+  manager: { query: jest.fn(), transaction: jest.fn() },
+};
+const mockTxRepo: any = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn().mockReturnValue(mockQBTx) };
 const mockMotRepo    = { findOne: jest.fn() };
 const mockEmail      = { saqueSolicitado: jest.fn() };
 const mockAudit      = { log: jest.fn() };
+const mockMfaService = { validateCode: jest.fn() };
 
 const makeWallet = (balance: number, ownerType = WalletOwnerType.DRIVER, balanceBlocked = 0): Partial<Wallet> => ({
   id: 'wallet-1',
@@ -64,16 +70,26 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
         { provide: getRepositoryToken(Motorista), useValue: mockMotRepo },
         { provide: EmailService, useValue: mockEmail },
         { provide: AuditLogsService, useValue: mockAudit },
+        { provide: MfaService, useValue: mockMfaService },
       ],
     }).compile();
 
     service = module.get<WalletsService>(WalletsService);
     jest.clearAllMocks();
     mockWalletRepo.update.mockResolvedValue({ affected: 1 });
+    mockWalletRepo.increment.mockResolvedValue({ affected: 1 });
+    mockWalletRepo.decrement.mockResolvedValue({ affected: 1 });
     mockTxRepo.createQueryBuilder.mockReturnValue(mockQBTx);
     Object.values(mockQBTx).forEach((fn: any) => { if (fn?.mockReturnThis) fn.mockReturnThis(); });
     mockQBTx.getCount.mockResolvedValue(0);
     mockQBTx.getMany.mockResolvedValue([]);
+    // Financial Settlement Engine — creditSettlement/reverseSettlement rodam dentro
+    // de manager.transaction(); o "manager" fake devolve os mesmos mocks de
+    // repositório de sempre (getRepository(Wallet) → mockWalletRepo, senão mockTxRepo).
+    mockWalletRepo.manager.transaction.mockImplementation(async (cb: any) =>
+      cb({ getRepository: (entity: any) => (entity === Wallet ? mockWalletRepo : mockTxRepo) }),
+    );
+    mockMfaService.validateCode.mockResolvedValue(true); // MFA válido por padrão nos testes que não são sobre MFA
   });
 
   describe('credit', () => {
@@ -192,7 +208,7 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       mockTxRepo.create.mockImplementation((v: any) => v);
       mockTxRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'tx-1', ...v }));
 
-      const result = await service.ajustarSaldo({ walletId: 'wallet-1', amount: 50, motivo: 'correção' }, tenantAdmin);
+      const result = await service.ajustarSaldo({ walletId: 'wallet-1', amount: 50, motivo: 'correção', mfaCode: '123456' }, tenantAdmin);
 
       expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 150 });
       expect(result.type).toBe(TransactionType.CREDITO);
@@ -203,7 +219,7 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       mockTxRepo.create.mockImplementation((v: any) => v);
       mockTxRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'tx-1', ...v }));
 
-      const result = await service.ajustarSaldo({ walletId: 'wallet-1', amount: -30, motivo: 'estorno indevido' }, tenantAdmin);
+      const result = await service.ajustarSaldo({ walletId: 'wallet-1', amount: -30, motivo: 'estorno indevido', mfaCode: '123456' }, tenantAdmin);
 
       expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 70 });
       expect(result.type).toBe(TransactionType.DEBITO);
@@ -212,8 +228,21 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
 
     it('rejeita ajuste que deixaria o saldo negativo', async () => {
       mockWalletRepo.findOne.mockResolvedValue(makeWallet(20));
-      await expect(service.ajustarSaldo({ walletId: 'wallet-1', amount: -50, motivo: 'x' }, tenantAdmin)).rejects.toThrow(BadRequestException);
+      await expect(service.ajustarSaldo({ walletId: 'wallet-1', amount: -50, motivo: 'x', mfaCode: '123456' }, tenantAdmin)).rejects.toThrow(BadRequestException);
       expect(mockWalletRepo.update).not.toHaveBeenCalled();
+    });
+
+    describe('step-up MFA (P7 — hardening, doc/SECURITY.md §19)', () => {
+      it('rejeita ajuste de saldo sem mfaCode, sem nem consultar a carteira', async () => {
+        await expect(service.ajustarSaldo({ walletId: 'wallet-1', amount: 50, motivo: 'correção' }, tenantAdmin)).rejects.toThrow(UnauthorizedException);
+        expect(mockWalletRepo.findOne).not.toHaveBeenCalled();
+      });
+
+      it('rejeita ajuste de saldo quando o código MFA é inválido', async () => {
+        mockMfaService.validateCode.mockResolvedValue(false);
+        await expect(service.ajustarSaldo({ walletId: 'wallet-1', amount: 50, motivo: 'correção', mfaCode: '000000' }, tenantAdmin)).rejects.toThrow(UnauthorizedException);
+        expect(mockWalletRepo.update).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -287,6 +316,127 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
 
     it('resumoMatriz é restrito a papéis de Matriz', async () => {
       await expect(service.resumoMatriz(tenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('creditSettlement / reverseSettlement (P1 — Financial Settlement Engine)', () => {
+    const params = {
+      ownerId: 'driver-1', ownerType: WalletOwnerType.DRIVER, tenantId: 'tenant-A',
+      amount: 80, referenceId: 'pay-1', description: 'Repasse corrida corrida-1',
+    };
+
+    it('cria a carteira se ela ainda não existir e credita o valor', async () => {
+      mockWalletRepo.findOne.mockResolvedValueOnce(null); // sem carteira ainda
+      mockWalletRepo.create.mockImplementation((v: any) => v);
+      mockWalletRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'wallet-new', ...v }));
+      mockTxRepo.findOne.mockResolvedValue(null); // nenhuma liquidação prévia
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'tx-new', ...v }));
+
+      const result = await service.creditSettlement(params);
+
+      expect(mockWalletRepo.save).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'driver-1', balance: 0 }));
+      expect(mockWalletRepo.increment).toHaveBeenCalledWith({ id: 'wallet-new' }, 'balance', 80);
+      expect(result?.type).toBe(TransactionType.COMISSAO);
+      expect(result?.amount).toBe(80);
+    });
+
+    it('é idempotente: chamar de novo para o mesmo referenceId não credita duas vezes', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(100));
+      const jaLiquidado = { id: 'tx-existing', walletId: 'wallet-1', type: TransactionType.COMISSAO, amount: 80 };
+      mockTxRepo.findOne.mockResolvedValue(jaLiquidado); // já existe liquidação para este pagamento
+
+      const result = await service.creditSettlement(params);
+
+      expect(mockWalletRepo.increment).not.toHaveBeenCalled();
+      expect(mockTxRepo.save).not.toHaveBeenCalled();
+      expect(result).toBe(jaLiquidado);
+    });
+
+    it('corrida concorrente (violação de índice único 23505) devolve a transação vencedora sem duplicar crédito', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(100));
+      const vencedora = { id: 'tx-vencedora', type: TransactionType.COMISSAO, amount: 80 };
+      mockTxRepo.findOne
+        .mockResolvedValueOnce(null) // checagem inicial: parecia livre
+        .mockResolvedValueOnce(vencedora); // depois do 23505, quem ganhou a corrida
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockRejectedValueOnce(Object.assign(new Error('duplicate key'), { code: '23505' }));
+
+      const result = await service.creditSettlement(params);
+
+      expect(result).toBe(vencedora);
+    });
+
+    it('amount zero ou negativo não credita nada (ex.: comissão de plataforma zerada em plano DAILY_FEE)', async () => {
+      const result = await service.creditSettlement({ ...params, amount: 0 });
+      expect(result).toBeNull();
+      expect(mockWalletRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it('reverseSettlement debita exatamente o valor creditado originalmente', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(180));
+      mockTxRepo.findOne
+        .mockResolvedValueOnce(null) // sem estorno prévio
+        .mockResolvedValueOnce({ id: 'tx-original', type: TransactionType.COMISSAO, amount: 80 }); // crédito original existe
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'tx-estorno', ...v }));
+
+      const result = await service.reverseSettlement({ ownerId: 'driver-1', tenantId: 'tenant-A', amount: 80, referenceId: 'pay-1', description: 'Estorno' });
+
+      expect(mockWalletRepo.decrement).toHaveBeenCalledWith({ id: 'wallet-1' }, 'balance', 80);
+      expect(result?.type).toBe(TransactionType.ESTORNO);
+    });
+
+    it('reverseSettlement é no-op se o pagamento nunca chegou a ser liquidado', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(100));
+      mockTxRepo.findOne
+        .mockResolvedValueOnce(null) // sem estorno prévio
+        .mockResolvedValueOnce(null); // e sem crédito original — nunca liquidou
+
+      const result = await service.reverseSettlement({ ownerId: 'driver-1', tenantId: 'tenant-A', amount: 80, referenceId: 'pay-1', description: 'Estorno' });
+
+      expect(result).toBeNull();
+      expect(mockWalletRepo.decrement).not.toHaveBeenCalled();
+    });
+
+    it('registrarRoyalty debita a carteira da franquia e grava WalletTransaction tipo ROYALTY (P2)', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(1000, WalletOwnerType.TENANT), ownerId: 'tenant-A' });
+      mockTxRepo.findOne.mockResolvedValue(null);
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'tx-royalty', ...v }));
+
+      const result = await service.registrarRoyalty('tenant-A', 500, 'royalty-tenant-A-2026-03', 'Royalty 03/2026');
+
+      expect(mockWalletRepo.decrement).toHaveBeenCalledWith({ id: 'wallet-1' }, 'balance', 500);
+      expect(result?.type).toBe(TransactionType.ROYALTY);
+    });
+
+    it('registrarRoyalty é idempotente por período (mesmo referenceId não lança duas vezes)', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(1000, WalletOwnerType.TENANT), ownerId: 'tenant-A' });
+      const jaLancado = { id: 'tx-existing', type: TransactionType.ROYALTY, amount: 500 };
+      mockTxRepo.findOne.mockResolvedValue(jaLancado);
+
+      const result = await service.registrarRoyalty('tenant-A', 500, 'royalty-tenant-A-2026-03', 'Royalty 03/2026');
+
+      expect(mockWalletRepo.decrement).not.toHaveBeenCalled();
+      expect(result).toBe(jaLancado);
+    });
+
+    it('registrarRoyalty com valor 0 não lança nada', async () => {
+      const result = await service.registrarRoyalty('tenant-A', 0, 'royalty-tenant-A-2026-03', 'Royalty 03/2026');
+      expect(result).toBeNull();
+      expect(mockWalletRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it('reverseSettlement é idempotente: chamar de novo não debita duas vezes', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(100));
+      const jaEstornado = { id: 'tx-estorno-existing', type: TransactionType.ESTORNO, amount: 80 };
+      mockTxRepo.findOne.mockResolvedValueOnce(jaEstornado);
+
+      const result = await service.reverseSettlement({ ownerId: 'driver-1', tenantId: 'tenant-A', amount: 80, referenceId: 'pay-1', description: 'Estorno' });
+
+      expect(mockWalletRepo.decrement).not.toHaveBeenCalled();
+      expect(result).toBe(jaEstornado);
     });
   });
 });

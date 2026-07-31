@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Query, UseGuards, ParseUUIDPipe, Ip } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { PaymentsService } from './payments.service';
@@ -10,11 +10,14 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Role } from '../roles/roles.enum';
-import { IsString } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsOptional, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 class RefundDto {
   @ApiProperty() @IsString() reason: string;
+  // P7 (hardening): estorno é operação financeira crítica (doc/SECURITY.md §19) — exige MFA.
+  @ApiPropertyOptional() @IsOptional() @IsString() mfaCode?: string;
 }
 
 @ApiTags('Payments')
@@ -72,8 +75,8 @@ export class PaymentsController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Estornar pagamento — POST /payments/:id/refund (API-003)' })
-  async refund(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RefundDto) {
-    const data = await this.paymentsService.refund(id, dto.reason);
+  async refund(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RefundDto, @CurrentUser('sub') userId: string, @Ip() ip?: string) {
+    const data = await this.paymentsService.refund(id, dto.reason, userId, dto.mfaCode, ip);
     return { success: true, message: 'Pagamento estornado com sucesso', data };
   }
 

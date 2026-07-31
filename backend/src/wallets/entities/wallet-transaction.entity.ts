@@ -33,6 +33,16 @@ export class WalletTransaction {
   @Column({ type: 'decimal', precision: 12, scale: 2 })
   amount: number;
 
+  // Coluna existe desde a migration original (1700000002000-CreateFinancialTables,
+  // NOT NULL sem default) mas nunca tinha sido mapeada na entity nem populada em
+  // nenhum service — achado via homologação E2E real (Fase 2 de certificação):
+  // toda escrita real em wallet_transactions violava essa constraint contra o
+  // Postgres de verdade, mascarado porque os testes unitários usam repositório
+  // mockado e nunca tocam a constraint real. Settlement/Royalties/Saque/Ajuste/
+  // Estorno estavam 100% quebrados ponta a ponta apesar de 81/81 testes verdes.
+  @Column({ name: 'balance_after', type: 'decimal', precision: 12, scale: 2 })
+  balanceAfter: number;
+
   @Column({ type: 'enum', enum: TransactionStatus, default: TransactionStatus.PENDENTE })
   status: TransactionStatus;
 

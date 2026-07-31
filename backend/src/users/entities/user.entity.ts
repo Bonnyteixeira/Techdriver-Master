@@ -1,5 +1,6 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, DeleteDateColumn } from 'typeorm';
 import { Role } from '../../roles/roles.enum';
+import { encryptedColumn } from '../../common/crypto/encrypted-column.transformer';
 
 export enum UserStatus {
   ATIVO = 'ATIVO',
@@ -52,7 +53,13 @@ export class User {
   @Column({ type: 'jsonb', nullable: true })
   permissoes: Record<string, { habilitado: boolean; itens: Record<string, boolean> }> | null;
 
-  @Column({ name: 'mfa_secret', nullable: true, select: false })
+  // P7 (hardening — certificação nacional): segredo TOTP era gravado em texto
+  // puro — um dump/vazamento do Postgres permitia gerar códigos MFA válidos
+  // pra qualquer conta (inclusive MASTER_ADMIN), anulando a proteção do MFA.
+  // Mesmo transformer AES-256-GCM já usado para credenciais de gateway
+  // (encrypted-column.transformer.ts) — migração sem downtime, dado legado em
+  // texto puro continua legível até o próximo write.
+  @Column({ name: 'mfa_secret', nullable: true, select: false, transformer: encryptedColumn })
   mfaSecret: string;
 
   @Column({ name: 'refresh_token', nullable: true, select: false })

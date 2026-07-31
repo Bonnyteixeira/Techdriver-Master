@@ -51,6 +51,17 @@ export class Corrida {
   @Column({ name: 'veiculo_id', nullable: true })
   veiculoId: string;
 
+  // P7 (hardening — certificação nacional): antes desta coluna, `Corrida` não
+  // tinha nenhum vínculo real com `ServiceCategory` — regras de Tarifa
+  // Dinâmica com aplicação ESPECIFICAS (por categoria) não tinham como ser
+  // resolvidas no fechamento automático de uma corrida real (só funcionavam
+  // na estimativa manual do atendimento, que já recebe a categoria escolhida
+  // pelo operador). Nullable: corridas antigas e fluxos que ainda não
+  // escolhem categoria continuam funcionando, só sem efeito de ESPECIFICAS
+  // (comportamento honesto — nunca "inventa" categoria).
+  @Column({ name: 'categoria_id', nullable: true })
+  categoriaId: string | null;
+
   @Column({ type: 'enum', enum: CorridaStatus, default: CorridaStatus.SOLICITADA })
   status: CorridaStatus;
 
@@ -119,6 +130,17 @@ export class Corrida {
 
   @Column({ name: 'cancelamento_descricao', nullable: true })
   cancelamentoDescricao: string;
+
+  // Preenchidos por DispatchService.resolve() na criação da corrida — qual dos
+  // 6 métodos configurados foi de fato aplicado e quem foi convocado (1 motorista
+  // pros métodos determinísticos, N para Oferta Aberta/Leilão). Nulos quando
+  // nenhum motorista com ping recente foi encontrado — a corrida segue disponível
+  // pra atribuição manual (Central de Atendimento), como já funcionava antes.
+  @Column({ name: 'metodo_despacho', nullable: true })
+  metodoDespacho: string | null;
+
+  @Column({ name: 'motoristas_convocados', type: 'jsonb', nullable: true })
+  motoristasConvocados: string[] | null;
 
   // Timestamps do ciclo de vida
   @Column({ name: 'aceito_at', nullable: true })

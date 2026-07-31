@@ -6,9 +6,10 @@ import { WalletTransaction } from '../wallets/entities/wallet-transaction.entity
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { WithdrawalsService } from './withdrawals.service';
 import { WithdrawalsController } from './withdrawals.controller';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([WithdrawalRequest, Wallet, WalletTransaction, Motorista])],
+  imports: [TypeOrmModule.forFeature([WithdrawalRequest, Wallet, WalletTransaction, Motorista]), AuthModule],
   controllers: [WithdrawalsController],
   providers: [WithdrawalsService],
   exports: [WithdrawalsService],

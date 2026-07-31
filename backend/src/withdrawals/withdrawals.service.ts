@@ -8,6 +8,8 @@ import { Motorista } from '../motoristas/entities/motorista.entity';
 import { CreateWithdrawalRequestDto } from './dto/create-withdrawal-request.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { RequestingUser, assertTenantAccess, scopedTenantId } from '../billing-plans/billing-plans.service';
+import { MfaService } from '../auth/mfa.service';
+import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
 
 export { RequestingUser };
 
@@ -29,6 +31,7 @@ export class WithdrawalsService {
     @InjectRepository(Motorista)
     private readonly motoristaRepo: Repository<Motorista>,
     private readonly auditLogsService: AuditLogsService,
+    private readonly mfaService: MfaService,
   ) {}
 
   async solicitar(dto: CreateWithdrawalRequestDto, requester: RequestingUser): Promise<WithdrawalRequest> {
@@ -135,7 +138,10 @@ export class WithdrawalsService {
     return this.repo.save(saque);
   }
 
-  async marcarPago(id: string, requester: RequestingUser): Promise<WithdrawalRequest> {
+  // P7 (hardening): saque administrativo (débito definitivo da carteira) é
+  // operação financeira crítica (doc/SECURITY.md §19) — exige MFA.
+  async marcarPago(id: string, requester: RequestingUser, mfaCode?: string, ip?: string): Promise<WithdrawalRequest> {
+    await assertMfaStepUp(this.mfaService, requester.sub, mfaCode);
     const saque = await this.findOne(id, requester);
     if (![WithdrawalStatus.APROVADO, WithdrawalStatus.PROCESSANDO].includes(saque.status)) {
       throw new BadRequestException('Só um saque APROVADO ou PROCESSANDO pode ser marcado como pago');
@@ -145,13 +151,14 @@ export class WithdrawalsService {
       await this.walletRepo.update(wallet.id, { balanceBlocked: Number(wallet.balanceBlocked) - Number(saque.amount) });
       await this.txRepo.save(this.txRepo.create({
         walletId: wallet.id, tenantId: saque.tenantId, type: TransactionType.SAQUE, amount: saque.amount,
+        balanceAfter: Number(wallet.balance),
         status: TransactionStatus.CONCLUIDO, referenceId: saque.id, description: `Saque via Pix: ${saque.pixKey}`,
       }));
     }
     saque.status = WithdrawalStatus.PAGO;
     saque.pagoEm = new Date();
     const saved = await this.repo.save(saque);
-    void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_PAGO', resource: 'withdrawal_requests', resourceId: id, metadata: { amount: saque.amount } });
+    void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_PAGO', resource: 'withdrawal_requests', resourceId: id, metadata: { amount: saque.amount }, ip });
     return saved;
   }
 

@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Corrida, CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
@@ -11,6 +11,8 @@ import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { DispatchService } from '../dispatch/dispatch.service';
+import { DynamicFaresService } from '../dynamic-fares/dynamic-fares.service';
 
 const DIAS_SEMANA_ISO = ['', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
 
@@ -35,8 +37,17 @@ const LIFECYCLE_ORDER = [
 ];
 const GENERIC_STATUS_TARGETS = [CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_A_CAMINHO, CorridaStatus.MOTORISTA_CHEGOU];
 
+const OCUPADO_STATUSES = [
+  CorridaStatus.MOTORISTA_ACEITO,
+  CorridaStatus.MOTORISTA_A_CAMINHO,
+  CorridaStatus.MOTORISTA_CHEGOU,
+  CorridaStatus.EM_ANDAMENTO,
+];
+
 @Injectable()
 export class CorridasService {
+  private readonly logger = new Logger(CorridasService.name);
+
   constructor(
     @InjectRepository(Corrida)
     private readonly corridasRepository: Repository<Corrida>,
@@ -48,6 +59,8 @@ export class CorridasService {
     private readonly pricingRulesService: PricingRulesService,
     private readonly billingPlansService: BillingPlansService,
     private readonly tenantsService: TenantsService,
+    private readonly dispatchService: DispatchService,
+    private readonly dynamicFaresService: DynamicFaresService,
   ) {}
 
   async findAll(
@@ -86,7 +99,43 @@ export class CorridasService {
       ...dto,
       status: CorridaStatus.SOLICITADA,
     });
-    return this.corridasRepository.save(corrida);
+    const saved = await this.corridasRepository.save(corrida);
+
+    // Dispatch Engine (P3 — hardening): antes desta chamada, os 6 modelos de
+    // despacho configuráveis (Mais Próximo/Rodízio/Motorista Específico/Leilão/
+    // Prioridade/Híbrido) não tinham nenhum efeito real — toda corrida dependia
+    // de atribuição manual pelo atendimento. Falha aqui não derruba a criação
+    // da corrida (ela continua existindo e disponível pra atribuição manual);
+    // é só o motor de busca automática que não roda.
+    try {
+      const ocupados = await this.motoristasOcupados(saved.tenantId);
+      const { metodo, convocados } = await this.dispatchService.resolve({
+        tenantId: saved.tenantId,
+        origemLat: saved.origemLat,
+        origemLng: saved.origemLng,
+        ocupados,
+      });
+      await this.corridasRepository.update(saved.id, {
+        status: convocados.length > 0 ? CorridaStatus.BUSCANDO_MOTORISTA : saved.status,
+        metodoDespacho: metodo,
+        motoristasConvocados: convocados,
+      });
+    } catch (err) {
+      this.logger.warn(`Dispatch falhou pra corrida ${saved.id}, seguindo disponível pra atribuição manual: ${(err as Error).message}`);
+    }
+
+    return this.findOne(saved.id);
+  }
+
+  private async motoristasOcupados(tenantId: string): Promise<Set<string>> {
+    const rows = await this.corridasRepository
+      .createQueryBuilder('c')
+      .select('DISTINCT c.motorista_id', 'motoristaId')
+      .where('c.tenant_id = :tenantId', { tenantId })
+      .andWhere('c.motorista_id IS NOT NULL')
+      .andWhere('c.status IN (:...statuses)', { statuses: OCUPADO_STATUSES })
+      .getRawMany();
+    return new Set(rows.map((r) => r.motoristaId));
   }
 
   async update(id: string, dto: UpdateCorridaDto): Promise<Corrida> {
@@ -95,17 +144,26 @@ export class CorridasService {
     return this.findOne(id);
   }
 
+  // RN-10 (Leilão — "Aceitou Primeiro"): motoristas elegíveis podem receber a
+  // oferta simultaneamente (ver DispatchService.resolve(), método OFERTA_ABERTA);
+  // a corrida pertence ao primeiro que aceitar. Antes desta implementação, o
+  // método fazia um findOne() e só depois um update() separado — duas
+  // requisições concorrentes (dois motoristas aceitando ao mesmo tempo) podiam
+  // ambas passar pela checagem de status antes que a primeira escrita fosse
+  // commitada. Corrigido com um UPDATE condicional único e atômico: só afeta
+  // linha nenhuma se o status já não for mais SOLICITADA/BUSCANDO_MOTORISTA —
+  // o banco arbitra a corrida, não o código da aplicação.
   async aceitar(id: string, motoristaId: string, veiculoId: string): Promise<Corrida> {
-    const corrida = await this.findOne(id);
-    if (corrida.status !== CorridaStatus.SOLICITADA && corrida.status !== CorridaStatus.BUSCANDO_MOTORISTA) {
-      throw new BadRequestException('Corrida não pode ser aceita no status atual');
+    const result = await this.corridasRepository.update(
+      { id, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
+      { status: CorridaStatus.MOTORISTA_ACEITO, motoristaId, veiculoId, aceitoAt: new Date() },
+    );
+
+    if (!result.affected) {
+      const corrida = await this.corridasRepository.findOne({ where: { id } });
+      if (!corrida) throw new NotFoundException('Corrida não encontrada');
+      throw new BadRequestException('Corrida não pode ser aceita no status atual — outro motorista já aceitou ou ela não está mais disponível');
     }
-    await this.corridasRepository.update(id, {
-      status: CorridaStatus.MOTORISTA_ACEITO,
-      motoristaId,
-      veiculoId,
-      aceitoAt: new Date(),
-    });
     return this.findOne(id);
   }
 
@@ -133,21 +191,37 @@ export class CorridasService {
       distanciaKm,
       duracaoMinutos,
     );
-    const valorFinal = fareCalculado ?? valorTotal;
+    const valorBase = fareCalculado ?? valorTotal;
+    const finalizadoAtBase = new Date();
 
-    // RN-MON-001/002: divisão dinâmica pelo BillingPlan do tenant
+    // Tarifas Dinâmicas (P4 — hardening): antes desta chamada, o acréscimo
+    // configurado (dia/horário) só existia na estimativa manual do
+    // atendimento — o fechamento real de uma corrida nunca consultava
+    // `DynamicFareRule`, então o valor cobrado de fato nunca refletia o
+    // acréscimo. `tarifaDinamicaMultiplicador` já existia na entidade
+    // (coluna sempre default 1) sem nenhum código que a calculasse de verdade.
+    const acrescimoPercentual = await this.dynamicFaresService.calcularAcrescimoTotal(corrida.tenantId, finalizadoAtBase, corrida.categoriaId);
+    const multiplicador = +(1 + acrescimoPercentual / 100).toFixed(4);
+    const valorFinal = +(valorBase * multiplicador).toFixed(2);
+
+    // RN-MON-001/002: divisão dinâmica pelo BillingPlan do tenant (sobre o
+    // valor já com o acréscimo dinâmico aplicado — a franquia/motorista
+    // recebem o percentual configurado sobre o preço real cobrado do
+    // passageiro, não sobre a tarifa base sem o acréscimo).
     const { comissaoPlataforma, valorMotorista } =
       await this.billingPlansService.calculateCommission(corrida.tenantId, valorFinal);
 
-    const finalizadoAt = new Date();
+    const finalizadoAt = finalizadoAtBase;
     await this.corridasRepository.update(id, {
       status: CorridaStatus.FINALIZADA,
       distanciaKm,
       duracaoMinutos,
+      tarifaBase: valorBase,
+      tarifaDinamicaMultiplicador: multiplicador,
       valorTotal: valorFinal,
       comissaoPlataforma,
       valorMotorista,
-      finalizadoAt,
+      finalizadoAt: finalizadoAtBase,
     });
     const corridaFinalizada = await this.findOne(id);
 

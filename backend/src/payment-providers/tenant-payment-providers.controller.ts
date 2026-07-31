@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus, Ip } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { TenantPaymentProvidersService } from './tenant-payment-providers.service';
 import { CreateTenantPaymentProviderDto } from './dto/create-tenant-payment-provider.dto';
@@ -48,8 +48,8 @@ export class TenantPaymentProvidersController {
   }
 
   @Patch(':id')
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTenantPaymentProviderDto, @CurrentUser('sub') userId?: string) {
-    const data = await this.svc.update(id, dto, userId);
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTenantPaymentProviderDto, @CurrentUser('sub') userId?: string, @Ip() ip?: string) {
+    const data = await this.svc.update(id, dto, userId, ip);
     return { success: true, message: 'Gateway atualizado', data };
   }
 

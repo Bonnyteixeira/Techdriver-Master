@@ -1,9 +1,16 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { DynamicFareRule, DynamicFareStatus } from './entities/dynamic-fare-rule.entity';
+import { In, Repository } from 'typeorm';
+import { DynamicFareRule, DynamicFareStatus, DynamicFareApplication } from './entities/dynamic-fare-rule.entity';
 import { CreateDynamicFareRuleDto, UpdateDynamicFareRuleDto } from './dto/dynamic-fare-rule.dto';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+
+const DIA_POR_INDICE = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+
+function toMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
 
 export interface RequestingUser {
   sub?: string;
@@ -64,6 +71,45 @@ export class DynamicFaresService {
     const status = rule.status === DynamicFareStatus.ATIVO ? DynamicFareStatus.INATIVO : DynamicFareStatus.ATIVO;
     await this.repo.update(id, { status });
     return this.findOne(id);
+  }
+
+  // Cálculo real do acréscimo (P4 — hardening): mesma lógica de
+  // `EstimativaCard.tsx` (dia da semana + janela de horário, com wraparound
+  // pra faixas que cruzam a meia-noite), agora também no servidor — antes
+  // desta implementação só a estimativa manual do atendimento consultava isso;
+  // `CorridasService.finalizar()` nunca lia nenhuma regra, então o acréscimo
+  // configurado não tinha nenhum efeito no valor cobrado de uma corrida real.
+  //
+  // P7 (hardening — certificação nacional): regras `ESPECIFICAS` agora também
+  // entram no cálculo, mas só quando `categoriaId` é informado — `Corrida`
+  // ganhou a coluna real `categoria_id` (antes só existia um enum simplificado
+  // de veículo, sem vínculo com `ServiceCategory`). Sem `categoriaId` (corrida
+  // legada ou fluxo que ainda não escolhe categoria), continuamos somando só
+  // `TODAS` — aplicar uma regra "específica" sem saber a categoria real seria
+  // inventar dado, não corrigir o gap.
+  async calcularAcrescimoTotal(tenantId: string, at: Date = new Date(), categoriaId?: string | null): Promise<number> {
+    const diaAtual = DIA_POR_INDICE[at.getDay()];
+    const minutoAtual = at.getHours() * 60 + at.getMinutes();
+
+    const aplicacoes = categoriaId
+      ? [DynamicFareApplication.TODAS, DynamicFareApplication.ESPECIFICAS]
+      : [DynamicFareApplication.TODAS];
+    const regras = await this.repo.find({
+      where: { tenantId, status: DynamicFareStatus.ATIVO, aplicacao: In(aplicacoes) },
+    });
+
+    let total = 0;
+    for (const regra of regras) {
+      if (regra.aplicacao === DynamicFareApplication.ESPECIFICAS && !regra.categoriasIds?.includes(categoriaId as string)) continue;
+      if (!regra.dias.includes(diaAtual)) continue;
+      for (const faixa of regra.horarios) {
+        const inicio = toMinutes(faixa.horaInicio);
+        const fim = toMinutes(faixa.horaFim);
+        const dentro = inicio <= fim ? minutoAtual >= inicio && minutoAtual < fim : minutoAtual >= inicio || minutoAtual < fim;
+        if (dentro) total += Number(faixa.percentual);
+      }
+    }
+    return total;
   }
 
   async duplicate(id: string, requester: RequestingUser): Promise<DynamicFareRule> {

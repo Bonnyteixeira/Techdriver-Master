@@ -5,6 +5,10 @@ import helmet from 'helmet';
 import * as compression from 'compression';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { initSentry } from './common/observability/sentry';
+import { getAllowedOrigins } from './common/utils/cors-origins.util';
+import { StructuredLogger } from './common/observability/structured-logger.service';
+import { RedisIoAdapter } from './common/websocket/redis-io.adapter';
 
 // Falha o boot imediatamente se um segredo crítico não estiver setado — melhor
 // travar aqui, com uma mensagem clara, do que deixar módulos individuais
@@ -36,33 +40,46 @@ function validateEnv(): void {
         throw new Error(`${key} está usando um valor de exemplo/dev conhecido — gere um segredo forte e único para produção antes de subir.`);
       }
     }
+    // P7 (hardening — certificação nacional): sem ENCRYPTION_KEY,
+    // encrypted-column.transformer.ts cai numa chave de dev fixa e conhecida
+    // (só emite console.warn) — qualquer credencial de gateway/MFA secret
+    // gravada em produção com essa chave fica decifrável por quem ler o
+    // código-fonte. Antes desta checagem nada impedia esse boot silencioso.
+    if (!process.env.ENCRYPTION_KEY) {
+      throw new Error('ENCRYPTION_KEY ausente em produção — sem ela, credenciais de gateway e segredos MFA seriam cifrados com uma chave de desenvolvimento pública/conhecida. Configure antes de subir.');
+    }
     logger.log('Variáveis de ambiente críticas validadas.');
   }
 }
 
 async function bootstrap() {
   validateEnv();
+  initSentry();
   // rawBody:true expõe req.rawBody (Buffer) sem afetar o parsing normal de
   // @Body() — necessário pra validar assinatura HMAC de webhooks que assinam
   // os bytes exatos do corpo (Stripe/Pagar.me), não o JSON reparseado.
-  const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'], rawBody: true });
+  // P9 (hardening): logs estruturados (uma linha JSON por evento — timestamp/
+  // level/context/message) em vez do texto colorido padrão do Nest, pronto
+  // pra qualquer coletor de log (ELK/CloudWatch/Loki) indexar por campo.
+  const app = await NestFactory.create(AppModule, {
+    logger: new StructuredLogger({ logLevels: ['error', 'warn'] }),
+    rawBody: true,
+  });
 
   app.use(helmet());
   app.use(compression());
 
+  // P7 (hardening — certificação nacional): sem isso, WebSocket (tracking,
+  // notificações em tempo real) não escala horizontalmente — ver
+  // redis-io.adapter.ts para o achado completo.
+  const redisIoAdapter = new RedisIoAdapter(app);
+  await redisIoAdapter.connectToRedis();
+  app.useWebSocketAdapter(redisIoAdapter);
+
   // Em produção, restringe a allowlist a FRONTEND_URL/WEBSITE_URL — origins de
   // localhost só entram fora de produção (resíduo de dev não deve sobreviver ao deploy).
-  const corsOrigins = new Set([
-    process.env.FRONTEND_URL || 'http://localhost:5173',
-    process.env.WEBSITE_URL || 'http://localhost:3000',
-  ]);
-  if (process.env.NODE_ENV !== 'production') {
-    corsOrigins.add('http://localhost:3000');
-    corsOrigins.add('http://localhost:5173');
-  }
-
   app.enableCors({
-    origin: [...corsOrigins],
+    origin: getAllowedOrigins(),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-ID'],

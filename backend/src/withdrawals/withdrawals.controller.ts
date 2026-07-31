@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe, Ip } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { WithdrawalsService, RequestingUser } from './withdrawals.service';
 import { CreateWithdrawalRequestDto } from './dto/create-withdrawal-request.dto';
@@ -89,9 +89,9 @@ export class WithdrawalsController {
 
   @Patch(':id/pagar')
   @Roles(...APROVACAO_ROLES)
-  @ApiOperation({ summary: 'Confirmar pagamento do saque (debita definitivamente da carteira)' })
-  async pagar(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
-    const data = await this.svc.marcarPago(id, user);
+  @ApiOperation({ summary: 'Confirmar pagamento do saque (debita definitivamente da carteira) — exige MFA (doc/SECURITY.md §19)' })
+  async pagar(@Param('id', ParseUUIDPipe) id: string, @Body('mfaCode') mfaCode: string | undefined, @CurrentUser() user: RequestingUser, @Ip() ip?: string) {
+    const data = await this.svc.marcarPago(id, user, mfaCode, ip);
     return { success: true, message: 'Saque pago', data };
   }
 }

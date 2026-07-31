@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { WithdrawalsService } from './withdrawals.service';
 import { WithdrawalRequest, WithdrawalStatus } from './entities/withdrawal-request.entity';
 import { Wallet } from '../wallets/entities/wallet.entity';
@@ -8,6 +8,7 @@ import { WalletTransaction } from '../wallets/entities/wallet-transaction.entity
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
+import { MfaService } from '../auth/mfa.service';
 
 const tenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-A', sub: 'user-1' };
 const otherTenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-B', sub: 'user-2' };
@@ -28,6 +29,7 @@ const mockWalletRepo = { findOne: jest.fn(), update: jest.fn() };
 const mockTxRepo = { save: jest.fn(), create: jest.fn() };
 const mockMotoristaRepo = { findOne: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
+const mockMfaService = { validateCode: jest.fn() };
 
 describe('WithdrawalsService', () => {
   let service: WithdrawalsService;
@@ -41,6 +43,7 @@ describe('WithdrawalsService', () => {
         { provide: getRepositoryToken(WalletTransaction), useValue: mockTxRepo },
         { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
+        { provide: MfaService, useValue: mockMfaService },
       ],
     }).compile();
 
@@ -48,6 +51,7 @@ describe('WithdrawalsService', () => {
     jest.clearAllMocks();
     mockRepo.create.mockImplementation((v) => v);
     mockRepo.save.mockImplementation((v) => Promise.resolve({ id: 'saque-1', ...v }));
+    mockMfaService.validateCode.mockResolvedValue(true); // MFA válido por padrão nos testes que não são sobre MFA
   });
 
   describe('solicitar', () => {
@@ -117,11 +121,24 @@ describe('WithdrawalsService', () => {
       mockWalletRepo.findOne.mockResolvedValue({ id: 'wallet-1', balance: 300, balanceBlocked: 200 });
       mockTxRepo.create.mockImplementation((v: any) => v);
 
-      const result = await service.marcarPago('saque-1', tenantAdmin);
+      const result = await service.marcarPago('saque-1', tenantAdmin, '123456');
 
       expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balanceBlocked: 0 });
       expect(mockTxRepo.save).toHaveBeenCalled();
       expect(result.status).toBe(WithdrawalStatus.PAGO);
+    });
+
+    describe('marcarPago — step-up MFA (P7 — hardening, doc/SECURITY.md §19)', () => {
+      it('rejeita saque administrativo sem mfaCode, sem nem consultar a solicitação', async () => {
+        await expect(service.marcarPago('saque-1', tenantAdmin, undefined)).rejects.toThrow(UnauthorizedException);
+        expect(mockRepo.findOne).not.toHaveBeenCalled();
+      });
+
+      it('rejeita saque administrativo quando o código MFA é inválido', async () => {
+        mockMfaService.validateCode.mockResolvedValue(false);
+        await expect(service.marcarPago('saque-1', tenantAdmin, '000000')).rejects.toThrow(UnauthorizedException);
+        expect(mockWalletRepo.update).not.toHaveBeenCalled();
+      });
     });
 
     it('nega ação em saque de outro tenant', async () => {

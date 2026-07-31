@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, UseGuards, Param, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, UseGuards, Param, ParseUUIDPipe, Ip } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { WalletsService, RequestingUser } from './wallets.service';
@@ -91,8 +91,8 @@ export class WalletsController {
   @Post('ajustar-saldo')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.TENANT_ADMIN)
   @ApiOperation({ summary: 'Ajuste manual de saldo (crédito ou débito administrativo, com motivo)' })
-  async ajustarSaldo(@Body() dto: AdjustBalanceDto, @CurrentUser() requester: RequestingUser) {
-    const data = await this.walletsService.ajustarSaldo(dto, requester);
+  async ajustarSaldo(@Body() dto: AdjustBalanceDto, @CurrentUser() requester: RequestingUser, @Ip() ip?: string) {
+    const data = await this.walletsService.ajustarSaldo(dto, requester, ip);
     return { success: true, message: 'Saldo ajustado', data };
   }
 

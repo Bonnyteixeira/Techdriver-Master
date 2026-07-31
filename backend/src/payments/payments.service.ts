@@ -13,6 +13,11 @@ import { PaymentProviderRegistry } from '../payment-providers/payment-provider.r
 import { ContextoNegocio, MetodoPagamento } from '../payment-providers/entities/payment-routing-rule.entity';
 import { CreateChargeParams } from '../payment-providers/interfaces/payment-provider.interface';
 import { PassageirosService } from '../passageiros/passageiros.service';
+import { WalletsService } from '../wallets/wallets.service';
+import { WalletOwnerType } from '../wallets/entities/wallet.entity';
+import { MfaService } from '../auth/mfa.service';
+import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
+import { MetricsService } from '../observability/metrics.service';
 
 @Injectable()
 export class PaymentsService {
@@ -28,7 +33,65 @@ export class PaymentsService {
     private readonly asaasAdapter: AsaasAdapter,
     private readonly providerRegistry: PaymentProviderRegistry,
     private readonly passageirosService: PassageirosService,
+    private readonly walletsService: WalletsService,
+    private readonly mfaService: MfaService,
+    private readonly metricsService: MetricsService,
   ) {}
+
+  // ─── Financial Settlement Engine ────────────────────────────────────────
+  // Único ponto do sistema que credita carteira a partir de um pagamento.
+  // Chamado sempre que um Payment TRANSICIONA para APROVADO — no fluxo síncrono
+  // (create/reprocess, cartão/dinheiro/carteira/PIX) e no fluxo assíncrono
+  // (webhook confirmando boleto/PIX pendente). Idempotente: chamar de novo pra
+  // um pagamento já liquidado é um no-op seguro (ver WalletsService.creditSettlement).
+  // Nota de regra de negócio (doc/FINANCIAL_RULES.md §3): a Matriz não recebe
+  // percentual por corrida — só o motorista e o tenant (franquia) são
+  // liquidados aqui. platformFee é a retenção da FRANQUIA (seu próprio
+  // tenant_id), não da Matriz; a receita da Matriz é mensalidade/setup/
+  // royalty, calculada à parte (ver RoyaltiesSchedulerService).
+  private async settle(payment: Payment): Promise<void> {
+    if (payment.status !== PaymentStatus.APROVADO) return;
+
+    await this.walletsService.creditSettlement({
+      ownerId: payment.tenantId,
+      ownerType: WalletOwnerType.TENANT,
+      tenantId: payment.tenantId,
+      amount: Number(payment.platformFee),
+      referenceId: payment.id,
+      description: `Comissão retida — corrida ${payment.rideId}`,
+    });
+
+    if (payment.driverId) {
+      await this.walletsService.creditSettlement({
+        ownerId: payment.driverId,
+        ownerType: WalletOwnerType.DRIVER,
+        tenantId: payment.tenantId,
+        amount: Number(payment.driverAmount),
+        referenceId: payment.id,
+        description: `Repasse corrida ${payment.rideId}`,
+      });
+    } else {
+      this.logger.warn(`Pagamento ${payment.id} aprovado sem driverId — carteira do motorista não creditada (corrida sem motorista atribuído).`);
+    }
+
+    void this.auditLogsService.log({
+      tenantId: payment.tenantId,
+      userId: payment.driverId ?? payment.passengerId,
+      action: 'PAYMENT_SETTLED',
+      resource: 'payments',
+      resourceId: payment.id,
+      metadata: { driverAmount: payment.driverAmount, platformFee: payment.platformFee },
+    });
+  }
+
+  // Chamado pelo WebhooksService depois de atualizar o status — trata da
+  // busca do registro atualizado e do no-op quando o novo status não for
+  // APROVADO (ex.: virou CANCELADO/RECUSADO, nada a liquidar).
+  async settleIfApproved(paymentId: string): Promise<void> {
+    const payment = await this.repo.findOne({ where: { id: paymentId } });
+    if (!payment) return;
+    await this.settle(payment);
+  }
 
   async create(dto: CreatePaymentDto): Promise<Payment> {
     const existing = await this.repo.findOne({ where: { rideId: dto.rideId } });
@@ -58,7 +121,10 @@ export class PaymentsService {
       tenantId: dto.tenantId, userId: dto.passengerId, action: SiemAction.PAYMENT_PROCESSED,
       metadata: { paymentId: saved.id, amount: dto.amount, method: dto.method },
     });
-    return this.findOne(saved.id);
+    const result = await this.findOne(saved.id);
+    await this.settle(result); // no-op se ainda não APROVADO (ex.: boleto pendente)
+    this.metricsService.recordPaymentOperation('create', 'sucesso');
+    return result;
   }
 
   // Payment Router: Tenant → Regras → Payment Router → Gateway. Resolve a
@@ -111,6 +177,7 @@ export class PaymentsService {
         this.logger.warn(`Gateway ${candidate.adapter.code} falhou pra ${ContextoNegocio.CORRIDA}/${metodoPagamento} (tenant ${payment.tenantId}): ${lastError.message}`);
       }
     }
+    this.metricsService.recordPaymentOperation('create', 'falha');
     throw lastError ?? new BadRequestException('Nenhum gateway de pagamento disponível para esta operação');
   }
 
@@ -147,7 +214,10 @@ export class PaymentsService {
     };
   }
 
-  async refund(id: string, reason: string): Promise<Payment> {
+  // P7 (hardening): estorno é operação financeira crítica (doc/SECURITY.md
+  // §19) — exige step-up de MFA além do RBAC comum já aplicado pelo guard.
+  async refund(id: string, reason: string, userId?: string, mfaCode?: string, ip?: string): Promise<Payment> {
+    await assertMfaStepUp(this.mfaService, userId, mfaCode);
     const payment = await this.findOne(id);
     if (payment.status !== PaymentStatus.APROVADO) {
       throw new BadRequestException('Apenas pagamentos aprovados podem ser estornados');
@@ -157,18 +227,45 @@ export class PaymentsService {
       await adapter.refund(credentials, payment.externalId);
     }
     await this.repo.update(id, { status: PaymentStatus.ESTORNADO, refundReason: reason });
-    // RN-BD-003: auditoria de estorno financeiro
+
+    // RN-FIN-011 (FINANCIAL_RULES.md §11): todo estorno gera movimento
+    // financeiro real — reverte exatamente o que a liquidação creditou (e só
+    // isso: reverseSettlement é no-op se nunca houve crédito pra este pagamento).
+    await this.walletsService.reverseSettlement({
+      ownerId: payment.tenantId,
+      tenantId: payment.tenantId,
+      amount: Number(payment.platformFee),
+      referenceId: payment.id,
+      description: `Estorno — corrida ${payment.rideId} (${reason})`,
+    });
+    if (payment.driverId) {
+      await this.walletsService.reverseSettlement({
+        ownerId: payment.driverId,
+        tenantId: payment.tenantId,
+        amount: Number(payment.driverAmount),
+        referenceId: payment.id,
+        description: `Estorno — corrida ${payment.rideId} (${reason})`,
+      });
+    }
+
+    // RN-BD-003: auditoria de estorno financeiro. P7 (hardening —
+    // certificação nacional): userId agora é quem de fato executou o estorno
+    // (o admin autenticado com MFA), não o passageiro — e passa a gravar o
+    // IP da requisição (coluna já existia em AuditLog, mas nenhuma das 4
+    // operações financeiras críticas com step-up de MFA a preenchia).
     void this.auditLogsService.log({
       tenantId: payment.tenantId,
-      userId: payment.passengerId,
+      userId,
       action: 'PAYMENT_REFUNDED',
       resource: 'payments',
       resourceId: id,
+      ip,
     });
     void this.siemService.emit({
       tenantId: payment.tenantId, userId: payment.passengerId, action: SiemAction.PAYMENT_REFUNDED,
       metadata: { paymentId: id, reason },
     });
+    this.metricsService.recordPaymentOperation('refund', 'sucesso');
     return this.findOne(id);
   }
 
@@ -202,7 +299,9 @@ export class PaymentsService {
       resource: 'payments',
       resourceId: id,
     });
-    return this.findOne(id);
+    const result = await this.findOne(id);
+    await this.settle(result);
+    return result;
   }
 
   // Tela "Conciliação": compara o registro local com o status/valor reportado

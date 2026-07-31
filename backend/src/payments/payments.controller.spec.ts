@@ -93,9 +93,10 @@ describe('PaymentsController', () => {
     it('estorna o pagamento repassando o motivo', async () => {
       mockPaymentsService.refund.mockResolvedValue({ id: 'pay1', status: 'ESTORNADO' });
 
-      const result = await controller.refund('pay1', { reason: 'cliente cancelou' });
+      const result = await controller.refund('pay1', { reason: 'cliente cancelou', mfaCode: '123456' }, 'user-1', '203.0.113.7');
 
-      expect(mockPaymentsService.refund).toHaveBeenCalledWith('pay1', 'cliente cancelou');
+      // P7 (hardening): IP da requisição precisa chegar até o AuditLog em operações financeiras críticas com step-up de MFA.
+      expect(mockPaymentsService.refund).toHaveBeenCalledWith('pay1', 'cliente cancelou', 'user-1', '123456', '203.0.113.7');
       expect(result).toEqual({
         success: true,
         message: 'Pagamento estornado com sucesso',
