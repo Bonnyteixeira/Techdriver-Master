@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { assertPublicUrl } from '../common/utils/ssrf-guard.util';
 
 export interface TestResult {
   valid: boolean;
@@ -17,6 +18,12 @@ export interface WhatsAppStatusResult {
 }
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
+  // SSRF (pentest — certificação nacional): valida antes de qualquer fetch —
+  // ver ssrf-guard.util.ts. Domínios fixos (Google/Meta) nunca resolvem pra IP
+  // privado, então isso não quebra nenhum caso de uso legítimo existente; só
+  // fecha a rota usada pelos providers de WhatsApp self-hosted (urlBase
+  // informado pelo usuário) pra apontar o backend pra rede interna.
+  await assertPublicUrl(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
