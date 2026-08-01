@@ -4,6 +4,9 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { HealthController } from './health.controller';
 import { HEALTH_REDIS_CLIENT } from './health.constants';
 import { ROYALTIES_QUEUE, NOTIFICATION_CAMPAIGNS_QUEUE, CORRIDAS_AGENDADAS_QUEUE } from '../queue/queue.module';
+import { sendAlert } from '../common/observability/alert-webhook';
+
+jest.mock('../common/observability/alert-webhook', () => ({ sendAlert: jest.fn() }));
 
 const mockDataSource = {
   query: jest.fn(),
@@ -93,5 +96,30 @@ describe('HealthController', () => {
     expect(result.status).toBe('degraded');
     expect(result.services.bullmq.status).toBe('degraded');
     expect(result.services.bullmq.queues.royalties).toEqual({ failed: 2, active: 0, waiting: 0 });
+  });
+
+  describe('alertas por transição de status (pendência P1)', () => {
+    it('dispara alerta critical só na transição ok→error, não em toda checagem repetida', async () => {
+      mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
+      await controller.check(); // baseline ok — sem alerta
+      expect(sendAlert).not.toHaveBeenCalled();
+
+      mockDataSource.query.mockRejectedValue(new Error('connection refused'));
+      await controller.check(); // ok→error — 1 alerta
+      await controller.check(); // error→error — nenhum alerta novo
+
+      expect(sendAlert).toHaveBeenCalledTimes(1);
+      expect(sendAlert).toHaveBeenCalledWith(expect.stringContaining('PostgreSQL'), 'critical');
+    });
+
+    it('dispara alerta info na recuperação (error→ok)', async () => {
+      mockDataSource.query.mockRejectedValue(new Error('connection refused'));
+      await controller.check(); // ok→error
+
+      mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
+      await controller.check(); // error→ok
+
+      expect(sendAlert).toHaveBeenLastCalledWith(expect.stringContaining('PostgreSQL'), 'info');
+    });
   });
 });

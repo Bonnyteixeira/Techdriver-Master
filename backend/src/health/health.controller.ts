@@ -7,10 +7,21 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { HEALTH_REDIS_CLIENT } from './health.constants';
 import { ROYALTIES_QUEUE, NOTIFICATION_CAMPAIGNS_QUEUE, CORRIDAS_AGENDADAS_QUEUE } from '../queue/queue.module';
+import { sendAlert } from '../common/observability/alert-webhook';
 
 @ApiTags('Health')
 @Controller('health')
 export class HealthController {
+  // Pendência P1 (certificação nacional): estado em memória só pra detectar
+  // TRANSIÇÃO de status (ok→error / error→ok) — sem isso, cada poll externo
+  // do /health (a cada poucos segundos, tipicamente) dispararia um alerta
+  // novo pra cada checagem enquanto o problema persiste, inundando o canal.
+  private ultimoStatus: Record<'database' | 'redis' | 'bullmq', 'ok' | 'error' | 'degraded'> = {
+    database: 'ok',
+    redis: 'ok',
+    bullmq: 'ok',
+  };
+
   constructor(
     @InjectDataSource()
     private readonly dataSource: DataSource,
@@ -25,7 +36,7 @@ export class HealthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Health check — verifica status da API, do banco e do Redis' })
   async check() {
-    let dbStatus = 'ok';
+    let dbStatus: 'ok' | 'error' = 'ok';
     try {
       await this.dataSource.query('SELECT 1');
     } catch {
@@ -47,6 +58,10 @@ export class HealthController {
     const bullmqStatus = await this.checkBullMq();
 
     const status = dbStatus === 'ok' && redisStatus === 'ok' && bullmqStatus.status === 'ok' ? 'ok' : 'degraded';
+
+    this.alertarSeMudou('database', dbStatus, 'PostgreSQL');
+    this.alertarSeMudou('redis', redisStatus, 'Redis');
+    this.alertarSeMudou('bullmq', bullmqStatus.status, 'Filas BullMQ (job falho ou fila inacessível)');
 
     return {
       status,
@@ -84,7 +99,18 @@ export class HealthController {
         anyFailed = true;
       }
     }
-    return { status: anyFailed ? 'degraded' : ('ok' as const), queues: counts };
+    return { status: (anyFailed ? 'degraded' : 'ok') as 'ok' | 'degraded', queues: counts };
+  }
+
+  private alertarSeMudou(servico: 'database' | 'redis' | 'bullmq', novoStatus: 'ok' | 'error' | 'degraded', descricao: string): void {
+    const anterior = this.ultimoStatus[servico];
+    if (anterior === novoStatus) return;
+    this.ultimoStatus[servico] = novoStatus;
+    if (novoStatus !== 'ok') {
+      void sendAlert(`${descricao} está indisponível/degradado.`, 'critical');
+    } else if (anterior !== 'ok') {
+      void sendAlert(`${descricao} voltou ao normal.`, 'info');
+    }
   }
 
   private async pingRedis(): Promise<'ok' | 'error'> {

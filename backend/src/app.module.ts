@@ -2,7 +2,8 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { PerUserThrottlerGuard } from './common/guards/per-user-throttler.guard';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
@@ -242,6 +243,9 @@ import { QueueModule } from './queue/queue.module';
   ],
   // ThrottlerGuard global — padrão 100 req/min (ThrottlerModule.forRoot).
   // Endpoints críticos sobrescrevem o limite com @Throttle() em cada controller.
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  // PerUserThrottlerGuard (P2 — certificação nacional): rastreia por usuário
+  // autenticado (JWT sub) em vez de só por IP, pra CGNAT não throttlar
+  // usuários legítimos não-relacionados entre si.
+  providers: [{ provide: APP_GUARD, useClass: PerUserThrottlerGuard }],
 })
 export class AppModule {}
