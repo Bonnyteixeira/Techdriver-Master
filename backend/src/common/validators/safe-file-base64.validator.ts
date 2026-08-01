@@ -1,4 +1,5 @@
 import { registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
+import { scanBuffer } from '../utils/clamav-client.util';
 
 // P7 (hardening) — doc/SECURITY.md §15 exige validação de extensão/MIME/
 // tamanho em todo upload; a auditoria encontrou zero validação (documentos de
@@ -65,9 +66,35 @@ export function validateSafeFileBase64(base64: string, fileName?: string): SafeF
   return { valid: true };
 }
 
+// Pendência P4 (certificação nacional — Upload Seguro): magic bytes barram um
+// executável disfarçado de PDF, mas não um PDF/JPG/PNG genuíno com payload
+// malicioso embutido (exploit de parser, macro, etc.) — só um scanner de
+// conteúdo real (ClamAV) pega isso. Roda depois das checagens síncronas
+// acima (mais baratas, falham rápido sem precisar de rede) — fail-open se o
+// clamd estiver indisponível (`scanBuffer` já loga o aviso), mesmo raciocínio
+// de resiliência usado em Sentry/alertas: a infraestrutura de segurança
+// ficar fora do ar não pode travar um upload legítimo de usuário real.
+// defaultMessage() do class-validator é síncrono e não recebe o resultado de
+// validate() — precisa de um canal à parte pra levar a assinatura do malware
+// encontrado até a mensagem de erro (útil pra quem for revisar o upload
+// rejeitado). WeakMap por instância do DTO: validate() e defaultMessage() são
+// sempre chamados na mesma instância, na mesma rodada de validação.
+const ultimaDeteccao = new WeakMap<object, string>();
+
+async function scanForMalware(base64: string): Promise<{ valid: boolean; reason?: string }> {
+  const buffer = Buffer.from(stripDataUriPrefix(base64), 'base64');
+  const result = await scanBuffer(buffer);
+  if (result.status === 'infected') {
+    return { valid: false, reason: `Arquivo sinalizado como malicioso pelo antivírus (${result.signature ?? 'assinatura desconhecida'}) — envio bloqueado.` };
+  }
+  return { valid: true };
+}
+
 // Decorator de class-validator para uso direto em DTOs: @IsSafeFileBase64()
 // no campo `arquivoBase64` (o nome do arquivo é lido do campo `arquivoNome`
-// do mesmo objeto, mesma convenção já usada em todo o projeto).
+// do mesmo objeto, mesma convenção já usada em todo o projeto). Async —
+// class-validator/NestJS ValidationPipe já dão suporte nativo a validadores
+// assíncronos (aguardados automaticamente antes da resposta).
 export function IsSafeFileBase64(validationOptions?: ValidationOptions) {
   return function (object: object, propertyName: string) {
     registerDecorator({
@@ -76,19 +103,25 @@ export function IsSafeFileBase64(validationOptions?: ValidationOptions) {
       propertyName,
       options: validationOptions,
       validator: {
-        validate(value: unknown, args: ValidationArguments) {
+        async validate(value: unknown, args: ValidationArguments) {
           if (value === undefined || value === null || value === '') return true; // campo opcional — IsOptional já cobre ausência
           if (typeof value !== 'string') return false;
           const obj = args.object as Record<string, unknown>;
           const fileName = typeof obj.arquivoNome === 'string' ? obj.arquivoNome : undefined;
-          return validateSafeFileBase64(value, fileName).valid;
+          const sync = validateSafeFileBase64(value, fileName);
+          if (!sync.valid) return false;
+          const scan = await scanForMalware(value);
+          if (!scan.valid && scan.reason) ultimaDeteccao.set(args.object, scan.reason);
+          return scan.valid;
         },
         defaultMessage(args: ValidationArguments) {
           const obj = args.object as Record<string, unknown>;
           const value = args.value;
           const fileName = typeof obj.arquivoNome === 'string' ? obj.arquivoNome : undefined;
           if (typeof value !== 'string') return 'Arquivo inválido';
-          return validateSafeFileBase64(value, fileName).reason ?? 'Arquivo inválido';
+          const sync = validateSafeFileBase64(value, fileName);
+          if (!sync.valid) return sync.reason ?? 'Arquivo inválido';
+          return ultimaDeteccao.get(args.object) ?? 'Arquivo sinalizado como malicioso pelo antivírus — envio bloqueado.';
         },
       },
     });

@@ -1,4 +1,6 @@
-import { validateSafeFileBase64 } from './safe-file-base64.validator';
+import { validate } from 'class-validator';
+import { IsSafeFileBase64, validateSafeFileBase64 } from './safe-file-base64.validator';
+import * as clamavClient from '../utils/clamav-client.util';
 
 // P7 (hardening): antes desta implementação, nenhum upload (documentos de
 // motorista, contratos, documentos jurídicos) validava extensão/MIME/tamanho
@@ -56,5 +58,66 @@ describe('validateSafeFileBase64 (P7 — upload seguro)', () => {
 
   it('rejeita base64 vazio/corrompido', () => {
     expect(validateSafeFileBase64('', 'x.pdf').valid).toBe(false);
+  });
+});
+
+// Pendência P4 (certificação nacional): a checagem de magic bytes já existia,
+// mas nenhum scanner de conteúdo real (ClamAV) — testa o decorator completo
+// (não só a função sync), mockando scanBuffer pra cobrir os 3 desfechos
+// possíveis do antivírus sem depender de um clamd real rodando no CI.
+class DocumentoDto {
+  @IsSafeFileBase64()
+  arquivoBase64?: string;
+
+  arquivoNome?: string;
+}
+
+describe('IsSafeFileBase64 decorator — integração com antivírus (pendência P4)', () => {
+  let scanBufferSpy: jest.SpiedFunction<typeof clamavClient.scanBuffer>;
+
+  beforeEach(() => {
+    scanBufferSpy = jest.spyOn(clamavClient, 'scanBuffer');
+  });
+
+  afterEach(() => {
+    scanBufferSpy.mockRestore();
+  });
+
+  it('aceita o arquivo quando o antivírus reporta "clean"', async () => {
+    scanBufferSpy.mockResolvedValue({ status: 'clean' });
+    const dto = Object.assign(new DocumentoDto(), { arquivoBase64: PDF_B64, arquivoNome: 'contrato.pdf' });
+
+    const errors = await validate(dto);
+
+    expect(errors).toHaveLength(0);
+    expect(scanBufferSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejeita o arquivo quando o antivírus encontra malware (ex.: assinatura EICAR)', async () => {
+    scanBufferSpy.mockResolvedValue({ status: 'infected', signature: 'Eicar-Signature' });
+    const dto = Object.assign(new DocumentoDto(), { arquivoBase64: PDF_B64, arquivoNome: 'contrato.pdf' });
+
+    const errors = await validate(dto);
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0].constraints?.isSafeFileBase64).toMatch(/Eicar-Signature/);
+  });
+
+  it('aceita o arquivo (fail-open) quando o ClamAV está indisponível', async () => {
+    scanBufferSpy.mockResolvedValue({ status: 'unavailable' });
+    const dto = Object.assign(new DocumentoDto(), { arquivoBase64: PDF_B64, arquivoNome: 'contrato.pdf' });
+
+    const errors = await validate(dto);
+
+    expect(errors).toHaveLength(0);
+  });
+
+  it('nunca chama o antivírus se a checagem de magic bytes já falhou (falha rápido, sem round-trip de rede)', async () => {
+    const dto = Object.assign(new DocumentoDto(), { arquivoBase64: PDF_B64, arquivoNome: 'virus.exe' });
+
+    const errors = await validate(dto);
+
+    expect(errors).toHaveLength(1);
+    expect(scanBufferSpy).not.toHaveBeenCalled();
   });
 });
