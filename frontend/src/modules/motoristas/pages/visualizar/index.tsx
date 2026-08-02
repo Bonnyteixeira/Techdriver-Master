@@ -2,22 +2,26 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Edit3, UserRound } from "lucide-react";
 import { buscarMotorista, Motorista } from "../../../../services/motoristas.service";
-import { categoriasHabilitadasService, CategoriasHabilitadas } from "../../../../services/motoristas-mock.service";
+import { categoriasHabilitadasService, CategoriasHabilitadas, documentosEnviadosService, DocumentoEnviado } from "../../../../services/motoristas-mock.service";
+import { listarVeiculos, Veiculo } from "../../../../services/veiculos.service";
+import { contractsService, Contract } from "../../../../services/contracts.service";
+import { billingPlansService, BillingPlan } from "../../../../services/billing-plans.service";
+import { serviceCategoriesService } from "../../../../services/service-categories.service";
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, StarRating, SectionCard } from "../../components/shared";
-
-const InfoCard = ({ label, value }: { label: string; value: React.ReactNode }) => (
-  <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3.5">
-    <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">{label}</p>
-    <p className="mt-1.5 text-sm text-neutral-200">{value ?? "—"}</p>
-  </div>
-);
+import { InfoCard, VeiculoSection, DocumentosSection, BancariosSection, ContratoSection, ModalidadeSection } from "../../components/cadastroSections";
 
 const VisualizarMotorista: React.FC = () => {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const [motorista, setMotorista] = useState<Motorista | null>(null);
   const [categorias, setCategorias] = useState<CategoriasHabilitadas | null>(null);
+  const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
+  const [categoriaNome, setCategoriaNome] = useState<string | null>(null);
+  const [documentos, setDocumentos] = useState<DocumentoEnviado[]>([]);
+  const [contrato, setContrato] = useState<Contract | null>(null);
+  const [plano, setPlano] = useState<BillingPlan | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingExtras, setLoadingExtras] = useState(true);
 
   useEffect(() => {
     if (!id) return;
@@ -26,6 +30,30 @@ const VisualizarMotorista: React.FC = () => {
       .then(([m, c]) => { setMotorista(m); setCategorias(c); })
       .finally(() => setLoading(false));
   }, [id]);
+
+  // Pendência de homologação (Master Frontend): a tela só mostrava dados
+  // pessoais — nada de Veículo/Documentos/Dados Bancários/Modalidade/
+  // Contrato, mesmo esses dados já existindo via API desde o autocadastro.
+  useEffect(() => {
+    if (!id || !motorista) return;
+    setLoadingExtras(true);
+    Promise.all([
+      listarVeiculos({ motoristaId: id, limit: 1 }),
+      documentosEnviadosService.list(undefined, motorista.tenantId, id),
+      motorista.contractId ? contractsService.get(motorista.contractId).catch(() => null) : Promise.resolve(null),
+      billingPlansService.listAll(motorista.tenantId).catch(() => []),
+    ]).then(async ([veiculosRes, docs, contratoRes, planos]) => {
+      const v = veiculosRes.data[0] ?? null;
+      setVeiculo(v);
+      setDocumentos(docs);
+      setContrato(contratoRes);
+      setPlano(planos.find((p) => p.id === motorista.billingPlanId) ?? null);
+      if (v?.serviceCategoryId) {
+        const cat = await serviceCategoriesService.get(v.serviceCategoryId).catch(() => null);
+        setCategoriaNome(cat?.name ?? null);
+      }
+    }).finally(() => setLoadingExtras(false));
+  }, [id, motorista]);
 
   if (loading) return <div className="p-6 text-white">Carregando motorista...</div>;
   if (!motorista) return <div className="p-6 text-white">Motorista não encontrado.</div>;
@@ -85,6 +113,12 @@ const VisualizarMotorista: React.FC = () => {
       <SectionCard title="Categorias Habilitadas">
         <p className="text-sm text-neutral-300">{categoriasAtivas}</p>
       </SectionCard>
+
+      <VeiculoSection veiculo={veiculo} categoriaNome={categoriaNome} loading={loadingExtras} />
+      <DocumentosSection documentos={documentos} loading={loadingExtras} />
+      <BancariosSection motorista={motorista} />
+      <ModalidadeSection plano={plano} loading={loadingExtras} />
+      <ContratoSection contrato={contrato} motorista={motorista} loading={loadingExtras} />
 
       {motorista.suspensionReason && (
         <SectionCard title="Motivo da Restrição Atual">

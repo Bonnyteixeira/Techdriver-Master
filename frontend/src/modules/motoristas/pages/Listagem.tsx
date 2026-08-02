@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Edit3, Eye, KeyRound, MoreHorizontal, Plus, Search, ShieldX, Trash2, UserRound } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardCheck, Edit3, Eye, KeyRound, MoreHorizontal, Plus, Search, ShieldX, Trash2, UserRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
 import {
   bloquearMotorista, listarMotoristas, Motorista, MotoristaStatus, removerMotorista, suspenderMotorista,
@@ -168,7 +168,10 @@ const MotoristasListagem: React.FC = () => {
           </div>
           <div className="w-full space-y-1.5 sm:w-40">
             <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Cidade</label>
-            <input value={cidadeFiltro} onChange={(e) => { setCidadeFiltro(e.target.value); setPagina(1); }} placeholder="Cidade" className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500" />
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500" />
+              <input value={cidadeFiltro} onChange={(e) => { setCidadeFiltro(e.target.value); setPagina(1); }} placeholder="Cidade" className="w-full rounded-lg border border-neutral-700 bg-neutral-800 py-2 pl-8 pr-3 text-sm text-white outline-none focus:border-blue-500" />
+            </div>
           </div>
           <div className="w-full space-y-1.5 sm:w-36">
             <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Categoria</label>
@@ -236,6 +239,7 @@ const MotoristasListagem: React.FC = () => {
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" sideOffset={8}>
                         <DropdownMenuItem onClick={() => navigate(`/motoristas/${m.id}`)}><Eye size={16} /> Visualizar</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => navigate(`/motoristas/aprovacoes/${m.id}`)}><ClipboardCheck size={16} /> Analisar Cadastro</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => navigate(`/motoristas/${m.id}/editar`)}><Edit3 size={16} /> Editar</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => handleReenviarCredenciais(m)}><KeyRound size={16} /> Reenviar Credenciais</DropdownMenuItem>
                         <DropdownMenuSeparator />

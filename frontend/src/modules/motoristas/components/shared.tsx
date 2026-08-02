@@ -94,7 +94,10 @@ export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: R
 const STATUS_CFG: Record<MotoristaStatus, { label: string; cls: string }> = {
   PENDENTE: { label: "Pendente", cls: "text-neutral-400 bg-neutral-800 border-neutral-700" },
   EM_ANALISE: { label: "Em Análise", cls: "text-blue-400 bg-blue-900/20 border-blue-800/40" },
+  DOCUMENTACAO_PENDENTE: { label: "Documentação Pendente", cls: "text-orange-300 bg-orange-500/10 border-orange-800/40" },
+  AGUARDANDO_CORRECAO: { label: "Aguardando Correção", cls: "text-purple-300 bg-purple-500/10 border-purple-800/40" },
   ATIVO: { label: "Ativo", cls: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" },
+  REPROVADO: { label: "Reprovado", cls: "text-red-400 bg-red-600/10 border-red-900/40" },
   SUSPENSO: { label: "Suspenso", cls: "text-amber-300 bg-amber-500/10 border-amber-800/40" },
   BLOQUEADO: { label: "Bloqueado", cls: "text-red-300 bg-red-500/10 border-red-800/40" },
   INATIVO: { label: "Inativo", cls: "text-neutral-500 bg-neutral-800 border-neutral-700" },
@@ -116,8 +119,9 @@ export const MotivoDialog: React.FC<{
   description: string;
   confirmLabel: string;
   destructive?: boolean;
+  sugestoes?: string[];
   onConfirm: (motivo: string) => void | Promise<void>;
-}> = ({ open, onOpenChange, title, description, confirmLabel, destructive, onConfirm }) => {
+}> = ({ open, onOpenChange, title, description, confirmLabel, destructive, sugestoes, onConfirm }) => {
   const [motivo, setMotivo] = useState("");
   const [enviando, setEnviando] = useState(false);
 
@@ -137,6 +141,20 @@ export const MotivoDialog: React.FC<{
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {sugestoes && (
+          <div className="flex flex-wrap gap-1.5">
+            {sugestoes.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setMotivo((prev) => (prev ? `${prev} ${s}.` : `${s}.`))}
+                className="rounded-full border border-neutral-700 bg-neutral-800 px-3 py-1 text-xs text-neutral-300 hover:border-blue-500 hover:text-white transition"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
           value={motivo}
           onChange={(e) => setMotivo(e.target.value)}

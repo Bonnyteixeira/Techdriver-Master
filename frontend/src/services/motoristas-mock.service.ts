@@ -139,8 +139,8 @@ function mapDocumento(raw: any): DocumentoEnviado {
 }
 
 export const documentosEnviadosService = {
-  async list(status?: StatusDocumento, tenantId?: string): Promise<DocumentoEnviado[]> {
-    const { data } = await api.get("/motoristas/documentos", { params: { status, tenantId } });
+  async list(status?: StatusDocumento, tenantId?: string, motoristaId?: string): Promise<DocumentoEnviado[]> {
+    const { data } = await api.get("/motoristas/documentos", { params: { status, tenantId, motoristaId } });
     return (data.data as any[]).map(mapDocumento);
   },
   // Upload em nome do motorista (feito pelo painel administrativo — o app

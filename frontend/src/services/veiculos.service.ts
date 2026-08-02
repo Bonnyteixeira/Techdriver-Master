@@ -15,6 +15,9 @@ export interface Veiculo {
   renavam?: string | null;
   chassi?: string | null;
   categoria: VeiculoCategoria;
+  // Categoria dinâmica real escolhida no autocadastro (ServiceCategory.id) —
+  // `categoria` acima é só o enum fixo legado, mantido por compatibilidade.
+  serviceCategoryId?: string | null;
   status: VeiculoStatus;
   fotoUrl?: string | null;
   crlvUrl?: string | null;

@@ -91,6 +91,7 @@ import EditarMotorista from "../modules/motoristas/pages/editar";
 import VisualizarMotorista from "../modules/motoristas/pages/visualizar";
 import DocumentosObrigatorios from "../modules/motoristas/pages/documentos-obrigatorios";
 import AprovacoesMotoristas from "../modules/motoristas/pages/aprovacoes";
+import AnaliseCadastroMotorista from "../modules/motoristas/pages/aprovacoes/detalhe";
 import CategoriasHabilitadasMotoristas from "../modules/motoristas/pages/categorias-habilitadas";
 import BloqueiosSuspensoesMotoristas from "../modules/motoristas/pages/bloqueios-suspensoes";
 import AvaliacoesMotoristas from "../modules/motoristas/pages/avaliacoes";
@@ -499,6 +500,7 @@ const Router: React.FC = () => {
         <Route path="motoristas/novo" element={<NovoMotorista />} />
         <Route path="motoristas/documentos-obrigatorios" element={<DocumentosObrigatorios />} />
         <Route path="motoristas/aprovacoes" element={<AprovacoesMotoristas />} />
+        <Route path="motoristas/aprovacoes/:id" element={<AnaliseCadastroMotorista />} />
         <Route path="motoristas/categorias-habilitadas" element={<CategoriasHabilitadasMotoristas />} />
         <Route path="motoristas/bloqueios-suspensoes" element={<BloqueiosSuspensoesMotoristas />} />
         <Route path="motoristas/avaliacoes" element={<AvaliacoesMotoristas />} />

@@ -3,7 +3,10 @@ import api from "./api";
 export type MotoristaStatus =
   | "PENDENTE"
   | "EM_ANALISE"
+  | "DOCUMENTACAO_PENDENTE"
+  | "AGUARDANDO_CORRECAO"
   | "ATIVO"
+  | "REPROVADO"
   | "SUSPENSO"
   | "BLOQUEADO"
   | "INATIVO";
@@ -31,11 +34,22 @@ export interface Motorista {
   balance: number;
   pixKey?: string | null;
   pixKeyType?: string | null;
+  bank?: string | null;
+  agency?: string | null;
+  account?: string | null;
+  accountType?: string | null;
   suspensionReason?: string | null;
   address?: string | null;
   city?: string | null;
   state?: string | null;
   zipCode?: string | null;
+  // Preenchidos só para motoristas vindos do autocadastro (app mobile) —
+  // null para cadastros feitos pelo admin antes desse fluxo existir.
+  userId?: string | null;
+  billingPlanId?: string | null;
+  contractId?: string | null;
+  contractAcceptedAt?: string | null;
+  contractAcceptedIp?: string | null;
   // Não persistido de forma confiável no backend atual (o endpoint existe,
   // mas a entidade não tem essa coluna) — tratado como overlay local no módulo.
   onlineStatus?: "ONLINE" | "OFFLINE" | "BUSY";
@@ -118,4 +132,19 @@ export async function bloquearMotorista(id: string, reason: string): Promise<Mot
 
 export async function removerMotorista(id: string): Promise<void> {
   await api.delete(`/motoristas/${id}`);
+}
+
+export async function iniciarAnaliseMotorista(id: string): Promise<Motorista> {
+  const { data } = await api.post(`/motoristas/${id}/iniciar-analise`);
+  return normalizeMotorista(data.data as Motorista);
+}
+
+export async function enviarMensagemMotorista(id: string, assunto: string, mensagem: string): Promise<Motorista> {
+  const { data } = await api.post(`/motoristas/${id}/mensagem`, { assunto, mensagem });
+  return normalizeMotorista(data.data as Motorista);
+}
+
+export async function reprovarCadastroMotorista(id: string, motivo: string, observacao?: string): Promise<Motorista> {
+  const { data } = await api.patch(`/motoristas/${id}/reprovar-cadastro`, { motivo, observacao });
+  return normalizeMotorista(data.data as Motorista);
 }
