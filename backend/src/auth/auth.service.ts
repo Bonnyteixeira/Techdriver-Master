@@ -225,6 +225,16 @@ export class AuthService {
     return { success: true, message: 'Senha redefinida com sucesso.' };
   }
 
+  // Chamado pelo autocadastro do motorista (DriverRegistrationService), logo
+  // após criar o User real — emite sessão sem passar pelo fluxo de login()
+  // (não há MFA/senha bloqueada a checar para uma conta recém-criada).
+  async issueTokensForUser(user: { id: string; email: string; role: string; tenantId?: string | null }) {
+    const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId ?? undefined);
+    await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
+    await this.usersService.updateLastLogin(user.id);
+    return tokens;
+  }
+
   private async getTokens(userId: string, email: string, role: string, tenantId?: string) {
     const payload = { sub: userId, email, role, tenantId };
     const [access_token, refresh_token] = await Promise.all([

@@ -6,6 +6,7 @@ import { Motorista, MotoristaSatus } from './entities/motorista.entity';
 import { EmailService } from '../email/email.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { Role } from '../roles/roles.enum';
 
 const tenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-1', sub: 'u1' };
@@ -61,6 +62,7 @@ describe('MotoristasService', () => {
         { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn() } },
         { provide: LgpdService, useValue: { recordConsent: jest.fn() } },
         { provide: AuditLogsService, useValue: { log: jest.fn(), findAll: jest.fn() } },
+        { provide: NotificationsService, useValue: { create: jest.fn() } },
       ],
     }).compile();
 
@@ -237,6 +239,7 @@ describe('MotoristasService', () => {
       await service.approve('motorista-uuid-1', tenantAdmin);
       expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', {
         status: MotoristaSatus.ATIVO,
+        suspensionReason: null,
       });
     });
 

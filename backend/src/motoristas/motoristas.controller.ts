@@ -109,6 +109,30 @@ export class MotoristasController {
     return { success: true, message: 'Motorista ativado', data };
   }
 
+  @Post(':id/iniciar-analise')
+  @Roles(...MOTORISTA_MGMT_ROLES)
+  @ApiOperation({ summary: 'Abre a análise de um cadastro pendente (PENDENTE → EM_ANALISE)' })
+  async iniciarAnalise(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.iniciarAnalise(id, user);
+    return { success: true, data };
+  }
+
+  @Post(':id/mensagem')
+  @Roles(...MOTORISTA_MGMT_ROLES)
+  @ApiOperation({ summary: 'Envia uma mensagem in-app avulsa ao motorista (tela de Análise de Cadastro)' })
+  async enviarMensagem(@Param('id', ParseUUIDPipe) id: string, @Body() body: { assunto: string; mensagem: string }, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.enviarMensagem(id, body.assunto, body.mensagem, user);
+    return { success: true, message: 'Mensagem enviada', data };
+  }
+
+  @Patch(':id/reprovar-cadastro')
+  @Roles(...MOTORISTA_MGMT_ROLES)
+  @ApiOperation({ summary: 'Recusa o cadastro do motorista (status → REPROVADO)' })
+  async reprovarCadastro(@Param('id', ParseUUIDPipe) id: string, @Body() body: { motivo: string; observacao?: string }, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.reprovarCadastro(id, body.motivo, body.observacao, user);
+    return { success: true, message: 'Cadastro reprovado', data };
+  }
+
   @Patch(':id/suspend')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Suspender motorista' })

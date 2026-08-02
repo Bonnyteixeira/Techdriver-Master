@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
@@ -7,6 +7,7 @@ import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { EmailService } from '../email/email.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 
 const DEFAULT_ENABLED_CATEGORIES: Record<string, boolean> = { moto: false, economico: true, executivo: false, suv: false, taxi: false };
@@ -42,7 +43,17 @@ export class MotoristasService {
     private readonly emailService: EmailService,
     private readonly lgpdService: LgpdService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly notificationsService: NotificationsService,
   ) {}
+
+  // Motoristas cadastrados pelo admin antes do autocadastro existir não têm
+  // `userId` (nenhuma conta de login vinculada) — não há pra onde mandar uma
+  // notificação in-app. Silencioso de propósito: a ação principal (aprovar/
+  // suspender/etc.) não deve falhar só porque o aviso não pôde ser entregue.
+  private notify(motorista: Motorista, title: string, body: string, referenceType: string): void {
+    if (!motorista.userId) return;
+    void this.notificationsService.create(motorista.userId, motorista.tenantId, title, body, undefined, motorista.id, referenceType);
+  }
 
   // requester opcional: chamadores internos (ex.: AdminController) que já
   // pré-escopam o tenantId sozinhos passam undefined aqui — mesmo padrão de
@@ -117,7 +128,9 @@ export class MotoristasService {
     assertTenantAccess(atual.tenantId, requester);
     await this.motoristasRepository.update(id, { status: MotoristaSatus.SUSPENSO, suspensionReason: reason });
     void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'SUSPENSAO', resource: 'motorista', resourceId: id, metadata: { descricao: `${atual.name} suspenso: ${reason}` } });
-    return this.findOne(id);
+    const motorista = await this.findOne(id);
+    this.notify(motorista, 'Cadastro suspenso', reason, 'motorista_status');
+    return motorista;
   }
 
   async block(id: string, reason: string, requester: RequestingUser): Promise<Motorista> {
@@ -125,16 +138,64 @@ export class MotoristasService {
     assertTenantAccess(atual.tenantId, requester);
     await this.motoristasRepository.update(id, { status: MotoristaSatus.BLOQUEADO, suspensionReason: reason });
     void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'BLOQUEIO', resource: 'motorista', resourceId: id, metadata: { descricao: `${atual.name} bloqueado: ${reason}` } });
-    return this.findOne(id);
+    const motorista = await this.findOne(id);
+    this.notify(motorista, 'Cadastro bloqueado', reason, 'motorista_status');
+    return motorista;
   }
 
   async approve(id: string, requester: RequestingUser): Promise<Motorista> {
     const atual = await this.findOne(id);
     assertTenantAccess(atual.tenantId, requester);
-    await this.motoristasRepository.update(id, { status: MotoristaSatus.ATIVO });
+    await this.motoristasRepository.update(id, { status: MotoristaSatus.ATIVO, suspensionReason: null });
     const motorista = await this.findOne(id);
     void this.emailService.motoristaAprovado(motorista.email, motorista.name);
+    this.notify(motorista, 'Cadastro aprovado!', 'Parabéns — seu cadastro foi aprovado. Você já pode receber corridas.', 'motorista_status');
     void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'APROVACAO', resource: 'motorista', resourceId: id, metadata: { descricao: `${atual.name} aprovado` } });
+    return motorista;
+  }
+
+  // Franquia abre a tela de Análise de Cadastro de um motorista PENDENTE —
+  // transição idempotente: se já passou de PENDENTE (reaberto depois, ou já
+  // em EM_ANALISE), não faz nada, só devolve o estado atual.
+  async iniciarAnalise(id: string, requester: RequestingUser): Promise<Motorista> {
+    const atual = await this.findOne(id);
+    assertTenantAccess(atual.tenantId, requester);
+    if (atual.status !== MotoristaSatus.PENDENTE) return atual;
+    await this.motoristasRepository.update(id, { status: MotoristaSatus.EM_ANALISE });
+    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'INICIO_ANALISE', resource: 'motorista', resourceId: id, metadata: { descricao: `Análise de cadastro de ${atual.name} iniciada` } });
+    return this.findOne(id);
+  }
+
+  // Mensagem avulsa do operador pro motorista (aba Documentos/rodapé da tela
+  // de Análise) — usa o mesmo canal in-app de `notify()`. Se o cadastro já
+  // estava com pendência documental sinalizada (DOCUMENTACAO_PENDENTE), o
+  // envio da mensagem é o que efetivamente coloca a bola do lado do
+  // motorista: status vira AGUARDANDO_CORRECAO.
+  async enviarMensagem(id: string, assunto: string, mensagem: string, requester: RequestingUser): Promise<Motorista> {
+    const atual = await this.findOne(id);
+    assertTenantAccess(atual.tenantId, requester);
+    if (!atual.userId) {
+      throw new BadRequestException('Este motorista não possui conta de acesso vinculada (cadastro feito pelo admin antes do autocadastro existir) — não é possível entregar uma mensagem no app.');
+    }
+    void this.notificationsService.create(atual.userId, atual.tenantId, assunto, mensagem, undefined, id, 'motorista_mensagem');
+    if (atual.status === MotoristaSatus.DOCUMENTACAO_PENDENTE) {
+      await this.motoristasRepository.update(id, { status: MotoristaSatus.AGUARDANDO_CORRECAO });
+    }
+    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'MENSAGEM_ENVIADA', resource: 'motorista', resourceId: id, metadata: { descricao: `Mensagem enviada a ${atual.name}: ${assunto}`, assunto, mensagem } });
+    return this.findOne(id);
+  }
+
+  // Recusa o cadastro inteiro (distinto de reprovar um documento avulso) —
+  // usado no rodapé fixo da tela de Análise quando o cadastro não deve
+  // seguir de jeito nenhum (não é uma pendência corrigível).
+  async reprovarCadastro(id: string, motivo: string, observacao: string | undefined, requester: RequestingUser): Promise<Motorista> {
+    const atual = await this.findOne(id);
+    assertTenantAccess(atual.tenantId, requester);
+    const motivoCompleto = observacao ? `${motivo} — ${observacao}` : motivo;
+    await this.motoristasRepository.update(id, { status: MotoristaSatus.REPROVADO, suspensionReason: motivoCompleto });
+    const motorista = await this.findOne(id);
+    this.notify(motorista, 'Cadastro reprovado', motivoCompleto, 'motorista_status');
+    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'REPROVACAO_CADASTRO', resource: 'motorista', resourceId: id, metadata: { descricao: `Cadastro de ${atual.name} reprovado: ${motivoCompleto}`, motivo, observacao } });
     return motorista;
   }
 

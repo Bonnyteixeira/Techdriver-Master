@@ -51,6 +51,14 @@ export class Veiculo {
   @Column({ type: 'enum', enum: VeiculoCategoria, default: VeiculoCategoria.ECONOMICO })
   categoria: VeiculoCategoria;
 
+  // Wizard de autocadastro (app mobile) — categoria real escolhida pelo
+  // motorista, do catálogo dinâmico por tenant (service_categories, ex.:
+  // GO/PLUS/BLACK). `categoria` acima é o enum fixo legado, mantido só para
+  // não quebrar telas admin existentes; esta FK é a fonte de verdade para
+  // veículos cadastrados pelo wizard.
+  @Column({ name: 'service_category_id', nullable: true })
+  serviceCategoryId: string | null;
+
   @Column({ type: 'enum', enum: VeiculoStatus, default: VeiculoStatus.ATIVO })
   status: VeiculoStatus;
 

@@ -1,0 +1,15 @@
+import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { DriverRegistrationService } from './driver-registration.service';
+import { DriverRegistrationController } from './driver-registration.controller';
+
+// Sem TypeOrmModule.forFeature: DriverRegistrationService lê/escreve via
+// DataSource.getRepository()/dataSource.transaction() direto (mesmo padrão de
+// MasterService.onboardFranchise()) — as entities já são descobertas
+// globalmente pelo glob em TypeOrmModule.forRootAsync (app.module.ts).
+@Module({
+  imports: [AuthModule],
+  controllers: [DriverRegistrationController],
+  providers: [DriverRegistrationService],
+})
+export class DriverRegistrationModule {}

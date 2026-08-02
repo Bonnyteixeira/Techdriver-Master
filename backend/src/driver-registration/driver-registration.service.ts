@@ -1,0 +1,230 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, EntityManager } from 'typeorm';
+import { User, UserStatus } from '../users/entities/user.entity';
+import { Role } from '../roles/roles.enum';
+import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { Veiculo, VeiculoCategoria, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
+import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
+import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
+import { ServiceCategory, VehicleType } from '../service-categories/entities/service-category.entity';
+import { DriverBillingPlan, BillingType } from '../billing-plans/entities/driver-billing-plan.entity';
+import { Contract, ContractStatus } from '../contracts/entities/contract.entity';
+import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
+import { hashPassword } from '../common/utils/password.util';
+import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
+import { AuthService } from '../auth/auth.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { RegisterDriverDto } from './dto/register-driver.dto';
+
+// Mapeamento de compatibilidade: ServiceCategory.vehicleType (catálogo dinâmico
+// por tenant, ex.: "GO"/"PLUS"/"BLACK") → o enum fixo legado VeiculoCategoria
+// que o resto do Painel Master ainda lê. `serviceCategoryId` no Veiculo é a
+// fonte de verdade real; isto é só pra não deixar `categoria` vazio/errado
+// pra telas admin que ainda não migraram.
+const VEHICLE_TYPE_TO_CATEGORIA: Record<VehicleType, VeiculoCategoria> = {
+  [VehicleType.CARRO]: VeiculoCategoria.ECONOMICO,
+  [VehicleType.MOTO]: VeiculoCategoria.MOTO,
+  [VehicleType.SUV]: VeiculoCategoria.SUV,
+  [VehicleType.VAN]: VeiculoCategoria.VAN,
+  [VehicleType.TAXI]: VeiculoCategoria.ECONOMICO,
+  [VehicleType.UTILITARIO]: VeiculoCategoria.ECONOMICO,
+  [VehicleType.OUTRO]: VeiculoCategoria.ECONOMICO,
+};
+
+const DRIVER_CONTRACT_TYPE = 'Contrato de Parceria';
+
+export interface DriverRegistrationResult {
+  access_token: string;
+  refresh_token: string;
+  user: User;
+  motorista: Motorista;
+}
+
+@Injectable()
+export class DriverRegistrationService {
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly authService: AuthService,
+    private readonly auditLogsService: AuditLogsService,
+  ) {}
+
+  async getDefaultTenant(): Promise<Tenant | null> {
+    return this.dataSource.getRepository(Tenant).findOne({ where: { status: TenantStatus.ATIVO }, order: { createdAt: 'ASC' } });
+  }
+
+  async listDocumentTypes(tenantId: string): Promise<DriverDocumentType[]> {
+    return this.dataSource.getRepository(DriverDocumentType).find({ where: { tenantId, ativo: true }, order: { ordem: 'ASC' } });
+  }
+
+  async listVehicleCategories(tenantId: string): Promise<ServiceCategory[]> {
+    return this.dataSource.getRepository(ServiceCategory).find({ where: { tenantId, active: true }, order: { name: 'ASC' } });
+  }
+
+  async getContract(tenantId: string): Promise<Contract> {
+    const contract = await this.dataSource
+      .getRepository(Contract)
+      .createQueryBuilder('c')
+      .where('c.tenant_id = :tenantId', { tenantId })
+      .andWhere('c.contract_type = :type', { type: DRIVER_CONTRACT_TYPE })
+      .andWhere('c.status IN (:...status)', { status: [ContractStatus.ATIVO, ContractStatus.PENDENTE_ASSINATURA] })
+      .orderBy('c.created_at', 'DESC')
+      .getOne();
+    if (!contract) throw new NotFoundException('Nenhum contrato de parceria configurado para esta operação ainda.');
+    return contract;
+  }
+
+  async listBillingModalities(tenantId: string): Promise<{ flags: Record<string, boolean>; plans: DriverBillingPlan[] }> {
+    const plans = await this.dataSource.getRepository(DriverBillingPlan).find({ where: { tenantId, active: true } });
+    const has = (t: BillingType) => plans.some((p) => p.billingType === t);
+    return {
+      flags: {
+        mensal: has(BillingType.MONTHLY_SUBSCRIPTION),
+        hibrido: has(BillingType.HYBRID),
+        porcentagem: has(BillingType.COMMISSION),
+        diaria: has(BillingType.DAILY_FEE),
+      },
+      plans,
+    };
+  }
+
+  async register(dto: RegisterDriverDto, ip?: string): Promise<DriverRegistrationResult> {
+    if (!isValidCpf(dto.cpf)) throw new BadRequestException('CPF inválido');
+    if (!isAtLeast18(dto.birthDate)) throw new BadRequestException('É necessário ser maior de idade para se cadastrar como motorista');
+    if (!dto.contractAccepted) throw new BadRequestException('É necessário aceitar o contrato de parceria');
+
+    const { user, motorista } = await this.dataSource.transaction(async (manager: EntityManager) => {
+      const userRepo = manager.getRepository(User);
+      const veiculoRepo = manager.getRepository(Veiculo);
+      const motoristaRepo = manager.getRepository(Motorista);
+      const documentoRepo = manager.getRepository(DriverDocument);
+      const tipoDocumentoRepo = manager.getRepository(DriverDocumentType);
+      const categoriaRepo = manager.getRepository(ServiceCategory);
+      const planoRepo = manager.getRepository(DriverBillingPlan);
+      const contratoRepo = manager.getRepository(Contract);
+      const tenantRepo = manager.getRepository(Tenant);
+
+      if (await userRepo.findOne({ where: { email: dto.email } })) {
+        throw new ConflictException('E-mail já cadastrado');
+      }
+      if (await motoristaRepo.findOne({ where: { cpf: dto.cpf.replace(/\D/g, '') } })) {
+        throw new ConflictException('CPF já cadastrado');
+      }
+
+      // A cidade/estado do motorista não é digitada no wizard — a franquia
+      // (tenant) já É a operação daquela cidade, resolvida na tela de
+      // Localização (ver public-locations.service.ts). Sem isso, motorista.city
+      // ficava sempre NULL e a coluna "Cidade" da Listagem no Painel Master
+      // nunca preenchia, mesmo o cadastro sendo real.
+      const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId } });
+      if (!tenant) throw new NotFoundException('Operação inválida');
+
+      const categoria = await categoriaRepo.findOne({ where: { id: dto.vehicle.serviceCategoryId, tenantId: dto.tenantId } });
+      if (!categoria) throw new NotFoundException('Categoria de veículo inválida para esta operação');
+
+      const plano = await planoRepo.findOne({ where: { id: dto.billingPlanId, tenantId: dto.tenantId, active: true } });
+      if (!plano) throw new NotFoundException('Modalidade operacional inválida para esta operação');
+
+      const contrato = await contratoRepo.findOne({ where: { id: dto.contractId, tenantId: dto.tenantId } });
+      if (!contrato) throw new NotFoundException('Contrato inválido para esta operação');
+
+      const tiposObrigatorios = await tipoDocumentoRepo.find({ where: { tenantId: dto.tenantId, ativo: true, obrigatorio: true } });
+      const enviados = new Set(dto.documents.map((d) => d.tipoDocumentoId));
+      const faltando = tiposObrigatorios.filter((t) => !enviados.has(t.id));
+      if (faltando.length > 0) {
+        throw new BadRequestException(`Documentos obrigatórios pendentes: ${faltando.map((t) => t.nome).join(', ')}`);
+      }
+
+      const passwordHash = await hashPassword(dto.password);
+      const savedUser = await userRepo.save(
+        userRepo.create({
+          tenantId: dto.tenantId,
+          name: dto.name,
+          email: dto.email,
+          phone: dto.phone,
+          passwordHash,
+          role: Role.DRIVER,
+          status: UserStatus.ATIVO,
+        }),
+      );
+
+      // Motorista precisa existir primeiro — Veiculo referencia motoristaId
+      // desde a criação (a coluna é nullable no banco, mas não faz sentido
+      // deixar o veículo órfão nem por um instante dentro da própria transação).
+      const savedMotorista = await motoristaRepo.save(
+        motoristaRepo.create({
+          tenantId: dto.tenantId,
+          userId: savedUser.id,
+          name: dto.name,
+          email: dto.email,
+          phone: dto.phone,
+          cpf: dto.cpf.replace(/\D/g, ''),
+          birthDate: new Date(dto.birthDate),
+          city: tenant.city,
+          state: tenant.state,
+          status: MotoristaSatus.PENDENTE,
+          profilePhotoUrl: dto.selfieBase64 ? `data:image/jpeg;base64,${stripDataUriPrefix(dto.selfieBase64)}` : undefined,
+          pixKey: dto.banking.pixKeyValue,
+          pixKeyType: dto.banking.pixKeyType,
+          bank: dto.banking.bank,
+          agency: dto.banking.agency,
+          account: dto.banking.account,
+          accountType: dto.banking.accountType,
+          contractAcceptedIp: ip ?? null,
+          billingPlanId: plano.id,
+          contractId: contrato.id,
+          contractAcceptedAt: new Date(),
+        }),
+      );
+
+      await veiculoRepo.save(
+        veiculoRepo.create({
+          tenantId: dto.tenantId,
+          motoristaId: savedMotorista.id,
+          placa: dto.vehicle.placa,
+          marca: dto.vehicle.marca,
+          modelo: dto.vehicle.modelo,
+          ano: dto.vehicle.ano,
+          cor: dto.vehicle.cor,
+          categoria: VEHICLE_TYPE_TO_CATEGORIA[categoria.vehicleType] ?? VeiculoCategoria.ECONOMICO,
+          serviceCategoryId: categoria.id,
+          status: VeiculoStatus.ATIVO,
+        }),
+      );
+
+      for (const doc of dto.documents) {
+        await documentoRepo.save(
+          documentoRepo.create({
+            tenantId: dto.tenantId,
+            motoristaId: savedMotorista.id,
+            tipoDocumentoId: doc.tipoDocumentoId,
+            arquivoBase64: doc.arquivoBase64,
+            arquivoNome: doc.arquivoNome,
+            status: DriverDocumentStatus.PENDENTE,
+          }),
+        );
+      }
+
+      return { user: savedUser, motorista: savedMotorista };
+    });
+
+    // Efeitos colaterais não-transacionais (sessão + auditoria) — só depois do
+    // commit, mesmo raciocínio de MasterService.onboardFranchise().
+    const tokens = await this.authService.issueTokensForUser(user);
+    void this.auditLogsService.log({
+      tenantId: dto.tenantId,
+      userId: user.id,
+      action: 'CADASTRO_AUTOATENDIMENTO',
+      resource: 'motorista',
+      resourceId: motorista.id,
+      metadata: { descricao: `Motorista ${motorista.name} concluiu o autocadastro pelo app` },
+    });
+
+    return { ...tokens, user, motorista };
+  }
+}
+
+function stripDataUriPrefix(value: string): string {
+  const match = value.match(/^data:[^;]+;base64,(.*)$/s);
+  return match ? match[1] : value;
+}

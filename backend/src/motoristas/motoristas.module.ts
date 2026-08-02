@@ -12,10 +12,21 @@ import { DriverDocumentsService } from './driver-documents.service';
 import { DriverDocumentsController } from './driver-documents.controller';
 import { DriverDisciplinaryService } from './driver-disciplinary.service';
 import { DriverDisciplinaryController } from './driver-disciplinary.controller';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Motorista, DriverDocument, DriverDocumentType, DriverDisciplinaryAction])],
-  controllers: [MotoristasController, DriverDocumentTypesController, DriverDocumentsController, DriverDisciplinaryController],
+  imports: [TypeOrmModule.forFeature([Motorista, DriverDocument, DriverDocumentType, DriverDisciplinaryAction]), NotificationsModule],
+  // Achado real via teste E2E ao vivo (não pego por nenhum spec — os testes
+  // unitários chamam os controllers isolados, sem passar pelo roteador HTTP
+  // de verdade): GET /motoristas/:id é uma rota de UM segmento com parâmetro,
+  // e o Express casa rotas sobrepostas na ORDEM DE REGISTRO, não pela mais
+  // específica. Com MotoristasController registrado primeiro, toda rota de
+  // um segmento só nos sub-controllers (GET /motoristas/documentos, .../
+  // tipos-documento, .../disciplina) era engolida por :id antes mesmo de
+  // chegar no controller certo — 400 "uuid is expected" pra "documentos"/
+  // "tipos-documento"/"disciplina" como se fossem um :id inválido. Os
+  // sub-controllers (paths mais específicos) precisam vir ANTES.
+  controllers: [DriverDocumentTypesController, DriverDocumentsController, DriverDisciplinaryController, MotoristasController],
   providers: [MotoristasService, DriverDocumentTypesService, DriverDocumentsService, DriverDisciplinaryService],
   exports: [MotoristasService],
 })

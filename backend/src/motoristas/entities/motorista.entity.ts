@@ -1,9 +1,20 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, DeleteDateColumn } from 'typeorm';
 
+// Fluxo de aprovação de cadastro (Master → Motoristas → Aprovações):
+// PENDENTE → EM_ANALISE → (DOCUMENTACAO_PENDENTE ⇄ AGUARDANDO_CORRECAO) →
+// ATIVO ("aprovado", motorista já opera) | REPROVADO (cadastro recusado —
+// distinto de BLOQUEADO, que é ação disciplinar sobre um motorista já ativo).
+// Não existe um valor "APROVADO" separado de propósito: seria um segundo
+// conceito de "motorista pode operar" competindo com ATIVO, que dezenas de
+// outros módulos (dispatch, wallets, corridas) já usam como fonte única de
+// verdade — "aprovar o cadastro" simplesmente transiciona pra ATIVO.
 export enum MotoristaSatus {
   PENDENTE = 'PENDENTE',
   EM_ANALISE = 'EM_ANALISE',
+  DOCUMENTACAO_PENDENTE = 'DOCUMENTACAO_PENDENTE',
+  AGUARDANDO_CORRECAO = 'AGUARDANDO_CORRECAO',
   ATIVO = 'ATIVO',
+  REPROVADO = 'REPROVADO',
   SUSPENSO = 'SUSPENSO',
   BLOQUEADO = 'BLOQUEADO',
   INATIVO = 'INATIVO',
@@ -129,6 +140,47 @@ export class Motorista {
   // null = nunca configurado, frontend aplica o default (só "economico" ativo).
   @Column({ name: 'enabled_categories', type: 'jsonb', nullable: true })
   enabledCategories: Record<string, boolean> | null;
+
+  // Wizard de autocadastro (app mobile) — vínculo com a conta de login real,
+  // criada junto com o Motorista em DriverRegistrationService.register() (mesmo
+  // padrão de HrEmployee.userId). Null para motoristas cadastrados pelo admin
+  // via Painel Master antes de o autocadastro existir, ou sem acesso ainda.
+  @Column({ name: 'user_id', nullable: true })
+  userId: string | null;
+
+  // Modalidade operacional escolhida na Etapa 08 do wizard (mensal/híbrido/
+  // porcentagem/diária) — aponta para o catálogo já existente de
+  // DriverBillingPlan do tenant, não duplica o conceito.
+  @Column({ name: 'billing_plan_id', nullable: true })
+  billingPlanId: string | null;
+
+  // Contrato de parceria aceito na Etapa 07 do wizard, e quando — Contract já
+  // existente (backend/src/contracts), aqui só registramos qual versão este
+  // motorista aceitou e quando.
+  @Column({ name: 'contract_id', nullable: true })
+  contractId: string | null;
+
+  @Column({ name: 'contract_accepted_at', type: 'timestamp', nullable: true })
+  contractAcceptedAt: Date | null;
+
+  // Endereço IP de onde o contrato foi aceito — exibido na aba "Contrato" da
+  // tela de Análise de Cadastro, valor probatório do aceite.
+  @Column({ name: 'contract_accepted_ip', nullable: true })
+  contractAcceptedIp: string | null;
+
+  // Dados bancários coletados na Etapa 05 do wizard (pixKey/pixKeyType já
+  // existiam — banco/agência/conta/tipo de conta eram descartados até aqui).
+  @Column({ nullable: true })
+  bank: string | null;
+
+  @Column({ nullable: true })
+  agency: string | null;
+
+  @Column({ nullable: true })
+  account: string | null;
+
+  @Column({ name: 'account_type', nullable: true })
+  accountType: string | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

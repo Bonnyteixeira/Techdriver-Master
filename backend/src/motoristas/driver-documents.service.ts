@@ -2,10 +2,12 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DriverDocument, DriverDocumentStatus } from './entities/driver-document.entity';
+import { Motorista, MotoristaSatus } from './entities/motorista.entity';
 import { CreateDriverDocumentDto } from './dto/create-driver-document.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MotoristasService } from './motoristas.service';
 import { DriverDocumentTypesService } from './driver-document-types.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export interface DriverDocumentView extends DriverDocument {
   motoristaNome: string;
@@ -17,9 +19,12 @@ export class DriverDocumentsService {
   constructor(
     @InjectRepository(DriverDocument)
     private readonly repo: Repository<DriverDocument>,
+    @InjectRepository(Motorista)
+    private readonly motoristasRepository: Repository<Motorista>,
     private readonly auditLogsService: AuditLogsService,
     private readonly motoristasService: MotoristasService,
     private readonly documentTypesService: DriverDocumentTypesService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   private async withNomes(docs: DriverDocument[]): Promise<DriverDocumentView[]> {
@@ -38,10 +43,11 @@ export class DriverDocumentsService {
     }));
   }
 
-  async list(tenantId: string | null, status?: DriverDocumentStatus): Promise<DriverDocumentView[]> {
+  async list(tenantId: string | null, status?: DriverDocumentStatus, motoristaId?: string): Promise<DriverDocumentView[]> {
     const where: Record<string, unknown> = {};
     if (tenantId) where.tenantId = tenantId;
     if (status) where.status = status;
+    if (motoristaId) where.motoristaId = motoristaId;
     const docs = await this.repo.find({ where, order: { createdAt: 'DESC' } });
     return this.withNomes(docs);
   }
@@ -65,9 +71,25 @@ export class DriverDocumentsService {
 
   async decidir(id: string, status: 'APROVADO' | 'REPROVADO', motivoReprovacao: string | undefined, userId?: string): Promise<DriverDocument> {
     const doc = await this.findOne(id);
+    const tipo = await this.documentTypesService.findOne(doc.tipoDocumentoId);
     await this.repo.update(id, { status: status as DriverDocumentStatus, motivoReprovacao: motivoReprovacao ?? null });
     const atualizado = await this.findOne(id);
     const motorista = await this.motoristasService.findOne(doc.motoristaId);
+
+    if (status === 'REPROVADO') {
+      // Documento reprovado sinaliza pendência no cadastro — só regride o
+      // status se o motorista ainda estiver em algum estágio de análise (não
+      // mexe se já foi aprovado/bloqueado/etc. por outro motivo).
+      if ([MotoristaSatus.PENDENTE, MotoristaSatus.EM_ANALISE, MotoristaSatus.AGUARDANDO_CORRECAO].includes(motorista.status)) {
+        await this.motoristasRepository.update(motorista.id, { status: MotoristaSatus.DOCUMENTACAO_PENDENTE });
+      }
+      if (motorista.userId) {
+        void this.notificationsService.create(motorista.userId, motorista.tenantId, `Documento reprovado: ${tipo.nome}`, motivoReprovacao || 'Reenvie o documento para darmos continuidade à análise.', undefined, id, 'driver_document');
+      }
+    } else if (motorista.userId) {
+      void this.notificationsService.create(motorista.userId, motorista.tenantId, `Documento aprovado: ${tipo.nome}`, 'Documento aprovado com sucesso.', undefined, id, 'driver_document');
+    }
+
     void this.auditLogsService.log({
       tenantId: doc.tenantId,
       userId,

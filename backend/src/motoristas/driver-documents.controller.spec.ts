@@ -29,7 +29,7 @@ describe('DriverDocumentsController', () => {
   it('list() trava franquia no próprio tenant mesmo passando tenantId de outro', async () => {
     mockSvc.list.mockResolvedValue([]);
     await controller.list({ role: Role.TENANT_ADMIN, tenantId: 'tenant-1' }, 'tenant-2', 'PENDENTE' as any);
-    expect(mockSvc.list).toHaveBeenCalledWith('tenant-1', 'PENDENTE');
+    expect(mockSvc.list).toHaveBeenCalledWith('tenant-1', 'PENDENTE', undefined);
   });
 
   it('decidir() delega status e motivo ao service', async () => {

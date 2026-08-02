@@ -1,0 +1,112 @@
+import { Type } from 'class-transformer';
+import {
+  IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty,
+  IsOptional, IsString, IsUUID, Matches, MinLength, ValidateNested,
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsSafeFileBase64 } from '../../common/validators/safe-file-base64.validator';
+
+// Wizard de autocadastro do motorista (app mobile) — corpo único de
+// POST /drivers/register, submetido no fim da Etapa 08 (Modalidade
+// Operacional) com tudo coletado nas etapas anteriores. Mesmo raciocínio do
+// CreateFranchiseOnboardingDto (master/dto/create-franchise-onboarding.dto.ts):
+// um só corpo, persistido numa única transação (DriverRegistrationService).
+
+export enum Sexo {
+  MASCULINO = 'MASCULINO',
+  FEMININO = 'FEMININO',
+  PREFIRO_NAO_INFORMAR = 'PREFIRO_NAO_INFORMAR',
+}
+
+export enum TipoContaBancaria {
+  CORRENTE = 'CORRENTE',
+  POUPANCA = 'POUPANCA',
+  PAGAMENTO = 'PAGAMENTO',
+}
+
+export enum TipoChavePix {
+  CPF = 'CPF',
+  TELEFONE = 'TELEFONE',
+  EMAIL = 'EMAIL',
+  ALEATORIA = 'ALEATORIA',
+}
+
+export class RegisterDriverVehicleDto {
+  @ApiProperty() @IsNotEmpty() @IsString() marca: string;
+  @ApiProperty() @IsNotEmpty() @IsString() modelo: string;
+  @ApiProperty() @IsInt() ano: number;
+  @ApiProperty() @IsNotEmpty() @IsString() cor: string;
+  @ApiProperty() @IsNotEmpty() @IsString() placa: string;
+  @ApiProperty({ description: 'ServiceCategory.id — categoria dinâmica do tenant (Etapa 03)' })
+  @IsUUID()
+  serviceCategoryId: string;
+}
+
+export class RegisterDriverDocumentDto {
+  @ApiProperty({ description: 'DriverDocumentType.id' }) @IsUUID() tipoDocumentoId: string;
+  @ApiProperty() @IsNotEmpty() @IsString() arquivoNome: string;
+  @ApiProperty() @IsSafeFileBase64() arquivoBase64: string;
+}
+
+export class RegisterDriverBankingDto {
+  @ApiProperty() @IsNotEmpty() @IsString() bank: string;
+  @ApiProperty() @IsNotEmpty() @IsString() agency: string;
+  @ApiProperty() @IsNotEmpty() @IsString() account: string;
+  @ApiProperty({ enum: TipoContaBancaria }) @IsEnum(TipoContaBancaria) accountType: TipoContaBancaria;
+  @ApiProperty({ enum: TipoChavePix }) @IsEnum(TipoChavePix) pixKeyType: TipoChavePix;
+  @ApiProperty() @IsNotEmpty() @IsString() pixKeyValue: string;
+}
+
+export class RegisterDriverDto {
+  @ApiProperty() @IsNotEmpty() @IsString() tenantId: string;
+
+  // ─── Etapa 02 — Dados pessoais ─────────────────────────────────────────
+  @ApiProperty() @IsNotEmpty() @MinLength(3) @IsString() name: string;
+  @ApiProperty() @IsEmail() email: string;
+  @ApiProperty() @IsNotEmpty() @IsString() phone: string;
+  // Checksum real validado em DriverRegistrationService (isValidCpf) — aqui só a forma.
+  @ApiProperty() @IsNotEmpty() @IsString() cpf: string;
+  @ApiProperty() @IsDateString() birthDate: string;
+  @ApiProperty({ enum: Sexo }) @IsEnum(Sexo) sexo: Sexo;
+
+  // ─── Etapa 01 — Foto de perfil ─────────────────────────────────────────
+  @ApiPropertyOptional() @IsOptional() @IsSafeFileBase64() selfieBase64?: string;
+
+  // ─── Etapa 03 — Veículo ─────────────────────────────────────────────────
+  @ApiProperty({ type: RegisterDriverVehicleDto })
+  @ValidateNested() @Type(() => RegisterDriverVehicleDto)
+  vehicle: RegisterDriverVehicleDto;
+
+  // ─── Etapa 04 — Documentos dinâmicos ────────────────────────────────────
+  @ApiProperty({ type: [RegisterDriverDocumentDto] })
+  @IsArray() @ValidateNested({ each: true }) @Type(() => RegisterDriverDocumentDto)
+  documents: RegisterDriverDocumentDto[];
+
+  // ─── Etapa 05 — Dados bancários ──────────────────────────────────────────
+  @ApiProperty({ type: RegisterDriverBankingDto })
+  @ValidateNested() @Type(() => RegisterDriverBankingDto)
+  banking: RegisterDriverBankingDto;
+
+  // ─── Etapa 06 — Credenciais ──────────────────────────────────────────────
+  // doc/SECURITY.md §6 (mesma política de CreateUserDto — qualquer conta com
+  // login real segue a mesma régua, não existe um "tier" mais fraco pra motorista).
+  @ApiProperty({ minLength: 12 })
+  @IsNotEmpty({ message: 'Senha é obrigatória' })
+  @MinLength(12, { message: 'Senha deve ter no mínimo 12 caracteres' })
+  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, {
+    message: 'Senha deve conter: maiúscula, minúscula, número e símbolo',
+  })
+  password: string;
+
+  // ─── Etapa 07 — Contrato de parceria ─────────────────────────────────────
+  @ApiProperty({ description: 'Contract.id retornado por GET /drivers/registration/contract' })
+  @IsUUID()
+  contractId: string;
+
+  @ApiProperty() @IsBoolean() contractAccepted: boolean;
+
+  // ─── Etapa 08 — Modalidade operacional ───────────────────────────────────
+  @ApiProperty({ description: 'DriverBillingPlan.id — uma das modalidades habilitadas retornadas por GET /drivers/registration/billing-modalities' })
+  @IsUUID()
+  billingPlanId: string;
+}

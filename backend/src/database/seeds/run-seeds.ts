@@ -26,8 +26,15 @@ async function runSeeds() {
   const userRepo   = dataSource.getRepository(User);
 
   // ── Tenant Master ──────────────────────────────────────────────────────────
+  // Bootstrap de ambiente vazio, não uma âncora obrigatória: checar só pelo
+  // slug fazia esse tenant reaparecer sozinho toda vez que o backend
+  // reiniciava, mesmo depois de alguém deliberadamente montar seu próprio
+  // conjunto de tenants (ex.: ambiente de homologação com tenants
+  // específicos) — nenhum outro dado do seed depende dele (o MASTER_ADMIN
+  // abaixo já nasce com tenantId null). Só cria se o banco realmente não tem
+  // nenhum tenant ainda.
   let masterTenant = await tenantRepo.findOne({ where: { slug: 'techdriver-holding' } });
-  if (!masterTenant) {
+  if (!masterTenant && (await tenantRepo.count()) === 0) {
     masterTenant = tenantRepo.create({
       name: 'TechDriver Holding',
       slug: 'techdriver-holding',

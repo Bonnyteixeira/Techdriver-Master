@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { json, urlencoded } from 'express';
 import helmet from 'helmet';
 import * as compression from 'compression';
 import { AppModule } from './app.module';
@@ -97,6 +98,16 @@ async function bootstrap() {
 
   app.use(helmet());
   app.use(compression());
+
+  // Achado real via teste em aparelho físico: o limite padrão do body-parser
+  // do Express é 100kb — nunca estourava em teste porque toda foto usada até
+  // então era um placeholder minúsculo. O padrão de upload já estabelecido
+  // no projeto é base64-dentro-do-JSON (não multipart), e o cadastro de
+  // motorista manda selfie + até 5 documentos numa única requisição — uma
+  // única foto real de câmera já passa de 100kb em base64. 25mb cobre esse
+  // caso com folga sem abrir a porta pra payloads arbitrariamente grandes.
+  app.use(json({ limit: '25mb' }));
+  app.use(urlencoded({ limit: '25mb', extended: true }));
 
   // P7 (hardening — certificação nacional): sem isso, WebSocket (tracking,
   // notificações em tempo real) não escala horizontalmente — ver

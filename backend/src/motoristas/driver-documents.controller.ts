@@ -31,12 +31,14 @@ export class DriverDocumentsController {
   @Get()
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'status', required: false, enum: DriverDocumentStatus })
+  @ApiQuery({ name: 'motoristaId', required: false })
   async list(
     @CurrentUser() user: { role: string; tenantId?: string | null },
     @Query('tenantId') tenantId?: string,
     @Query('status') status?: DriverDocumentStatus,
+    @Query('motoristaId') motoristaId?: string,
   ) {
-    const data = await this.svc.list(this.resolveScope(user, tenantId), status);
+    const data = await this.svc.list(this.resolveScope(user, tenantId), status, motoristaId);
     return { success: true, data };
   }
 
