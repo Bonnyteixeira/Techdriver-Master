@@ -25,6 +25,7 @@ export const lightTheme: ThemeDefinition = {
     authBg: '#F5F7FA',
     authSurface: '#FFFFFF',
     authBorder: '#D1D5DB',
+    authText: '#111827',
     authTextSecondary: '#6B7280',
     authPlaceholder: '#9CA3AF',
     white: '#FFFFFF',

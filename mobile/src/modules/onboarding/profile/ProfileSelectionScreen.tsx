@@ -4,12 +4,11 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppStore } from '@store/app.store';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 
 export default function ProfileSelectionScreen() {
   const navigation = useNavigation<any>();
-  const { setPendingRole, setOnboardingDone, setDevHomeRole } = useAppStore();
+  const { setPendingRole, setOnboardingDone } = useAppStore();
   const { theme, assets } = useTheme();
   const styles = useThemedStyles(createStyles);
 
@@ -46,11 +45,7 @@ export default function ProfileSelectionScreen() {
         </View>
       </ImageBackground>
 
-      <DevNavBar
-        label="4/4 — Perfil"
-        onPrev={() => navigation.replace(Routes.COUNTRY)}
-        onNext={() => setDevHomeRole('driver')}
-      />
+
     </SafeAreaView>
   );
 }

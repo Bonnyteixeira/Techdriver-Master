@@ -1,0 +1,119 @@
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StepHeader } from '@shared/components/StepHeader';
+import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { Routes } from '@navigation/routes';
+import { useDriverRegistrationStore } from '../driverRegistration.store';
+import { useOperationalModalities } from '../hooks/useOperationalModalities';
+import { useTenantId } from '../hooks/useTenantId';
+import { driverRegistrationService } from '../services/driverRegistration.service';
+import ModalityCard from '../components/ModalityCard';
+import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
+
+function createStyles(c: ThemeColors) {
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: c.authBg },
+    scroll: { flexGrow: 1, padding: 20, paddingBottom: 32 },
+    title: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 14 },
+    titleAccent: { color: c.turquoise },
+    section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 },
+    center: { alignItems: 'center', paddingVertical: 40 },
+    emptyText: { color: c.authTextSecondary, textAlign: 'center', paddingVertical: 24 },
+    errorText: { color: c.error, fontSize: 13, textAlign: 'center', marginBottom: 12 },
+    btnPrimary: {
+      backgroundColor: c.turquoise, borderRadius: 14,
+      paddingVertical: 16, alignItems: 'center', marginTop: 8,
+      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
+    },
+    btnDisabled: { opacity: 0.4 },
+    btnText: { color: c.black, fontSize: 16, fontWeight: '700' },
+  });
+}
+
+export default function OperationalModalityScreen() {
+  const navigation = useNavigation<any>();
+  const styles = useThemedStyles(createStyles);
+  const { tenantId, error: tenantError } = useTenantId();
+  const { data, loading: modalitiesLoading, error: modalitiesError } = useOperationalModalities(tenantId);
+  const loading = modalitiesLoading && !tenantError;
+  const loadError = tenantError ?? modalitiesError;
+
+  const store = useDriverRegistrationStore();
+  const setBillingPlan = useDriverRegistrationStore((s) => s.setBillingPlan);
+
+  const [selectedPlanId, setSelectedPlanId] = useState(store.billingPlanId);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const handleFinish = async () => {
+    if (!selectedPlanId || !tenantId || !store.contractId) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      setBillingPlan(selectedPlanId);
+      const result = await driverRegistrationService.register({
+        tenantId,
+        personal: store.personal,
+        selfieUri: store.selfieUri,
+        vehicle: store.vehicle,
+        documents: store.documents,
+        banking: store.banking,
+        password: store.password,
+        contractId: store.contractId,
+        contractAccepted: store.contractAccepted,
+        billingPlanId: selectedPlanId,
+      });
+      store.reset();
+      navigation.reset({
+        index: 0,
+        routes: [{ name: Routes.DRIVER_REG_SUCCESS, params: { status: (result.motorista as { status: string }).status } }],
+      });
+    } catch (err: any) {
+      setSubmitError(err?.response?.data?.message ?? 'Não foi possível concluir o cadastro. Tente novamente.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <StepHeader current={STEP.MODALITY} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
+
+        <Text style={styles.title}>
+          Cadastro <Text style={styles.titleAccent}>Motorista</Text>
+        </Text>
+        <Text style={styles.section}>Modalidade operacional</Text>
+
+        {loading && <View style={styles.center}><ActivityIndicator color="#5EEAD4" /></View>}
+
+        {!loading && (!data || data.plans.length === 0) && (
+          <Text style={styles.emptyText}>
+            {loadError ?? 'Nenhuma modalidade operacional configurada para esta operação ainda.'}
+          </Text>
+        )}
+
+        {!loading && data && data.plans.map((plan) => (
+          <ModalityCard
+            key={plan.id}
+            plan={plan}
+            selected={selectedPlanId === plan.id}
+            onSelect={() => setSelectedPlanId(plan.id)}
+          />
+        ))}
+
+        {submitError && <Text style={styles.errorText}>{submitError}</Text>}
+
+        <TouchableOpacity
+          style={[styles.btnPrimary, (!selectedPlanId || submitting) && styles.btnDisabled]}
+          onPress={handleFinish} disabled={!selectedPlanId || submitting} activeOpacity={0.85}
+        >
+          <Text style={styles.btnText}>{submitting ? 'Enviando...' : 'Finalizar cadastro  →'}</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

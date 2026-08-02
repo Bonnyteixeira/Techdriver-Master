@@ -2,7 +2,6 @@ import React from 'react';
 import { View, Image, StyleSheet, StatusBar, TouchableOpacity, Text, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 
 export default function WelcomeScreen() {
@@ -31,11 +30,6 @@ export default function WelcomeScreen() {
         </TouchableOpacity>
       </View>
 
-      <DevNavBar
-        label="2 / 4 — Boas Vindas"
-        onPrev={() => navigation.replace(Routes.SPLASH)}
-        onNext={() => navigation.replace(Routes.COUNTRY)}
-      />
     </View>
   );
 }
@@ -43,10 +37,10 @@ export default function WelcomeScreen() {
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
     root: { backgroundColor: c.authBg },
-    bg: { position: 'absolute', top: 0, left: 0 },
+    bg: { position: 'absolute', top: 0, left: 0, transform: [{ scale: 1.1 }, { translateY: -33 }] },
     footer: {
       position: 'absolute',
-      bottom: 200,
+      bottom: 63,
       left: 115,
       right: 115,
       alignItems: 'center',

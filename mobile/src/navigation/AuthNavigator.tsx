@@ -5,14 +5,14 @@ import { useAppStore } from '@store/app.store';
 
 import LoginScreen from '@modules/auth/login/LoginScreen';
 import PassengerSelfieScreen from '@modules/auth/passenger-register/PassengerSelfieScreen';
-import DriverSelfieScreen from '@modules/auth/driver-register/DriverSelfieScreen';
+import ProfilePhotoScreen from '@modules/driver-registration/screens/ProfilePhotoScreen';
 
 const Stack = createNativeStackNavigator();
 
 export default function AuthNavigator() {
   const pendingRole = useAppStore((s) => s.pendingRole);
   const initialRoute =
-    pendingRole === 'driver' ? Routes.DRIVER_SELFIE :
+    pendingRole === 'driver' ? Routes.DRIVER_REG_PHOTO :
     pendingRole === 'passenger' ? Routes.PASSENGER_SELFIE :
     Routes.LOGIN;
 
@@ -27,13 +27,16 @@ export default function AuthNavigator() {
       <Stack.Screen name={Routes.PASSENGER_SECURITY} getComponent={() => require('@modules/auth/passenger-register/PassengerSecurityScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_TERMS} getComponent={() => require('@modules/auth/passenger-register/PassengerTermsScreen').default} />
 
-      {/* Driver register */}
-      <Stack.Screen name={Routes.DRIVER_SELFIE} component={DriverSelfieScreen} />
-      <Stack.Screen name={Routes.DRIVER_DATA} getComponent={() => require('@modules/auth/driver-register/DriverDataScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_DOCUMENTS_REGISTER} getComponent={() => require('@modules/auth/driver-register/DriverDocumentsScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_BANKING_REGISTER} getComponent={() => require('@modules/auth/driver-register/DriverBankingScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_CREDENTIALS} getComponent={() => require('@modules/auth/driver-register/DriverCredentialsScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_CONTRACT} getComponent={() => require('@modules/auth/driver-register/DriverContractScreen').default} />
+      {/* Driver register — wizard dinâmico (9 etapas) */}
+      <Stack.Screen name={Routes.DRIVER_REG_PHOTO} component={ProfilePhotoScreen} />
+      <Stack.Screen name={Routes.DRIVER_REG_PERSONAL} getComponent={() => require('@modules/driver-registration/screens/PersonalDataScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_VEHICLE} getComponent={() => require('@modules/driver-registration/screens/VehicleScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_DOCUMENTS} getComponent={() => require('@modules/driver-registration/screens/DocumentsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_BANKING} getComponent={() => require('@modules/driver-registration/screens/BankingScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_CREDENTIALS} getComponent={() => require('@modules/driver-registration/screens/CredentialsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_CONTRACT} getComponent={() => require('@modules/driver-registration/screens/ContractScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_MODALITY} getComponent={() => require('@modules/driver-registration/screens/OperationalModalityScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_SUCCESS} getComponent={() => require('@modules/driver-registration/screens/RegistrationSuccessScreen').default} />
     </Stack.Navigator>
   );
 }

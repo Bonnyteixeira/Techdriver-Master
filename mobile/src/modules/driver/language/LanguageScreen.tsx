@@ -5,7 +5,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 type Language = { code: string; name: string; nativeName: string; flag: string };
@@ -82,11 +81,7 @@ export default function LanguageScreen() {
         </View>
       </ScrollView>
 
-      <DevNavBar
-        label="Idioma"
-        onPrev={() => navigation.navigate(Routes.DRIVER_HOME)}
-        onNext={() => navigation.navigate(Routes.DRIVER_HOME)}
-      />
+
     </SafeAreaView>
   );
 }

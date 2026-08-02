@@ -25,9 +25,11 @@ export function applyInterceptors(instance: AxiosInstance): void {
             { refreshToken },
             { headers: { 'Content-Type': 'application/json' } },
           );
-          await secureStorage.setToken(data.data.accessToken);
-          await secureStorage.setRefreshToken(data.data.refreshToken);
-          original.headers.Authorization = `Bearer ${data.data.accessToken}`;
+          // Backend devolve access_token/refresh_token (snake_case, plano) —
+          // não { accessToken, refreshToken } como este código lia antes.
+          await secureStorage.setToken(data.data.access_token);
+          await secureStorage.setRefreshToken(data.data.refresh_token);
+          original.headers.Authorization = `Bearer ${data.data.access_token}`;
           return instance(original);
         } catch {
           await secureStorage.clearAuth();

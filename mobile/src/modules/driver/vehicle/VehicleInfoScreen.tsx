@@ -4,7 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 
 const VEHICLE = {
   make: 'Honda',
@@ -285,11 +284,7 @@ export default function VehicleInfoScreen() {
         </View>
 
       </ScrollView>
-      <DevNavBar
-        label="Veículo"
-        onPrev={() => navigation.navigate(Routes.DRIVER_HOME)}
-        onNext={() => navigation.navigate(Routes.DRIVER_EDIT_VEHICLE)}
-      />
+
     </SafeAreaView>
   );
 }

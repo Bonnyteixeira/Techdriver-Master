@@ -4,15 +4,15 @@ import { ThemeColors } from '@shared/theme';
 
 export function createInputStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { marginBottom: spacing.lg },
+    container: { marginBottom: spacing.md },
     label: {
       fontSize: typography.fontSize.sm,
       fontWeight: typography.fontWeight.semiBold,
       color: c.text,
-      marginBottom: spacing.sm,
+      marginBottom: spacing.xs,
     },
     input: {
-      minHeight: 56,
+      minHeight: 44,
       borderWidth: 1.5,
       borderColor: c.border,
       borderRadius: radius.lg,
@@ -34,16 +34,16 @@ export function createInputStyles(c: ThemeColors) {
       fontSize: typography.fontSize.sm,
       fontWeight: typography.fontWeight.semiBold,
       color: c.authTextSecondary,
-      marginBottom: spacing.sm,
+      marginBottom: spacing.xs,
     },
     inputDark: {
-      minHeight: 56,
+      minHeight: 44,
       borderWidth: 1.5,
       borderColor: c.authBorder,
       borderRadius: radius.lg,
       paddingHorizontal: spacing.md,
       fontSize: typography.fontSize.md,
-      color: c.text,
+      color: c.authText,
       backgroundColor: c.authSurface,
       shadowColor: c.primaryDark,
       shadowOffset: { width: 0, height: 4 },
@@ -51,7 +51,11 @@ export function createInputStyles(c: ThemeColors) {
       shadowRadius: 10,
       elevation: 1,
     },
-    inputDarkFocused: { borderColor: c.turquoise, backgroundColor: c.surface },
+    // Achado real: no foco, o fundo trocava pro `surface` GERAL do tema (não
+    // o `authSurface`) — no tema Gold isso significava virar de creme claro
+    // pra quase-preto só de focar o campo, já que o resto do app é escuro no
+    // Gold mas a superfície de auth é clara. Mantém `authSurface` no foco.
+    inputDarkFocused: { borderColor: c.turquoise, backgroundColor: c.authSurface },
     inputDarkError: { borderColor: c.error },
   });
 }

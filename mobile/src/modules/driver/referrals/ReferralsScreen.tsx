@@ -5,7 +5,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 const MY_CODE = 'DRIVER7X2K';
@@ -168,11 +167,7 @@ export default function ReferralsScreen() {
         <View style={{ height: 32 }} />
       </ScrollView>
 
-      <DevNavBar
-        label="Indicações"
-        onPrev={() => navigation.navigate(Routes.DRIVER_HOME)}
-        onNext={() => navigation.navigate(Routes.DRIVER_HOME)}
-      />
+
     </SafeAreaView>
   );
 }

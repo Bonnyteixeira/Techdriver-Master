@@ -5,7 +5,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 const APP_VERSION = '1.0.0';
@@ -167,11 +166,7 @@ export default function AboutScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="Sobre"
-        onPrev={() => navigation.navigate(Routes.PASSENGER_HOME)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_HOME)}
-      />
+
     </SafeAreaView>
   );
 }

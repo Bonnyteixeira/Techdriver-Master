@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 
 // ─── Ride data (mirrors DriverRideActiveScreen mock) ─────────────────────────
 const RIDE = {
@@ -215,11 +214,7 @@ export default function DriverRideCompletedScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="Corrida Concluída"
-        onPrev={() => navigation.goBack()}
-        onNext={handleNextRide}
-      />
+
     </SafeAreaView>
   );
 }

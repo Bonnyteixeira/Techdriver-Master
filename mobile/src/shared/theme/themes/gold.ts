@@ -22,11 +22,18 @@ export const goldTheme: ThemeDefinition = {
     turquoise: '#FFD700',
     turquoiseLight: '#FFE54D',
     turquoiseDark: '#CC9900',
-    authBg: '#0A0A0A',
-    authSurface: '#161616',
-    authBorder: '#3D2B0A',
-    authTextSecondary: '#A89060',
-    authPlaceholder: '#5C4A30',
+    // Achado real em teste: o resto do tema Gold é escuro (luxo em fundo
+    // preto), mas a imagem/artes de auth aprovadas pro Gold são claras
+    // (creme/dourado) — usar o `authSurface` escuro padrão aqui deixava os
+    // inputs pretos, ilegíveis sobre esse fundo claro. Só a família auth-*
+    // do Gold foi clareada; o resto do tema (telas internas do app) continua
+    // escuro normalmente.
+    authBg: '#FBF6EA',
+    authSurface: '#FFFCF3',
+    authBorder: '#E4C77A',
+    authText: '#2A2110',
+    authTextSecondary: '#8A6D3B',
+    authPlaceholder: '#B8A278',
     white: '#FFFFFF',
     black: '#000000',
     starGold: '#FFD700',

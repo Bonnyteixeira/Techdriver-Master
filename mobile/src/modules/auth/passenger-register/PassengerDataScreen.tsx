@@ -4,7 +4,6 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Input } from '@shared/components/Input';
 import { StepHeader } from '@shared/components/StepHeader';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { maskCPF, maskPhone, maskDate } from '@shared/utils/masks';
 import { validatePersonalData } from '@modules/auth/auth.schema';
@@ -110,11 +109,7 @@ export default function PassengerDataScreen() {
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
-      <DevNavBar
-        label="Pass. 2/4 — Dados"
-        onPrev={() => navigation.navigate(Routes.PASSENGER_SELFIE)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_SECURITY)}
-      />
+
     </SafeAreaView>
   );
 }

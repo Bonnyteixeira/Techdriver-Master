@@ -6,7 +6,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 type Place = { id: string; label: string; address: string; icon: string; fixed?: boolean };
@@ -213,11 +212,7 @@ export default function FavoritesScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      <DevNavBar
-        label="Favoritos"
-        onPrev={() => navigation.navigate(Routes.PASSENGER_HOME)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_PROFILE)}
-      />
+
     </SafeAreaView>
   );
 }

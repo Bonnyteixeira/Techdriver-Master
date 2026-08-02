@@ -9,8 +9,6 @@ export const Routes = {
   SPLASH: 'Splash',
   WELCOME: 'Welcome',
   COUNTRY: 'Country',
-  STATE: 'State',
-  CITY: 'City',
   PROFILE_SELECTION: 'ProfileSelection',
 
   // Auth — Login
@@ -23,13 +21,16 @@ export const Routes = {
   PASSENGER_SECURITY: 'PassengerSecurity',
   PASSENGER_TERMS: 'PassengerTerms',
 
-  // Auth — Driver Register (6 steps)
-  DRIVER_SELFIE: 'DriverSelfie',
-  DRIVER_DATA: 'DriverData',
-  DRIVER_DOCUMENTS_REGISTER: 'DriverDocumentsRegister',
-  DRIVER_BANKING_REGISTER: 'DriverBankingRegister',
-  DRIVER_CREDENTIALS: 'DriverCredentials',
-  DRIVER_CONTRACT: 'DriverContract',
+  // Auth — Driver Register (wizard dinâmico, 9 etapas)
+  DRIVER_REG_PHOTO: 'DriverRegPhoto',
+  DRIVER_REG_PERSONAL: 'DriverRegPersonal',
+  DRIVER_REG_VEHICLE: 'DriverRegVehicle',
+  DRIVER_REG_DOCUMENTS: 'DriverRegDocuments',
+  DRIVER_REG_BANKING: 'DriverRegBanking',
+  DRIVER_REG_CREDENTIALS: 'DriverRegCredentials',
+  DRIVER_REG_CONTRACT: 'DriverRegContract',
+  DRIVER_REG_MODALITY: 'DriverRegModality',
+  DRIVER_REG_SUCCESS: 'DriverRegSuccess',
 
   // Passenger — Core
   PASSENGER_HOME: 'PassengerHome',

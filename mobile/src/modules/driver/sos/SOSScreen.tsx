@@ -3,7 +3,6 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Animated } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 const TIPS = [
@@ -174,11 +173,7 @@ export default function SOSScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="SOS"
-        onPrev={() => navigation.navigate(Routes.DRIVER_HOME)}
-        onNext={() => navigation.navigate(Routes.DRIVER_HOME)}
-      />
+
     </SafeAreaView>
   );
 }

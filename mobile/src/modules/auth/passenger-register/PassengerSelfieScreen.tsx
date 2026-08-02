@@ -9,7 +9,6 @@ import * as ImagePicker from 'expo-image-picker';
 import { Routes } from '@navigation/routes';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { StepHeader } from '@shared/components/StepHeader';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { useRegisterStore } from '../register.store';
 
 function createStyles(c: ThemeColors) {
@@ -130,11 +129,7 @@ export default function PassengerSelfieScreen() {
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
-      <DevNavBar
-        label="Pass. 1/4 — Selfie"
-        onPrev={() => navigation.navigate(Routes.LOGIN)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_DATA)}
-      />
+
     </SafeAreaView>
   );
 }

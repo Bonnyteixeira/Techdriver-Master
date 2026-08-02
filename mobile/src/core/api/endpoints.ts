@@ -7,19 +7,26 @@ export const Endpoints = {
   AUTH_FORGOT_PASSWORD: '/auth/forgot-password',
   AUTH_RESET_PASSWORD: '/auth/reset-password',
 
-  // Onboarding
-  FRANCHISE_BY_CITY: '/franchises/by-city',
-  FRANCHISE_DETECT: '/franchises/detect',
-  COUNTRIES: '/geo/countries',
-  STATES: (countryId: string) => `/geo/countries/${countryId}/states`,
-  CITIES: (stateId: string) => `/geo/states/${stateId}/cities`,
+  // Onboarding — Localização: única fonte de país/estado/cidade da tela,
+  // já retorna o tenantId de cada cidade com franquia ATIVO (ver app.store.ts).
+  PUBLIC_FRANCHISE_LOCATIONS: '/public/franchise-locations',
+  // Fallback de último recurso quando não há tenantId resolvido pela tela de
+  // Localização (ex.: entradas de dev que pulam o onboarding) — nunca deve
+  // ser o caminho normal depois que o usuário passa pela Localização.
+  TENANT_PUBLIC_DEFAULT: '/tenants/public/default',
 
   // Passenger
   PASSENGER_REGISTER: '/passengers/register',
   PASSENGER_PROFILE: '/passengers/me',
 
-  // Driver
+  // Driver — Autocadastro (wizard, público/pré-login)
   DRIVER_REGISTER: '/drivers/register',
+  DRIVER_REGISTRATION_DOCUMENT_TYPES: '/drivers/registration/document-types',
+  DRIVER_REGISTRATION_VEHICLE_CATEGORIES: '/drivers/registration/vehicle-categories',
+  DRIVER_REGISTRATION_CONTRACT: '/drivers/registration/contract',
+  DRIVER_REGISTRATION_MODALITIES: '/drivers/registration/billing-modalities',
+
+  // Driver
   DRIVER_PROFILE: '/drivers/me',
   DRIVER_DOCUMENTS: '/drivers/me/documents',
   DRIVER_STATUS: '/drivers/me/status',
@@ -47,6 +54,8 @@ export const Endpoints = {
   // Notifications
   NOTIFICATIONS: '/notifications',
   NOTIFICATION_BY_ID: (id: string) => `/notifications/${id}`,
+  NOTIFICATION_READ: (id: string) => `/notifications/${id}/read`,
+  NOTIFICATIONS_READ_ALL: '/notifications/read-all',
   PUSH_TOKEN: '/notifications/push-token',
 
   // Profile

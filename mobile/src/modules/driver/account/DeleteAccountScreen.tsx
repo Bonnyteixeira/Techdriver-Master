@@ -8,7 +8,6 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { useAuth } from '@core/auth/AuthContext';
 import { useAppStore } from '@store/app.store';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 const CONFIRM_WORD = 'EXCLUIR';
@@ -106,11 +105,7 @@ export default function DeleteAccountScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <DevNavBar
-        label="Excluir Conta"
-        onPrev={() => navigation.navigate(Routes.DRIVER_PROFILE)}
-        onNext={() => navigation.navigate(Routes.DRIVER_PROFILE)}
-      />
+
     </SafeAreaView>
   );
 }

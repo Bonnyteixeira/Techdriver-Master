@@ -14,22 +14,6 @@ export type RegisterPassengerForm = {
   termsAccepted: boolean;
 };
 
-export type DriverRegisterForm = {
-  selfieUri: string;
-  name: string;
-  lastName: string;
-  cpf: string;
-  birthDate: string;
-  phone: string;
-  email: string;
-  documents: Record<string, string>;
-  bank: string;
-  agency: string;
-  account: string;
-  pix: string;
-  contractAccepted: boolean;
-};
-
 export function validateLogin(form: LoginForm): Partial<LoginForm> {
   const errors: Partial<LoginForm> = {};
   if (!form.email) errors.email = 'E-mail obrigatório';
@@ -75,12 +59,3 @@ export function validateRegisterPassenger(form: RegisterPassengerForm) {
   return errors;
 }
 
-export function validateBanking(
-  form: Pick<DriverRegisterForm, 'bank' | 'agency' | 'account' | 'pix'>
-) {
-  const errors: Partial<Record<string, string>> = {};
-  if (!form.bank.trim()) errors.bank = 'Banco obrigatório';
-  if (!form.agency.trim()) errors.agency = 'Agência obrigatória';
-  if (!form.account.trim()) errors.account = 'Conta obrigatória';
-  return errors;
-}

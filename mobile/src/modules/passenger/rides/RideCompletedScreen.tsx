@@ -7,7 +7,6 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { usePassengerStore } from '../store/passenger.store';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 
 const DRIVER = {
   name: 'Carlos Mendes',
@@ -220,11 +219,7 @@ export default function RideCompletedScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="Corrida Concluída"
-        onPrev={() => navigation.goBack()}
-        onNext={() => { resetRide(); navigation.replace(Routes.PASSENGER_HOME); }}
-      />
+
     </SafeAreaView>
   );
 }

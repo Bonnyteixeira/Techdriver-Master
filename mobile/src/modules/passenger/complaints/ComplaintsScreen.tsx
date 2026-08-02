@@ -6,7 +6,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 const CATEGORIES = [
@@ -69,11 +68,7 @@ export default function ComplaintsScreen() {
           </TouchableOpacity>
         </View>
 
-        <DevNavBar
-          label="Reclamação"
-          onPrev={() => navigation.navigate(Routes.PASSENGER_HOME)}
-          onNext={() => navigation.navigate(Routes.PASSENGER_HOME)}
-        />
+
       </SafeAreaView>
     );
   }
@@ -161,11 +156,7 @@ export default function ComplaintsScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <DevNavBar
-        label="Reclamação"
-        onPrev={() => navigation.navigate(Routes.PASSENGER_FAQ)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_HOME)}
-      />
+
     </SafeAreaView>
   );
 }

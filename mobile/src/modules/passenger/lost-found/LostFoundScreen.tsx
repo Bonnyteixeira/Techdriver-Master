@@ -7,7 +7,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 
 const ITEM_TYPES = [
   { id: 'phone',    label: 'Celular / Tablet',   icon: '📱' },
@@ -77,11 +76,7 @@ export default function LostFoundScreen() {
             <Text style={s.doneBtnText}>Ver meus relatórios</Text>
           </TouchableOpacity>
         </View>
-        <DevNavBar
-          label="Perdidos e Achados"
-          onPrev={() => navigation.navigate(Routes.PASSENGER_HOME)}
-          onNext={() => navigation.navigate(Routes.PASSENGER_HOME)}
-        />
+
       </SafeAreaView>
     );
   }
@@ -167,11 +162,7 @@ export default function LostFoundScreen() {
 
           </ScrollView>
         </KeyboardAvoidingView>
-        <DevNavBar
-          label="Perdidos e Achados"
-          onPrev={() => navigation.navigate(Routes.PASSENGER_HOME)}
-          onNext={() => navigation.navigate(Routes.PASSENGER_HOME)}
-        />
+
       </SafeAreaView>
     );
   }
@@ -245,11 +236,7 @@ export default function LostFoundScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="Perdidos e Achados"
-        onPrev={() => navigation.navigate(Routes.PASSENGER_HOME)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_HOME)}
-      />
+
     </SafeAreaView>
   );
 }

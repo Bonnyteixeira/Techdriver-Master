@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useEffect, useState, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
+import { api } from '@core/api/axios';
+import { Endpoints } from '@core/api/endpoints';
 
 type NotifType = 'ride' | 'promo' | 'payment' | 'system' | 'alert';
 type Filter = 'all' | 'unread' | 'ride' | 'payment';
@@ -16,16 +18,52 @@ interface Notif {
   read: boolean;
 }
 
-const INITIAL: Notif[] = [
-  { id: '1', type: 'ride',    title: 'Nova corrida disponível!',          body: 'Passageiro próximo a você em Jardim Satélite. Fique online para aceitar.', time: '5 min atrás',  read: false },
-  { id: '2', type: 'payment', title: 'Bônus creditado: R$ 15,00',         body: 'Você atingiu a meta semanal de 25 corridas. Parabéns!',           time: '2h atrás',     read: false },
-  { id: '3', type: 'alert',   title: 'CNH vence em 30 dias',              body: 'Renove sua CNH e atualize o documento na seção Gerenciar Documentos.', time: '4h atrás',   read: false },
-  { id: '4', type: 'ride',    title: 'Corrida avaliada com 5 estrelas',   body: 'Ana Souza avaliou sua corrida com nota máxima. Continue o ótimo trabalho!', time: 'Ontem',  read: true  },
-  { id: '5', type: 'promo',   title: 'Pico de demanda — região central',  body: 'Alta demanda detectada. Fique online para ganhar mais agora.',    time: 'Ontem',        read: true  },
-  { id: '6', type: 'payment', title: 'Saque processado com sucesso',      body: 'R$ 300,00 transferidos para sua conta Bradesco. Prazo: até 1 dia útil.', time: '2 dias atrás', read: true },
-  { id: '7', type: 'ride',    title: 'Avalie sua corrida',                body: 'Como foi a experiência com o passageiro Beatriz Nunes?',         time: '2 dias atrás', read: true  },
-  { id: '8', type: 'system',  title: 'TechDriver v2.1 disponível',        body: 'Nova versão com melhoras de desempenho e novas funcionalidades.', time: '3 dias atrás', read: true  },
-];
+interface RawNotification {
+  id: string;
+  title: string;
+  body: string;
+  isRead: boolean;
+  referenceType: string | null;
+  createdAt: string;
+}
+
+// O backend não guarda uma "categoria visual" (ride/promo/payment/system/
+// alert) — só `referenceType`, um texto livre por caso de uso real
+// (driver_document/motorista_status/motorista_mensagem, ver
+// backend/src/motoristas/motoristas.service.ts e driver-documents.service.ts).
+// Notificações de corrida (dispatch.service.ts) não setam referenceType, daí
+// o fallback pra 'ride' — é o caso mais comum sem marcação própria.
+function inferType(referenceType: string | null): NotifType {
+  switch (referenceType) {
+    case 'driver_document': return 'alert';
+    case 'motorista_mensagem': return 'alert';
+    case 'motorista_status': return 'system';
+    default: return 'ride';
+  }
+}
+
+function timeAgo(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const min = Math.floor(diffMs / 60000);
+  if (min < 1) return 'agora';
+  if (min < 60) return `${min} min atrás`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h}h atrás`;
+  const d = Math.floor(h / 24);
+  if (d === 1) return 'Ontem';
+  return `${d} dias atrás`;
+}
+
+function mapNotification(raw: RawNotification): Notif {
+  return {
+    id: raw.id,
+    type: inferType(raw.referenceType),
+    title: raw.title,
+    body: raw.body,
+    time: timeAgo(raw.createdAt),
+    read: raw.isRead,
+  };
+}
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all',     label: 'Todas'     },
@@ -46,8 +84,19 @@ export default function NotificationsScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
-  const [notifs, setNotifs] = useState(INITIAL);
+  const [notifs, setNotifs] = useState<Notif[]>([]);
+  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
+
+  const load = useCallback(() => {
+    setLoading(true);
+    api.get(Endpoints.NOTIFICATIONS, { params: { limit: 50 } })
+      .then(({ data }) => setNotifs((data.data as RawNotification[]).map(mapNotification)))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const TYPE_COLOR: Record<NotifType, string> = {
     ride:    colors.pinOrigin,
@@ -66,11 +115,15 @@ export default function NotificationsScreen() {
 
   const unreadCount = notifs.filter((n) => !n.read).length;
 
-  const markRead = (id: string) =>
+  const markRead = (id: string) => {
     setNotifs((prev) => prev.map((n) => n.id === id ? { ...n, read: true } : n));
+    api.post(Endpoints.NOTIFICATION_READ(id)).catch(() => {});
+  };
 
-  const markAllRead = () =>
+  const markAllRead = () => {
     setNotifs((prev) => prev.map((n) => ({ ...n, read: true })));
+    api.post(Endpoints.NOTIFICATIONS_READ_ALL).catch(() => {});
+  };
 
   return (
     <SafeAreaView style={s.container}>
@@ -113,7 +166,11 @@ export default function NotificationsScreen() {
       </ScrollView>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.list}>
-        {filtered.length === 0 && (
+        {loading && (
+          <View style={s.empty}><ActivityIndicator color={colors.turquoise} /></View>
+        )}
+
+        {!loading && filtered.length === 0 && (
           <View style={s.empty}>
             <View style={s.emptyIcon}><View style={s.emptyIconDot} /></View>
             <Text style={s.emptyTitle}>Nenhuma notificação</Text>

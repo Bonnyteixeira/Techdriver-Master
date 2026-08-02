@@ -3,7 +3,6 @@ import { View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView } from 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 const BALANCE = 842.75;
@@ -61,11 +60,7 @@ export default function WithdrawScreen() {
             <Text style={s.doneBtnText}>Voltar</Text>
           </TouchableOpacity>
         </View>
-        <DevNavBar
-          label="Saque"
-          onPrev={() => navigation.navigate(Routes.DRIVER_BANKING)}
-          onNext={() => navigation.navigate(Routes.DRIVER_BANKING)}
-        />
+
       </SafeAreaView>
     );
   }
@@ -135,11 +130,7 @@ export default function WithdrawScreen() {
             </TouchableOpacity>
           </View>
         </ScrollView>
-        <DevNavBar
-          label="Saque"
-          onPrev={() => navigation.navigate(Routes.DRIVER_BANKING)}
-          onNext={() => navigation.navigate(Routes.DRIVER_BANKING)}
-        />
+
       </SafeAreaView>
     );
   }
@@ -232,11 +223,7 @@ export default function WithdrawScreen() {
         </View>
 
       </ScrollView>
-      <DevNavBar
-        label="Saque"
-        onPrev={() => navigation.navigate(Routes.DRIVER_BANKING)}
-        onNext={() => navigation.navigate(Routes.DRIVER_BANKING)}
-      />
+
     </SafeAreaView>
   );
 }

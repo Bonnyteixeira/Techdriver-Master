@@ -7,7 +7,6 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { usePassengerStore } from '../store/passenger.store';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import MapRoadGrid from '@shared/components/MapRoadGrid';
 
 // ─── Static data ─────────────────────────────────────────────────────────────
@@ -245,11 +244,7 @@ export default function RideRequestScreen() {
           </TouchableOpacity>
         </View>
 
-        <DevNavBar
-          label="Confirmar Corrida"
-          onPrev={() => setPhase('search')}
-          onNext={handleRequest}
-        />
+
       </View>
     );
   }
@@ -313,11 +308,7 @@ export default function RideRequestScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      <DevNavBar
-        label="Busca de Destino"
-        onPrev={() => navigation.goBack()}
-        onNext={() => handleSelectDest(SUGGESTIONS[0])}
-      />
+
     </View>
   );
 }

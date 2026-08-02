@@ -1,27 +1,84 @@
 import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type AppState = {
+  // true assim que o AsyncStorage termina de reidratar o store — antes disso
+  // onboardingDone ainda está no default (false), e navegar por ele cedo
+  // demais causaria um flash da Onboarding pra quem já tinha concluído.
+  hasHydrated: boolean;
   onboardingDone: boolean;
   pendingRole: 'passenger' | 'driver' | null;
   language: 'pt' | 'en' | 'es';
   isOnline: boolean;
   devHomeRole: 'passenger' | 'driver' | null;
+  // Seleção feita na CountryScreen (onboarding) — a cidade só pode ser uma
+  // com franquia ATIVO (GET /public/franchise-locations); detecção por GPS
+  // continua não implementada, é o usuário quem escolhe explicitamente.
+  country: string;
+  state: string;
+  city: string;
+  // Tenant/franquia resolvido a partir da cidade escolhida na Localização —
+  // fonte de verdade pra todo o app a partir daí (cadastro de motorista,
+  // cadastro de passageiro, login, home, corridas). Só fica null se o
+  // usuário ainda não passou pela Localização.
+  tenantId: string | null;
   setOnboardingDone: (done: boolean) => void;
   setPendingRole: (role: 'passenger' | 'driver' | null) => void;
   setLanguage: (lang: 'pt' | 'en' | 'es') => void;
   setIsOnline: (online: boolean) => void;
   setDevHomeRole: (role: 'passenger' | 'driver' | null) => void;
+  setLocation: (location: { country: string; state: string; city: string }) => void;
+  setTenantId: (tenantId: string | null) => void;
+  setHasHydrated: (done: boolean) => void;
 };
 
-export const useAppStore = create<AppState>((set) => ({
-  onboardingDone: false,
-  pendingRole: null,
-  language: 'pt',
-  isOnline: true,
-  devHomeRole: null,
-  setOnboardingDone: (done) => set({ onboardingDone: done }),
-  setPendingRole: (pendingRole) => set({ pendingRole }),
-  setLanguage: (language) => set({ language }),
-  setIsOnline: (isOnline) => set({ isOnline }),
-  setDevHomeRole: (devHomeRole) => set({ devHomeRole }),
-}));
+export const useAppStore = create<AppState>()(
+  persist(
+    (set) => ({
+      hasHydrated: false,
+      onboardingDone: false,
+      pendingRole: null,
+      language: 'pt',
+      isOnline: true,
+      devHomeRole: null,
+      country: '',
+      state: '',
+      city: '',
+      tenantId: null,
+      setOnboardingDone: (done) => set({ onboardingDone: done }),
+      setPendingRole: (pendingRole) => set({ pendingRole }),
+      setLanguage: (language) => set({ language }),
+      setIsOnline: (isOnline) => set({ isOnline }),
+      setDevHomeRole: (devHomeRole) => set({ devHomeRole }),
+      setLocation: (location) => set(location),
+      setTenantId: (tenantId) => set({ tenantId }),
+      setHasHydrated: (hasHydrated) => set({ hasHydrated }),
+    }),
+    {
+      // Achado real em teste: sem o DevNavBar (removido a pedido), não havia
+      // mais nenhuma forma de resetar onboardingDone/tenantId travados no
+      // AsyncStorage de um aparelho já usado em testes anteriores — o app
+      // ficava preso pulando direto pra Login pra sempre. Bump de versão na
+      // chave força esse armazenamento antigo a ser ignorado (nome de chave
+      // novo = estado nunca visto = todos os campos voltam ao default),
+      // sem precisar de acesso ao aparelho.
+      name: '@techdriver:app-store-v2',
+      storage: createJSONStorage(() => AsyncStorage),
+      // Só onboardingDone e a localização escolhida sobrevivem ao restart —
+      // pendingRole/devHomeRole/isOnline são estado de sessão, não devem
+      // "vazar" pro próximo boot do app.
+      partialize: (s) => ({ onboardingDone: s.onboardingDone, country: s.country, state: s.state, city: s.city, tenantId: s.tenantId }),
+      // App ainda em desenvolvimento: cada abertura deve recomeçar do zero
+      // (Splash), mesmo que o onboarding já tenha sido concluído numa sessão
+      // de teste anterior — sem isso, quem já tem conta cai direto no Login
+      // e nunca mais revê o fluxo de abertura sem apagar dados do app.
+      // Só reseta em __DEV__; builds de produção mantêm o onboarding
+      // persistido normalmente, como deveria ser pro usuário final.
+      onRehydrateStorage: () => (state) => {
+        if (__DEV__) state?.setOnboardingDone(false);
+        state?.setHasHydrated(true);
+      },
+    },
+  ),
+);

@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 
 type DocStatus = 'approved' | 'pending' | 'rejected' | 'empty';
 
@@ -239,11 +238,7 @@ export default function DocumentDetailsScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="Detalhes"
-        onPrev={() => navigation.navigate(Routes.DRIVER_DOCUMENTS)}
-        onNext={() => navigation.navigate(Routes.DRIVER_UPLOAD_DOCUMENT, { docId })}
-      />
+
     </SafeAreaView>
   );
 }

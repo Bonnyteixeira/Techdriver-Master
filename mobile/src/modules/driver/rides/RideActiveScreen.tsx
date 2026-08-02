@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import MapRoadGrid from '@shared/components/MapRoadGrid';
 
 type Phase = 'to_pickup' | 'arrived' | 'in_progress' | 'completed';
@@ -206,11 +205,7 @@ export default function RideActiveScreen() {
       {/* Bottom sheet */}
       <View style={s.sheet}>{renderSheet()}</View>
 
-      <DevNavBar
-        label={`Corrida Ativa · ${phase}`}
-        onPrev={() => navigation.goBack()}
-        onNext={advancePhase}
-      />
+
     </View>
   );
 }

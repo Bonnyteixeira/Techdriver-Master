@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 
 type RecentStatus = 'completed' | 'cancelled';
 
@@ -170,11 +169,7 @@ export default function RidesScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="Corridas"
-        onPrev={() => navigation.navigate(Routes.PASSENGER_HOME)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_RIDE_TRACKING)}
-      />
+
     </SafeAreaView>
   );
 }

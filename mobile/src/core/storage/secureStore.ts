@@ -15,25 +15,25 @@ export const secureStorage = {
   },
 
   async getToken(): Promise<string | null> {
-    return SecureStore.getItemAsync('@techdriver:access_token');
+    return SecureStore.getItemAsync('techdriver.access_token');
   },
 
   async setToken(token: string): Promise<void> {
-    await SecureStore.setItemAsync('@techdriver:access_token', token);
+    await SecureStore.setItemAsync('techdriver.access_token', token);
   },
 
   async setRefreshToken(token: string): Promise<void> {
-    await SecureStore.setItemAsync('@techdriver:refresh_token', token);
+    await SecureStore.setItemAsync('techdriver.refresh_token', token);
   },
 
   async getRefreshToken(): Promise<string | null> {
-    return SecureStore.getItemAsync('@techdriver:refresh_token');
+    return SecureStore.getItemAsync('techdriver.refresh_token');
   },
 
   async clearAuth(): Promise<void> {
     await Promise.all([
-      SecureStore.deleteItemAsync('@techdriver:access_token'),
-      SecureStore.deleteItemAsync('@techdriver:refresh_token'),
+      SecureStore.deleteItemAsync('techdriver.access_token'),
+      SecureStore.deleteItemAsync('techdriver.refresh_token'),
     ]);
   },
 };

@@ -4,7 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 
 type Zone = { id: string; name: string; icon: string; demand: 'alta' | 'média' | 'baixa'; eta: string };
 type PeakInfo = { period: string; level: 'alto' | 'médio' | 'baixo'; tip: string };
@@ -148,11 +147,7 @@ export default function CityCenterScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="Central Cidade"
-        onPrev={() => navigation.navigate(Routes.PASSENGER_HOME)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_HOME)}
-      />
+
     </SafeAreaView>
   );
 }

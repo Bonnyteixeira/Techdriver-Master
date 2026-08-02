@@ -7,7 +7,6 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Input } from '@shared/components/Input';
 import { StepHeader } from '@shared/components/StepHeader';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { useThemedStyles, useTheme, ThemeColors } from '@shared/theme';
 import { validatePassword } from '@modules/auth/auth.schema';
 import { Routes } from '@navigation/routes';
@@ -125,11 +124,7 @@ export default function PassengerSecurityScreen() {
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
-      <DevNavBar
-        label="Pass. 3/4 — Senha"
-        onPrev={() => navigation.navigate(Routes.PASSENGER_DATA)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_TERMS)}
-      />
+
     </SafeAreaView>
   );
 }

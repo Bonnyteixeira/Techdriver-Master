@@ -1,64 +1,30 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View, Image, StyleSheet, StatusBar, Text,
-  TouchableOpacity, Modal, FlatList, useWindowDimensions,
+  TouchableOpacity, Modal, FlatList, useWindowDimensions, ActivityIndicator,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { useAppStore } from '@store/app.store';
+import { countries as DIAL_COUNTRIES } from '@shared/constants/countries';
+import { brazilianStateName } from '@shared/constants/brazilianStates';
+import { useFranchiseLocations } from './useFranchiseLocations';
+import { FranchiseLocation } from '../onboarding.types';
 
-const COUNTRIES = ['Brasil', 'Estados Unidos', 'Espanha'];
+function countryName(code: string): string {
+  return DIAL_COUNTRIES.find((c) => c.code === code)?.name ?? code;
+}
 
-const BR_STATES = [
-  'Acre (AC)', 'Alagoas (AL)', 'Amapá (AP)', 'Amazonas (AM)',
-  'Bahia (BA)', 'Ceará (CE)', 'Distrito Federal (DF)', 'Espírito Santo (ES)',
-  'Goiás (GO)', 'Maranhão (MA)', 'Mato Grosso (MT)', 'Mato Grosso do Sul (MS)',
-  'Minas Gerais (MG)', 'Pará (PA)', 'Paraíba (PB)', 'Paraná (PR)',
-  'Pernambuco (PE)', 'Piauí (PI)', 'Rio de Janeiro (RJ)', 'Rio Grande do Norte (RN)',
-  'Rio Grande do Sul (RS)', 'Rondônia (RO)', 'Roraima (RR)', 'Santa Catarina (SC)',
-  'São Paulo (SP)', 'Sergipe (SE)', 'Tocantins (TO)',
-];
-
-const CITIES: Record<string, string[]> = {
-  'São Paulo (SP)': ['São Paulo', 'Campinas', 'Guarulhos', 'Santos', 'Sorocaba', 'Ribeirão Preto', 'São José dos Campos', 'Osasco', 'Barueri', 'Jundiaí'],
-  'Rio de Janeiro (RJ)': ['Rio de Janeiro', 'Niterói', 'Duque de Caxias', 'Nova Iguaçu', 'São Gonçalo', 'Petrópolis', 'Volta Redonda'],
-  'Minas Gerais (MG)': ['Belo Horizonte', 'Uberlândia', 'Contagem', 'Juiz de Fora', 'Betim', 'Montes Claros'],
-  'Bahia (BA)': ['Salvador', 'Feira de Santana', 'Vitória da Conquista', 'Camaçari', 'Ilhéus'],
-  'Paraná (PR)': ['Curitiba', 'Londrina', 'Maringá', 'Ponta Grossa', 'Cascavel', 'Foz do Iguaçu'],
-  'Rio Grande do Sul (RS)': ['Porto Alegre', 'Caxias do Sul', 'Pelotas', 'Canoas', 'Santa Maria'],
-  'Pernambuco (PE)': ['Recife', 'Caruaru', 'Olinda', 'Petrolina', 'Jaboatão dos Guararapes'],
-  'Ceará (CE)': ['Fortaleza', 'Caucaia', 'Juazeiro do Norte', 'Sobral'],
-  'Pará (PA)': ['Belém', 'Ananindeua', 'Santarém', 'Marabá'],
-  'Goiás (GO)': ['Goiânia', 'Aparecida de Goiânia', 'Anápolis', 'Rio Verde'],
-  'Maranhão (MA)': ['São Luís', 'Imperatriz', 'Timon', 'Caxias'],
-  'Amazonas (AM)': ['Manaus', 'Parintins', 'Itacoatiara'],
-  'Espírito Santo (ES)': ['Vitória', 'Vila Velha', 'Serra', 'Cariacica'],
-  'Santa Catarina (SC)': ['Florianópolis', 'Joinville', 'Blumenau', 'Chapecó', 'Itajaí'],
-  'Mato Grosso (MT)': ['Cuiabá', 'Várzea Grande', 'Rondonópolis'],
-  'Mato Grosso do Sul (MS)': ['Campo Grande', 'Dourados', 'Três Lagoas'],
-  'Alagoas (AL)': ['Maceió', 'Arapiraca'],
-  'Piauí (PI)': ['Teresina', 'Parnaíba', 'Picos'],
-  'Rio Grande do Norte (RN)': ['Natal', 'Mossoró', 'Parnamirim'],
-  'Paraíba (PB)': ['João Pessoa', 'Campina Grande'],
-  'Rondônia (RO)': ['Porto Velho', 'Ji-Paraná'],
-  'Tocantins (TO)': ['Palmas', 'Araguaína'],
-  'Sergipe (SE)': ['Aracaju', 'Lagarto'],
-  'Roraima (RR)': ['Boa Vista'],
-  'Amapá (AP)': ['Macapá', 'Santana'],
-  'Acre (AC)': ['Rio Branco', 'Cruzeiro do Sul'],
-  'Distrito Federal (DF)': ['Brasília', 'Ceilândia', 'Taguatinga', 'Samambaia', 'Gama'],
-};
-
-function citiesFor(state: string): string[] {
-  return CITIES[state] ?? ['Capital', 'Outra cidade'];
+function stateLabel(pais: string, uf: string): string {
+  return pais === 'BR' ? brazilianStateName(uf) : uf;
 }
 
 type ModalType = 'country' | 'state' | 'city' | null;
 
-function PickerModal({ visible, title, options, selected, onSelect, onClose }: {
-  visible: boolean; title: string; options: string[];
-  selected: string; onSelect: (v: string) => void; onClose: () => void;
+function PickerModal({ visible, title, options, selectedValue, onSelect, onClose }: {
+  visible: boolean; title: string; options: { value: string; label: string }[];
+  selectedValue: string | null; onSelect: (v: string) => void; onClose: () => void;
 }) {
   const mod = useThemedStyles(createModStyles);
   return (
@@ -70,18 +36,18 @@ function PickerModal({ visible, title, options, selected, onSelect, onClose }: {
           <Text style={mod.title}>{title}</Text>
           <FlatList
             data={options}
-            keyExtractor={(item) => item}
+            keyExtractor={(item) => item.value}
             style={mod.list}
             showsVerticalScrollIndicator={false}
             renderItem={({ item }) => {
-              const active = item === selected;
+              const active = item.value === selectedValue;
               return (
                 <TouchableOpacity
                   style={[mod.item, active && mod.itemActive]}
-                  onPress={() => { onSelect(item); onClose(); }}
+                  onPress={() => { onSelect(item.value); onClose(); }}
                   activeOpacity={0.7}
                 >
-                  <Text style={[mod.itemText, active && mod.itemTextActive]}>{item}</Text>
+                  <Text style={[mod.itemText, active && mod.itemTextActive]}>{item.label}</Text>
                   {active && <Text style={mod.check}>✓</Text>}
                 </TouchableOpacity>
               );
@@ -98,18 +64,65 @@ export default function CountryScreen() {
   const { width, height } = useWindowDimensions();
   const { theme, assets } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const setLocation = useAppStore((s) => s.setLocation);
+  const setTenantId = useAppStore((s) => s.setTenantId);
 
-  const [country, setCountry] = useState('Brasil');
-  const [state, setState] = useState('São Paulo (SP)');
-  const [city, setCity] = useState('São Paulo');
+  const { locations, loading, error } = useFranchiseLocations();
+
+  const [pais, setPais] = useState<string | null>(null);
+  const [estado, setEstado] = useState<string | null>(null);
+  const [cidade, setCidade] = useState<FranchiseLocation | null>(null);
   const [openModal, setOpenModal] = useState<ModalType>(null);
 
-  const handleStateSelect = (s: string) => {
-    setState(s);
-    setCity(citiesFor(s)[0] ?? '');
+  // Cada nível só oferece opções que realmente têm franquia ATIVO por baixo —
+  // nunca é possível chegar a um estado sem cidade nem a uma cidade sem
+  // tenant. Nada aqui é fixo: tudo deriva de `locations`, vindo de
+  // GET /public/franchise-locations.
+  const paisOptions = useMemo(() => {
+    const codes = Array.from(new Set(locations.map((l) => l.pais)));
+    return codes.map((code) => ({ value: code, label: countryName(code) })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [locations]);
+
+  const estadoOptions = useMemo(() => {
+    if (!pais) return [];
+    const ufs = Array.from(new Set(locations.filter((l) => l.pais === pais).map((l) => l.estado)));
+    return ufs.map((uf) => ({ value: uf, label: stateLabel(pais, uf) })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [locations, pais]);
+
+  const cidadeOptions = useMemo(() => {
+    if (!pais || !estado) return [];
+    return locations
+      .filter((l) => l.pais === pais && l.estado === estado)
+      .map((l) => ({ value: l.cidade, label: l.cidade }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [locations, pais, estado]);
+
+  const handlePaisSelect = (value: string) => {
+    setPais(value);
+    setEstado(null);
+    setCidade(null);
   };
 
-  const isBrasil = country === 'Brasil';
+  const handleEstadoSelect = (value: string) => {
+    setEstado(value);
+    setCidade(null);
+  };
+
+  const handleCidadeSelect = (value: string) => {
+    const found = locations.find((l) => l.pais === pais && l.estado === estado && l.cidade === value) ?? null;
+    setCidade(found);
+  };
+
+  const podeContinuar = !!cidade;
+
+  const handleContinue = () => {
+    if (!cidade) return;
+    setLocation({ country: cidade.pais, state: cidade.estado, city: cidade.cidade });
+    setTenantId(cidade.tenantId);
+    navigation.replace(Routes.PROFILE_SELECTION);
+  };
+
+  const semOperacao = !loading && !error && locations.length === 0;
 
   return (
     <View style={[styles.root, { width, height }]}>
@@ -122,77 +135,92 @@ export default function CountryScreen() {
         resizeMode="cover"
       />
 
-      {/* Inputs transparentes sobrepostos à imagem */}
       <View style={styles.formOverlay}>
-        {/* País */}
-        <Text style={styles.label}>País</Text>
-        <TouchableOpacity
-          style={styles.input}
-          onPress={() => setOpenModal('country')}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.inputText}>{country}</Text>
-          <Text style={styles.chevron}>∨</Text>
-        </TouchableOpacity>
+        {loading ? (
+          <View style={styles.centerState}>
+            <ActivityIndicator color={styles.chevron.color} />
+            <Text style={styles.centerStateText}>Carregando operações disponíveis...</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.centerState}>
+            <Text style={styles.centerStateText}>{error}</Text>
+          </View>
+        ) : semOperacao ? (
+          <View style={styles.centerState}>
+            <Text style={styles.centerStateText}>Ainda não estamos operando nesta região.</Text>
+          </View>
+        ) : (
+          <>
+            <Text style={styles.label}>País</Text>
+            <TouchableOpacity
+              style={styles.input}
+              onPress={() => setOpenModal('country')}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.inputText, !pais && styles.inputTextDisabled]}>
+                {pais ? countryName(pais) : 'Selecione o país'}
+              </Text>
+              <Text style={styles.chevron}>∨</Text>
+            </TouchableOpacity>
 
-        {/* Estado */}
-        <Text style={styles.label}>Estado</Text>
-        <TouchableOpacity
-          style={[styles.input, !isBrasil && styles.inputDisabled]}
-          onPress={() => isBrasil && setOpenModal('state')}
-          activeOpacity={0.8}
-        >
-          <Text style={[styles.inputText, !isBrasil && styles.inputTextDisabled]}>
-            {isBrasil ? state : 'Selecione o país primeiro'}
-          </Text>
-          <Text style={styles.chevron}>∨</Text>
-        </TouchableOpacity>
+            <Text style={styles.label}>Estado</Text>
+            <TouchableOpacity
+              style={[styles.input, !pais && styles.inputDisabled]}
+              onPress={() => pais && setOpenModal('state')}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.inputText, (!pais || !estado) && styles.inputTextDisabled]}>
+                {!pais ? 'Selecione o país primeiro' : estado ? stateLabel(pais, estado) : 'Selecione o estado'}
+              </Text>
+              <Text style={styles.chevron}>∨</Text>
+            </TouchableOpacity>
 
-        {/* Cidade */}
-        <Text style={styles.label}>Cidade</Text>
-        <TouchableOpacity
-          style={[styles.input, !isBrasil && styles.inputDisabled]}
-          onPress={() => isBrasil && setOpenModal('city')}
-          activeOpacity={0.8}
-        >
-          <Text style={[styles.inputText, !isBrasil && styles.inputTextDisabled]}>
-            {isBrasil ? city : 'Selecione o estado primeiro'}
-          </Text>
-          <Text style={styles.chevron}>∨</Text>
-        </TouchableOpacity>
+            <Text style={styles.label}>Cidade</Text>
+            <TouchableOpacity
+              style={[styles.input, !estado && styles.inputDisabled]}
+              onPress={() => estado && setOpenModal('city')}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.inputText, (!estado || !cidade) && styles.inputTextDisabled]}>
+                {!estado
+                  ? 'Selecione o estado primeiro'
+                  : cidadeOptions.length === 0
+                  ? 'Nenhuma operação disponível neste estado.'
+                  : cidade
+                  ? cidade.cidade
+                  : 'Selecione a cidade'}
+              </Text>
+              <Text style={styles.chevron}>∨</Text>
+            </TouchableOpacity>
 
-        {/* Botão Continuar */}
-        <TouchableOpacity
-          style={styles.btn}
-          onPress={() => navigation.replace(Routes.PROFILE_SELECTION)}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.btnText}>Continuar</Text>
-        </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.btn, !podeContinuar && styles.btnDisabled]}
+              onPress={handleContinue}
+              activeOpacity={0.85}
+              disabled={!podeContinuar}
+            >
+              <Text style={styles.btnText}>Continuar</Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
 
-      {/* Modals */}
       <PickerModal
         visible={openModal === 'country'} title="Selecione o País"
-        options={COUNTRIES} selected={country}
-        onSelect={setCountry} onClose={() => setOpenModal(null)}
+        options={paisOptions} selectedValue={pais}
+        onSelect={handlePaisSelect} onClose={() => setOpenModal(null)}
       />
       <PickerModal
         visible={openModal === 'state'} title="Selecione o Estado"
-        options={BR_STATES} selected={state}
-        onSelect={handleStateSelect} onClose={() => setOpenModal(null)}
+        options={estadoOptions} selectedValue={estado}
+        onSelect={handleEstadoSelect} onClose={() => setOpenModal(null)}
       />
       <PickerModal
         visible={openModal === 'city'} title="Selecione a Cidade"
-        options={citiesFor(state)} selected={city}
-        onSelect={setCity} onClose={() => setOpenModal(null)}
+        options={cidadeOptions} selectedValue={cidade?.cidade ?? null}
+        onSelect={handleCidadeSelect} onClose={() => setOpenModal(null)}
       />
 
-      <DevNavBar
-        label="3 / 4 — Localização"
-        onPrev={() => navigation.replace(Routes.WELCOME)}
-        onNext={() => navigation.replace(Routes.PROFILE_SELECTION)}
-      />
     </View>
   );
 }
@@ -207,6 +235,18 @@ function createStyles(c: ThemeColors) {
       bottom: 90,
       left: 28,
       right: 28,
+    },
+
+    centerState: {
+      alignItems: 'center',
+      paddingVertical: 24,
+      gap: 12,
+    },
+    centerStateText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: c.text,
+      textAlign: 'center',
     },
 
     label: {
@@ -254,6 +294,11 @@ function createStyles(c: ThemeColors) {
       shadowOpacity: 0.4,
       shadowRadius: 10,
       elevation: 7,
+    },
+    btnDisabled: {
+      opacity: 0.5,
+      shadowOpacity: 0,
+      elevation: 0,
     },
     btnText: {
       color: c.black,

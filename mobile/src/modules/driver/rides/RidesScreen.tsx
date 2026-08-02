@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import MapRoadGrid from '@shared/components/MapRoadGrid';
 
 const COUNTDOWN_SECS = 20;
@@ -139,11 +138,7 @@ export default function RidesScreen() {
             <Text style={s.resetBtnText}>Simular nova solicitação</Text>
           </TouchableOpacity>
         </View>
-        <DevNavBar
-          label="Solicitações"
-          onPrev={() => navigation.goBack()}
-          onNext={handleReset}
-        />
+
       </View>
     );
   }
@@ -231,11 +226,7 @@ export default function RidesScreen() {
         </View>
       </View>
 
-      <DevNavBar
-        label="Solicitação recebida"
-        onPrev={() => navigation.goBack()}
-        onNext={handleAccept}
-      />
+
     </View>
   );
 }

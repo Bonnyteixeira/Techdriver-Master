@@ -8,7 +8,6 @@ import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { maskPhone, maskDate } from '@shared/utils/masks';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 const INITIAL = {
@@ -183,11 +182,7 @@ export default function EditProfileScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <DevNavBar
-        label="Editar Perfil"
-        onPrev={() => navigation.navigate(Routes.DRIVER_PROFILE)}
-        onNext={() => navigation.navigate(Routes.DRIVER_PROFILE)}
-      />
+
     </SafeAreaView>
   );
 }

@@ -4,7 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { maskCPF, maskPhone } from '@shared/utils/masks';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 type KeyType = 'cpf' | 'phone' | 'email' | 'random';
@@ -142,11 +141,7 @@ export default function PixScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="Pix"
-        onPrev={() => navigation.navigate(Routes.DRIVER_BANKING)}
-        onNext={() => navigation.navigate(Routes.DRIVER_BANKING)}
-      />
+
     </SafeAreaView>
   );
 }

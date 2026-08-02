@@ -5,7 +5,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 type FAQItem = { q: string; a: string };
@@ -179,11 +178,7 @@ export default function FAQScreen() {
         <View style={{ height: 24 }} />
       </ScrollView>
 
-      <DevNavBar
-        label="FAQ"
-        onPrev={() => navigation.navigate(Routes.DRIVER_HOME)}
-        onNext={() => navigation.navigate(Routes.DRIVER_COMPLAINTS)}
-      />
+
     </SafeAreaView>
   );
 }

@@ -1,41 +1,15 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity,
+  View, Text, StyleSheet, TouchableOpacity, Animated, PanResponder,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAppStore } from '@store/app.store';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
-import MapRoadGrid from '@shared/components/MapRoadGrid';
 import DriverMenu from './DriverMenu';
-
-// ─── Simulated map ────────────────────────────────────────────────────────────
-function MapBackground() {
-  const map = useThemedStyles(createMapDotStyles);
-  return (
-    <MapRoadGrid labelPosition="bottom" twoLineLabel>
-      <View style={map.dotOuter}>
-        <View style={map.dotMid}>
-          <View style={map.dotInner} />
-        </View>
-      </View>
-      <View style={[map.carDot, { top: '30%', left: '20%' }]} />
-      <View style={[map.carDot, { top: '55%', left: '70%' }]} />
-      <View style={[map.carDot, { top: '42%', left: '80%' }]} />
-    </MapRoadGrid>
-  );
-}
-
-function createMapDotStyles(colors: ThemeColors) {
-  return StyleSheet.create({
-    dotOuter: { position: 'absolute', top: '43%', left: '47%', width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,130,255,0.18)', alignItems: 'center', justifyContent: 'center' },
-    dotMid: { width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,130,255,0.35)', alignItems: 'center', justifyContent: 'center' },
-    dotInner: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.text },
-    carDot: { position: 'absolute', width: 8, height: 8, borderRadius: 4, backgroundColor: 'rgba(0,212,232,0.5)' },
-  });
-}
+import HomeMap from './HomeMap';
+import HomeBottomSheet, { useDraggableSheet, MAX_TRANSLATE, PEEK_HEIGHT } from './HomeBottomSheet';
 
 // ─── Icon helpers ─────────────────────────────────────────────────────────────
 function HamburgerIcon() {
@@ -85,6 +59,91 @@ function ShieldIcon() {
   );
 }
 
+// ─── Toggle Online/Offline (arrastar a bolinha) ────────────────────────────────
+const TOGGLE_WIDTH = 60;
+const TOGGLE_HEIGHT = 32;
+const KNOB_SIZE = 26;
+const KNOB_MARGIN = 3;
+const TOGGLE_TRAVEL = TOGGLE_WIDTH - KNOB_SIZE - KNOB_MARGIN * 2;
+
+function OnlineToggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  const c = useTheme().colors;
+  const pan = useRef(new Animated.Value(value ? TOGGLE_TRAVEL : 0)).current;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  useEffect(() => {
+    Animated.spring(pan, { toValue: value ? TOGGLE_TRAVEL : 0, useNativeDriver: false, friction: 8, tension: 60 }).start();
+  }, [value, pan]);
+
+  const responder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderMove: (_evt, gesture) => {
+        const base = valueRef.current ? TOGGLE_TRAVEL : 0;
+        const next = Math.max(0, Math.min(TOGGLE_TRAVEL, base + gesture.dx));
+        pan.setValue(next);
+      },
+      onPanResponderRelease: (_evt, gesture) => {
+        const base = valueRef.current ? TOGGLE_TRAVEL : 0;
+        const finalPos = Math.max(0, Math.min(TOGGLE_TRAVEL, base + gesture.dx));
+        const next = finalPos > TOGGLE_TRAVEL / 2;
+        Animated.spring(pan, { toValue: next ? TOGGLE_TRAVEL : 0, useNativeDriver: false, friction: 8, tension: 60 }).start();
+        if (next !== valueRef.current) onChange(next);
+      },
+    }),
+  ).current;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.9}
+      onPress={() => onChange(!value)}
+      style={[toggleStyles(c).track, value ? toggleStyles(c).trackOn : toggleStyles(c).trackOff]}
+    >
+      <Animated.View
+        {...responder.panHandlers}
+        style={[toggleStyles(c).knob, value ? toggleStyles(c).knobOn : toggleStyles(c).knobOff, { transform: [{ translateX: pan }] }]}
+      />
+    </TouchableOpacity>
+  );
+}
+
+function toggleStyles(c: ThemeColors) {
+  return StyleSheet.create({
+    track: {
+      width: TOGGLE_WIDTH,
+      height: TOGGLE_HEIGHT,
+      borderRadius: TOGGLE_HEIGHT / 2,
+      backgroundColor: c.card,
+      borderWidth: 1,
+      borderColor: c.authBorder,
+      justifyContent: 'center',
+    },
+    trackOn: {
+      backgroundColor: c.success + '33',
+      borderColor: c.success + '88',
+    },
+    trackOff: {
+      backgroundColor: c.error + '22',
+      borderColor: c.error + '77',
+    },
+    knob: {
+      position: 'absolute',
+      left: KNOB_MARGIN,
+      width: KNOB_SIZE,
+      height: KNOB_SIZE,
+      borderRadius: KNOB_SIZE / 2,
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.5,
+      shadowRadius: 4,
+      elevation: 4,
+    },
+    knobOn: { backgroundColor: c.success, shadowColor: c.success },
+    knobOff: { backgroundColor: c.error, shadowColor: c.error },
+  });
+}
+
 // ─── Styles factory ───────────────────────────────────────────────────────────
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
@@ -101,8 +160,8 @@ function createStyles(c: ThemeColors) {
     iconBtn: {
       width: 46, height: 46,
       borderRadius: 23,
-      backgroundColor: 'rgba(8,14,26,0.75)',
-      borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
+      backgroundColor: c.card + 'BF',
+      borderWidth: 1, borderColor: c.cardBorder,
       alignItems: 'center', justifyContent: 'center',
     },
     notifBadge: {
@@ -116,7 +175,7 @@ function createStyles(c: ThemeColors) {
     onlinePill: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: 'rgba(8,14,26,0.85)',
+      backgroundColor: c.card + 'D9',
       borderRadius: 22,
       borderWidth: 1.5,
       borderColor: c.turquoise + '88',
@@ -131,40 +190,6 @@ function createStyles(c: ThemeColors) {
     offlineText: { color: c.authTextSecondary },
     pillChevron: { fontSize: 11, color: c.authTextSecondary },
 
-    statusCard: {
-      position: 'absolute',
-      top: 110,
-      left: 20,
-      right: 20,
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: 'rgba(8,14,26,0.9)',
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.authBorder,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      gap: 14,
-      zIndex: 5,
-    },
-    statusIcon: {
-      width: 40, height: 40, borderRadius: 20,
-      backgroundColor: c.turquoise + '22',
-      alignItems: 'center', justifyContent: 'center',
-    },
-    statusTitle: { fontSize: 14, fontWeight: '700', color: c.turquoise },
-    statusSub: { fontSize: 12, color: c.authTextSecondary, marginTop: 2 },
-    statusMetrics: { flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' },
-    statusMetricPill: {
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: c.turquoise + '35',
-      backgroundColor: c.turquoise + '12',
-      paddingHorizontal: 9,
-      paddingVertical: 5,
-    },
-    statusMetricText: { fontSize: 10, color: c.turquoise, fontWeight: '800' },
-
     fabRight: {
       position: 'absolute',
       right: 16,
@@ -173,59 +198,32 @@ function createStyles(c: ThemeColors) {
     },
     fabBtn: {
       width: 48, height: 48, borderRadius: 24,
-      backgroundColor: 'rgba(8,14,26,0.88)',
-      borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
+      backgroundColor: c.card + 'E0',
+      borderWidth: 1, borderColor: c.cardBorder,
       alignItems: 'center', justifyContent: 'center',
       shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.3, shadowRadius: 8, elevation: 6,
     },
 
-    shieldBtn: {
+    toggleRow: {
       position: 'absolute',
-      left: 16,
-      bottom: 185,
-      width: 48, height: 48, borderRadius: 24,
-      backgroundColor: 'rgba(8,14,26,0.88)',
-      borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
-      alignItems: 'center', justifyContent: 'center',
-      zIndex: 5,
-    },
-
-    bottomSection: {
-      position: 'absolute',
-      bottom: 0,
       left: 0,
       right: 0,
-      zIndex: 5,
-    },
-    sliderCard: {
-      marginHorizontal: 12,
-      marginBottom: 4,
-      height: 68,
-      backgroundColor: 'rgba(10,22,40,0.95)',
-      borderRadius: 18,
-      borderWidth: 1,
-      borderColor: c.authBorder,
+      bottom: PEEK_HEIGHT + 14,
       flexDirection: 'row',
       alignItems: 'center',
-      paddingHorizontal: 8,
-      gap: 12,
+      justifyContent: 'center',
+      gap: 10,
+      zIndex: 6,
     },
-    sliderPill: {
-      width: 52, height: 52, borderRadius: 26,
-      backgroundColor: c.turquoise,
-      alignItems: 'center', justifyContent: 'center',
-      shadowColor: c.turquoise,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.45, shadowRadius: 10, elevation: 6,
-    },
-    sliderArrows: { fontSize: 18, fontWeight: '800', color: c.black },
-    sliderText: { fontSize: 14, fontWeight: '700', color: c.text, letterSpacing: 0.5 },
+    toggleLabel: { fontSize: 12, fontWeight: '700', color: c.authTextSecondary, letterSpacing: 0.5 },
+    toggleLabelOff: { color: c.error },
+    toggleLabelOn: { color: c.success },
 
     statsRow: {
       flexDirection: 'row',
       backgroundColor: c.authBg,
-      paddingTop: 12,
+      paddingTop: 16,
       paddingBottom: 78,
       paddingHorizontal: 8,
     },
@@ -242,15 +240,18 @@ export default function HomeScreen() {
   const navigation = useNavigation<any>();
   const isOnline = useAppStore((s) => s.isOnline);
   const setIsOnline = useAppStore((s) => s.setIsOnline);
-  const setDevHomeRole = useAppStore((s) => s.setDevHomeRole);
   const [menuOpen, setMenuOpen] = useState(false);
   const { colors } = useTheme();
   const styles = createStyles(colors);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const { translateY, panHandlers } = useDraggableSheet();
+  // Segue o topo do sheet: recolhido, fica logo acima do peek; expandido,
+  // sobe junto até ficar logo acima do topo do card aberto.
+  const toggleTranslateY = useRef(Animated.subtract(translateY, MAX_TRANSLATE)).current;
 
   return (
     <View style={styles.container}>
-      <MapBackground />
+      <HomeMap />
 
       {/* ── Top bar ── */}
       <SafeAreaView edges={['top']} style={styles.topBarWrap}>
@@ -282,30 +283,6 @@ export default function HomeScreen() {
         </View>
       </SafeAreaView>
 
-      {/* ── Status card ── */}
-      {isOnline && (
-        <View style={styles.statusCard}>
-          <View style={styles.statusIcon}>
-            <NavArrowIcon size={20} color={colors.turquoise} />
-          </View>
-          <View>
-            <Text style={styles.statusTitle}>Você está online</Text>
-            <Text style={styles.statusSub}>Aguarde novas solicitações</Text>
-            <View style={styles.statusMetrics}>
-              <View style={styles.statusMetricPill}>
-                <Text style={styles.statusMetricText}>Aceitacao 92%</Text>
-              </View>
-              <View style={styles.statusMetricPill}>
-                <Text style={styles.statusMetricText}>Avaliacao 4,98</Text>
-              </View>
-              <View style={styles.statusMetricPill}>
-                <Text style={styles.statusMetricText}>Meta 83%</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-      )}
-
       {/* ── FAB buttons (right) ── */}
       <View style={styles.fabRight}>
         <TouchableOpacity style={styles.fabBtn} activeOpacity={0.85}>
@@ -314,34 +291,24 @@ export default function HomeScreen() {
         <TouchableOpacity style={[styles.fabBtn, { marginTop: 12 }]} activeOpacity={0.85}>
           <NavArrowIcon size={20} color={colors.white} />
         </TouchableOpacity>
-      </View>
-
-      {/* ── Shield button (left) ── */}
-      <TouchableOpacity
-        style={styles.shieldBtn}
-        onPress={() => navigation.navigate(Routes.DRIVER_SOS)}
-        activeOpacity={0.85}
-      >
-        <ShieldIcon />
-      </TouchableOpacity>
-
-      {/* ── Bottom section ── */}
-      <View style={styles.bottomSection}>
-        {/* Slider card */}
         <TouchableOpacity
-          style={styles.sliderCard}
-          onPress={() => setIsOnline(!isOnline)}
+          style={[styles.fabBtn, { marginTop: 12 }]}
+          onPress={() => navigation.navigate(Routes.DRIVER_SOS)}
           activeOpacity={0.85}
         >
-          <View style={styles.sliderPill}>
-            <Text style={styles.sliderArrows}>{'>>'}</Text>
-          </View>
-          <Text style={styles.sliderText}>
-            DESLIZE PARA FICAR{' '}
-            <Text style={{ color: colors.turquoise }}>{isOnline ? 'OFFLINE' : 'ONLINE'}</Text>
-          </Text>
+          <ShieldIcon />
         </TouchableOpacity>
+      </View>
 
+      {/* ── Toggle Online/Offline — flutua fora do card, segue o topo dele ── */}
+      <Animated.View style={[styles.toggleRow, { transform: [{ translateY: toggleTranslateY }] }]}>
+        <Text style={[styles.toggleLabel, !isOnline && styles.toggleLabelOff]}>Offline</Text>
+        <OnlineToggle value={isOnline} onChange={setIsOnline} />
+        <Text style={[styles.toggleLabel, isOnline && styles.toggleLabelOn]}>Online</Text>
+      </Animated.View>
+
+      {/* ── Bottom section (card suspenso, arrasta pra cima e abre) ── */}
+      <HomeBottomSheet translateY={translateY} panHandlers={panHandlers}>
         {/* Stats row */}
         <View style={styles.statsRow}>
           <TouchableOpacity style={styles.statItem} onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} activeOpacity={0.7}>
@@ -376,15 +343,11 @@ export default function HomeScreen() {
             <Text style={styles.statValue}>4,98 <Text style={styles.statArrow}>›</Text></Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </HomeBottomSheet>
 
       <DriverMenu visible={menuOpen} onClose={closeMenu} />
 
-      <DevNavBar
-        label="Home Motorista"
-        onPrev={() => setDevHomeRole(null)}
-        onNext={() => navigation.navigate(Routes.DRIVER_RIDES)}
-      />
+
     </View>
   );
 }

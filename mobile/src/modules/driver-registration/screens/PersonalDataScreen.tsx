@@ -4,22 +4,40 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Input } from '@shared/components/Input';
 import { StepHeader } from '@shared/components/StepHeader';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { maskCPF, maskPhone, maskDate } from '@shared/utils/masks';
-import { validatePersonalData } from '@modules/auth/auth.schema';
 import { Routes } from '@navigation/routes';
-import { useRegisterStore } from '../register.store';
+import { useDriverRegistrationStore } from '../driverRegistration.store';
+import { validatePersonalData } from '../validations/driverRegistration.schema';
+import { Sexo } from '../types/driverRegistration.types';
+import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
+
+const SEXO_OPTIONS: { value: Sexo; label: string }[] = [
+  { value: 'MASCULINO', label: 'Masculino' },
+  { value: 'FEMININO', label: 'Feminino' },
+  { value: 'PREFIRO_NAO_INFORMAR', label: 'Prefiro não informar' },
+];
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.authBg },
-    scroll: { flexGrow: 1, padding: 24, paddingBottom: 40 },
-    title: { fontSize: 26, fontWeight: '700', color: c.text, marginBottom: 20 },
+    scroll: { flexGrow: 1, padding: 20, paddingBottom: 32 },
+    title: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 14 },
     titleAccent: { color: c.turquoise },
-    section: { fontSize: 14, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 16 },
+    section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 },
     row: { flexDirection: 'row', gap: 12 },
     half: { flex: 1 },
+    label: { fontSize: 13, fontWeight: '600', color: c.authTextSecondary, marginBottom: 6 },
+    sexoRow: { flexDirection: 'row', gap: 6, marginBottom: 14 },
+    chip: {
+      alignItems: 'center', justifyContent: 'center',
+      paddingVertical: 7, paddingHorizontal: 4, borderRadius: 999,
+      borderWidth: 1.5, borderColor: c.authBorder, backgroundColor: c.authSurface,
+    },
+    chipActive: { borderColor: c.turquoise, backgroundColor: c.turquoise + '18' },
+    chipText: { fontSize: 10.5, color: c.authTextSecondary, fontWeight: '500', textAlign: 'center' },
+    chipTextActive: { color: c.turquoise, fontWeight: '700' },
+    errorText: { fontSize: 12, color: c.error, marginTop: -10, marginBottom: 10 },
     btnPrimary: {
       backgroundColor: c.turquoise, borderRadius: 14,
       paddingVertical: 16, alignItems: 'center', marginTop: 8,
@@ -30,37 +48,35 @@ function createStyles(c: ThemeColors) {
   });
 }
 
-export default function DriverDataScreen() {
+export default function PersonalDataScreen() {
   const navigation = useNavigation<any>();
-  const { driver, setDriver } = useRegisterStore();
   const styles = useThemedStyles(createStyles);
+  const personal = useDriverRegistrationStore((s) => s.personal);
+  const setPersonal = useDriverRegistrationStore((s) => s.setPersonal);
+  const setStep = useDriverRegistrationStore((s) => s.setStep);
 
-  const [form, setForm] = useState({
-    name: driver.name, lastName: driver.lastName,
-    cpf: driver.cpf, birthDate: driver.birthDate,
-    phone: driver.phone, email: driver.email,
-  });
+  const [form, setForm] = useState(personal);
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
 
-  const update = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
+  const update = (field: keyof typeof form, value: string) => setForm((f) => ({ ...f, [field]: value }));
 
   const handleNext = () => {
     const errs = validatePersonalData(form);
     if (Object.keys(errs).length) { setErrors(errs); return; }
-    setDriver(form);
-    navigation.navigate(Routes.DRIVER_DOCUMENTS_REGISTER);
+    setPersonal(form);
+    setStep(STEP.VEHICLE);
+    navigation.navigate(Routes.DRIVER_REG_VEHICLE);
   };
 
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <StepHeader current={2} total={6} onBack={() => navigation.goBack()} />
+          <StepHeader current={STEP.PERSONAL} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
 
           <Text style={styles.title}>
             Cadastro <Text style={styles.titleAccent}>Motorista</Text>
           </Text>
-
           <Text style={styles.section}>Dados pessoais</Text>
 
           <View style={styles.row}>
@@ -96,16 +112,29 @@ export default function DriverDataScreen() {
             keyboardType="numeric" maxLength={10}
             placeholder="dd/mm/aaaa" error={errors.birthDate} />
 
+          <Text style={styles.label}>Sexo</Text>
+          <View style={styles.sexoRow}>
+            {SEXO_OPTIONS.map((opt) => {
+              const active = form.sexo === opt.value;
+              return (
+                <TouchableOpacity
+                  key={opt.value}
+                  style={[styles.chip, { flex: opt.value === 'PREFIRO_NAO_INFORMAR' ? 1.6 : 1 }, active && styles.chipActive]}
+                  onPress={() => setForm((f) => ({ ...f, sexo: opt.value }))}
+                  activeOpacity={0.8}
+                >
+                  <Text numberOfLines={1} style={[styles.chipText, active && styles.chipTextActive]}>{opt.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          {errors.sexo && <Text style={styles.errorText}>{errors.sexo}</Text>}
+
           <TouchableOpacity style={styles.btnPrimary} onPress={handleNext} activeOpacity={0.85}>
             <Text style={styles.btnText}>Continuar  →</Text>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
-      <DevNavBar
-        label="Mot. 2/6 — Dados"
-        onPrev={() => navigation.navigate(Routes.DRIVER_SELFIE)}
-        onNext={() => navigation.navigate(Routes.DRIVER_DOCUMENTS_REGISTER)}
-      />
     </SafeAreaView>
   );
 }

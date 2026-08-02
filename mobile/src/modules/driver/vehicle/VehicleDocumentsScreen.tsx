@@ -4,7 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 type DocStatus = 'approved' | 'pending' | 'rejected' | 'empty';
@@ -227,11 +226,7 @@ export default function VehicleDocumentsScreen() {
 
       </ScrollView>
 
-      <DevNavBar
-        label="Docs Veículo"
-        onPrev={() => navigation.navigate(Routes.DRIVER_VEHICLE_PHOTOS)}
-        onNext={() => navigation.navigate(Routes.DRIVER_VEHICLE)}
-      />
+
     </SafeAreaView>
   );
 }

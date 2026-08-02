@@ -7,7 +7,6 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { usePassengerStore } from '../store/passenger.store';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import MapRoadGrid from '@shared/components/MapRoadGrid';
 
 type Phase = 'searching' | 'matched' | 'driver_en_route' | 'driver_arrived';
@@ -293,11 +292,7 @@ export default function RideTrackingScreen() {
       {/* Bottom sheet */}
       <View style={s.sheet}>{renderSheet()}</View>
 
-      <DevNavBar
-        label={`Rastreamento · ${phase}`}
-        onPrev={() => navigation.goBack()}
-        onNext={advancePhase}
-      />
+
     </View>
   );
 }

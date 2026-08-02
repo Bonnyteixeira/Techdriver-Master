@@ -4,7 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { maskPlate } from '@shared/utils/masks';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 const COLORS_LIST = ['Branco', 'Preto', 'Prata', 'Cinza', 'Vermelho', 'Azul', 'Verde', 'Amarelo', 'Bege', 'Marrom'];
@@ -202,11 +201,7 @@ export default function EditVehicleScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <DevNavBar
-        label="Editar Veículo"
-        onPrev={() => navigation.navigate(Routes.DRIVER_VEHICLE)}
-        onNext={() => navigation.navigate(Routes.DRIVER_VEHICLE)}
-      />
+
     </SafeAreaView>
   );
 }

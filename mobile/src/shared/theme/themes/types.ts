@@ -28,6 +28,10 @@ export interface ThemeColors {
   authBg: string;          // = background
   authSurface: string;     // = surface
   authBorder: string;      // = border
+  authText: string;        // texto digitado/label principal em telas de auth — pode
+                            // divergir de `text` quando o fundo de auth não acompanha
+                            // o tom geral do tema (ex.: Gold é escuro no app, mas a
+                            // imagem/superfície de auth é clara)
   authTextSecondary: string; // = textSecondary
   authPlaceholder: string;  // = textDisabled
   white: string;

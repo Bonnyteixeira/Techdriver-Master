@@ -3,7 +3,6 @@ import { View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, Keyboa
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { Routes } from '@navigation/routes';
 
 const BANKS = [
@@ -208,11 +207,7 @@ export default function BankAccountScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <DevNavBar
-        label="Conta Bancária"
-        onPrev={() => navigation.navigate(Routes.DRIVER_BANKING)}
-        onNext={() => navigation.navigate(Routes.DRIVER_BANKING)}
-      />
+
     </SafeAreaView>
   );
 }

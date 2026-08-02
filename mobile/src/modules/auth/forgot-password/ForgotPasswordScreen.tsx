@@ -6,7 +6,6 @@ import { Input } from '@shared/components/Input';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { authService } from '@core/auth/auth.service';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
@@ -85,11 +84,7 @@ export default function ForgotPasswordScreen() {
             <Text style={styles.btnText}>Voltar ao Login  →</Text>
           </TouchableOpacity>
         </View>
-        <DevNavBar
-          label="Esqueci Senha"
-          onPrev={() => navigation.navigate(Routes.LOGIN)}
-          onNext={() => navigation.navigate(Routes.LOGIN)}
-        />
+
       </SafeAreaView>
     );
   }
@@ -129,11 +124,7 @@ export default function ForgotPasswordScreen() {
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
-      <DevNavBar
-        label="Esqueci Senha"
-        onPrev={() => navigation.navigate(Routes.LOGIN)}
-        onNext={() => navigation.navigate(Routes.LOGIN)}
-      />
+
     </SafeAreaView>
   );
 }

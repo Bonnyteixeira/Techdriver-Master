@@ -10,7 +10,7 @@ interface Props {
 
 function createDotStyles(c: ThemeColors) {
   return StyleSheet.create({
-    row: { flexDirection: 'row', alignItems: 'center', marginBottom: 28 },
+    row: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
     circle: {
       width: 32, height: 32, borderRadius: 16,
       borderWidth: 1.5, borderColor: c.authBorder,
@@ -74,6 +74,6 @@ export default function StepHeader({ current, total, onBack }: Props) {
 
 const styles = StyleSheet.create({
   wrap: { paddingBottom: 4 },
-  back: { marginBottom: 20 },
+  back: { marginBottom: 12 },
   backText: { fontSize: 22, fontWeight: '300' },
 });

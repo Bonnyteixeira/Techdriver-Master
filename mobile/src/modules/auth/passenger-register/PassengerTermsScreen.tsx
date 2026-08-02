@@ -5,7 +5,6 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StepHeader } from '@shared/components/StepHeader';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { registerService } from '../register.service';
@@ -146,11 +145,7 @@ export default function PassengerTermsScreen() {
             <Text style={styles.btnText}>Ir para Home  →</Text>
           </TouchableOpacity>
         </View>
-        <DevNavBar
-          label="Pass. 4/4 — Termos"
-          onPrev={() => navigation.navigate(Routes.PASSENGER_SECURITY)}
-          onNext={() => setDevHomeRole('passenger')}
-        />
+
       </SafeAreaView>
     );
   }
@@ -210,11 +205,7 @@ export default function PassengerTermsScreen() {
           </Text>
         </View>
       </View>
-      <DevNavBar
-        label="Pass. 4/4 — Termos"
-        onPrev={() => navigation.navigate(Routes.PASSENGER_SECURITY)}
-        onNext={() => navigation.navigate(Routes.LOGIN)}
-      />
+
     </SafeAreaView>
   );
 }

@@ -7,7 +7,6 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { usePassengerStore } from '../store/passenger.store';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import MapRoadGrid from '@shared/components/MapRoadGrid';
 
 // ─── Static ride data ────────────────────────────────────────────────────────
@@ -229,11 +228,7 @@ export default function RideActiveScreen() {
         )}
       </View>
 
-      <DevNavBar
-        label={`Corrida Ativa · ${progress}%`}
-        onPrev={() => navigation.goBack()}
-        onNext={handleFinish}
-      />
+
     </View>
   );
 }

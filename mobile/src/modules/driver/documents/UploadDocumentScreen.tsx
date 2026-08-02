@@ -8,7 +8,6 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 
 type DocMeta = { title: string; guidelines: string[] };
 
@@ -128,11 +127,7 @@ export default function UploadDocumentScreen() {
           </TouchableOpacity>
         </View>
 
-        <DevNavBar
-          label="Upload Doc"
-          onPrev={() => navigation.navigate(Routes.DRIVER_DOCUMENTS)}
-          onNext={() => navigation.navigate(Routes.DRIVER_DOCUMENTS)}
-        />
+
       </SafeAreaView>
     );
   }
@@ -175,11 +170,7 @@ export default function UploadDocumentScreen() {
           </View>
         </ScrollView>
 
-        <DevNavBar
-          label="Upload Doc"
-          onPrev={() => navigation.navigate(Routes.DRIVER_DOCUMENTS)}
-          onNext={() => navigation.navigate(Routes.DRIVER_DOCUMENTS)}
-        />
+
       </SafeAreaView>
     );
   }
@@ -240,11 +231,7 @@ export default function UploadDocumentScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <DevNavBar
-        label="Upload Doc"
-        onPrev={() => navigation.navigate(Routes.DRIVER_DOCUMENTS)}
-        onNext={() => navigation.navigate(Routes.DRIVER_DOCUMENTS)}
-      />
+
     </SafeAreaView>
   );
 }

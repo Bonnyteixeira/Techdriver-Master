@@ -25,6 +25,7 @@ export const darkTheme: ThemeDefinition = {
     authBg: '#080E1A',
     authSurface: '#0F1A2E',
     authBorder: '#1B2D45',
+    authText: '#FFFFFF',
     authTextSecondary: '#7A8FA6',
     authPlaceholder: '#4A6080',
     white: '#FFFFFF',

@@ -7,7 +7,6 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAppStore } from '@store/app.store';
-import DevNavBar from '@shared/components/DevNavBar/DevNavBar';
 import PassengerMenu from './PassengerMenu';
 
 // ─── Simulated map ────────────────────────────────────────────────────────────
@@ -358,7 +357,6 @@ function createStyles(c: ThemeColors) {
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function HomeScreen() {
   const navigation = useNavigation<any>();
-  const setDevHomeRole = useAppStore((s) => s.setDevHomeRole);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'home' | 'rides'>('home');
   const { colors } = useTheme();
@@ -510,11 +508,7 @@ export default function HomeScreen() {
 
       <PassengerMenu visible={menuOpen} onClose={closeMenu} />
 
-      <DevNavBar
-        label="Home Passageiro"
-        onPrev={() => setDevHomeRole(null)}
-        onNext={() => navigation.navigate(Routes.PASSENGER_RIDE_REQUEST)}
-      />
+
     </View>
   );
 }
