@@ -28,6 +28,7 @@ const mockMotoristasService = {
   getEnabledCategories: jest.fn(),
   updateEnabledCategories: jest.fn(),
   listActivities: jest.fn(),
+  listServiceOptions: jest.fn(),
 };
 
 describe('MotoristasController', () => {
@@ -82,6 +83,16 @@ describe('MotoristasController', () => {
       const result = await controller.findOne('m1', user);
       expect(mockMotoristasService.findOne).toHaveBeenCalledWith('m1', user);
       expect(result).toEqual({ success: true, data: { id: 'm1' } });
+    });
+  });
+
+  describe('getServicosPersonalizados', () => {
+    it('retorna os serviços personalizados vinculados ao motorista, repassando o requester', async () => {
+      const servicos = [{ id: 's1', nome: 'Pet Friendly', descricao: null, icone: 'PawPrint', cor: '#10B981' }];
+      mockMotoristasService.listServiceOptions.mockResolvedValue(servicos);
+      const result = await controller.getServicosPersonalizados('m1', user);
+      expect(mockMotoristasService.listServiceOptions).toHaveBeenCalledWith('m1', user);
+      expect(result).toEqual({ success: true, data: servicos });
     });
   });
 

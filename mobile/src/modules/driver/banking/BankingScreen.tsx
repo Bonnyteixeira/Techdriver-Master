@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 
 const ACCOUNTS = [
@@ -22,7 +23,7 @@ const STATUS_LABEL = { done: 'Concluído', pending: 'Em processamento' };
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
+    container: { flex: 1 },
     scroll: { paddingBottom: 16 },
 
     header: {
@@ -141,6 +142,7 @@ export default function BankingScreen() {
   const STATUS_COLOR = { done: colors.success, pending: colors.warning };
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -262,5 +264,6 @@ export default function BankingScreen() {
 
       </ScrollView>
     </SafeAreaView>
+    </ScreenBackground>
   );
 }

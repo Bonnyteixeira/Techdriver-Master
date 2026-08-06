@@ -4,6 +4,8 @@ import { Motorista } from './entities/motorista.entity';
 import { DriverDocument } from './entities/driver-document.entity';
 import { DriverDocumentType } from './entities/driver-document-type.entity';
 import { DriverDisciplinaryAction } from './entities/driver-disciplinary-action.entity';
+import { DriverServiceOption } from './entities/driver-service-option.entity';
+import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { MotoristasService } from './motoristas.service';
 import { MotoristasController } from './motoristas.controller';
 import { DriverDocumentTypesService } from './driver-document-types.service';
@@ -15,7 +17,7 @@ import { DriverDisciplinaryController } from './driver-disciplinary.controller';
 import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Motorista, DriverDocument, DriverDocumentType, DriverDisciplinaryAction]), NotificationsModule],
+  imports: [TypeOrmModule.forFeature([Motorista, DriverDocument, DriverDocumentType, DriverDisciplinaryAction, DriverServiceOption, CustomService]), NotificationsModule],
   // Achado real via teste E2E ao vivo (não pego por nenhum spec — os testes
   // unitários chamam os controllers isolados, sem passar pelo roteador HTTP
   // de verdade): GET /motoristas/:id é uma rota de UM segmento com parâmetro,

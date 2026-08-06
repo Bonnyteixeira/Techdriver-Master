@@ -4,7 +4,7 @@ import { Endpoints } from '@core/api/endpoints';
 import { secureStorage } from '@core/storage/secureStore';
 import {
   BankingData, BillingModalitiesDto, DriverContractDto, DriverDocumentTypeDto,
-  PersonalData, Sexo, VehicleCategoryDto, VehicleData,
+  PersonalData, ServiceOptionDto, Sexo, VehicleCategoryDto, VehicleData,
 } from '../types/driverRegistration.types';
 import { birthDateToIso } from '../validations/driverRegistration.schema';
 
@@ -18,6 +18,7 @@ export interface RegisterDriverPayload {
   selfieUri: string | null;
   vehicle: VehicleData;
   documents: Record<string, { uri: string; nome: string }>;
+  selectedServiceOptions: string[];
   banking: BankingData;
   password: string;
   contractId: string;
@@ -38,6 +39,11 @@ export const driverRegistrationService = {
 
   async fetchVehicleCategories(tenantId: string): Promise<VehicleCategoryDto[]> {
     const { data } = await api.get(Endpoints.DRIVER_REGISTRATION_VEHICLE_CATEGORIES, { params: { tenantId } });
+    return data.data;
+  },
+
+  async fetchServiceOptions(tenantId: string): Promise<ServiceOptionDto[]> {
+    const { data } = await api.get(Endpoints.DRIVER_REGISTRATION_SERVICE_OPTIONS, { params: { tenantId } });
     return data.data;
   },
 
@@ -82,6 +88,7 @@ export const driverRegistrationService = {
         serviceCategoryId: payload.vehicle.serviceCategoryId,
       },
       documents,
+      selectedServiceOptions: payload.selectedServiceOptions,
       banking: {
         bank: payload.banking.bank,
         agency: payload.banking.agency,

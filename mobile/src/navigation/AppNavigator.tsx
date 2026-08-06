@@ -12,6 +12,7 @@ import OnboardingNavigator from './OnboardingNavigator';
 import { Routes } from './routes';
 import { navigationRef } from './navigationRef';
 import GlobalDevNavBar from '@shared/components/DevNavBar/GlobalDevNavBar';
+import DriverRideOfferOverlay from '@modules/driver/home/DriverRideOfferOverlay';
 
 const Stack = createNativeStackNavigator();
 
@@ -32,6 +33,11 @@ export default function AppNavigator() {
   // (hasHydrated), senão onboardingDone lê o default (false) por um instante
   // e pisca a Onboarding pra quem já tinha concluído.
   if (isLoading || !hasHydrated) return null;
+
+  // Mesma condição de resolveScreen() abaixo pra decidir se DriverNavigator
+  // está de fato ativo — o overlay só faz sentido (e só deve chamar
+  // useIncomingRideOffer/tocar som) numa sessão de motorista.
+  const isDriverActive = (__DEV__ && devHomeRole === 'driver') || (onboardingDone && isAuthenticated && user?.role === 'driver');
 
   const resolveScreen = () => {
     // Dev bypass: skip auth entirely to navigate directly to home modules
@@ -63,6 +69,10 @@ export default function AppNavigator() {
           de navegação inteira, usando navigationRef pra ver/navegar no nível
           aninhado que estiver ativo de verdade (ver GlobalDevNavBar.tsx). */}
       <GlobalDevNavBar />
+      {/* Split 2 — Card de Oferta de Corrida: único ponto de montagem real
+          (ver DriverRideOfferOverlay.tsx pro motivo de não viver dentro de
+          HomeScreen/RidesScreen). */}
+      {isDriverActive && <DriverRideOfferOverlay />}
     </NavigationContainer>
   );
 }

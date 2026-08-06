@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 
@@ -126,6 +127,7 @@ export default function NotificationsScreen() {
   };
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -205,12 +207,13 @@ export default function NotificationsScreen() {
         ))}
       </ScrollView>
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
+    container: { flex: 1 },
 
     header: {
       flexDirection: 'row', alignItems: 'center',

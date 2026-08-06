@@ -50,6 +50,7 @@ export interface Ocorrencia {
 export interface ConfiguracoesModuloCorridas {
   permitirCorridasAgendadas: boolean;
   tempoMaximoEsperaMinutos: number;
+  tempoCardAceitoSegundos: number;
   cancelamentoAutomatico: boolean;
   atualizacaoTempoReal: boolean;
   exibirRotas: boolean;
@@ -139,6 +140,7 @@ const KEY_CONFIG = "CORRIDAS_CONFIG";
 const DEFAULT_CONFIG: ConfiguracoesModuloCorridas = {
   permitirCorridasAgendadas: true,
   tempoMaximoEsperaMinutos: 10,
+  tempoCardAceitoSegundos: 6,
   cancelamentoAutomatico: true,
   atualizacaoTempoReal: true,
   exibirRotas: true,

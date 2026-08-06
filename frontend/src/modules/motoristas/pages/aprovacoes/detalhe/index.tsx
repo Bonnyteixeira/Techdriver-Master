@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, MessageSquare, RefreshCw, UserRound, XCircle } from "lucide-react";
-import { buscarMotorista, Motorista, aprovarMotorista, reprovarCadastroMotorista, enviarMensagemMotorista, iniciarAnaliseMotorista } from "../../../../../services/motoristas.service";
+import { buscarMotorista, Motorista, aprovarMotorista, reprovarCadastroMotorista, enviarMensagemMotorista, iniciarAnaliseMotorista, buscarServicosPersonalizadosMotorista, ServicoPersonalizadoMotorista } from "../../../../../services/motoristas.service";
 import { documentosEnviadosService, DocumentoEnviado, tiposDocumentoService, TipoDocumento } from "../../../../../services/motoristas-mock.service";
 import { listarVeiculos, Veiculo } from "../../../../../services/veiculos.service";
 import { contractsService, Contract } from "../../../../../services/contracts.service";
 import { billingPlansService, BillingPlan } from "../../../../../services/billing-plans.service";
 import { serviceCategoriesService } from "../../../../../services/service-categories.service";
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, StarRating, MotivoDialog } from "../../../components/shared";
-import { InfoCard, VeiculoSection, DocumentosSection, BancariosSection, ContratoSection, ModalidadeSection } from "../../../components/cadastroSections";
+import { InfoCard, VeiculoSection, DocumentosSection, BancariosSection, ContratoSection, ModalidadeSection, ServicosSection } from "../../../components/cadastroSections";
 import { MensagemDialog } from "../../../components/MensagemDialog";
 
 // Antes eram 6 abas separadas — quem está decidindo um cadastro precisa
@@ -19,6 +19,7 @@ const SECOES = [
   { id: "pessoais", label: "Dados Pessoais" },
   { id: "veiculo", label: "Veículo" },
   { id: "documentos", label: "Documentos" },
+  { id: "servicos", label: "Serviços" },
   { id: "bancario", label: "Dados Bancários" },
   { id: "contrato", label: "Contrato" },
   { id: "modalidade", label: "Modalidade" },
@@ -37,6 +38,7 @@ const AnaliseCadastro: React.FC = () => {
   const [tipos, setTipos] = useState<TipoDocumento[]>([]);
   const [contrato, setContrato] = useState<Contract | null>(null);
   const [plano, setPlano] = useState<BillingPlan | null>(null);
+  const [servicos, setServicos] = useState<ServicoPersonalizadoMotorista[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [reprovandoDoc, setReprovandoDoc] = useState<DocumentoEnviado | null>(null);
@@ -54,12 +56,13 @@ const AnaliseCadastro: React.FC = () => {
     const atualizado = m.status === "PENDENTE" ? await iniciarAnaliseMotorista(id) : m;
     setMotorista(atualizado);
 
-    const [veiculosRes, docs, tiposRes, contratoRes, planos] = await Promise.all([
+    const [veiculosRes, docs, tiposRes, contratoRes, planos, servicosRes] = await Promise.all([
       listarVeiculos({ motoristaId: id, limit: 1 }),
       documentosEnviadosService.list(undefined, atualizado.tenantId, id),
       tiposDocumentoService.list(atualizado.tenantId),
       atualizado.contractId ? contractsService.get(atualizado.contractId).catch(() => null) : Promise.resolve(null),
       billingPlansService.listAll(atualizado.tenantId).catch(() => []),
+      buscarServicosPersonalizadosMotorista(id).catch(() => []),
     ]);
     const v = veiculosRes.data[0] ?? null;
     setVeiculo(v);
@@ -67,6 +70,7 @@ const AnaliseCadastro: React.FC = () => {
     setTipos(tiposRes);
     setContrato(contratoRes);
     setPlano(planos.find((p) => p.id === atualizado.billingPlanId) ?? null);
+    setServicos(servicosRes);
     if (v?.serviceCategoryId) {
       const cat = await serviceCategoriesService.get(v.serviceCategoryId).catch(() => null);
       setCategoriaNome(cat?.name ?? null);
@@ -226,6 +230,8 @@ const AnaliseCadastro: React.FC = () => {
           )}
         />
       </div>
+
+      <div id="servicos" className="scroll-mt-4"><ServicosSection servicos={servicos} /></div>
 
       <div id="bancario" className="scroll-mt-4">
         <BancariosSection

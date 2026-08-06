@@ -155,6 +155,15 @@ function MIcon({ name, color }: { name: string; color?: string }) {
           </View>
         </View>
       );
+    case 'sound':
+      return (
+        <View style={{ width: S, height: S, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 2 }}>
+          <View style={{ width: 3, height: 8, borderRadius: 1.5, backgroundColor: c }} />
+          <View style={{ width: 3, height: 16, borderRadius: 1.5, backgroundColor: c }} />
+          <View style={{ width: 3, height: 11, borderRadius: 1.5, backgroundColor: c }} />
+          <View style={{ width: 3, height: 15, borderRadius: 1.5, backgroundColor: c }} />
+        </View>
+      );
     case 'trash':
       return (
         <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
@@ -372,6 +381,7 @@ function DriverMenu({ visible, onClose }: DriverMenuProps) {
             <MenuItem icon="shield" label="SOS" onPress={() => nav(Routes.DRIVER_SOS)} />
             <MenuItem icon="globe" label="Alterar idioma" onPress={() => nav(Routes.DRIVER_LANGUAGE)} />
             <MenuItem icon="palette" label="Aparência" onPress={() => nav(Routes.THEME_SETTINGS)} />
+            <MenuItem icon="sound" label="Som de notificação" onPress={() => nav(Routes.DRIVER_SOUND_GALLERY)} />
             <MenuItem icon="bank" label="Informações bancárias" onPress={() => nav(Routes.DRIVER_BANKING)} />
             <MenuItem icon="chat" label="Fazer uma reclamação" onPress={() => nav(Routes.DRIVER_COMPLAINTS)} />
             <MenuItem icon="info" label="Sobre" onPress={() => nav(Routes.DRIVER_ABOUT)} />

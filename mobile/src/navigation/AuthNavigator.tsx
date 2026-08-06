@@ -32,6 +32,7 @@ export default function AuthNavigator() {
       <Stack.Screen name={Routes.DRIVER_REG_PERSONAL} getComponent={() => require('@modules/driver-registration/screens/PersonalDataScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_VEHICLE} getComponent={() => require('@modules/driver-registration/screens/VehicleScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_DOCUMENTS} getComponent={() => require('@modules/driver-registration/screens/DocumentsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_SERVICES} getComponent={() => require('@modules/driver-registration/screens/ServicesScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_BANKING} getComponent={() => require('@modules/driver-registration/screens/BankingScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_CREDENTIALS} getComponent={() => require('@modules/driver-registration/screens/CredentialsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_CONTRACT} getComponent={() => require('@modules/driver-registration/screens/ContractScreen').default} />

@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Edit3, UserRound } from "lucide-react";
-import { buscarMotorista, Motorista } from "../../../../services/motoristas.service";
+import { buscarMotorista, Motorista, buscarServicosPersonalizadosMotorista, ServicoPersonalizadoMotorista } from "../../../../services/motoristas.service";
 import { categoriasHabilitadasService, CategoriasHabilitadas, documentosEnviadosService, DocumentoEnviado } from "../../../../services/motoristas-mock.service";
 import { listarVeiculos, Veiculo } from "../../../../services/veiculos.service";
 import { contractsService, Contract } from "../../../../services/contracts.service";
 import { billingPlansService, BillingPlan } from "../../../../services/billing-plans.service";
 import { serviceCategoriesService } from "../../../../services/service-categories.service";
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, StarRating, SectionCard } from "../../components/shared";
-import { InfoCard, VeiculoSection, DocumentosSection, BancariosSection, ContratoSection, ModalidadeSection } from "../../components/cadastroSections";
+import { InfoCard, VeiculoSection, DocumentosSection, BancariosSection, ContratoSection, ModalidadeSection, ServicosSection } from "../../components/cadastroSections";
 
 const VisualizarMotorista: React.FC = () => {
   const navigate = useNavigate();
@@ -20,6 +20,7 @@ const VisualizarMotorista: React.FC = () => {
   const [documentos, setDocumentos] = useState<DocumentoEnviado[]>([]);
   const [contrato, setContrato] = useState<Contract | null>(null);
   const [plano, setPlano] = useState<BillingPlan | null>(null);
+  const [servicos, setServicos] = useState<ServicoPersonalizadoMotorista[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingExtras, setLoadingExtras] = useState(true);
 
@@ -42,12 +43,14 @@ const VisualizarMotorista: React.FC = () => {
       documentosEnviadosService.list(undefined, motorista.tenantId, id),
       motorista.contractId ? contractsService.get(motorista.contractId).catch(() => null) : Promise.resolve(null),
       billingPlansService.listAll(motorista.tenantId).catch(() => []),
-    ]).then(async ([veiculosRes, docs, contratoRes, planos]) => {
+      buscarServicosPersonalizadosMotorista(id).catch(() => []),
+    ]).then(async ([veiculosRes, docs, contratoRes, planos, servicosRes]) => {
       const v = veiculosRes.data[0] ?? null;
       setVeiculo(v);
       setDocumentos(docs);
       setContrato(contratoRes);
       setPlano(planos.find((p) => p.id === motorista.billingPlanId) ?? null);
+      setServicos(servicosRes);
       if (v?.serviceCategoryId) {
         const cat = await serviceCategoriesService.get(v.serviceCategoryId).catch(() => null);
         setCategoriaNome(cat?.name ?? null);
@@ -116,6 +119,7 @@ const VisualizarMotorista: React.FC = () => {
 
       <VeiculoSection veiculo={veiculo} categoriaNome={categoriaNome} loading={loadingExtras} />
       <DocumentosSection documentos={documentos} loading={loadingExtras} />
+      <ServicosSection servicos={servicos} loading={loadingExtras} />
       <BancariosSection motorista={motorista} />
       <ModalidadeSection plano={plano} loading={loadingExtras} />
       <ContratoSection contrato={contrato} motorista={motorista} loading={loadingExtras} />

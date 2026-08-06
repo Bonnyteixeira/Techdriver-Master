@@ -18,7 +18,8 @@ export type CancelamentoMotivo =
   | "MOTORISTA_CANCELOU"
   | "TEMPO_ESGOTADO"
   | "PROBLEMA_TECNICO"
-  | "MOTORISTA_NAO_ENCONTRADO";
+  | "MOTORISTA_NAO_ENCONTRADO"
+  | "PASSAGEIRO_AUSENTE";
 
 export interface Corrida {
   id: string;
@@ -120,6 +121,27 @@ export async function criarCorrida(payload: {
 export async function aceitarCorrida(id: string, motoristaId: string, veiculoId: string): Promise<Corrida> {
   const { data } = await api.patch(`/corridas/${id}/aceitar`, { motoristaId, veiculoId });
   return data.data as Corrida;
+}
+
+// Linha do tempo real do ciclo operacional (backend/src/ride-events) —
+// consumida por VisualizarCorridaModal. `event` usa os mesmos 8 nomes
+// emitidos via WebSocket (ride:<id>): RIDE_ACCEPTED, DRIVER_EN_ROUTE,
+// DRIVER_ARRIVED, WAITING_PASSENGER, RIDE_STARTED, RIDE_IN_PROGRESS,
+// RIDE_FINISHING, RIDE_COMPLETED.
+export interface RideEvent {
+  id: string;
+  rideId: string;
+  tenantId: string;
+  event: string;
+  latitude: number | null;
+  longitude: number | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export async function listarEventosCorrida(id: string): Promise<RideEvent[]> {
+  const { data } = await api.get(`/corridas/${id}/eventos`);
+  return data.data as RideEvent[];
 }
 
 export async function atualizarCorrida(id: string, payload: Partial<{

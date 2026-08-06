@@ -232,7 +232,7 @@ function createStyles(c: ThemeColors) {
 
     formOverlay: {
       position: 'absolute',
-      bottom: 90,
+      bottom: 40,
       left: 28,
       right: 28,
     },

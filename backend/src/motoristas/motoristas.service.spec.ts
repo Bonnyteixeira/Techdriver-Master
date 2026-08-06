@@ -3,6 +3,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { MotoristasService } from './motoristas.service';
 import { Motorista, MotoristaSatus } from './entities/motorista.entity';
+import { DriverServiceOption } from './entities/driver-service-option.entity';
+import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { EmailService } from '../email/email.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -51,6 +53,9 @@ const mockRepo = {
   softDelete: jest.fn(),
 };
 
+const mockDriverServiceOptionRepo = { find: jest.fn().mockResolvedValue([]) };
+const mockCustomServiceRepo = { findBy: jest.fn().mockResolvedValue([]) };
+
 describe('MotoristasService', () => {
   let service: MotoristasService;
 
@@ -59,6 +64,8 @@ describe('MotoristasService', () => {
       providers: [
         MotoristasService,
         { provide: getRepositoryToken(Motorista), useValue: mockRepo },
+        { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
+        { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
         { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn() } },
         { provide: LgpdService, useValue: { recordConsent: jest.fn() } },
         { provide: AuditLogsService, useValue: { log: jest.fn(), findAll: jest.fn() } },
@@ -135,6 +142,22 @@ describe('MotoristasService', () => {
     it('throws NotFoundException when motorista does not exist', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       await expect(service.findOne('nonexistent-id')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  // ────────────────────────────────────────────
+  // getMe — perfil mínimo pro app montar POST /tracking/location sozinho
+  // ────────────────────────────────────────────
+  describe('getMe', () => {
+    it('retorna {id, tenantId} do motorista resolvido por userId', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      const result = await service.getMe('user-1');
+      expect(result).toEqual({ id: 'motorista-uuid-1', tenantId: 'tenant-1' });
+    });
+
+    it('lança NotFoundException quando o userId não corresponde a nenhum motorista', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(service.getMe('user-fantasma')).rejects.toThrow(NotFoundException);
     });
   });
 

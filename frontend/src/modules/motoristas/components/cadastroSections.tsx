@@ -6,6 +6,7 @@ import { Veiculo } from "../../../services/veiculos.service";
 import { Contract } from "../../../services/contracts.service";
 import { BillingPlan } from "../../../services/billing-plans.service";
 import { DocumentoEnviado, StatusDocumento } from "../../../services/motoristas-mock.service";
+import { ServicoPersonalizadoMotorista } from "../../../services/motoristas.service";
 import { SectionCard } from "./shared";
 
 // Componentes de seção do cadastro do motorista (Veículo/Documentos/Dados
@@ -152,6 +153,31 @@ export const ContratoSection: React.FC<{ contrato: Contract | null; motorista: M
     </SectionCard>
   );
 };
+
+/* ─── Serviços Personalizados ────────────────────────────────────────────── */
+
+export const ServicosSection: React.FC<{ servicos: ServicoPersonalizadoMotorista[]; loading?: boolean }> = ({ servicos, loading }) => (
+  <SectionCard title="Serviços Personalizados">
+    {loading ? (
+      <p className="text-sm text-neutral-500">Carregando serviços...</p>
+    ) : servicos.length === 0 ? (
+      <p className="text-sm text-neutral-400">Nenhum serviço personalizado selecionado no cadastro.</p>
+    ) : (
+      <div className="flex flex-wrap gap-2">
+        {servicos.map((s) => (
+          <span
+            key={s.id}
+            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold"
+            style={{ borderColor: `${s.cor}66`, backgroundColor: `${s.cor}1A`, color: s.cor }}
+            title={s.descricao ?? undefined}
+          >
+            {s.nome}
+          </span>
+        ))}
+      </div>
+    )}
+  </SectionCard>
+);
 
 /* ─── Modalidade ─────────────────────────────────────────────────────────── */
 

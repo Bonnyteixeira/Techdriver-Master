@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 
 const PROFILE = {
@@ -51,6 +52,7 @@ export default function ProfileScreen() {
   const s = createStyles(colors);
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
 
@@ -165,6 +167,7 @@ export default function ProfileScreen() {
             <MenuItem label="Alterar senha" onPress={() => navigation.navigate(Routes.DRIVER_EDIT_PROFILE)} />
             <MenuItem label="Segurança e biometria" onPress={() => navigation.navigate(Routes.DRIVER_EDIT_PROFILE)} />
             <MenuItem label="Notificações" onPress={() => navigation.navigate(Routes.DRIVER_NOTIFICATIONS)} />
+            <MenuItem label="Som de notificação" onPress={() => navigation.navigate(Routes.DRIVER_SOUND_GALLERY)} />
             <MenuItem label="Preferências de corridas" onPress={() => navigation.navigate(Routes.DRIVER_RIDES)} />
             <MenuItem label="Idioma" onPress={() => navigation.navigate(Routes.DRIVER_LANGUAGE)} />
             <MenuItem label="Sobre o TechDriver" onPress={() => navigation.navigate(Routes.DRIVER_ABOUT)} />
@@ -181,12 +184,13 @@ export default function ProfileScreen() {
 
       </ScrollView>
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
+    container: { flex: 1 },
     scroll: { paddingBottom: 16 },
 
     header: {

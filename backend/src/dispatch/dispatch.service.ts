@@ -7,7 +7,10 @@ import { DispatchModel } from './entities/dispatch-model.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
+import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { TrackingService } from '../tracking/tracking.service';
+import { haversineKm } from '../common/utils/haversine.util';
 
 export interface RequestingUser {
   sub?: string;
@@ -77,14 +80,19 @@ function modelosPadrao(tenantId: string | null): Partial<DispatchModel>[] {
 // TrackingService (ping recente), não via status do cadastro.
 const STATUS_APTOS = [MotoristaSatus.ATIVO];
 
-function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+// Split 2 — Card de Oferta de Corrida. Filtros reais aplicados em resolve()
+// antes de convocar qualquer motorista, funções puras pra serem testadas
+// isoladamente. Nenhum dos dois inventa categoria/serviço: ausência de
+// exigência (categoriaId nulo / serviceOptionIds vazio) nunca filtra ninguém
+// — mesma filosofia "honesta" do resto do motor de despacho.
+export function matchDriverCategories(driverCategoryIds: Set<string>, categoriaId?: string | null): boolean {
+  if (!categoriaId) return true;
+  return driverCategoryIds.has(categoriaId);
+}
+
+export function matchDriverServices(driverServiceOptionIds: Set<string>, requestedServiceOptionIds?: string[] | null): boolean {
+  if (!requestedServiceOptionIds || requestedServiceOptionIds.length === 0) return true;
+  return requestedServiceOptionIds.every((id) => driverServiceOptionIds.has(id));
 }
 
 export interface DispatchResolveParams {
@@ -92,6 +100,9 @@ export interface DispatchResolveParams {
   origemLat?: number | null;
   origemLng?: number | null;
   categoriaId?: string | null;
+  /** CustomService.id dos Serviços Personalizados solicitados (Split 2) — só
+   * convoca motoristas que possuem TODOS (ver matchDriverServices). */
+  serviceOptionIds?: string[] | null;
   /** Motoristas do tenant já em outra corrida ativa (calculado pelo chamador — evita
    * o DispatchModule precisar importar CorridasModule e criar um ciclo de módulos). */
   ocupados?: Set<string>;
@@ -111,6 +122,8 @@ export class DispatchService {
     @InjectRepository(DispatchCategoryRule) private readonly ruleRepo: Repository<DispatchCategoryRule>,
     @InjectRepository(DispatchModel) private readonly modelRepo: Repository<DispatchModel>,
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(Veiculo) private readonly veiculoRepo: Repository<Veiculo>,
+    @InjectRepository(DriverServiceOption) private readonly driverServiceOptionRepo: Repository<DriverServiceOption>,
     private readonly auditLogsService: AuditLogsService,
     private readonly trackingService: TrackingService,
   ) {}
@@ -161,7 +174,34 @@ export class DispatchService {
       where: { id: In([...posicaoPorMotorista.keys()]), tenantId: params.tenantId, status: In(STATUS_APTOS) },
     });
     const ocupados = params.ocupados ?? new Set<string>();
+    const candidatosIds = candidatosRepo.map((m) => m.id);
+
+    // Split 2 — Card de Oferta de Corrida: matchDriverCategories()/
+    // matchDriverServices(). Duas consultas em lote (não N+1) construindo um
+    // Set por motorista — categoria vem do veículo ATIVO vinculado
+    // (Veiculo.serviceCategoryId, mesma coluna preenchida no autocadastro),
+    // serviços vêm dos vínculos reais já homologados (driver_service_options).
+    const [veiculosAtivos, servicosVinculados] = candidatosIds.length > 0
+      ? await Promise.all([
+        this.veiculoRepo.find({ where: { motoristaId: In(candidatosIds), status: VeiculoStatus.ATIVO } }),
+        this.driverServiceOptionRepo.find({ where: { driverId: In(candidatosIds), active: true } }),
+      ])
+      : [[], []];
+    const categoriasPorMotorista = new Map<string, Set<string>>();
+    for (const v of veiculosAtivos) {
+      if (!v.serviceCategoryId) continue;
+      if (!categoriasPorMotorista.has(v.motoristaId)) categoriasPorMotorista.set(v.motoristaId, new Set());
+      categoriasPorMotorista.get(v.motoristaId)!.add(v.serviceCategoryId);
+    }
+    const servicosPorMotorista = new Map<string, Set<string>>();
+    for (const s of servicosVinculados) {
+      if (!servicosPorMotorista.has(s.driverId)) servicosPorMotorista.set(s.driverId, new Set());
+      servicosPorMotorista.get(s.driverId)!.add(s.serviceOptionId);
+    }
+
     const elegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
+      .filter((m) => matchDriverCategories(categoriasPorMotorista.get(m.id) ?? new Set(), params.categoriaId))
+      .filter((m) => matchDriverServices(servicosPorMotorista.get(m.id) ?? new Set(), params.serviceOptionIds))
       .map((m) => {
         const pos = posicaoPorMotorista.get(m.id)!;
         const distanciaKm =

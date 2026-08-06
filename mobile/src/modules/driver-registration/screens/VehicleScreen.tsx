@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Input } from '@shared/components/Input';
 import { Dropdown } from '@shared/components/Dropdown';
 import { StepHeader } from '@shared/components/StepHeader';
+import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { maskPlate } from '@shared/utils/masks';
 import { Routes } from '@navigation/routes';
@@ -18,8 +19,8 @@ import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
-    scroll: { flexGrow: 1, padding: 20, paddingBottom: 32 },
+    container: { flex: 1 },
+    scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP, paddingBottom: 32 },
     title: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 14 },
     titleAccent: { color: c.turquoise },
     section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 },
@@ -69,6 +70,7 @@ export default function VehicleScreen() {
   };
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
@@ -153,5 +155,6 @@ export default function VehicleScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </ScreenBackground>
   );
 }

@@ -1,10 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { DispatchService } from './dispatch.service';
+import { DispatchService, matchDriverCategories, matchDriverServices } from './dispatch.service';
 import { DispatchSettings } from './entities/dispatch-settings.entity';
 import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
 import { DispatchModel } from './entities/dispatch-model.entity';
 import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
+import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { TrackingService } from '../tracking/tracking.service';
 
@@ -17,6 +19,8 @@ const mockSettingsRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(
 const mockRuleRepo = { findOne: jest.fn() };
 const mockModelRepo = { find: jest.fn(), save: jest.fn(), create: jest.fn() };
 const mockMotoristaRepo = { find: jest.fn() };
+const mockVeiculoRepo = { find: jest.fn() };
+const mockDriverServiceOptionRepo = { find: jest.fn() };
 const mockAudit = { log: jest.fn() };
 const mockTracking = { getDriverPositions: jest.fn() };
 
@@ -35,6 +39,8 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
         { provide: getRepositoryToken(DispatchCategoryRule), useValue: mockRuleRepo },
         { provide: getRepositoryToken(DispatchModel), useValue: mockModelRepo },
         { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(Veiculo), useValue: mockVeiculoRepo },
+        { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
         { provide: AuditLogsService, useValue: mockAudit },
         { provide: TrackingService, useValue: mockTracking },
       ],
@@ -46,6 +52,8 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
     mockSettingsRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'settings-1', ...v }));
     mockSettingsRepo.create.mockImplementation((v: any) => v);
     mockRuleRepo.findOne.mockResolvedValue(null); // sem regra de categoria → usa método do tenant
+    mockVeiculoRepo.find.mockResolvedValue([]);
+    mockDriverServiceOptionRepo.find.mockResolvedValue([]);
   });
 
   it('não convoca ninguém quando nenhum motorista tem ping recente (realidade sem app mobile)', async () => {
@@ -153,5 +161,79 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
     const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-1' });
 
     expect(result.metodo).toBe('FAVORITO');
+  });
+
+  // Split 2 — Card de Oferta de Corrida: matchDriverCategories()/matchDriverServices().
+  describe('matchDriverCategories (função pura)', () => {
+    it('corrida sem categoria não filtra ninguém', () => {
+      expect(matchDriverCategories(new Set(), null)).toBe(true);
+    });
+    it('motorista com a categoria da corrida recebe', () => {
+      expect(matchDriverCategories(new Set(['cat-go', 'cat-plus', 'cat-black']), 'cat-go')).toBe(true);
+    });
+    it('motorista sem a categoria da corrida não recebe', () => {
+      expect(matchDriverCategories(new Set(['cat-suv']), 'cat-go')).toBe(false);
+    });
+  });
+
+  describe('matchDriverServices (função pura)', () => {
+    it('corrida sem serviços solicitados não filtra ninguém', () => {
+      expect(matchDriverServices(new Set(), [])).toBe(true);
+      expect(matchDriverServices(new Set(), undefined)).toBe(true);
+    });
+    it('motorista com TODOS os serviços solicitados recebe', () => {
+      expect(matchDriverServices(new Set(['pet', 'cadeirinha']), ['pet', 'cadeirinha'])).toBe(true);
+    });
+    it('motorista com apenas parte dos serviços solicitados não recebe', () => {
+      expect(matchDriverServices(new Set(['pet']), ['pet', 'cadeirinha'])).toBe(false);
+    });
+  });
+
+  describe('resolve() — filtro real de categoria e serviços aplicado antes de convocar', () => {
+    it('só convoca motorista cuja categoria do veículo bate com a da corrida', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd-go', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+        { driverId: 'd-suv', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d-go'), motorista('d-suv')]);
+      mockVeiculoRepo.find.mockResolvedValue([
+        { motoristaId: 'd-go', serviceCategoryId: 'cat-go', status: VeiculoStatus.ATIVO },
+        { motoristaId: 'd-suv', serviceCategoryId: 'cat-suv', status: VeiculoStatus.ATIVO },
+      ]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-go' });
+
+      expect(result.convocados).toEqual(['d-go']);
+    });
+
+    it('só convoca motorista que possui TODOS os Serviços Personalizados solicitados', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd-completo', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+        { driverId: 'd-parcial', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d-completo'), motorista('d-parcial')]);
+      mockDriverServiceOptionRepo.find.mockResolvedValue([
+        { driverId: 'd-completo', serviceOptionId: 'pet', active: true },
+        { driverId: 'd-completo', serviceOptionId: 'cadeirinha', active: true },
+        { driverId: 'd-parcial', serviceOptionId: 'pet', active: true },
+      ]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', serviceOptionIds: ['pet', 'cadeirinha'] });
+
+      expect(result.convocados).toEqual(['d-completo']);
+    });
+
+    it('isolamento multi-tenant: só considera veículos/serviços dos motoristas realmente candidatos (filtrados por tenant a montante)', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd-tenant-a', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d-tenant-a', { tenantId: 'tenant-A' })]);
+      mockVeiculoRepo.find.mockResolvedValue([{ motoristaId: 'd-tenant-a', serviceCategoryId: 'cat-go', status: VeiculoStatus.ATIVO }]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-go' });
+
+      expect(mockMotoristaRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tenantId: 'tenant-A' }) }));
+      expect(result.convocados).toEqual(['d-tenant-a']);
+    });
   });
 });

@@ -69,6 +69,25 @@ export class MotoristasController {
     return { success: true, ...result };
   }
 
+  // Rota de UM segmento — precisa vir ANTES de GET ':id' no registro, senão o
+  // Express casa "me" como se fosse um :id (mesmo achado real já documentado
+  // em CorridasController pra 'oferta-pendente'/'aceita-atual').
+  //
+  // Sem isso, o app do motorista não tinha nenhum jeito de saber o próprio
+  // Motorista.id/tenantId pra montar o payload de POST /tracking/location
+  // (que exige {driverId, tenantId} explícitos) enquanto só "Online"
+  // aguardando corrida — só descobria isso de carona em telas que já
+  // dependiam de uma corrida existir (oferta/aceita). Por isso o Home nunca
+  // reportava GPS sozinho, e o motor de despacho nunca via o motorista como
+  // candidato até ele já estar dentro de uma corrida.
+  @Get('me')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Perfil mínimo (id/tenantId) do motorista logado — pro app montar POST /tracking/location' })
+  async getMe(@CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.motoService.getMe(user.sub);
+    return { success: true, data };
+  }
+
   @Get(':id')
   @Roles(...MOTORISTA_MGMT_ROLES)
   @ApiOperation({ summary: 'Buscar motorista por ID' })
@@ -187,6 +206,14 @@ export class MotoristasController {
   async updateCategorias(@Param('id', ParseUUIDPipe) id: string, @Body() patch: Record<string, boolean>, @CurrentUser() user: RequestingUser) {
     const data = await this.motoService.updateEnabledCategories(id, patch, user);
     return { success: true, message: 'Categorias atualizadas', data };
+  }
+
+  @Get(':id/servicos-personalizados')
+  @Roles(...MOTORISTA_MGMT_ROLES)
+  @ApiOperation({ summary: 'Serviços Personalizados que o motorista selecionou no autocadastro (Etapa 05)' })
+  async getServicosPersonalizados(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.listServiceOptions(id, user);
+    return { success: true, data };
   }
 
   @Delete(':id')

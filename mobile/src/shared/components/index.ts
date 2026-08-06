@@ -11,3 +11,7 @@ export { default as MapRoadGrid } from './MapRoadGrid';
 export { default as Modal } from './Modal';
 
 export { default as SosButton } from './SosButton';
+
+export { default as ServiceIcon, resolveServiceIcon } from './ServiceIcon';
+
+export { default as ScreenBackground, LOGO_SAFE_TOP } from './ScreenBackground/ScreenBackground';

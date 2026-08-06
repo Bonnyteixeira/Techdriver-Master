@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { User, UserStatus } from '../users/entities/user.entity';
 import { Role } from '../roles/roles.enum';
 import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
@@ -11,6 +11,8 @@ import { ServiceCategory, VehicleType } from '../service-categories/entities/ser
 import { DriverBillingPlan, BillingType } from '../billing-plans/entities/driver-billing-plan.entity';
 import { Contract, ContractStatus } from '../contracts/entities/contract.entity';
 import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
+import { CustomService, CustomServiceDisponibilidade, CustomServiceStatus } from '../custom-services/entities/custom-service.entity';
+import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
 import { hashPassword } from '../common/utils/password.util';
 import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
 import { AuthService } from '../auth/auth.service';
@@ -41,6 +43,27 @@ export interface DriverRegistrationResult {
   motorista: Motorista;
 }
 
+export interface DriverServiceOptionDto {
+  id: string;
+  name: string;
+  description: string | null;
+  icon: string;
+  additionalValue: number | null;
+  pricingType: string | null;
+}
+
+function mapCustomServiceToOptionDto(s: CustomService): DriverServiceOptionDto {
+  const precificacao = s.config?.precificacao as { tipo?: string; valor?: number } | undefined;
+  return {
+    id: s.id,
+    name: s.nome,
+    description: s.descricao ?? null,
+    icon: s.icone,
+    additionalValue: precificacao?.valor ?? null,
+    pricingType: precificacao?.tipo ?? null,
+  };
+}
+
 @Injectable()
 export class DriverRegistrationService {
   constructor(
@@ -59,6 +82,22 @@ export class DriverRegistrationService {
 
   async listVehicleCategories(tenantId: string): Promise<ServiceCategory[]> {
     return this.dataSource.getRepository(ServiceCategory).find({ where: { tenantId, active: true }, order: { name: 'ASC' } });
+  }
+
+  // Etapa 05 — Serviços Personalizados (Pet Friendly, Cadeirinha, Ar
+  // Condicionado etc.) NÃO são hardcoded: reaproveita o catálogo real que a
+  // franquia já cadastra no Painel Master (backend/src/custom-services —
+  // mesma entidade CustomService/tabela custom_services), filtrado só pelo
+  // que se aplica a motorista. Nenhum registro fixo é criado por este código.
+  async listServiceOptions(tenantId: string): Promise<DriverServiceOptionDto[]> {
+    const servicos = await this.dataSource.getRepository(CustomService).find({
+      where: [
+        { tenantId, status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.MOTORISTA },
+        { tenantId, status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.AMBOS },
+      ],
+      order: { ordem: 'ASC' },
+    });
+    return servicos.map(mapCustomServiceToOptionDto);
   }
 
   async getContract(tenantId: string): Promise<Contract> {
@@ -103,6 +142,8 @@ export class DriverRegistrationService {
       const planoRepo = manager.getRepository(DriverBillingPlan);
       const contratoRepo = manager.getRepository(Contract);
       const tenantRepo = manager.getRepository(Tenant);
+      const customServiceRepo = manager.getRepository(CustomService);
+      const driverServiceOptionRepo = manager.getRepository(DriverServiceOption);
 
       if (await userRepo.findOne({ where: { email: dto.email } })) {
         throw new ConflictException('E-mail já cadastrado');
@@ -127,6 +168,26 @@ export class DriverRegistrationService {
 
       const contrato = await contratoRepo.findOne({ where: { id: dto.contractId, tenantId: dto.tenantId } });
       if (!contrato) throw new NotFoundException('Contrato inválido para esta operação');
+
+      // Etapa 05 — Serviços Personalizados (opcional). Cada id precisa
+      // pertencer ao tenant e continuar disponível para motorista — evita que
+      // um serviço de outra franquia, um já arquivado/desativado, ou um
+      // exclusivo de passageiro seja vinculado via payload manipulado.
+      const selectedServiceIds = dto.selectedServiceOptions ?? [];
+      let servicosSelecionados: CustomService[] = [];
+      if (selectedServiceIds.length > 0) {
+        servicosSelecionados = await customServiceRepo.find({
+          where: [
+            { id: In(selectedServiceIds), tenantId: dto.tenantId, status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.MOTORISTA },
+            { id: In(selectedServiceIds), tenantId: dto.tenantId, status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.AMBOS },
+          ],
+        });
+        const encontrados = new Set(servicosSelecionados.map((s) => s.id));
+        const invalidos = selectedServiceIds.filter((id) => !encontrados.has(id));
+        if (invalidos.length > 0) {
+          throw new BadRequestException('Um ou mais serviços personalizados selecionados são inválidos para esta operação.');
+        }
+      }
 
       const tiposObrigatorios = await tipoDocumentoRepo.find({ where: { tenantId: dto.tenantId, ativo: true, obrigatorio: true } });
       const enviados = new Set(dto.documents.map((d) => d.tipoDocumentoId));
@@ -201,6 +262,17 @@ export class DriverRegistrationService {
             arquivoBase64: doc.arquivoBase64,
             arquivoNome: doc.arquivoNome,
             status: DriverDocumentStatus.PENDENTE,
+          }),
+        );
+      }
+
+      for (const servico of servicosSelecionados) {
+        await driverServiceOptionRepo.save(
+          driverServiceOptionRepo.create({
+            tenantId: dto.tenantId,
+            driverId: savedMotorista.id,
+            serviceOptionId: servico.id,
+            active: true,
           }),
         );
       }

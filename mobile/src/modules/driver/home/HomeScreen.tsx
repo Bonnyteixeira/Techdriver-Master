@@ -10,6 +10,9 @@ import { useAppStore } from '@store/app.store';
 import DriverMenu from './DriverMenu';
 import HomeMap from './HomeMap';
 import HomeBottomSheet, { useDraggableSheet, MAX_TRANSLATE, PEEK_HEIGHT } from './HomeBottomSheet';
+import { useDriverStore } from '../store/driver.store';
+import { motoristaService } from '../services/motorista.service';
+import { useDriverLocationTracking } from '../rides/useDriverLocationTracking';
 
 // ─── Icon helpers ─────────────────────────────────────────────────────────────
 function HamburgerIcon() {
@@ -245,6 +248,37 @@ export default function HomeScreen() {
   const styles = createStyles(colors);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const { translateY, panHandlers } = useDraggableSheet();
+  const driverProfile = useDriverStore((s) => s.driverProfile);
+  const setDriverProfile = useDriverStore((s) => s.setDriverProfile);
+
+  // Busca o próprio perfil (id/tenantId) uma vez por sessão — é o que falta
+  // pro app conseguir montar POST /tracking/location sozinho enquanto só
+  // "Online" (antes disso, só descobria essas duas informações de carona em
+  // telas que já dependiam de uma corrida existir). Falha isolada não
+  // derruba a tela — só significa que o GPS ocioso não liga até a próxima
+  // tentativa (mesma filosofia usada em todo o resto do app).
+  useEffect(() => {
+    if (driverProfile) return;
+    motoristaService.getMe().then(setDriverProfile).catch(() => {});
+  }, [driverProfile, setDriverProfile]);
+
+  // Reporta GPS de verdade enquanto Online e aguardando corrida — mesmo hook
+  // já usado durante uma corrida aceita (useDriverLocationTracking), só que
+  // aqui sem `rideId` (não existe corrida ainda). Sem isso, DispatchService
+  // nunca via este motorista como candidato até ele já estar dentro de uma
+  // corrida — cada teste exigia inserir um ping manual direto no banco.
+  useDriverLocationTracking({
+    ativo: isOnline && !!driverProfile,
+    driverId: driverProfile?.id ?? null,
+    tenantId: driverProfile?.tenantId ?? null,
+    rideId: null,
+  });
+
+  // Split 2 — Card de Oferta de Corrida: a detecção/renderização real vive
+  // em DriverRideOfferOverlay (montado uma vez em AppNavigator, fora da
+  // pilha) — não aqui. Ver esse arquivo pro motivo (duas instâncias de
+  // useAudioPlayer quando HomeScreen e RidesScreen renderizavam cada uma o
+  // seu próprio card pra mesma oferta).
   // Segue o topo do sheet: recolhido, fica logo acima do peek; expandido,
   // sobe junto até ficar logo acima do topo do card aberto.
   const toggleTranslateY = useRef(Animated.subtract(translateY, MAX_TRANSLATE)).current;
@@ -346,8 +380,6 @@ export default function HomeScreen() {
       </HomeBottomSheet>
 
       <DriverMenu visible={menuOpen} onClose={closeMenu} />
-
-
     </View>
   );
 }

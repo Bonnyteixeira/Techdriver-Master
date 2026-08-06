@@ -16,6 +16,9 @@ export { lightTheme } from './themes/light';
 export { darkTheme } from './themes/dark';
 export { goldTheme } from './themes/gold';
 
+// Paleta fixa dos cards do fluxo operacional do motorista (não segue o tema ativo)
+export { rideFlowColors } from './rideFlowPalette';
+
 // Assets
 export { lightAssets, darkAssets, goldAssets } from './assets';
 

@@ -1,13 +1,13 @@
 import React from 'react';
-import { ImageBackground, StyleSheet, StatusBar, Text, TouchableOpacity, View } from 'react-native';
+import { Image, StyleSheet, StatusBar, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppStore } from '@store/app.store';
 import { Routes } from '@navigation/routes';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 
 export default function ProfileSelectionScreen() {
   const navigation = useNavigation<any>();
+  const { width, height } = useWindowDimensions();
   const { setPendingRole, setOnboardingDone } = useAppStore();
   const { theme, assets } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -18,55 +18,56 @@ export default function ProfileSelectionScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <View style={[styles.root, { width, height }]}>
       <StatusBar hidden translucent backgroundColor="transparent" />
-      <ImageBackground
+      <Image
         key={theme}
         source={assets.profile}
-        style={styles.background}
+        style={[styles.bg, { width, height }]}
         resizeMode="cover"
-      >
-        <View style={styles.overlay}>
-          <TouchableOpacity
-            style={[styles.button, styles.driverButton]}
-            activeOpacity={0.85}
-            onPress={() => chooseRole('driver')}
-          >
-            <Text style={styles.buttonText}>Sou Motorista</Text>
-          </TouchableOpacity>
+      />
 
-          <TouchableOpacity
-            style={[styles.button, styles.passengerButton]}
-            activeOpacity={0.85}
-            onPress={() => chooseRole('passenger')}
-          >
-            <Text style={[styles.buttonText, styles.passengerText]}>Sou Passageiro</Text>
-          </TouchableOpacity>
-        </View>
-      </ImageBackground>
+      <View style={styles.overlay}>
+        <TouchableOpacity
+          style={[styles.button, styles.driverButton]}
+          activeOpacity={0.85}
+          onPress={() => chooseRole('driver')}
+        >
+          <Text style={styles.buttonText}>Sou Motorista</Text>
+        </TouchableOpacity>
 
+        <TouchableOpacity
+          style={[styles.button, styles.passengerButton]}
+          activeOpacity={0.85}
+          onPress={() => chooseRole('passenger')}
+        >
+          <Text style={[styles.buttonText, styles.passengerText]}>Sou Passageiro</Text>
+        </TouchableOpacity>
+      </View>
 
-    </SafeAreaView>
+    </View>
   );
 }
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
-    background: { flex: 1, justifyContent: 'flex-end' },
+    root: { backgroundColor: c.authBg },
+    bg: { position: 'absolute', top: 0, left: 0 },
     overlay: {
-      paddingHorizontal: 32,
-      paddingTop: 20,
-      paddingBottom: 12,
-      marginBottom: 90,
+      position: 'absolute',
+      bottom: 90,
+      left: 32,
+      right: 32,
     },
     button: {
       borderRadius: 10,
       paddingVertical: 6,
       height: 36,
+      width: '82%',
+      alignSelf: 'center',
       alignItems: 'center',
       justifyContent: 'center',
-      marginBottom: 8,
+      marginBottom: 18,
     },
     driverButton: {
       backgroundColor: c.turquoise,

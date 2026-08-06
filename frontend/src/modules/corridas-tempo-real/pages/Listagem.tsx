@@ -88,7 +88,7 @@ const CorridasListagem: React.FC = () => {
       passageiroPorId.get(c.passageiroId)?.name ?? "—",
       c.motoristaId ? motoristaPorId.get(c.motoristaId)?.name ?? "—" : "—",
       c.origemEndereco, c.destinoEndereco,
-      c.distanciaKm?.toFixed(1) ?? "—",
+      c.distanciaKm != null ? Number(c.distanciaKm).toFixed(1) : "—",
       STATUS_LABEL[c.status],
     ]);
     const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
@@ -182,7 +182,7 @@ const CorridasListagem: React.FC = () => {
                   <td className="px-4 py-2.5 align-middle text-neutral-300">{veiculo ? CATEGORIA_LABEL[veiculo.categoria] : "—"}</td>
                   <td className="px-4 py-2.5 align-middle max-w-[160px] truncate text-neutral-400" title={c.origemEndereco}>{c.origemEndereco}</td>
                   <td className="px-4 py-2.5 align-middle max-w-[160px] truncate text-neutral-400" title={c.destinoEndereco}>{c.destinoEndereco}</td>
-                  <td className="px-4 py-2.5 align-middle text-neutral-400">{c.distanciaKm != null ? `${c.distanciaKm.toFixed(1)} km` : "—"}</td>
+                  <td className="px-4 py-2.5 align-middle text-neutral-400">{c.distanciaKm != null ? `${Number(c.distanciaKm).toFixed(1)} km` : "—"}</td>
                   <td className="px-4 py-2.5 align-middle"><CorridaStatusBadge status={c.status} /></td>
                   <td className="px-4 py-2.5 align-middle">
                     <DropdownMenu>

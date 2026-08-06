@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Radio } from "lucide-react";
 import { listarCorridas, Corrida, CorridaStatus } from "../../../../services/corridas.service";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
 import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
@@ -8,6 +8,7 @@ import { settingsService } from "../../../../services/settings.service";
 import { CorridasPageHeader, CorridasTopNav, CorridaStatusBadge } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCorridasRealtime } from "../../../../hooks/useCorridasRealtime";
 import CorridasFrotaMap from "../../components/CorridasFrotaMap";
 import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
 
@@ -55,10 +56,13 @@ const CorridasAoVivo: React.FC = () => {
     setLoading(true);
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
     carregar();
-    const t = setInterval(carregar, 15000);
-    return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rede.tenantId]);
+
+  // Item 04 — sem polling: reage a eventos reais de WebSocket (aceite,
+  // chegada, início, finalização, cancelamento etc.) em vez de recarregar a
+  // cada 15s independente de algo ter mudado.
+  useCorridasRealtime(carregar);
 
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);
   const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);
@@ -78,7 +82,7 @@ const CorridasAoVivo: React.FC = () => {
           <>
             <CorridasFrotaMap apiKey={apiKey} corridas={corridas} selecionadaId={selecionadaId} onSelect={(c) => setSelecionadaId(c.id)} />
             <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full border border-neutral-800 bg-neutral-950/90 px-3 py-1.5 text-xs text-neutral-300 backdrop-blur">
-              <RefreshCw size={12} className="animate-spin" style={{ animationDuration: "3s" }} /> Atualizando a cada 15s
+              <Radio size={12} className="text-emerald-400" /> Tempo real (WebSocket)
             </div>
           </>
         )}
@@ -109,7 +113,7 @@ const CorridasAoVivo: React.FC = () => {
                 <p className="mt-1 truncate text-xs text-neutral-400" title={c.origemEndereco}>De: {c.origemEndereco}</p>
                 <p className="truncate text-xs text-neutral-400" title={c.destinoEndereco}>Para: {c.destinoEndereco}</p>
                 <div className="mt-1.5 flex items-center justify-between text-[11px] text-neutral-500">
-                  <span>{c.distanciaKm != null ? `${c.distanciaKm.toFixed(1)} km` : "—"}</span>
+                  <span>{c.distanciaKm != null ? `${Number(c.distanciaKm).toFixed(1)} km` : "—"}</span>
                   <span>{c.duracaoMinutos != null ? `${c.duracaoMinutos} min` : "Tempo estimado indisponível"}</span>
                 </div>
               </button>

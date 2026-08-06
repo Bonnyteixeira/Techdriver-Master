@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 
 type Method = { id: string; type: 'pix' | 'bank'; label: string; sub: string; isDefault: boolean };
 
@@ -75,6 +76,7 @@ export default function PaymentsScreen() {
   };
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -157,12 +159,13 @@ export default function PaymentsScreen() {
 
       </ScrollView>
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
+    container: { flex: 1 },
     scroll: { paddingBottom: 16 },
 
     header: {

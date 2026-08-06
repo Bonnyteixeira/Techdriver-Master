@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 
 const VEHICLE = {
@@ -49,7 +50,7 @@ function InfoRow({ label, value, last }: { label: string; value: string; last?: 
 // ─── Main styles factory ──────────────────────────────────────────────────────
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
+    container: { flex: 1 },
     scroll: { paddingBottom: 16 },
 
     header: {
@@ -165,6 +166,7 @@ export default function VehicleInfoScreen() {
   const allApproved = DOCS.every((d) => d.status === 'approved');
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -286,5 +288,6 @@ export default function VehicleInfoScreen() {
       </ScrollView>
 
     </SafeAreaView>
+    </ScreenBackground>
   );
 }

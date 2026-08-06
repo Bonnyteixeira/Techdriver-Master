@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 
 type DocMeta = { title: string; guidelines: string[] };
@@ -101,6 +102,7 @@ export default function UploadDocumentScreen() {
   // ─── Done ───────────────────────────────────────────────────────────────────
   if (phase === 'done') {
     return (
+      <ScreenBackground>
       <SafeAreaView style={s.container}>
         <View style={s.header}>
           <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.7}>
@@ -129,12 +131,14 @@ export default function UploadDocumentScreen() {
 
 
       </SafeAreaView>
+      </ScreenBackground>
     );
   }
 
   // ─── Preview ─────────────────────────────────────────────────────────────────
   if (phase === 'preview' && imageUri) {
     return (
+      <ScreenBackground>
       <SafeAreaView style={s.container}>
         <View style={s.header}>
           <TouchableOpacity style={s.backBtn} onPress={handleRetry} activeOpacity={0.7}>
@@ -172,11 +176,13 @@ export default function UploadDocumentScreen() {
 
 
       </SafeAreaView>
+      </ScreenBackground>
     );
   }
 
   // ─── Select ──────────────────────────────────────────────────────────────────
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.7}>
@@ -233,12 +239,13 @@ export default function UploadDocumentScreen() {
 
 
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.authBg },
+  container: { flex: 1 },
   header: {
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 16, paddingVertical: 14,

@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 
 type Status = 'completed' | 'cancelled';
 type Filter = 'all' | Status;
@@ -61,6 +62,7 @@ export default function HistoryScreen() {
     }, 0);
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={st.container}>
       <View style={st.header}>
         <TouchableOpacity style={st.backBtn} onPress={() => navigation.goBack()}>
@@ -155,12 +157,13 @@ export default function HistoryScreen() {
         ))}
       </ScrollView>
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
+    container: { flex: 1 },
 
     header: {
       flexDirection: 'row', alignItems: 'center',

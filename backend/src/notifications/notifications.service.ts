@@ -24,8 +24,13 @@ export class NotificationsService {
     }
   }
 
-  async notifyNewRide(driverFcmToken: string, driverId: string, tenantId: string, rideId: string, origin: string): Promise<void> {
-    await this.sendPush(driverId, tenantId, 'Nova Corrida Disponível', `Partida: ${origin}`, driverFcmToken, { rideId, type: 'NEW_RIDE' });
+  // Split 2 — Card de Oferta de Corrida: disparado por CorridasService.create()
+  // pra cada motorista convocado pelo DispatchService.resolve(). `driverFcmToken`
+  // opcional de propósito — nem todo motorista tem token FCM ainda (mobile
+  // recém-ligado ao backend real); a notificação in-app sempre é criada
+  // (ver sendPush), o push é só um bônus quando o token existe.
+  async notifyNewRide(driverFcmToken: string | undefined, driverId: string, tenantId: string, rideId: string, origin: string): Promise<void> {
+    await this.sendPush(driverId, tenantId, 'Nova Solicitação de Corrida', 'Você recebeu uma nova solicitação.', driverFcmToken, { rideId, type: 'NEW_RIDE', origin });
   }
 
   async notifyRideAccepted(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string, driverName: string): Promise<void> {

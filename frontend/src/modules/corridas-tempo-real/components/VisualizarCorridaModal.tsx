@@ -1,12 +1,43 @@
 import React, { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
-import { buscarCorrida, Corrida } from "../../../services/corridas.service";
+import { buscarCorrida, Corrida, listarEventosCorrida, RideEvent } from "../../../services/corridas.service";
 import { buscarMotorista, Motorista } from "../../../services/motoristas.service";
 import { buscarVeiculo, Veiculo } from "../../../services/veiculos.service";
 import { settingsService } from "../../../services/settings.service";
+import { connectSocket, getSocket } from "../../../services/socket";
 import { CorridaStatusBadge } from "./shared";
 import CorridaTrajetoMap from "./CorridaTrajetoMap";
 import GlobalHelp from "../../../components/help/GlobalHelp";
+
+// Estados 01–09 do ciclo operacional, na ordem em que devem aparecer na
+// linha do tempo — mesmos 8 nomes emitidos por RideEventsService no backend.
+const EVENTO_LABEL: Record<string, string> = {
+  RIDE_ACCEPTED: "Corrida aceita",
+  DRIVER_EN_ROUTE: "Motorista a caminho",
+  DRIVER_ARRIVED: "Motorista chegou ao embarque",
+  WAITING_PASSENGER: "Aguardando passageiro",
+  RIDE_STARTED: "Corrida iniciada",
+  RIDE_IN_PROGRESS: "Corrida em andamento",
+  RIDE_FINISHING: "Chegando ao destino",
+  RIDE_COMPLETED: "Corrida finalizada",
+};
+
+const RideTimeline: React.FC<{ eventos: RideEvent[] }> = ({ eventos }) => {
+  if (eventos.length === 0) {
+    return <p className="text-sm text-neutral-500">Nenhum evento operacional registrado ainda para esta corrida.</p>;
+  }
+  return (
+    <ol className="space-y-3 border-l border-neutral-800 pl-4">
+      {eventos.map((ev) => (
+        <li key={ev.id} className="relative">
+          <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-emerald-500" />
+          <p className="text-sm font-medium text-neutral-200">{EVENTO_LABEL[ev.event] ?? ev.event}</p>
+          <p className="text-xs text-neutral-500">{new Date(ev.createdAt).toLocaleString("pt-BR")}</p>
+        </li>
+      ))}
+    </ol>
+  );
+};
 
 const InfoCard = ({ label, value, helpKey }: { label: string; value: React.ReactNode; helpKey?: string }) => (
   <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
@@ -36,9 +67,10 @@ const VisualizarCorridaModal: React.FC<VisualizarCorridaModalProps> = ({ corrida
   const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
   const [loading, setLoading] = useState(false);
+  const [eventos, setEventos] = useState<RideEvent[]>([]);
 
   useEffect(() => {
-    if (!corridaId) { setCorrida(null); setMotorista(null); setVeiculo(null); return; }
+    if (!corridaId) { setCorrida(null); setMotorista(null); setVeiculo(null); setEventos([]); return; }
     setLoading(true);
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
     buscarCorrida(corridaId)
@@ -51,6 +83,42 @@ const VisualizarCorridaModal: React.FC<VisualizarCorridaModalProps> = ({ corrida
       })
       .then(([m, v]) => { setMotorista(m); setVeiculo(v); })
       .finally(() => setLoading(false));
+    listarEventosCorrida(corridaId).then(setEventos).catch(() => setEventos([]));
+  }, [corridaId]);
+
+  // Linha do tempo ao vivo: entra na sala ride:<id> (mesma sala que o app do
+  // motorista usa) e escuta os 8 eventos operacionais reais — assim que um
+  // chega, acrescenta na lista e busca a corrida de novo (o status também
+  // pode ter mudado). Sem isso, a linha do tempo só refletiria o instante em
+  // que o modal foi aberto.
+  useEffect(() => {
+    if (!corridaId) return undefined;
+    const socket = connectSocket();
+    socket.emit("ride.join", { rideId: corridaId });
+
+    const eventos8 = [
+      "RIDE_ACCEPTED", "DRIVER_EN_ROUTE", "DRIVER_ARRIVED", "WAITING_PASSENGER",
+      "RIDE_STARTED", "RIDE_IN_PROGRESS", "RIDE_FINISHING", "RIDE_COMPLETED",
+    ];
+    const handlers = eventos8.map((nome) => {
+      const handler = (payload: any) => {
+        if (payload?.corridaId !== corridaId) return;
+        setEventos((prev) => [...prev, {
+          id: `${nome}-${payload.timestamp ?? Date.now()}`,
+          rideId: corridaId, tenantId: payload.tenantId ?? "", event: nome,
+          latitude: payload.latitude ?? null, longitude: payload.longitude ?? null,
+          metadata: payload, createdAt: payload.timestamp ?? new Date().toISOString(),
+        }]);
+        buscarCorrida(corridaId).then(setCorrida).catch(() => {});
+      };
+      getSocket().on(nome, handler);
+      return { nome, handler };
+    });
+
+    return () => {
+      socket.emit("ride.leave", { rideId: corridaId });
+      handlers.forEach(({ nome, handler }) => getSocket().off(nome, handler));
+    };
   }, [corridaId]);
 
   return (
@@ -93,9 +161,14 @@ const VisualizarCorridaModal: React.FC<VisualizarCorridaModalProps> = ({ corrida
             <Bloco title="Trajeto">
               <InfoCard label="Origem" value={corrida.origemEndereco} />
               <InfoCard label="Destino" value={corrida.destinoEndereco} />
-              <InfoCard label="Distância" value={corrida.distanciaKm != null ? `${corrida.distanciaKm.toFixed(1)} km` : "—"} helpKey="corridas.distancia" />
+              <InfoCard label="Distância" value={corrida.distanciaKm != null ? `${Number(corrida.distanciaKm).toFixed(1)} km` : "—"} helpKey="corridas.distancia" />
               <InfoCard label="Duração" value={corrida.duracaoMinutos != null ? `${corrida.duracaoMinutos} min` : "—"} helpKey="corridas.tempo" />
             </Bloco>
+
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-neutral-400">Linha do Tempo Operacional</h3>
+              <RideTimeline eventos={eventos} />
+            </div>
 
             <div>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-neutral-400">Mapa</h3>

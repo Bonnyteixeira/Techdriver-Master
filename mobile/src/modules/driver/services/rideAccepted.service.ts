@@ -1,0 +1,18 @@
+import { api } from '@core/api/axios';
+import { Endpoints } from '@core/api/endpoints';
+import { RideAcceptedDto, CorridaMensagemTexto } from '../types/rideAccepted.types';
+
+export const rideAcceptedService = {
+  // null = motorista Online sem corrida aceita em andamento (estado normal, não erro).
+  async getAtual(): Promise<RideAcceptedDto | null> {
+    const { data } = await api.get(Endpoints.CORRIDA_ACEITA_ATUAL);
+    return data.data;
+  },
+
+  // Card 02 — Mensagem Rápida. Unidirecional (motorista → passageiro): grava
+  // de verdade no backend, mas o Passageiro ainda não tem app/login pra
+  // receber (ver CLAUDE.md — próxima etapa).
+  async enviarMensagemRapida(corridaId: string, texto: CorridaMensagemTexto): Promise<void> {
+    await api.patch(Endpoints.CORRIDA_MENSAGEM_RAPIDA(corridaId), { texto });
+  },
+};

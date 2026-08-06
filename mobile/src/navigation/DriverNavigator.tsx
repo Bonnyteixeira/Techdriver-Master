@@ -11,6 +11,7 @@ export default function DriverNavigator() {
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name={Routes.DRIVER_HOME} component={HomeScreen} />
       <Stack.Screen name={Routes.DRIVER_RIDES} getComponent={() => require('@modules/driver/rides/RidesScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_SOUND_GALLERY} getComponent={() => require('@modules/driver/sounds/SoundGalleryScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RIDE_ACTIVE} getComponent={() => require('@modules/driver/rides/RideActiveScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RIDE_COMPLETED} getComponent={() => require('@modules/driver/rides/RideCompletedScreen').default} />
       <Stack.Screen name={Routes.DRIVER_NOTIFICATIONS} getComponent={() => require('@modules/driver/notifications/NotificationsScreen').default} />

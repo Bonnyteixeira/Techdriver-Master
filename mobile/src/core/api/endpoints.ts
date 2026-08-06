@@ -23,6 +23,7 @@ export const Endpoints = {
   DRIVER_REGISTER: '/drivers/register',
   DRIVER_REGISTRATION_DOCUMENT_TYPES: '/drivers/registration/document-types',
   DRIVER_REGISTRATION_VEHICLE_CATEGORIES: '/drivers/registration/vehicle-categories',
+  DRIVER_REGISTRATION_SERVICE_OPTIONS: '/drivers/registration/service-options',
   DRIVER_REGISTRATION_CONTRACT: '/drivers/registration/contract',
   DRIVER_REGISTRATION_MODALITIES: '/drivers/registration/billing-modalities',
 
@@ -32,6 +33,34 @@ export const Endpoints = {
   DRIVER_STATUS: '/drivers/me/status',
   DRIVER_CHARGING_MODEL: '/drivers/me/charging-model',
   DRIVER_ONLINE: '/drivers/me/online',
+
+  // Motoristas (backend real — ver backend/src/motoristas/motoristas.controller.ts;
+  // prefixo /motoristas, distinto do bloco "Driver" acima que aponta pra
+  // /drivers/me/* — scaffold antigo, sem rota real correspondente hoje).
+  MOTORISTA_ME: '/motoristas/me',
+
+  // Corridas (backend real — ver backend/src/corridas/corridas.controller.ts;
+  // distinto do bloco "Rides" abaixo, que aponta pra rotas /rides/* que não
+  // existem no backend real ainda)
+  CORRIDAS_OFERTA_PENDENTE: '/corridas/oferta-pendente',
+  CORRIDA_ACEITAR: (id: string) => `/corridas/${id}/aceitar`,
+  CORRIDA_RECUSAR: (id: string) => `/corridas/${id}/recusar`,
+  // Card 02 — Corrida Aceita
+  CORRIDA_ACEITA_ATUAL: '/corridas/aceita-atual',
+  CORRIDA_MENSAGEM_RAPIDA: (id: string) => `/corridas/${id}/mensagem-rapida`,
+
+  // Ciclo operacional completo (Estados 03–10, ver backend/src/corridas/corridas.controller.ts)
+  CORRIDA_STATUS: (id: string) => `/corridas/${id}/status`,
+  CORRIDA_INICIAR: (id: string) => `/corridas/${id}/iniciar`,
+  CORRIDA_FINALIZAR: (id: string) => `/corridas/${id}/finalizar`,
+  CORRIDA_CANCELAR: (id: string) => `/corridas/${id}/cancelar`,
+  CORRIDA_AVALIAR: (id: string) => `/corridas/${id}/avaliar`,
+  // Dinâmica de paradas — sub-estado de EM_ANDAMENTO (ver corrida.entity.ts)
+  CORRIDA_PARADA_CHEGAR: (id: string, index: number) => `/corridas/${id}/paradas/${index}/chegar`,
+  CORRIDA_PARADA_CONCLUIR: (id: string, index: number) => `/corridas/${id}/paradas/${index}/concluir`,
+
+  // Tracking (backend real — ver backend/src/tracking/tracking.controller.ts)
+  TRACKING_LOCATION: '/tracking/location',
 
   // Rides
   RIDES: '/rides',

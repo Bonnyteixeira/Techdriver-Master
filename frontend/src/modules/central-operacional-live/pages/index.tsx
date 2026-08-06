@@ -9,6 +9,7 @@ import { listarPosicoesMotoristas, DriverPosition } from "../../../services/trac
 import { settingsService } from "../../../services/settings.service";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { useCorridasRealtime } from "../../../hooks/useCorridasRealtime";
 import CentralLiveMap from "../components/CentralLiveMap";
 import CamadasPainel from "../components/CamadasPainel";
 import DetalhePainel from "../components/DetalhePainel";
@@ -17,8 +18,6 @@ import {
   CAMADAS_INICIAL, CamadasState, FILTROS_INICIAL, MapCorrida, MapMotorista, MapPassageiro,
   SelecaoMapa, StatusPassageiroLive, CategoriaCerca,
 } from "../components/types";
-
-const REFRESH_MS = 15000;
 
 const ATIVAS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 const ATIVAS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
@@ -76,23 +75,27 @@ const CentralOperacionalLive: React.FC = () => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
   }, []);
 
+  const carregar = () => {
+    Promise.all([
+      listarMotoristas({ tenantId: rede.tenantId, limit: 300 }),
+      listarPassageiros({ tenantId: rede.tenantId, limit: 300 }),
+      listarVeiculos({ tenantId: rede.tenantId, limit: 300 }),
+      listarCorridas({ tenantId: rede.tenantId, limit: 300 }),
+      cercasGeograficasService.list(rede.tenantId),
+      listarPosicoesMotoristas(rede.tenantId),
+    ]).then(([m, p, v, c, cer, pos]) => {
+      setMotoristas(m.data); setPassageiros(p.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer); setPosicoes(pos);
+    });
+  };
+
   useEffect(() => {
-    const carregar = () => {
-      Promise.all([
-        listarMotoristas({ tenantId: rede.tenantId, limit: 300 }),
-        listarPassageiros({ tenantId: rede.tenantId, limit: 300 }),
-        listarVeiculos({ tenantId: rede.tenantId, limit: 300 }),
-        listarCorridas({ tenantId: rede.tenantId, limit: 300 }),
-        cercasGeograficasService.list(rede.tenantId),
-        listarPosicoesMotoristas(rede.tenantId),
-      ]).then(([m, p, v, c, cer, pos]) => {
-        setMotoristas(m.data); setPassageiros(p.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer); setPosicoes(pos);
-      });
-    };
     carregar();
-    const t = setInterval(carregar, REFRESH_MS);
-    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rede.tenantId]);
+
+  // Item 04 — sem polling: reage a eventos reais de WebSocket em vez de
+  // recarregar a cada 15s.
+  useCorridasRealtime(carregar);
 
   const veiculoPorMotoristaId = useMemo(() => {
     const map = new Map<string, Veiculo>();
@@ -264,7 +267,7 @@ const CentralOperacionalLive: React.FC = () => {
           <p className="text-sm text-neutral-400">Centro de comando operacional em tempo real da rede TechDriver.</p>
         </div>
         <span className="inline-flex items-center gap-2 rounded-full border border-emerald-800/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300">
-          <Radio size={13} className="animate-pulse" /> Ao vivo · atualizado a cada 15s
+          <Radio size={13} className="animate-pulse" /> Ao vivo · WebSocket
         </span>
       </div>
 

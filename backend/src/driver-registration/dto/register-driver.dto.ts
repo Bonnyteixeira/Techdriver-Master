@@ -7,7 +7,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsSafeFileBase64 } from '../../common/validators/safe-file-base64.validator';
 
 // Wizard de autocadastro do motorista (app mobile) — corpo único de
-// POST /drivers/register, submetido no fim da Etapa 08 (Modalidade
+// POST /drivers/register, submetido no fim da Etapa 09 (Modalidade
 // Operacional) com tudo coletado nas etapas anteriores. Mesmo raciocínio do
 // CreateFranchiseOnboardingDto (master/dto/create-franchise-onboarding.dto.ts):
 // um só corpo, persistido numa única transação (DriverRegistrationService).
@@ -82,12 +82,20 @@ export class RegisterDriverDto {
   @IsArray() @ValidateNested({ each: true }) @Type(() => RegisterDriverDocumentDto)
   documents: RegisterDriverDocumentDto[];
 
-  // ─── Etapa 05 — Dados bancários ──────────────────────────────────────────
+  // ─── Etapa 05 — Serviços Personalizados (opcional) ──────────────────────
+  // CustomService.id (backend/src/custom-services) — catálogo 100% dinâmico
+  // por tenant, sem serviço fixo/hardcoded. Nenhum selecionado é um estado
+  // válido (motorista pode seguir sem oferecer nenhum serviço adicional).
+  @ApiPropertyOptional({ type: [String], description: 'CustomService.id retornados por GET /drivers/registration/service-options' })
+  @IsOptional() @IsArray() @IsUUID('4', { each: true })
+  selectedServiceOptions?: string[];
+
+  // ─── Etapa 06 — Dados bancários ──────────────────────────────────────────
   @ApiProperty({ type: RegisterDriverBankingDto })
   @ValidateNested() @Type(() => RegisterDriverBankingDto)
   banking: RegisterDriverBankingDto;
 
-  // ─── Etapa 06 — Credenciais ──────────────────────────────────────────────
+  // ─── Etapa 07 — Credenciais ──────────────────────────────────────────────
   // doc/SECURITY.md §6 (mesma política de CreateUserDto — qualquer conta com
   // login real segue a mesma régua, não existe um "tier" mais fraco pra motorista).
   @ApiProperty({ minLength: 12 })
@@ -98,14 +106,14 @@ export class RegisterDriverDto {
   })
   password: string;
 
-  // ─── Etapa 07 — Contrato de parceria ─────────────────────────────────────
+  // ─── Etapa 08 — Contrato de parceria ─────────────────────────────────────
   @ApiProperty({ description: 'Contract.id retornado por GET /drivers/registration/contract' })
   @IsUUID()
   contractId: string;
 
   @ApiProperty() @IsBoolean() contractAccepted: boolean;
 
-  // ─── Etapa 08 — Modalidade operacional ───────────────────────────────────
+  // ─── Etapa 09 — Modalidade operacional ───────────────────────────────────
   @ApiProperty({ description: 'DriverBillingPlan.id — uma das modalidades habilitadas retornadas por GET /drivers/registration/billing-modalities' })
   @IsUUID()
   billingPlanId: string;

@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { maskPhone, maskDate } from '@shared/utils/masks';
 import { Routes } from '@navigation/routes';
 
@@ -101,6 +102,7 @@ export default function EditProfileScreen() {
   };
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -184,12 +186,13 @@ export default function EditProfileScreen() {
 
 
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.authBg },
+  container: { flex: 1 },
 
   header: {
     flexDirection: 'row', alignItems: 'center',

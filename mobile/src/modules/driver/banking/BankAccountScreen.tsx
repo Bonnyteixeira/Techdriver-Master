@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, Keyboa
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 
 const BANKS = [
@@ -92,6 +93,7 @@ export default function BankAccountScreen() {
   };
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -209,12 +211,13 @@ export default function BankAccountScreen() {
 
 
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.authBg },
+  container: { flex: 1 },
   scroll: { paddingBottom: 40 },
 
   header: {

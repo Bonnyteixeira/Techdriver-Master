@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Corrida } from './entities/corrida.entity';
+import { CorridaMensagem } from './entities/corrida-mensagem.entity';
 import { CorridaAgendada } from './entities/corrida-agendada.entity';
 import { Ocorrencia } from './entities/ocorrencia.entity';
 import { CorridasService } from './corridas.service';
@@ -13,22 +14,39 @@ import { OcorrenciasService } from './ocorrencias.service';
 import { OcorrenciasController } from './ocorrencias.controller';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import { Veiculo } from '../veiculos/entities/veiculo.entity';
+import { ServiceCategory } from '../service-categories/entities/service-category.entity';
+import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { PricingRulesModule } from '../pricing-rules/pricing-rules.module';
 import { BillingPlansModule } from '../billing-plans/billing-plans.module';
 import { MotoristasModule } from '../motoristas/motoristas.module';
 import { PassageirosModule } from '../passageiros/passageiros.module';
 import { DispatchModule } from '../dispatch/dispatch.module';
 import { DynamicFaresModule } from '../dynamic-fares/dynamic-fares.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { TrackingModule } from '../tracking/tracking.module';
+import { EventsModule } from '../events/events.module';
+import { RideEventsModule } from '../ride-events/ride-events.module';
+import { WalletsModule } from '../wallets/wallets.module';
+import { OperationalRulesModule } from '../operational-rules/operational-rules.module';
+import { SettingsModule } from '../settings/settings.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, Motorista, Passageiro, CorridaAgendada, Ocorrencia]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia]),
     PricingRulesModule,
     BillingPlansModule,
     MotoristasModule,
     PassageirosModule,
     DispatchModule,
     DynamicFaresModule,
+    NotificationsModule,
+    TrackingModule,
+    EventsModule,
+    RideEventsModule,
+    WalletsModule,
+    OperationalRulesModule,
+    SettingsModule,
   ],
   controllers: [CorridasController, CorridasAgendadasController, OcorrenciasController],
   providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService],

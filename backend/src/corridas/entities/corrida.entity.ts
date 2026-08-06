@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { decimalTransformer } from '../../common/utils/decimal.transformer';
 
 export enum CorridaStatus {
   SOLICITADA = 'SOLICITADA',
@@ -32,6 +33,9 @@ export enum CancelamentoMotivo {
   TEMPO_ESGOTADO = 'TEMPO_ESGOTADO',
   PROBLEMA_TECNICO = 'PROBLEMA_TECNICO',
   MOTORISTA_NAO_ENCONTRADO = 'MOTORISTA_NAO_ENCONTRADO',
+  // Estado 05 (Aguardando Passageiro) — motorista esperou o tempo configurado
+  // pela franquia (default 5min) e o passageiro não apareceu no embarque.
+  PASSAGEIRO_AUSENTE = 'PASSAGEIRO_AUSENTE',
 }
 
 @Entity('corridas')
@@ -69,43 +73,60 @@ export class Corrida {
   @Column({ name: 'origem_endereco' })
   origemEndereco: string;
 
-  @Column({ name: 'origem_lat', type: 'decimal', precision: 10, scale: 7, nullable: true })
+  @Column({ name: 'origem_lat', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
   origemLat: number;
 
-  @Column({ name: 'origem_lng', type: 'decimal', precision: 10, scale: 7, nullable: true })
+  @Column({ name: 'origem_lng', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
   origemLng: number;
 
   // Destino
   @Column({ name: 'destino_endereco' })
   destinoEndereco: string;
 
-  @Column({ name: 'destino_lat', type: 'decimal', precision: 10, scale: 7, nullable: true })
+  @Column({ name: 'destino_lat', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
   destinoLat: number;
 
-  @Column({ name: 'destino_lng', type: 'decimal', precision: 10, scale: 7, nullable: true })
+  @Column({ name: 'destino_lng', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
   destinoLng: number;
 
+  // Paradas intermediárias — hoje nenhum fluxo (passageiro/dispatch/pricing)
+  // preenche o array em si; existe pra Tela de Oferta do motorista já saber
+  // exibir a seção condicionalmente quando o pedido do passageiro passar a
+  // suportar paradas. `chegadaAt`/`concluidaAt` (por item) são o sub-estado
+  // real da dinâmica de paradas durante EM_ANDAMENTO — não é um CorridaStatus
+  // novo (isso quebraria LIFECYCLE_ORDER/OCUPADO_STATUSES em
+  // CorridasService/TrackingService), é o mesmo espírito de
+  // `waitingStartedAt` já ser um sub-estado dentro de MOTORISTA_CHEGOU.
+  @Column({ type: 'jsonb', nullable: true })
+  paradas: { endereco: string; lat: number; lng: number; zonaEnteradaAt?: string | null; chegadaAt?: string | null; concluidaAt?: string | null }[] | null;
+
+  // Observação livre do passageiro no momento do pedido — não confundir com
+  // `comentarioPassageiro` abaixo, que é escrito pelo MOTORISTA ao avaliar o
+  // passageiro após a corrida finalizar (sentido oposto, momento oposto).
+  @Column({ name: 'observacao_passageiro', type: 'text', nullable: true })
+  observacaoPassageiro: string | null;
+
   // Métricas
-  @Column({ name: 'distancia_km', type: 'decimal', precision: 8, scale: 2, nullable: true })
+  @Column({ name: 'distancia_km', type: 'decimal', precision: 8, scale: 2, nullable: true, transformer: decimalTransformer })
   distanciaKm: number;
 
   @Column({ name: 'duracao_minutos', nullable: true })
   duracaoMinutos: number;
 
   // Financeiro
-  @Column({ name: 'tarifa_base', type: 'decimal', precision: 10, scale: 2, nullable: true })
+  @Column({ name: 'tarifa_base', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   tarifaBase: number;
 
-  @Column({ name: 'tarifa_dinamica_multiplicador', type: 'decimal', precision: 4, scale: 2, default: 1 })
+  @Column({ name: 'tarifa_dinamica_multiplicador', type: 'decimal', precision: 4, scale: 2, default: 1, transformer: decimalTransformer })
   tarifaDinamicaMultiplicador: number;
 
-  @Column({ name: 'valor_total', type: 'decimal', precision: 10, scale: 2, nullable: true })
+  @Column({ name: 'valor_total', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   valorTotal: number;
 
-  @Column({ name: 'comissao_plataforma', type: 'decimal', precision: 10, scale: 2, nullable: true })
+  @Column({ name: 'comissao_plataforma', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   comissaoPlataforma: number;
 
-  @Column({ name: 'valor_motorista', type: 'decimal', precision: 10, scale: 2, nullable: true })
+  @Column({ name: 'valor_motorista', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   valorMotorista: number;
 
   @Column({ name: 'pagamento_metodo', type: 'enum', enum: PagamentoMetodo, nullable: true })
@@ -115,10 +136,10 @@ export class Corrida {
   pagamentoStatus: PagamentoStatus;
 
   // Avaliações
-  @Column({ name: 'rating_passageiro', type: 'decimal', precision: 2, scale: 1, nullable: true })
+  @Column({ name: 'rating_passageiro', type: 'decimal', precision: 2, scale: 1, nullable: true, transformer: decimalTransformer })
   ratingPassageiro: number;
 
-  @Column({ name: 'rating_motorista', type: 'decimal', precision: 2, scale: 1, nullable: true })
+  @Column({ name: 'rating_motorista', type: 'decimal', precision: 2, scale: 1, nullable: true, transformer: decimalTransformer })
   ratingMotorista: number;
 
   @Column({ name: 'comentario_passageiro', nullable: true })
@@ -141,6 +162,73 @@ export class Corrida {
 
   @Column({ name: 'motoristas_convocados', type: 'jsonb', nullable: true })
   motoristasConvocados: string[] | null;
+
+  // Serviços Personalizados solicitados pelo passageiro (Split 2 — Card de
+  // Oferta de Corrida). Aponta para o mesmo catálogo real já usado no
+  // autocadastro do motorista (CustomService/custom_services, ver
+  // backend/src/custom-services e backend/src/motoristas/entities/
+  // driver-service-option.entity.ts) — nenhum catálogo novo criado.
+  // DispatchService.resolve() só convoca motoristas que possuem TODOS os
+  // ids aqui (matchDriverServices).
+  @Column({ name: 'service_option_ids', type: 'jsonb', nullable: true })
+  serviceOptionIds: string[] | null;
+
+  // Card 02 — Corrida Aceita. Posição real do motorista no momento do aceite
+  // (best-effort, enviada pelo app junto de PATCH /corridas/:id/aceitar).
+  @Column({ name: 'aceito_lat', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
+  aceitoLat: number | null;
+
+  @Column({ name: 'aceito_lng', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
+  aceitoLng: number | null;
+
+  // Preparação pro Card 03 (detecção de chegada) — calculados em
+  // TrackingService.updateLocation() ao comparar a posição real do motorista
+  // com origemLat/Lng (100m/50m). Preenchidos, mas nenhuma tela ainda exibe:
+  // escopo explícito desta etapa é só preparar, não mostrar.
+  @Column({ name: 'arrival_zone_entered_at', nullable: true })
+  arrivalZoneEnteredAt: Date | null;
+
+  @Column({ name: 'ready_for_arrival_at', nullable: true })
+  readyForArrivalAt: Date | null;
+
+  // Estado 04 — Cheguei ao Local. Momento/posição REAIS da confirmação de
+  // chegada (botão "CHEGUEI"), distintos de arrivalZoneEnteredAt/
+  // readyForArrivalAt acima (que só marcam a "zona" de 100m/50m, sem ação do
+  // motorista). Preenchidos por CorridasService.atualizarStatus() ao
+  // transicionar para MOTORISTA_CHEGOU.
+  @Column({ name: 'arrived_at', nullable: true })
+  arrivedAt: Date | null;
+
+  @Column({ name: 'arrived_lat', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
+  arrivedLat: number | null;
+
+  @Column({ name: 'arrived_lng', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
+  arrivedLng: number | null;
+
+  // Estado 05 — Aguardando Passageiro. Início do contador de espera (mesmo
+  // instante de arrivedAt, campo próprio pra nunca reaproveitar o significado
+  // de "chegou" pra também significar "começou a esperar" caso um dia
+  // deixem de coincidir).
+  @Column({ name: 'waiting_started_at', nullable: true })
+  waitingStartedAt: Date | null;
+
+  // Estado 08 — Chegada ao Destino. Mesma técnica de zona (100m/50m) já usada
+  // pro embarque (arrivalZoneEnteredAt/readyForArrivalAt), agora comparando
+  // contra destinoLat/Lng em vez de origemLat/Lng — calculado em
+  // TrackingService durante EM_ANDAMENTO.
+  @Column({ name: 'destino_zone_entered_at', nullable: true })
+  destinoZoneEnteredAt: Date | null;
+
+  @Column({ name: 'destino_ready_at', nullable: true })
+  destinoReadyAt: Date | null;
+
+  // Estado 05/09 — taxa de espera acumulada (se habilitada pela franquia) e
+  // pedágios informados pelo motorista, somados ao financeiro em finalizar().
+  @Column({ name: 'taxa_espera', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  taxaEspera: number | null;
+
+  @Column({ name: 'pedagios', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  pedagios: number | null;
 
   // Timestamps do ciclo de vida
   @Column({ name: 'aceito_at', nullable: true })

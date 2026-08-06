@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Animated } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 
 const TIPS = [
@@ -93,6 +94,7 @@ export default function SOSScreen() {
   const handleCancel = () => setActivated(false);
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.7}>
@@ -175,6 +177,7 @@ export default function SOSScreen() {
 
 
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
@@ -205,7 +208,7 @@ function createPbStyles(c: ThemeColors) {
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
+    container: { flex: 1 },
     scroll: { paddingBottom: 16 },
 
     header: {

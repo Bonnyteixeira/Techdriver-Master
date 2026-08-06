@@ -49,6 +49,10 @@ const ConfiguracoesCorridas: React.FC = () => {
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tempo Máximo de Espera (min)</label>
               <NumberInput decimal={false} value={config.tempoMaximoEsperaMinutos} onChange={(n) => update("tempoMaximoEsperaMinutos", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
             </div>
+            <div className="space-y-1.5">
+              <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Card de Corrida Aceita — Duração (seg)</label>
+              <NumberInput decimal={false} value={config.tempoCardAceitoSegundos} onChange={(n) => update("tempoCardAceitoSegundos", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+            </div>
             <CheckRow label="Cancelamento Automático" checked={config.cancelamentoAutomatico} onChange={(v) => update("cancelamentoAutomatico", v)} />
           </div>
         </SectionCard>

@@ -38,8 +38,16 @@ export class DriverRegistrationController {
     return { success: true, data };
   }
 
+  @Get('drivers/registration/service-options')
+  @ApiOperation({ summary: 'Etapa 05 — Serviços Personalizados disponíveis para motorista, cadastrados pelo tenant (100% dinâmico, sem catálogo fixo)' })
+  @ApiQuery({ name: 'tenantId', required: true })
+  async serviceOptions(@Query('tenantId') tenantId: string) {
+    const data = await this.svc.listServiceOptions(tenantId);
+    return { success: true, data };
+  }
+
   @Get('drivers/registration/contract')
-  @ApiOperation({ summary: 'Etapa 07 — contrato de parceria vigente do tenant' })
+  @ApiOperation({ summary: 'Etapa 08 — contrato de parceria vigente do tenant' })
   @ApiQuery({ name: 'tenantId', required: true })
   async contract(@Query('tenantId') tenantId: string) {
     const data = await this.svc.getContract(tenantId);
@@ -47,7 +55,7 @@ export class DriverRegistrationController {
   }
 
   @Get('drivers/registration/billing-modalities')
-  @ApiOperation({ summary: 'Etapa 08 — modalidades operacionais habilitadas pelo tenant' })
+  @ApiOperation({ summary: 'Etapa 09 — modalidades operacionais habilitadas pelo tenant' })
   @ApiQuery({ name: 'tenantId', required: true })
   async billingModalities(@Query('tenantId') tenantId: string) {
     const { flags, plans } = await this.svc.listBillingModalities(tenantId);
@@ -56,7 +64,7 @@ export class DriverRegistrationController {
 
   @Post('drivers/register')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @ApiOperation({ summary: 'Finaliza o autocadastro (Etapa 08→09) — cria User+Motorista+Veiculo+Documentos e já retorna sessão logada' })
+  @ApiOperation({ summary: 'Finaliza o autocadastro (Etapa 09→10) — cria User+Motorista+Veiculo+Documentos+Serviços e já retorna sessão logada' })
   async register(@Body() dto: RegisterDriverDto, @Req() req: Request) {
     const data = await this.svc.register(dto, req.ip);
     return { success: true, message: 'Cadastro enviado com sucesso', data };

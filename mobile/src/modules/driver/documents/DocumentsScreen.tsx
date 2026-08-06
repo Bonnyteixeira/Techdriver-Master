@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 
 type DocStatus = 'approved' | 'pending' | 'rejected' | 'empty';
@@ -98,6 +99,7 @@ export default function DocumentsScreen() {
     reqDone === required.length ? 'approved' : 'empty';
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -223,12 +225,13 @@ export default function DocumentsScreen() {
 
 
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.authBg },
+    container: { flex: 1 },
     scroll: { paddingBottom: 16 },
 
     header: {

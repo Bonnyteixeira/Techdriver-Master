@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StepHeader } from '@shared/components/StepHeader';
 import { Checkbox } from '@shared/components/Checkbox';
+import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
@@ -13,9 +14,9 @@ import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
+    container: { flex: 1 },
     wrap: { flex: 1 },
-    headerWrap: { paddingHorizontal: 20, paddingTop: 6 },
+    headerWrap: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP },
     title: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 8 },
     titleAccent: { color: c.turquoise },
     section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 },
@@ -81,6 +82,7 @@ export default function ContractScreen() {
   };
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={styles.container}>
       <View style={styles.wrap}>
         <View style={styles.headerWrap}>
@@ -135,5 +137,6 @@ export default function ContractScreen() {
         )}
       </View>
     </SafeAreaView>
+    </ScreenBackground>
   );
 }

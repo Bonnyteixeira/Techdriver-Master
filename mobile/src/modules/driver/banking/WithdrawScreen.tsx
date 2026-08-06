@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView } from 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 
 const BALANCE = 842.75;
@@ -35,6 +36,7 @@ export default function WithdrawScreen() {
 
   if (phase === 'done') {
     return (
+      <ScreenBackground>
       <SafeAreaView style={s.container}>
         <View style={s.header}>
           <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -62,11 +64,13 @@ export default function WithdrawScreen() {
         </View>
 
       </SafeAreaView>
+      </ScreenBackground>
     );
   }
 
   if (phase === 'confirm') {
     return (
+      <ScreenBackground>
       <SafeAreaView style={s.container}>
         <View style={s.header}>
           <TouchableOpacity style={s.backBtn} onPress={() => setPhase('form')}>
@@ -132,10 +136,12 @@ export default function WithdrawScreen() {
         </ScrollView>
 
       </SafeAreaView>
+      </ScreenBackground>
     );
   }
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -225,12 +231,13 @@ export default function WithdrawScreen() {
       </ScrollView>
 
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.authBg },
+  container: { flex: 1 },
   scroll: { paddingBottom: 16 },
 
   header: {

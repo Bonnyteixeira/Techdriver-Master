@@ -1,0 +1,192 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getDataSourceToken } from '@nestjs/typeorm';
+import { BadRequestException } from '@nestjs/common';
+import { DriverRegistrationService } from './driver-registration.service';
+import { User } from '../users/entities/user.entity';
+import { Veiculo } from '../veiculos/entities/veiculo.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { DriverDocument } from '../motoristas/entities/driver-document.entity';
+import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
+import { ServiceCategory, VehicleType } from '../service-categories/entities/service-category.entity';
+import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan.entity';
+import { Contract } from '../contracts/entities/contract.entity';
+import { Tenant, TenantStatus, TenantType } from '../tenants/entities/tenant.entity';
+import { CustomService, CustomServiceDisponibilidade, CustomServiceStatus } from '../custom-services/entities/custom-service.entity';
+import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
+import { AuthService } from '../auth/auth.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { RegisterDriverDto, Sexo, TipoChavePix, TipoContaBancaria } from './dto/register-driver.dto';
+
+// Etapa 05 do wizard (Serviços Personalizados) — cobre: (1) listagem filtrada
+// por tenant e disponibilidade (nunca hardcoded, sempre do catálogo real
+// CustomService/custom_services já usado pelo Painel Master), (2) persistência
+// do vínculo motorista x serviço no autocadastro, (3) rejeição de ids
+// inválidos/de outro tenant (payload manipulado).
+
+const petFriendlyTenantA: Partial<CustomService> = {
+  id: 'svc-pet', tenantId: 'tenant-A', nome: 'Pet Friendly', descricao: 'Transporte de animais domésticos',
+  icone: 'PawPrint', status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.MOTORISTA,
+  config: { precificacao: { tipo: 'FIXO', valor: 5 } },
+};
+
+const bagagemExtraTenantB: Partial<CustomService> = {
+  id: 'svc-bagagem', tenantId: 'tenant-B', nome: 'Bagagem Extra', descricao: null,
+  icone: 'Luggage', status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.AMBOS,
+  config: { precificacao: { tipo: 'FIXO', valor: 6 } },
+};
+
+const mockCustomServiceRepo = { find: jest.fn() };
+const mockDataSource = { getRepository: jest.fn(), transaction: jest.fn() };
+const mockAuthService = { issueTokensForUser: jest.fn() };
+const mockAuditLogsService = { log: jest.fn() };
+
+describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', () => {
+  let service: DriverRegistrationService;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DriverRegistrationService,
+        { provide: getDataSourceToken(), useValue: mockDataSource },
+        { provide: AuthService, useValue: mockAuthService },
+        { provide: AuditLogsService, useValue: mockAuditLogsService },
+      ],
+    }).compile();
+
+    service = module.get(DriverRegistrationService);
+    jest.clearAllMocks();
+    mockDataSource.getRepository.mockImplementation((entity: any) => (entity === CustomService ? mockCustomServiceRepo : undefined));
+  });
+
+  describe('listServiceOptions', () => {
+    it('busca só serviços ATIVOS disponíveis para MOTORISTA/AMBOS do tenant informado — nunca hardcoded', async () => {
+      mockCustomServiceRepo.find.mockResolvedValue([petFriendlyTenantA]);
+
+      const result = await service.listServiceOptions('tenant-A');
+
+      expect(mockCustomServiceRepo.find).toHaveBeenCalledWith(expect.objectContaining({
+        where: [
+          expect.objectContaining({ tenantId: 'tenant-A', status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.MOTORISTA }),
+          expect.objectContaining({ tenantId: 'tenant-A', status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.AMBOS }),
+        ],
+      }));
+      expect(result).toEqual([{
+        id: 'svc-pet', name: 'Pet Friendly', description: 'Transporte de animais domésticos',
+        icon: 'PawPrint', additionalValue: 5, pricingType: 'FIXO',
+      }]);
+    });
+
+    it('isolamento multi-tenant: franquia A nunca vê serviço cadastrado pela franquia B', async () => {
+      mockCustomServiceRepo.find.mockImplementation(({ where }: any) => {
+        const tenantId = where[0].tenantId;
+        return Promise.resolve([petFriendlyTenantA, bagagemExtraTenantB].filter((s) => s.tenantId === tenantId));
+      });
+
+      const resultA = await service.listServiceOptions('tenant-A');
+      const resultB = await service.listServiceOptions('tenant-B');
+
+      expect(resultA.map((s) => s.name)).toEqual(['Pet Friendly']);
+      expect(resultB.map((s) => s.name)).toEqual(['Bagagem Extra']);
+    });
+
+    it('tenant sem nenhum serviço cadastrado retorna lista vazia (sem fallback fictício)', async () => {
+      mockCustomServiceRepo.find.mockResolvedValue([]);
+      const result = await service.listServiceOptions('tenant-sem-servicos');
+      expect(result).toEqual([]);
+    });
+  });
+
+  describe('register — persistência dos serviços selecionados', () => {
+    const baseDto = (overrides: Partial<RegisterDriverDto> = {}): RegisterDriverDto => ({
+      tenantId: 'tenant-A',
+      name: 'Motorista Teste',
+      email: 'motorista@test.com',
+      phone: '11999999999',
+      cpf: '52998224725', // CPF válido (checksum)
+      birthDate: '1990-01-01',
+      sexo: Sexo.MASCULINO,
+      vehicle: { marca: 'Fiat', modelo: 'Uno', ano: 2020, cor: 'Branco', placa: 'ABC1D23', serviceCategoryId: 'cat-1' },
+      documents: [],
+      banking: { bank: 'Banco X', agency: '0001', account: '12345', accountType: TipoContaBancaria.CORRENTE, pixKeyType: TipoChavePix.CPF, pixKeyValue: '52998224725' },
+      password: 'SenhaForte@123',
+      contractId: 'contract-1',
+      contractAccepted: true,
+      billingPlanId: 'plan-1',
+      ...overrides,
+    } as RegisterDriverDto);
+
+    function buildManagerMock() {
+      const savedMotorista = { id: 'motorista-1', name: 'Motorista Teste' };
+      const savedUser = { id: 'user-1', email: 'motorista@test.com' };
+      const driverServiceOptionRepo = { create: jest.fn((v: any) => v), save: jest.fn((v: any) => Promise.resolve({ id: 'dso-1', ...v })) };
+
+      const repos = {
+        user: { findOne: jest.fn().mockResolvedValue(null), create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue(savedUser) },
+        veiculo: { create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue({ id: 'veiculo-1' }) },
+        motorista: { findOne: jest.fn().mockResolvedValue(null), create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue(savedMotorista) },
+        documento: { create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue({}) },
+        tipoDocumento: { find: jest.fn().mockResolvedValue([]) },
+        categoria: { findOne: jest.fn().mockResolvedValue({ id: 'cat-1', vehicleType: VehicleType.CARRO }) },
+        plano: { findOne: jest.fn().mockResolvedValue({ id: 'plan-1' }) },
+        contrato: { findOne: jest.fn().mockResolvedValue({ id: 'contract-1' }) },
+        tenant: { findOne: jest.fn().mockResolvedValue({ id: 'tenant-A', city: 'Catanduva', state: 'SP', status: TenantStatus.ATIVO, tenantType: TenantType.FRANQUIA }) },
+        customService: { find: jest.fn().mockResolvedValue([petFriendlyTenantA]) },
+        driverServiceOption: driverServiceOptionRepo,
+      };
+
+      const manager = {
+        getRepository: (entity: any) => {
+          switch (entity) {
+            case User: return repos.user;
+            case Veiculo: return repos.veiculo;
+            case Motorista: return repos.motorista;
+            case DriverDocument: return repos.documento;
+            case DriverDocumentType: return repos.tipoDocumento;
+            case ServiceCategory: return repos.categoria;
+            case DriverBillingPlan: return repos.plano;
+            case Contract: return repos.contrato;
+            case Tenant: return repos.tenant;
+            case CustomService: return repos.customService;
+            case DriverServiceOption: return repos.driverServiceOption;
+            default: throw new Error('entidade inesperada no mock de transação');
+          }
+        },
+      };
+      return { manager, repos, savedMotorista, savedUser, driverServiceOptionRepo };
+    }
+
+    beforeEach(() => {
+      mockAuthService.issueTokensForUser.mockResolvedValue({ access_token: 'at', refresh_token: 'rt' });
+    });
+
+    it('cria um vínculo driver_service_options por serviço selecionado, escopado ao tenant do motorista', async () => {
+      const { manager, driverServiceOptionRepo } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+      await service.register(baseDto({ selectedServiceOptions: ['svc-pet'] }));
+
+      expect(driverServiceOptionRepo.save).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: 'tenant-A', driverId: 'motorista-1', serviceOptionId: 'svc-pet', active: true,
+      }));
+    });
+
+    it('nenhum serviço selecionado é um cadastro válido — não cria vínculo nenhum', async () => {
+      const { manager, driverServiceOptionRepo } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+      const result = await service.register(baseDto({ selectedServiceOptions: [] }));
+
+      expect(driverServiceOptionRepo.save).not.toHaveBeenCalled();
+      expect(result.motorista).toBeDefined();
+    });
+
+    it('rejeita id de serviço que não pertence ao tenant do motorista (payload manipulado)', async () => {
+      const { manager, repos, driverServiceOptionRepo } = buildManagerMock();
+      repos.customService.find.mockResolvedValue([]); // busca escopada ao tenant não encontra o serviço de outro tenant
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+      await expect(service.register(baseDto({ selectedServiceOptions: ['svc-bagagem'] }))).rejects.toThrow(BadRequestException);
+      expect(driverServiceOptionRepo.save).not.toHaveBeenCalled();
+    });
+  });
+});

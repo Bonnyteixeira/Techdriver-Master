@@ -16,10 +16,20 @@ module.exports = {
     },
     plugins: [
       'expo-secure-store',
+      'expo-audio',
       [
         'expo-splash-screen',
         {
           backgroundColor: '#080E1A',
+        },
+      ],
+      // Card 02 — Corrida Aceita. Só foreground (app aberto) — nenhum modo
+      // "always"/background configurado, por escopo desta etapa (ver
+      // driverLocation.service.ts).
+      [
+        'expo-location',
+        {
+          locationWhenInUsePermission: 'O TechDriver usa sua localização pra te mostrar no mapa durante a corrida e detectar sua chegada ao local de embarque.',
         },
       ],
     ],

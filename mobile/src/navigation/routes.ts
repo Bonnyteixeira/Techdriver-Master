@@ -26,6 +26,7 @@ export const Routes = {
   DRIVER_REG_PERSONAL: 'DriverRegPersonal',
   DRIVER_REG_VEHICLE: 'DriverRegVehicle',
   DRIVER_REG_DOCUMENTS: 'DriverRegDocuments',
+  DRIVER_REG_SERVICES: 'DriverRegServices',
   DRIVER_REG_BANKING: 'DriverRegBanking',
   DRIVER_REG_CREDENTIALS: 'DriverRegCredentials',
   DRIVER_REG_CONTRACT: 'DriverRegContract',
@@ -62,6 +63,7 @@ export const Routes = {
   // Driver — Core
   DRIVER_HOME: 'DriverHome',
   DRIVER_RIDES: 'DriverRides',
+  DRIVER_SOUND_GALLERY: 'DriverSoundGallery',
   DRIVER_RIDE_ACTIVE: 'DriverRideActive',
   DRIVER_RIDE_COMPLETED: 'DriverRideCompleted',
   DRIVER_NOTIFICATIONS: 'DriverNotifications',

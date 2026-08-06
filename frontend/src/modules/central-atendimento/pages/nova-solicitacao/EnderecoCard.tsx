@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { Autocomplete } from "@react-google-maps/api";
 import { MapPin, CheckCircle2, Loader2 } from "lucide-react";
 import { SectionCard } from "../../components/shared";
@@ -61,6 +61,20 @@ const EnderecoCard: React.FC<EnderecoCardProps> = ({ titulo, descricao, valor, o
   const [buscaTexto, setBuscaTexto] = React.useState("");
   const [buscandoCep, setBuscandoCep] = React.useState(false);
   const [cepNaoEncontrado, setCepNaoEncontrado] = React.useState(false);
+
+  // O widget real do Google (`google.maps.places.Autocomplete`, por trás do
+  // <Autocomplete> abaixo) injeta o dropdown de sugestões (`.pac-container`)
+  // direto em `document.body` — FORA da árvore do React. Ao fechar/sair da
+  // tela, o React desmonta o input só dele; o `.pac-container` em si nunca é
+  // removido sozinho (limitação conhecida do @react-google-maps/api), e fica
+  // órfão na página — aparece como uma linha/caixa fina flutuando por cima
+  // de tudo. Sem isso, esse resíduo se acumulava a cada vez que a tela de
+  // Nova Solicitação era aberta e fechada.
+  useEffect(() => {
+    return () => {
+      document.querySelectorAll(".pac-container").forEach((el) => el.remove());
+    };
+  }, []);
 
   const onPlaceChanged = () => {
     const place = autocompleteRef.current?.getPlace();

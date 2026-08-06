@@ -148,3 +148,20 @@ export async function reprovarCadastroMotorista(id: string, motivo: string, obse
   const { data } = await api.patch(`/motoristas/${id}/reprovar-cadastro`, { motivo, observacao });
   return normalizeMotorista(data.data as Motorista);
 }
+
+// Serviços Personalizados selecionados pelo motorista na Etapa 05 do wizard
+// de autocadastro (app mobile) — vem do mesmo catálogo real que a franquia
+// cadastra em Serviços Personalizados (backend/src/custom-services), nunca
+// um catálogo fixo.
+export interface ServicoPersonalizadoMotorista {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  icone: string;
+  cor: string;
+}
+
+export async function buscarServicosPersonalizadosMotorista(id: string): Promise<ServicoPersonalizadoMotorista[]> {
+  const { data } = await api.get(`/motoristas/${id}/servicos-personalizados`);
+  return data.data;
+}

@@ -10,6 +10,7 @@ interface DriverRegistrationState {
   personal: PersonalData;
   vehicle: VehicleData;
   documents: Record<string, DocumentDraft>;
+  selectedServiceOptions: string[];
   banking: BankingData;
   password: string;
   confirmPassword: string;
@@ -24,6 +25,7 @@ interface DriverRegistrationState {
   setVehicle: (fields: Partial<VehicleData>) => void;
   setDocument: (tipoDocumentoId: string, doc: DocumentDraft) => void;
   removeDocument: (tipoDocumentoId: string) => void;
+  toggleServiceOption: (serviceOptionId: string) => void;
   setBanking: (fields: Partial<BankingData>) => void;
   setCredentials: (password: string, confirmPassword: string) => void;
   setContract: (contractId: string, accepted: boolean) => void;
@@ -39,7 +41,7 @@ const emptyBanking: BankingData = { bank: '', agency: '', account: '', accountTy
 // depois de fechar o app (mesmo padrão exato de mobile/src/store/app.store.ts:
 // persist + AsyncStorage + partialize + hasHydrated). `password`/`confirmPassword`
 // ficam de fora do partialize de propósito — nunca gravamos senha em texto no
-// AsyncStorage; quem retomar o cadastro precisa redigitar a partir da Etapa 06.
+// AsyncStorage; quem retomar o cadastro precisa redigitar a partir da Etapa 07.
 export const useDriverRegistrationStore = create<DriverRegistrationState>()(
   persist(
     (set) => ({
@@ -49,6 +51,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       personal: emptyPersonal,
       vehicle: emptyVehicle,
       documents: {},
+      selectedServiceOptions: [],
       banking: emptyBanking,
       password: '',
       confirmPassword: '',
@@ -67,13 +70,18 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
         delete next[tipoDocumentoId];
         return { documents: next };
       }),
+      toggleServiceOption: (serviceOptionId) => set((s) => ({
+        selectedServiceOptions: s.selectedServiceOptions.includes(serviceOptionId)
+          ? s.selectedServiceOptions.filter((id) => id !== serviceOptionId)
+          : [...s.selectedServiceOptions, serviceOptionId],
+      })),
       setBanking: (fields) => set((s) => ({ banking: { ...s.banking, ...fields } })),
       setCredentials: (password, confirmPassword) => set({ password, confirmPassword }),
       setContract: (contractId, contractAccepted) => set({ contractId, contractAccepted }),
       setBillingPlan: (billingPlanId) => set({ billingPlanId }),
       reset: () => set({
         currentStep: 1, selfieUri: null, personal: emptyPersonal, vehicle: emptyVehicle,
-        documents: {}, banking: emptyBanking, password: '', confirmPassword: '',
+        documents: {}, selectedServiceOptions: [], banking: emptyBanking, password: '', confirmPassword: '',
         contractId: null, contractAccepted: false, billingPlanId: null,
       }),
     }),
@@ -82,7 +90,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
         currentStep: s.currentStep, selfieUri: s.selfieUri, personal: s.personal, vehicle: s.vehicle,
-        documents: s.documents, banking: s.banking, contractId: s.contractId,
+        documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, banking: s.banking, contractId: s.contractId,
         contractAccepted: s.contractAccepted, billingPlanId: s.billingPlanId,
       }),
       onRehydrateStorage: () => (state) => state?.setHasHydrated(true),

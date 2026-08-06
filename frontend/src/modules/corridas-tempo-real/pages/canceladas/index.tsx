@@ -13,6 +13,9 @@ const MOTIVO_LABEL: Record<CancelamentoMotivo, string> = {
   TEMPO_ESGOTADO: "Passageiro Não Compareceu",
   MOTORISTA_NAO_ENCONTRADO: "Motorista Não Compareceu",
   PROBLEMA_TECNICO: "Falha Operacional",
+  // Estado 05 (Aguardando Passageiro) — motorista esperou o tempo configurado
+  // e cancelou pelo app; distinto de TEMPO_ESGOTADO (oferta expirada antes do aceite).
+  PASSAGEIRO_AUSENTE: "Passageiro Ausente no Embarque",
 };
 
 const QUEM_CANCELOU: Record<CancelamentoMotivo, string> = {
@@ -21,6 +24,7 @@ const QUEM_CANCELOU: Record<CancelamentoMotivo, string> = {
   TEMPO_ESGOTADO: "Sistema",
   MOTORISTA_NAO_ENCONTRADO: "Sistema",
   PROBLEMA_TECNICO: "Sistema",
+  PASSAGEIRO_AUSENTE: "Motorista",
 };
 
 const CorridasCanceladas: React.FC = () => {

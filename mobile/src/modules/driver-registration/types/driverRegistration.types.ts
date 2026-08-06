@@ -20,6 +20,19 @@ export interface VehicleCategoryDto {
   mainImageUrl: string | null;
 }
 
+// Etapa 05 — Serviços Personalizados. 100% dinâmico por tenant: vem do
+// catálogo real que a franquia cadastra no Painel Master (nunca um serviço
+// fixo/hardcoded no app). `additionalValue`/`pricingType` só existem quando a
+// franquia configurou precificação (FIXO/PERCENTUAL) — podem vir nulos.
+export interface ServiceOptionDto {
+  id: string;
+  name: string;
+  description: string | null;
+  icon: string;
+  additionalValue: number | null;
+  pricingType: 'FIXO' | 'PERCENTUAL' | null;
+}
+
 export interface DriverContractDto {
   id: string;
   title: string;

@@ -5,6 +5,8 @@ import { TrackingService } from './tracking.service';
 import { Location } from './entities/location.entity';
 import { MapsService } from './maps.service';
 import { Role } from '../roles/roles.enum';
+import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
+import { RideEventsService } from '../ride-events/ride-events.service';
 
 // RN-QA-009: localização em tempo real é dado sensível — isolamento multi-tenant
 // (achado real de auditoria: nenhum GET filtrava por tenant antes desta correção).
@@ -15,6 +17,8 @@ const master = { role: Role.MASTER_ADMIN, tenantId: undefined };
 
 const mockRepo = { findOne: jest.fn(), find: jest.fn(), create: jest.fn(), save: jest.fn(), createQueryBuilder: jest.fn() };
 const mockMapsService = { getRoute: jest.fn() };
+const mockCorridasRepo = { findOne: jest.fn(), update: jest.fn() };
+const mockRideEventsService = { registrar: jest.fn().mockResolvedValue(undefined), listByRide: jest.fn() };
 
 describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
   let service: TrackingService;
@@ -24,12 +28,17 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
       providers: [
         TrackingService,
         { provide: getRepositoryToken(Location), useValue: mockRepo },
+        { provide: getRepositoryToken(Corrida), useValue: mockCorridasRepo },
         { provide: MapsService, useValue: mockMapsService },
+        { provide: RideEventsService, useValue: mockRideEventsService },
       ],
     }).compile();
 
     service = module.get<TrackingService>(TrackingService);
     jest.clearAllMocks();
+    mockRepo.create.mockImplementation((v) => v);
+    mockRepo.save.mockImplementation((v) => Promise.resolve({ id: 'loc-1', ...v }));
+    mockCorridasRepo.findOne.mockResolvedValue(null);
   });
 
   describe('getLatestByRide', () => {
@@ -101,6 +110,130 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
     it('MASTER_ADMIN pode filtrar por qualquer tenantId informado', async () => {
       await service.getDriversOnline(master, 'tenant-X');
       expect(mockQ.andWhere).toHaveBeenCalledWith('l.tenant_id = :tenantId', { tenantId: 'tenant-X' });
+    });
+  });
+
+  // Card 02 — Corrida Aceita: detecção de zona de chegada (100m/50m), só
+  // preparada aqui, sem nenhuma tela consumindo ainda.
+  describe('updateLocation — detecção de zona de chegada (Card 02)', () => {
+    const baseDto = { driverId: 'motorista-1', tenantId: 'tenant-A', latitude: -21.1376, longitude: -48.9764, recordedAt: new Date().toISOString() };
+
+    it('sempre salva a localização mesmo sem nenhuma corrida ativa do motorista', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(null);
+      const result = await service.updateLocation(baseDto as any);
+      expect(result).toEqual(expect.objectContaining({ driverId: 'motorista-1' }));
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('não faz nada quando o motorista está longe do embarque (> 100m)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.MOTORISTA_ACEITO,
+        origemLat: -21.1400, origemLng: -48.9800, arrivalZoneEnteredAt: null, readyForArrivalAt: null,
+      });
+      // ~700m de distância (coordenadas propositalmente afastadas)
+      await service.updateLocation({ ...baseDto, latitude: -21.1330, longitude: -48.9720 } as any);
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+      expect(mockRideEventsService.registrar).not.toHaveBeenCalled();
+    });
+
+    it('cruzar 100m seta arrivalZoneEnteredAt e audita driver.near_pickup via RideEventsService', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.MOTORISTA_ACEITO,
+        origemLat: -21.1376, origemLng: -48.9764, arrivalZoneEnteredAt: null, readyForArrivalAt: null,
+      });
+      // mesma coordenada da origem — distância ~0
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ arrivalZoneEnteredAt: expect.any(Date) }));
+      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+        rideId: 'corrida-1', tenantId: 'tenant-A', event: 'driver.near_pickup',
+        metadata: expect.objectContaining({ driverId: 'motorista-1' }),
+      }));
+    });
+
+    it('cruzar 50m também seta readyForArrivalAt, sem evento dedicado (não exibido ainda)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.MOTORISTA_ACEITO,
+        origemLat: -21.1376, origemLng: -48.9764, arrivalZoneEnteredAt: null, readyForArrivalAt: null,
+      });
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ readyForArrivalAt: expect.any(Date) }));
+      expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'ready_for_arrival' }));
+    });
+
+    it('idempotente — não regrava arrivalZoneEnteredAt nem reaudita quando já setado', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.MOTORISTA_ACEITO,
+        origemLat: -21.1376, origemLng: -48.9764, arrivalZoneEnteredAt: new Date(), readyForArrivalAt: new Date(),
+      });
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+      expect(mockRideEventsService.registrar).not.toHaveBeenCalled();
+    });
+
+    it('nunca derruba o salvamento da localização se a detecção falhar', async () => {
+      mockCorridasRepo.findOne.mockRejectedValue(new Error('db indisponível'));
+      const result = await service.updateLocation(baseDto as any);
+      expect(result).toEqual(expect.objectContaining({ driverId: 'motorista-1' }));
+    });
+  });
+
+  describe('detectarZonaDeParada (dinâmica de paradas)', () => {
+    const baseDto = { driverId: 'motorista-1', tenantId: 'tenant-A', latitude: -21.1376, longitude: -48.9764, recordedAt: new Date().toISOString() };
+
+    it('cruzar 100m da primeira parada não visitada audita driver.near_stop e marca zonaEnteradaAt', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.EM_ANDAMENTO,
+        paradas: [
+          { endereco: 'Padaria', lat: -21.1376, lng: -48.9764 },
+          { endereco: 'Farmácia', lat: -21.15, lng: -48.99 },
+        ],
+      });
+      // mesma coordenada da 1ª parada — distância ~0
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', {
+        paradas: expect.arrayContaining([expect.objectContaining({ endereco: 'Padaria', zonaEnteradaAt: expect.any(String) })]),
+      });
+      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+        event: 'driver.near_stop', metadata: expect.objectContaining({ driverId: 'motorista-1', paradaIndex: 0 }),
+      }));
+    });
+
+    it('mira a próxima parada não visitada quando a primeira já tem chegadaAt', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.EM_ANDAMENTO,
+        paradas: [
+          { endereco: 'Padaria', lat: -21.1376, lng: -48.9764, chegadaAt: new Date().toISOString() },
+          { endereco: 'Farmácia', lat: -21.15, lng: -48.99 },
+        ],
+      });
+      // mesma coordenada da 1ª parada (já visitada, ignorada) — longe da 2ª, que é o alvo real agora
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+
+      expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'driver.near_stop' }));
+    });
+
+    it('não emite de novo quando zonaEnteradaAt já está setado (idempotente)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.EM_ANDAMENTO,
+        paradas: [{ endereco: 'Padaria', lat: -21.1376, lng: -48.9764, zonaEnteradaAt: new Date().toISOString() }],
+      });
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+
+      expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'driver.near_stop' }));
+    });
+
+    it('não faz nada quando todas as paradas já foram concluídas', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.EM_ANDAMENTO,
+        paradas: [{ endereco: 'Padaria', lat: -21.1376, lng: -48.9764, chegadaAt: new Date().toISOString(), concluidaAt: new Date().toISOString() }],
+      });
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+
+      expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'driver.near_stop' }));
     });
   });
 });

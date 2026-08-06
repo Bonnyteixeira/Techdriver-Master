@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 
 type PhotoStatus = 'approved' | 'pending' | 'empty';
@@ -134,7 +135,7 @@ function PhotoCard({ slot, onAdd }: { slot: PhotoSlot; onAdd: () => void }) {
 // ─── Main screen styles factory ───────────────────────────────────────────────
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
+    container: { flex: 1 },
     scroll: { paddingBottom: 40 },
 
     header: {
@@ -206,6 +207,7 @@ export default function VehiclePhotosScreen() {
   const total = photos.length;
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={s.container}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
@@ -246,5 +248,6 @@ export default function VehiclePhotosScreen() {
 
 
     </SafeAreaView>
+    </ScreenBackground>
   );
 }

@@ -1,10 +1,19 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Location } from './entities/location.entity';
 import { UpdateLocationDto } from './dto/update-location.dto';
 import { MapsService, RouteResult } from './maps.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
+import { haversineKm } from '../common/utils/haversine.util';
+import { RideEventsService } from '../ride-events/ride-events.service';
+
+// Card 02 — Corrida Aceita / Estado 08 — Chegada ao Destino. Mesma técnica de
+// estimativa em linha reta (haversine) já usada em CorridasService, agora
+// também comparando contra o destino (não só a origem).
+const ARRIVAL_ZONE_KM = 0.1; // 100m
+const READY_FOR_ARRIVAL_KM = 0.05; // 50m
 
 export interface RequestingUser {
   role: Role;
@@ -22,12 +31,110 @@ export class TrackingService {
   constructor(
     @InjectRepository(Location)
     private readonly repo: Repository<Location>,
+    @InjectRepository(Corrida)
+    private readonly corridasRepository: Repository<Corrida>,
     private readonly mapsService: MapsService,
+    private readonly rideEventsService: RideEventsService,
   ) {}
 
   async updateLocation(dto: UpdateLocationDto): Promise<Location> {
     const location = this.repo.create({ ...dto, recordedAt: new Date(dto.recordedAt) });
-    return this.repo.save(location);
+    const saved = await this.repo.save(location);
+    // Aguardado (não fire-and-forget) pra ficar determinístico — mas erro
+    // aqui nunca derruba o ping de localização em si (mesma filosofia de
+    // "falha isolada não derruba" já usada nos pollings do app mobile).
+    await this.detectarZonaDeChegada(dto.driverId, dto.latitude, dto.longitude).catch(() => {});
+    await this.detectarZonaDeParada(dto.driverId, dto.latitude, dto.longitude).catch(() => {});
+    await this.detectarZonaDeDestino(dto.driverId, dto.latitude, dto.longitude).catch(() => {});
+    return saved;
+  }
+
+  // Card 02 — Corrida Aceita. `driverId` aqui é Motorista.id (mesmo campo já
+  // usado em getDriverPositions/getDriversOnline). Só persiste — nenhuma
+  // tela consome ainda; broadcast de 100m é preparação real pro Card 03, não
+  // exibido em lugar nenhum hoje.
+  private async detectarZonaDeChegada(driverId: string, lat: number, lng: number): Promise<void> {
+    const corrida = await this.corridasRepository.findOne({
+      where: { motoristaId: driverId, status: In([CorridaStatus.MOTORISTA_ACEITO, CorridaStatus.MOTORISTA_A_CAMINHO]) },
+    });
+    if (!corrida || corrida.origemLat == null || corrida.origemLng == null) return;
+    if (corrida.readyForArrivalAt != null) return; // já cruzou os dois limiares — nada a fazer
+
+    const distanciaKm = haversineKm(lat, lng, Number(corrida.origemLat), Number(corrida.origemLng));
+
+    if (corrida.arrivalZoneEnteredAt == null && distanciaKm <= ARRIVAL_ZONE_KM) {
+      await this.corridasRepository.update(corrida.id, { arrivalZoneEnteredAt: new Date() });
+      // Antes ia direto pro EventsGateway, pulando RideEventsService — era a
+      // única das transições do ciclo que não ficava persistida/auditada em
+      // ride_events (todas as outras, inclusive RIDE_FINISHING logo abaixo,
+      // já passavam por aqui). `registrar()` já persiste E emite (mesmo
+      // padrão), então isto substitui o broadcast direto, não soma a ele.
+      await this.rideEventsService.registrar({
+        rideId: corrida.id, tenantId: corrida.tenantId, event: 'driver.near_pickup',
+        latitude: lat, longitude: lng, metadata: { driverId, distanciaKm },
+      });
+    }
+    if (distanciaKm <= READY_FOR_ARRIVAL_KM) {
+      await this.corridasRepository.update(corrida.id, { readyForArrivalAt: new Date() });
+    }
+  }
+
+  // Estado 08 — Chegada ao Destino. Mesmo mecanismo do embarque acima, mas
+  // só roda durante EM_ANDAMENTO e compara contra destinoLat/Lng. Aos 100m
+  // prepara a finalização (RIDE_FINISHING, real — diferente de
+  // driver.near_pickup, que é só preparação sem tela nenhuma consumindo);
+  // aos 50m marca destinoReadyAt, que o app usa pra abrir automaticamente o
+  // Card "Finalizar Corrida".
+  private async detectarZonaDeDestino(driverId: string, lat: number, lng: number): Promise<void> {
+    const corrida = await this.corridasRepository.findOne({
+      where: { motoristaId: driverId, status: CorridaStatus.EM_ANDAMENTO },
+    });
+    if (!corrida || corrida.destinoLat == null || corrida.destinoLng == null) return;
+    if (corrida.destinoReadyAt != null) return;
+
+    const distanciaKm = haversineKm(lat, lng, Number(corrida.destinoLat), Number(corrida.destinoLng));
+
+    if (corrida.destinoZoneEnteredAt == null && distanciaKm <= ARRIVAL_ZONE_KM) {
+      await this.corridasRepository.update(corrida.id, { destinoZoneEnteredAt: new Date() });
+      await this.rideEventsService.registrar({
+        rideId: corrida.id, tenantId: corrida.tenantId, event: 'RIDE_FINISHING',
+        latitude: lat, longitude: lng, metadata: { distanciaKm },
+      });
+    }
+    if (distanciaKm <= READY_FOR_ARRIVAL_KM) {
+      await this.corridasRepository.update(corrida.id, { destinoReadyAt: new Date() });
+    }
+  }
+
+  // Dinâmica de paradas — mesmo mecanismo de detectarZonaDeChegada/Destino,
+  // mas mira a PRIMEIRA parada ainda não visitada (`chegadaAt == null`, ver
+  // CorridasService.chegarNaParada). Só informativo (emite `driver.near_stop`
+  // via RideEventsService, que já persiste + notifica ride/tenant) — a
+  // transição real (`chegadaAt` em si) continua manual via
+  // PATCH /:id/paradas/:index/chegar, mesmo princípio do "CHEGUEI" no embarque.
+  private async detectarZonaDeParada(driverId: string, lat: number, lng: number): Promise<void> {
+    const corrida = await this.corridasRepository.findOne({
+      where: { motoristaId: driverId, status: CorridaStatus.EM_ANDAMENTO },
+    });
+    if (!corrida?.paradas?.length) return;
+
+    const paradaIndex = corrida.paradas.findIndex((p) => !p.chegadaAt);
+    if (paradaIndex === -1) return; // todas já visitadas
+    const parada = corrida.paradas[paradaIndex];
+    if (parada.lat == null || parada.lng == null) return;
+
+    if (parada.zonaEnteradaAt) return; // já emitido pra esta parada — não repete a cada ping
+
+    const distanciaKm = haversineKm(lat, lng, Number(parada.lat), Number(parada.lng));
+    if (distanciaKm <= ARRIVAL_ZONE_KM) {
+      const paradas = [...corrida.paradas];
+      paradas[paradaIndex] = { ...parada, zonaEnteradaAt: new Date().toISOString() };
+      await this.corridasRepository.update(corrida.id, { paradas });
+      await this.rideEventsService.registrar({
+        rideId: corrida.id, tenantId: corrida.tenantId, event: 'driver.near_stop',
+        latitude: lat, longitude: lng, metadata: { driverId, distanciaKm, paradaIndex },
+      });
+    }
   }
 
   async getLatestByRide(rideId: string, requester: RequestingUser): Promise<Location> {

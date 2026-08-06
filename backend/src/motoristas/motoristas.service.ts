@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, In } from 'typeorm';
 import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
+import { DriverServiceOption } from './entities/driver-service-option.entity';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { EmailService } from '../email/email.service';
@@ -9,6 +10,7 @@ import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { CustomService } from '../custom-services/entities/custom-service.entity';
 
 const DEFAULT_ENABLED_CATEGORIES: Record<string, boolean> = { moto: false, economico: true, executivo: false, suv: false, taxi: false };
 
@@ -40,6 +42,10 @@ export class MotoristasService {
   constructor(
     @InjectRepository(Motorista)
     private readonly motoristasRepository: Repository<Motorista>,
+    @InjectRepository(DriverServiceOption)
+    private readonly driverServiceOptionRepository: Repository<DriverServiceOption>,
+    @InjectRepository(CustomService)
+    private readonly customServiceRepository: Repository<CustomService>,
     private readonly emailService: EmailService,
     private readonly lgpdService: LgpdService,
     private readonly auditLogsService: AuditLogsService,
@@ -85,6 +91,16 @@ export class MotoristasService {
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
     if (requester) assertTenantAccess(motorista.tenantId, requester);
     return motorista;
+  }
+
+  // Perfil mínimo do próprio motorista logado (resolvido por userId, mesmo
+  // padrão de CorridasService.getOfertaPendente) — só o suficiente pro app
+  // montar POST /tracking/location ({driverId, tenantId}) sozinho, sem
+  // precisar de nenhuma corrida existir antes.
+  async getMe(userId: string): Promise<{ id: string; tenantId: string }> {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+    return { id: motorista.id, tenantId: motorista.tenantId };
   }
 
   async create(dto: CreateMotoristaDto): Promise<Motorista> {
@@ -267,5 +283,23 @@ export class MotoristasService {
     ]);
 
     return { total, ativos, pendentes, suspensos };
+  }
+
+  // Tela de Análise de Cadastro / Visualizar Motorista (Painel Master) — mostra
+  // os Serviços Personalizados que o motorista selecionou na Etapa 05 do
+  // wizard mobile. Join manual (nenhuma relação TypeORM declarada nas
+  // entities, mesmo padrão do resto do módulo) contra o catálogo real
+  // (custom_services), nunca um catálogo fixo.
+  async listServiceOptions(motoristaId: string, requester?: RequestingUser) {
+    const motorista = await this.findOne(motoristaId, requester);
+    const vinculos = await this.driverServiceOptionRepository.find({ where: { driverId: motorista.id, active: true } });
+    if (vinculos.length === 0) return [];
+
+    const servicos = await this.customServiceRepository.findBy({ id: In(vinculos.map((v) => v.serviceOptionId)) });
+    const porId = new Map(servicos.map((s) => [s.id, s]));
+    return vinculos
+      .map((v) => porId.get(v.serviceOptionId))
+      .filter((s): s is CustomService => !!s)
+      .map((s) => ({ id: s.id, nome: s.nome, descricao: s.descricao, icone: s.icone, cor: s.cor }));
   }
 }

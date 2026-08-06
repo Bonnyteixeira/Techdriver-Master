@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRoute } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -13,8 +14,8 @@ const STATUS_LABEL: Record<string, string> = {
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
-    wrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 32 },
+    container: { flex: 1 },
+    wrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingBottom: 32, paddingTop: LOGO_SAFE_TOP },
     ring: {
       width: 104, height: 104, borderRadius: 52,
       borderWidth: 2, borderColor: c.turquoise + '44',
@@ -73,6 +74,7 @@ export default function RegistrationSuccessScreen() {
   };
 
   return (
+    <ScreenBackground>
     <SafeAreaView style={styles.container}>
       <View style={styles.wrap}>
         <View style={styles.ring}>
@@ -92,5 +94,6 @@ export default function RegistrationSuccessScreen() {
         </TouchableOpacity>
       </View>
     </SafeAreaView>
+    </ScreenBackground>
   );
 }

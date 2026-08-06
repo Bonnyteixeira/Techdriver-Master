@@ -9,6 +9,7 @@ import { settingsService } from "../../../../services/settings.service";
 import { CorridasPageHeader, CorridasTopNav, CorridaStatusBadge } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCorridasRealtime } from "../../../../hooks/useCorridasRealtime";
 import CorridasFrotaMap from "../../components/CorridasFrotaMap";
 import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
 import VisualizarCorridaModal from "../../components/VisualizarCorridaModal";
@@ -44,10 +45,15 @@ const CentralMonitoramento: React.FC = () => {
     setLoading(true);
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
     carregar();
-    const t = setInterval(carregar, 15000);
-    return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rede.tenantId]);
+
+  // Item 04 — sem polling: reage a eventos reais de WebSocket em vez de
+  // recarregar a cada 15s. Posições de motorista (GPS) continuam vindo desta
+  // mesma chamada REST — streaming contínuo de localização pro Painel Master
+  // (fora da sala `ride:<id>`) é um evento à parte, não coberto por esta
+  // certificação (o prompt só listou eventos de status do ciclo de vida).
+  useCorridasRealtime(carregar);
 
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);
   const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);
