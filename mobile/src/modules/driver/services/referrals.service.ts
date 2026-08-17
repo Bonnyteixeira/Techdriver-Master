@@ -5,6 +5,8 @@ import { Endpoints } from '@core/api/endpoints';
 // Status do funil espelha DriverReferralStatus (backend/src/referrals/entities/driver-referral.entity.ts).
 export type ReferralStatus = 'CADASTRADO' | 'EM_ANALISE' | 'APROVADO' | 'BONIFICADO' | 'REJEITADO';
 
+export type ReferralRecompensaTipo = 'CUPOM' | 'CASHBACK' | 'BONUS_FINANCEIRO';
+
 export interface ReferralResumo {
   codigo: string;
   link: string;
@@ -13,6 +15,7 @@ export interface ReferralResumo {
   ganhos: { total: number; disponivel: number; pendente: number };
   programaAtivo: boolean;
   comoFunciona: string;
+  campanha: { nome: string; recompensaTipo: ReferralRecompensaTipo; recompensaValor: number } | null;
 }
 
 export interface ReferralHistoricoItem {

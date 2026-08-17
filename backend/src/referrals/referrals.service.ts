@@ -16,12 +16,6 @@ export interface MinhasIndicacoesFiltros {
   limit?: number;
 }
 
-const REWARD_LABEL: Record<ReferralReward, string> = {
-  [ReferralReward.CUPOM]: 'um cupom',
-  [ReferralReward.CASHBACK]: 'cashback',
-  [ReferralReward.BONUS_FINANCEIRO]: 'um bônus financeiro',
-};
-
 const RULE_LABEL: Record<ReferralRule, (regraValor: number | null) => string> = {
   [ReferralRule.CADASTRO]: () => 'ele concluir o cadastro',
   [ReferralRule.PRIMEIRA_CORRIDA]: () => 'ele completar a primeira corrida',
@@ -76,17 +70,16 @@ export class ReferralsService {
     return this.programaRepo.findOne({ where: { tenantId, tipo: ReferralType.MOTORISTA_MOTORISTA, ativo: true }, order: { createdAt: 'DESC' } });
   }
 
-  // BR-REF-006/007 — texto e valores nunca hardcoded no app: montados aqui a
-  // partir do programa configurado pelo Painel Master (Marketing > Indique e
-  // Ganhe, backend/src/marketing). Sem programa ativo, a tela mostra o estado
-  // "indicações pausadas" ao invés de um texto inventado.
+  // BR-REF-006/007 — texto nunca hardcoded no app: montado aqui a partir do
+  // programa configurado pelo Painel Master (Marketing > Indique e Ganhe,
+  // backend/src/marketing). Sem programa ativo, a tela mostra o estado
+  // "indicações pausadas" ao invés de um texto inventado. O valor/tipo exato
+  // da recompensa não entra nesta frase — já vem à parte no bloco "Campanha
+  // ativa" (campo `campanha` de getResumo), então aqui só descreve a regra.
   private textoComoFunciona(programa: MarketingReferralProgram | null): string {
     if (!programa) return 'O programa de indicações está temporariamente pausado nesta operação.';
     const condicao = RULE_LABEL[programa.regra](programa.regraValor);
-    const recompensa = programa.recompensaTipo === ReferralReward.BONUS_FINANCEIRO
-      ? `R$ ${Number(programa.recompensaValor).toFixed(2).replace('.', ',')}`
-      : REWARD_LABEL[programa.recompensaTipo];
-    return `Compartilhe seu código com outros motoristas. Quando ${condicao}, você recebe ${recompensa} automaticamente.`;
+    return `Compartilhe seu código com outros motoristas. Quando ${condicao}, você recebe a recompensa automaticamente.`;
   }
 
   // Chamado por DriverRegistrationService após o cadastro do novo motorista
@@ -218,6 +211,11 @@ export class ReferralsService {
       ganhos: { total: ganhoTotal, disponivel: ganhoTotal, pendente: ganhoPendente },
       programaAtivo: !!programa,
       comoFunciona: this.textoComoFunciona(programa),
+      campanha: programa ? {
+        nome: programa.nome,
+        recompensaTipo: programa.recompensaTipo,
+        recompensaValor: Number(programa.recompensaValor),
+      } : null,
     };
   }
 

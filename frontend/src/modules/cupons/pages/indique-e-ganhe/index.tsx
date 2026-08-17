@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Gift, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
+import NumberInput from "../../../../components/ui/number-input";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { useAuth } from "../../../../contexts/AuthContext";
@@ -125,7 +126,7 @@ const IndiqueGanhePage: React.FC = () => {
             </div>
             <div className="space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Valor da Recompensa</label>
-              <input type="number" min={0} step="0.01" value={form.recompensaValor} onChange={(e) => setForm({ ...form, recompensaValor: +e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <NumberInput value={form.recompensaValor} onChange={(n) => setForm({ ...form, recompensaValor: n })} placeholder="0,00" className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
             </div>
           </div>
           <DialogFooter>
