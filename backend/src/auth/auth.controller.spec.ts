@@ -13,6 +13,9 @@ const mockAuthService = {
   mfaSetupComplete: jest.fn(),
   forgotPassword: jest.fn(),
   resetPassword: jest.fn(),
+  enableBiometric: jest.fn(),
+  disableBiometric: jest.fn(),
+  biometricLogin: jest.fn(),
 };
 
 const mockReq = { ip: '127.0.0.1', headers: { 'user-agent': 'jest-test-agent' } } as any;
@@ -143,6 +146,39 @@ describe('AuthController', () => {
 
       expect(mockAuthService.resetPassword).toHaveBeenCalledWith('reset-tok', 'New@123', mockReq.ip, mockReq.headers['user-agent']);
       expect(result).toEqual({ success: true });
+    });
+  });
+
+  describe('enableBiometric', () => {
+    it('delega ao AuthService.enableBiometric com userId e deviceId', async () => {
+      mockAuthService.enableBiometric.mockResolvedValue({ success: true });
+
+      const result = await controller.enableBiometric('user-1', { deviceId: 'device-abc' }, mockReq);
+
+      expect(mockAuthService.enableBiometric).toHaveBeenCalledWith('user-1', 'device-abc', mockReq.ip, mockReq.headers['user-agent']);
+      expect(result).toEqual({ success: true });
+    });
+  });
+
+  describe('disableBiometric', () => {
+    it('delega ao AuthService.disableBiometric com userId', async () => {
+      mockAuthService.disableBiometric.mockResolvedValue({ success: true });
+
+      const result = await controller.disableBiometric('user-1', mockReq);
+
+      expect(mockAuthService.disableBiometric).toHaveBeenCalledWith('user-1', mockReq.ip, mockReq.headers['user-agent']);
+      expect(result).toEqual({ success: true });
+    });
+  });
+
+  describe('biometricLogin', () => {
+    it('delega ao AuthService.biometricLogin e envelopa a resposta', async () => {
+      mockAuthService.biometricLogin.mockResolvedValue({ id: 'user-1' });
+
+      const result = await controller.biometricLogin('user-1', { deviceId: 'device-abc' }, mockReq);
+
+      expect(mockAuthService.biometricLogin).toHaveBeenCalledWith('user-1', 'device-abc', mockReq.ip, mockReq.headers['user-agent']);
+      expect(result).toEqual({ success: true, data: { id: 'user-1' } });
     });
   });
 });

@@ -182,6 +182,20 @@ export class Motorista {
   @Column({ name: 'account_type', nullable: true })
   accountType: string | null;
 
+  // Centro de Indicações (app mobile, backend/src/referrals) — código próprio
+  // gerado sob demanda no primeiro GET /referrals/me (BR-REF-001/003, único
+  // por constraint de banco). referredByCode/referredByDriverId gravam com
+  // qual código (e de qual motorista) ESTE motorista se cadastrou, quando
+  // veio de uma indicação — nulo pro cadastro comum, sem indicação.
+  @Column({ name: 'referral_code', nullable: true, unique: true })
+  referralCode: string | null;
+
+  @Column({ name: 'referred_by_code', nullable: true })
+  referredByCode: string | null;
+
+  @Column({ name: 'referred_by_driver_id', nullable: true })
+  referredByDriverId: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

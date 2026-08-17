@@ -6,7 +6,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler';
 import { IsEnum, IsOptional, IsString, IsNumber, IsUUID } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
-import { CorridasService, RequestingUser, scopedTenantId } from './corridas.service';
+import { CorridasService, RequestingUser, scopedTenantId, MinhasFiltros } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -74,7 +74,7 @@ export class CorridasController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async findAll(
-    @CurrentUser() user: RequestingUser,
+    @CurrentUser() user: RequestingUser & { sub: string },
     @Query('tenantId') tenantId?: string,
     @Query('passageiroId') passageiroId?: string,
     @Query('motoristaId') motoristaId?: string,
@@ -82,6 +82,15 @@ export class CorridasController {
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
+    // DRIVER nunca controla motoristaId por query string aqui — GET / não tem
+    // @Roles (é a listagem administrativa geral) mas se um motorista logado
+    // chamar, só pode ver as próprias corridas. Ver GET /corridas/minhas pra
+    // trilha dedicada do app (mesmo resultado, sem depender do cliente se
+    // comportar bem).
+    if (user.role === Role.DRIVER) {
+      const result = await this.corrService.findMinhas(user.sub, { status }, +page, +limit);
+      return { success: true, ...result };
+    }
     const result = await this.corrService.findAll(user, tenantId, passageiroId, motoristaId, status, +page, +limit);
     return { success: true, ...result };
   }
@@ -95,6 +104,13 @@ export class CorridasController {
 
   // @RequireModule aqui sobrepõe o 'corridas' da classe — Mapa de Calor é um módulo do
   // wizard à parte (id 'mapa-calor'), habilitável/desabilitável independente de Corridas.
+  //
+  // P7 (hardening — achado real ao ligar o mapa de calor no app do
+  // motorista): faltava @CurrentUser()/scopedTenantId aqui — qualquer
+  // usuário autenticado podia passar QUALQUER tenantId na query (ou omitir
+  // e ver a agregação de TODAS as franquias juntas), sem checar se o
+  // requester tinha acesso àquele tenant. Mesmo princípio de isolamento
+  // multi-tenant já aplicado em findAll() logo acima nesta classe.
   @Get('heatmap')
   @RequireModule('mapa-calor')
   @ApiOperation({ summary: 'Agregação real de corridas por franquia + amostra de pontos — Mapa de Calor' })
@@ -103,12 +119,14 @@ export class CorridasController {
   @ApiQuery({ name: 'dataFinal', required: false })
   @ApiQuery({ name: 'status', required: false, enum: CorridaStatus })
   async getHeatmap(
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('dataInicial') dataInicial?: string,
     @Query('dataFinal') dataFinal?: string,
     @Query('status') status?: CorridaStatus,
   ) {
-    const data = await this.corrService.getHeatmapData({ tenantId, dataInicial, dataFinal, status });
+    const scopedId = scopedTenantId(user, tenantId);
+    const data = await this.corrService.getHeatmapData({ tenantId: scopedId, dataInicial, dataFinal, status });
     return { success: true, data };
   }
 
@@ -134,9 +152,96 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // Menu do Motorista — Histórico. Rota de UM segmento, mesmo motivo já
+  // documentado acima em 'oferta-pendente'/'aceita-atual': precisa vir ANTES
+  // de GET ':id'. Equivalente a GET / pra um DRIVER (ver findAll acima), só
+  // existe como rota dedicada pra deixar explícito no client mobile.
+  @Get('minhas')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Histórico de corridas do motorista logado — busca inteligente + filtros avançados' })
+  @ApiQuery({ name: 'status', required: false, enum: CorridaStatus })
+  @ApiQuery({ name: 'categoriaId', required: false })
+  @ApiQuery({ name: 'periodo', required: false, enum: ['hoje', 'semana', 'mes'] })
+  @ApiQuery({ name: 'dataInicial', required: false })
+  @ApiQuery({ name: 'dataFinal', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async findMinhas(
+    @CurrentUser() user: RequestingUser & { sub: string },
+    @Query('status') status?: CorridaStatus,
+    @Query('categoriaId') categoriaId?: string,
+    @Query('periodo') periodo?: 'hoje' | 'semana' | 'mes',
+    @Query('dataInicial') dataInicial?: string,
+    @Query('dataFinal') dataFinal?: string,
+    @Query('search') search?: string,
+    @Query('page') page = 1,
+    @Query('limit') limit = 20,
+  ) {
+    const filtros: MinhasFiltros = { status, categoriaId, periodo, dataInicial, dataFinal, search };
+    const result = await this.corrService.findMinhas(user.sub, filtros, +page, +limit);
+    return { success: true, ...result };
+  }
+
+  @Get('minhas/resumo-periodo')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Resumo financeiro do Histórico (Corridas/Ganhos/Km/Tempo Online) para os mesmos filtros da listagem' })
+  @ApiQuery({ name: 'status', required: false, enum: CorridaStatus })
+  @ApiQuery({ name: 'categoriaId', required: false })
+  @ApiQuery({ name: 'periodo', required: false, enum: ['hoje', 'semana', 'mes'] })
+  @ApiQuery({ name: 'dataInicial', required: false })
+  @ApiQuery({ name: 'dataFinal', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  async getResumoPeriodo(
+    @CurrentUser() user: RequestingUser & { sub: string },
+    @Query('status') status?: CorridaStatus,
+    @Query('categoriaId') categoriaId?: string,
+    @Query('periodo') periodo?: 'hoje' | 'semana' | 'mes',
+    @Query('dataInicial') dataInicial?: string,
+    @Query('dataFinal') dataFinal?: string,
+    @Query('search') search?: string,
+  ) {
+    const filtros: MinhasFiltros = { status, categoriaId, periodo, dataInicial, dataFinal, search };
+    const data = await this.corrService.getResumoFiltradoComoMotorista(user.sub, filtros);
+    return { success: true, data };
+  }
+
+  // Menu do Motorista — Ganhos.
+  @Get('minhas/ganhos')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Dashboard de ganhos do motorista logado (total/ticket médio/km/comparativos/por categoria/por serviço)' })
+  @ApiQuery({ name: 'period', required: false, enum: ['today', 'week', 'month'] })
+  async getMeusGanhos(
+    @CurrentUser() user: RequestingUser & { sub: string },
+    @Query('period') period?: 'today' | 'week' | 'month',
+  ) {
+    const data = await this.corrService.getResumoGanhosComoMotorista(user.sub, period);
+    return { success: true, data };
+  }
+
+  // Equivalente administrativo de 'minhas/ganhos' — mesma agregação, motorista
+  // escolhido por :id em vez de resolvido do JWT (consumido pela aba Ganhos
+  // de motoristas/visualizar no Painel Master).
+  @Get('motorista/:id/ganhos')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Dashboard de ganhos de um motorista específico (visão administrativa)' })
+  @ApiQuery({ name: 'period', required: false, enum: ['today', 'week', 'month'] })
+  async getGanhosMotorista(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: RequestingUser,
+    @Query('period') period?: 'today' | 'week' | 'month',
+  ) {
+    const data = await this.corrService.getResumoGanhosMotorista(id, user, period);
+    return { success: true, data };
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Buscar corrida por ID' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    if (user.role === Role.DRIVER) {
+      const data = await this.corrService.findOneComoMotorista(id, user.sub);
+      return { success: true, data };
+    }
     const data = await this.corrService.findOne(id, user);
     return { success: true, data };
   }

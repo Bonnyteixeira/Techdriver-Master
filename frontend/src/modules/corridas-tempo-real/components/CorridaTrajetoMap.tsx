@@ -13,9 +13,13 @@ export interface CorridaTrajetoMapProps {
   destino: { lat: number; lng: number } | null;
 }
 
+// useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
+// lança "Loader must not be called again with different options" se receber
+// uma googleMapsApiKey diferente entre chamadas — por isso quem chama o hook
+// (CorridaTrajetoMapCarregado) só é montado depois que a chave já saiu do
+// estado "carregando" (undefined), nunca antes com "" pra só depois trocar.
 const CorridaTrajetoMap: React.FC<CorridaTrajetoMapProps> = ({ apiKey, origem, destino }) => {
   const navigate = useNavigate();
-  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey ?? "", libraries: GOOGLE_MAPS_LIBRARIES });
 
   if (apiKey === undefined) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>;
   if (apiKey === null) {
@@ -29,6 +33,12 @@ const CorridaTrajetoMap: React.FC<CorridaTrajetoMapProps> = ({ apiKey, origem, d
       </div>
     );
   }
+  return <CorridaTrajetoMapCarregado apiKey={apiKey} origem={origem} destino={destino} />;
+};
+
+const CorridaTrajetoMapCarregado: React.FC<{ apiKey: string; origem: { lat: number; lng: number } | null; destino: { lat: number; lng: number } | null }> = ({ apiKey, origem, destino }) => {
+  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
+
   if (loadError) return <div className="flex h-full items-center justify-center text-sm text-red-300">Não foi possível carregar o Google Maps.</div>;
   if (!isLoaded) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando mapa...</div>;
   if (!origem && !destino) return <div className="flex h-full items-center justify-center text-sm text-neutral-500">Coordenadas não disponíveis para esta corrida.</div>;

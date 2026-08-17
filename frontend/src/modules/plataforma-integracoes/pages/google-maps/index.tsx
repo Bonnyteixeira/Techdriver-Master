@@ -107,7 +107,7 @@ const GoogleMaps: React.FC = () => {
 
       <SectionCard
         title="Testar APIs do Google"
-        description="No Google Cloud, uma única chave habilita várias APIs — este teste chama de verdade cada uma delas com a chave acima (não é simulação)."
+        description="No Google Cloud, uma única chave habilita várias APIs — este teste chama de verdade cada uma delas com a chave acima. As marcadas 'Não aplicável' são SDKs nativos (Android/iOS) ou exigem OAuth em vez de API key, então não há como validá-las por esta chamada."
         actions={
           <button
             onClick={() => void testarApis()}
@@ -119,7 +119,7 @@ const GoogleMaps: React.FC = () => {
         }
       >
         {!resultadoApis && !testandoApis && (
-          <p className="text-sm text-neutral-500">Clique em "Testar todas" para verificar Geocoding, Places e Directions com a chave configurada acima.</p>
+          <p className="text-sm text-neutral-500">Clique em "Testar todas" para verificar as 18 APIs do Google Maps Platform com a chave configurada acima.</p>
         )}
         {testandoApis && (
           <p className="flex items-center gap-2 text-sm text-neutral-400"><Loader2 size={14} className="animate-spin" /> Testando contra a API real do Google...</p>
@@ -139,9 +139,15 @@ const GoogleMaps: React.FC = () => {
                   <tr key={api.name} className="border-b border-neutral-800 last:border-0">
                     <td className="px-4 py-2.5 font-semibold text-white">{api.name}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${api.valid ? "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" : "text-red-300 bg-red-500/10 border-red-800/40"}`}>
-                        {api.valid ? <CheckCircle2 size={11} /> : <XCircle size={11} />} {api.valid ? "Habilitada" : "Erro"}
-                      </span>
+                      {api.status === "not_applicable" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold text-neutral-400 bg-neutral-500/10 border-neutral-700/50">
+                          Não aplicável
+                        </span>
+                      ) : (
+                        <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${api.status === "ok" ? "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" : "text-red-300 bg-red-500/10 border-red-800/40"}`}>
+                          {api.status === "ok" ? <CheckCircle2 size={11} /> : <XCircle size={11} />} {api.status === "ok" ? "Habilitada" : "Erro"}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-2.5 text-neutral-400">{api.message}</td>
                   </tr>

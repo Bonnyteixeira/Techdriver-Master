@@ -279,7 +279,7 @@ export async function testGoogleMapsKey(apiKey: string): Promise<{ valid: boolea
   return data.data;
 }
 
-export interface GoogleMapsApiCheck { name: string; valid: boolean; message: string }
+export interface GoogleMapsApiCheck { name: string; status: 'ok' | 'error' | 'not_applicable'; message: string }
 
 export async function testGoogleMapsApis(apiKey: string): Promise<GoogleMapsApiCheck[]> {
   const { data } = await api.post('/master/integrations/google-maps/test-apis', { apiKey });

@@ -6,7 +6,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
-const mockSvc = { list: jest.fn(), resolve: jest.fn(), upsert: jest.fn(), remove: jest.fn() };
+const mockSvc = { list: jest.fn(), resolve: jest.fn(), upsert: jest.fn(), remove: jest.fn(), resolveComoMotorista: jest.fn() };
 
 describe('OperationalRulesController', () => {
   let controller: OperationalRulesController;
@@ -47,5 +47,17 @@ describe('OperationalRulesController', () => {
     mockSvc.remove.mockResolvedValue(undefined);
     await controller.remove('regra-1');
     expect(mockSvc.remove).toHaveBeenCalledWith('regra-1');
+  });
+
+  it('minhaModalidade() resolve pelo motorista logado e devolve só os campos relevantes pra Carteira', async () => {
+    mockSvc.resolveComoMotorista.mockResolvedValue({
+      id: 'regra-1', modeloOperacao: 'PERCENTUAL', percentualMotorista: '80.00', percentualFranquia: 15, percentualMatriz: 5, timingRepasse: 'SEMANAL',
+    });
+    const result = await controller.minhaModalidade({ sub: 'user-1' });
+    expect(mockSvc.resolveComoMotorista).toHaveBeenCalledWith('user-1');
+    expect(result).toEqual({
+      success: true,
+      data: { modeloOperacao: 'PERCENTUAL', percentualMotorista: 80, timingRepasse: 'SEMANAL' },
+    });
   });
 });

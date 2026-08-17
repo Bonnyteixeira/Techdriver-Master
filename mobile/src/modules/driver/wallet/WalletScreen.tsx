@@ -1,202 +1,401 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  View, Text, StyleSheet, TouchableOpacity, FlatList, ActivityIndicator, RefreshControl, ScrollView,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
-import { ScreenBackground } from '@shared/components';
+import {
+  ArrowDownToLine, Send, ReceiptText, TrendingUp, Wallet as WalletIconGanhos,
+  BarChart3, Car, Clock, RefreshCw, Percent, Inbox, EyeOff, Eye,
+} from 'lucide-react-native';
+import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
+import { walletService, ModalidadeOperacional } from '@modules/driver/services/wallet.service';
+import { historyService } from '@modules/driver/services/history.service';
+import PeriodPickerModal from '@modules/driver/history/PeriodPickerModal';
+import TransactionDetailSheet from './TransactionDetailSheet';
 
-type TxType = 'earned' | 'withdrawal' | 'bonus';
+const PAGE_SIZE = 20;
 
-const TRANSACTIONS: { id: string; type: TxType; label: string; sub: string; amount: string; sign: '+' | '-'; date: string }[] = [
-  { id: '1', type: 'earned', label: 'Corrida concluída', sub: 'Ana Souza · TechConfort', amount: 'R$ 20,25', sign: '+', date: '28/06' },
-  { id: '2', type: 'withdrawal', label: 'Saque via Pix', sub: 'Conta Bradesco', amount: 'R$ 300,00', sign: '-', date: '27/06' },
-  { id: '3', type: 'earned', label: 'Corrida concluída', sub: 'João Pereira · TechEco', amount: 'R$ 17,01', sign: '+', date: '27/06' },
-  { id: '4', type: 'earned', label: 'Corrida concluída', sub: 'Beatriz Nunes · TechConfort', amount: 'R$ 25,20', sign: '+', date: '26/06' },
-  { id: '5', type: 'bonus', label: 'Bônus de desempenho', sub: 'Meta semanal atingida', amount: 'R$ 15,00', sign: '+', date: '25/06' },
-  { id: '6', type: 'earned', label: 'Corrida concluída', sub: 'Roberto Alves · TechPremium', amount: 'R$ 34,20', sign: '+', date: '25/06' },
-  { id: '7', type: 'withdrawal', label: 'Saque via Pix', sub: 'Conta Bradesco', amount: 'R$ 150,00', sign: '-', date: '23/06' },
-  { id: '8', type: 'earned', label: 'Corrida concluída', sub: 'Fernanda Costa · TechEco', amount: 'R$ 13,41', sign: '+', date: '22/06' },
+type PeriodoChip = 'hoje' | 'semana' | 'mes' | 'personalizado';
+const PERIODO_CHIPS: { key: PeriodoChip; label: string }[] = [
+  { key: 'hoje', label: 'Hoje' },
+  { key: 'semana', label: 'Semana' },
+  { key: 'mes', label: 'Mês' },
+  { key: 'personalizado', label: 'Personalizado' },
 ];
 
-function QuickAction({ label, onPress }: { label: string; onPress: () => void }) {
-  const s = useThemedStyles(createStyles);
-  return (
-    <TouchableOpacity style={s.quickBtn} onPress={onPress} activeOpacity={0.8}>
-      <View style={s.quickDot} />
-      <Text style={s.quickLabel}>{label}</Text>
-    </TouchableOpacity>
-  );
+const TX_TYPE_LABEL: Record<string, string> = {
+  CREDITO: 'Crédito', DEBITO: 'Débito', SAQUE: 'Saque', ESTORNO: 'Estorno',
+  COMISSAO: 'Corrida', ROYALTY: 'Royalty',
+};
+const TX_STATUS_LABEL: Record<string, string> = {
+  PENDENTE: 'Processando', CONCLUIDO: 'Concluído', FALHA: 'Cancelado', CANCELADO: 'Cancelado',
+};
+const TX_NEGATIVE = new Set(['DEBITO', 'SAQUE', 'ROYALTY']);
+
+const MODELO_LABEL: Record<string, string> = {
+  ASSINATURA: 'Mensalidade', PERCENTUAL: 'Porcentagem', DIARIA: 'Diária', HIBRIDO: 'Híbrido',
+};
+const TIMING_LABEL: Record<string, string> = {
+  IMEDIATO: 'Repasse imediato a cada corrida', DIARIO: 'Repasse diário',
+  SEMANAL: 'Repasse semanal', MENSAL: 'Repasse mensal',
+};
+
+const fmt = (v: number) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const fmtDataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+function minutosDesde(data: Date | null): string {
+  if (!data) return '';
+  const min = Math.max(0, Math.round((Date.now() - data.getTime()) / 60000));
+  if (min < 1) return 'agora mesmo';
+  if (min === 1) return 'há 1 minuto';
+  if (min < 60) return `há ${min} minutos`;
+  const h = Math.round(min / 60);
+  return h === 1 ? 'há 1 hora' : `há ${h} horas`;
 }
 
 export default function WalletScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
-  const [balanceVisible, setBalanceVisible] = useState(true);
+  const listRef = useRef<FlatList>(null);
+  const [headerHeight, setHeaderHeight] = useState(0);
 
-  const TX_DOT: Record<TxType, string> = {
-    earned: colors.success,
-    withdrawal: colors.warning,
-    bonus: colors.turquoise,
-  };
+  const [balanceVisible, setBalanceVisible] = useState(true);
+  const [carteira, setCarteira] = useState<{ wallet: { balance: number; balanceBlocked: number }; totalRecebido: number; totalSacado: number } | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [, forceTick] = useState(0);
+
+  const [modalidade, setModalidade] = useState<ModalidadeOperacional | null>(null);
+  const [ganhosHoje, setGanhosHoje] = useState<{ corridas: number; ganho: number } | null>(null);
+  const [ganhosSemana, setGanhosSemana] = useState<{ corridas: number; ganho: number } | null>(null);
+  const [ganhosMes, setGanhosMes] = useState<{ corridas: number; ganho: number } | null>(null);
+
+  const [periodo, setPeriodo] = useState<PeriodoChip | undefined>(undefined);
+  const [customRange, setCustomRange] = useState<{ dataInicial: string; dataFinal: string } | null>(null);
+  const [periodModalVisible, setPeriodModalVisible] = useState(false);
+
+  const [transacoes, setTransacoes] = useState<any[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingInitial, setLoadingInitial] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [selectedTx, setSelectedTx] = useState<any | null>(null);
+
+  // "Última atualização há Xmin" precisa re-renderizar mesmo sem novo dado.
+  useEffect(() => {
+    const t = setInterval(() => forceTick((n) => n + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  const filtrosExtrato = useMemo(() => ({
+    periodo: periodo && periodo !== 'personalizado' ? periodo : undefined,
+    dataInicial: periodo === 'personalizado' ? customRange?.dataInicial : undefined,
+    dataFinal: periodo === 'personalizado' ? customRange?.dataFinal : undefined,
+  }), [periodo, customRange]);
+
+  const requestIdRef = useRef(0);
+
+  const loadHero = useCallback(async () => {
+    try {
+      const [c, mod, hoje, semana, mes] = await Promise.all([
+        walletService.getMinhaCarteira(),
+        walletService.getModalidade(),
+        historyService.getResumo({ periodo: 'hoje' }),
+        historyService.getResumo({ periodo: 'semana' }),
+        historyService.getResumo({ periodo: 'mes' }),
+      ]);
+      setCarteira(c);
+      setModalidade(mod);
+      setGanhosHoje({ corridas: hoje.corridas, ganho: hoje.ganho });
+      setGanhosSemana({ corridas: semana.corridas, ganho: semana.ganho });
+      setGanhosMes({ corridas: mes.corridas, ganho: mes.ganho });
+      setLastUpdatedAt(new Date());
+    } catch {
+      // Falha isolada não derruba a tela — cada bloco já trata seu próprio null.
+    }
+  }, []);
+
+  const loadExtratoPage = useCallback(async (pageToLoad: number, replace: boolean) => {
+    const myRequestId = ++requestIdRef.current;
+    if (replace) setLoadingInitial(true); else setLoadingMore(true);
+    try {
+      const { data, meta } = await walletService.getExtrato(pageToLoad, PAGE_SIZE, filtrosExtrato);
+      if (myRequestId !== requestIdRef.current) return;
+      setTransacoes((prev) => (replace ? data : [...prev, ...data]));
+      setPage(meta.page);
+      setHasMore(meta.page < meta.totalPages);
+    } catch {
+      if (myRequestId === requestIdRef.current && replace) { setTransacoes([]); setHasMore(false); }
+    } finally {
+      if (myRequestId === requestIdRef.current) { setLoadingInitial(false); setLoadingMore(false); }
+    }
+  }, [filtrosExtrato]);
+
+  useEffect(() => { loadHero(); }, [loadHero]);
+  useEffect(() => { loadExtratoPage(1, true); }, [filtrosExtrato, loadExtratoPage]);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([loadHero(), loadExtratoPage(1, true)]);
+    setRefreshing(false);
+  }, [loadHero, loadExtratoPage]);
+
+  const handleEndReached = useCallback(() => {
+    if (loadingInitial || loadingMore || !hasMore) return;
+    loadExtratoPage(page + 1, false);
+  }, [loadingInitial, loadingMore, hasMore, page, loadExtratoPage]);
+
+  const handlePeriodoChipPress = useCallback((key: PeriodoChip) => {
+    if (key === 'personalizado') { setPeriodModalVisible(true); return; }
+    setPeriodo((prev) => (prev === key ? undefined : key));
+    setCustomRange(null);
+  }, []);
+
+  const handleCustomRangeConfirm = useCallback((range: { dataInicial: string; dataFinal: string }) => {
+    setCustomRange(range);
+    setPeriodo('personalizado');
+    setPeriodModalVisible(false);
+  }, []);
+
+  const goExtrato = useCallback(() => {
+    if (headerHeight > 0) listRef.current?.scrollToOffset({ offset: headerHeight, animated: true });
+  }, [headerHeight]);
+
+  const saldo = carteira?.wallet.balance ?? 0;
+  const bloqueado = carteira?.wallet.balanceBlocked ?? 0;
+
+  const renderItem = useCallback(({ item }: { item: any }) => {
+    const negative = TX_NEGATIVE.has(item.type);
+    return (
+      <TouchableOpacity activeOpacity={0.6} onPress={() => setSelectedTx(item)}>
+        <View style={s.txRow}>
+          <View style={{ flex: 1, marginRight: 12 }}>
+            <Text style={s.txLabel} numberOfLines={1}>{item.description || TX_TYPE_LABEL[item.type] || item.type}</Text>
+            <Text style={s.txSub}>{fmtDataHora(item.createdAt)}  ·  {TX_STATUS_LABEL[item.status] ?? item.status}</Text>
+          </View>
+          <Text style={[s.txAmount, { color: negative ? colors.text : colors.success }]}>
+            {negative ? '−' : '+'}{fmt(item.amount)}
+          </Text>
+        </View>
+      </TouchableOpacity>
+    );
+  }, [colors, s]);
+
+  const listHeader = (
+    <View onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}>
+      <ScreenHeader title="Carteira" subtitle="Gerencie seus ganhos e movimentações financeiras." onBack={() => navigation.goBack()} />
+
+      {/* Saldo Principal — hero flat, sem container */}
+      <View style={s.heroWrap}>
+        <Text style={s.heroLabel}>Saldo Disponível</Text>
+        <View style={s.heroRow}>
+          <Text style={s.heroValue}>{balanceVisible ? fmt(saldo) : 'R$ ••••••'}</Text>
+          <TouchableOpacity onPress={() => setBalanceVisible((v) => !v)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            {balanceVisible ? <Eye size={18} color={colors.authTextSecondary} /> : <EyeOff size={18} color={colors.authTextSecondary} />}
+          </TouchableOpacity>
+        </View>
+        <Text style={s.heroSub}>
+          {lastUpdatedAt ? `Última atualização ${minutosDesde(lastUpdatedAt)}` : 'Carregando…'}
+        </Text>
+      </View>
+
+      {/* Ações Rápidas — "Pix" mostra a chave já cadastrada na Etapa 05 do
+          wizard de autocadastro (Motorista.pixKey), somente leitura — o
+          motorista não precisa (re)digitar a chave, só ver que está lá. */}
+      <View style={s.actionsRow}>
+        <QuickAction icon={ArrowDownToLine} label="Sacar" onPress={() => navigation.navigate(Routes.DRIVER_WITHDRAW)} colors={colors} />
+        <QuickAction icon={Send} label="Pix" onPress={() => navigation.navigate(Routes.DRIVER_PAYMENT_METHODS)} colors={colors} />
+        <QuickAction icon={ReceiptText} label="Extrato" onPress={goExtrato} colors={colors} />
+        <QuickAction icon={TrendingUp} label="Ganhos" onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} colors={colors} />
+      </View>
+
+      {/* Resumo Financeiro */}
+      <View style={s.resumoWrap}>
+        <ResumoTile icon={WalletIconGanhos} color={colors.turquoise} label="Ganhos Hoje" value={ganhosHoje ? fmt(ganhosHoje.ganho) : '—'} colors={colors} />
+        <ResumoTile icon={TrendingUp} color={colors.success} label="Ganhos Semana" value={ganhosSemana ? fmt(ganhosSemana.ganho) : '—'} colors={colors} />
+        <ResumoTile icon={BarChart3} color={colors.avatarPurple} label="Ganhos Mês" value={ganhosMes ? fmt(ganhosMes.ganho) : '—'} colors={colors} />
+        <ResumoTile icon={Car} color={colors.starGold} label="Corridas Realizadas" value={ganhosMes ? String(ganhosMes.corridas) : '—'} colors={colors} />
+      </View>
+
+      {/* Ganhos Pendentes */}
+      {bloqueado > 0 && (
+        <View style={s.infoBlock}>
+          <View style={s.infoBlockRow}>
+            <Clock size={15} color={colors.warning} />
+            <Text style={s.infoBlockLabel}>Ganhos em Processamento</Text>
+          </View>
+          <Text style={[s.infoBlockValue, { color: colors.warning }]}>{fmt(bloqueado)}</Text>
+          <Text style={s.infoBlockSub}>Valores aguardando liberação.</Text>
+        </View>
+      )}
+
+      {/* Repasse Programado + Modalidade Operacional */}
+      {modalidade && (
+        <View style={s.infoBlock}>
+          <View style={s.infoBlockRow}>
+            <RefreshCw size={15} color={colors.turquoise} />
+            <Text style={s.infoBlockLabel}>Próximo Repasse</Text>
+          </View>
+          <Text style={s.infoBlockValue}>{TIMING_LABEL[modalidade.timingRepasse] ?? modalidade.timingRepasse}</Text>
+
+          <View style={[s.infoBlockRow, { marginTop: 16 }]}>
+            <Percent size={15} color={colors.avatarPurple} />
+            <Text style={s.infoBlockLabel}>Modalidade Operacional</Text>
+          </View>
+          <Text style={s.infoBlockValue}>{MODELO_LABEL[modalidade.modeloOperacao] ?? modalidade.modeloOperacao}</Text>
+          <Text style={s.infoBlockSub}>
+            Você fica com {modalidade.percentualMotorista.toFixed(0)}% de cada corrida — taxa aplicada de {(100 - modalidade.percentualMotorista).toFixed(0)}%.
+          </Text>
+        </View>
+      )}
+
+      {/* Extrato — cabeçalho + filtros */}
+      <Text style={s.sectionTitle}>Extrato Financeiro</Text>
+      {/* Scroll horizontal (não flexWrap) — "Personalizado" fica sempre na
+          mesma linha, colado ao lado de "Mês", nunca cai pra linha debaixo. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipsRow} style={s.chipsScroll}>
+        {PERIODO_CHIPS.map((chip) => {
+          const active = periodo === chip.key;
+          return (
+            <TouchableOpacity
+              key={chip.key}
+              style={[s.chip, active && { backgroundColor: colors.turquoise }]}
+              onPress={() => handlePeriodoChipPress(chip.key)}
+              activeOpacity={0.8}
+            >
+              <Text style={[s.chipText, active && s.chipTextActive]}>{chip.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
 
   return (
     <ScreenBackground>
-    <SafeAreaView style={s.container}>
-      <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={s.backText}>‹</Text>
-        </TouchableOpacity>
-        <Text style={s.headerTitle}>Carteira TechDriver</Text>
-        <View style={{ width: 32 }} />
-      </View>
-
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
-
-        <View style={s.balanceCard}>
-          <View style={s.balanceCardInner}>
-            <Text style={s.balanceLabel}>Saldo disponível para saque</Text>
-            <TouchableOpacity onPress={() => setBalanceVisible((v) => !v)} activeOpacity={0.7}>
-              <Text style={s.balance}>
-                {balanceVisible ? 'R$ 842,75' : 'R$ ••••••'}
-              </Text>
-            </TouchableOpacity>
-            <View style={s.pendingRow}>
-              <View style={s.pendingDot} />
-              <Text style={s.pendingText}>+ R$ 245,20 a receber esta semana</Text>
+      <SafeAreaView style={s.container}>
+        <FlatList
+          ref={listRef}
+          data={transacoes}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          ItemSeparatorComponent={() => <View style={{ height: 22 }} />}
+          ListHeaderComponent={listHeader}
+          ListEmptyComponent={!loadingInitial ? (
+            <View style={s.empty}>
+              <View style={s.emptyIcon}><Inbox size={26} color={colors.authTextSecondary} /></View>
+              <Text style={s.emptyTitle}>Nenhuma movimentação encontrada</Text>
+              <Text style={s.emptyBody}>Suas movimentações financeiras aparecerão aqui.</Text>
             </View>
-          </View>
-          <View style={s.ring1} pointerEvents="none" />
-          <View style={s.ring2} pointerEvents="none" />
-        </View>
+          ) : null}
+          ListFooterComponent={loadingInitial || loadingMore ? (
+            <View style={{ paddingVertical: 24 }}><ActivityIndicator color={colors.turquoise} /></View>
+          ) : null}
+          onEndReached={handleEndReached}
+          onEndReachedThreshold={0.4}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.turquoise} />}
+          removeClippedSubviews
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={s.listContent}
+        />
+      </SafeAreaView>
 
-        <View style={s.quickRow}>
-          <QuickAction label="Sacar" onPress={() => {}} />
-          <QuickAction label="Pix" onPress={() => {}} />
-          <QuickAction label="Ganhos" onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} />
-          <QuickAction label="Extrato" onPress={() => {}} />
-        </View>
-
-        <View style={s.weekCard}>
-          <Text style={s.weekTitle}>Esta semana</Text>
-          <View style={s.weekRow}>
-            <View style={s.weekItem}>
-              <Text style={s.weekValue}>R$ 245,20</Text>
-              <Text style={s.weekLabel}>Ganhos</Text>
-            </View>
-            <View style={s.weekSep} />
-            <View style={s.weekItem}>
-              <Text style={s.weekValue}>18</Text>
-              <Text style={s.weekLabel}>Corridas</Text>
-            </View>
-            <View style={s.weekSep} />
-            <View style={s.weekItem}>
-              <Text style={s.weekValue}>R$ 13,62</Text>
-              <Text style={s.weekLabel}>Média/corrida</Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={s.section}>
-          <Text style={s.sectionTitle}>Últimas movimentações</Text>
-          <View style={s.txCard}>
-            {TRANSACTIONS.map((tx, i) => (
-              <View key={tx.id} style={[s.txRow, i < TRANSACTIONS.length - 1 && s.txBorder]}>
-                <View style={[s.txDot, { backgroundColor: TX_DOT[tx.type] }]} />
-                <View style={s.txBody}>
-                  <Text style={s.txLabel} numberOfLines={1}>{tx.label}</Text>
-                  <Text style={s.txSub}>{tx.sub} · {tx.date}</Text>
-                </View>
-                <Text style={[s.txAmount, { color: tx.sign === '+' ? TX_DOT[tx.type] : colors.authTextSecondary }]}>
-                  {tx.sign}{tx.amount}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-      </ScrollView>
-    </SafeAreaView>
+      <PeriodPickerModal
+        visible={periodModalVisible}
+        onClose={() => setPeriodModalVisible(false)}
+        onConfirm={handleCustomRangeConfirm}
+      />
+      <TransactionDetailSheet
+        visible={!!selectedTx}
+        transaction={selectedTx}
+        onClose={() => setSelectedTx(null)}
+      />
     </ScreenBackground>
+  );
+}
+
+function QuickAction({ icon: Icon, label, onPress, colors }: { icon: any; label: string; onPress: () => void; colors: ThemeColors }) {
+  const s = createStyles(colors);
+  return (
+    <TouchableOpacity style={s.quickAction} onPress={onPress} activeOpacity={0.75}>
+      <View style={s.quickIconBadge}><Icon size={19} color={colors.turquoise} /></View>
+      <Text style={s.quickLabel}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function ResumoTile({ icon: Icon, color, label, value, colors }: { icon: any; color: string; label: string; value: string; colors: ThemeColors }) {
+  const s = createStyles(colors);
+  return (
+    <View style={s.resumoTile}>
+      <View style={[s.resumoIconBadge, { backgroundColor: color + '20' }]}>
+        <Icon size={16} color={color} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={s.resumoValue} numberOfLines={1}>{value}</Text>
+        <Text style={s.resumoLabel}>{label}</Text>
+      </View>
+    </View>
   );
 }
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
     container: { flex: 1 },
-    scroll: { paddingBottom: 40 },
+    listContent: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40, flexGrow: 1 },
 
-    header: {
-      flexDirection: 'row', alignItems: 'center',
-      paddingHorizontal: 20, paddingVertical: 14,
-      borderBottomWidth: 1, borderBottomColor: c.authBorder,
-      backgroundColor: c.authSurface,
-    },
-    backBtn: { padding: 4 },
-    backText: { fontSize: 28, color: c.text, lineHeight: 32 },
-    headerTitle: { flex: 1, fontSize: 17, fontWeight: '700', color: c.text, textAlign: 'center' },
+    heroWrap: { marginTop: 30, marginBottom: 38 },
+    heroLabel: { fontSize: 13, color: c.authTextSecondary, marginBottom: 8 },
+    heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    heroValue: { fontSize: 40, fontWeight: '800', color: c.text, letterSpacing: -1 },
+    heroSub: { fontSize: 11.5, color: c.authPlaceholder, marginTop: 8 },
 
-    balanceCard: {
-      margin: 20,
-      backgroundColor: c.authSurface,
-      borderRadius: 20, borderWidth: 1, borderColor: c.success + '30',
-      padding: 28, overflow: 'hidden',
+    actionsRow: { flexDirection: 'row', marginBottom: 42 },
+    quickAction: { flex: 1, alignItems: 'center', gap: 8 },
+    quickIconBadge: {
+      width: 48, height: 48, borderRadius: 24,
+      backgroundColor: c.turquoise + '18', alignItems: 'center', justifyContent: 'center',
     },
-    balanceCardInner: { position: 'relative', zIndex: 1 },
-    balanceLabel: { fontSize: 13, color: c.authTextSecondary, marginBottom: 8 },
-    balance: { fontSize: 40, fontWeight: '800', color: c.text, letterSpacing: -1, marginBottom: 10 },
-    pendingRow: { flexDirection: 'row', alignItems: 'center' },
-    pendingDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.success, marginRight: 6 },
-    pendingText: { fontSize: 12, color: c.success, fontWeight: '600' },
-    ring1: {
-      position: 'absolute', right: -40, top: -40,
-      width: 160, height: 160, borderRadius: 80,
-      borderWidth: 1.5, borderColor: c.success + '18',
-    },
-    ring2: {
-      position: 'absolute', right: -80, top: -70,
-      width: 240, height: 240, borderRadius: 120,
-      borderWidth: 1, borderColor: c.success + '10',
-    },
+    quickLabel: { fontSize: 11.5, fontWeight: '600', color: c.text },
 
-    quickRow: { flexDirection: 'row', paddingHorizontal: 20, gap: 10, marginBottom: 20 },
-    quickBtn: {
-      flex: 1, alignItems: 'center',
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
-      paddingVertical: 14, gap: 6,
-    },
-    quickDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: c.turquoise + '20', borderWidth: 1.5, borderColor: c.turquoise },
-    quickLabel: { fontSize: 11, fontWeight: '600', color: c.text },
+    resumoWrap: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 30, columnGap: 28, marginBottom: 42 },
+    resumoTile: { width: '43%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+    resumoIconBadge: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+    resumoLabel: { fontSize: 10.5, color: c.authPlaceholder, marginTop: 2 },
+    resumoValue: { fontSize: 14.5, fontWeight: '700', color: c.text },
 
-    weekCard: {
-      marginHorizontal: 20, marginBottom: 24,
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, padding: 16,
-    },
-    weekTitle: { fontSize: 12, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 12 },
-    weekRow: { flexDirection: 'row', alignItems: 'center' },
-    weekItem: { flex: 1, alignItems: 'center' },
-    weekValue: { fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 3 },
-    weekLabel: { fontSize: 11, color: c.authPlaceholder },
-    weekSep: { width: 1, height: 32, backgroundColor: c.authBorder },
+    infoBlock: { marginBottom: 38 },
+    infoBlockRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    infoBlockLabel: { fontSize: 12.5, color: c.authTextSecondary, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.4 },
+    infoBlockValue: { fontSize: 17, fontWeight: '700', color: c.text, marginTop: 6 },
+    infoBlockSub: { fontSize: 12, color: c.authPlaceholder, marginTop: 4, lineHeight: 17 },
 
-    section: { paddingHorizontal: 20 },
-    sectionTitle: {
-      fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
-      textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 10,
+    sectionTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 16 },
+    chipsScroll: { marginBottom: 34 },
+    chipsRow: { flexDirection: 'row', gap: 8, paddingRight: 4 },
+    chip: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, backgroundColor: c.authSurface + 'A8' },
+    chipText: { fontSize: 12.5, color: c.authTextSecondary, fontWeight: '600' },
+    chipTextActive: { color: c.white, fontWeight: '700' },
+
+    txRow: { flexDirection: 'row', alignItems: 'center' },
+    txLabel: { fontSize: 13.5, fontWeight: '700', color: c.text, marginBottom: 4 },
+    txSub: { fontSize: 11.5, color: c.authTextSecondary },
+    txAmount: { fontSize: 15, fontWeight: '800' },
+
+    empty: { alignItems: 'center', paddingTop: 40, paddingBottom: 20 },
+    emptyIcon: {
+      width: 56, height: 56, borderRadius: 28, backgroundColor: c.authSurface + 'B3',
+      alignItems: 'center', justifyContent: 'center', marginBottom: 16,
     },
-    txCard: {
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, overflow: 'hidden',
-    },
-    txRow: { flexDirection: 'row', alignItems: 'center', padding: 14 },
-    txBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    txDot: { width: 8, height: 8, borderRadius: 4, marginRight: 12, flexShrink: 0 },
-    txBody: { flex: 1, marginRight: 10 },
-    txLabel: { fontSize: 14, color: c.text, fontWeight: '500', marginBottom: 2 },
-    txSub: { fontSize: 11, color: c.authPlaceholder },
-    txAmount: { fontSize: 14, fontWeight: '700', flexShrink: 0 },
+    emptyTitle: { fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 6 },
+    emptyBody: { fontSize: 13, color: c.authTextSecondary },
   });
 }

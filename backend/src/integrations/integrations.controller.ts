@@ -22,7 +22,7 @@ export class IntegrationsController {
   }
 
   @Post('google-maps/test-apis')
-  @ApiOperation({ summary: 'Validar a chave contra cada API do Google usada pelo painel (Geocoding/Places/Directions)' })
+  @ApiOperation({ summary: 'Validar a chave contra as 18 APIs do Google Maps Platform (as testáveis via API key chamadas de verdade; SDKs/OAuth-only reportados como não aplicável)' })
   async testGoogleMapsApis(@Body('apiKey') apiKey: string) {
     const data = await this.integrationsService.testGoogleMapsApis(apiKey);
     return { success: true, data };

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, SelectQueryBuilder } from 'typeorm';
 import { Wallet, WalletOwnerType } from './entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from './entities/wallet-transaction.entity';
 import { WithdrawDto } from './dto/withdraw.dto';
@@ -8,6 +8,7 @@ import { AdjustBalanceDto } from './dto/adjust-balance.dto';
 import { BlockBalanceDto } from './dto/block-balance.dto';
 import { ReleaseBalanceDto } from './dto/release-balance.dto';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { DriverPixKey } from '../motoristas/entities/driver-pix-key.entity';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
@@ -20,12 +21,22 @@ export interface RequestingUser {
   sub?: string;
 }
 
+// Filtros do extrato da Carteira (BR-WALLET-011) — mesmo padrão de
+// MinhasFiltros em corridas.service.ts.
+export interface ExtratoFiltros {
+  periodo?: 'hoje' | 'semana' | 'mes';
+  dataInicial?: string;
+  dataFinal?: string;
+  type?: TransactionType;
+}
+
 @Injectable()
 export class WalletsService {
   constructor(
     @InjectRepository(Wallet)            private readonly walletRepo:    Repository<Wallet>,
     @InjectRepository(WalletTransaction) private readonly txRepo:        Repository<WalletTransaction>,
     @InjectRepository(Motorista)         private readonly motoristasRepo: Repository<Motorista>,
+    @InjectRepository(DriverPixKey)      private readonly pixKeyRepo: Repository<DriverPixKey>,
     private readonly emailService: EmailService,
     private readonly auditLogsService: AuditLogsService,
     private readonly mfaService: MfaService,
@@ -59,13 +70,33 @@ export class WalletsService {
     return wallet;
   }
 
-  async getTransactions(walletId: string, requester: RequestingUser, page = 1, limit = 20) {
+  private periodRanges(now = new Date()): { hoje: Date; semana: Date; mes: Date } {
+    const hoje = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diaSemanaISO = now.getDay() === 0 ? 7 : now.getDay();
+    const semana = new Date(hoje);
+    semana.setDate(hoje.getDate() - (diaSemanaISO - 1));
+    const mes = new Date(now.getFullYear(), now.getMonth(), 1);
+    return { hoje, semana, mes };
+  }
+
+  private applyExtratoFiltros(q: SelectQueryBuilder<WalletTransaction>, filtros: ExtratoFiltros): void {
+    if (filtros.type) q.andWhere('tx.type = :type', { type: filtros.type });
+    if (filtros.dataInicial) q.andWhere('tx.created_at >= :desde', { desde: new Date(filtros.dataInicial) });
+    if (filtros.dataFinal) q.andWhere('tx.created_at <= :ate', { ate: new Date(filtros.dataFinal) });
+    if (!filtros.dataInicial && !filtros.dataFinal && filtros.periodo) {
+      const ranges = this.periodRanges();
+      q.andWhere('tx.created_at >= :desde', { desde: ranges[filtros.periodo] });
+    }
+  }
+
+  async getTransactions(walletId: string, requester: RequestingUser, page = 1, limit = 20, filtros: ExtratoFiltros = {}) {
     const wallet = await this.walletRepo.findOne({ where: { id: walletId } });
     if (!wallet) throw new NotFoundException('Carteira não encontrada');
     this.assertTenantAccess(wallet, requester);
     const q = this.txRepo.createQueryBuilder('tx')
       .where('tx.wallet_id = :walletId', { walletId })
       .orderBy('tx.created_at', 'DESC');
+    this.applyExtratoFiltros(q, filtros);
     const total = await q.getCount();
     const data = await q.skip((page - 1) * limit).take(limit).getMany();
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
@@ -414,6 +445,44 @@ export class WalletsService {
       });
       return (await walletRepo.findOne({ where: { id: wallet.id } }))!;
     });
+  }
+
+  // Menu do Motorista — Carteira. Resolve o motorista a partir do JWT (nunca
+  // confia em ownerId/walletId vindo do cliente) e reaproveita
+  // resumoCarteiraMotorista()/getTransactions() já existentes — mesmo padrão
+  // de auto-resolução usado em corridas.service.ts (findOneComoMotorista).
+  private async resolveMotoristaPeloUsuario(userId: string): Promise<Motorista> {
+    const motorista = await this.motoristasRepo.findOne({ where: { userId } });
+    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+    return motorista;
+  }
+
+  async getMinhaCarteira(userId: string) {
+    const motorista = await this.resolveMotoristaPeloUsuario(userId);
+    const resumo = await this.resumoCarteiraMotorista(motorista.id, { role: Role.DRIVER, tenantId: motorista.tenantId, sub: userId });
+    // Mesma cadeia de prioridade de WithdrawalsService.solicitar() (BR-REC-005/006):
+    // chave Principal de Formas de Recebimento > wallet.pixKey (legado) >
+    // Motorista.pixKey (Etapa 05 do wizard de autocadastro).
+    const principal = await this.pixKeyRepo.findOne({ where: { driverId: motorista.id, isPrincipal: true } });
+    return { ...resumo, wallet: { ...resumo.wallet, pixKey: principal?.keyValue ?? resumo.wallet.pixKey ?? motorista.pixKey ?? null } };
+  }
+
+  async getMinhasTransacoes(userId: string, page = 1, limit = 20, filtros: ExtratoFiltros = {}) {
+    const motorista = await this.resolveMotoristaPeloUsuario(userId);
+    const wallet = await this.walletRepo.findOne({ where: { ownerId: motorista.id } });
+    if (!wallet) throw new NotFoundException('Carteira não encontrada');
+    return this.getTransactions(wallet.id, { role: Role.DRIVER, tenantId: motorista.tenantId, sub: userId }, page, limit, filtros);
+  }
+
+  // Menu do Motorista — Carteira/Pix. PixScreen no app era mock (setTimeout,
+  // nunca chamava a API) — a chave nunca era persistida em lugar nenhum;
+  // WithdrawDto.pixKey só ia pro texto da descrição da transação de saque.
+  async atualizarPixKeyComoMotorista(userId: string, pixKey: string): Promise<Wallet> {
+    const motorista = await this.resolveMotoristaPeloUsuario(userId);
+    const wallet = await this.walletRepo.findOne({ where: { ownerId: motorista.id } });
+    if (!wallet) throw new NotFoundException('Carteira não encontrada');
+    await this.walletRepo.update(wallet.id, { pixKey });
+    return { ...wallet, pixKey };
   }
 
   // Campos extras da tela "Carteira Motorista" que não vivem na tabela wallets

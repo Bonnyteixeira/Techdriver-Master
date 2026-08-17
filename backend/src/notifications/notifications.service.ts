@@ -2,35 +2,50 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Notification, NotificationChannel } from './entities/notification.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 import { FcmService } from './fcm.service';
+import { EventsGateway } from '../events/events.gateway';
+
+const SISTEMA_TECHDRIVER = 'Sistema TechDriver';
 
 @Injectable()
 export class NotificationsService {
   constructor(
     @InjectRepository(Notification)
     private readonly repo: Repository<Notification>,
+    @InjectRepository(Motorista)
+    private readonly motoristaRepo: Repository<Motorista>,
     private readonly fcm: FcmService,
+    private readonly eventsGateway: EventsGateway,
   ) {}
 
-  async create(userId: string, tenantId: string, title: string, body: string, channel = NotificationChannel.IN_APP, referenceId?: string, referenceType?: string): Promise<Notification> {
-    const notification = this.repo.create({ userId, tenantId, title, body, channel, referenceId, referenceType });
-    return this.repo.save(notification);
+  // "Remetente" na tela de detalhe do app motorista — cai em 'Sistema
+  // TechDriver' pra tudo que não veio de uma campanha explícita (ride,
+  // pagamento, documento, etc — ver referenceType em NotificationsScreen no
+  // mobile). Só notification-campaigns.dispatch() grava um senderName real.
+  private withSenderFallback(n: Notification): Notification {
+    n.senderName = n.senderName ?? SISTEMA_TECHDRIVER;
+    return n;
+  }
+
+  async create(userId: string, tenantId: string, title: string, body: string, channel = NotificationChannel.IN_APP, referenceId?: string, referenceType?: string, senderName?: string): Promise<Notification> {
+    const notification = await this.repo.save(this.repo.create({ userId, tenantId, title, body, channel, referenceId, referenceType, senderName }));
+    // Cenário 1 (app aberto) — atualiza lista/badge em tempo real sem
+    // depender de reabrir a tela; a sala pessoal já existe (EventsGateway),
+    // só reaproveitada aqui. Nunca bloqueia/falha a criação da notificação.
+    this.eventsGateway.notifyUser(userId, 'notification.new', this.withSenderFallback({ ...notification }));
+    return notification;
   }
 
   async sendPush(userId: string, tenantId: string, title: string, body: string, fcmToken?: string, data?: Record<string, string>): Promise<void> {
-    await this.create(userId, tenantId, title, body, NotificationChannel.PUSH);
+    const notification = await this.create(userId, tenantId, title, body, NotificationChannel.PUSH);
     if (fcmToken) {
-      await this.fcm.sendToToken(tenantId, fcmToken, title, body, data);
+      // notificationId no payload — é o que deixa o app abrir a tela de
+      // detalhe certa ao tocar no push com o app fechado/em background (ver
+      // usePushNotifications.ts no mobile), sem precisar adivinhar qual das
+      // notificações do usuário acabou de chegar.
+      await this.fcm.sendToToken(tenantId, fcmToken, title, body, { ...data, notificationId: notification.id });
     }
-  }
-
-  // Split 2 — Card de Oferta de Corrida: disparado por CorridasService.create()
-  // pra cada motorista convocado pelo DispatchService.resolve(). `driverFcmToken`
-  // opcional de propósito — nem todo motorista tem token FCM ainda (mobile
-  // recém-ligado ao backend real); a notificação in-app sempre é criada
-  // (ver sendPush), o push é só um bônus quando o token existe.
-  async notifyNewRide(driverFcmToken: string | undefined, driverId: string, tenantId: string, rideId: string, origin: string): Promise<void> {
-    await this.sendPush(driverId, tenantId, 'Nova Solicitação de Corrida', 'Você recebeu uma nova solicitação.', driverFcmToken, { rideId, type: 'NEW_RIDE', origin });
   }
 
   async notifyRideAccepted(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string, driverName: string): Promise<void> {
@@ -73,7 +88,27 @@ export class NotificationsService {
     const total = await q.getCount();
     const unread = await this.repo.count({ where: { userId, ...(tenantId ? { tenantId } : {}), isRead: false } });
     const data = await q.skip((page - 1) * limit).take(limit).getMany();
-    return { data, meta: { total, unread, page, limit, totalPages: Math.ceil(total / limit) } };
+    return { data: data.map((n) => this.withSenderFallback(n)), meta: { total, unread, page, limit, totalPages: Math.ceil(total / limit) } };
+  }
+
+  // Abertura da tela de detalhe a partir de um toque em push com o app frio
+  // (sem params de navegação disponíveis — só o id vindo do payload da FCM).
+  async findOne(id: string, userId: string): Promise<Notification> {
+    const notification = await this.repo.findOne({ where: { id, userId } });
+    if (!notification) throw new NotFoundException('Notificação não encontrada');
+    return this.withSenderFallback(notification);
+  }
+
+  // POST /notifications/push-token — grava o token nativo do dispositivo pra
+  // sendToToken/sendToMultiple (fcm.service.ts) conseguirem entregar push de
+  // verdade. Reaproveita a coluna fcmToken que Motorista já tem (mesma usada
+  // pelo dispatch de campanhas) — nenhuma tabela de device nova. Só DRIVER
+  // por enquanto (escopo deste trabalho é o app motorista); Passageiro ainda
+  // não tem conta de usuário própria pra autenticar essa rota (ver
+  // notification-campaigns.service.ts).
+  async registerPushToken(userId: string, fcmToken: string): Promise<void> {
+    const result = await this.motoristaRepo.update({ userId }, { fcmToken });
+    if (!result.affected) throw new NotFoundException('Motorista não encontrado para este usuário');
   }
 
   async markAsRead(id: string, userId: string): Promise<Notification> {
@@ -83,7 +118,24 @@ export class NotificationsService {
     return this.repo.findOne({ where: { id } });
   }
 
+  // Menu do Motorista — Notificações: segurar uma mensagem e excluí-la (igual
+  // apps modernos de e-mail). Mesmo padrão de escopo de markAsRead — só apaga
+  // se a notificação for realmente do userId que está pedindo.
+  async deleteOne(id: string, userId: string): Promise<void> {
+    const notification = await this.repo.findOne({ where: { id, userId } });
+    if (!notification) throw new NotFoundException('Notificação não encontrada');
+    await this.repo.delete(id);
+  }
+
   async markAllAsRead(userId: string, tenantId?: string | null): Promise<void> {
     await this.repo.update({ userId, ...(tenantId ? { tenantId } : {}), isRead: false }, { isRead: true, readAt: new Date() });
+  }
+
+  // Menu do Motorista — Notificações: "Excluir mensagens lidas". Só apaga o
+  // que já está isRead=true — nunca uma não lida, mesmo que o cliente tente
+  // (não há como pedir "apagar tudo" por aqui, só o subconjunto lido).
+  async deleteRead(userId: string, tenantId?: string | null): Promise<number> {
+    const result = await this.repo.delete({ userId, ...(tenantId ? { tenantId } : {}), isRead: true });
+    return result.affected ?? 0;
   }
 }

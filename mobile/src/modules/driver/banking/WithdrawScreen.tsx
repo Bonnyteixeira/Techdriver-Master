@@ -1,140 +1,157 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
-import { ScreenBackground } from '@shared/components';
-import { Routes } from '@navigation/routes';
-
-const BALANCE = 842.75;
-
-const ACCOUNTS = [
-  { id: '1', type: 'pix' as const,  label: 'Pix — CPF',  sub: '•••.•••.•••-80' },
-  { id: '2', type: 'bank' as const, label: 'Bradesco',    sub: 'Ag 1234-5 · CC ••••••-0' },
-];
+import { KeyRound, CheckCircle2 } from 'lucide-react-native';
+import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, Input } from '@shared/components';
+import { walletService } from '@modules/driver/services/wallet.service';
 
 const QUICK_AMOUNTS = ['R$ 100', 'R$ 200', 'R$ 300', 'R$ 500'];
+// Wallet.balance vem do Postgres como decimal — o driver pg devolve
+// NUMERIC como STRING (não faz coerção automática pra number), então
+// c.wallet.balance chega como "150.50", não 150.5. Number(v) garante que
+// .toFixed nunca quebre, mesmo com o tipo TS "mentindo" que já é number.
+const fmt = (v: number) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 
-const TYPE_LABEL = { pix: 'Chave Pix', bank: 'Conta TED' };
-
+// Reescrita visual (extrato corporativo — mesmo padrão do Histórico/Carteira):
+// sem Card, sem caixa com borda. Lógica real de saque (validação de saldo,
+// walletService.solicitarSaque) mantida como já era.
+//
+// Chave Pix deixou de ser um campo editável aqui: já é coletada na Etapa 05
+// do wizard de autocadastro (Motorista.pixKey) — pedir pro motorista digitar
+// de novo era redundante. O saque usa a chave já cadastrada; sem chave
+// nenhuma (caso raro, cadastro antigo), o saque fica bloqueado com aviso —
+// não inventamos uma tela de edição só pra isso aqui.
 export default function WithdrawScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
-  const s = useThemedStyles(createStyles);
-  const TYPE_COLOR = { pix: colors.turquoise, bank: colors.pinOrigin };
+  const s = createStyles(colors);
+
+  const [loading, setLoading] = useState(true);
+  const [balance, setBalance] = useState(0);
   const [amount, setAmount] = useState('');
-  const [selectedAccount, setSelectedAccount] = useState('1');
-  const [phase, setPhase] = useState<'form' | 'confirm' | 'done'>('form');
+  const [registeredPixKey, setRegisteredPixKey] = useState<string | null>(null);
+  const [phase, setPhase] = useState<'form' | 'confirm' | 'submitting' | 'done' | 'error'>('form');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    walletService.getMinhaCarteira()
+      .then((c) => {
+        setBalance(Number(c.wallet.balance));
+        setRegisteredPixKey(c.wallet.pixKey);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
 
   const numericAmount = parseFloat(amount.replace(',', '.')) || 0;
-  const canWithdraw = numericAmount >= 10 && numericAmount <= BALANCE;
-  const account = ACCOUNTS.find((a) => a.id === selectedAccount)!;
+  const canWithdraw = numericAmount >= 10 && numericAmount <= balance && !!registeredPixKey;
 
   const setQuick = (label: string) => {
     setAmount(label.replace('R$ ', '').replace('.', ','));
   };
 
-  if (phase === 'done') {
+  const confirmar = async () => {
+    setPhase('submitting');
+    try {
+      await walletService.solicitarSaque(numericAmount);
+      setPhase('done');
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.message ?? 'Não foi possível solicitar o saque. Tente novamente.');
+      setPhase('error');
+    }
+  };
+
+  if (loading) {
     return (
       <ScreenBackground>
-      <SafeAreaView style={s.container}>
-        <View style={s.header}>
-          <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
-            <Text style={s.backText}>‹</Text>
-          </TouchableOpacity>
-          <Text style={s.headerTitle}>Saque</Text>
-          <View style={{ width: 32 }} />
-        </View>
-        <View style={s.doneWrap}>
-          <View style={s.doneCheck}>
-            <Text style={s.doneCheckText}>✓</Text>
-          </View>
-          <Text style={s.doneTitle}>Saque solicitado!</Text>
-          <Text style={s.doneSub}>
-            R$ {numericAmount.toFixed(2).replace('.', ',')} será transferido para{'\n'}
-            {account.label} em até 1 dia útil.
-          </Text>
-          <TouchableOpacity
-            style={s.doneBtn}
-            onPress={() => navigation.goBack()}
-            activeOpacity={0.85}
-          >
-            <Text style={s.doneBtnText}>Voltar</Text>
-          </TouchableOpacity>
-        </View>
-
+      <SafeAreaView style={[s.container, { alignItems: 'center', justifyContent: 'center' }]}>
+        <ActivityIndicator color={colors.turquoise} />
       </SafeAreaView>
       </ScreenBackground>
     );
   }
 
-  if (phase === 'confirm') {
+  if (phase === 'done') {
     return (
       <ScreenBackground>
       <SafeAreaView style={s.container}>
-        <View style={s.header}>
-          <TouchableOpacity style={s.backBtn} onPress={() => setPhase('form')}>
-            <Text style={s.backText}>‹</Text>
+        <View style={s.doneWrap}>
+          <View style={s.doneCheck}>
+            <CheckCircle2 size={40} color={colors.black} />
+          </View>
+          <Text style={s.doneTitle}>Saque solicitado!</Text>
+          <Text style={s.doneSub}>
+            {fmt(numericAmount)} foi enviado para análise.{'\n'}Você será notificado assim que for aprovado e pago via Pix.
+          </Text>
+          <TouchableOpacity style={s.primaryBtn} onPress={() => navigation.goBack()} activeOpacity={0.85}>
+            <Text style={s.primaryBtnText}>Voltar pra Carteira</Text>
           </TouchableOpacity>
-          <Text style={s.headerTitle}>Confirmar saque</Text>
-          <View style={{ width: 32 }} />
         </View>
+      </SafeAreaView>
+      </ScreenBackground>
+    );
+  }
+
+  if (phase === 'confirm' || phase === 'submitting' || phase === 'error') {
+    return (
+      <ScreenBackground>
+      <SafeAreaView style={s.container}>
         <ScrollView contentContainerStyle={s.scroll}>
-          <View style={s.confirmCard}>
+          <ScreenHeader title="Confirmar saque" onBack={() => phase !== 'submitting' && setPhase('form')} />
+
+          <View style={s.confirmHero}>
             <Text style={s.confirmLabel}>Valor do saque</Text>
-            <Text style={s.confirmAmount}>R$ {numericAmount.toFixed(2).replace('.', ',')}</Text>
+            <Text style={s.confirmAmount}>{fmt(numericAmount)}</Text>
           </View>
 
-          <View style={s.section}>
-            <Text style={s.sectionTitle}>Destino</Text>
-            <View style={s.destCard}>
-              <View style={[s.destIcon, { backgroundColor: TYPE_COLOR[account.type] + '20', borderColor: TYPE_COLOR[account.type] + '40' }]}>
-                <View style={[s.destIconDot, { backgroundColor: TYPE_COLOR[account.type] }]} />
-              </View>
-              <View>
-                <Text style={s.destLabel}>{account.label}</Text>
-                <Text style={s.destSub}>{account.sub}</Text>
-                <Text style={[s.destType, { color: TYPE_COLOR[account.type] }]}>{TYPE_LABEL[account.type]}</Text>
-              </View>
+          <Text style={s.sectionLabel}>Destino</Text>
+          <View style={s.destRow}>
+            <View style={s.destIcon}>
+              <KeyRound size={17} color={colors.turquoise} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.destLabel}>Chave Pix</Text>
+              <Text style={s.destSub} numberOfLines={1}>{registeredPixKey}</Text>
             </View>
           </View>
 
-          <View style={s.section}>
-            <View style={s.detailCard}>
-              <View style={s.detailRow}>
-                <Text style={s.detailKey}>Saldo antes</Text>
-                <Text style={s.detailVal}>R$ {BALANCE.toFixed(2).replace('.', ',')}</Text>
-              </View>
-              <View style={[s.detailRow, s.detailBorder]}>
-                <Text style={s.detailKey}>Valor sacado</Text>
-                <Text style={[s.detailVal, { color: colors.error }]}>− R$ {numericAmount.toFixed(2).replace('.', ',')}</Text>
-              </View>
-              <View style={s.detailRow}>
-                <Text style={[s.detailKey, { fontWeight: '700', color: colors.text }]}>Saldo após</Text>
-                <Text style={[s.detailVal, { fontWeight: '700', color: colors.text }]}>
-                  R$ {(BALANCE - numericAmount).toFixed(2).replace('.', ',')}
-                </Text>
-              </View>
+          <View style={s.detailWrap}>
+            <View style={s.detailRow}>
+              <Text style={s.detailKey}>Saldo antes</Text>
+              <Text style={s.detailVal}>{fmt(balance)}</Text>
+            </View>
+            <View style={s.detailRow}>
+              <Text style={s.detailKey}>Valor sacado</Text>
+              <Text style={[s.detailVal, { color: colors.error }]}>− {fmt(numericAmount)}</Text>
+            </View>
+            <View style={s.detailRow}>
+              <Text style={[s.detailKey, { fontWeight: '700', color: colors.text }]}>Saldo após</Text>
+              <Text style={[s.detailVal, { fontWeight: '700', color: colors.text }]}>{fmt(balance - numericAmount)}</Text>
             </View>
           </View>
 
-          <View style={[s.section, { marginBottom: 40 }]}>
-            <View style={s.warningBox}>
-              <View style={s.warningDot} />
-              <Text style={s.warningText}>
-                Após confirmar, o saque não pode ser cancelado. Verifique os dados antes de prosseguir.
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={s.confirmBtn}
-              onPress={() => setPhase('done')}
-              activeOpacity={0.85}
-            >
-              <Text style={s.confirmBtnText}>Confirmar saque</Text>
-            </TouchableOpacity>
+          {phase === 'error' && (
+            <Text style={s.errorBanner}>{errorMsg}</Text>
+          )}
+
+          <View style={s.warningBox}>
+            <View style={s.warningDot} />
+            <Text style={s.warningText}>
+              O saque entra em análise e é pago via Pix após aprovação — acompanhe o status na Carteira.
+            </Text>
           </View>
+
+          <TouchableOpacity
+            style={[s.primaryBtn, phase === 'submitting' && { opacity: 0.6 }]}
+            onPress={confirmar}
+            activeOpacity={0.85}
+            disabled={phase === 'submitting'}
+          >
+            {phase === 'submitting' ? <ActivityIndicator color={colors.black} /> : <Text style={s.primaryBtnText}>Confirmar saque</Text>}
+          </TouchableOpacity>
         </ScrollView>
-
       </SafeAreaView>
       </ScreenBackground>
     );
@@ -143,93 +160,57 @@ export default function WithdrawScreen() {
   return (
     <ScreenBackground>
     <SafeAreaView style={s.container}>
-      <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={s.backText}>‹</Text>
-        </TouchableOpacity>
-        <Text style={s.headerTitle}>Sacar</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+          <ScreenHeader title="Sacar" subtitle={`Disponível: ${fmt(balance)}`} onBack={() => navigation.goBack()} />
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
-
-        {/* Balance */}
-        <View style={s.balanceRow}>
-          <Text style={s.balanceLabel}>Disponível para saque</Text>
-          <Text style={s.balanceValue}>R$ {BALANCE.toFixed(2).replace('.', ',')}</Text>
-        </View>
-
-        {/* Amount input */}
-        <View style={s.section}>
-          <Text style={s.sectionTitle}>Valor</Text>
-          <View style={s.amountWrap}>
-            <Text style={s.amountPrefix}>R$</Text>
-            <TextInput
-              style={s.amountInput}
-              value={amount}
-              onChangeText={setAmount}
-              placeholder="0,00"
-              placeholderTextColor={colors.authPlaceholder}
-              keyboardType="decimal-pad"
-            />
-          </View>
-          <Text style={s.amountHint}>Mínimo: R$ 10,00</Text>
+          <Text style={s.sectionLabel}>Valor</Text>
+          <Input
+            dark
+            value={amount}
+            onChangeText={setAmount}
+            placeholder="R$ 0,00"
+            keyboardType="decimal-pad"
+            style={s.amountInput}
+          />
+          <Text style={s.hint}>Mínimo: R$ 10,00</Text>
 
           <View style={s.quickRow}>
             {QUICK_AMOUNTS.map((q) => (
-              <TouchableOpacity
-                key={q}
-                style={s.quickBtn}
-                onPress={() => setQuick(q)}
-                activeOpacity={0.8}
-              >
+              <TouchableOpacity key={q} style={s.quickBtn} onPress={() => setQuick(q)} activeOpacity={0.8}>
                 <Text style={s.quickBtnText}>{q}</Text>
               </TouchableOpacity>
             ))}
           </View>
-        </View>
 
-        {/* Account selector */}
-        <View style={s.section}>
-          <Text style={s.sectionTitle}>Para qual conta?</Text>
-          <View style={s.accountsCard}>
-            {ACCOUNTS.map((a, i) => (
-              <TouchableOpacity
-                key={a.id}
-                style={[s.accountRow, i < ACCOUNTS.length - 1 && s.accountBorder]}
-                onPress={() => setSelectedAccount(a.id)}
-                activeOpacity={0.8}
-              >
-                <View style={[s.accountIcon, { backgroundColor: TYPE_COLOR[a.type] + '20', borderColor: TYPE_COLOR[a.type] + '40' }]}>
-                  <View style={[s.accountIconDot, { backgroundColor: TYPE_COLOR[a.type] }]} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.accountLabel}>{a.label}</Text>
-                  <Text style={s.accountSub}>{a.sub}</Text>
-                </View>
-                <View style={[s.radioOuter, selectedAccount === a.id && s.radioOuterActive]}>
-                  {selectedAccount === a.id && <View style={s.radioInner} />}
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
+          <Text style={[s.sectionLabel, { marginTop: 28 }]}>Destino</Text>
+          {registeredPixKey ? (
+            <View style={s.destRow}>
+              <View style={s.destIcon}>
+                <KeyRound size={17} color={colors.turquoise} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.destLabel}>Chave Pix</Text>
+                <Text style={s.destSub} numberOfLines={1}>{registeredPixKey}</Text>
+              </View>
+            </View>
+          ) : (
+            <Text style={s.errorBanner}>
+              Nenhuma chave Pix cadastrada. Atualize seus dados bancários no cadastro pra poder sacar.
+            </Text>
+          )}
 
-        {/* CTA */}
-        <View style={[s.section, { marginBottom: 40 }]}>
           <TouchableOpacity
-            style={[s.withdrawBtn, !canWithdraw && s.withdrawBtnDisabled]}
+            style={[s.primaryBtn, !canWithdraw && s.primaryBtnDisabled, { marginTop: 32 }]}
             onPress={() => canWithdraw && setPhase('confirm')}
             activeOpacity={0.85}
           >
-            <Text style={s.withdrawBtnText}>
-              {numericAmount > BALANCE ? 'Saldo insuficiente' : 'Continuar'}
+            <Text style={s.primaryBtnText}>
+              {numericAmount > balance ? 'Saldo insuficiente' : 'Continuar'}
             </Text>
           </TouchableOpacity>
-        </View>
-
-      </ScrollView>
-
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
     </ScreenBackground>
   );
@@ -238,147 +219,68 @@ export default function WithdrawScreen() {
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
   container: { flex: 1 },
-  scroll: { paddingBottom: 16 },
+  scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40 },
 
-  header: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 20, paddingVertical: 14,
-    borderBottomWidth: 1, borderBottomColor: colors.authBorder,
-    backgroundColor: colors.authSurface,
-  },
-  backBtn: { padding: 4 },
-  backText: { fontSize: 28, color: colors.text, lineHeight: 32 },
-  headerTitle: { flex: 1, fontSize: 17, fontWeight: '700', color: colors.text, textAlign: 'center' },
+  sectionLabel: { fontSize: 12, fontWeight: '700', color: colors.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 },
 
-  balanceRow: {
-    alignItems: 'center',
-    paddingVertical: 24, paddingHorizontal: 20,
-    borderBottomWidth: 1, borderBottomColor: colors.authBorder,
-  },
-  balanceLabel: { fontSize: 12, color: colors.authTextSecondary, fontWeight: '600', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.6 },
-  balanceValue: { fontSize: 28, fontWeight: '800', color: colors.text },
-
-  section: { paddingHorizontal: 20, paddingTop: 24 },
-  sectionTitle: {
-    fontSize: 11, fontWeight: '700', color: colors.authTextSecondary,
-    textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 12,
-  },
-
-  amountWrap: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: colors.authSurface,
-    borderRadius: 14, borderWidth: 1, borderColor: colors.authBorder,
-    paddingHorizontal: 16,
-  },
-  amountPrefix: { fontSize: 20, fontWeight: '700', color: colors.authTextSecondary, marginRight: 8 },
-  amountInput: { flex: 1, height: 56, fontSize: 24, fontWeight: '700', color: colors.text },
-  amountHint: { fontSize: 11, color: colors.authPlaceholder, marginTop: 6 },
+  amountInput: { fontSize: 22, fontWeight: '700' },
+  hint: { fontSize: 11, color: colors.authPlaceholder, marginTop: 6 },
 
   quickRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
   quickBtn: {
-    flex: 1, paddingVertical: 9, borderRadius: 10,
-    borderWidth: 1, borderColor: colors.authBorder,
-    backgroundColor: colors.authSurface, alignItems: 'center',
+    flex: 1, paddingVertical: 9, borderRadius: 12,
+    backgroundColor: colors.authSurface + 'A8', alignItems: 'center',
   },
   quickBtnText: { fontSize: 13, color: colors.turquoise, fontWeight: '600' },
 
-  accountsCard: {
-    backgroundColor: colors.authSurface,
-    borderRadius: 14, borderWidth: 1, borderColor: colors.authBorder, overflow: 'hidden',
+  primaryBtn: {
+    backgroundColor: colors.turquoise, borderRadius: 16,
+    paddingVertical: 16, alignItems: 'center', marginBottom: 16,
+    shadowColor: colors.turquoise, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.4, shadowRadius: 16, elevation: 6,
   },
-  accountRow: { flexDirection: 'row', alignItems: 'center', padding: 14 },
-  accountBorder: { borderBottomWidth: 1, borderBottomColor: colors.authBorder },
-  accountIcon: {
-    width: 40, height: 40, borderRadius: 12,
-    borderWidth: 1, alignItems: 'center', justifyContent: 'center',
-    marginRight: 12, flexShrink: 0,
-  },
-  accountIconDot: { width: 14, height: 14, borderRadius: 7 },
-  accountLabel: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 2 },
-  accountSub: { fontSize: 12, color: colors.authPlaceholder },
-  radioOuter: {
-    width: 20, height: 20, borderRadius: 10,
-    borderWidth: 2, borderColor: colors.authBorder,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  radioOuterActive: { borderColor: colors.turquoise },
-  radioInner: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.turquoise },
+  primaryBtnDisabled: { opacity: 0.4 },
+  primaryBtnText: { fontSize: 15, fontWeight: '700', color: colors.black },
 
-  withdrawBtn: {
-    backgroundColor: colors.success, borderRadius: 14,
-    paddingVertical: 15, alignItems: 'center',
-  },
-  withdrawBtnDisabled: { opacity: 0.4 },
-  withdrawBtnText: { fontSize: 15, fontWeight: '700', color: colors.text },
-
-  // Confirm phase
-  confirmCard: {
-    margin: 20, marginBottom: 0,
-    backgroundColor: colors.authSurface,
-    borderRadius: 18, borderWidth: 1, borderColor: colors.authBorder,
-    padding: 28, alignItems: 'center',
-  },
+  confirmHero: { alignItems: 'center', marginTop: 16, marginBottom: 32 },
   confirmLabel: { fontSize: 12, color: colors.authTextSecondary, fontWeight: '600', marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.6 },
   confirmAmount: { fontSize: 36, fontWeight: '800', color: colors.text },
 
-  destCard: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: colors.authSurface,
-    borderRadius: 14, borderWidth: 1, borderColor: colors.authBorder,
-    padding: 14,
-  },
+  destRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 28 },
   destIcon: {
-    width: 44, height: 44, borderRadius: 12,
-    borderWidth: 1, alignItems: 'center', justifyContent: 'center',
+    width: 44, height: 44, borderRadius: 14,
+    backgroundColor: colors.turquoise + '18',
+    alignItems: 'center', justifyContent: 'center',
     marginRight: 12, flexShrink: 0,
   },
-  destIconDot: { width: 16, height: 16, borderRadius: 8 },
   destLabel: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: 2 },
-  destSub: { fontSize: 12, color: colors.authPlaceholder, marginBottom: 3 },
-  destType: { fontSize: 11, fontWeight: '700' },
+  destSub: { fontSize: 12, color: colors.authPlaceholder },
 
-  detailCard: {
-    backgroundColor: colors.authSurface,
-    borderRadius: 14, borderWidth: 1, borderColor: colors.authBorder, overflow: 'hidden',
-  },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 14 },
-  detailBorder: { borderTopWidth: 1, borderTopColor: colors.authBorder, borderBottomWidth: 1, borderBottomColor: colors.authBorder },
+  detailWrap: { marginBottom: 20 },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 7 },
   detailKey: { fontSize: 13, color: colors.authTextSecondary },
   detailVal: { fontSize: 14, color: colors.authTextSecondary, fontWeight: '600' },
 
+  errorBanner: { color: colors.error, fontSize: 13, marginBottom: 16, textAlign: 'center' },
+
   warningBox: {
     flexDirection: 'row', alignItems: 'flex-start',
-    backgroundColor: colors.warning + '10',
-    borderRadius: 12, borderWidth: 1, borderColor: colors.warning + '25',
-    padding: 12, marginBottom: 16,
+    backgroundColor: colors.warning + '12',
+    borderRadius: 16,
+    padding: 14, marginBottom: 24,
   },
   warningDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: colors.warning, marginRight: 9, marginTop: 4, flexShrink: 0 },
   warningText: { flex: 1, fontSize: 12, color: colors.authTextSecondary, lineHeight: 18 },
 
-  confirmBtn: {
-    backgroundColor: colors.success, borderRadius: 14,
-    paddingVertical: 15, alignItems: 'center',
-  },
-  confirmBtnText: { fontSize: 15, fontWeight: '700', color: colors.text },
-
-  // Done phase
   doneWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   doneCheck: {
-    width: 80, height: 80, borderRadius: 40,
+    width: 84, height: 84, borderRadius: 42,
     backgroundColor: colors.success,
     alignItems: 'center', justifyContent: 'center',
     marginBottom: 24,
     shadowColor: colors.success, shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.45, shadowRadius: 16, elevation: 12,
+    shadowOpacity: 0.45, shadowRadius: 18, elevation: 12,
   },
-  doneCheckText: { fontSize: 36, color: colors.text, fontWeight: '900' },
   doneTitle: { fontSize: 22, fontWeight: '800', color: colors.text, marginBottom: 12 },
   doneSub: { fontSize: 14, color: colors.authTextSecondary, textAlign: 'center', lineHeight: 22, marginBottom: 32 },
-  doneBtn: {
-    backgroundColor: colors.authSurface,
-    borderRadius: 14, borderWidth: 1, borderColor: colors.authBorder,
-    paddingVertical: 13, paddingHorizontal: 40,
-  },
-  doneBtnText: { fontSize: 15, fontWeight: '700', color: colors.text },
   });
 }

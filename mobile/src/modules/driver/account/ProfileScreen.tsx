@@ -141,8 +141,7 @@ export default function ProfileScreen() {
             <MenuItem label="Histórico de corridas" onPress={() => navigation.navigate(Routes.DRIVER_HISTORY)} />
             <MenuItem label="Ganhos" onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} />
             <MenuItem label="Carteira" onPress={() => navigation.navigate(Routes.DRIVER_WALLET)} />
-            <MenuItem label="Formas de pagamento" onPress={() => navigation.navigate(Routes.DRIVER_PAYMENTS)} />
-            <MenuItem label="Informações bancárias" onPress={() => navigation.navigate(Routes.DRIVER_BANKING)} />
+            <MenuItem label="Formas de recebimento" onPress={() => navigation.navigate(Routes.DRIVER_PAYMENT_METHODS)} />
             <MenuItem label="Gerenciar documentos" onPress={() => navigation.navigate(Routes.DRIVER_DOCUMENTS)} />
             <MenuItem label="Solicitar saque" onPress={() => navigation.navigate(Routes.DRIVER_WITHDRAW)} />
           </View>

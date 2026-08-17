@@ -1,8 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Post, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Post, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
 import { FcmService } from './fcm.service';
 import { ConfigureFcmDto } from './dto/configure-fcm.dto';
+import { PushTokenDto } from './dto/push-token.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -33,6 +34,18 @@ export class NotificationsController {
     return { success: true, ...result };
   }
 
+  // Registro do token nativo do dispositivo (Notifications.getDevicePushTokenAsync
+  // no app motorista) — fcm.service.ts.sendToToken/sendToMultiple usam esse
+  // valor pra entregar push de verdade. Só DRIVER por enquanto (escopo deste
+  // trabalho é o app motorista — ver notifications.service.ts.registerPushToken).
+  @Post('push-token')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Registra/atualiza o token de push do dispositivo do motorista logado' })
+  async registerPushToken(@Body() dto: PushTokenDto, @CurrentUser('sub') userId: string) {
+    await this.notificationsService.registerPushToken(userId, dto.fcmToken);
+    return { success: true, message: 'Token de push registrado' };
+  }
+
   @Post(':id/read')
   @ApiOperation({ summary: 'Marcar notificação como lida — POST /notifications/:id/read' })
   async markAsRead(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
@@ -48,6 +61,26 @@ export class NotificationsController {
   ) {
     await this.notificationsService.markAllAsRead(userId, tenantId);
     return { success: true, message: 'Todas as notificações marcadas como lidas' };
+  }
+
+  @Delete('read')
+  @ApiOperation({ summary: 'Excluir notificações já lidas — DELETE /notifications/read' })
+  async deleteRead(
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('tenantId') tenantId: string,
+  ) {
+    const count = await this.notificationsService.deleteRead(userId, tenantId);
+    return { success: true, message: `${count} notificação(ões) excluída(s)`, data: { count } };
+  }
+
+  // Precisa vir DEPOIS de 'read' acima — senão Express casaria 'read' como se
+  // fosse um :id (mesmo achado real já documentado em corridas.controller.ts
+  // pra rotas de um segmento vs. :id).
+  @Delete(':id')
+  @ApiOperation({ summary: 'Excluir uma notificação — DELETE /notifications/:id (segurar e excluir, igual apps modernos)' })
+  async deleteOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
+    await this.notificationsService.deleteOne(id, userId);
+    return { success: true, message: 'Notificação excluída' };
   }
 
   // Escopo sempre resolvido pelo próprio tenantId do chamador — nunca aceita
@@ -93,5 +126,16 @@ export class NotificationsController {
       message: configured ? 'FCM configurado com sucesso.' : 'Credenciais salvas, mas o Firebase Admin não inicializou — confira se o JSON é válido.',
       data: { configured, projectId: await this.fcmService.getProjectId(tenantId) },
     };
+  }
+
+  // Precisa vir DEPOIS de 'fcm-status' acima (mesmo achado real de ordering
+  // já documentado nas rotas DELETE deste arquivo) — abre a tela de detalhe a
+  // partir de um toque em push com o app frio, quando não há params de
+  // navegação disponíveis (só o id do payload da notificação).
+  @Get(':id')
+  @ApiOperation({ summary: 'Buscar uma notificação por ID — GET /notifications/:id (abertura via push com app frio)' })
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
+    const data = await this.notificationsService.findOne(id, userId);
+    return { success: true, data };
   }
 }

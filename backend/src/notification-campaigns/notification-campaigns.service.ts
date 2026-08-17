@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { NotificationTemplate } from './entities/notification-template.entity';
@@ -6,11 +6,13 @@ import { NotificationSegment, CriteriosSegmentacao } from './entities/notificati
 import { NotificationCampaign, NotificationCampaignStatus, NotificationDestinatarioTipo, NotificationTipoEnvio } from './entities/notification-campaign.entity';
 import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
 import { Passageiro, PassageiroStatus } from '../passageiros/entities/passageiro.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
 import { CreateNotificationTemplateDto } from './dto/notification-template.dto';
 import { CreateNotificationSegmentDto } from './dto/notification-segment.dto';
 import { CreateNotificationCampaignDto, UpdateNotificationCampaignDto, AudienciaPreviewDto } from './dto/notification-campaign.dto';
 import { CriteriosSegmentacaoDto } from './dto/criterios-segmentacao.dto';
 import { FcmService } from '../notifications/fcm.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 
@@ -30,13 +32,17 @@ function assertTenantAccess(resourceTenantId: string | null | undefined, request
 
 @Injectable()
 export class NotificationCampaignsService {
+  private readonly logger = new Logger(NotificationCampaignsService.name);
+
   constructor(
     @InjectRepository(NotificationTemplate) private readonly templateRepo: Repository<NotificationTemplate>,
     @InjectRepository(NotificationSegment) private readonly segmentRepo: Repository<NotificationSegment>,
     @InjectRepository(NotificationCampaign) private readonly campaignRepo: Repository<NotificationCampaign>,
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
     @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
+    @InjectRepository(Tenant) private readonly tenantRepo: Repository<Tenant>,
     private readonly fcmService: FcmService,
+    private readonly notificationsService: NotificationsService,
     private readonly auditLogsService: AuditLogsService,
   ) {}
 
@@ -219,9 +225,21 @@ export class NotificationCampaignsService {
   // chegou a hora). Recalcula a audiência real na hora do disparo — não reusa a
   // contagem/lista de quando a campanha foi criada, já que motoristas/passageiros
   // podem ter mudado entre o agendamento e o disparo de verdade.
+  // "Remetente" na tela de detalhe do app motorista (Central de Notificações
+  // não expõe origem nenhuma pro app — só o nome pronto). tenantId nulo é
+  // campanha da Matriz (destinatarioTipo TODOS_*/rede inteira); com tenantId
+  // é sempre uma franquia disparando pra si mesma (assertTenantAccess já
+  // garante isso em toda mutação do controller).
+  private async resolveSenderName(tenantId: string | null): Promise<string> {
+    if (!tenantId) return 'TechDriver Matriz';
+    const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
+    return tenant ? `TechDriver ${tenant.name}` : 'TechDriver Matriz';
+  }
+
   private async dispatch(campanha: NotificationCampaign, motoristas: Motorista[], passageiros: Passageiro[]): Promise<void> {
     const tokens = [...motoristas, ...passageiros].map((r) => r.fcmToken).filter((t): t is string => !!t);
     const semToken = motoristas.length + passageiros.length - tokens.length;
+    const senderName = await this.resolveSenderName(campanha.tenantId);
 
     const { successCount, failureCount } = await this.fcmService.sendToMultiple(
       campanha.tenantId,
@@ -229,6 +247,25 @@ export class NotificationCampaignsService {
       campanha.titulo,
       campanha.mensagem,
       { campaignId: campanha.id, ...(campanha.urlDestino ? { url: campanha.urlDestino } : {}) },
+    );
+
+    // Registro in-app (Menu do Motorista → Notificações, GET /notifications) —
+    // achado real: dispatch() só mandava o push via FCM (efêmero — sem token
+    // configurado, ou com o app fechado quando chega, o motorista nunca via a
+    // campanha em lugar nenhum). Usa o tenantId REAL do motorista destinatário
+    // (não campanha.tenantId, que é null pra campanha global da Matriz) —
+    // Notification.tenant_id é NOT NULL e é ele quem o app do motorista usa
+    // pra escopar a consulta. Passageiro ainda não tem conta de usuário
+    // vinculada (sem app/login próprio) — só recebe o push, mesmo limite já
+    // documentado em avaliarComoMotorista()/corridas.service.ts.
+    await Promise.all(
+      motoristas
+        .filter((m) => m.userId)
+        .map((m) =>
+          this.notificationsService
+            .create(m.userId as string, m.tenantId, campanha.titulo, campanha.mensagem, undefined, campanha.id, 'notification_campaign', senderName)
+            .catch((err) => this.logger.warn(`Registro in-app da campanha ${campanha.id} falhou pro motorista ${m.id}: ${(err as Error).message}`)),
+        ),
     );
 
     await this.campaignRepo.update(campanha.id, {

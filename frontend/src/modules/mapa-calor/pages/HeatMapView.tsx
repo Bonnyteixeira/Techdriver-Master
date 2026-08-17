@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Circle, GoogleMap, HeatmapLayer, InfoWindow, useJsApiLoader } from '@react-google-maps/api';
+import React, { useState } from 'react';
+import { Circle, GoogleMap, InfoWindow, useJsApiLoader } from '@react-google-maps/api';
 import { FranquiaHeatStats } from '../../../services/mapa-calor.service';
 import { GOOGLE_MAPS_LIBRARIES } from '../../../lib/googleMapsLibraries';
 
@@ -22,14 +22,14 @@ export interface HeatMapViewProps {
   onSelectFranquia: (franquia: FranquiaHeatStats) => void;
 }
 
-const GRADIENT = [
-  'rgba(0, 85, 255, 0)',
-  'rgba(0, 85, 255, 1)',
-  'rgba(0, 200, 150, 1)',
-  'rgba(255, 221, 0, 1)',
-  'rgba(255, 140, 0, 1)',
-  'rgba(255, 0, 0, 1)',
-];
+// A Maps JavaScript API removeu de vez o HeatmapLayer (visualization) na v3.65
+// (https://developers.google.com/maps/deprecations) — não é opcional, `new
+// HeatmapLayer(...)` lança em runtime. Como no dado real toda corrida pesa o
+// mesmo (weight sempre 1, ver CorridasService.getHeatmapData), a densidade
+// aqui vem só da sobreposição visual de círculos translúcidos — cada corrida
+// próxima soma opacidade e "esquenta" a região, sem depender da API removida.
+const HEAT_POINT_RADIUS_METERS = 350;
+const HEAT_POINT_COLOR = '#FF7A00';
 
 const HeatMapView: React.FC<HeatMapViewProps> = ({ apiKey, center, zoom, heatPoints, franquias, onSelectFranquia }) => {
   const { isLoaded, loadError } = useJsApiLoader({
@@ -37,14 +37,6 @@ const HeatMapView: React.FC<HeatMapViewProps> = ({ apiKey, center, zoom, heatPoi
     libraries: GOOGLE_MAPS_LIBRARIES,
   });
   const [hovered, setHovered] = useState<FranquiaHeatStats | null>(null);
-
-  const weightedData = useMemo(
-    () =>
-      isLoaded
-        ? heatPoints.map((p) => ({ location: new google.maps.LatLng(p.lat, p.lng), weight: p.weight }))
-        : [],
-    [isLoaded, heatPoints]
-  );
 
   if (loadError) {
     return (
@@ -64,10 +56,14 @@ const HeatMapView: React.FC<HeatMapViewProps> = ({ apiKey, center, zoom, heatPoi
 
   return (
     <GoogleMap mapContainerStyle={MAP_CONTAINER_STYLE} center={center} zoom={zoom} options={MAP_OPTIONS}>
-      <HeatmapLayer
-        data={weightedData}
-        options={{ gradient: GRADIENT, radius: 40, opacity: 0.75, dissipating: true }}
-      />
+      {heatPoints.map((p, idx) => (
+        <Circle
+          key={idx}
+          center={{ lat: p.lat, lng: p.lng }}
+          radius={HEAT_POINT_RADIUS_METERS}
+          options={{ fillColor: HEAT_POINT_COLOR, fillOpacity: 0.1, strokeOpacity: 0, clickable: false }}
+        />
+      ))}
 
       {franquias.map((franquia) => (
         <Circle

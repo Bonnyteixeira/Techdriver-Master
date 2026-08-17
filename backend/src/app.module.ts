@@ -10,6 +10,7 @@ import { UsersModule } from './users/users.module';
 import { TenantsModule } from './tenants/tenants.module';
 import { MotoristasModule } from './motoristas/motoristas.module';
 import { DriverRegistrationModule } from './driver-registration/driver-registration.module';
+import { ReferralsModule } from './referrals/referrals.module';
 import { PublicLocationsModule } from './public-locations/public-locations.module';
 import { PassageirosModule } from './passageiros/passageiros.module';
 import { VeiculosModule } from './veiculos/veiculos.module';
@@ -121,6 +122,7 @@ import { QueueModule } from './queue/queue.module';
     // Operacional
     MotoristasModule,
     DriverRegistrationModule,
+    ReferralsModule,
     PublicLocationsModule,
     PassageirosModule,
     VeiculosModule,

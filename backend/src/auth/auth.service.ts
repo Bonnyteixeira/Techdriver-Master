@@ -189,8 +189,44 @@ export class AuthService {
     if (!isValid) throw new BadRequestException('Senha atual incorreta');
     const hash = await hashPassword(dto.newPassword);
     await this.usersService.updatePasswordHash(userId, hash);
+    // BR-BIO-005: trocar a senha desativa a biometria — vale para qualquer
+    // cliente que chame esta rota (Painel Master ou mobile), não só o app.
+    await this.usersService.setBiometricEnabled(userId, false);
     void this.siemService.emit({ tenantId: (user as any).tenantId, userId, action: SiemAction.PASSWORD_CHANGED, ip, userAgent });
     return { success: true, message: 'Senha alterada com sucesso' };
+  }
+
+  // BR-BIO-001/002: só chega aqui quem já tem uma sessão JWT válida (rota
+  // atrás de JwtAuthGuard) — biometria nunca substitui o login tradicional,
+  // só evita repeti-lo enquanto a sessão continuar válida.
+  async enableBiometric(userId: string, deviceId: string, ip?: string, userAgent?: string) {
+    await this.usersService.setBiometricEnabled(userId, true, deviceId);
+    void this.siemService.emit({ userId, action: SiemAction.BIOMETRIC_ENABLED, ip, userAgent, metadata: { deviceId } });
+    return { success: true, message: 'Biometria ativada com sucesso' };
+  }
+
+  async disableBiometric(userId: string, ip?: string, userAgent?: string) {
+    await this.usersService.setBiometricEnabled(userId, false);
+    void this.siemService.emit({ userId, action: SiemAction.BIOMETRIC_DISABLED, ip, userAgent });
+    return { success: true, message: 'Biometria desativada com sucesso' };
+  }
+
+  // BR-BIO-007: só aceita o login biométrico se o aparelho bater com o
+  // último registrado em enableBiometric — outro aparelho, mesmo com o
+  // access_token restaurado, sempre cai em login completo por email/senha.
+  async biometricLogin(userId: string, deviceId: string, ip?: string, userAgent?: string) {
+    const user = await this.usersService.findOne(userId);
+    if (!user.biometricEnabled) {
+      void this.siemService.emit({ userId, action: SiemAction.BIOMETRIC_LOGIN_FAILED, ip, userAgent, metadata: { reason: 'not_enabled' } });
+      throw new ForbiddenException('Biometria não está ativada para esta conta.');
+    }
+    if (user.lastDeviceId && user.lastDeviceId !== deviceId) {
+      void this.siemService.emit({ userId, action: SiemAction.BIOMETRIC_DEVICE_MISMATCH, ip, userAgent, metadata: { deviceId, expected: user.lastDeviceId } });
+      throw new ForbiddenException('Novo dispositivo detectado. Faça login com email e senha.');
+    }
+    await this.usersService.registerBiometricLogin(userId, deviceId);
+    void this.siemService.emit({ tenantId: (user as any).tenantId, userId, action: SiemAction.BIOMETRIC_LOGIN_SUCCESS, ip, userAgent, metadata: { deviceId } });
+    return this.usersService.findOne(userId);
   }
 
   async forgotPassword(email: string): Promise<{ success: boolean; message: string }> {

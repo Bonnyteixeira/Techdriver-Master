@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe, Ip } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsNumber, IsPositive, IsOptional, IsString } from 'class-validator';
 import { WithdrawalsService, RequestingUser } from './withdrawals.service';
 import { CreateWithdrawalRequestDto } from './dto/create-withdrawal-request.dto';
 import { RejectWithdrawalDto } from './dto/reject-withdrawal.dto';
@@ -12,6 +13,12 @@ import { Role } from '../roles/roles.enum';
 
 const OPERACIONAL_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 const APROVACAO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.TENANT_ADMIN];
+
+class SolicitarSaqueMotoristaDto {
+  @ApiProperty() @IsNumber() @IsPositive() amount: number;
+  @ApiPropertyOptional({ description: 'Se omitido, usa a chave Pix já cadastrada na carteira' })
+  @IsOptional() @IsString() pixKey?: string;
+}
 
 @ApiTags('Gestão Operacional — Saques')
 @ApiBearerAuth('JWT')
@@ -26,6 +33,31 @@ export class WithdrawalsController {
   async solicitar(@Body() dto: CreateWithdrawalRequestDto, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.solicitar(dto, user);
     return { success: true, message: 'Saque solicitado', data };
+  }
+
+  // Menu do Motorista — Carteira.
+  @Post('minha')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Motorista logado solicita o próprio saque' })
+  async solicitarComoMotorista(@Body() dto: SolicitarSaqueMotoristaDto, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.svc.solicitarComoMotorista(user.sub, dto.amount, dto.pixKey);
+    return { success: true, message: 'Saque solicitado', data };
+  }
+
+  @Get('minhas')
+  @Roles(Role.DRIVER)
+  @ApiQuery({ name: 'status', required: false, enum: WithdrawalStatus })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOperation({ summary: 'Solicitações de saque do motorista logado' })
+  async listMinhas(
+    @CurrentUser() user: RequestingUser & { sub: string },
+    @Query('status') status?: WithdrawalStatus,
+    @Query('page') page = 1,
+    @Query('limit') limit = 20,
+  ) {
+    const result = await this.svc.listMinhas(user.sub, status, +page, +limit);
+    return { success: true, ...result };
   }
 
   @Get()

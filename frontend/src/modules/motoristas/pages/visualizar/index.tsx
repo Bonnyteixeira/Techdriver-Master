@@ -9,6 +9,7 @@ import { billingPlansService, BillingPlan } from "../../../../services/billing-p
 import { serviceCategoriesService } from "../../../../services/service-categories.service";
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, StarRating, SectionCard } from "../../components/shared";
 import { InfoCard, VeiculoSection, DocumentosSection, BancariosSection, ContratoSection, ModalidadeSection, ServicosSection } from "../../components/cadastroSections";
+import { HistoricoCorridasSection, CarteiraSection, GanhosSection } from "../../components/operacionalSections";
 
 const VisualizarMotorista: React.FC = () => {
   const navigate = useNavigate();
@@ -118,6 +119,9 @@ const VisualizarMotorista: React.FC = () => {
       </SectionCard>
 
       <VeiculoSection veiculo={veiculo} categoriaNome={categoriaNome} loading={loadingExtras} />
+      <HistoricoCorridasSection motoristaId={motorista.id} />
+      <CarteiraSection motoristaId={motorista.id} />
+      <GanhosSection motoristaId={motorista.id} />
       <DocumentosSection documentos={documentos} loading={loadingExtras} />
       <ServicosSection servicos={servicos} loading={loadingExtras} />
       <BancariosSection motorista={motorista} />

@@ -71,6 +71,19 @@ export class User {
   @Column({ name: 'reset_password_expiry', type: 'timestamp', nullable: true, select: false })
   resetPasswordExpiry: Date | null;
 
+  // Login biométrico (Face ID/Touch ID/Digital) do app mobile — camada opcional
+  // sobre a sessão JWT já existente, nunca a substitui. `lastDeviceId` guarda o
+  // único aparelho autorizado a usar biometria por vez (BR-BIO-007: trocar de
+  // aparelho exige login completo de novo, que reseta este campo via enable()).
+  @Column({ name: 'biometric_enabled', default: false })
+  biometricEnabled: boolean;
+
+  @Column({ name: 'last_biometric_login_at', type: 'timestamp', nullable: true })
+  lastBiometricLoginAt: Date | null;
+
+  @Column({ name: 'last_device_id', nullable: true })
+  lastDeviceId: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

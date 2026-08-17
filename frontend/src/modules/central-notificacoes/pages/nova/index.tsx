@@ -43,6 +43,7 @@ const NovaNotificacao: React.FC = () => {
 
   const [enviando, setEnviando] = useState(false);
   const [enviado, setEnviado] = useState(false);
+  const [resultadoEnvio, setResultadoEnvio] = useState<{ entregues: number; falhas: number } | null>(null);
   const [salvandoModelo, setSalvandoModelo] = useState(false);
   const [nomeModelo, setNomeModelo] = useState("");
   const [categoriaModelo, setCategoriaModelo] = useState<CategoriaModelo>("Comunicado");
@@ -69,9 +70,10 @@ const NovaNotificacao: React.FC = () => {
   const enviar = async () => {
     if (!formValido) return;
     setErro("");
+    setResultadoEnvio(null);
     setEnviando(true);
     try {
-      await notificacoesService.create({
+      const campanha = await notificacoesService.create({
         tenantId: rede.tenantId ?? "REDE",
         titulo: titulo.trim(),
         mensagem: mensagem.trim(),
@@ -85,7 +87,10 @@ const NovaNotificacao: React.FC = () => {
         criterios: destinatarioTipo === "SEGMENTACAO_PERSONALIZADA" ? criterios : null,
       });
       setEnviado(true);
-      setTimeout(() => navigate(tipoEnvio === "AGORA" ? "/central-notificacoes/historico" : "/central-notificacoes/agendamentos"), 900);
+      if (tipoEnvio === "AGORA") {
+        setResultadoEnvio({ entregues: campanha.entreguesCount, falhas: campanha.falhasCount });
+      }
+      setTimeout(() => navigate(tipoEnvio === "AGORA" ? "/central-notificacoes/historico" : "/central-notificacoes/agendamentos"), tipoEnvio === "AGORA" ? 3500 : 900);
     } catch {
       setErro("Não foi possível processar o envio. Tente novamente.");
     } finally {
@@ -246,7 +251,14 @@ const NovaNotificacao: React.FC = () => {
               <X size={15} /> Cancelar
             </button>
 
-            {enviado && <span className="flex items-center gap-1.5 text-sm text-emerald-400"><CheckCircle2 size={16} /> {tipoEnvio === "AGORA" ? "Notificação enviada!" : "Notificação agendada!"}</span>}
+            {enviado && tipoEnvio === "AGENDADO" && <span className="flex items-center gap-1.5 text-sm text-emerald-400"><CheckCircle2 size={16} /> Notificação agendada!</span>}
+            {enviado && tipoEnvio === "AGORA" && resultadoEnvio && (
+              resultadoEnvio.falhas > 0 ? (
+                <span className="flex items-center gap-1.5 text-sm text-amber-300"><CheckCircle2 size={16} /> Envio processado: {resultadoEnvio.entregues} entregue(s) e {resultadoEnvio.falhas} falha(s). Verifique a configuração do FCM e os tokens.</span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-sm text-emerald-400"><CheckCircle2 size={16} /> Notificação entregue a {resultadoEnvio.entregues} dispositivo(s).</span>
+              )
+            )}
             {modeloSalvo && <span className="flex items-center gap-1.5 text-sm text-emerald-400"><CheckCircle2 size={16} /> Modelo salvo!</span>}
           </div>
         </div>

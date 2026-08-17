@@ -17,6 +17,7 @@ import { hashPassword } from '../common/utils/password.util';
 import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
 import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { ReferralsService } from '../referrals/referrals.service';
 import { RegisterDriverDto } from './dto/register-driver.dto';
 
 // Mapeamento de compatibilidade: ServiceCategory.vehicleType (catálogo dinâmico
@@ -70,6 +71,7 @@ export class DriverRegistrationService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly authService: AuthService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly referralsService: ReferralsService,
   ) {}
 
   async getDefaultTenant(): Promise<Tenant | null> {
@@ -280,9 +282,12 @@ export class DriverRegistrationService {
       return { user: savedUser, motorista: savedMotorista };
     });
 
-    // Efeitos colaterais não-transacionais (sessão + auditoria) — só depois do
-    // commit, mesmo raciocínio de MasterService.onboardFranchise().
+    // Efeitos colaterais não-transacionais (sessão + auditoria + Centro de
+    // Indicações) — só depois do commit, mesmo raciocínio de
+    // MasterService.onboardFranchise(). Código inválido/de outro tenant é
+    // ignorado silenciosamente por registrarIndicacao — nunca bloqueia o cadastro.
     const tokens = await this.authService.issueTokensForUser(user);
+    void this.referralsService.registrarIndicacao(dto.referralCode, dto.tenantId, motorista.id);
     void this.auditLogsService.log({
       tenantId: dto.tenantId,
       userId: user.id,

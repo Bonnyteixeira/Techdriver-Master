@@ -14,6 +14,7 @@ export const Routes = {
   // Auth — Login
   LOGIN: 'Login',
   FORGOT_PASSWORD: 'ForgotPassword',
+  BIOMETRIC_GATE: 'BiometricGate',
 
   // Auth — Passenger Register (4 steps)
   PASSENGER_SELFIE: 'PassengerSelfie',
@@ -67,9 +68,9 @@ export const Routes = {
   DRIVER_RIDE_ACTIVE: 'DriverRideActive',
   DRIVER_RIDE_COMPLETED: 'DriverRideCompleted',
   DRIVER_NOTIFICATIONS: 'DriverNotifications',
+  DRIVER_NOTIFICATION_DETAIL: 'DriverNotificationDetail',
   DRIVER_HISTORY: 'DriverHistory',
   DRIVER_WALLET: 'DriverWallet',
-  DRIVER_PAYMENTS: 'DriverPayments',
   DRIVER_REFERRALS: 'DriverReferrals',
   DRIVER_EARNINGS: 'DriverEarnings',
   DRIVER_FAQ: 'DriverFAQ',
@@ -91,9 +92,7 @@ export const Routes = {
   DRIVER_DOCUMENT_STATUS: 'DriverDocumentStatus',
 
   // Driver — Banking
-  DRIVER_BANKING: 'DriverBanking',
-  DRIVER_BANK_ACCOUNT: 'DriverBankAccount',
-  DRIVER_PIX: 'DriverPix',
+  DRIVER_PAYMENT_METHODS: 'DriverPaymentMethods',
   DRIVER_WITHDRAW: 'DriverWithdraw',
 
   // Driver — Account
@@ -104,6 +103,7 @@ export const Routes = {
 
   // Settings (shared)
   THEME_SETTINGS: 'ThemeSettings',
+  SECURITY_SETTINGS: 'SecuritySettings',
 } as const;
 
 export type RouteName = (typeof Routes)[keyof typeof Routes];

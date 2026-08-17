@@ -13,11 +13,12 @@ import { Routes } from './routes';
 import { navigationRef } from './navigationRef';
 import GlobalDevNavBar from '@shared/components/DevNavBar/GlobalDevNavBar';
 import DriverRideOfferOverlay from '@modules/driver/home/DriverRideOfferOverlay';
+import BiometricGateScreen from '@modules/auth/biometric/BiometricGateScreen';
 
 const Stack = createNativeStackNavigator();
 
 export default function AppNavigator() {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading, user, biometricEnabled, biometricUnlocked } = useAuth();
   const onboardingDone = useAppStore((s) => s.onboardingDone);
   const devHomeRole = useAppStore((s) => s.devHomeRole);
   const hasHydrated = useAppStore((s) => s.hasHydrated);
@@ -36,8 +37,11 @@ export default function AppNavigator() {
 
   // Mesma condição de resolveScreen() abaixo pra decidir se DriverNavigator
   // está de fato ativo — o overlay só faz sentido (e só deve chamar
-  // useIncomingRideOffer/tocar som) numa sessão de motorista.
-  const isDriverActive = (__DEV__ && devHomeRole === 'driver') || (onboardingDone && isAuthenticated && user?.role === 'driver');
+  // useIncomingRideOffer/tocar som) numa sessão de motorista, e nunca antes
+  // da tela biométrica ser confirmada (senão o app tocaria som/mostraria
+  // oferta de corrida por cima do gate, antes da identidade ser validada).
+  const biometricPending = biometricEnabled && !biometricUnlocked;
+  const isDriverActive = (__DEV__ && devHomeRole === 'driver') || (onboardingDone && isAuthenticated && !biometricPending && user?.role === 'driver');
 
   const resolveScreen = () => {
     // Dev bypass: skip auth entirely to navigate directly to home modules
@@ -52,6 +56,14 @@ export default function AppNavigator() {
     }
     if (!isAuthenticated) {
       return <Stack.Screen name={Routes.AUTH} component={AuthNavigator} />;
+    }
+    // Sessão já autenticada (token restaurado do SecureStore), mas o usuário
+    // optou por biometria neste aparelho e ainda não confirmou a identidade
+    // NESTA abertura do app (`biometricUnlocked` é estado de sessão, sempre
+    // volta a false ao reabrir — ver AuthContext). A tela de Login tradicional
+    // nunca aparece nesse caminho.
+    if (biometricEnabled && !biometricUnlocked) {
+      return <Stack.Screen name={Routes.BIOMETRIC_GATE} component={BiometricGateScreen} />;
     }
     if (user?.role === 'driver') {
       return <Stack.Screen name={Routes.DRIVER_ROOT} component={DriverNavigator} />;

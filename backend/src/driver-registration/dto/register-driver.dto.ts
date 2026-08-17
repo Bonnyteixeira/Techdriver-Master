@@ -117,4 +117,11 @@ export class RegisterDriverDto {
   @ApiProperty({ description: 'DriverBillingPlan.id — uma das modalidades habilitadas retornadas por GET /drivers/registration/billing-modalities' })
   @IsUUID()
   billingPlanId: string;
+
+  // Centro de Indicações (opcional) — código de outro motorista já cadastrado
+  // (Motorista.referralCode). Validado/consumido por ReferralsService depois
+  // do commit da transação; um código inválido/de typo nunca bloqueia o
+  // cadastro (ver DriverRegistrationService.register).
+  @ApiPropertyOptional({ description: 'Código de indicação de outro motorista (Centro de Indicações), se o cadastro veio de um convite' })
+  @IsOptional() @IsString() referralCode?: string;
 }

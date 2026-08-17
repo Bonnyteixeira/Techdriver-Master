@@ -117,6 +117,20 @@ export class UsersService {
     await this.usersRepository.update(id, { passwordHash });
   }
 
+  // Ativar sempre grava o deviceId (aparelho autorizado); desativar limpa
+  // lastDeviceId junto — reativar depois conta como um "novo" registro de
+  // aparelho, nunca reaproveita um valor antigo de uma desativação anterior.
+  async setBiometricEnabled(id: string, enabled: boolean, deviceId?: string | null): Promise<void> {
+    await this.usersRepository.update(id, {
+      biometricEnabled: enabled,
+      lastDeviceId: enabled ? (deviceId ?? null) : null,
+    });
+  }
+
+  async registerBiometricLogin(id: string, deviceId: string): Promise<void> {
+    await this.usersRepository.update(id, { lastBiometricLoginAt: new Date(), lastDeviceId: deviceId });
+  }
+
   async storeResetToken(id: string, token: string, expiry: Date): Promise<void> {
     await this.usersRepository.update(id, { resetPasswordToken: token, resetPasswordExpiry: expiry });
   }

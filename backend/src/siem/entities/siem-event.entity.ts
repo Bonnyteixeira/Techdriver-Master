@@ -15,6 +15,15 @@ export enum SiemAction {
   TENANT_SUSPENDED    = 'TENANT_SUSPENDED',
   TENANT_BLOCKED      = 'TENANT_BLOCKED',
   SUSPICIOUS_ACTIVITY = 'SUSPICIOUS_ACTIVITY',
+  BIOMETRIC_ENABLED         = 'BIOMETRIC_ENABLED',
+  BIOMETRIC_DISABLED        = 'BIOMETRIC_DISABLED',
+  BIOMETRIC_LOGIN_SUCCESS   = 'BIOMETRIC_LOGIN_SUCCESS',
+  BIOMETRIC_LOGIN_FAILED    = 'BIOMETRIC_LOGIN_FAILED',
+  BIOMETRIC_DEVICE_MISMATCH = 'BIOMETRIC_DEVICE_MISMATCH',
+  // Formas de Recebimento do motorista (conta bancária/chave Pix criada,
+  // editada, excluída ou trocada de principal) — ver
+  // DriverPaymentMethodsService, migration 1700000073000.
+  PAYMENT_METHOD_CHANGED = 'PAYMENT_METHOD_CHANGED',
 }
 
 // Severidade para triagem no SIEM

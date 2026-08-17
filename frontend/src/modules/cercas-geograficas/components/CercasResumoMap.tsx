@@ -19,17 +19,13 @@ export interface CercasResumoMapProps {
   cercas: CercaGeografica[];
 }
 
+// useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
+// lança "Loader must not be called again with different options" se receber
+// uma googleMapsApiKey diferente entre chamadas — por isso quem chama o hook
+// (CercasResumoMapCarregado) só é montado depois que a chave já saiu do
+// estado "carregando" (undefined), nunca antes com "" pra só depois trocar.
 const CercasResumoMap: React.FC<CercasResumoMapProps> = ({ apiKey, cercas }) => {
   const navigate = useNavigate();
-  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey ?? "", libraries: GOOGLE_MAPS_LIBRARIES });
-  const [hovered, setHovered] = useState<CercaGeografica | null>(null);
-
-  const centro = useMemo(() => {
-    if (cercas.length === 0) return { lat: -22.4, lng: -48.8 };
-    const lat = cercas.reduce((s, c) => s + c.centro.lat, 0) / cercas.length;
-    const lng = cercas.reduce((s, c) => s + c.centro.lng, 0) / cercas.length;
-    return { lat, lng };
-  }, [cercas]);
 
   if (apiKey === undefined) {
     return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>;
@@ -49,6 +45,21 @@ const CercasResumoMap: React.FC<CercasResumoMapProps> = ({ apiKey, cercas }) => 
       </div>
     );
   }
+
+  return <CercasResumoMapCarregado apiKey={apiKey} cercas={cercas} />;
+};
+
+const CercasResumoMapCarregado: React.FC<{ apiKey: string; cercas: CercaGeografica[] }> = ({ apiKey, cercas }) => {
+  const navigate = useNavigate();
+  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
+  const [hovered, setHovered] = useState<CercaGeografica | null>(null);
+
+  const centro = useMemo(() => {
+    if (cercas.length === 0) return { lat: -22.4, lng: -48.8 };
+    const lat = cercas.reduce((s, c) => s + c.centro.lat, 0) / cercas.length;
+    const lng = cercas.reduce((s, c) => s + c.centro.lng, 0) / cercas.length;
+    return { lat, lng };
+  }, [cercas]);
 
   if (loadError) return <div className="flex h-full items-center justify-center text-sm text-red-300">Não foi possível carregar o Google Maps.</div>;
   if (!isLoaded) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando mapa...</div>;

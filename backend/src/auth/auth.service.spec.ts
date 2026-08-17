@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { UnauthorizedException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
@@ -23,6 +23,8 @@ const mockUser = {
   passwordHash: PASSWORD_HASH,
   refreshToken: null as string | null,
   mfaEnabled: false,
+  biometricEnabled: false,
+  lastDeviceId: null as string | null,
 };
 
 const mockUsersService = {
@@ -34,6 +36,8 @@ const mockUsersService = {
   storeResetToken: jest.fn(),
   findByResetToken: jest.fn(),
   clearResetToken: jest.fn(),
+  setBiometricEnabled: jest.fn(),
+  registerBiometricLogin: jest.fn(),
 };
 
 const mockJwtService = {
@@ -297,6 +301,82 @@ describe('AuthService', () => {
         currentPassword: PASSWORD, newPassword: 'NewPass@123', confirmPassword: 'NewPass@123',
       });
       expect(result.success).toBe(true);
+    });
+
+    // BR-BIO-005
+    it('desativa a biometria ao trocar a senha com sucesso', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      mockUsersService.findByEmail.mockResolvedValue(mockUser);
+      mockUsersService.updatePasswordHash.mockResolvedValue(undefined);
+      await service.changePassword(mockUser.id, {
+        currentPassword: PASSWORD, newPassword: 'NewPass@123', confirmPassword: 'NewPass@123',
+      });
+      expect(mockUsersService.setBiometricEnabled).toHaveBeenCalledWith(mockUser.id, false);
+    });
+
+    it('não desativa biometria quando a troca de senha falha (senha atual incorreta)', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      mockUsersService.findByEmail.mockResolvedValue(mockUser);
+      await expect(
+        service.changePassword(mockUser.id, {
+          currentPassword: 'WrongCurrent@1', newPassword: 'NewPass@123', confirmPassword: 'NewPass@123',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockUsersService.setBiometricEnabled).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('enableBiometric (BR-BIO-002/010)', () => {
+    it('ativa biometria com o deviceId informado e emite evento SIEM', async () => {
+      mockUsersService.setBiometricEnabled.mockResolvedValue(undefined);
+      const result = await service.enableBiometric(mockUser.id, 'device-abc');
+      expect(mockUsersService.setBiometricEnabled).toHaveBeenCalledWith(mockUser.id, true, 'device-abc');
+      expect(mockSiemService.emit).toHaveBeenCalledWith(expect.objectContaining({ action: 'BIOMETRIC_ENABLED', userId: mockUser.id }));
+      expect(result.success).toBe(true);
+    });
+  });
+
+  describe('disableBiometric (BR-BIO-010)', () => {
+    it('desativa biometria e emite evento SIEM', async () => {
+      mockUsersService.setBiometricEnabled.mockResolvedValue(undefined);
+      const result = await service.disableBiometric(mockUser.id);
+      expect(mockUsersService.setBiometricEnabled).toHaveBeenCalledWith(mockUser.id, false);
+      expect(mockSiemService.emit).toHaveBeenCalledWith(expect.objectContaining({ action: 'BIOMETRIC_DISABLED' }));
+      expect(result.success).toBe(true);
+    });
+  });
+
+  describe('biometricLogin', () => {
+    it('lança ForbiddenException quando o usuário não tem biometria ativada', async () => {
+      mockUsersService.findOne.mockResolvedValue({ ...mockUser, biometricEnabled: false });
+      await expect(service.biometricLogin(mockUser.id, 'device-abc')).rejects.toThrow(ForbiddenException);
+      expect(mockUsersService.registerBiometricLogin).not.toHaveBeenCalled();
+    });
+
+    // BR-BIO-007
+    it('lança ForbiddenException quando o deviceId não bate com o último aparelho registrado', async () => {
+      mockUsersService.findOne.mockResolvedValue({ ...mockUser, biometricEnabled: true, lastDeviceId: 'device-original' });
+      await expect(service.biometricLogin(mockUser.id, 'device-novo')).rejects.toThrow('Novo dispositivo detectado. Faça login com email e senha.');
+      expect(mockUsersService.registerBiometricLogin).not.toHaveBeenCalled();
+      expect(mockSiemService.emit).toHaveBeenCalledWith(expect.objectContaining({ action: 'BIOMETRIC_DEVICE_MISMATCH' }));
+    });
+
+    it('registra o login biométrico e retorna o usuário quando o dispositivo confere', async () => {
+      mockUsersService.findOne
+        .mockResolvedValueOnce({ ...mockUser, biometricEnabled: true, lastDeviceId: 'device-abc' })
+        .mockResolvedValueOnce({ ...mockUser, biometricEnabled: true, lastDeviceId: 'device-abc' });
+      mockUsersService.registerBiometricLogin.mockResolvedValue(undefined);
+      const result: any = await service.biometricLogin(mockUser.id, 'device-abc');
+      expect(mockUsersService.registerBiometricLogin).toHaveBeenCalledWith(mockUser.id, 'device-abc');
+      expect(mockSiemService.emit).toHaveBeenCalledWith(expect.objectContaining({ action: 'BIOMETRIC_LOGIN_SUCCESS' }));
+      expect(result.id).toBe(mockUser.id);
+    });
+
+    it('permite o primeiro login biométrico quando ainda não há lastDeviceId registrado', async () => {
+      mockUsersService.findOne.mockResolvedValue({ ...mockUser, biometricEnabled: true, lastDeviceId: null });
+      mockUsersService.registerBiometricLogin.mockResolvedValue(undefined);
+      await service.biometricLogin(mockUser.id, 'device-abc');
+      expect(mockUsersService.registerBiometricLogin).toHaveBeenCalledWith(mockUser.id, 'device-abc');
     });
   });
 

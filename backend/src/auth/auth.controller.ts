@@ -6,6 +6,8 @@ import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { EnableBiometricDto } from './dto/enable-biometric.dto';
+import { BiometricLoginDto } from './dto/biometric-login.dto';
 import { LocalAuthGuard } from './guards/local.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { JwtRefreshGuard } from './guards/jwt-refresh.guard';
@@ -59,6 +61,34 @@ export class AuthController {
   @ApiOperation({ summary: 'Alterar senha' })
   async changePassword(@CurrentUser('sub') userId: string, @Body() dto: ChangePasswordDto, @Req() req: Request) {
     return this.authService.changePassword(userId, dto, req.ip, req.headers['user-agent']);
+  }
+
+  @Patch('biometric/enable')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Ativar login biométrico para o dispositivo atual' })
+  async enableBiometric(@CurrentUser('sub') userId: string, @Body() dto: EnableBiometricDto, @Req() req: Request) {
+    return this.authService.enableBiometric(userId, dto.deviceId, req.ip, req.headers['user-agent']);
+  }
+
+  @Patch('biometric/disable')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Desativar login biométrico' })
+  async disableBiometric(@CurrentUser('sub') userId: string, @Req() req: Request) {
+    return this.authService.disableBiometric(userId, req.ip, req.headers['user-agent']);
+  }
+
+  @Post('biometric/login')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Registrar um desbloqueio biométrico bem-sucedido — requer sessão JWT já válida' })
+  async biometricLogin(@CurrentUser('sub') userId: string, @Body() dto: BiometricLoginDto, @Req() req: Request) {
+    const data = await this.authService.biometricLogin(userId, dto.deviceId, req.ip, req.headers['user-agent']);
+    return { success: true, data };
   }
 
   @Post('mfa/validate')

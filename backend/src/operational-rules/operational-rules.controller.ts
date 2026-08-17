@@ -1,5 +1,5 @@
 import { Controller, Get, Post, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiQuery, ApiOperation } from '@nestjs/swagger';
 import { OperationalRulesService } from './operational-rules.service';
 import { UpsertOperationalRuleDto } from './dto/upsert-operational-rule.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -28,6 +28,26 @@ export class OperationalRulesController {
   async list(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.list(this.resolveScope(user, tenantId));
     return { success: true, data };
+  }
+
+  // Menu do Motorista — Carteira ("Modalidade Operacional" / "Repasse
+  // Programado"). Precisa vir ANTES de qualquer rota GET de um segmento com
+  // parâmetro (não há hoje, mas segue a convenção do resto do backend) e
+  // sobrescreve @Roles(...GESTAO_ROLES) da classe via @Roles no método
+  // (RolesGuard usa getAllAndOverride — método sempre vence a classe).
+  @Get('me')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Modalidade operacional / percentual / repasse do motorista logado — GET /operational-rules/me' })
+  async minhaModalidade(@CurrentUser() user: { sub: string }) {
+    const regra = await this.svc.resolveComoMotorista(user.sub);
+    return {
+      success: true,
+      data: {
+        modeloOperacao: regra.modeloOperacao,
+        percentualMotorista: Number(regra.percentualMotorista),
+        timingRepasse: regra.timingRepasse,
+      },
+    };
   }
 
   @Get('resolver')

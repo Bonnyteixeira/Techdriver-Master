@@ -45,3 +45,10 @@ docker-compose.override.yml
 
 # Expo (mobile)
 mobile/.expo/
+
+# Credencial real do Firebase (push notifications) — nunca deve ir pro git,
+# mesmo espírito de .env. Expo copia de mobile/google-services.json (fonte,
+# ver app.config.js) para android/app/google-services.json (onde o Gradle
+# de fato lê) durante o prebuild — os dois caminhos ficam ignorados.
+mobile/google-services.json
+mobile/android/app/google-services.json

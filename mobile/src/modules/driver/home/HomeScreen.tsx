@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, Animated, PanResponder,
+  View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated, PanResponder,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -8,11 +8,33 @@ import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAppStore } from '@store/app.store';
 import DriverMenu from './DriverMenu';
-import HomeMap from './HomeMap';
-import HomeBottomSheet, { useDraggableSheet, MAX_TRANSLATE, PEEK_HEIGHT } from './HomeBottomSheet';
+import BiometricActivationModal from '@modules/auth/biometric/BiometricActivationModal';
+import HomeMap, { HomeMapHandle, HeatmapPoint } from './HomeMap';
 import { useDriverStore } from '../store/driver.store';
 import { motoristaService } from '../services/motorista.service';
+import { driverService } from '../services/driver.service';
+import { historyService } from '@modules/driver/services/history.service';
+import { walletService } from '@modules/driver/services/wallet.service';
 import { useDriverLocationTracking } from '../rides/useDriverLocationTracking';
+import { DriverCoords } from '../services/driverLocation.service';
+import { api } from '@core/api/axios';
+import { Endpoints } from '@core/api/endpoints';
+
+const fmtMoeda = (v: number) => {
+  const n = Number(v);
+  return (Number.isFinite(n) ? n : 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+};
+
+const fmtDataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+function fmtTempoOnline(minutos: number): string {
+  const total = Number.isFinite(minutos) ? minutos : 0;
+  const h = Math.floor(total / 60);
+  const m = Math.round(total % 60);
+  if (h === 0) return `${m}min`;
+  if (m === 0) return `${h}h`;
+  return `${h}h${m}min`;
+}
 
 // ─── Icon helpers ─────────────────────────────────────────────────────────────
 function HamburgerIcon() {
@@ -39,12 +61,68 @@ function CrosshairIcon() {
   );
 }
 
-function NavArrowIcon({ size = 18, color }: { size?: number; color?: string }) {
+// Modo Navegação — seta apontando pro topo (indicador de curso), liga o
+// efeito "heading-up" do mapa (câmera gira com o sentido do trajeto + tilt
+// 3D), idêntico ao Google Maps/Waze navegando — ver HomeMap.tsx.
+function NavigationModeIcon({ active }: { active?: boolean }) {
   const { colors } = useTheme();
-  const c = color ?? colors.turquoise;
+  const c = active ? colors.turquoise : colors.text;
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={{ width: 0, height: 0, borderLeftWidth: size / 2, borderRightWidth: size / 2 * 0.5, borderBottomWidth: size, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: c, transform: [{ rotate: '40deg' }] }} />
+    <View style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 0, height: 0, borderLeftWidth: 8, borderRightWidth: 8, borderBottomWidth: 18, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: c }} />
+    </View>
+  );
+}
+
+// Camada de trânsito — semáforo (3 pontos empilhados), liga/desliga
+// showsTraffic do MapView.
+function TrafficIcon({ active }: { active?: boolean }) {
+  const { colors } = useTheme();
+  const border = active ? colors.turquoise : colors.text;
+  return (
+    <View style={{ width: 14, height: 20, borderRadius: 4, borderWidth: 1.5, borderColor: border, alignItems: 'center', justifyContent: 'space-evenly', paddingVertical: 3 }}>
+      <View style={{ width: 4.5, height: 4.5, borderRadius: 2.25, backgroundColor: colors.error }} />
+      <View style={{ width: 4.5, height: 4.5, borderRadius: 2.25, backgroundColor: colors.warning }} />
+      <View style={{ width: 4.5, height: 4.5, borderRadius: 2.25, backgroundColor: colors.success }} />
+    </View>
+  );
+}
+
+// Tipo de mapa (padrão/satélite) — dois quadrados sobrepostos, sugerindo
+// camadas.
+function MapTypeIcon({ active }: { active?: boolean }) {
+  const { colors } = useTheme();
+  const c = active ? colors.turquoise : colors.text;
+  return (
+    <View style={{ width: 22, height: 22 }}>
+      <View style={{ position: 'absolute', top: 1, left: 1, width: 14, height: 14, borderWidth: 1.5, borderColor: c, borderRadius: 3 }} />
+      <View style={{ position: 'absolute', bottom: 1, right: 1, width: 14, height: 14, borderWidth: 1.5, borderColor: c, borderRadius: 3 }} />
+    </View>
+  );
+}
+
+// Mapa de calor — 3 barrinhas de "densidade" crescente, liga/desliga o
+// overlay de zonas com mais corridas/chamadas.
+function HeatmapIcon({ active }: { active?: boolean }) {
+  const { colors } = useTheme();
+  const c = active ? colors.turquoise : colors.text;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2.5, width: 20, height: 18 }}>
+      <View style={{ width: 4.5, height: 8, borderRadius: 2, backgroundColor: colors.success }} />
+      <View style={{ width: 4.5, height: 13, borderRadius: 2, backgroundColor: colors.warning }} />
+      <View style={{ width: 4.5, height: 18, borderRadius: 2, backgroundColor: colors.error }} />
+      {active && <View style={{ position: 'absolute', bottom: -6, width: 20, height: 2, borderRadius: 1, backgroundColor: c }} />}
+    </View>
+  );
+}
+
+function StatsIcon() {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, width: 22, height: 16 }}>
+      <View style={{ width: 4, height: 7, backgroundColor: colors.text, borderRadius: 1 }} />
+      <View style={{ width: 4, height: 11, backgroundColor: colors.text, borderRadius: 1 }} />
+      <View style={{ width: 4, height: 16, backgroundColor: colors.text, borderRadius: 1 }} />
     </View>
   );
 }
@@ -174,30 +252,31 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center', justifyContent: 'center',
     },
     notifBadgeText: { fontSize: 9, fontWeight: '700', color: c.black },
+    iconBtnActive: { borderColor: c.turquoise, backgroundColor: c.turquoise + '22' },
 
-    onlinePill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: c.card + 'D9',
-      borderRadius: 22,
-      borderWidth: 1.5,
-      borderColor: c.turquoise + '88',
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-      gap: 6,
+    // Carrossel de estatísticas do topo (aberto pelo StatsIcon) — estilo
+    // Uber Driver: cards soltos e roláveis, não presos ao card inferior.
+    statsCarousel: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 10 },
+    statCard: {
+      backgroundColor: c.card + 'E0',
+      borderWidth: 1, borderColor: c.cardBorder,
+      borderRadius: 16,
+      paddingHorizontal: 14, paddingVertical: 12,
+      minWidth: 140,
+      shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.25, shadowRadius: 8, elevation: 5,
     },
-    offlinePill: { borderColor: c.authBorder },
-    onlineDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.success },
-    offlineDot: { backgroundColor: c.authTextSecondary },
-    onlineText: { fontSize: 13, fontWeight: '700', color: c.turquoise, letterSpacing: 0.5 },
-    offlineText: { color: c.authTextSecondary },
-    pillChevron: { fontSize: 11, color: c.authTextSecondary },
+    statCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
+    statCardLabel: { fontSize: 11, color: c.authTextSecondary, fontWeight: '500' },
+    statCardValue: { fontSize: 15, fontWeight: '700', color: c.turquoise },
+    statCardSub: { fontSize: 10.5, color: c.authTextSecondary, marginTop: 3 },
+    statArrow: { color: c.authTextSecondary, fontSize: 14 },
 
     fabRight: {
       position: 'absolute',
       right: 16,
-      bottom: 235,
-      zIndex: 5,
+      bottom: 210,
+      zIndex: 8,
     },
     fabBtn: {
       width: 48, height: 48, borderRadius: 24,
@@ -207,12 +286,30 @@ function createStyles(c: ThemeColors) {
       shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.3, shadowRadius: 8, elevation: 6,
     },
+    fabBtnActive: { borderColor: c.turquoise, backgroundColor: c.turquoise + '22' },
+
+    // Velômetro flutuante — só aparece com fix de GPS válido (precisa de
+    // liveCoords, ou seja, Online), estilo badge de app de mobilidade real.
+    speedBadge: {
+      position: 'absolute',
+      left: 16,
+      bottom: 120,
+      width: 64, height: 64, borderRadius: 32,
+      backgroundColor: c.card + 'E0',
+      borderWidth: 1, borderColor: c.cardBorder,
+      alignItems: 'center', justifyContent: 'center',
+      shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.3, shadowRadius: 8, elevation: 8,
+      zIndex: 8,
+    },
+    speedBadgeValue: { fontSize: 18, fontWeight: '800', color: c.text, lineHeight: 20 },
+    speedBadgeUnit: { fontSize: 9, fontWeight: '600', color: c.authTextSecondary, letterSpacing: 0.5 },
 
     toggleRow: {
       position: 'absolute',
       left: 0,
       right: 0,
-      bottom: PEEK_HEIGHT + 14,
+      bottom: 40,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -223,18 +320,6 @@ function createStyles(c: ThemeColors) {
     toggleLabelOff: { color: c.error },
     toggleLabelOn: { color: c.success },
 
-    statsRow: {
-      flexDirection: 'row',
-      backgroundColor: c.authBg,
-      paddingTop: 16,
-      paddingBottom: 78,
-      paddingHorizontal: 8,
-    },
-    statItem: { flex: 1, alignItems: 'center', gap: 4 },
-    statDivider: { width: 1, backgroundColor: c.authBorder, marginVertical: 4 },
-    statLabel: { fontSize: 10, color: c.authTextSecondary, fontWeight: '500' },
-    statValue: { fontSize: 13, fontWeight: '700', color: c.turquoise },
-    statArrow: { color: c.authTextSecondary, fontSize: 14 },
   });
 }
 
@@ -244,12 +329,85 @@ export default function HomeScreen() {
   const isOnline = useAppStore((s) => s.isOnline);
   const setIsOnline = useAppStore((s) => s.setIsOnline);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const { colors } = useTheme();
   const styles = createStyles(colors);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
-  const { translateY, panHandlers } = useDraggableSheet();
   const driverProfile = useDriverStore((s) => s.driverProfile);
   const setDriverProfile = useDriverStore((s) => s.setDriverProfile);
+  const [liveCoords, setLiveCoords] = useState<DriverCoords | null>(null);
+
+  // Coluna de ícones lateral do mapa (estilo Uber/99/inDriver) — todos
+  // funcionais: recentralizar, trânsito, tipo de mapa e mapa de calor real
+  // (GET /corridas/heatmap, já travado no próprio tenant no backend).
+  const mapRef = useRef<HomeMapHandle>(null);
+  const [mapType, setMapType] = useState<'standard' | 'satellite'>('standard');
+  const [trafficOn, setTrafficOn] = useState(false);
+  const [heatmapOn, setHeatmapOn] = useState(false);
+  const [heatmapPoints, setHeatmapPoints] = useState<HeatmapPoint[] | null>(null);
+  const [heatmapLoading, setHeatmapLoading] = useState(false);
+
+  const toggleHeatmap = useCallback(() => {
+    setHeatmapOn((prev) => {
+      const next = !prev;
+      if (next && !heatmapPoints && !heatmapLoading) {
+        setHeatmapLoading(true);
+        api.get(Endpoints.CORRIDA_HEATMAP)
+          .then((res) => {
+            const pontos = res.data?.data?.points ?? [];
+            setHeatmapPoints(pontos.map((p: { lat: number; lng: number; weight?: number }) => ({
+              latitude: p.lat,
+              longitude: p.lng,
+              weight: p.weight ?? 1,
+            })));
+          })
+          .catch(() => setHeatmapPoints([]))
+          .finally(() => setHeatmapLoading(false));
+      }
+      return next;
+    });
+  }, [heatmapPoints, heatmapLoading]);
+
+  // Velocidade em km/h — DriverCoords.speed vem em m/s (padrão Geolocation);
+  // só mostra o velômetro com fix real (Online), nunca um "0" falso Offline.
+  const speedKmh = liveCoords?.speed != null && liveCoords.speed >= 0
+    ? Math.round(liveCoords.speed * 3.6)
+    : null;
+
+  // Modo Navegação — mapa gira pra acompanhar o sentido do trajeto (heading-
+  // up) com tilt 3D e zoom de rua, igual Google Maps/Waze navegando; toda a
+  // lógica de câmera vive em HomeMap.tsx, aqui só liga/desliga.
+  const [navigationMode, setNavigationMode] = useState(false);
+
+  // Carrossel de estatísticas do topo — 3 métricas escolhidas pelo que
+  // realmente importa pro motorista checar de relance (mesmo padrão de
+  // Uber/99/inDriver: ganho do dia, tempo online — eficiência R$/h — e
+  // saldo disponível pra decidir se vale sacar). Nada de mock: reaproveita
+  // GET /corridas/minhas/resumo-periodo (já traz tempoOnlineMinutos, só não
+  // era usado ainda) e GET /wallets/me.
+  const [resumoHoje, setResumoHoje] = useState<{ ganho: number; corridas: number; tempoOnlineMinutos: number } | null>(null);
+  const [saldoDisponivel, setSaldoDisponivel] = useState<number | null>(null);
+  // undefined = ainda carregando; null = motorista sem nenhuma corrida ainda.
+  const [ultimaCorrida, setUltimaCorrida] = useState<{ valor: number; data: string } | null | undefined>(undefined);
+
+  useEffect(() => {
+    historyService.getResumo({ periodo: 'hoje' })
+      .then((r) => setResumoHoje({
+        ganho: Number(r.ganho ?? 0),
+        corridas: Number(r.corridas ?? 0),
+        tempoOnlineMinutos: Number(r.tempoOnlineMinutos ?? 0),
+      }))
+      .catch(() => {});
+    walletService.getMinhaCarteira()
+      .then((c) => setSaldoDisponivel(Number(c.wallet.balance ?? 0)))
+      .catch(() => {});
+    historyService.getMinhas({ status: 'FINALIZADA' }, 1, 1)
+      .then(({ data }) => {
+        const ultima = data[0];
+        setUltimaCorrida(ultima ? { valor: Number(ultima.valorMotorista ?? 0), data: ultima.finalizadoAt } : null);
+      })
+      .catch(() => setUltimaCorrida(null));
+  }, []);
 
   // Busca o próprio perfil (id/tenantId) uma vez por sessão — é o que falta
   // pro app conseguir montar POST /tracking/location sozinho enquanto só
@@ -272,6 +430,7 @@ export default function HomeScreen() {
     driverId: driverProfile?.id ?? null,
     tenantId: driverProfile?.tenantId ?? null,
     rideId: null,
+    onPosition: setLiveCoords,
   });
 
   // Split 2 — Card de Oferta de Corrida: a detecção/renderização real vive
@@ -279,13 +438,36 @@ export default function HomeScreen() {
   // pilha) — não aqui. Ver esse arquivo pro motivo (duas instâncias de
   // useAudioPlayer quando HomeScreen e RidesScreen renderizavam cada uma o
   // seu próprio card pra mesma oferta).
-  // Segue o topo do sheet: recolhido, fica logo acima do peek; expandido,
-  // sobe junto até ficar logo acima do topo do card aberto.
-  const toggleTranslateY = useRef(Animated.subtract(translateY, MAX_TRANSLATE)).current;
+
+  // Persiste o toggle no backend real (POST /motoristas/:id/status) —
+  // atualização local otimista + melhor esforço no servidor, mesmo padrão
+  // silencioso já usado em outras chamadas do app. Sem isso, o toggle nunca
+  // gravava nada (chamava um endpoint morto) e o card "Tempo Online" do
+  // Histórico nunca teria sessão nenhuma pra somar.
+  const handleToggleOnline = useCallback((next: boolean) => {
+    setIsOnline(next);
+    if (driverProfile?.id) {
+      driverService.setOnlineStatus(driverProfile.id, next ? 'ONLINE' : 'OFFLINE').catch(() => {});
+    }
+  }, [driverProfile?.id, setIsOnline]);
 
   return (
     <View style={styles.container}>
-      <HomeMap />
+      <HomeMap
+        ref={mapRef}
+        liveCoords={liveCoords}
+        mapType={mapType}
+        showsTraffic={trafficOn}
+        heatmapPoints={heatmapOn ? heatmapPoints : null}
+        navigationMode={navigationMode}
+      />
+
+      {speedKmh !== null && (
+        <View style={styles.speedBadge}>
+          <Text style={styles.speedBadgeValue}>{speedKmh}</Text>
+          <Text style={styles.speedBadgeUnit}>km/h</Text>
+        </View>
+      )}
 
       {/* ── Top bar ── */}
       <SafeAreaView edges={['top']} style={styles.topBarWrap}>
@@ -295,15 +477,11 @@ export default function HomeScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.onlinePill, !isOnline && styles.offlinePill]}
-            onPress={() => setIsOnline(!isOnline)}
-            activeOpacity={0.85}
+            style={[styles.iconBtn, statsOpen && styles.iconBtnActive]}
+            onPress={() => setStatsOpen((v) => !v)}
+            activeOpacity={0.8}
           >
-            <View style={[styles.onlineDot, !isOnline && styles.offlineDot]} />
-            <Text style={[styles.onlineText, !isOnline && styles.offlineText]}>
-              {isOnline ? 'ONLINE' : 'OFFLINE'}
-            </Text>
-            <Text style={styles.pillChevron}>  ▾</Text>
+            <StatsIcon />
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.iconBtn} onPress={() => navigation.navigate(Routes.DRIVER_NOTIFICATIONS)} activeOpacity={0.8}>
@@ -315,15 +493,113 @@ export default function HomeScreen() {
             <View style={styles.notifBadge}><Text style={styles.notifBadgeText}>3</Text></View>
           </TouchableOpacity>
         </View>
+
+        {/* ── Carrossel de estatísticas — aberto/fechado por um único ícone,
+            estilo Uber Driver (resumo do dia sempre no topo, não preso ao
+            card inferior) ── */}
+        {statsOpen && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.statsCarousel}
+          >
+            {/* Última corrida — valor + quando, primeiro feedback imediato
+                depois de finalizar. */}
+            <TouchableOpacity style={styles.statCard} onPress={() => navigation.navigate(Routes.DRIVER_HISTORY)} activeOpacity={0.85}>
+              <View style={styles.statCardHeader}>
+                <View style={{ width: 14, height: 10, borderRadius: 2, borderWidth: 1.5, borderColor: colors.pinOrigin }} />
+                <Text style={styles.statCardLabel}>Última corrida</Text>
+              </View>
+              {ultimaCorrida === undefined ? (
+                <Text style={styles.statCardValue}>Carregando…</Text>
+              ) : ultimaCorrida === null ? (
+                <Text style={styles.statCardSub}>Nenhuma corrida ainda</Text>
+              ) : (
+                <>
+                  <Text style={styles.statCardValue}>{fmtMoeda(ultimaCorrida.valor)} <Text style={styles.statArrow}>›</Text></Text>
+                  <Text style={styles.statCardSub}>{fmtDataHora(ultimaCorrida.data)}</Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            {/* Ganhos hoje — a primeira coisa que todo motorista checa,
+                mesmo padrão de Uber/99/inDriver. */}
+            <TouchableOpacity style={styles.statCard} onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} activeOpacity={0.85}>
+              <View style={styles.statCardHeader}>
+                <View style={{ width: 14, height: 14, flexDirection: 'row', alignItems: 'flex-end', gap: 2 }}>
+                  <View style={{ width: 3, height: 6, backgroundColor: colors.turquoise }} />
+                  <View style={{ width: 3, height: 9, backgroundColor: colors.turquoise }} />
+                  <View style={{ width: 3, height: 14, backgroundColor: colors.turquoise }} />
+                </View>
+                <Text style={styles.statCardLabel}>Ganhos hoje</Text>
+              </View>
+              <Text style={styles.statCardValue}>{resumoHoje ? fmtMoeda(resumoHoje.ganho) : '—'} <Text style={styles.statArrow}>›</Text></Text>
+              <Text style={styles.statCardSub}>{resumoHoje ? `${resumoHoje.corridas} corrida(s) concluída(s)` : ''}</Text>
+            </TouchableOpacity>
+
+            {/* Tempo online hoje — sinal de eficiência (R$/h implícito), o
+                que diferencia um app profissional de um placar simples. */}
+            <TouchableOpacity style={styles.statCard} onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} activeOpacity={0.85}>
+              <View style={styles.statCardHeader}>
+                <View style={{ width: 14, height: 14, borderRadius: 7, borderWidth: 1.5, borderColor: colors.avatarPurple, alignItems: 'center', justifyContent: 'center' }}>
+                  <View style={{ width: 1.5, height: 5, backgroundColor: colors.avatarPurple, position: 'absolute', top: 2 }} />
+                  <View style={{ width: 4, height: 1.5, backgroundColor: colors.avatarPurple, position: 'absolute', top: 6, left: 6.5 }} />
+                </View>
+                <Text style={styles.statCardLabel}>Tempo online hoje</Text>
+              </View>
+              <Text style={styles.statCardValue}>{resumoHoje ? fmtTempoOnline(resumoHoje.tempoOnlineMinutos) : '—'} <Text style={styles.statArrow}>›</Text></Text>
+            </TouchableOpacity>
+
+            {/* Saldo disponível — diferente de "ganhos hoje" (é o acumulado
+                sacável), ajuda a decidir se vale ir pra Carteira agora. */}
+            <TouchableOpacity style={styles.statCard} onPress={() => navigation.navigate(Routes.DRIVER_WALLET)} activeOpacity={0.85}>
+              <View style={styles.statCardHeader}>
+                <View style={{ width: 16, height: 11, borderRadius: 3, borderWidth: 1.5, borderColor: colors.success }} />
+                <Text style={styles.statCardLabel}>Saldo disponível</Text>
+              </View>
+              <Text style={[styles.statCardValue, { color: colors.success }]}>{saldoDisponivel != null ? fmtMoeda(saldoDisponivel) : '—'} <Text style={styles.statArrow}>›</Text></Text>
+            </TouchableOpacity>
+          </ScrollView>
+        )}
       </SafeAreaView>
 
-      {/* ── FAB buttons (right) ── */}
+      {/* ── FAB buttons (right) — coluna lateral estilo Uber/99/inDriver,
+          todos funcionais ── */}
       <View style={styles.fabRight}>
-        <TouchableOpacity style={styles.fabBtn} activeOpacity={0.85}>
+        <TouchableOpacity
+          style={styles.fabBtn}
+          activeOpacity={0.85}
+          onPress={() => mapRef.current?.recenter()}
+        >
           <CrosshairIcon />
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.fabBtn, { marginTop: 12 }]} activeOpacity={0.85}>
-          <NavArrowIcon size={20} color={colors.white} />
+        <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 12 }, navigationMode && styles.fabBtnActive]}
+          activeOpacity={0.85}
+          onPress={() => setNavigationMode((v) => !v)}
+        >
+          <NavigationModeIcon active={navigationMode} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 12 }, trafficOn && styles.fabBtnActive]}
+          activeOpacity={0.85}
+          onPress={() => setTrafficOn((v) => !v)}
+        >
+          <TrafficIcon active={trafficOn} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 12 }, mapType === 'satellite' && styles.fabBtnActive]}
+          activeOpacity={0.85}
+          onPress={() => setMapType((t) => (t === 'standard' ? 'satellite' : 'standard'))}
+        >
+          <MapTypeIcon active={mapType === 'satellite'} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 12 }, heatmapOn && styles.fabBtnActive]}
+          activeOpacity={0.85}
+          onPress={toggleHeatmap}
+        >
+          <HeatmapIcon active={heatmapOn} />
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.fabBtn, { marginTop: 12 }]}
@@ -334,52 +610,16 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* ── Toggle Online/Offline — flutua fora do card, segue o topo dele ── */}
-      <Animated.View style={[styles.toggleRow, { transform: [{ translateY: toggleTranslateY }] }]}>
+      {/* ── Toggle Online/Offline — mapa fullscreen agora, sem card de rodapé
+          pra seguir; fixo perto da base da tela. ── */}
+      <View style={styles.toggleRow}>
         <Text style={[styles.toggleLabel, !isOnline && styles.toggleLabelOff]}>Offline</Text>
-        <OnlineToggle value={isOnline} onChange={setIsOnline} />
+        <OnlineToggle value={isOnline} onChange={handleToggleOnline} />
         <Text style={[styles.toggleLabel, isOnline && styles.toggleLabelOn]}>Online</Text>
-      </Animated.View>
-
-      {/* ── Bottom section (card suspenso, arrasta pra cima e abre) ── */}
-      <HomeBottomSheet translateY={translateY} panHandlers={panHandlers}>
-        {/* Stats row */}
-        <View style={styles.statsRow}>
-          <TouchableOpacity style={styles.statItem} onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} activeOpacity={0.7}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <View style={{ width: 14, height: 14, flexDirection: 'row', alignItems: 'flex-end', gap: 2 }}>
-                <View style={{ width: 3, height: 6, backgroundColor: colors.turquoise }} />
-                <View style={{ width: 3, height: 9, backgroundColor: colors.turquoise }} />
-                <View style={{ width: 3, height: 14, backgroundColor: colors.turquoise }} />
-              </View>
-              <Text style={styles.statLabel}>Ganhos hoje</Text>
-            </View>
-            <Text style={styles.statValue}>R$ 245,60 <Text style={styles.statArrow}>›</Text></Text>
-          </TouchableOpacity>
-
-          <View style={styles.statDivider} />
-
-          <TouchableOpacity style={styles.statItem} onPress={() => navigation.navigate(Routes.DRIVER_HISTORY)} activeOpacity={0.7}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <View style={{ width: 14, height: 10, borderRadius: 2, borderWidth: 1.5, borderColor: colors.text }} />
-              <Text style={styles.statLabel}>Corridas hoje</Text>
-            </View>
-            <Text style={styles.statValue}>4 <Text style={styles.statArrow}>›</Text></Text>
-          </TouchableOpacity>
-
-          <View style={styles.statDivider} />
-
-          <TouchableOpacity style={styles.statItem} onPress={() => navigation.navigate(Routes.DRIVER_PROFILE)} activeOpacity={0.7}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={{ fontSize: 12, color: colors.text }}>☆</Text>
-              <Text style={styles.statLabel}>Avaliação</Text>
-            </View>
-            <Text style={styles.statValue}>4,98 <Text style={styles.statArrow}>›</Text></Text>
-          </TouchableOpacity>
-        </View>
-      </HomeBottomSheet>
+      </View>
 
       <DriverMenu visible={menuOpen} onClose={closeMenu} />
+      <BiometricActivationModal />
     </View>
   );
 }

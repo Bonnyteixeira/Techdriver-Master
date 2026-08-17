@@ -196,6 +196,28 @@ describe('UsersService', () => {
     });
   });
 
+  describe('setBiometricEnabled', () => {
+    it('ativa a biometria e grava o deviceId informado', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      await service.setBiometricEnabled('user-1', true, 'device-abc');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: true, lastDeviceId: 'device-abc' });
+    });
+
+    it('desativa a biometria e limpa o lastDeviceId, mesmo se um deviceId for passado', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      await service.setBiometricEnabled('user-1', false, 'device-abc');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: false, lastDeviceId: null });
+    });
+  });
+
+  describe('registerBiometricLogin', () => {
+    it('atualiza lastBiometricLoginAt e lastDeviceId', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      await service.registerBiometricLogin('user-1', 'device-abc');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { lastBiometricLoginAt: expect.any(Date), lastDeviceId: 'device-abc' });
+    });
+  });
+
   describe('storeResetToken / clearResetToken', () => {
     it('armazena token e expiry corretamente', async () => {
       const expiry = new Date(Date.now() + 3_600_000);

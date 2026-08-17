@@ -5,6 +5,7 @@ import { WalletsService } from './wallets.service';
 import { Wallet, WalletOwnerType } from './entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from './entities/wallet-transaction.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { DriverPixKey } from '../motoristas/entities/driver-pix-key.entity';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
@@ -36,6 +37,7 @@ const mockWalletRepo: any = {
 };
 const mockTxRepo: any = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn().mockReturnValue(mockQBTx) };
 const mockMotRepo    = { findOne: jest.fn() };
+const mockPixKeyRepo = { findOne: jest.fn() };
 const mockEmail      = { saqueSolicitado: jest.fn() };
 const mockAudit      = { log: jest.fn() };
 const mockMfaService = { validateCode: jest.fn() };
@@ -68,6 +70,7 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
         { provide: getRepositoryToken(Wallet), useValue: mockWalletRepo },
         { provide: getRepositoryToken(WalletTransaction), useValue: mockTxRepo },
         { provide: getRepositoryToken(Motorista), useValue: mockMotRepo },
+        { provide: getRepositoryToken(DriverPixKey), useValue: mockPixKeyRepo },
         { provide: EmailService, useValue: mockEmail },
         { provide: AuditLogsService, useValue: mockAudit },
         { provide: MfaService, useValue: mockMfaService },
@@ -90,6 +93,7 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       cb({ getRepository: (entity: any) => (entity === Wallet ? mockWalletRepo : mockTxRepo) }),
     );
     mockMfaService.validateCode.mockResolvedValue(true); // MFA válido por padrão nos testes que não são sobre MFA
+    mockPixKeyRepo.findOne.mockResolvedValue(null); // sem chave principal cadastrada por padrão — cai nos fallbacks legados
   });
 
   describe('credit', () => {
@@ -283,6 +287,110 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       expect(result.totalRecebido).toBe(500);
       expect(result.totalSacado).toBe(200);
       expect(result.ultimoSaque).toBe('2026-01-01T00:00:00.000Z');
+    });
+  });
+
+  describe('Menu do Motorista — Carteira (getMinhaCarteira/getMinhasTransacoes)', () => {
+    it('getMinhaCarteira resolve o motorista pelo JWT e devolve o resumo da PRÓPRIA carteira', async () => {
+      mockMotRepo.findOne.mockResolvedValue({ id: 'driver-1', userId: 'user-1', tenantId: 'tenant-A' });
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(300));
+      mockQBTx.getRawOne
+        .mockResolvedValueOnce({ total: '500' })
+        .mockResolvedValueOnce({ total: '200' })
+        .mockResolvedValueOnce({ createdAt: null });
+
+      const result = await service.getMinhaCarteira('user-1');
+
+      expect(mockMotRepo.findOne).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+      expect(result.totalRecebido).toBe(500);
+    });
+
+    it('getMinhaCarteira prioriza a chave Pix Principal de Formas de Recebimento sobre wallet.pixKey e Motorista.pixKey', async () => {
+      mockMotRepo.findOne.mockResolvedValue({ id: 'driver-1', userId: 'user-1', tenantId: 'tenant-A', pixKey: 'chave-do-cadastro@x.com' });
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(300), pixKey: 'chave-da-carteira@x.com' });
+      mockPixKeyRepo.findOne.mockResolvedValue({ id: 'pix-1', driverId: 'driver-1', keyValue: 'chave-principal@x.com', isPrincipal: true });
+      mockQBTx.getRawOne
+        .mockResolvedValueOnce({ total: '500' })
+        .mockResolvedValueOnce({ total: '200' })
+        .mockResolvedValueOnce({ createdAt: null });
+
+      const result = await service.getMinhaCarteira('user-1');
+
+      expect(result.wallet.pixKey).toBe('chave-principal@x.com');
+    });
+
+    it('getMinhaCarteira lança ForbiddenException quando o usuário logado não é motorista', async () => {
+      mockMotRepo.findOne.mockResolvedValue(null);
+      await expect(service.getMinhaCarteira('user-1')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('getMinhasTransacoes resolve a PRÓPRIA carteira pelo JWT, nunca por walletId vindo do cliente', async () => {
+      mockMotRepo.findOne.mockResolvedValue({ id: 'driver-1', userId: 'user-1', tenantId: 'tenant-A' });
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(300));
+      mockQBTx.getCount.mockResolvedValue(1);
+      mockQBTx.getMany.mockResolvedValue([makeTx(TransactionType.COMISSAO)]);
+
+      const result = await service.getMinhasTransacoes('user-1', 1, 20);
+
+      expect(mockQBTx.where).toHaveBeenCalledWith('tx.wallet_id = :walletId', { walletId: 'wallet-1' });
+      expect(result.data).toHaveLength(1);
+    });
+
+    it('getMinhasTransacoes lança NotFoundException quando o motorista ainda não tem carteira', async () => {
+      mockMotRepo.findOne.mockResolvedValue({ id: 'driver-1', userId: 'user-1', tenantId: 'tenant-A' });
+      mockWalletRepo.findOne.mockResolvedValue(null);
+      await expect(service.getMinhasTransacoes('user-1')).rejects.toThrow(NotFoundException);
+    });
+
+    it('getMinhasTransacoes aplica type e intervalo de data quando informados (BR-WALLET-011)', async () => {
+      mockMotRepo.findOne.mockResolvedValue({ id: 'driver-1', userId: 'user-1', tenantId: 'tenant-A' });
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(300));
+      mockQBTx.getCount.mockResolvedValue(0);
+      mockQBTx.getMany.mockResolvedValue([]);
+
+      await service.getMinhasTransacoes('user-1', 1, 20, {
+        type: TransactionType.SAQUE,
+        dataInicial: '2026-01-01T00:00:00.000Z',
+        dataFinal: '2026-01-31T00:00:00.000Z',
+      });
+
+      expect(mockQBTx.andWhere).toHaveBeenCalledWith('tx.type = :type', { type: TransactionType.SAQUE });
+      expect(mockQBTx.andWhere).toHaveBeenCalledWith('tx.created_at >= :desde', { desde: new Date('2026-01-01T00:00:00.000Z') });
+      expect(mockQBTx.andWhere).toHaveBeenCalledWith('tx.created_at <= :ate', { ate: new Date('2026-01-31T00:00:00.000Z') });
+    });
+
+    it('getMinhasTransacoes resolve "periodo" só quando não veio dataInicial/dataFinal explícita', async () => {
+      mockMotRepo.findOne.mockResolvedValue({ id: 'driver-1', userId: 'user-1', tenantId: 'tenant-A' });
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(300));
+      mockQBTx.getCount.mockResolvedValue(0);
+      mockQBTx.getMany.mockResolvedValue([]);
+
+      await service.getMinhasTransacoes('user-1', 1, 20, { periodo: 'hoje' });
+
+      expect(mockQBTx.andWhere).toHaveBeenCalledWith('tx.created_at >= :desde', { desde: expect.any(Date) });
+    });
+  });
+
+  describe('atualizarPixKeyComoMotorista', () => {
+    it('persiste a chave Pix na carteira do motorista logado', async () => {
+      mockMotRepo.findOne.mockResolvedValue({ id: 'driver-1', userId: 'user-1', tenantId: 'tenant-A' });
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(300));
+
+      const result = await service.atualizarPixKeyComoMotorista('user-1', 'chave@pix.com');
+
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { pixKey: 'chave@pix.com' });
+      expect(result.pixKey).toBe('chave@pix.com');
+    });
+
+    it('lança NotFoundException quando o motorista ainda não tem carteira', async () => {
+      mockMotRepo.findOne.mockResolvedValue({ id: 'driver-1', userId: 'user-1', tenantId: 'tenant-A' });
+      mockWalletRepo.findOne.mockResolvedValue(null);
+      await expect(service.atualizarPixKeyComoMotorista('user-1', 'chave@pix.com')).rejects.toThrow(NotFoundException);
+    });
+
+    it('lança ForbiddenException quando o usuário logado não é motorista', async () => {
+      mockMotRepo.findOne.mockResolvedValue(null);
+      await expect(service.atualizarPixKeyComoMotorista('user-1', 'chave@pix.com')).rejects.toThrow(ForbiddenException);
     });
   });
 

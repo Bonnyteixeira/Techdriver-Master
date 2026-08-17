@@ -1,10 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { OperationalRulesService } from './operational-rules.service';
 import { OperationalRule, ModeloOperacao, ModoSaque } from './entities/operational-rule.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 
 const mockRepo = { find: jest.fn(), findOne: jest.fn(), create: jest.fn(), save: jest.fn(), update: jest.fn(), delete: jest.fn() };
+const mockMotoristasRepo = { findOne: jest.fn() };
 
 describe('OperationalRulesService', () => {
   let service: OperationalRulesService;
@@ -14,6 +16,7 @@ describe('OperationalRulesService', () => {
       providers: [
         OperationalRulesService,
         { provide: getRepositoryToken(OperationalRule), useValue: mockRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristasRepo },
       ],
     }).compile();
 
@@ -89,6 +92,25 @@ describe('OperationalRulesService', () => {
     it('lança NotFoundException pra regra inexistente', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       await expect(service.remove('x')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('resolveComoMotorista', () => {
+    it('resolve a regra do tenant do motorista logado (sem categoria/cidade)', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', tenantId: 'tenant-1' });
+      mockRepo.findOne.mockResolvedValueOnce({ id: 'regra-tenant', percentualMotorista: 78 });
+
+      const result = await service.resolveComoMotorista('user-1');
+
+      expect(result.id).toBe('regra-tenant');
+      expect(mockRepo.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ tenantId: 'tenant-1' }) }),
+      );
+    });
+
+    it('lança ForbiddenException quando o usuário logado não é motorista', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      await expect(service.resolveComoMotorista('user-1')).rejects.toThrow(ForbiddenException);
     });
   });
 });

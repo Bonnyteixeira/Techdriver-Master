@@ -111,6 +111,9 @@ const DashboardCorporativo: React.FC = () => {
       ]).then(([exec, mot, cid, cor]) => {
         if (cancelado) return;
         setDados(exec); setMotStats(mot); setCidStats(cid); setCorridasStats(cor);
+      }).catch((err) => {
+        // eslint-disable-next-line no-console
+        console.error('[DashboardCorporativo] Falha ao carregar indicadores principais:', err);
       }).finally(() => { if (!cancelado) setLoadingPrincipal(false); });
     };
     carregar();
@@ -125,7 +128,7 @@ const DashboardCorporativo: React.FC = () => {
 
   useEffect(() => {
     setLoadingEvolucao(true);
-    getEvolucaoRede(rede.tenantId, evolucaoPeriodo).then(setEvolucao).finally(() => setLoadingEvolucao(false));
+    getEvolucaoRede(rede.tenantId, evolucaoPeriodo).then(setEvolucao).catch(() => setEvolucao(null)).finally(() => setLoadingEvolucao(false));
   }, [rede.tenantId, rede.isMaster, evolucaoPeriodo]);
 
   useEffect(() => {
@@ -300,10 +303,10 @@ const DashboardCorporativo: React.FC = () => {
 
       {/* Cards Estratégicos */}
       <div className={`grid grid-cols-2 gap-2.5 ${rede.isMaster ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
-        <StatCardGrande icon={<Car size={16} />} label="Motoristas Ativos" value={loadingPrincipal ? "—" : dados!.motoristasAtivos} sub={loadingPrincipal ? undefined : `${dados!.motoristasOnline} online agora`} accent="#0055FF" helpKey="dashboard_corporativo.motoristas_ativos" />
-        <StatCardGrande icon={<Users size={16} />} label="Passageiros Ativos" value={loadingPrincipal ? "—" : dados!.passageirosAtivos} accent="#A855F7" helpKey="dashboard_corporativo.passageiros_ativos" />
+        <StatCardGrande icon={<Car size={16} />} label="Motoristas Ativos" value={!dados ? "—" : dados.motoristasAtivos} sub={!dados ? undefined : `${dados.motoristasOnline} online agora`} accent="#0055FF" helpKey="dashboard_corporativo.motoristas_ativos" />
+        <StatCardGrande icon={<Users size={16} />} label="Passageiros Ativos" value={!dados ? "—" : dados.passageirosAtivos} accent="#A855F7" helpKey="dashboard_corporativo.passageiros_ativos" />
         {rede.isMaster ? (
-          <StatCardGrande icon={<MapPin size={16} />} label="Cidades Operando" value={loadingPrincipal ? "—" : cidStats!.ativas} sub={loadingPrincipal ? undefined : `${cidStats!.total} cadastradas`} accent="#00C896" />
+          <StatCardGrande icon={<MapPin size={16} />} label="Cidades Operando" value={!cidStats ? "—" : cidStats.ativas} sub={!cidStats ? undefined : `${cidStats.total} cadastradas`} accent="#00C896" />
         ) : (
           <StatCardGrande
             icon={<Star size={16} />} label="Avaliação Média" accent="#FBBF24"
@@ -319,14 +322,14 @@ const DashboardCorporativo: React.FC = () => {
       {/* Cards Operacionais */}
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
         <StatCardGrande
-          icon={<Clock size={16} />} label="Motoristas Pendentes" value={loadingPrincipal ? "—" : motStats!.pendentes} accent="#F59E0B"
+          icon={<Clock size={16} />} label="Motoristas Pendentes" value={!motStats ? "—" : motStats.pendentes} accent="#F59E0B"
           actions={<button onClick={() => navigate("/motoristas/aprovacoes")} className="text-xs font-semibold text-[#3C82FF] hover:underline">Analisar Cadastros →</button>}
         />
         <StatCardGrande
-          icon={<Car size={16} />} label="Corridas Hoje" value={loadingPrincipal ? "—" : dados!.corridasHoje}
-          sub={loadingPrincipal ? undefined : `${corridasStats?.emAndamento ?? 0} em andamento agora`} accent="#0055FF"
+          icon={<Car size={16} />} label="Corridas Hoje" value={!dados ? "—" : dados.corridasHoje}
+          sub={!dados ? undefined : `${corridasStats?.emAndamento ?? 0} em andamento agora`} accent="#0055FF"
         />
-        <StatCardGrande icon={<DollarSign size={16} />} label="Faturamento Mensal" value={loadingPrincipal ? "—" : fmtBRL(dados!.receitaBruta)} accent="#22C55E" />
+        <StatCardGrande icon={<DollarSign size={16} />} label="Faturamento Mensal" value={!dados ? "—" : fmtBRL(dados.receitaBruta)} accent="#22C55E" />
         <StatCardGrande
           icon={crescimento && crescimento.percentual != null && crescimento.percentual < 0 ? <TrendingDown size={16} /> : <TrendingUp size={16} />}
           label={rede.isMaster ? "Crescimento da Rede" : "Crescimento da Franquia"} value={crescimento?.percentual != null ? `${crescimento.percentual >= 0 ? "+" : ""}${crescimento.percentual.toFixed(1)}%` : "—"}
@@ -343,16 +346,16 @@ const DashboardCorporativo: React.FC = () => {
         defaultOpen
         actions={<SeletorPeriodo opcoes={[{ value: "7D", label: "7 dias" }, { value: "30D", label: "30 dias" }, { value: "90D", label: "90 dias" }, { value: "12M", label: "12 meses" }]} valor={evolucaoPeriodo} onChange={(v) => setEvolucaoPeriodo(v as PeriodoEvolucao)} />}
       >
-        {loadingEvolucao ? <Carregando /> : (
+        {loadingEvolucao ? <Carregando /> : !evolucao ? <Carregando /> : (
           <div className={`grid gap-4 ${rede.isMaster ? "xl:grid-cols-2" : "md:grid-cols-3"}`}>
-            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Motoristas</p><MiniBarChart data={evolucao!.motoristas} formatValue={(v) => `${v}`} /></div>
-            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Passageiros</p><MiniBarChart data={evolucao!.passageiros} formatValue={(v) => `${v}`} /></div>
+            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Motoristas</p><MiniBarChart data={evolucao.motoristas} formatValue={(v) => `${v}`} /></div>
+            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Passageiros</p><MiniBarChart data={evolucao.passageiros} formatValue={(v) => `${v}`} /></div>
             {rede.isMaster ? (
-              <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Cidades</p><MiniBarChart data={evolucao!.cidades} formatValue={(v) => `${v}`} /></div>
+              <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Cidades</p><MiniBarChart data={evolucao.cidades} formatValue={(v) => `${v}`} /></div>
             ) : (
               <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Corridas</p>{loadingCorridasGran ? <Carregando /> : <MiniBarChart data={corridasGranDados} formatValue={(v) => `${v}`} />}</div>
             )}
-            {rede.isMaster && <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Franquias</p><MiniBarChart data={evolucao!.franquias} formatValue={(v) => `${v}`} /></div>}
+            {rede.isMaster && <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Franquias</p><MiniBarChart data={evolucao.franquias} formatValue={(v) => `${v}`} /></div>}
           </div>
         )}
       </SectionCard>

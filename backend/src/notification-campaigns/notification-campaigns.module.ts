@@ -9,10 +9,11 @@ import { NotificationSegment } from './entities/notification-segment.entity';
 import { NotificationCampaign } from './entities/notification-campaign.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
 import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([NotificationTemplate, NotificationSegment, NotificationCampaign, Motorista, Passageiro]), NotificationsModule],
+  imports: [TypeOrmModule.forFeature([NotificationTemplate, NotificationSegment, NotificationCampaign, Motorista, Passageiro, Tenant]), NotificationsModule],
   controllers: [NotificationCampaignsController],
   providers: [NotificationCampaignsService, NotificationCampaignsSchedulerService, NotificationCampaignsProcessor],
   exports: [NotificationCampaignsService],

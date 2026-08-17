@@ -8,14 +8,20 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
-const requester = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
-const master = { tenantId: undefined, role: Role.MASTER_ADMIN };
+const requester = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN, sub: 'admin-user-1' };
+const master = { tenantId: undefined, role: Role.MASTER_ADMIN, sub: 'master-user-1' };
+const driver = { tenantId: 'tenant-A', role: Role.DRIVER, sub: 'driver-user-1' };
 
 const mockCorridasService = {
   findAll: jest.fn(),
+  findMinhas: jest.fn(),
+  getResumoFiltradoComoMotorista: jest.fn(),
+  getResumoGanhosComoMotorista: jest.fn(),
+  getResumoGanhosMotorista: jest.fn(),
   getStats: jest.fn(),
   getHeatmapData: jest.fn(),
   findOne: jest.fn(),
+  findOneComoMotorista: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
   aceitar: jest.fn(),
@@ -57,6 +63,81 @@ describe('CorridasController', () => {
       expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, 't1', 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'c1' }], total: 1 });
     });
+
+    it('DRIVER é sempre redirecionado pra findMinhas, ignorando o motoristaId da query', async () => {
+      mockCorridasService.findMinhas.mockResolvedValue({ data: [{ id: 'c1' }], meta: {} });
+
+      const result = await controller.findAll(driver, 't1', 'p1', 'outro-motorista', CorridaStatus.FINALIZADA, 1 as any, 20 as any);
+
+      expect(mockCorridasService.findMinhas).toHaveBeenCalledWith('driver-user-1', { status: CorridaStatus.FINALIZADA }, 1, 20);
+      expect(mockCorridasService.findAll).not.toHaveBeenCalled();
+      expect(result).toEqual({ success: true, data: [{ id: 'c1' }], meta: {} });
+    });
+  });
+
+  describe('findMinhas', () => {
+    it('resolve o histórico do motorista logado', async () => {
+      mockCorridasService.findMinhas.mockResolvedValue({ data: [{ id: 'c1' }], meta: { total: 1 } });
+
+      const result = await controller.findMinhas(driver, CorridaStatus.FINALIZADA, undefined, undefined, undefined, undefined, undefined, 1 as any, 20 as any);
+
+      expect(mockCorridasService.findMinhas).toHaveBeenCalledWith(
+        'driver-user-1',
+        { status: CorridaStatus.FINALIZADA, categoriaId: undefined, periodo: undefined, dataInicial: undefined, dataFinal: undefined, search: undefined },
+        1,
+        20,
+      );
+      expect(result).toEqual({ success: true, data: [{ id: 'c1' }], meta: { total: 1 } });
+    });
+
+    it('repassa busca/período/data/categoria ao service', async () => {
+      mockCorridasService.findMinhas.mockResolvedValue({ data: [], meta: { total: 0 } });
+
+      await controller.findMinhas(driver, undefined, 'cat-1', 'semana', undefined, undefined, 'Carlos', 1 as any, 20 as any);
+
+      expect(mockCorridasService.findMinhas).toHaveBeenCalledWith(
+        'driver-user-1',
+        { status: undefined, categoriaId: 'cat-1', periodo: 'semana', dataInicial: undefined, dataFinal: undefined, search: 'Carlos' },
+        1,
+        20,
+      );
+    });
+  });
+
+  describe('getResumoPeriodo', () => {
+    it('resolve o resumo filtrado do motorista logado', async () => {
+      mockCorridasService.getResumoFiltradoComoMotorista.mockResolvedValue({ corridas: 1, ganho: 10, km: 5, tempoOnlineMinutos: 60 });
+
+      const result = await controller.getResumoPeriodo(driver, CorridaStatus.FINALIZADA, undefined, 'hoje', undefined, undefined, undefined);
+
+      expect(mockCorridasService.getResumoFiltradoComoMotorista).toHaveBeenCalledWith(
+        'driver-user-1',
+        { status: CorridaStatus.FINALIZADA, categoriaId: undefined, periodo: 'hoje', dataInicial: undefined, dataFinal: undefined, search: undefined },
+      );
+      expect(result).toEqual({ success: true, data: { corridas: 1, ganho: 10, km: 5, tempoOnlineMinutos: 60 } });
+    });
+  });
+
+  describe('getMeusGanhos', () => {
+    it('resolve o dashboard de ganhos do motorista logado, repassando o período', async () => {
+      mockCorridasService.getResumoGanhosComoMotorista.mockResolvedValue({ period: 'week', total: 100 });
+
+      const result = await controller.getMeusGanhos(driver, 'week');
+
+      expect(mockCorridasService.getResumoGanhosComoMotorista).toHaveBeenCalledWith('driver-user-1', 'week');
+      expect(result).toEqual({ success: true, data: { period: 'week', total: 100 } });
+    });
+  });
+
+  describe('getGanhosMotorista', () => {
+    it('resolve o dashboard de ganhos de um motorista específico (visão administrativa)', async () => {
+      mockCorridasService.getResumoGanhosMotorista.mockResolvedValue({ period: 'month', total: 500 });
+
+      const result = await controller.getGanhosMotorista('motorista-1', requester, 'month');
+
+      expect(mockCorridasService.getResumoGanhosMotorista).toHaveBeenCalledWith('motorista-1', requester, 'month');
+      expect(result).toEqual({ success: true, data: { period: 'month', total: 500 } });
+    });
   });
 
   describe('getStats', () => {
@@ -82,10 +163,10 @@ describe('CorridasController', () => {
   });
 
   describe('getHeatmap', () => {
-    it('repassa os filtros como objeto único ao service', async () => {
+    it('MASTER_ADMIN repassa o tenantId escolhido ao service', async () => {
       mockCorridasService.getHeatmapData.mockResolvedValue({ pontos: [] });
 
-      const result = await controller.getHeatmap('t1', '2026-01-01', '2026-01-31', CorridaStatus.FINALIZADA);
+      const result = await controller.getHeatmap(master, 't1', '2026-01-01', '2026-01-31', CorridaStatus.FINALIZADA);
 
       expect(mockCorridasService.getHeatmapData).toHaveBeenCalledWith({
         tenantId: 't1',
@@ -94,6 +175,16 @@ describe('CorridasController', () => {
         status: CorridaStatus.FINALIZADA,
       });
       expect(result).toEqual({ success: true, data: { pontos: [] } });
+    });
+
+    it('motorista (não-master) é travado no próprio tenant mesmo passando outro tenantId na query', async () => {
+      mockCorridasService.getHeatmapData.mockResolvedValue({ pontos: [] });
+
+      await controller.getHeatmap(driver, 'tenant-de-outra-franquia', undefined, undefined, undefined);
+
+      expect(mockCorridasService.getHeatmapData).toHaveBeenCalledWith(
+        expect.objectContaining({ tenantId: 'tenant-A' }),
+      );
     });
   });
 
@@ -105,6 +196,16 @@ describe('CorridasController', () => {
 
       expect(mockCorridasService.findOne).toHaveBeenCalledWith('c1', requester);
       expect(result).toEqual({ success: true, data: { id: 'c1' } });
+    });
+
+    it('DRIVER é resolvido via findOneComoMotorista, nunca via findOne genérico', async () => {
+      mockCorridasService.findOneComoMotorista.mockResolvedValue({ id: 'c1', motoristaId: 'motorista-1' });
+
+      const result = await controller.findOne('c1', driver);
+
+      expect(mockCorridasService.findOneComoMotorista).toHaveBeenCalledWith('c1', 'driver-user-1');
+      expect(mockCorridasService.findOne).not.toHaveBeenCalled();
+      expect(result).toEqual({ success: true, data: { id: 'c1', motoristaId: 'motorista-1' } });
     });
   });
 

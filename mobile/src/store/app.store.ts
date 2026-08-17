@@ -23,6 +23,11 @@ type AppState = {
   // cadastro de passageiro, login, home, corridas). Só fica null se o
   // usuário ainda não passou pela Localização.
   tenantId: string | null;
+  // Badge do menu do motorista (DriverMenu → "Notificações") — sessão, não
+  // persistido. Ver usePushNotifications.ts (incrementa em tempo real ao
+  // chegar notification.new via socket) e NotificationsScreen.tsx (sincroniza
+  // com meta.unread real ao carregar a lista, zera ao ler).
+  unreadNotifications: number;
   setOnboardingDone: (done: boolean) => void;
   setPendingRole: (role: 'passenger' | 'driver' | null) => void;
   setLanguage: (lang: 'pt' | 'en' | 'es') => void;
@@ -31,6 +36,8 @@ type AppState = {
   setLocation: (location: { country: string; state: string; city: string }) => void;
   setTenantId: (tenantId: string | null) => void;
   setHasHydrated: (done: boolean) => void;
+  setUnreadNotifications: (count: number) => void;
+  incrementUnreadNotifications: () => void;
 };
 
 export const useAppStore = create<AppState>()(
@@ -46,6 +53,7 @@ export const useAppStore = create<AppState>()(
       state: '',
       city: '',
       tenantId: null,
+      unreadNotifications: 0,
       setOnboardingDone: (done) => set({ onboardingDone: done }),
       setPendingRole: (pendingRole) => set({ pendingRole }),
       setLanguage: (language) => set({ language }),
@@ -54,6 +62,8 @@ export const useAppStore = create<AppState>()(
       setLocation: (location) => set(location),
       setTenantId: (tenantId) => set({ tenantId }),
       setHasHydrated: (hasHydrated) => set({ hasHydrated }),
+      setUnreadNotifications: (unreadNotifications) => set({ unreadNotifications }),
+      incrementUnreadNotifications: () => set((s) => ({ unreadNotifications: s.unreadNotifications + 1 })),
     }),
     {
       // Achado real em teste: sem o DevNavBar (removido a pedido), não havia

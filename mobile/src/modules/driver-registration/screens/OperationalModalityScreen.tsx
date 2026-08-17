@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StepHeader } from '@shared/components/StepHeader';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
+import { Input } from '@shared/components/Input';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
@@ -44,6 +45,7 @@ export default function OperationalModalityScreen() {
 
   const store = useDriverRegistrationStore();
   const setBillingPlan = useDriverRegistrationStore((s) => s.setBillingPlan);
+  const setReferralCode = useDriverRegistrationStore((s) => s.setReferralCode);
 
   const [selectedPlanId, setSelectedPlanId] = useState(store.billingPlanId);
   const [submitting, setSubmitting] = useState(false);
@@ -67,6 +69,7 @@ export default function OperationalModalityScreen() {
         contractId: store.contractId,
         contractAccepted: store.contractAccepted,
         billingPlanId: selectedPlanId,
+        referralCode: store.referralCode,
       });
       store.reset();
       navigation.reset({
@@ -107,6 +110,16 @@ export default function OperationalModalityScreen() {
             onSelect={() => setSelectedPlanId(plan.id)}
           />
         ))}
+
+        <Text style={styles.section}>Código de indicação (opcional)</Text>
+        <Input
+          dark
+          placeholder="Ex.: ANAREF172E"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          value={store.referralCode}
+          onChangeText={setReferralCode}
+        />
 
         {submitError && <Text style={styles.errorText}>{submitError}</Text>}
 

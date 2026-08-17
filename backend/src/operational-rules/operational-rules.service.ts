@@ -1,8 +1,9 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { OperationalRule, ModeloOperacao, ModoSaque, TimingRepasse } from './entities/operational-rule.entity';
 import { UpsertOperationalRuleDto } from './dto/upsert-operational-rule.dto';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 
 // Regra padrão quando a Matriz nunca configurou nada ainda (nem global, nem
 // por tenant) — evita que o resto do sistema (bloqueio automático, cálculo de
@@ -25,7 +26,19 @@ export class OperationalRulesService {
   constructor(
     @InjectRepository(OperationalRule)
     private readonly repo: Repository<OperationalRule>,
+    @InjectRepository(Motorista)
+    private readonly motoristasRepo: Repository<Motorista>,
   ) {}
+
+  // Menu do Motorista — Carteira ("Modalidade Operacional" / "Repasse
+  // Programado"). Reaproveita resolve() (mesma cascata já usada por
+  // corridas.service.ts) sem categoria/cidade — é a regra geral do tenant do
+  // motorista, sempre com fallback de fábrica, nunca 404.
+  async resolveComoMotorista(userId: string): Promise<OperationalRule> {
+    const motorista = await this.motoristasRepo.findOne({ where: { userId } });
+    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+    return this.resolve(motorista.tenantId, null, null);
+  }
 
   // Cascata do mais específico pro mais genérico: (tenant+categoria+cidade) →
   // (tenant+categoria) → (tenant+cidade) → (tenant) → global (Matriz) → padrão

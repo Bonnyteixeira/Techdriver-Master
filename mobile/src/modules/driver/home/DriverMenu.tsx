@@ -7,6 +7,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useThemedStyles, useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAuth } from '@core/auth/AuthContext';
+import { useAppStore } from '@store/app.store';
 
 const { width: SW } = Dimensions.get('window');
 const MENU_W = Math.min(SW * 0.82, 340);
@@ -119,6 +120,15 @@ function MIcon({ name, color }: { name: string; color?: string }) {
         <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
           <View style={{ width: 14, height: 16, borderTopLeftRadius: 7, borderTopRightRadius: 7, borderBottomLeftRadius: 2, borderBottomRightRadius: 2, borderWidth: bw, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ fontSize: 10, color: c, fontWeight: '900', lineHeight: 12 }}>!</Text>
+          </View>
+        </View>
+      );
+    case 'lock':
+      return (
+        <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 10, height: 8, borderTopLeftRadius: 5, borderTopRightRadius: 5, borderWidth: bw, borderBottomWidth: 0, borderColor: c, marginBottom: -1 }} />
+          <View style={{ width: 15, height: 11, borderRadius: 3, borderWidth: bw, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: 2, height: 4, backgroundColor: c, borderRadius: 1 }} />
           </View>
         </View>
       );
@@ -322,6 +332,7 @@ function DriverMenu({ visible, onClose }: DriverMenuProps) {
   const { user } = useAuth();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const unreadNotifications = useAppStore((s) => s.unreadNotifications);
   const slideX = useRef(new Animated.Value(-MENU_W)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
 
@@ -369,10 +380,9 @@ function DriverMenu({ visible, onClose }: DriverMenuProps) {
 
           {/* ── Menu list ── */}
           <ScrollView style={styles.list} showsVerticalScrollIndicator={false} bounces={false}>
-            <MenuItem icon="bell" label="Notificações" badge={3} onPress={() => nav(Routes.DRIVER_NOTIFICATIONS)} />
+            <MenuItem icon="bell" label="Notificações" badge={unreadNotifications} onPress={() => nav(Routes.DRIVER_NOTIFICATIONS)} />
             <MenuItem icon="clock" label="Histórico" onPress={() => nav(Routes.DRIVER_HISTORY)} />
             <MenuItem icon="wallet" label="Carteira" onPress={() => nav(Routes.DRIVER_WALLET)} />
-            <MenuItem icon="card" label="Formas de Pagamento" onPress={() => nav(Routes.DRIVER_PAYMENTS)} />
             <MenuItem icon="add-user" label="Indicação" onPress={() => nav(Routes.DRIVER_REFERRALS)} />
             <MenuItem icon="car" label="Informações do veículo" onPress={() => nav(Routes.DRIVER_VEHICLE)} />
             <MenuItem icon="chart" label="Ganhos" onPress={() => nav(Routes.DRIVER_EARNINGS)} />
@@ -381,8 +391,9 @@ function DriverMenu({ visible, onClose }: DriverMenuProps) {
             <MenuItem icon="shield" label="SOS" onPress={() => nav(Routes.DRIVER_SOS)} />
             <MenuItem icon="globe" label="Alterar idioma" onPress={() => nav(Routes.DRIVER_LANGUAGE)} />
             <MenuItem icon="palette" label="Aparência" onPress={() => nav(Routes.THEME_SETTINGS)} />
+            <MenuItem icon="lock" label="Segurança" onPress={() => nav(Routes.SECURITY_SETTINGS)} />
             <MenuItem icon="sound" label="Som de notificação" onPress={() => nav(Routes.DRIVER_SOUND_GALLERY)} />
-            <MenuItem icon="bank" label="Informações bancárias" onPress={() => nav(Routes.DRIVER_BANKING)} />
+            <MenuItem icon="bank" label="Formas de recebimento" onPress={() => nav(Routes.DRIVER_PAYMENT_METHODS)} />
             <MenuItem icon="chat" label="Fazer uma reclamação" onPress={() => nav(Routes.DRIVER_COMPLAINTS)} />
             <MenuItem icon="info" label="Sobre" onPress={() => nav(Routes.DRIVER_ABOUT)} />
             <View style={styles.divider} />

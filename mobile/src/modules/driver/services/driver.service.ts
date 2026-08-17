@@ -1,9 +1,13 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 
+export type MotoristaOnlineStatus = 'ONLINE' | 'OFFLINE' | 'BUSY';
+
 export const driverService = {
-  async setOnlineStatus(online: boolean): Promise<void> {
-    await api.patch(Endpoints.DRIVER_ONLINE, { online });
+  // POST /motoristas/:id/status — persiste o status real e (no backend)
+  // abre/fecha a sessão que alimenta o card "Tempo Online" do Histórico.
+  async setOnlineStatus(motoristaId: string, status: MotoristaOnlineStatus): Promise<void> {
+    await api.post(Endpoints.MOTORISTA_STATUS(motoristaId), { status });
   },
 
   async acceptRide(rideId: string): Promise<void> {
@@ -20,11 +24,6 @@ export const driverService = {
 
   async getChargingModel() {
     const { data } = await api.get(Endpoints.DRIVER_CHARGING_MODEL);
-    return data.data;
-  },
-
-  async getEarnings(period: 'day' | 'week' | 'month' = 'week') {
-    const { data } = await api.get(Endpoints.DRIVER_EARNINGS, { params: { period } });
     return data.data;
   },
 

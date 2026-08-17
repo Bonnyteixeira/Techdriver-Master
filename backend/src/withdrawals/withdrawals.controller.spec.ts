@@ -9,8 +9,10 @@ const allowGuard = { canActivate: () => true };
 const mockSvc = {
   solicitar: jest.fn(), list: jest.fn(), stats: jest.fn(), marcarEmAnalise: jest.fn(),
   aprovar: jest.fn(), rejeitar: jest.fn(), processar: jest.fn(), marcarPago: jest.fn(),
+  solicitarComoMotorista: jest.fn(), listMinhas: jest.fn(),
 };
 const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
+const driver = { role: Role.DRIVER, tenantId: 't1', sub: 'driver-user-1' };
 
 describe('WithdrawalsController', () => {
   let controller: WithdrawalsController;
@@ -34,6 +36,21 @@ describe('WithdrawalsController', () => {
     const result = await controller.solicitar(dto as any, user);
     expect(mockSvc.solicitar).toHaveBeenCalledWith(dto, user);
     expect(result).toEqual({ success: true, message: 'Saque solicitado', data: { id: 's1' } });
+  });
+
+  it('solicitarComoMotorista resolve o saque do motorista logado, sem driverId no body', async () => {
+    mockSvc.solicitarComoMotorista.mockResolvedValue({ id: 's1', driverId: 'mot-1' });
+    const dto = { amount: 150, pixKey: 'chave@x.com' };
+    const result = await controller.solicitarComoMotorista(dto as any, driver);
+    expect(mockSvc.solicitarComoMotorista).toHaveBeenCalledWith('driver-user-1', 150, 'chave@x.com');
+    expect(result).toEqual({ success: true, message: 'Saque solicitado', data: { id: 's1', driverId: 'mot-1' } });
+  });
+
+  it('listMinhas resolve as solicitações do motorista logado', async () => {
+    mockSvc.listMinhas.mockResolvedValue({ data: [{ id: 's1' }], meta: { total: 1 } });
+    const result = await controller.listMinhas(driver, undefined, 1, 20);
+    expect(mockSvc.listMinhas).toHaveBeenCalledWith('driver-user-1', undefined, 1, 20);
+    expect(result).toEqual({ success: true, data: [{ id: 's1' }], meta: { total: 1 } });
   });
 
   it('list repassa filtros e paginação', async () => {

@@ -15,6 +15,7 @@ import { CustomService, CustomServiceDisponibilidade, CustomServiceStatus } from
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
 import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { ReferralsService } from '../referrals/referrals.service';
 import { RegisterDriverDto, Sexo, TipoChavePix, TipoContaBancaria } from './dto/register-driver.dto';
 
 // Etapa 05 do wizard (Serviços Personalizados) — cobre: (1) listagem filtrada
@@ -39,6 +40,7 @@ const mockCustomServiceRepo = { find: jest.fn() };
 const mockDataSource = { getRepository: jest.fn(), transaction: jest.fn() };
 const mockAuthService = { issueTokensForUser: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
+const mockReferralsService = { registrarIndicacao: jest.fn() };
 
 describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', () => {
   let service: DriverRegistrationService;
@@ -50,6 +52,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
         { provide: getDataSourceToken(), useValue: mockDataSource },
         { provide: AuthService, useValue: mockAuthService },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
+        { provide: ReferralsService, useValue: mockReferralsService },
       ],
     }).compile();
 

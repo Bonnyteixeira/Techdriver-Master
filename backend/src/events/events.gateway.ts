@@ -277,6 +277,20 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
+  /**
+   * Emite um evento qualquer só pra sala pessoal de um usuário — usado pela
+   * Central de Notificações (NotificationsService.create) pra atualizar a
+   * lista/badge do app em tempo real (Cenário 1: app aberto) sem precisar de
+   * um gateway dedicado. Reaproveita a mesma sala `user:${id}` já usada por
+   * notifyPassenger.
+   */
+  notifyUser(userId: string, event: string, data: any) {
+    this.server.to(`user:${userId}`).emit(event, {
+      ...data,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
   /** Emite evento para todos numa tenant (ex: novo motorista aprovado) */
   broadcastToTenant(tenantId: string, event: string, data: any) {
     this.server.to(`tenant:${tenantId}`).emit(event, {

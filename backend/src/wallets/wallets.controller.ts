@@ -1,8 +1,9 @@
-import { Controller, Get, Post, Body, Query, UseGuards, Param, ParseUUIDPipe, Ip } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Query, UseGuards, Param, ParseUUIDPipe, Ip } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { WalletsService, RequestingUser } from './wallets.service';
 import { WithdrawDto } from './dto/withdraw.dto';
+import { UpdatePixKeyDto } from './dto/update-pix-key.dto';
 import { AdjustBalanceDto } from './dto/adjust-balance.dto';
 import { BlockBalanceDto } from './dto/block-balance.dto';
 import { ReleaseBalanceDto } from './dto/release-balance.dto';
@@ -25,6 +26,48 @@ const WALLET_ADMIN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_
 @Controller('wallets')
 export class WalletsController {
   constructor(private readonly walletsService: WalletsService) {}
+
+  // Menu do Motorista — Carteira. Rotas de UM segmento, precisam vir ANTES de
+  // GET ':walletId/transactions' (mesmo motivo já documentado em
+  // corridas.controller.ts) — 'me' nunca colidiria com um UUID de qualquer forma,
+  // mas a ordem de declaração é a convenção já seguida no resto do controller.
+  @Get('me')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Resumo da própria carteira (motorista logado) — GET /wallets/me' })
+  async getMinhaCarteira(@CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.walletsService.getMinhaCarteira(user.sub);
+    return { success: true, data };
+  }
+
+  @Get('me/transactions')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Extrato da própria carteira (motorista logado) — GET /wallets/me/transactions' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'periodo', required: false, enum: ['hoje', 'semana', 'mes'] })
+  @ApiQuery({ name: 'dataInicial', required: false })
+  @ApiQuery({ name: 'dataFinal', required: false })
+  @ApiQuery({ name: 'type', required: false, enum: TransactionType })
+  async getMinhasTransacoes(
+    @CurrentUser() user: RequestingUser & { sub: string },
+    @Query('page') page = 1,
+    @Query('limit') limit = 20,
+    @Query('periodo') periodo?: 'hoje' | 'semana' | 'mes',
+    @Query('dataInicial') dataInicial?: string,
+    @Query('dataFinal') dataFinal?: string,
+    @Query('type') type?: TransactionType,
+  ) {
+    const result = await this.walletsService.getMinhasTransacoes(user.sub, +page, +limit, { periodo, dataInicial, dataFinal, type });
+    return { success: true, ...result };
+  }
+
+  @Patch('me/pix-key')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Cadastrar/atualizar a chave Pix da própria carteira (motorista logado) — PATCH /wallets/me/pix-key' })
+  async atualizarMinhaPixKey(@CurrentUser() user: RequestingUser & { sub: string }, @Body() dto: UpdatePixKeyDto) {
+    const data = await this.walletsService.atualizarPixKeyComoMotorista(user.sub, dto.pixKey);
+    return { success: true, data };
+  }
 
   @Get('balance')
   @Roles(...WALLET_ADMIN_ROLES)

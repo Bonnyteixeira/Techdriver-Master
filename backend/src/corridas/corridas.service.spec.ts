@@ -23,6 +23,7 @@ import { RideEventsService } from '../ride-events/ride-events.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { OperationalRulesService } from '../operational-rules/operational-rules.service';
 import { SettingsService } from '../settings/settings.service';
+import { MotoristasService } from '../motoristas/motoristas.service';
 
 const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
 const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN };
@@ -46,12 +47,16 @@ const makeCorrida = (status: CorridaStatus, overrides: Partial<Corrida> = {}): P
 // getMany) — createQueryBuilder() sempre devolve este objeto compartilhado.
 const mockOcupadosQB: any = {
   select: jest.fn().mockReturnThis(),
+  addSelect: jest.fn().mockReturnThis(),
+  groupBy: jest.fn().mockReturnThis(),
   where: jest.fn().mockReturnThis(),
   andWhere: jest.fn().mockReturnThis(),
+  setParameter: jest.fn().mockReturnThis(),
   skip: jest.fn().mockReturnThis(),
   take: jest.fn().mockReturnThis(),
   orderBy: jest.fn().mockReturnThis(),
   getRawMany: jest.fn().mockResolvedValue([]),
+  getRawOne: jest.fn().mockResolvedValue({ corridas: '0', ganho: '0' }),
   getCount: jest.fn().mockResolvedValue(0),
   getMany: jest.fn().mockResolvedValue([]),
   getOne: jest.fn().mockResolvedValue(null),
@@ -64,10 +69,11 @@ const mockCorridasRepo = {
   create: jest.fn(),
   update: jest.fn(),
   createQueryBuilder: jest.fn().mockReturnValue(mockOcupadosQB),
+  manager: { query: jest.fn() },
 };
 
 const mockMotoristasRepo = { findOne: jest.fn(), find: jest.fn(), increment: jest.fn(), update: jest.fn() };
-const mockPassageirosRepo = { findOne: jest.fn(), increment: jest.fn(), update: jest.fn(), manager: { query: jest.fn() } };
+const mockPassageirosRepo = { findOne: jest.fn(), find: jest.fn(), increment: jest.fn(), update: jest.fn(), manager: { query: jest.fn() } };
 const mockVeiculosRepo = { findOne: jest.fn() };
 const mockServiceCategoriesRepo = { findOne: jest.fn(), find: jest.fn() };
 const mockCustomServicesRepo = { find: jest.fn() };
@@ -79,11 +85,12 @@ const mockTenantsService = { findByIds: jest.fn().mockResolvedValue([]) };
 const mockDispatchService = { resolve: jest.fn(), getGerais: jest.fn() };
 const mockDynamicFaresService = { calcularAcrescimoTotal: jest.fn() };
 const mockNotificationsService = {
-  notifyNewRide: jest.fn(),
   notifyRideAccepted: jest.fn(),
   notifyDriverArrived: jest.fn(),
   notifyRideStarted: jest.fn(),
   notifyRideFinished: jest.fn(),
+  notifyRideCancelled: jest.fn(),
+  notifyEarnings: jest.fn(),
 };
 const mockTrackingService = { getDriverPositions: jest.fn() };
 const mockEventsGateway = { broadcastToRide: jest.fn() };
@@ -91,6 +98,7 @@ const mockRideEventsService = { registrar: jest.fn().mockResolvedValue(undefined
 const mockWalletsService = { creditSettlement: jest.fn().mockResolvedValue(null), registrarRoyalty: jest.fn().mockResolvedValue(null) };
 const mockOperationalRulesService = { resolve: jest.fn().mockResolvedValue({ percentualFranquia: 15, percentualMatriz: 5, modeloOperacao: 'PERCENTUAL' }) };
 const mockSettingsService = { findAll: jest.fn().mockResolvedValue({}) };
+const mockMotoristasService = { somaTempoOnline: jest.fn().mockResolvedValue(0) };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   let service: CorridasService;
@@ -119,6 +127,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: WalletsService, useValue: mockWalletsService },
         { provide: OperationalRulesService, useValue: mockOperationalRulesService },
         { provide: SettingsService, useValue: mockSettingsService },
+        { provide: MotoristasService, useValue: mockMotoristasService },
       ],
     }).compile();
 
@@ -126,8 +135,10 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     jest.clearAllMocks();
     mockCorridasRepo.update.mockResolvedValue({ affected: 1 });
     mockCorridasRepo.createQueryBuilder.mockReturnValue(mockOcupadosQB);
+    mockCorridasRepo.manager.query.mockResolvedValue([]);
     mockOcupadosQB.getRawMany.mockResolvedValue([]);
     mockOcupadosQB.getOne.mockResolvedValue(null);
+    mockMotoristasService.somaTempoOnline.mockResolvedValue(0);
     mockMotoristasRepo.find.mockResolvedValue([]);
     mockMotoristasRepo.increment.mockResolvedValue({ affected: 1 });
     mockMotoristasRepo.update.mockResolvedValue({ affected: 1 });
@@ -141,13 +152,15 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     mockServiceCategoriesRepo.findOne.mockResolvedValue(null);
     mockCustomServicesRepo.find.mockResolvedValue([]);
     mockTrackingService.getDriverPositions.mockResolvedValue([]);
-    mockNotificationsService.notifyNewRide.mockResolvedValue(undefined);
     mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 0, valorMotorista: 0 });
     mockNotificationsService.notifyRideAccepted.mockResolvedValue(undefined);
     mockNotificationsService.notifyDriverArrived.mockResolvedValue(undefined);
     mockNotificationsService.notifyRideStarted.mockResolvedValue(undefined);
     mockNotificationsService.notifyRideFinished.mockResolvedValue(undefined);
+    mockNotificationsService.notifyRideCancelled.mockResolvedValue(undefined);
+    mockNotificationsService.notifyEarnings.mockResolvedValue(undefined);
     mockPassageirosRepo.findOne.mockResolvedValue(null);
+    mockPassageirosRepo.find.mockResolvedValue([]);
   });
 
   describe('create', () => {
@@ -223,7 +236,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       }));
     });
 
-    it('notifica (notifyNewRide) cada motorista convocado que tem conta de app vinculada, ignorando quem não tem', async () => {
+    it('não notifica os motoristas convocados — o Card de Oferta em tela cheia já cobre isso, notificação era redundante', async () => {
       const dto = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'Shopping Catanduva', destinoEndereco: 'B' } as any;
       const saved = { ...dto, id: 'corrida-nova', status: CorridaStatus.SOLICITADA };
       mockCorridasRepo.create.mockReturnValue(saved);
@@ -236,10 +249,9 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       ]);
 
       await service.create(dto);
-      await new Promise(process.nextTick); // notificarConvocados roda em background (void)
+      await new Promise(process.nextTick);
 
-      expect(mockNotificationsService.notifyNewRide).toHaveBeenCalledTimes(1);
-      expect(mockNotificationsService.notifyNewRide).toHaveBeenCalledWith('token-1', 'user-1', 'tenant-A', 'corrida-nova', 'Shopping Catanduva');
+      expect(mockMotoristasRepo.find).not.toHaveBeenCalled();
     });
   });
 
@@ -788,6 +800,38 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'RIDE_COMPLETED' }));
     });
 
+    it('notifica o motorista (notifyEarnings) só depois do crédito confirmado na carteira', async () => {
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1' });
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+      mockPricingService.calculateFare.mockResolvedValue(100);
+      mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', fcmToken: 'token-1', email: 'm@x.com', name: 'Motorista' });
+      mockOperationalRulesService.resolve.mockResolvedValue({ percentualFranquia: 15, percentualMatriz: 5, modeloOperacao: 'PERCENTUAL' });
+
+      await service.finalizar('corrida-1', 10, 20, 100);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockNotificationsService.notifyEarnings).toHaveBeenCalledWith('token-1', 'user-1', 'tenant-A', '80.00');
+    });
+
+    it('não notifica ganhos quando o motorista não tem conta de app vinculada (userId null)', async () => {
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1' });
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+      mockPricingService.calculateFare.mockResolvedValue(100);
+      mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: null, email: 'm@x.com', name: 'Motorista' });
+      mockOperationalRulesService.resolve.mockResolvedValue({ percentualFranquia: 15, percentualMatriz: 5, modeloOperacao: 'PERCENTUAL' });
+
+      await service.finalizar('corrida-1', 10, 20, 100);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockNotificationsService.notifyEarnings).not.toHaveBeenCalled();
+    });
+
     it('sem motoristaId, não tenta liquidar nenhum repasse', async () => {
       const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO); // motoristaId null por padrão em makeCorrida
       mockCorridasRepo.findOne
@@ -906,6 +950,179 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     it('lança BadRequestException ao cancelar corrida já CANCELADA', async () => {
       mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.CANCELADA));
       await expect(service.cancelar('corrida-1', CancelamentoMotivo.PASSAGEIRO_CANCELOU)).rejects.toThrow(BadRequestException);
+    });
+
+    it('notifica o motorista já designado quando o passageiro cancela', async () => {
+      const corrida = makeCorrida(CorridaStatus.MOTORISTA_ACEITO, { motoristaId: 'motorista-1' });
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.CANCELADA });
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', fcmToken: 'token-1' });
+
+      await service.cancelar('corrida-1', CancelamentoMotivo.PASSAGEIRO_CANCELOU);
+      await new Promise((resolve) => setImmediate(resolve)); // notificação é fire-and-forget (void ...catch())
+
+      expect(mockNotificationsService.notifyRideCancelled).toHaveBeenCalledWith(
+        'token-1', 'user-1', 'tenant-A', 'corrida-1', 'Passageiro',
+      );
+    });
+
+    it('não notifica quando quem cancelou foi o próprio motorista', async () => {
+      const corrida = makeCorrida(CorridaStatus.MOTORISTA_ACEITO, { motoristaId: 'motorista-1' });
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.CANCELADA });
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', fcmToken: 'token-1' });
+
+      await service.cancelar('corrida-1', CancelamentoMotivo.MOTORISTA_CANCELOU);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockNotificationsService.notifyRideCancelled).not.toHaveBeenCalled();
+    });
+
+    it('não notifica quando a corrida ainda não tinha motorista designado', async () => {
+      const corrida = makeCorrida(CorridaStatus.SOLICITADA); // motoristaId null por padrão
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.CANCELADA });
+
+      await service.cancelar('corrida-1', CancelamentoMotivo.TEMPO_ESGOTADO);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockNotificationsService.notifyRideCancelled).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Menu do Motorista — Histórico (findOneComoMotorista/findMinhas/resumo-periodo)', () => {
+    it('findOneComoMotorista devolve a corrida quando ela pertence ao motorista logado', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'motorista-1' }));
+
+      const result = await service.findOneComoMotorista('corrida-1', 'user-1');
+      expect(result.motoristaId).toBe('motorista-1');
+    });
+
+    it('findOneComoMotorista lança ForbiddenException quando a corrida é de outro motorista', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'outro-motorista' }));
+
+      await expect(service.findOneComoMotorista('corrida-1', 'user-1')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('findOneComoMotorista lança ForbiddenException quando o usuário logado não é motorista', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      await expect(service.findOneComoMotorista('corrida-1', 'user-1')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('findMinhas força motoristaId e tenantId ao motorista logado, ignorando qualquer valor de fora', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', tenantId: 'tenant-A' });
+
+      await service.findMinhas('user-1', { status: CorridaStatus.FINALIZADA }, 2, 10);
+
+      expect(mockOcupadosQB.where).toHaveBeenCalledWith('c.tenant_id = :tenantId', { tenantId: 'tenant-A' });
+      expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.motorista_id = :motoristaId', { motoristaId: 'motorista-1' });
+      expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.status = :status', { status: CorridaStatus.FINALIZADA });
+    });
+
+    it('findMinhas aplica categoria, intervalo de data e busca textual', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', tenantId: 'tenant-A' });
+
+      await service.findMinhas('user-1', {
+        categoriaId: 'cat-1',
+        dataInicial: '2026-01-01T00:00:00.000Z',
+        dataFinal: '2026-01-31T00:00:00.000Z',
+        search: 'Carlos',
+      }, 1, 20);
+
+      expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.categoria_id = :categoriaId', { categoriaId: 'cat-1' });
+      expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith(
+        'COALESCE(c.finalizado_at, c.cancelado_at, c.created_at) >= :desde',
+        { desde: new Date('2026-01-01T00:00:00.000Z') },
+      );
+      expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith(
+        'COALESCE(c.finalizado_at, c.cancelado_at, c.created_at) <= :ate',
+        { ate: new Date('2026-01-31T00:00:00.000Z') },
+      );
+      // Termo de busca (Brackets) — verifica que uma cláusula extra foi anexada.
+      expect(mockOcupadosQB.andWhere.mock.calls.some(([arg]: any[]) => typeof arg === 'object')).toBe(true);
+    });
+
+    it('findMinhas lança ForbiddenException quando o usuário logado não é motorista', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      await expect(service.findMinhas('user-1', {})).rejects.toThrow(ForbiddenException);
+    });
+
+    it('getResumoFiltradoComoMotorista agrega corridas/ganho/km do conjunto filtrado e soma tempo online real', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', tenantId: 'tenant-A' });
+      mockOcupadosQB.getRawOne.mockResolvedValue({ corridas: '3', ganho: '150.50', km: '42.30' });
+      mockMotoristasService.somaTempoOnline.mockResolvedValue(180);
+
+      const result = await service.getResumoFiltradoComoMotorista('user-1', { periodo: 'hoje' });
+
+      expect(result).toEqual({ corridas: 3, ganho: 150.5, km: 42.3, tempoOnlineMinutos: 180 });
+      expect(mockOcupadosQB.where).toHaveBeenCalledWith('c.tenant_id = :tenantId', { tenantId: 'tenant-A' });
+      expect(mockMotoristasService.somaTempoOnline).toHaveBeenCalledWith('motorista-1', expect.any(Date), undefined);
+    });
+
+    it('getResumoFiltradoComoMotorista lança ForbiddenException quando o usuário logado não é motorista', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      await expect(service.getResumoFiltradoComoMotorista('user-1', {})).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('Menu do Motorista — Ganhos (getResumoGanhos)', () => {
+    it('getResumoGanhosComoMotorista resolve o motorista pelo JWT e devolve o dashboard completo', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
+      mockOcupadosQB.getRawOne.mockResolvedValue({ corridas: '4', ganho: '320.00', km: '55.5' });
+      mockOcupadosQB.getRawMany.mockResolvedValue([{ categoriaId: 'cat-1', total: '320.00', corridas: '4' }]);
+      mockServiceCategoriesRepo.find.mockResolvedValue([{ id: 'cat-1', name: 'TechConfort' }]);
+
+      const result = await service.getResumoGanhosComoMotorista('user-1', 'week');
+
+      expect(result.period).toBe('week');
+      expect(result.total).toBe(320);
+      expect(result.corridas).toBe(4);
+      expect(result.ticketMedio).toBe(80);
+      expect(result.km).toBe(55.5);
+      expect(result.porCategoria).toEqual([{ categoriaId: 'cat-1', nome: 'TechConfort', total: 320, corridas: 4, pct: 100 }]);
+      expect(result.porServico).toEqual([]);
+      expect(result.series).toHaveLength(7);
+      expect(result.comparativoSemana).toEqual({ atual: 320, anterior: 320 });
+    });
+
+    it('getResumoGanhosComoMotorista lança ForbiddenException quando o usuário logado não é motorista', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      await expect(service.getResumoGanhosComoMotorista('user-1')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('getResumoGanhosMotorista (admin) nega acesso a motorista de outro tenant', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', tenantId: 'tenant-A' });
+      await expect(service.getResumoGanhosMotorista('motorista-1', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('getResumoGanhosMotorista lança NotFoundException quando o motorista não existe', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      await expect(service.getResumoGanhosMotorista('motorista-x', tenantAdmin)).rejects.toThrow(NotFoundException);
+    });
+
+    it('período "today" monta 24 buckets horários na série', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
+      mockOcupadosQB.getRawOne.mockResolvedValue({ corridas: '0', ganho: '0', km: '0' });
+
+      const result = await service.getResumoGanhosComoMotorista('user-1', 'today');
+
+      expect(result.series).toHaveLength(24);
+      expect(result.series[0]).toEqual({ label: '0h', value: 0 });
+    });
+
+    it('período "month" monta 5 buckets semanais na série', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
+      mockOcupadosQB.getRawOne.mockResolvedValue({ corridas: '0', ganho: '0', km: '0' });
+
+      const result = await service.getResumoGanhosComoMotorista('user-1', 'month');
+
+      expect(result.series).toHaveLength(5);
+      expect(result.series[0]).toEqual({ label: 'Sem 1', value: 0 });
     });
   });
 

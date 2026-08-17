@@ -24,11 +24,40 @@ import DespachoCard from "./DespachoCard";
 import AgendamentoCard from "./AgendamentoCard";
 import { FORM_INICIAL, FormState, enderecoCompleto } from "./types";
 
+// useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
+// lança "Loader must not be called again with different options" se receber
+// uma googleMapsApiKey diferente entre chamadas — por isso MapaEnderecos só é
+// montado depois que a chave já saiu do estado "carregando" (undefined),
+// nunca antes com "" pra só depois trocar pela chave real.
+const MapaEnderecos: React.FC<{
+  apiKey: string;
+  form: FormState;
+  setForm: React.Dispatch<React.SetStateAction<FormState>>;
+}> = ({ apiKey, form, setForm }) => {
+  const { isLoaded } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
+  return (
+    <>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <EnderecoCard titulo="Origem" descricao="De onde o passageiro sairá." valor={form.origem} onChange={(v) => setForm((f) => ({ ...f, origem: v }))} isLoaded={isLoaded} />
+        <EnderecoCard titulo="Destino" descricao="Para onde o passageiro vai." valor={form.destino} onChange={(v) => setForm((f) => ({ ...f, destino: v }))} isLoaded={isLoaded} />
+      </div>
+
+      <div className="h-[60vh] min-h-[520px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+        <RotaMap
+          isLoaded={isLoaded}
+          origem={form.origem}
+          destino={form.destino}
+          onRotaCalculada={(km, min) => setForm((f) => ({ ...f, distanciaKm: km, duracaoMinutos: min }))}
+        />
+      </div>
+    </>
+  );
+};
+
 const NovaSolicitacao: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
-  const { isLoaded } = useJsApiLoader({ googleMapsApiKey: apiKey ?? "", libraries: GOOGLE_MAPS_LIBRARIES });
 
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [corridas, setCorridas] = useState<Corrida[]>([]);
@@ -185,19 +214,7 @@ const NovaSolicitacao: React.FC = () => {
             </div>
           )}
 
-          <div className="grid gap-4 xl:grid-cols-2">
-            <EnderecoCard titulo="Origem" descricao="De onde o passageiro sairá." valor={form.origem} onChange={(v) => setForm((f) => ({ ...f, origem: v }))} isLoaded={isLoaded} />
-            <EnderecoCard titulo="Destino" descricao="Para onde o passageiro vai." valor={form.destino} onChange={(v) => setForm((f) => ({ ...f, destino: v }))} isLoaded={isLoaded} />
-          </div>
-
-          <div className="h-[60vh] min-h-[520px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
-            <RotaMap
-              isLoaded={isLoaded}
-              origem={form.origem}
-              destino={form.destino}
-              onRotaCalculada={(km, min) => setForm((f) => ({ ...f, distanciaKm: km, duracaoMinutos: min }))}
-            />
-          </div>
+          {apiKey !== undefined && <MapaEnderecos apiKey={apiKey ?? ""} form={form} setForm={setForm} />}
 
           <ConfiguracaoCard form={form} setForm={setForm} categorias={categorias} />
 

@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
+import { DriverOnlineSession } from './entities/driver-online-session.entity';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { EmailService } from '../email/email.service';
@@ -46,6 +47,8 @@ export class MotoristasService {
     private readonly driverServiceOptionRepository: Repository<DriverServiceOption>,
     @InjectRepository(CustomService)
     private readonly customServiceRepository: Repository<CustomService>,
+    @InjectRepository(DriverOnlineSession)
+    private readonly onlineSessionRepository: Repository<DriverOnlineSession>,
     private readonly emailService: EmailService,
     private readonly lgpdService: LgpdService,
     private readonly auditLogsService: AuditLogsService,
@@ -215,11 +218,54 @@ export class MotoristasService {
     return motorista;
   }
 
+  // Rastreamento real de sessão Online/Offline — ver DriverOnlineSession.
+  // ONLINE/BUSY contam como "disponível" pro card Tempo Online do Histórico;
+  // só a transição pra OFFLINE fecha a sessão. ONLINE ⇄ BUSY não abre/fecha
+  // nada (o motorista continua contando tempo).
+  private readonly ESTADOS_ONLINE = new Set([MotoristaOnlineStatus.ONLINE, MotoristaOnlineStatus.BUSY]);
+
+  private async syncOnlineSession(motorista: Motorista, novoStatus: MotoristaOnlineStatus): Promise<void> {
+    const estavaOnline = this.ESTADOS_ONLINE.has(motorista.onlineStatus as MotoristaOnlineStatus);
+    const ficaOnline = this.ESTADOS_ONLINE.has(novoStatus);
+    if (!estavaOnline && ficaOnline) {
+      await this.onlineSessionRepository.save(
+        this.onlineSessionRepository.create({ tenantId: motorista.tenantId, motoristaId: motorista.id, iniciadoAt: new Date() }),
+      );
+    } else if (estavaOnline && !ficaOnline) {
+      const aberta = await this.onlineSessionRepository.findOne({
+        where: { motoristaId: motorista.id, finalizadoAt: null as any },
+        order: { iniciadoAt: 'DESC' },
+      });
+      if (aberta) await this.onlineSessionRepository.update(aberta.id, { finalizadoAt: new Date() });
+    }
+  }
+
   async setOnlineStatus(id: string, onlineStatus: MotoristaOnlineStatus, requester: RequestingUser): Promise<Motorista> {
     const atual = await this.findOne(id);
     assertTenantAccess(atual.tenantId, requester);
+    await this.syncOnlineSession(atual, onlineStatus);
     await this.motoristasRepository.update(id, { onlineStatus });
     return this.findOne(id);
+  }
+
+  // Menu do Motorista — Histórico (resumo financeiro). Soma em SQL o overlap
+  // de cada sessão com [desde, ate] — sessão em aberto (finalizado_at NULL)
+  // conta até `ate` (ou até agora, se `ate` também for omitido).
+  async somaTempoOnline(motoristaId: string, desde?: Date, ate?: Date): Promise<number> {
+    const de = desde ?? new Date(0);
+    const ateResolvido = ate ?? new Date();
+    const row = await this.onlineSessionRepository
+      .createQueryBuilder('s')
+      .where('s.motorista_id = :motoristaId', { motoristaId })
+      .andWhere('s.iniciado_at < :ate', { ate: ateResolvido })
+      .andWhere('COALESCE(s.finalizado_at, now()) > :desde', { desde: de })
+      .select(
+        "COALESCE(SUM(EXTRACT(EPOCH FROM (LEAST(COALESCE(s.finalizado_at, now()), :ate::timestamp) - GREATEST(s.iniciado_at, :desde::timestamp)))), 0)",
+        'segundos',
+      )
+      .setParameters({ ate: ateResolvido, desde: de })
+      .getRawOne<{ segundos: string }>();
+    return Math.max(0, Math.round(Number(row?.segundos ?? 0) / 60));
   }
 
   async addDocument(id: string, documentType: string, documentUrl: string, requester: RequestingUser): Promise<Motorista> {

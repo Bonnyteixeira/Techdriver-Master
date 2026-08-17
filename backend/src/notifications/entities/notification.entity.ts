@@ -39,6 +39,13 @@ export class Notification {
   @Column({ name: 'reference_type', nullable: true })
   referenceType: string;
 
+  // Quem mandou — só campanhas (notification-campaigns) gravam um valor real
+  // ('TechDriver Matriz' ou 'TechDriver <franquia>'); notificações de sistema
+  // (ride/pagamento/documento) ficam null e caem no fallback 'Sistema
+  // TechDriver' aplicado em NotificationsService.findAll/findOne.
+  @Column({ name: 'sender_name', nullable: true })
+  senderName: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

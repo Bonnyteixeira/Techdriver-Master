@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ExternalLink, Eraser } from "lucide-react";
-import { Circle, DrawingManager, GoogleMap, Marker, Polygon, useJsApiLoader } from "@react-google-maps/api";
+import { AlertTriangle, ExternalLink, Eraser, Undo2 } from "lucide-react";
+import { Circle, GoogleMap, Marker, Polygon, Polyline, useJsApiLoader } from "@react-google-maps/api";
 import { GOOGLE_MAPS_LIBRARIES } from "../../../lib/googleMapsLibraries";
 import { LatLng, TipoDesenho } from "../../../services/cercas-geograficas.service";
 
@@ -32,14 +32,47 @@ export interface CercaMapEditorProps {
   onClear?: () => void;
 }
 
-const CercaMapEditor: React.FC<CercaMapEditorProps> = ({
+// useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
+// lança "Loader must not be called again with different options" se receber
+// uma googleMapsApiKey diferente entre chamadas — por isso quem chama o hook
+// (CercaMapEditorCarregado) só é montado depois que a chave já saiu do
+// estado "carregando" (undefined), nunca antes com "" pra só depois trocar.
+const CercaMapEditor: React.FC<CercaMapEditorProps> = (props) => {
+  const navigate = useNavigate();
+  const { apiKey } = props;
+
+  if (apiKey === undefined) {
+    return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>;
+  }
+
+  if (apiKey === null) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
+        <AlertTriangle className="text-amber-400" size={32} />
+        <p className="text-sm font-semibold text-neutral-200">Chave do Google Maps não configurada</p>
+        <p className="max-w-sm text-xs text-neutral-500">
+          Configure a chave <code className="rounded bg-neutral-800 px-1.5 py-0.5">GOOGLE_MAPS_API_KEY</code> em Configurações Globais → Integrações.
+        </p>
+        <button
+          onClick={() => navigate("/plataforma-integracoes/google-maps")}
+          className="inline-flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition"
+        >
+          Ir para Integrações <ExternalLink size={14} />
+        </button>
+      </div>
+    );
+  }
+
+  return <CercaMapEditorCarregado {...props} apiKey={apiKey} />;
+};
+
+const CercaMapEditorCarregado: React.FC<Omit<CercaMapEditorProps, "apiKey"> & { apiKey: string }> = ({
   apiKey, center, zoom, modoCidadeInteira, tipoDesenho,
   poligono, circuloCentro, circuloRaioMetros, cor, transparencia,
   readOnly = false, onChangePoligono, onChangeCirculo, onAreaChange, onClear,
 }) => {
-  const navigate = useNavigate();
   const { isLoaded, loadError } = useJsApiLoader({
-    googleMapsApiKey: apiKey ?? "",
+    googleMapsApiKey: apiKey,
     libraries: GOOGLE_MAPS_LIBRARIES,
   });
 
@@ -47,6 +80,50 @@ const CercaMapEditor: React.FC<CercaMapEditorProps> = ({
   const polygonPathListeners = useRef<google.maps.MapsEventListener[]>([]);
   const circleRef = useRef<google.maps.Circle | null>(null);
   const [areaKm2, setAreaKm2] = useState(0);
+
+  // A Maps JavaScript API removeu de vez o DrawingManager na v3.65 (ver
+  // HeatMapView.tsx/CentralLiveMap.tsx pelo mesmo achado com HeatmapLayer) —
+  // sem substituto oficial do Google, o desenho de cerca vira clique-a-clique
+  // manual: cada clique no mapa acrescenta um vértice (polígono) ou define
+  // centro→raio (círculo); a forma final é confirmada e some do estado local.
+  const [draftPoligono, setDraftPoligono] = useState<LatLng[]>([]);
+  const [draftCentroCirculo, setDraftCentroCirculo] = useState<LatLng | null>(null);
+
+  useEffect(() => {
+    setDraftPoligono([]);
+    setDraftCentroCirculo(null);
+  }, [tipoDesenho, modoCidadeInteira]);
+
+  const desenhandoPoligono = !modoCidadeInteira && !readOnly && tipoDesenho === "POLIGONO" && poligono.length === 0;
+  const desenhandoCirculo = !modoCidadeInteira && !readOnly && tipoDesenho === "CIRCULO" && !circuloCentro;
+
+  const handleMapClick = (e: google.maps.MapMouseEvent) => {
+    const lat = e.latLng?.lat();
+    const lng = e.latLng?.lng();
+    if (lat == null || lng == null) return;
+    if (desenhandoPoligono) {
+      setDraftPoligono((pontos) => [...pontos, { lat, lng }]);
+    } else if (desenhandoCirculo) {
+      if (!draftCentroCirculo) {
+        setDraftCentroCirculo({ lat, lng });
+      } else {
+        const raioMetros = google.maps.geometry.spherical.computeDistanceBetween(
+          new google.maps.LatLng(draftCentroCirculo.lat, draftCentroCirculo.lng),
+          new google.maps.LatLng(lat, lng)
+        );
+        onChangeCirculo?.(draftCentroCirculo, Math.max(raioMetros, 10));
+        setDraftCentroCirculo(null);
+      }
+    }
+  };
+
+  const concluirPoligono = () => {
+    if (draftPoligono.length < 3) return;
+    onChangePoligono?.(draftPoligono);
+    setDraftPoligono([]);
+  };
+
+  const desfazerUltimoPonto = () => setDraftPoligono((pontos) => pontos.slice(0, -1));
 
   const opacidade = transparencia / 100;
   const shapeOptions = { fillColor: cor, fillOpacity: opacidade, strokeColor: cor, strokeWeight: 2, clickable: !readOnly };
@@ -93,28 +170,6 @@ const CercaMapEditor: React.FC<CercaMapEditorProps> = ({
     onChangeCirculo?.({ lat: c.lat(), lng: c.lng() }, circle.getRadius());
   };
 
-  if (apiKey === undefined) {
-    return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>;
-  }
-
-  if (apiKey === null) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-        <AlertTriangle className="text-amber-400" size={32} />
-        <p className="text-sm font-semibold text-neutral-200">Chave do Google Maps não configurada</p>
-        <p className="max-w-sm text-xs text-neutral-500">
-          Configure a chave <code className="rounded bg-neutral-800 px-1.5 py-0.5">GOOGLE_MAPS_API_KEY</code> em Configurações Globais → Integrações.
-        </p>
-        <button
-          onClick={() => navigate("/plataforma-integracoes/google-maps")}
-          className="inline-flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition"
-        >
-          Ir para Integrações <ExternalLink size={14} />
-        </button>
-      </div>
-    );
-  }
-
   if (loadError) {
     return <div className="flex h-full items-center justify-center text-sm text-red-300">Não foi possível carregar o Google Maps.</div>;
   }
@@ -127,7 +182,13 @@ const CercaMapEditor: React.FC<CercaMapEditorProps> = ({
 
   return (
     <div className="relative h-full w-full">
-      <GoogleMap mapContainerStyle={MAP_CONTAINER_STYLE} center={center} zoom={zoom} options={MAP_OPTIONS}>
+      <GoogleMap
+        mapContainerStyle={MAP_CONTAINER_STYLE}
+        center={center}
+        zoom={zoom}
+        options={{ ...MAP_OPTIONS, draggableCursor: desenhandoPoligono || desenhandoCirculo ? "crosshair" : undefined }}
+        onClick={handleMapClick}
+      >
         {modoCidadeInteira && <Marker position={center} />}
 
         {!modoCidadeInteira && tipoDesenho === "POLIGONO" && poligono.length > 0 && (
@@ -146,21 +207,17 @@ const CercaMapEditor: React.FC<CercaMapEditorProps> = ({
           />
         )}
 
-        {!modoCidadeInteira && tipoDesenho === "POLIGONO" && poligono.length === 0 && !readOnly && (
-          <DrawingManager
-            options={{
-              drawingControl: false,
-              drawingMode: google.maps.drawing.OverlayType.POLYGON,
-              polygonOptions: { ...shapeOptions, editable: true, draggable: true },
-            }}
-            onPolygonComplete={(polygon) => {
-              const path = polygon.getPath();
-              const pontos: LatLng[] = [];
-              path.forEach((latLng) => pontos.push({ lat: latLng.lat(), lng: latLng.lng() }));
-              onChangePoligono?.(pontos);
-              polygon.setMap(null);
-            }}
-          />
+        {desenhandoPoligono && draftPoligono.length > 0 && (
+          <>
+            <Polyline path={draftPoligono} options={{ strokeColor: cor, strokeWeight: 2, clickable: false }} />
+            {draftPoligono.map((p, idx) => (
+              <Marker
+                key={idx}
+                position={p}
+                icon={{ path: google.maps.SymbolPath.CIRCLE, scale: 5, fillColor: cor, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 1.5 }}
+              />
+            ))}
+          </>
         )}
 
         {!modoCidadeInteira && tipoDesenho === "CIRCULO" && circuloCentro && (
@@ -177,21 +234,38 @@ const CercaMapEditor: React.FC<CercaMapEditorProps> = ({
           />
         )}
 
-        {!modoCidadeInteira && tipoDesenho === "CIRCULO" && !circuloCentro && !readOnly && (
-          <DrawingManager
-            options={{
-              drawingControl: false,
-              drawingMode: google.maps.drawing.OverlayType.CIRCLE,
-              circleOptions: { ...shapeOptions, editable: true, draggable: true },
-            }}
-            onCircleComplete={(circle) => {
-              const c = circle.getCenter();
-              if (c) onChangeCirculo?.({ lat: c.lat(), lng: c.lng() }, circle.getRadius());
-              circle.setMap(null);
-            }}
+        {desenhandoCirculo && draftCentroCirculo && (
+          <Marker
+            position={draftCentroCirculo}
+            icon={{ path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: cor, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 1.5 }}
           />
         )}
       </GoogleMap>
+
+      {desenhandoPoligono && (
+        <div className="absolute left-3 top-3 flex items-center gap-2 rounded-xl border border-neutral-800 bg-neutral-950/95 px-3.5 py-2.5 text-xs text-neutral-300 shadow-lg backdrop-blur">
+          <span>Clique no mapa para adicionar pontos do polígono ({draftPoligono.length} {draftPoligono.length === 1 ? "ponto" : "pontos"}).</span>
+          {draftPoligono.length > 0 && (
+            <button type="button" onClick={desfazerUltimoPonto} className="inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1 font-semibold text-neutral-200 hover:bg-neutral-800">
+              <Undo2 size={12} /> Desfazer
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={concluirPoligono}
+            disabled={draftPoligono.length < 3}
+            className="rounded-lg bg-[#0055FF] px-2.5 py-1 font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Concluir Polígono
+          </button>
+        </div>
+      )}
+
+      {desenhandoCirculo && (
+        <div className="absolute left-3 top-3 rounded-xl border border-neutral-800 bg-neutral-950/95 px-3.5 py-2.5 text-xs text-neutral-300 shadow-lg backdrop-blur">
+          {draftCentroCirculo ? "Clique novamente para definir o raio." : "Clique no mapa para definir o centro da área."}
+        </div>
+      )}
 
       {!modoCidadeInteira && temGeometria && (
         <div className="absolute bottom-3 left-3 rounded-xl border border-neutral-800 bg-neutral-950/95 px-4 py-2.5 shadow-lg backdrop-blur">

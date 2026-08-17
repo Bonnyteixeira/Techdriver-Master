@@ -28,6 +28,8 @@ const HIGH_RISK_ACTIONS = new Set([
   SiemAction.SUSPICIOUS_ACTIVITY,
   SiemAction.TENANT_SUSPENDED,
   SiemAction.TENANT_BLOCKED,
+  SiemAction.BIOMETRIC_LOGIN_FAILED,
+  SiemAction.BIOMETRIC_DEVICE_MISMATCH,
 ]);
 
 @Injectable()

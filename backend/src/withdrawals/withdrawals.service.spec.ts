@@ -6,6 +6,7 @@ import { WithdrawalRequest, WithdrawalStatus } from './entities/withdrawal-reque
 import { Wallet } from '../wallets/entities/wallet.entity';
 import { WalletTransaction } from '../wallets/entities/wallet-transaction.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { DriverPixKey } from '../motoristas/entities/driver-pix-key.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
 import { MfaService } from '../auth/mfa.service';
@@ -21,6 +22,7 @@ function mockQb() {
   qb.getCount = jest.fn().mockResolvedValue(0);
   qb.getRawMany = jest.fn().mockResolvedValue([]);
   qb.getRawOne = jest.fn().mockResolvedValue({ total: '0', count: '0' });
+  qb.getMany = jest.fn().mockResolvedValue([]);
   return qb;
 }
 
@@ -31,6 +33,7 @@ const mockRepo = {
 const mockWalletRepo = { findOne: jest.fn(), update: jest.fn() };
 const mockTxRepo = { save: jest.fn(), create: jest.fn() };
 const mockMotoristaRepo = { findOne: jest.fn() };
+const mockPixKeyRepo = { findOne: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockMfaService = { validateCode: jest.fn() };
 
@@ -45,6 +48,7 @@ describe('WithdrawalsService', () => {
         { provide: getRepositoryToken(Wallet), useValue: mockWalletRepo },
         { provide: getRepositoryToken(WalletTransaction), useValue: mockTxRepo },
         { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(DriverPixKey), useValue: mockPixKeyRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: MfaService, useValue: mockMfaService },
       ],
@@ -55,6 +59,7 @@ describe('WithdrawalsService', () => {
     mockRepo.create.mockImplementation((v) => v);
     mockRepo.save.mockImplementation((v) => Promise.resolve({ id: 'saque-1', ...v }));
     mockMfaService.validateCode.mockResolvedValue(true); // MFA válido por padrão nos testes que não são sobre MFA
+    mockPixKeyRepo.findOne.mockResolvedValue(null); // sem chave principal cadastrada por padrão — cai nos fallbacks legados
     // solicitar/rejeitar/marcarPago rodam dentro de manager.transaction() (SELECT FOR
     // UPDATE) — o "manager" fake devolve os mesmos mocks de sempre por entidade.
     mockRepo.manager.transaction.mockImplementation(async (cb: any) =>
@@ -92,10 +97,63 @@ describe('WithdrawalsService', () => {
       await expect(service.solicitar({ driverId: 'mot-1', amount: 200 }, otherTenantAdmin)).rejects.toThrow(ForbiddenException);
     });
 
-    it('exige chave Pix quando a carteira não tem uma cadastrada e o pedido não informa', async () => {
-      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot-1', tenantId: 'tenant-A' });
+    it('exige chave Pix quando nem a carteira nem o motorista têm uma cadastrada e o pedido não informa', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot-1', tenantId: 'tenant-A', pixKey: null });
       mockWalletRepo.findOne.mockResolvedValue({ id: 'wallet-1', balance: 500, balanceBlocked: 0, pixKey: null });
       await expect(service.solicitar({ driverId: 'mot-1', amount: 200 }, tenantAdmin)).rejects.toThrow(BadRequestException);
+    });
+
+    it('usa a chave Pix cadastrada no autocadastro (Motorista.pixKey) quando a carteira não tem uma própria', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot-1', tenantId: 'tenant-A', pixKey: 'chave-do-cadastro@x.com' });
+      mockWalletRepo.findOne.mockResolvedValue({ id: 'wallet-1', balance: 500, balanceBlocked: 0, pixKey: null });
+
+      const result = await service.solicitar({ driverId: 'mot-1', amount: 200 }, tenantAdmin);
+
+      expect(result.pixKey).toBe('chave-do-cadastro@x.com');
+    });
+
+    it('prioriza a chave Pix Principal de Formas de Recebimento sobre wallet.pixKey e Motorista.pixKey (BR-REC-006)', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot-1', tenantId: 'tenant-A', pixKey: 'chave-do-cadastro@x.com' });
+      mockWalletRepo.findOne.mockResolvedValue({ id: 'wallet-1', balance: 500, balanceBlocked: 0, pixKey: 'chave-da-carteira@x.com' });
+      mockPixKeyRepo.findOne.mockResolvedValue({ id: 'pix-1', driverId: 'mot-1', keyValue: 'chave-principal@x.com', isPrincipal: true });
+
+      const result = await service.solicitar({ driverId: 'mot-1', amount: 200 }, tenantAdmin);
+
+      expect(result.pixKey).toBe('chave-principal@x.com');
+    });
+  });
+
+  describe('solicitarComoMotorista', () => {
+    it('resolve o motorista pelo JWT e solicita saque em nome dele mesmo', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot-1', userId: 'user-1', tenantId: 'tenant-A' });
+      mockWalletRepo.findOne.mockResolvedValue({ id: 'wallet-1', balance: 500, balanceBlocked: 0, pixKey: 'chave@x.com' });
+
+      const result = await service.solicitarComoMotorista('user-1', 200);
+
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 300, balanceBlocked: 200 });
+      expect(result.driverId).toBe('mot-1');
+    });
+
+    it('lança ForbiddenException quando o usuário logado não é motorista', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue(null);
+      await expect(service.solicitarComoMotorista('user-1', 200)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('listMinhas', () => {
+    it('filtra sempre pelo motorista resolvido do JWT, nunca por driverId de fora', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot-1', userId: 'user-1', tenantId: 'tenant-A' });
+      const qb = mockQb();
+      mockRepo.createQueryBuilder.mockReturnValue(qb);
+
+      await service.listMinhas('user-1');
+
+      expect(qb.where).toHaveBeenCalledWith('w.driver_id = :driverId', { driverId: 'mot-1' });
+    });
+
+    it('lança ForbiddenException quando o usuário logado não é motorista', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue(null);
+      await expect(service.listMinhas('user-1')).rejects.toThrow(ForbiddenException);
     });
   });
 

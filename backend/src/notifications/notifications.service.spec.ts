@@ -1,0 +1,157 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { NotFoundException } from '@nestjs/common';
+import { NotificationsService } from './notifications.service';
+import { Notification, NotificationChannel } from './entities/notification.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { FcmService } from './fcm.service';
+import { EventsGateway } from '../events/events.gateway';
+
+function mockQb() {
+  const qb: any = {};
+  ['where', 'andWhere', 'orderBy', 'skip', 'take'].forEach((m) => { qb[m] = jest.fn().mockReturnValue(qb); });
+  qb.getCount = jest.fn().mockResolvedValue(0);
+  qb.getMany = jest.fn().mockResolvedValue([]);
+  return qb;
+}
+
+const mockRepo = {
+  create: jest.fn(),
+  save: jest.fn(),
+  find: jest.fn(),
+  findOne: jest.fn(),
+  update: jest.fn(),
+  delete: jest.fn(),
+  count: jest.fn(),
+  createQueryBuilder: jest.fn(),
+};
+const mockMotoristaRepo = { update: jest.fn() };
+const mockFcm = { sendToToken: jest.fn(), sendToMultiple: jest.fn() };
+const mockEventsGateway = { notifyUser: jest.fn() };
+
+describe('NotificationsService', () => {
+  let service: NotificationsService;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        NotificationsService,
+        { provide: getRepositoryToken(Notification), useValue: mockRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: FcmService, useValue: mockFcm },
+        { provide: EventsGateway, useValue: mockEventsGateway },
+      ],
+    }).compile();
+
+    service = module.get<NotificationsService>(NotificationsService);
+    jest.clearAllMocks();
+  });
+
+  describe('create', () => {
+    it('persiste a notificação e emite notification.new na sala pessoal do usuário', async () => {
+      const entity = { id: 'n1', userId: 'user-1', tenantId: 't1', title: 'Título', body: 'Corpo', senderName: null };
+      mockRepo.create.mockReturnValue(entity);
+      mockRepo.save.mockResolvedValue(entity);
+
+      const result = await service.create('user-1', 't1', 'Título', 'Corpo');
+
+      expect(mockRepo.save).toHaveBeenCalled();
+      expect(mockEventsGateway.notifyUser).toHaveBeenCalledWith(
+        'user-1',
+        'notification.new',
+        expect.objectContaining({ id: 'n1', senderName: 'Sistema TechDriver' }),
+      );
+      expect(result).toBe(entity);
+    });
+
+    it('persiste o senderName explícito quando informado (disparo de campanha)', async () => {
+      const entity = { id: 'n2', userId: 'user-1', tenantId: 't1', senderName: 'TechDriver Catanduva' };
+      mockRepo.create.mockReturnValue(entity);
+      mockRepo.save.mockResolvedValue(entity);
+
+      await service.create('user-1', 't1', 'Promoção', 'Corpo', NotificationChannel.IN_APP, 'camp-1', 'notification_campaign', 'TechDriver Catanduva');
+
+      expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ senderName: 'TechDriver Catanduva' }));
+    });
+  });
+
+  describe('sendPush', () => {
+    it('inclui o id da notificação criada no payload do FCM (pro app abrir o detalhe certo ao tocar no push)', async () => {
+      const entity = { id: 'n3', userId: 'user-1', tenantId: 't1', senderName: null };
+      mockRepo.create.mockReturnValue(entity);
+      mockRepo.save.mockResolvedValue(entity);
+
+      await service.sendPush('user-1', 't1', 'Corrida Concluída', 'Você ganhou R$ 10,00', 'device-token', { type: 'EARNINGS' });
+
+      expect(mockFcm.sendToToken).toHaveBeenCalledWith('t1', 'device-token', 'Corrida Concluída', 'Você ganhou R$ 10,00', { type: 'EARNINGS', notificationId: 'n3' });
+    });
+
+    it('não chama o FCM quando não há token do dispositivo', async () => {
+      const entity = { id: 'n4', userId: 'user-1', tenantId: 't1', senderName: null };
+      mockRepo.create.mockReturnValue(entity);
+      mockRepo.save.mockResolvedValue(entity);
+
+      await service.sendPush('user-1', 't1', 'Título', 'Corpo');
+
+      expect(mockFcm.sendToToken).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findAll', () => {
+    it('aplica o fallback Sistema TechDriver quando senderName é null', async () => {
+      const qb = mockQb();
+      qb.getCount.mockResolvedValue(1);
+      qb.getMany.mockResolvedValue([{ id: 'n1', senderName: null }]);
+      mockRepo.createQueryBuilder.mockReturnValue(qb);
+      mockRepo.count.mockResolvedValue(0);
+
+      const result = await service.findAll('user-1', 't1');
+
+      expect(result.data[0].senderName).toBe('Sistema TechDriver');
+    });
+
+    it('mantém o senderName real quando já preenchido (campanha)', async () => {
+      const qb = mockQb();
+      qb.getMany.mockResolvedValue([{ id: 'n1', senderName: 'TechDriver Matriz' }]);
+      mockRepo.createQueryBuilder.mockReturnValue(qb);
+      mockRepo.count.mockResolvedValue(0);
+
+      const result = await service.findAll('user-1', 't1');
+
+      expect(result.data[0].senderName).toBe('TechDriver Matriz');
+    });
+  });
+
+  describe('findOne', () => {
+    it('retorna a notificação escopada ao usuário com fallback de remetente', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'n1', userId: 'user-1', senderName: null });
+
+      const result = await service.findOne('n1', 'user-1');
+
+      expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { id: 'n1', userId: 'user-1' } });
+      expect(result.senderName).toBe('Sistema TechDriver');
+    });
+
+    it('lança NotFoundException quando a notificação não existe ou não é do usuário', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+
+      await expect(service.findOne('n1', 'user-1')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('registerPushToken', () => {
+    it('grava o token no motorista vinculado ao usuário', async () => {
+      mockMotoristaRepo.update.mockResolvedValue({ affected: 1 });
+
+      await service.registerPushToken('user-1', 'device-token-abc');
+
+      expect(mockMotoristaRepo.update).toHaveBeenCalledWith({ userId: 'user-1' }, { fcmToken: 'device-token-abc' });
+    });
+
+    it('lança NotFoundException quando não existe motorista vinculado ao usuário', async () => {
+      mockMotoristaRepo.update.mockResolvedValue({ affected: 0 });
+
+      await expect(service.registerPushToken('user-1', 'device-token-abc')).rejects.toThrow(NotFoundException);
+    });
+  });
+});

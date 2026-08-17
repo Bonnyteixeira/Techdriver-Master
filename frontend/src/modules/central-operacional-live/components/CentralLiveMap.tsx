@@ -1,7 +1,7 @@
-import React, { useMemo } from "react";
+import React from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, ExternalLink } from "lucide-react";
-import { GoogleMap, HeatmapLayer, Marker, MarkerClustererF, Polygon, Circle, useJsApiLoader } from "@react-google-maps/api";
+import { GoogleMap, Marker, MarkerClustererF, Polygon, Circle, useJsApiLoader } from "@react-google-maps/api";
 import { GOOGLE_MAPS_LIBRARIES } from "../../../lib/googleMapsLibraries";
 import { CercaGeografica } from "../../../services/cercas-geograficas.service";
 import { CamadasState, MapCorrida, MapMotorista, MapPassageiro, SelecaoMapa, STATUS_CORRIDA_COR, STATUS_MOTORISTA_COR } from "./types";
@@ -12,10 +12,13 @@ const MAP_OPTIONS: google.maps.MapOptions = {
   styles: [{ elementType: "labels.icon", stylers: [{ visibility: "on" }] }],
 };
 
-const HEAT_GRADIENT = [
-  "rgba(0, 85, 255, 0)", "rgba(0, 85, 255, 1)", "rgba(0, 200, 150, 1)",
-  "rgba(255, 221, 0, 1)", "rgba(255, 140, 0, 1)", "rgba(255, 0, 0, 1)",
-];
+// A Maps JavaScript API removeu de vez o HeatmapLayer (visualization) na v3.65
+// (https://developers.google.com/maps/deprecations) — `new HeatmapLayer(...)`
+// lança em runtime. Cada ponto vira um círculo translúcido; a densidade some da
+// sobreposição visual, e o peso (1–3, ver hotspots.alta/media/baixa) escala a
+// opacidade — ocorrências recentes/graves "esquentam" mais que as antigas.
+const HEAT_POINT_RADIUS_METERS = 300;
+const HEAT_POINT_COLOR = "#FF7A00";
 
 const PASSAGEIRO_COR = "#3C82FF";
 
@@ -32,19 +35,16 @@ export interface CentralLiveMapProps {
   onSelect: (selecao: SelecaoMapa) => void;
 }
 
-const CentralLiveMap: React.FC<CentralLiveMapProps> = ({
-  apiKey, motoristas, corridas, passageiros, cercas, cercasClassificadas, heatPoints, camadas, selecionado, onSelect,
-}) => {
+// useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
+// lança "Loader must not be called again with different options" se receber
+// uma googleMapsApiKey diferente entre chamadas — por isso o componente que
+// chama o hook (CentralLiveMapCarregado) só é montado depois que a chave já
+// saiu do estado "carregando" (undefined), nunca antes com "" pra só depois
+// trocar pela chave real.
+const CentralLiveMap: React.FC<CentralLiveMapProps> = (props) => {
   const navigate = useNavigate();
-  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey ?? "", libraries: GOOGLE_MAPS_LIBRARIES });
-
-  const weightedData = useMemo(
-    () => (isLoaded && camadas.hotspots.visivel ? heatPoints.map((p) => ({ location: new google.maps.LatLng(p.lat, p.lng), weight: p.weight })) : []),
-    [isLoaded, camadas.hotspots.visivel, heatPoints]
-  );
-
-  if (apiKey === undefined) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>;
-  if (apiKey === null) {
+  if (props.apiKey === undefined) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>;
+  if (props.apiKey === null) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
         <AlertTriangle className="text-amber-400" size={28} />
@@ -55,6 +55,14 @@ const CentralLiveMap: React.FC<CentralLiveMapProps> = ({
       </div>
     );
   }
+  return <CentralLiveMapCarregado {...props} apiKey={props.apiKey} />;
+};
+
+const CentralLiveMapCarregado: React.FC<CentralLiveMapProps & { apiKey: string }> = ({
+  apiKey, motoristas, corridas, passageiros, cercas, cercasClassificadas, heatPoints, camadas, selecionado, onSelect,
+}) => {
+  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
+
   if (loadError) return <div className="flex h-full items-center justify-center text-sm text-red-300">Não foi possível carregar o Google Maps.</div>;
   if (!isLoaded) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando mapa...</div>;
 
@@ -62,9 +70,14 @@ const CentralLiveMap: React.FC<CentralLiveMapProps> = ({
 
   return (
     <GoogleMap mapContainerStyle={MAP_CONTAINER_STYLE} center={centro} zoom={11} options={MAP_OPTIONS}>
-      {camadas.hotspots.visivel && (
-        <HeatmapLayer data={weightedData} options={{ gradient: HEAT_GRADIENT, radius: 42, opacity: 0.65, dissipating: true }} />
-      )}
+      {camadas.hotspots.visivel && heatPoints.map((p, idx) => (
+        <Circle
+          key={idx}
+          center={{ lat: p.lat, lng: p.lng }}
+          radius={HEAT_POINT_RADIUS_METERS}
+          options={{ fillColor: HEAT_POINT_COLOR, fillOpacity: 0.08 * p.weight, strokeOpacity: 0, clickable: false }}
+        />
+      ))}
 
       {camadas.cercas.visivel && cercas.map((cerca) => {
         if (cercasClassificadas.get(cerca.id) === false) return null;

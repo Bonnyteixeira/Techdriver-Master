@@ -1,60 +1,162 @@
-import React from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
-import { useTheme, ThemeColors } from '@shared/theme';
+import MapView, { Marker, Heatmap, PROVIDER_GOOGLE, Region } from 'react-native-maps';
+import { Car } from 'lucide-react-native';
+import { useTheme } from '@shared/theme';
 import { DARK_MAP_STYLE } from '@shared/theme/mapStyle';
+import { driverLocationService, DriverCoords } from '../services/driverLocation.service';
 
-// Mock — sem GPS/tracking real ainda (ver core/security e MOBILE_APP_
-// SPECIFICATION.md §41). Região e marcadores fixos só pra validar a
-// integração real do Google Maps; troca pela posição real assim que
-// expo-location + o backend de tracking estiverem plugados aqui.
-const MOCK_REGION = {
+// São Paulo — só aparece antes do primeiro fix de GPS (ou se a permissão
+// for negada); vira posição real assim que getCurrentPositionSafe/
+// useDriverLocationTracking (ver HomeScreen.tsx) responderem. Delta baixo
+// (~0,008) já abre no "segundo zoom" (nível de rua), não no zoom largo de
+// cidade inteira que tinha antes.
+const ZOOM_DELTA = 0.008;
+const FALLBACK_REGION: Region = {
   latitude: -23.5505,
   longitude: -46.6333,
-  latitudeDelta: 0.02,
-  longitudeDelta: 0.02,
+  latitudeDelta: ZOOM_DELTA,
+  longitudeDelta: ZOOM_DELTA,
 };
 
-const MOCK_NEARBY_RIDES = [
-  { id: '1', latitude: -23.5487, longitude: -46.6355 },
-  { id: '2', latitude: -23.5522, longitude: -46.6301 },
-  { id: '3', latitude: -23.5498, longitude: -46.6288 },
-];
+export interface HeatmapPoint {
+  latitude: number;
+  longitude: number;
+  weight?: number;
+}
 
-export default function HomeMap() {
+export interface HomeMapHandle {
+  // Centraliza no GPS atual com o mesmo zoom de rua — usado pelo botão
+  // "Minha localização" da coluna lateral (HomeScreen.tsx).
+  recenter: () => void;
+}
+
+interface HomeMapProps {
+  // Posição ao vivo enquanto Online — null quando Offline ou sem fix ainda
+  // (ver useDriverLocationTracking em HomeScreen.tsx, que só liga o GPS
+  // contínuo com o motorista Online). Offline, o mapa usa a última posição
+  // conhecida (uma leitura pontual abaixo) em vez de ficar sem nada.
+  liveCoords?: DriverCoords | null;
+  mapType?: 'standard' | 'satellite';
+  showsTraffic?: boolean;
+  heatmapPoints?: HeatmapPoint[] | null;
+  // Modo Navegação — câmera vira "heading-up" (gira com o sentido do
+  // trajeto, igual Google Maps/Waze em navegação), com tilt 3D e zoom de
+  // rua. Desligado = norte sempre pra cima (mapa tradicional).
+  navigationMode?: boolean;
+}
+
+const NAV_PITCH = 55;
+const NAV_ZOOM = 18;
+
+const HomeMap = forwardRef<HomeMapHandle, HomeMapProps>(function HomeMap(
+  { liveCoords, mapType = 'standard', showsTraffic = false, heatmapPoints, navigationMode = false },
+  ref,
+) {
   const { theme, colors } = useTheme();
   const isDarkStyle = theme === 'dark' || theme === 'gold';
+  const [region, setRegion] = useState<Region>(FALLBACK_REGION);
+  const [hasRealFix, setHasRealFix] = useState(false);
+  const mapRef = useRef<MapView>(null);
+
+  useEffect(() => {
+    if (liveCoords || hasRealFix) return;
+    driverLocationService.getCurrentPositionSafe().then((coords) => {
+      if (!coords) return;
+      setRegion({ latitude: coords.latitude, longitude: coords.longitude, latitudeDelta: ZOOM_DELTA, longitudeDelta: ZOOM_DELTA });
+      setHasRealFix(true);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!liveCoords) return;
+    setRegion((prev) => ({ ...prev, latitude: liveCoords.latitude, longitude: liveCoords.longitude }));
+    setHasRealFix(true);
+  }, [liveCoords]);
+
+  // Modo Navegação ligado: câmera gira pra acompanhar o sentido do trajeto
+  // (heading-up) com tilt 3D — o carrinho (marker `flat`) fica sempre
+  // apontado pra cima na tela, igual Google Maps/Waze navegando, porque a
+  // rotação do marker e da câmera se cancelam quando são iguais.
+  useEffect(() => {
+    if (!navigationMode || !liveCoords) return;
+    mapRef.current?.animateCamera({
+      center: { latitude: liveCoords.latitude, longitude: liveCoords.longitude },
+      heading: liveCoords.heading ?? 0,
+      pitch: NAV_PITCH,
+      zoom: NAV_ZOOM,
+    }, { duration: 500 });
+  }, [navigationMode, liveCoords]);
+
+  // Desligou o Modo Navegação: volta pro norte-pra-cima tradicional, sem
+  // tilt.
+  useEffect(() => {
+    if (navigationMode) return;
+    mapRef.current?.animateCamera({ heading: 0, pitch: 0 }, { duration: 400 });
+  }, [navigationMode]);
+
+  useImperativeHandle(ref, () => ({
+    recenter: () => {
+      const target = liveCoords ?? region;
+      const nextRegion: Region = { latitude: target.latitude, longitude: target.longitude, latitudeDelta: ZOOM_DELTA, longitudeDelta: ZOOM_DELTA };
+      mapRef.current?.animateToRegion(nextRegion, 450);
+      setRegion(nextRegion);
+    },
+  }), [liveCoords, region]);
+
+  const markerCoords = liveCoords ?? (hasRealFix ? { latitude: region.latitude, longitude: region.longitude } : null);
 
   return (
     <View style={styles.container}>
       <MapView
+        ref={mapRef}
         provider={PROVIDER_GOOGLE}
         style={StyleSheet.absoluteFill}
-        initialRegion={MOCK_REGION}
+        region={region}
+        onRegionChangeComplete={setRegion}
         customMapStyle={isDarkStyle ? DARK_MAP_STYLE : []}
+        mapType={mapType}
+        showsTraffic={showsTraffic}
         showsUserLocation={false}
         showsMyLocationButton={false}
         toolbarEnabled={false}
       >
-        <Marker coordinate={MOCK_REGION} anchor={{ x: 0.5, y: 0.5 }}>
-          <DriverMarker color={colors.turquoise} />
-        </Marker>
+        {heatmapPoints && heatmapPoints.length > 0 && (
+          <Heatmap
+            points={heatmapPoints}
+            radius={40}
+            opacity={0.75}
+            gradient={{
+              colorMapSize: 256,
+              colors: [colors.turquoise, colors.warning, colors.error],
+              startPoints: [0.2, 0.6, 1],
+            }}
+          />
+        )}
 
-        {MOCK_NEARBY_RIDES.map((ride) => (
-          <Marker key={ride.id} coordinate={ride} anchor={{ x: 0.5, y: 0.5 }}>
-            <View style={carDotStyles(colors).dot} />
+        {markerCoords && (
+          <Marker coordinate={markerCoords} anchor={{ x: 0.5, y: 0.5 }} flat rotation={liveCoords?.heading ?? 0}>
+            <DriverMarker color={colors.turquoise} />
           </Marker>
-        ))}
+        )}
       </MapView>
     </View>
   );
-}
+});
 
+export default HomeMap;
+
+// Carrinho real (não mais um pontinho) — gira com o heading do GPS
+// (Marker `flat` + `rotation`) pra indicar o sentido em que o motorista
+// está apontado, mesmo padrão visual de Uber/99/inDriver.
 function DriverMarker({ color }: { color: string }) {
   return (
     <View style={markerStyles.outer}>
       <View style={[markerStyles.mid, { backgroundColor: color + '35' }]}>
-        <View style={[markerStyles.inner, { backgroundColor: color }]} />
+        <View style={[markerStyles.inner, { backgroundColor: color }]}>
+          <Car size={16} color="#fff" strokeWidth={2.5} />
+        </View>
       </View>
     </View>
   );
@@ -62,15 +164,9 @@ function DriverMarker({ color }: { color: string }) {
 
 const markerStyles = StyleSheet.create({
   outer: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  mid: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  inner: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: '#fff' },
+  mid: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  inner: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
 });
-
-function carDotStyles(c: ThemeColors) {
-  return StyleSheet.create({
-    dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.turquoise, borderWidth: 1.5, borderColor: '#fff' },
-  });
-}
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

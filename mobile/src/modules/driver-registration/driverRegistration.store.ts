@@ -17,6 +17,7 @@ interface DriverRegistrationState {
   contractId: string | null;
   contractAccepted: boolean;
   billingPlanId: string | null;
+  referralCode: string;
 
   setHasHydrated: (done: boolean) => void;
   setStep: (step: number) => void;
@@ -30,6 +31,7 @@ interface DriverRegistrationState {
   setCredentials: (password: string, confirmPassword: string) => void;
   setContract: (contractId: string, accepted: boolean) => void;
   setBillingPlan: (billingPlanId: string) => void;
+  setReferralCode: (referralCode: string) => void;
   reset: () => void;
 }
 
@@ -58,6 +60,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       contractId: null,
       contractAccepted: false,
       billingPlanId: null,
+      referralCode: '',
 
       setHasHydrated: (hasHydrated) => set({ hasHydrated }),
       setStep: (currentStep) => set({ currentStep }),
@@ -79,10 +82,11 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       setCredentials: (password, confirmPassword) => set({ password, confirmPassword }),
       setContract: (contractId, contractAccepted) => set({ contractId, contractAccepted }),
       setBillingPlan: (billingPlanId) => set({ billingPlanId }),
+      setReferralCode: (referralCode) => set({ referralCode }),
       reset: () => set({
         currentStep: 1, selfieUri: null, personal: emptyPersonal, vehicle: emptyVehicle,
         documents: {}, selectedServiceOptions: [], banking: emptyBanking, password: '', confirmPassword: '',
-        contractId: null, contractAccepted: false, billingPlanId: null,
+        contractId: null, contractAccepted: false, billingPlanId: null, referralCode: '',
       }),
     }),
     {
@@ -91,7 +95,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       partialize: (s) => ({
         currentStep: s.currentStep, selfieUri: s.selfieUri, personal: s.personal, vehicle: s.vehicle,
         documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, banking: s.banking, contractId: s.contractId,
-        contractAccepted: s.contractAccepted, billingPlanId: s.billingPlanId,
+        contractAccepted: s.contractAccepted, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
       }),
       onRehydrateStorage: () => (state) => state?.setHasHydrated(true),
     },

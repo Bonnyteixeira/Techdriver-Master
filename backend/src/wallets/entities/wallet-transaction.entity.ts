@@ -7,6 +7,12 @@ export enum TransactionType {
   ESTORNO = 'ESTORNO',
   COMISSAO = 'COMISSAO',
   ROYALTY = 'ROYALTY',
+  // Valor já existe no tipo enum do Postgres desde a criação original da
+  // tabela (1700000002000-CreateFinancialTables) — só nunca tinha sido
+  // declarado aqui (ver nota em 1700000046000-FixWalletTransactionsTypeEnumDrift).
+  // Usado pelo Centro de Indicações (backend/src/referrals) para creditar
+  // bonificação de indicação na Carteira do motorista.
+  BONUS = 'BONUS',
 }
 
 export enum TransactionStatus {

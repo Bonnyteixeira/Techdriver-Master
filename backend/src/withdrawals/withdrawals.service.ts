@@ -1,24 +1,29 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { WithdrawalRequest, WithdrawalStatus } from './entities/withdrawal-request.entity';
 import { Wallet } from '../wallets/entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from '../wallets/entities/wallet-transaction.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { DriverPixKey } from '../motoristas/entities/driver-pix-key.entity';
 import { CreateWithdrawalRequestDto } from './dto/create-withdrawal-request.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { RequestingUser, assertTenantAccess, scopedTenantId } from '../billing-plans/billing-plans.service';
 import { MfaService } from '../auth/mfa.service';
 import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
+import { Role } from '../roles/roles.enum';
 
 export { RequestingUser };
 
 // Submódulo Saques (Gestão Operacional). O valor solicitado é bloqueado na
 // carteira assim que a solicitação é criada (balance → balanceBlocked) — só
 // sai de fato da carteira quando marcado PAGO; REJEITADO devolve pro saldo
-// disponível. Sem app mobile do motorista ainda, quem registra a solicitação
-// é sempre um operador administrativo em nome do motorista (mesma limitação
-// já documentada em WalletsController).
+// disponível. Historicamente só um operador administrativo registrava a
+// solicitação em nome do motorista — Menu do Motorista (Carteira) adicionou
+// solicitarComoMotorista() como trilha self-service real, sem abrir
+// solicitar() genérico pra Role.DRIVER (que confia em dto.driverId vindo do
+// cliente — mesmo cuidado de findMinhas()/findOneComoMotorista() em
+// corridas.service.ts).
 @Injectable()
 export class WithdrawalsService {
   constructor(
@@ -30,6 +35,8 @@ export class WithdrawalsService {
     private readonly txRepo: Repository<WalletTransaction>,
     @InjectRepository(Motorista)
     private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(DriverPixKey)
+    private readonly pixKeyRepo: Repository<DriverPixKey>,
     private readonly auditLogsService: AuditLogsService,
     private readonly mfaService: MfaService,
   ) {}
@@ -48,6 +55,12 @@ export class WithdrawalsService {
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
     assertTenantAccess(motorista.tenantId, requester);
 
+    // Formas de Recebimento (BR-REC-006) — a chave Pix principal cadastrada
+    // ali tem prioridade sobre os fallbacks legados (wallet.pixKey/
+    // motorista.pixKey, que só existem porque nem todo motorista migrou pra
+    // ter uma chave marcada Principal na tabela nova ainda).
+    const principalPixKey = await this.pixKeyRepo.findOne({ where: { driverId: dto.driverId, isPrincipal: true } });
+
     return this.repo.manager.transaction(async (manager) => {
       const walletRepo = manager.getRepository(Wallet);
       const withdrawalRepo = manager.getRepository(WithdrawalRequest);
@@ -56,8 +69,8 @@ export class WithdrawalsService {
       if (!wallet) throw new NotFoundException('Motorista ainda não tem carteira');
       if (Number(wallet.balance) < dto.amount) throw new BadRequestException('Saldo disponível insuficiente');
 
-      const pixKey = dto.pixKey || wallet.pixKey;
-      if (!pixKey) throw new BadRequestException('Motorista não tem chave Pix cadastrada — informe uma no pedido');
+      const pixKey = dto.pixKey || principalPixKey?.keyValue || wallet.pixKey || motorista.pixKey;
+      if (!pixKey) throw new BadRequestException('Motorista não tem chave Pix cadastrada — atualize seus dados bancários no cadastro');
 
       await walletRepo.update(wallet.id, {
         balance: Number(wallet.balance) - dto.amount,
@@ -79,6 +92,34 @@ export class WithdrawalsService {
       });
       return saved;
     });
+  }
+
+  // Menu do Motorista — Carteira. Resolve o motorista a partir do JWT (nunca
+  // confia em driverId vindo do cliente) e reaproveita solicitar() com o
+  // requester montado a partir do PRÓPRIO motorista — mesma proteção de
+  // findMinhas()/findOneComoMotorista() em corridas.service.ts.
+  async solicitarComoMotorista(userId: string, amount: number, pixKey?: string): Promise<WithdrawalRequest> {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
+    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+    return this.solicitar(
+      { driverId: motorista.id, amount, pixKey },
+      { role: Role.DRIVER, tenantId: motorista.tenantId, sub: userId },
+    );
+  }
+
+  // Menu do Motorista — Carteira. Saques ainda SOLICITADO/EM_ANALISE não têm
+  // WalletTransaction correspondente (só nasce em marcarPago(), ver acima) —
+  // sem esta rota o motorista não teria como ver "saque pendente" no app.
+  async listMinhas(userId: string, status?: WithdrawalStatus, page = 1, limit = 20) {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
+    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+    const q = this.repo.createQueryBuilder('w')
+      .where('w.driver_id = :driverId', { driverId: motorista.id })
+      .orderBy('w.created_at', 'DESC');
+    if (status) q.andWhere('w.status = :status', { status });
+    const total = await q.getCount();
+    const data = await q.skip((page - 1) * limit).take(limit).getMany();
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
   async list(requester: RequestingUser, tenantId?: string, status?: WithdrawalStatus, page = 1, limit = 20) {

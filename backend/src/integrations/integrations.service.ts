@@ -33,44 +33,155 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
   }
 }
 
+export interface GoogleMapsApiCheckResult {
+  name: string;
+  status: 'ok' | 'error' | 'not_applicable';
+  message: string;
+}
+
+// APIs do Google Maps Platform que não têm nenhum jeito honesto de ser
+// validadas por uma chamada HTTP do backend com só a API key — ou são
+// SDKs nativos/client-side restritos por domínio/pacote/bundle (não por
+// algo que o servidor possa reproduzir), ou exigem OAuth2/conta de serviço
+// em vez de API key. Reportadas como "not_applicable", nunca como sucesso
+// simulado (mesmo princípio de "sem simulação" já usado no resto do
+// backend/integrations — ver testGateway/testAiProvider).
+const GOOGLE_MAPS_NOT_APPLICABLE: { name: string; message: string }[] = [
+  { name: 'Maps JavaScript API', message: 'Carregada no navegador via <script> — a restrição de chave é por domínio (HTTP referrer), não validável a partir do backend.' },
+  { name: 'Maps Embed API', message: 'Retorna um iframe HTML, sem resposta que indique validade da chave — sem teste de conectividade aplicável.' },
+  { name: 'Maps SDK for Android', message: 'SDK nativo, restrito por nome do pacote + assinatura SHA-1 do app — não é chamável a partir do backend.' },
+  { name: 'Maps SDK for iOS', message: 'SDK nativo, restrito por Bundle ID do app — não é chamável a partir do backend.' },
+  { name: 'Navigation SDK', message: 'SDK nativo de navegação embarcada (Android/iOS) — mesmo caso do Maps SDK, não testável pelo backend.' },
+  { name: 'Maps Platform Datasets API', message: 'Exige autenticação OAuth 2.0/conta de serviço — não é validável apenas com a API key.' },
+  { name: 'Route Optimization API', message: 'Exige autenticação OAuth 2.0/conta de serviço (Fleet Routing) — não é validável apenas com a API key.' },
+];
+
+const GOOGLE_MAPS_TESTABLE_NAMES = [
+  'Geocoding API', 'Places API', 'Places API (New)', 'Directions API', 'Distance Matrix API',
+  'Time Zone API', 'Roads API', 'Address Validation API', 'Geolocation API', 'Maps Static API', 'Routes API',
+];
+
 // Testa credenciais de integração contra a API real do provedor (Google Maps, gateways
 // de pagamento, provedores de IA, WhatsApp) e faz o pareamento por QR Code para os
 // provedores de WhatsApp self-hosted que suportam (Evolution API, Z-API). Usado pelo
 // wizard de cadastro de franquia — nenhuma dessas checagens é simulada/mockada.
 @Injectable()
 export class IntegrationsService {
-  // Testa a mesma chave contra cada API do Google que o painel realmente usa
-  // (Geocoding para cálculo de rotas/distância, Places para autocomplete de endereço,
-  // Directions para o traçado de rota) — no Google Cloud é UMA chave com várias APIs
-  // habilitadas, então o teste correto é por API, não por "chave separada por API".
-  async testGoogleMapsApis(apiKey: string): Promise<{ name: string; valid: boolean; message: string }[]> {
+  // Testa a mesma chave contra cada API do Google Maps Platform que pode ser
+  // habilitada num projeto (as 18 listadas na Library do Google Cloud) — no
+  // Google Cloud é UMA chave com várias APIs habilitadas, então o teste
+  // correto é por API, não por "chave separada por API". As que só têm
+  // resposta JSON simples com campo `status` (Geocoding/Places legado/
+  // Directions/Distance Matrix/Time Zone) usam o mesmo padrão de checagem;
+  // as demais têm formato de resposta próprio (ver cada helper abaixo).
+  async testGoogleMapsApis(apiKey: string): Promise<GoogleMapsApiCheckResult[]> {
     const key = (apiKey ?? '').trim();
+    const notApplicable: GoogleMapsApiCheckResult[] = GOOGLE_MAPS_NOT_APPLICABLE.map((x) => ({
+      name: x.name, status: 'not_applicable', message: x.message,
+    }));
+
     if (key.length < 10) {
-      return ['Geocoding API', 'Places API', 'Directions API'].map((name) => ({
-        name, valid: false, message: 'Chave vazia ou muito curta.',
-      }));
+      return [
+        ...GOOGLE_MAPS_TESTABLE_NAMES.map((name) => ({ name, status: 'error' as const, message: 'Chave vazia ou muito curta.' })),
+        ...notApplicable,
+      ];
     }
 
-    const checks: { name: string; url: string }[] = [
+    const legacyChecks: { name: string; url: string }[] = [
       { name: 'Geocoding API', url: `https://maps.googleapis.com/maps/api/geocode/json?address=Sao+Paulo&key=${encodeURIComponent(key)}` },
       { name: 'Places API', url: `https://maps.googleapis.com/maps/api/place/findplacefromtext/json?input=Sao+Paulo&inputtype=textquery&key=${encodeURIComponent(key)}` },
       { name: 'Directions API', url: `https://maps.googleapis.com/maps/api/directions/json?origin=Sao+Paulo&destination=Campinas&key=${encodeURIComponent(key)}` },
+      { name: 'Distance Matrix API', url: `https://maps.googleapis.com/maps/api/distancematrix/json?origins=Sao+Paulo&destinations=Campinas&key=${encodeURIComponent(key)}` },
+      { name: 'Time Zone API', url: `https://maps.googleapis.com/maps/api/timezone/json?location=-23.5505,-46.6333&timestamp=1331161200&key=${encodeURIComponent(key)}` },
     ];
 
-    return Promise.all(checks.map(async ({ name, url }) => {
+    const legacyResults = Promise.all(legacyChecks.map(async ({ name, url }): Promise<GoogleMapsApiCheckResult> => {
       try {
         const res = await fetchWithTimeout(url);
         const body: any = await res.json();
-        const valid = body.status === 'OK' || body.status === 'ZERO_RESULTS';
-        return {
-          name,
-          valid,
-          message: valid ? 'Habilitada e respondendo.' : `${body.status}${body.error_message ? ' — ' + body.error_message : ''}`,
-        };
+        const ok = body.status === 'OK' || body.status === 'ZERO_RESULTS';
+        return { name, status: ok ? 'ok' : 'error', message: ok ? 'Habilitada e respondendo.' : `${body.status}${body.error_message ? ' — ' + body.error_message : ''}` };
       } catch {
-        return { name, valid: false, message: 'Não foi possível contatar o Google.' };
+        return { name, status: 'error', message: 'Não foi possível contatar o Google.' };
       }
     }));
+
+    // Roads: sucesso é `{ snappedPoints: [...] }` (mesmo sem nenhum ponto no
+    // caminho de teste); falha vem em `{ error: { status, message } }`.
+    const roadsResult: Promise<GoogleMapsApiCheckResult> = (async () => {
+      const name = 'Roads API';
+      try {
+        const url = `https://roads.googleapis.com/v1/snapToRoads?path=-23.5505,-46.6333&key=${encodeURIComponent(key)}`;
+        const res = await fetchWithTimeout(url);
+        const body: any = await res.json();
+        const ok = !body.error;
+        return { name, status: ok ? 'ok' : 'error', message: ok ? 'Habilitada e respondendo.' : (body.error?.message ?? `HTTP ${res.status}`) };
+      } catch {
+        return { name, status: 'error', message: 'Não foi possível contatar o Google.' };
+      }
+    })();
+
+    // Static Maps devolve a imagem direto (sem JSON) quando habilitada;
+    // key/API desabilitada vem como 403 com corpo de erro.
+    const staticMapsResult: Promise<GoogleMapsApiCheckResult> = (async () => {
+      const name = 'Maps Static API';
+      try {
+        const url = `https://maps.googleapis.com/maps/api/staticmap?center=Sao+Paulo&zoom=11&size=200x200&key=${encodeURIComponent(key)}`;
+        const res = await fetchWithTimeout(url);
+        const contentType = res.headers.get('content-type') ?? '';
+        const ok = res.ok && contentType.startsWith('image/');
+        return { name, status: ok ? 'ok' : 'error', message: ok ? 'Habilitada e respondendo.' : `HTTP ${res.status}${contentType ? ' — ' + contentType : ''}` };
+      } catch {
+        return { name, status: 'error', message: 'Não foi possível contatar o Google.' };
+      }
+    })();
+
+    // Places API (New)/Routes API/Address Validation/Geolocation usam o
+    // padrão novo do Google: POST + corpo JSON, sucesso é HTTP 2xx.
+    const postJsonCheck = async (name: string, url: string, init: RequestInit): Promise<GoogleMapsApiCheckResult> => {
+      try {
+        const res = await fetchWithTimeout(url, init);
+        const ok = res.ok;
+        const body: any = await res.json().catch(() => ({}));
+        return { name, status: ok ? 'ok' : 'error', message: ok ? 'Habilitada e respondendo.' : (body?.error?.message ?? `HTTP ${res.status}`) };
+      } catch {
+        return { name, status: 'error', message: 'Não foi possível contatar o Google.' };
+      }
+    };
+
+    const placesNewResult = postJsonCheck('Places API (New)', 'https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id' },
+      body: JSON.stringify({ textQuery: 'restaurantes em Sao Paulo' }),
+    });
+
+    const addressValidationResult = postJsonCheck('Address Validation API', `https://addressvalidation.googleapis.com/v1:validateAddress?key=${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: { addressLines: ['Avenida Paulista 1000, Sao Paulo'] } }),
+    });
+
+    const geolocationResult = postJsonCheck('Geolocation API', `https://www.googleapis.com/geolocation/v1/geolocate?key=${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ considerIp: true }),
+    });
+
+    const routesResult = postJsonCheck('Routes API', 'https://routes.googleapis.com/directions/v2:computeRoutes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters' },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: -23.5505, longitude: -46.6333 } } },
+        destination: { location: { latLng: { latitude: -22.9068, longitude: -43.1729 } } },
+        travelMode: 'DRIVE',
+      }),
+    });
+
+    const [legacy, roads, staticMaps, placesNew, addressValidation, geolocation, routes] = await Promise.all([
+      legacyResults, roadsResult, staticMapsResult, placesNewResult, addressValidationResult, geolocationResult, routesResult,
+    ]);
+
+    return [...legacy, roads, staticMaps, placesNew, addressValidation, geolocation, routes, ...notApplicable];
   }
 
   async testGoogleMaps(apiKey: string): Promise<TestResult> {

@@ -10,8 +10,12 @@ const allowGuard = { canActivate: () => true };
 
 const mockNotificationsService = {
   findAll: jest.fn(),
+  findOne: jest.fn(),
   markAsRead: jest.fn(),
   markAllAsRead: jest.fn(),
+  deleteRead: jest.fn(),
+  deleteOne: jest.fn(),
+  registerPushToken: jest.fn(),
 };
 
 const mockFcmService = {
@@ -69,6 +73,50 @@ describe('NotificationsController', () => {
 
       expect(mockNotificationsService.markAllAsRead).toHaveBeenCalledWith('user-1', 't1');
       expect(result).toEqual({ success: true, message: 'Todas as notificações marcadas como lidas' });
+    });
+  });
+
+  describe('deleteRead', () => {
+    it('exclui as notificações lidas do usuário atual e retorna a contagem', async () => {
+      mockNotificationsService.deleteRead.mockResolvedValue(3);
+
+      const result = await controller.deleteRead('user-1', 't1');
+
+      expect(mockNotificationsService.deleteRead).toHaveBeenCalledWith('user-1', 't1');
+      expect(result).toEqual({ success: true, message: '3 notificação(ões) excluída(s)', data: { count: 3 } });
+    });
+  });
+
+  describe('deleteOne', () => {
+    it('exclui uma notificação específica do usuário atual', async () => {
+      mockNotificationsService.deleteOne.mockResolvedValue(undefined);
+
+      const result = await controller.deleteOne('n1', 'user-1');
+
+      expect(mockNotificationsService.deleteOne).toHaveBeenCalledWith('n1', 'user-1');
+      expect(result).toEqual({ success: true, message: 'Notificação excluída' });
+    });
+  });
+
+  describe('findOne', () => {
+    it('busca uma notificação por id escopada ao usuário atual (abertura via push com app frio)', async () => {
+      mockNotificationsService.findOne.mockResolvedValue({ id: 'n1', senderName: 'Sistema TechDriver' });
+
+      const result = await controller.findOne('n1', 'user-1');
+
+      expect(mockNotificationsService.findOne).toHaveBeenCalledWith('n1', 'user-1');
+      expect(result).toEqual({ success: true, data: { id: 'n1', senderName: 'Sistema TechDriver' } });
+    });
+  });
+
+  describe('registerPushToken', () => {
+    it('registra o token de push do motorista logado', async () => {
+      mockNotificationsService.registerPushToken.mockResolvedValue(undefined);
+
+      const result = await controller.registerPushToken({ fcmToken: 'device-token-abc' }, 'user-1');
+
+      expect(mockNotificationsService.registerPushToken).toHaveBeenCalledWith('user-1', 'device-token-abc');
+      expect(result).toEqual({ success: true, message: 'Token de push registrado' });
     });
   });
 

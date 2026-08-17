@@ -5,6 +5,9 @@ import { DriverDocument } from './entities/driver-document.entity';
 import { DriverDocumentType } from './entities/driver-document-type.entity';
 import { DriverDisciplinaryAction } from './entities/driver-disciplinary-action.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
+import { DriverOnlineSession } from './entities/driver-online-session.entity';
+import { DriverBankAccount } from './entities/driver-bank-account.entity';
+import { DriverPixKey } from './entities/driver-pix-key.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { MotoristasService } from './motoristas.service';
 import { MotoristasController } from './motoristas.controller';
@@ -14,10 +17,20 @@ import { DriverDocumentsService } from './driver-documents.service';
 import { DriverDocumentsController } from './driver-documents.controller';
 import { DriverDisciplinaryService } from './driver-disciplinary.service';
 import { DriverDisciplinaryController } from './driver-disciplinary.controller';
+import { DriverPaymentMethodsService } from './driver-payment-methods.service';
+import { DriverPaymentMethodsController } from './driver-payment-methods.controller';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { SiemModule } from '../siem/siem.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Motorista, DriverDocument, DriverDocumentType, DriverDisciplinaryAction, DriverServiceOption, CustomService]), NotificationsModule],
+  imports: [
+    TypeOrmModule.forFeature([
+      Motorista, DriverDocument, DriverDocumentType, DriverDisciplinaryAction, DriverServiceOption,
+      DriverOnlineSession, DriverBankAccount, DriverPixKey, CustomService,
+    ]),
+    NotificationsModule,
+    SiemModule,
+  ],
   // Achado real via teste E2E ao vivo (não pego por nenhum spec — os testes
   // unitários chamam os controllers isolados, sem passar pelo roteador HTTP
   // de verdade): GET /motoristas/:id é uma rota de UM segmento com parâmetro,
@@ -28,8 +41,8 @@ import { NotificationsModule } from '../notifications/notifications.module';
   // chegar no controller certo — 400 "uuid is expected" pra "documentos"/
   // "tipos-documento"/"disciplina" como se fossem um :id inválido. Os
   // sub-controllers (paths mais específicos) precisam vir ANTES.
-  controllers: [DriverDocumentTypesController, DriverDocumentsController, DriverDisciplinaryController, MotoristasController],
-  providers: [MotoristasService, DriverDocumentTypesService, DriverDocumentsService, DriverDisciplinaryService],
+  controllers: [DriverDocumentTypesController, DriverDocumentsController, DriverDisciplinaryController, DriverPaymentMethodsController, MotoristasController],
+  providers: [MotoristasService, DriverDocumentTypesService, DriverDocumentsService, DriverDisciplinaryService, DriverPaymentMethodsService],
   exports: [MotoristasService],
 })
 export class MotoristasModule {}

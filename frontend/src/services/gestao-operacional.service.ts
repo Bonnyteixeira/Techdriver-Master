@@ -14,6 +14,13 @@ export interface ResumoMotorista {
   wallet: Wallet; totalRecebido: number; totalSacado: number; ultimoSaque: string | null;
 }
 
+export interface WalletTransaction {
+  id: string; walletId: string; tenantId: string;
+  type: "CREDITO" | "DEBITO" | "SAQUE" | "ESTORNO" | "COMISSAO" | "ROYALTY";
+  amount: number; balanceAfter: number; status: "PENDENTE" | "CONCLUIDO" | "FALHA" | "CANCELADO";
+  description: string | null; referenceId: string | null; createdAt: string;
+}
+
 export interface ResumoFranquia { saldo: number; receitaTotal: number; repasses: number; royalties: number }
 export interface ResumoMatriz { receitaPlataforma: number; royalties: number; mensalidades: number }
 
@@ -37,6 +44,12 @@ export const carteirasService = {
   async extrato(tenantId?: string, page = 1, limit = 20) {
     const { data } = await api.get("/wallets/transactions", { params: { tenantId, page, limit } });
     return data;
+  },
+  // Extrato de UMA carteira específica (ex.: motoristas/visualizar) — distinto
+  // de extrato() acima, que é o ledger em rede (multi-tenant) do módulo Financeiro.
+  async transacoesCarteira(walletId: string, page = 1, limit = 10) {
+    const { data } = await api.get(`/wallets/${walletId}/transactions`, { params: { page, limit } });
+    return data as { data: WalletTransaction[]; meta: { total: number; page: number; limit: number; totalPages: number } };
   },
   async ajustarSaldo(walletId: string, amount: number, motivo: string) {
     const { data } = await api.post("/wallets/ajustar-saldo", { walletId, amount, motivo });

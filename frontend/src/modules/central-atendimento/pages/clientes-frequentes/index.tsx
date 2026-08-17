@@ -20,10 +20,30 @@ interface FormCliente {
 }
 const FORM_VAZIO: FormCliente = { nome: "", telefone: "", whatsapp: "", observacoes: "" };
 
+// useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
+// lança "Loader must not be called again with different options" se receber
+// uma googleMapsApiKey diferente entre chamadas — por isso EnderecosDoModal só
+// é montado depois que a chave já saiu do estado "carregando" (undefined),
+// nunca antes com "" pra só depois trocar pela chave real.
+const EnderecosDoModal: React.FC<{
+  apiKey: string;
+  enderecoPrincipal: EnderecoState;
+  setEnderecoPrincipal: (v: EnderecoState) => void;
+  enderecoSecundario: EnderecoState;
+  setEnderecoSecundario: (v: EnderecoState) => void;
+}> = ({ apiKey, enderecoPrincipal, setEnderecoPrincipal, enderecoSecundario, setEnderecoSecundario }) => {
+  const { isLoaded } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
+  return (
+    <>
+      <EnderecoCard titulo="Endereço Principal *" descricao="Informe o CEP para completar automaticamente." valor={enderecoPrincipal} onChange={setEnderecoPrincipal} isLoaded={isLoaded} />
+      <EnderecoCard titulo="Endereço Secundário" descricao="Opcional." valor={enderecoSecundario} onChange={setEnderecoSecundario} isLoaded={isLoaded} />
+    </>
+  );
+};
+
 const ClientesFrequentes: React.FC = () => {
   const rede = useRedeVisao();
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
-  const { isLoaded } = useJsApiLoader({ googleMapsApiKey: apiKey ?? "", libraries: GOOGLE_MAPS_LIBRARIES });
 
   const [clientes, setClientes] = useState<ClienteFrequente[]>([]);
   const [atendimentos, setAtendimentos] = useState<AtendimentoManual[]>([]);
@@ -183,8 +203,15 @@ const ClientesFrequentes: React.FC = () => {
               </div>
             </div>
 
-            <EnderecoCard titulo="Endereço Principal *" descricao="Informe o CEP para completar automaticamente." valor={enderecoPrincipal} onChange={setEnderecoPrincipal} isLoaded={isLoaded} />
-            <EnderecoCard titulo="Endereço Secundário" descricao="Opcional." valor={enderecoSecundario} onChange={setEnderecoSecundario} isLoaded={isLoaded} />
+            {apiKey !== undefined && (
+              <EnderecosDoModal
+                apiKey={apiKey ?? ""}
+                enderecoPrincipal={enderecoPrincipal}
+                setEnderecoPrincipal={setEnderecoPrincipal}
+                enderecoSecundario={enderecoSecundario}
+                setEnderecoSecundario={setEnderecoSecundario}
+              />
+            )}
 
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Observações</label>

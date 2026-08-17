@@ -23,9 +23,13 @@ export interface CorridasFrotaMapProps {
   onSelect?: (corrida: Corrida) => void;
 }
 
+// useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
+// lança "Loader must not be called again with different options" se receber
+// uma googleMapsApiKey diferente entre chamadas — por isso quem chama o hook
+// (CorridasFrotaMapCarregado) só é montado depois que a chave já saiu do
+// estado "carregando" (undefined), nunca antes com "" pra só depois trocar.
 const CorridasFrotaMap: React.FC<CorridasFrotaMapProps> = ({ apiKey, corridas, selecionadaId, onSelect }) => {
   const navigate = useNavigate();
-  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey ?? "", libraries: GOOGLE_MAPS_LIBRARIES });
 
   if (apiKey === undefined) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>;
   if (apiKey === null) {
@@ -39,6 +43,12 @@ const CorridasFrotaMap: React.FC<CorridasFrotaMapProps> = ({ apiKey, corridas, s
       </div>
     );
   }
+  return <CorridasFrotaMapCarregado apiKey={apiKey} corridas={corridas} selecionadaId={selecionadaId} onSelect={onSelect} />;
+};
+
+const CorridasFrotaMapCarregado: React.FC<Omit<CorridasFrotaMapProps, "apiKey"> & { apiKey: string }> = ({ apiKey, corridas, selecionadaId, onSelect }) => {
+  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
+
   if (loadError) return <div className="flex h-full items-center justify-center text-sm text-red-300">Não foi possível carregar o Google Maps.</div>;
   if (!isLoaded) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando mapa...</div>;
 

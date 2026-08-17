@@ -89,6 +89,15 @@ function MIcon({ name, color }: { name: string; color: string }) {
           </View>
         </View>
       );
+    case 'lock':
+      return (
+        <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 10, height: 8, borderTopLeftRadius: 5, borderTopRightRadius: 5, borderWidth: bw, borderBottomWidth: 0, borderColor: c, marginBottom: -1 }} />
+          <View style={{ width: 15, height: 11, borderRadius: 3, borderWidth: bw, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: 2, height: 4, backgroundColor: c, borderRadius: 1 }} />
+          </View>
+        </View>
+      );
     case 'globe':
       return (
         <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
@@ -356,6 +365,7 @@ function PassengerMenu({ visible, onClose }: PassengerMenuProps) {
             <MenuItem icon="shield" label="SOS" onPress={() => nav(Routes.PASSENGER_SOS)} />
             <MenuItem icon="globe" label="Alterar idioma" onPress={() => nav(Routes.PASSENGER_LANGUAGE)} />
             <MenuItem icon="palette" label="Aparência" onPress={() => nav(Routes.THEME_SETTINGS)} />
+            <MenuItem icon="lock" label="Segurança" onPress={() => nav(Routes.SECURITY_SETTINGS)} />
             <MenuItem icon="chat" label="Fazer uma reclamação" onPress={() => nav(Routes.PASSENGER_COMPLAINTS)} />
             <MenuItem icon="bag" label="Objetos Perdidos" onPress={() => nav(Routes.PASSENGER_LOST_FOUND)} />
             <MenuItem icon="building" label="Central da Cidade" onPress={() => nav(Routes.PASSENGER_CITY_CENTER)} />

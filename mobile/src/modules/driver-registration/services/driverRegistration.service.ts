@@ -24,6 +24,7 @@ export interface RegisterDriverPayload {
   contractId: string;
   contractAccepted: boolean;
   billingPlanId: string;
+  referralCode?: string;
 }
 
 export const driverRegistrationService = {
@@ -101,6 +102,7 @@ export const driverRegistrationService = {
       contractId: payload.contractId,
       contractAccepted: payload.contractAccepted,
       billingPlanId: payload.billingPlanId,
+      referralCode: payload.referralCode?.trim() ? payload.referralCode.trim().toUpperCase() : undefined,
     };
 
     const { data } = await api.post(Endpoints.DRIVER_REGISTER, body);

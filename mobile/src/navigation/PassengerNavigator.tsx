@@ -33,6 +33,7 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_DELETE_ACCOUNT} getComponent={() => require('@modules/passenger/account/DeleteAccountScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_LOGOUT} getComponent={() => require('@modules/passenger/account/LogoutScreen').default} />
       <Stack.Screen name={Routes.THEME_SETTINGS} getComponent={() => require('@modules/settings/ThemeSettingsScreen').default} />
+      <Stack.Screen name={Routes.SECURITY_SETTINGS} getComponent={() => require('@modules/settings/SecuritySettingsScreen').default} />
     </Stack.Navigator>
   );
 }

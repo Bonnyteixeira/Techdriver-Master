@@ -23,9 +23,14 @@ export interface RiscoMonitoramentoMapProps {
   camadas: { corridas: boolean; panico: boolean; ocorrencias: boolean; areasRisco: boolean };
 }
 
-const RiscoMonitoramentoMap: React.FC<RiscoMonitoramentoMapProps> = ({ apiKey, corridas, panicos, ocorrencias, areasRisco, camadas }) => {
+// useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
+// lança "Loader must not be called again with different options" se receber
+// uma googleMapsApiKey diferente entre chamadas — por isso quem chama o hook
+// (RiscoMonitoramentoMapCarregado) só é montado depois que a chave já saiu do
+// estado "carregando" (undefined), nunca antes com "" pra só depois trocar.
+const RiscoMonitoramentoMap: React.FC<RiscoMonitoramentoMapProps> = (props) => {
   const navigate = useNavigate();
-  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey ?? "", libraries: GOOGLE_MAPS_LIBRARIES });
+  const { apiKey } = props;
 
   if (apiKey === undefined) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>;
   if (apiKey === null) {
@@ -39,6 +44,12 @@ const RiscoMonitoramentoMap: React.FC<RiscoMonitoramentoMapProps> = ({ apiKey, c
       </div>
     );
   }
+  return <RiscoMonitoramentoMapCarregado {...props} apiKey={apiKey} />;
+};
+
+const RiscoMonitoramentoMapCarregado: React.FC<Omit<RiscoMonitoramentoMapProps, "apiKey"> & { apiKey: string }> = ({ apiKey, corridas, panicos, ocorrencias, areasRisco, camadas }) => {
+  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
+
   if (loadError) return <div className="flex h-full items-center justify-center text-sm text-red-300">Não foi possível carregar o Google Maps.</div>;
   if (!isLoaded) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando mapa...</div>;
 

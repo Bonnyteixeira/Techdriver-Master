@@ -11,6 +11,8 @@ export type AuthUser = {
   avatarUrl?: string;
   franchiseId?: string;
   driverStatus?: 'under_review' | 'approved' | 'rejected' | 'blocked';
+  biometricEnabled?: boolean;
+  lastBiometricLoginAt?: string | null;
 };
 
 export type AuthTokens = {
@@ -42,4 +44,16 @@ export type AuthContextValue = {
   login: (payload: LoginPayload) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  // Biometria — camada opcional sobre a sessão já autenticada (ver AppNavigator).
+  // biometricEnabled: lido do SecureStore no boot, é a preferência do usuário
+  // neste aparelho. biometricUnlocked: estado só de sessão (nunca persistido),
+  // vira true quando a tela biométrica confirma a identidade nesta abertura do
+  // app — reseta a cada novo boot, então o usuário sempre precisa confirmar de
+  // novo depois de fechar o app.
+  biometricEnabled: boolean;
+  biometricUnlocked: boolean;
+  setBiometricEnabledLocal: (enabled: boolean) => void;
+  confirmBiometricUnlock: () => void;
+  justLoggedIn: boolean;
+  consumeJustLoggedIn: () => void;
 };

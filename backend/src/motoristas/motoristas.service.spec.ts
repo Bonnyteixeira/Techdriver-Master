@@ -2,8 +2,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { MotoristasService } from './motoristas.service';
-import { Motorista, MotoristaSatus } from './entities/motorista.entity';
+import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
+import { DriverOnlineSession } from './entities/driver-online-session.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { EmailService } from '../email/email.service';
 import { LgpdService } from '../lgpd/lgpd.service';
@@ -56,6 +57,24 @@ const mockRepo = {
 const mockDriverServiceOptionRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockCustomServiceRepo = { findBy: jest.fn().mockResolvedValue([]) };
 
+const onlineSessionQbMock: any = {
+  where: jest.fn(),
+  andWhere: jest.fn(),
+  select: jest.fn(),
+  setParameters: jest.fn(),
+  getRawOne: jest.fn(),
+};
+Object.values(onlineSessionQbMock).forEach((fn: any) => {
+  if (typeof fn === 'function' && fn !== onlineSessionQbMock.getRawOne) fn.mockReturnValue(onlineSessionQbMock);
+});
+const mockOnlineSessionRepo = {
+  create: jest.fn((data) => data),
+  save: jest.fn().mockResolvedValue({}),
+  findOne: jest.fn(),
+  update: jest.fn(),
+  createQueryBuilder: jest.fn().mockReturnValue(onlineSessionQbMock),
+};
+
 describe('MotoristasService', () => {
   let service: MotoristasService;
 
@@ -66,6 +85,7 @@ describe('MotoristasService', () => {
         { provide: getRepositoryToken(Motorista), useValue: mockRepo },
         { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
         { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
+        { provide: getRepositoryToken(DriverOnlineSession), useValue: mockOnlineSessionRepo },
         { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn() } },
         { provide: LgpdService, useValue: { recordConsent: jest.fn() } },
         { provide: AuditLogsService, useValue: { log: jest.fn(), findAll: jest.fn() } },
@@ -80,6 +100,12 @@ describe('MotoristasService', () => {
     Object.values(qbMock).forEach((fn: any) => {
       if (typeof fn === 'function') fn.mockReturnValue(qbMock);
     });
+    mockOnlineSessionRepo.createQueryBuilder.mockReturnValue(onlineSessionQbMock);
+    Object.values(onlineSessionQbMock).forEach((fn: any) => {
+      if (typeof fn === 'function' && fn !== onlineSessionQbMock.getRawOne) fn.mockReturnValue(onlineSessionQbMock);
+    });
+    mockOnlineSessionRepo.create.mockImplementation((data) => data);
+    mockOnlineSessionRepo.save.mockResolvedValue({});
   });
 
   // ────────────────────────────────────────────
@@ -252,6 +278,55 @@ describe('MotoristasService', () => {
     it('lança ForbiddenException quando o motorista pertence a outro tenant', async () => {
       mockRepo.findOne.mockResolvedValue(mockMotorista);
       await expect(service.block('motorista-uuid-1', 'x', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('setOnlineStatus', () => {
+    it('abre uma sessão nova quando o motorista estava OFFLINE e vai para ONLINE', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, onlineStatus: MotoristaOnlineStatus.OFFLINE });
+      mockRepo.update.mockResolvedValue(undefined);
+      await service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.ONLINE, tenantAdmin);
+      expect(mockOnlineSessionRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ tenantId: 'tenant-1', motoristaId: 'motorista-uuid-1', iniciadoAt: expect.any(Date) }),
+      );
+      expect(mockOnlineSessionRepo.save).toHaveBeenCalled();
+      expect(mockOnlineSessionRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it('fecha a sessão em aberto quando o motorista estava ONLINE e vai para OFFLINE', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, onlineStatus: MotoristaOnlineStatus.ONLINE });
+      mockRepo.update.mockResolvedValue(undefined);
+      mockOnlineSessionRepo.findOne.mockResolvedValue({ id: 'sessao-1', finalizadoAt: null });
+      await service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.OFFLINE, tenantAdmin);
+      expect(mockOnlineSessionRepo.update).toHaveBeenCalledWith('sessao-1', { finalizadoAt: expect.any(Date) });
+      expect(mockOnlineSessionRepo.create).not.toHaveBeenCalled();
+    });
+
+    it('não abre nem fecha sessão na transição ONLINE ⇄ BUSY', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, onlineStatus: MotoristaOnlineStatus.ONLINE });
+      mockRepo.update.mockResolvedValue(undefined);
+      await service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.BUSY, tenantAdmin);
+      expect(mockOnlineSessionRepo.create).not.toHaveBeenCalled();
+      expect(mockOnlineSessionRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it('lança ForbiddenException quando o motorista pertence a outro tenant', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, onlineStatus: MotoristaOnlineStatus.OFFLINE });
+      await expect(service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.ONLINE, otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('somaTempoOnline', () => {
+    it('converte a soma em segundos retornada pelo banco para minutos', async () => {
+      onlineSessionQbMock.getRawOne.mockResolvedValue({ segundos: '7200' });
+      const minutos = await service.somaTempoOnline('motorista-uuid-1', new Date('2026-01-01'), new Date('2026-01-02'));
+      expect(minutos).toBe(120);
+    });
+
+    it('retorna 0 quando não há sessões', async () => {
+      onlineSessionQbMock.getRawOne.mockResolvedValue({ segundos: '0' });
+      const minutos = await service.somaTempoOnline('motorista-uuid-1');
+      expect(minutos).toBe(0);
     });
   });
 

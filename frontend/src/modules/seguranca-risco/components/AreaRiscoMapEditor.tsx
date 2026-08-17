@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, ExternalLink, Eraser } from "lucide-react";
-import { Circle, DrawingManager, GoogleMap, useJsApiLoader } from "@react-google-maps/api";
+import { Circle, GoogleMap, Marker, useJsApiLoader } from "@react-google-maps/api";
 import { GOOGLE_MAPS_LIBRARIES } from "../../../lib/googleMapsLibraries";
 import { AreaRisco, NivelRisco } from "../../../services/seguranca-risco-mock.service";
 
@@ -21,21 +21,14 @@ export interface AreaRiscoMapEditorProps {
   onClear: () => void;
 }
 
-const AreaRiscoMapEditor: React.FC<AreaRiscoMapEditorProps> = ({ apiKey, center, nivel, centro, raioMetros, outrasAreas = [], onChangeCirculo, onClear }) => {
+// useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
+// lança "Loader must not be called again with different options" se receber
+// uma googleMapsApiKey diferente entre chamadas — por isso quem chama o hook
+// (AreaRiscoMapEditorCarregado) só é montado depois que a chave já saiu do
+// estado "carregando" (undefined), nunca antes com "" pra só depois trocar.
+const AreaRiscoMapEditor: React.FC<AreaRiscoMapEditorProps> = (props) => {
   const navigate = useNavigate();
-  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey ?? "", libraries: GOOGLE_MAPS_LIBRARIES });
-  const circleRef = useRef<google.maps.Circle | null>(null);
-  const [raioKm, setRaioKm] = useState(0);
-
-  useEffect(() => setRaioKm(raioMetros / 1000), [raioMetros]);
-
-  const emitCircleChange = () => {
-    const circle = circleRef.current;
-    if (!circle) return;
-    const c = circle.getCenter();
-    if (!c) return;
-    onChangeCirculo({ lat: c.lat(), lng: c.lng() }, circle.getRadius());
-  };
+  const { apiKey } = props;
 
   if (apiKey === undefined) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando configurações...</div>;
   if (apiKey === null) {
@@ -49,6 +42,49 @@ const AreaRiscoMapEditor: React.FC<AreaRiscoMapEditorProps> = ({ apiKey, center,
       </div>
     );
   }
+  return <AreaRiscoMapEditorCarregado {...props} apiKey={apiKey} />;
+};
+
+const AreaRiscoMapEditorCarregado: React.FC<Omit<AreaRiscoMapEditorProps, "apiKey"> & { apiKey: string }> = ({ apiKey, center, nivel, centro, raioMetros, outrasAreas = [], onChangeCirculo, onClear }) => {
+  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
+  const circleRef = useRef<google.maps.Circle | null>(null);
+  const [raioKm, setRaioKm] = useState(0);
+
+  // A Maps JavaScript API removeu de vez o DrawingManager na v3.65 (ver
+  // CercaMapEditor.tsx pelo mesmo achado) — sem substituto oficial do Google,
+  // o desenho vira clique-a-clique manual: primeiro clique define o centro,
+  // segundo clique define o raio pela distância até o ponto clicado.
+  const [draftCentro, setDraftCentro] = useState<{ lat: number; lng: number } | null>(null);
+
+  useEffect(() => setDraftCentro(null), [centro]);
+
+  const handleMapClick = (e: google.maps.MapMouseEvent) => {
+    if (centro) return;
+    const lat = e.latLng?.lat();
+    const lng = e.latLng?.lng();
+    if (lat == null || lng == null) return;
+    if (!draftCentro) {
+      setDraftCentro({ lat, lng });
+    } else {
+      const raio = google.maps.geometry.spherical.computeDistanceBetween(
+        new google.maps.LatLng(draftCentro.lat, draftCentro.lng),
+        new google.maps.LatLng(lat, lng)
+      );
+      onChangeCirculo(draftCentro, Math.max(raio, 10));
+      setDraftCentro(null);
+    }
+  };
+
+  useEffect(() => setRaioKm(raioMetros / 1000), [raioMetros]);
+
+  const emitCircleChange = () => {
+    const circle = circleRef.current;
+    if (!circle) return;
+    const c = circle.getCenter();
+    if (!c) return;
+    onChangeCirculo({ lat: c.lat(), lng: c.lng() }, circle.getRadius());
+  };
+
   if (loadError) return <div className="flex h-full items-center justify-center text-sm text-red-300">Não foi possível carregar o Google Maps.</div>;
   if (!isLoaded) return <div className="flex h-full items-center justify-center text-sm text-neutral-400">Carregando mapa...</div>;
 
@@ -57,7 +93,13 @@ const AreaRiscoMapEditor: React.FC<AreaRiscoMapEditorProps> = ({ apiKey, center,
 
   return (
     <div className="relative h-full w-full">
-      <GoogleMap mapContainerStyle={MAP_CONTAINER_STYLE} center={centro ?? center} zoom={centro ? 14 : 12} options={MAP_OPTIONS}>
+      <GoogleMap
+        mapContainerStyle={MAP_CONTAINER_STYLE}
+        center={centro ?? center}
+        zoom={centro ? 14 : 12}
+        options={{ ...MAP_OPTIONS, draggableCursor: !centro ? "crosshair" : undefined }}
+        onClick={handleMapClick}
+      >
         {outrasAreas.map((a) => (
           <Circle key={a.id} center={{ lat: a.centroLat, lng: a.centroLng }} radius={a.raioMetros} options={{ fillColor: NIVEL_COR[a.nivel], fillOpacity: 0.12, strokeColor: NIVEL_COR[a.nivel], strokeWeight: 1, clickable: false }} />
         ))}
@@ -75,17 +117,19 @@ const AreaRiscoMapEditor: React.FC<AreaRiscoMapEditorProps> = ({ apiKey, center,
           />
         )}
 
-        {!centro && (
-          <DrawingManager
-            options={{ drawingControl: false, drawingMode: google.maps.drawing.OverlayType.CIRCLE, circleOptions: { ...shapeOptions, editable: true, draggable: true } }}
-            onCircleComplete={(circle) => {
-              const c = circle.getCenter();
-              if (c) onChangeCirculo({ lat: c.lat(), lng: c.lng() }, circle.getRadius());
-              circle.setMap(null);
-            }}
+        {!centro && draftCentro && (
+          <Marker
+            position={draftCentro}
+            icon={{ path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: cor, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 1.5 }}
           />
         )}
       </GoogleMap>
+
+      {!centro && (
+        <div className="absolute left-3 top-3 rounded-xl border border-neutral-800 bg-neutral-950/95 px-3.5 py-2.5 text-xs text-neutral-300 shadow-lg backdrop-blur">
+          {draftCentro ? "Clique novamente para definir o raio." : "Clique no mapa para definir o centro da área."}
+        </div>
+      )}
 
       {centro && (
         <div className="absolute bottom-3 left-3 rounded-xl border border-neutral-800 bg-neutral-950/95 px-4 py-2.5 shadow-lg backdrop-blur">

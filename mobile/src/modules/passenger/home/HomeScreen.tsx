@@ -8,40 +8,8 @@ import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAppStore } from '@store/app.store';
 import PassengerMenu from './PassengerMenu';
-
-// ─── Simulated map ────────────────────────────────────────────────────────────
-function MapBackground() {
-  const { colors } = useTheme();
-  const map = StyleSheet.create({
-    base: { flex: 1, backgroundColor: colors.mapBg },
-    road: { position: 'absolute', height: 1.5, backgroundColor: 'rgba(255,255,255,0.12)' },
-    roadWide: { position: 'absolute', height: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
-    carDot: { position: 'absolute', width: 7, height: 7, borderRadius: 3.5, backgroundColor: 'rgba(0,212,232,0.55)' },
-    dotOuter: { position: 'absolute', top: '40%', left: '50%', marginLeft: -22, marginTop: -22, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,130,255,0.18)', alignItems: 'center', justifyContent: 'center' },
-    dotMid: { width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,130,255,0.35)', alignItems: 'center', justifyContent: 'center' },
-    dotInner: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#ffffff' },
-  });
-  return (
-    <View style={StyleSheet.absoluteFill}>
-      <View style={map.base}>
-        <View style={[map.road, { top: '22%', width: '180%', left: '-40%', transform: [{ rotate: '-10deg' }] }]} />
-        <View style={[map.roadWide, { top: '40%', width: '180%', left: '-40%', transform: [{ rotate: '6deg' }] }]} />
-        <View style={[map.road, { top: '58%', width: '100%' }]} />
-        <View style={[map.road, { top: 0, bottom: 0, left: '32%', width: 1.5, height: '100%', transform: [{ rotate: '8deg' }] }]} />
-        <View style={[map.roadWide, { top: 0, bottom: 0, left: '62%', width: 2.5, height: '100%', transform: [{ rotate: '-4deg' }] }]} />
-        <View style={[map.road, { top: 0, bottom: 0, left: '82%', width: 1, height: '100%', transform: [{ rotate: '3deg' }] }]} />
-        <View style={[map.carDot, { top: '36%', left: '45%' }]} />
-        <View style={[map.carDot, { top: '50%', left: '25%' }]} />
-        <View style={[map.carDot, { top: '42%', left: '68%' }]} />
-        <View style={map.dotOuter}>
-          <View style={map.dotMid}>
-            <View style={map.dotInner} />
-          </View>
-        </View>
-      </View>
-    </View>
-  );
-}
+import HomeMap from './HomeMap';
+import BiometricActivationModal from '@modules/auth/biometric/BiometricActivationModal';
 
 // ─── Icon helpers ─────────────────────────────────────────────────────────────
 function HamburgerIcon() {
@@ -365,7 +333,7 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      <MapBackground />
+      <HomeMap />
 
       {/* ── Top bar ── */}
       <SafeAreaView edges={['top']} style={styles.topBarWrap}>
@@ -507,7 +475,7 @@ export default function HomeScreen() {
       </View>
 
       <PassengerMenu visible={menuOpen} onClose={closeMenu} />
-
+      <BiometricActivationModal />
 
     </View>
   );

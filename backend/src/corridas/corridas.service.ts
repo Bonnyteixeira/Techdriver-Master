@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { Corrida, CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
@@ -29,6 +29,7 @@ import { WalletOwnerType } from '../wallets/entities/wallet.entity';
 import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
 import { OperationalRulesService } from '../operational-rules/operational-rules.service';
 import { SettingsService } from '../settings/settings.service';
+import { MotoristasService } from '../motoristas/motoristas.service';
 
 // Split 2 — estimativa de velocidade média urbana pra converter distância
 // (haversine, sem roteamento real — mesma técnica já usada em
@@ -39,6 +40,31 @@ const VELOCIDADE_MEDIA_URBANA_KMH = 30;
 const kmParaMinutos = (km: number) => Math.round((km / VELOCIDADE_MEDIA_URBANA_KMH) * 60);
 
 const DIAS_SEMANA_ISO = ['', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
+
+// Filtros do Histórico do Motorista (GET /corridas/minhas e
+// .../minhas/resumo-periodo) — busca inteligente + filtros avançados da tela
+// reescrita. `periodo` só é usado quando `dataInicial`/`dataFinal` não vêm
+// (ver CorridasService.resolveDateRange) — "Personalizado" no app sempre
+// manda data explícita.
+export interface MinhasFiltros {
+  status?: CorridaStatus;
+  categoriaId?: string;
+  periodo?: 'hoje' | 'semana' | 'mes';
+  dataInicial?: string;
+  dataFinal?: string;
+  search?: string;
+}
+
+// Rótulo pro "cancelada por" da notificação ao motorista — mesmo conjunto de
+// valores já usado como label em analytics.service.ts, só reaproveitado aqui.
+const CANCELAMENTO_MOTIVO_LABEL: Record<CancelamentoMotivo, string> = {
+  [CancelamentoMotivo.PASSAGEIRO_CANCELOU]: 'Passageiro',
+  [CancelamentoMotivo.MOTORISTA_CANCELOU]: 'Motorista',
+  [CancelamentoMotivo.TEMPO_ESGOTADO]: 'Tempo esgotado',
+  [CancelamentoMotivo.PROBLEMA_TECNICO]: 'Problema técnico',
+  [CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO]: 'Motorista não encontrado',
+  [CancelamentoMotivo.PASSAGEIRO_AUSENTE]: 'Passageiro ausente',
+};
 
 // Split 2 — badge "Cliente Frequente" no Card de Oferta de Corrida. Limiar de
 // negócio simples e documentado — nunca fabricado por corrida, sempre lido
@@ -137,6 +163,7 @@ export class CorridasService {
     private readonly walletsService: WalletsService,
     private readonly operationalRulesService: OperationalRulesService,
     private readonly settingsService: SettingsService,
+    private readonly motoristasService: MotoristasService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -205,6 +232,359 @@ export class CorridasService {
     return corrida;
   }
 
+  // Menu do Motorista — Histórico/Detalhes. Corrida não tem relations do
+  // TypeORM (nenhum @ManyToOne) — o Card de Oferta/Aceita já resolve
+  // passageiro/categoria manualmente pro mesmo fim (ver getOfertaPendente/
+  // getCorridaAceita); aqui é a versão enxuta pra lista/detalhe histórico,
+  // sem recalcular financeiro (já persistido em valorTotal/valorMotorista) —
+  // busca em lote pra não virar N+1 numa lista paginada.
+  private async enrichComPassageiroECategoria(corridas: Corrida[]) {
+    const passageiroIds = [...new Set(corridas.map((c) => c.passageiroId).filter(Boolean))];
+    const categoriaIds = [...new Set(corridas.map((c) => c.categoriaId).filter(Boolean))] as string[];
+    const servicoIds = [...new Set(corridas.flatMap((c) => c.serviceOptionIds ?? []))] as string[];
+
+    const [passageiros, categorias, servicos] = await Promise.all([
+      passageiroIds.length ? this.passageirosRepository.find({ where: { id: In(passageiroIds) } }) : Promise.resolve([]),
+      categoriaIds.length ? this.serviceCategoriesRepository.find({ where: { id: In(categoriaIds) } }) : Promise.resolve([]),
+      servicoIds.length ? this.customServicesRepository.find({ where: { id: In(servicoIds) } }) : Promise.resolve([]),
+    ]);
+    const passageiroMap = new Map(passageiros.map((p) => [p.id, p.name]));
+    const categoriaMap = new Map(categorias.map((c) => [c.id, c.name]));
+    const servicoMap = new Map(servicos.map((s) => [s.id, { nome: s.nome, icone: s.icone }]));
+
+    return corridas.map((c) => ({
+      ...c,
+      passageiroNome: passageiroMap.get(c.passageiroId) ?? null,
+      categoriaNome: c.categoriaId ? (categoriaMap.get(c.categoriaId) ?? null) : null,
+      // `servicos` traz o ícone real do catálogo (Painel Master —
+      // custom-services.icone) pro app renderizar via ServiceIcon, nunca um
+      // placeholder (BR-HIST-004). `servicosNomes` mantido por compat.
+      servicos: (c.serviceOptionIds ?? [])
+        .map((sid) => {
+          const s = servicoMap.get(sid);
+          return s ? { id: sid, nome: s.nome, icone: s.icone } : null;
+        })
+        .filter((s): s is { id: string; nome: string; icone: string } => !!s),
+      servicosNomes: (c.serviceOptionIds ?? []).map((sid) => servicoMap.get(sid)?.nome).filter((n): n is string => !!n),
+    }));
+  }
+
+  // Menu do Motorista — Histórico. GET /corridas/:id não tem @Roles (todo
+  // usuário autenticado do tenant pode consultar), então pra um DRIVER só
+  // dá acesso à PRÓPRIA corrida (senão qualquer motorista logado conseguiria
+  // ler corrida de outro só sabendo o ID). Mesmo padrão de resolução +
+  // checagem de dono já usado em avaliarComoMotorista()/recusarComoMotorista().
+  async findOneComoMotorista(id: string, userId: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+    const corrida = await this.findOne(id);
+    if (corrida.motoristaId !== motorista.id) {
+      throw new ForbiddenException('Esta corrida não pertence ao motorista autenticado');
+    }
+    const [enriquecida] = await this.enrichComPassageiroECategoria([corrida]);
+    return enriquecida;
+  }
+
+  // Menu do Motorista — Histórico (GET /corridas/minhas e .../resumo-periodo,
+  // busca inteligente + filtros avançados). `buildMinhasQuery` é a base
+  // compartilhada pelas duas rotas — nunca confia em tenantId/motoristaId
+  // vindo do cliente (resolvido sempre a partir do JWT), diferente de
+  // GET /corridas?motoristaId=, que é só pra chamada administrativa.
+  private periodRanges(now = new Date()): { hoje: Date; semana: Date; mes: Date } {
+    const hoje = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diaSemanaISO = now.getDay() === 0 ? 7 : now.getDay(); // segunda=1 .. domingo=7
+    const semana = new Date(hoje);
+    semana.setDate(hoje.getDate() - (diaSemanaISO - 1));
+    const mes = new Date(now.getFullYear(), now.getMonth(), 1);
+    return { hoje, semana, mes };
+  }
+
+  private resolveDateRange(filtros: MinhasFiltros): { desde?: Date; ate?: Date } {
+    if (filtros.dataInicial || filtros.dataFinal) {
+      return {
+        desde: filtros.dataInicial ? new Date(filtros.dataInicial) : undefined,
+        ate: filtros.dataFinal ? new Date(filtros.dataFinal) : undefined,
+      };
+    }
+    if (filtros.periodo) {
+      const ranges = this.periodRanges();
+      return { desde: ranges[filtros.periodo] };
+    }
+    return {};
+  }
+
+  // Busca (BR-HIST-006) cobre passageiro/endereço/data/código — código da
+  // corrida é o próprio `id` (não existe campo dedicado no schema). Data é
+  // coberta pelos filtros de período/intervalo, não pela busca textual.
+  private buildMinhasQuery(motorista: Motorista, filtros: MinhasFiltros): SelectQueryBuilder<Corrida> {
+    const query = this.corridasRepository.createQueryBuilder('c')
+      .where('c.tenant_id = :tenantId', { tenantId: motorista.tenantId })
+      .andWhere('c.motorista_id = :motoristaId', { motoristaId: motorista.id });
+
+    if (filtros.status) query.andWhere('c.status = :status', { status: filtros.status });
+    if (filtros.categoriaId) query.andWhere('c.categoria_id = :categoriaId', { categoriaId: filtros.categoriaId });
+
+    const { desde, ate } = this.resolveDateRange(filtros);
+    if (desde) query.andWhere('COALESCE(c.finalizado_at, c.cancelado_at, c.created_at) >= :desde', { desde });
+    if (ate) query.andWhere('COALESCE(c.finalizado_at, c.cancelado_at, c.created_at) <= :ate', { ate });
+
+    if (filtros.search?.trim()) {
+      const termo = `%${filtros.search.trim()}%`;
+      // Data fica de fora da busca textual (coberta pelos chips de período/
+      // intervalo, que são o mecanismo real pra filtrar por data — um ILIKE
+      // sobre timestamp exigiria supor um formato de digitação específico).
+      query.andWhere(new Brackets((qb) => {
+        qb.where('c.origem_endereco ILIKE :termo', { termo })
+          .orWhere('c.destino_endereco ILIKE :termo', { termo })
+          .orWhere('CAST(c.id AS TEXT) ILIKE :termo', { termo })
+          .orWhere('c.passageiro_id IN (SELECT id FROM passageiros WHERE name ILIKE :termo)', { termo })
+          .orWhere('c.categoria_id IN (SELECT id FROM service_categories WHERE name ILIKE :termo)', { termo });
+      }));
+    }
+
+    return query;
+  }
+
+  // Usado por comparativoSemana() (Menu do Motorista — Ganhos, mais abaixo) —
+  // não relacionado ao resumo do Histórico (getResumoFiltradoComoMotorista).
+  private async somaPeriodo(motoristaId: string, desde: Date): Promise<{ corridas: number; ganho: number }> {
+    const row = await this.corridasRepository.createQueryBuilder('c')
+      .where('c.motorista_id = :motoristaId', { motoristaId })
+      .andWhere('c.status = :status', { status: CorridaStatus.FINALIZADA })
+      .andWhere('c.finalizado_at >= :desde', { desde })
+      .select('COUNT(*)', 'corridas')
+      .addSelect('COALESCE(SUM(c.valor_motorista), 0)', 'ganho')
+      .getRawOne<{ corridas: string; ganho: string }>();
+    return { corridas: Number(row?.corridas ?? 0), ganho: Number(row?.ganho ?? 0) };
+  }
+
+  private async resolveMotoristaPeloUsuario(userId: string): Promise<Motorista> {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+    return motorista;
+  }
+
+  async findMinhas(userId: string, filtros: MinhasFiltros, page = 1, limit = 20) {
+    const motorista = await this.resolveMotoristaPeloUsuario(userId);
+    const query = this.buildMinhasQuery(motorista, filtros);
+    const total = await query.getCount();
+    const rows = await query
+      .orderBy('c.created_at', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getMany();
+    const data = await this.enrichComPassageiroECategoria(rows);
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+  }
+
+  // Resumo financeiro do Histórico — agregação ao vivo sobre exatamente o
+  // mesmo conjunto filtrado da lista (mesmos filtros de `findMinhas`), sem
+  // tabela/snapshot novo (mesmo espírito de operational-dashboard).
+  // `corridas` conta tudo que bate o filtro; `ganho`/`km` somam só
+  // FINALIZADA (BR-HIST-003 — cancelada não tem valor final);
+  // `tempoOnlineMinutos` vem de DriverOnlineSession (MotoristasService) e
+  // ignora status/categoria/busca — é uma métrica de disponibilidade do
+  // motorista no período, não por corrida.
+  async getResumoFiltradoComoMotorista(userId: string, filtros: MinhasFiltros) {
+    const motorista = await this.resolveMotoristaPeloUsuario(userId);
+    const row = await this.buildMinhasQuery(motorista, filtros)
+      .select('COUNT(*)', 'corridas')
+      .addSelect('COALESCE(SUM(CASE WHEN c.status = :statusFinalizada THEN c.valor_motorista ELSE 0 END), 0)', 'ganho')
+      .addSelect('COALESCE(SUM(CASE WHEN c.status = :statusFinalizada THEN c.distancia_km ELSE 0 END), 0)', 'km')
+      .setParameter('statusFinalizada', CorridaStatus.FINALIZADA)
+      .getRawOne<{ corridas: string; ganho: string; km: string }>();
+
+    const { desde, ate } = this.resolveDateRange(filtros);
+    const tempoOnlineMinutos = await this.motoristasService.somaTempoOnline(motorista.id, desde, ate);
+
+    return {
+      corridas: Number(row?.corridas ?? 0),
+      ganho: Number(row?.ganho ?? 0),
+      km: Number(row?.km ?? 0),
+      tempoOnlineMinutos,
+    };
+  }
+
+  // ─── Menu do Motorista — Ganhos ─────────────────────────────────────────
+  // Agregação ao vivo (sem tabela/snapshot novo, sem cron) sobre `corridas`
+  // já finalizadas. Horas Online, Ganho por Hora e Taxa de Aceitação ficam
+  // de fora por decisão de produto — não existe rastreamento de sessão
+  // online/offline nem log de convocação/recusa por motorista hoje (recusar()
+  // só remove o id de `motoristas_convocados`, sem deixar rastro), então não
+  // há dado real pra essas 3 métricas ainda.
+  private async somaPeriodoEntre(motoristaId: string, desde: Date, ate: Date): Promise<{ ganho: number }> {
+    const row = await this.corridasRepository.createQueryBuilder('c')
+      .where('c.motorista_id = :motoristaId', { motoristaId })
+      .andWhere('c.status = :status', { status: CorridaStatus.FINALIZADA })
+      .andWhere('c.finalizado_at >= :desde AND c.finalizado_at < :ate', { desde, ate })
+      .select('COALESCE(SUM(c.valor_motorista), 0)', 'ganho')
+      .getRawOne<{ ganho: string }>();
+    return { ganho: Number(row?.ganho ?? 0) };
+  }
+
+  private async resumoGanhosPeriodo(motoristaId: string, desde: Date): Promise<{ corridas: number; ganho: number; km: number }> {
+    const row = await this.corridasRepository.createQueryBuilder('c')
+      .where('c.motorista_id = :motoristaId', { motoristaId })
+      .andWhere('c.status = :status', { status: CorridaStatus.FINALIZADA })
+      .andWhere('c.finalizado_at >= :desde', { desde })
+      .select('COUNT(*)', 'corridas')
+      .addSelect('COALESCE(SUM(c.valor_motorista), 0)', 'ganho')
+      .addSelect('COALESCE(SUM(c.distancia_km), 0)', 'km')
+      .getRawOne<{ corridas: string; ganho: string; km: string }>();
+    return { corridas: Number(row?.corridas ?? 0), ganho: Number(row?.ganho ?? 0), km: Number(row?.km ?? 0) };
+  }
+
+  private async ganhoPorCategoria(motoristaId: string, desde: Date) {
+    const rows: { categoriaId: string; total: string; corridas: string }[] = await this.corridasRepository.createQueryBuilder('c')
+      .where('c.motorista_id = :motoristaId', { motoristaId })
+      .andWhere('c.status = :status', { status: CorridaStatus.FINALIZADA })
+      .andWhere('c.finalizado_at >= :desde', { desde })
+      .andWhere('c.categoria_id IS NOT NULL')
+      .select('c.categoria_id', 'categoriaId')
+      .addSelect('COALESCE(SUM(c.valor_motorista), 0)', 'total')
+      .addSelect('COUNT(*)', 'corridas')
+      .groupBy('c.categoria_id')
+      .getRawMany();
+    if (rows.length === 0) return [];
+
+    const categorias = await this.serviceCategoriesRepository.find({ where: { id: In(rows.map((r) => r.categoriaId)) } });
+    const nomeMap = new Map(categorias.map((c) => [c.id, c.name]));
+    const totalGeral = rows.reduce((acc, r) => acc + Number(r.total), 0) || 1;
+    return rows
+      .map((r) => ({
+        categoriaId: r.categoriaId, nome: nomeMap.get(r.categoriaId) ?? 'Outra',
+        total: Number(r.total), corridas: Number(r.corridas),
+        pct: +((Number(r.total) / totalGeral) * 100).toFixed(1),
+      }))
+      .sort((a, b) => b.total - a.total);
+  }
+
+  // Um serviço personalizado não tem preço próprio dentro da corrida (só
+  // `valorTotal` agregado) — quando uma corrida combina mais de um serviço, o
+  // valor aparece integralmente em cada um (overlap real, não erro); é "ganho
+  // de corridas que incluíram X", não uma divisão exata por serviço.
+  private async ganhoPorServico(motoristaId: string, desde: Date) {
+    const rows: { servico_id: string; total: string; corridas: string }[] = await this.corridasRepository.manager.query(
+      `SELECT elem AS servico_id, COALESCE(SUM(c.valor_motorista),0) AS total, COUNT(*) AS corridas
+       FROM corridas c, LATERAL jsonb_array_elements_text(c.service_option_ids) AS elem
+       WHERE c.motorista_id = $1 AND c.status = 'FINALIZADA' AND c.finalizado_at >= $2
+         AND c.service_option_ids IS NOT NULL AND jsonb_array_length(c.service_option_ids) > 0
+       GROUP BY elem`,
+      [motoristaId, desde],
+    );
+    if (rows.length === 0) return [];
+
+    const servicos = await this.customServicesRepository.find({ where: { id: In(rows.map((r) => r.servico_id)) } });
+    const nomeMap = new Map(servicos.map((s) => [s.id, s.nome]));
+    return rows
+      .map((r) => ({
+        servicoId: r.servico_id, nome: nomeMap.get(r.servico_id) ?? 'Outro',
+        total: Number(r.total), corridas: Number(r.corridas),
+      }))
+      .sort((a, b) => b.total - a.total);
+  }
+
+  private async serieGanhos(motoristaId: string, period: 'today' | 'week' | 'month', desde: Date) {
+    if (period === 'today') {
+      const rows: { bucket: string; total: string }[] = await this.corridasRepository.manager.query(
+        `SELECT EXTRACT(HOUR FROM finalizado_at)::int AS bucket, COALESCE(SUM(valor_motorista),0) AS total
+         FROM corridas WHERE motorista_id = $1 AND status = 'FINALIZADA' AND finalizado_at >= $2
+         GROUP BY bucket`,
+        [motoristaId, desde],
+      );
+      const map = new Map(rows.map((r) => [Number(r.bucket), Number(r.total)]));
+      return Array.from({ length: 24 }, (_, h) => ({ label: `${h}h`, value: map.get(h) ?? 0 }));
+    }
+    if (period === 'week') {
+      const rows: { bucket: string; total: string }[] = await this.corridasRepository.manager.query(
+        `SELECT EXTRACT(ISODOW FROM finalizado_at)::int AS bucket, COALESCE(SUM(valor_motorista),0) AS total
+         FROM corridas WHERE motorista_id = $1 AND status = 'FINALIZADA' AND finalizado_at >= $2
+         GROUP BY bucket`,
+        [motoristaId, desde],
+      );
+      const map = new Map(rows.map((r) => [Number(r.bucket), Number(r.total)]));
+      const LABELS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']; // ISODOW: 1=segunda .. 7=domingo
+      return LABELS.map((label, i) => ({ label, value: map.get(i + 1) ?? 0 }));
+    }
+    const rows: { bucket: string; total: string }[] = await this.corridasRepository.manager.query(
+      `SELECT LEAST(FLOOR((EXTRACT(DAY FROM finalizado_at) - 1) / 7) + 1, 5)::int AS bucket, COALESCE(SUM(valor_motorista),0) AS total
+       FROM corridas WHERE motorista_id = $1 AND status = 'FINALIZADA' AND finalizado_at >= $2
+       GROUP BY bucket`,
+      [motoristaId, desde],
+    );
+    const map = new Map(rows.map((r) => [Number(r.bucket), Number(r.total)]));
+    return Array.from({ length: 5 }, (_, i) => ({ label: `Sem ${i + 1}`, value: map.get(i + 1) ?? 0 }));
+  }
+
+  // Taxa de Cancelamento real: corridas designadas ao motorista (aceito_at no
+  // período) vs. quantas delas ele mesmo cancelou. Taxa de Aceitação NÃO
+  // entra aqui — ver comentário no topo desta seção.
+  private async taxaCancelamento(motoristaId: string, desde: Date): Promise<number> {
+    const [aceitas, canceladas] = await Promise.all([
+      this.corridasRepository.createQueryBuilder('c')
+        .where('c.motorista_id = :motoristaId', { motoristaId })
+        .andWhere('c.aceito_at >= :desde', { desde })
+        .getCount(),
+      this.corridasRepository.createQueryBuilder('c')
+        .where('c.motorista_id = :motoristaId', { motoristaId })
+        .andWhere('c.status = :status', { status: CorridaStatus.CANCELADA })
+        .andWhere('c.cancelado_at >= :desde', { desde })
+        .getCount(),
+    ]);
+    return aceitas > 0 ? +((canceladas / aceitas) * 100).toFixed(1) : 0;
+  }
+
+  private async comparativoSemana(motoristaId: string): Promise<{ atual: number; anterior: number }> {
+    const { semana } = this.periodRanges();
+    const semanaAnteriorInicio = new Date(semana);
+    semanaAnteriorInicio.setDate(semana.getDate() - 7);
+    const [atual, anterior] = await Promise.all([
+      this.somaPeriodo(motoristaId, semana),
+      this.somaPeriodoEntre(motoristaId, semanaAnteriorInicio, semana),
+    ]);
+    return { atual: atual.ganho, anterior: anterior.ganho };
+  }
+
+  async getResumoGanhos(motoristaId: string, period: 'today' | 'week' | 'month' = 'week') {
+    const { hoje, semana, mes } = this.periodRanges();
+    const desde = period === 'today' ? hoje : period === 'month' ? mes : semana;
+
+    const [resumo, porCategoria, porServico, series, taxaCancelamento, comparativoSemana] = await Promise.all([
+      this.resumoGanhosPeriodo(motoristaId, desde),
+      this.ganhoPorCategoria(motoristaId, desde),
+      this.ganhoPorServico(motoristaId, desde),
+      this.serieGanhos(motoristaId, period, desde),
+      this.taxaCancelamento(motoristaId, desde),
+      this.comparativoSemana(motoristaId),
+    ]);
+
+    return {
+      period,
+      total: resumo.ganho,
+      corridas: resumo.corridas,
+      ticketMedio: resumo.corridas > 0 ? +(resumo.ganho / resumo.corridas).toFixed(2) : 0,
+      km: resumo.km,
+      taxaCancelamento,
+      porCategoria,
+      porServico,
+      comparativoSemana,
+      series,
+    };
+  }
+
+  async getResumoGanhosComoMotorista(userId: string, period?: 'today' | 'week' | 'month') {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+    return this.getResumoGanhos(motorista.id, period);
+  }
+
+  async getResumoGanhosMotorista(motoristaId: string, requester: RequestingUser, period?: 'today' | 'week' | 'month') {
+    const motorista = await this.motoristasRepository.findOne({ where: { id: motoristaId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado');
+    assertTenantAccess(motorista.tenantId, requester);
+    return this.getResumoGanhos(motoristaId, period);
+  }
+
   async create(dto: CreateCorridaDto): Promise<Corrida> {
     const corrida = this.corridasRepository.create({
       ...dto,
@@ -237,32 +617,11 @@ export class CorridasService {
         metodoDespacho: metodo,
         motoristasConvocados: convocados,
       });
-      if (convocados.length > 0) {
-        void this.notificarConvocados(saved.id, saved.tenantId, saved.origemEndereco, convocados);
-      }
     } catch (err) {
       this.logger.warn(`Dispatch falhou pra corrida ${saved.id}, seguindo disponível pra atribuição manual: ${(err as Error).message}`);
     }
 
     return this.findOne(saved.id);
-  }
-
-  // Split 2 — Card de Oferta de Corrida: notifyNewRide() já existia
-  // (backend/src/notifications) mas nunca era chamado por nenhum fluxo real.
-  // Silenciosa por motorista: um motorista sem `userId` (cadastro feito pelo
-  // admin, sem conta de app) ou falha isolada de push não deve impedir os
-  // demais convocados de serem avisados.
-  private async notificarConvocados(corridaId: string, tenantId: string, origemEndereco: string, convocados: string[]): Promise<void> {
-    const motoristas = await this.motoristasRepository.find({ where: { id: In(convocados) } });
-    await Promise.all(
-      motoristas
-        .filter((m) => m.userId)
-        .map((m) =>
-          this.notificationsService
-            .notifyNewRide(m.fcmToken ?? undefined, m.userId as string, tenantId, corridaId, origemEndereco)
-            .catch((err) => this.logger.warn(`Notificação de nova oferta falhou pro motorista ${m.id}: ${(err as Error).message}`)),
-        ),
-    );
   }
 
   private async motoristasOcupados(tenantId: string): Promise<Set<string>> {
@@ -293,11 +652,9 @@ export class CorridasService {
   // o banco arbitra a corrida, não o código da aplicação.
   // Split 2 — as 4 notificações ao passageiro (aceite/chegada/início/fim) já
   // existiam prontas em NotificationsService desde antes deste pass, mas
-  // nenhuma era chamada por nenhum fluxo real (só notifyNewRide, pro
-  // motorista convocado, já estava conectado — ver notificarConvocados
-  // acima). Cada uma é best-effort/silenciosa: falha de push nunca desfaz a
-  // transição de status em si, só fica visível no log (mesmo padrão já
-  // usado ali em cima).
+  // nenhuma era chamada por nenhum fluxo real. Cada uma é best-effort/
+  // silenciosa: falha de push nunca desfaz a transição de status em si, só
+  // fica visível no log.
   private async notificarPassageiroAceite(corrida: Corrida, motoristaId: string): Promise<void> {
     const [passageiro, motorista] = await Promise.all([
       this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } }),
@@ -554,6 +911,15 @@ export class CorridasService {
         amount: valorMotorista, referenceId: corrida.id, description: `Repasse da corrida ${corrida.id}`,
         type: TransactionType.COMISSAO,
       });
+      // "Pagamento realizado" — só depois do crédito confirmado na carteira,
+      // nunca antes (mesma garantia de notifyRideFinished, que só dispara após
+      // o UPDATE de finalizar() já ter sido persistido).
+      const motoristaCreditado = await this.motoristasRepository.findOne({ where: { id: corrida.motoristaId } });
+      if (motoristaCreditado?.userId) {
+        await this.notificationsService.notifyEarnings(
+          motoristaCreditado.fcmToken ?? undefined, motoristaCreditado.userId, corrida.tenantId, valorMotorista.toFixed(2),
+        );
+      }
     }
     if (!(comissaoPlataforma > 0)) return;
 
@@ -616,7 +982,24 @@ export class CorridasService {
       rideId: id, tenantId: corrida.tenantId, event: 'RIDE_CANCELLED',
       metadata: { motivo, descricao: descricao ?? null },
     });
+    // Motorista já sabia se foi ele quem cancelou (MOTORISTA_CANCELOU) — só
+    // notifica quando a corrida tinha motorista designado e o cancelamento
+    // veio de outra origem (passageiro, timeout, etc.).
+    if (corrida.motoristaId && motivo !== CancelamentoMotivo.MOTORISTA_CANCELOU) {
+      void this.notificarMotoristaCancelamento(corrida, motivo).catch((err) =>
+        this.logger.warn(`Notificação de cancelamento falhou (corrida ${id}): ${(err as Error).message}`),
+      );
+    }
     return this.findOne(id);
+  }
+
+  private async notificarMotoristaCancelamento(corrida: Corrida, motivo: CancelamentoMotivo): Promise<void> {
+    const motorista = await this.motoristasRepository.findOne({ where: { id: corrida.motoristaId } });
+    if (!motorista?.userId) return;
+    await this.notificationsService.notifyRideCancelled(
+      motorista.fcmToken ?? undefined, motorista.userId, corrida.tenantId, corrida.id,
+      CANCELAMENTO_MOTIVO_LABEL[motivo] ?? motivo,
+    );
   }
 
   async atualizarStatus(id: string, status: CorridaStatus, requester: RequestingUser, lat?: number, lng?: number): Promise<Corrida> {

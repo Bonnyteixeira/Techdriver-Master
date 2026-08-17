@@ -144,6 +144,24 @@ export async function listarEventosCorrida(id: string): Promise<RideEvent[]> {
   return data.data as RideEvent[];
 }
 
+export interface ResumoGanhosMotorista {
+  period: "today" | "week" | "month";
+  total: number;
+  corridas: number;
+  ticketMedio: number;
+  km: number;
+  taxaCancelamento: number;
+  porCategoria: { categoriaId: string; nome: string; total: number; corridas: number; pct: number }[];
+  porServico: { servicoId: string; nome: string; total: number; corridas: number }[];
+  comparativoSemana: { atual: number; anterior: number };
+  series: { label: string; value: number }[];
+}
+
+export async function buscarGanhosMotorista(motoristaId: string, period: "today" | "week" | "month" = "week"): Promise<ResumoGanhosMotorista> {
+  const { data } = await api.get(`/corridas/motorista/${motoristaId}/ganhos`, { params: { period } });
+  return data.data as ResumoGanhosMotorista;
+}
+
 export async function atualizarCorrida(id: string, payload: Partial<{
   motoristaId: string; veiculoId: string; distanciaKm: number; duracaoMinutos: number;
   valorTotal: number; pagamentoMetodo: PagamentoMetodo;

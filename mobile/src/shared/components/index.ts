@@ -15,3 +15,7 @@ export { default as SosButton } from './SosButton';
 export { default as ServiceIcon, resolveServiceIcon } from './ServiceIcon';
 
 export { default as ScreenBackground, LOGO_SAFE_TOP } from './ScreenBackground/ScreenBackground';
+
+export { default as ScreenHeader } from './ScreenHeader';
+
+export { default as Card, CardHeader } from './Card/Card';

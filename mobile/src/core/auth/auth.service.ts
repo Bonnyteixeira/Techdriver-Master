@@ -54,4 +54,21 @@ export const authService = {
   async resetPassword(token: string, password: string): Promise<void> {
     await api.post('/auth/reset-password', { token, password });
   },
+
+  async enableBiometric(deviceId: string): Promise<void> {
+    await api.patch('/auth/biometric/enable', { deviceId });
+  },
+
+  async disableBiometric(): Promise<void> {
+    await api.patch('/auth/biometric/disable');
+  },
+
+  // Backend rejeita com 403 (ForbiddenException) tanto pra biometria não
+  // ativada quanto pra troca de aparelho (BR-BIO-007) — o chamador
+  // (BiometricGateScreen) trata os dois casos do mesmo jeito: exige login
+  // tradicional de novo, então não precisa distinguir o motivo aqui.
+  async biometricLogin(deviceId: string): Promise<AuthUser> {
+    const { data } = await api.post('/auth/biometric/login', { deviceId });
+    return normalizeUser(data.data);
+  },
 };
