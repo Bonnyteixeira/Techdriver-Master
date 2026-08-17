@@ -1,293 +1,364 @@
-import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  View, Text, StyleSheet, TouchableOpacity, ScrollView, RefreshControl, ActivityIndicator, Modal, Image, Alert,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import * as LucideIcons from 'lucide-react-native';
+import { Sparkles, X } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import { ScreenBackground } from '@shared/components';
-import { Routes } from '@navigation/routes';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
+import { useImagePicker } from '@modules/driver-registration/hooks/useImagePicker';
+import {
+  vehicleInfoService, MeuVeiculo, MeuServicoPersonalizado, MeuDocumento, MinhaAtividade,
+  MeuDocumentoStatus, ServiceType, isDocumentoImagem,
+} from '@modules/driver/services/vehicleInfo.service';
+import { motoristaService, MotoristaMeDto, MotoristaStatus } from '@modules/driver/services/motorista.service';
 
-const VEHICLE = {
-  make: 'Honda',
-  model: 'Civic',
-  year: '2021',
-  color: 'Prata',
-  plate: 'SJC-4E21',
-  category: 'TechConfort',
-  fuel: 'Flex',
-  seats: 4,
+const STATUS_GERAL: Record<MotoristaStatus, { label: string; tone: 'success' | 'info' | 'warning' | 'error' | 'neutral' }> = {
+  ATIVO: { label: 'Aprovado', tone: 'success' },
+  EM_ANALISE: { label: 'Em análise', tone: 'info' },
+  PENDENTE: { label: 'Pendente', tone: 'warning' },
+  DOCUMENTACAO_PENDENTE: { label: 'Pendente', tone: 'warning' },
+  AGUARDANDO_CORRECAO: { label: 'Pendente', tone: 'warning' },
+  REPROVADO: { label: 'Reprovado', tone: 'error' },
+  SUSPENSO: { label: 'Bloqueado', tone: 'error' },
+  BLOQUEADO: { label: 'Bloqueado', tone: 'error' },
+  INATIVO: { label: 'Inativo', tone: 'neutral' },
 };
 
-const DOCS = [
-  { id: '1', label: 'CRLV',               status: 'approved' as const, expires: 'Dez 2025' },
-  { id: '2', label: 'Seguro obrigatório',  status: 'approved' as const, expires: 'Mar 2026' },
-  { id: '3', label: 'Vistoria TechDriver', status: 'approved' as const, expires: 'Jan 2026' },
-  { id: '4', label: 'Licença municipal',   status: 'pending'  as const, expires: '—'        },
-];
+const DOC_STATUS: Record<MeuDocumentoStatus, { label: string; tone: 'success' | 'info' | 'warning' | 'error' | 'neutral' }> = {
+  NAO_ENVIADO: { label: 'Não enviado', tone: 'neutral' },
+  PENDENTE: { label: 'Em análise', tone: 'info' },
+  APROVADO: { label: 'Aprovado', tone: 'success' },
+  REPROVADO: { label: 'Reprovado', tone: 'error' },
+};
 
-const STATUS_LABEL = { approved: 'Aprovado', pending: 'Em análise', rejected: 'Reprovado' };
+const MODALIDADE_LABEL: Record<ServiceType, string> = {
+  PASSENGER: 'Passageiros', MOTOTAXI: 'Mototáxi', DELIVERY: 'Entregas', CORPORATE: 'Corporativo', SCHEDULED: 'Agendadas',
+};
 
-// ─── InfoRow sub-styles ───────────────────────────────────────────────────────
-function createIrStyles(c: ThemeColors) {
-  return StyleSheet.create({
-    row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 16 },
-    border: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    label: { fontSize: 13, color: c.authTextSecondary },
-    value: { fontSize: 14, fontWeight: '600', color: c.text },
-  });
+const fmtData = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : null);
+const fmtDataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+function tone(colors: ThemeColors, t: 'success' | 'info' | 'warning' | 'error' | 'neutral'): string {
+  return { success: colors.success, info: colors.turquoise, warning: colors.warning, error: colors.error, neutral: colors.authTextSecondary }[t];
 }
 
-function InfoRow({ label, value, last }: { label: string; value: string; last?: boolean }) {
-  const { colors } = useTheme();
-  const ir = useMemo(() => createIrStyles(colors), [colors]);
-  return (
-    <View style={[ir.row, !last && ir.border]}>
-      <Text style={ir.label}>{label}</Text>
-      <Text style={ir.value}>{value}</Text>
-    </View>
-  );
-}
-
-// ─── Main styles factory ──────────────────────────────────────────────────────
-function createStyles(c: ThemeColors) {
-  return StyleSheet.create({
-    container: { flex: 1 },
-    scroll: { paddingBottom: 16 },
-
-    header: {
-      flexDirection: 'row', alignItems: 'center',
-      paddingHorizontal: 20, paddingVertical: 14,
-      borderBottomWidth: 1, borderBottomColor: c.authBorder,
-      backgroundColor: c.authSurface,
-    },
-    backBtn: { padding: 4 },
-    backText: { fontSize: 28, color: c.text, lineHeight: 32 },
-    headerTitle: { flex: 1, fontSize: 17, fontWeight: '700', color: c.text, textAlign: 'center' },
-    editText: { fontSize: 14, color: c.turquoise, fontWeight: '600' },
-
-    vehicleCard: {
-      margin: 20, marginBottom: 0,
-      backgroundColor: c.authSurface,
-      borderRadius: 18, borderWidth: 1, borderColor: c.authBorder,
-      padding: 24, alignItems: 'center',
-    },
-    carIllustration: { width: 140, height: 60, marginBottom: 20, position: 'relative', alignItems: 'center' },
-    carCabin: {
-      position: 'absolute', top: 0,
-      width: 76, height: 26, borderRadius: 8,
-      backgroundColor: c.authBorder,
-    },
-    carBody: {
-      position: 'absolute', bottom: 12,
-      width: 130, height: 28, borderRadius: 6,
-      backgroundColor: c.authSurface,
-      borderWidth: 1, borderColor: c.authBorder,
-    },
-    windshield: {
-      position: 'absolute', top: 2, left: '37%',
-      width: 26, height: 22, borderRadius: 4,
-      backgroundColor: c.turquoise + '30',
-      borderWidth: 1, borderColor: c.turquoise + '50',
-    },
-    wheel: {
-      position: 'absolute', bottom: 0,
-      width: 20, height: 20, borderRadius: 10,
-      backgroundColor: c.authBg,
-      borderWidth: 3, borderColor: c.authTextSecondary,
-    },
-
-    vehicleName: { fontSize: 20, fontWeight: '800', color: c.text, marginBottom: 4 },
-    vehicleColor: { fontSize: 13, color: c.authTextSecondary, marginBottom: 12 },
-    plateBadge: {
-      backgroundColor: c.authBg,
-      borderRadius: 8, borderWidth: 1.5, borderColor: c.authBorder,
-      paddingHorizontal: 14, paddingVertical: 5, marginBottom: 14,
-    },
-    plateText: { fontSize: 15, fontWeight: '800', color: c.text, letterSpacing: 2 },
-    statusBadge: {
-      flexDirection: 'row', alignItems: 'center',
-      borderRadius: 10, borderWidth: 1,
-      paddingHorizontal: 12, paddingVertical: 5,
-    },
-    statusDot: { width: 7, height: 7, borderRadius: 3.5, marginRight: 7 },
-    statusText: { fontSize: 12, fontWeight: '700' },
-
-    section: { paddingHorizontal: 20, paddingTop: 24 },
-    sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-    sectionTitle: {
-      fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
-      textTransform: 'uppercase', letterSpacing: 0.8,
-    },
-    sectionLink: { fontSize: 13, color: c.turquoise, fontWeight: '600' },
-
-    infoCard: {
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, overflow: 'hidden',
-    },
-
-    docsCard: {
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, overflow: 'hidden',
-    },
-    docRow: { flexDirection: 'row', alignItems: 'center', padding: 13 },
-    docBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    docDot: { width: 9, height: 9, borderRadius: 4.5, marginRight: 12, flexShrink: 0 },
-    docLabel: { fontSize: 13, fontWeight: '600', color: c.text, marginBottom: 2 },
-    docExpires: { fontSize: 11, color: c.authPlaceholder },
-    docPill: {
-      borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3,
-    },
-    docPillText: { fontSize: 10, fontWeight: '700' },
-
-    actionsCard: {
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, overflow: 'hidden',
-    },
-    actionRow: { flexDirection: 'row', alignItems: 'center', padding: 14 },
-    actionDivider: { height: 1, backgroundColor: c.authBorder, marginHorizontal: 14 },
-    actionIcon: {
-      width: 40, height: 40, borderRadius: 12,
-      borderWidth: 1, alignItems: 'center', justifyContent: 'center',
-      marginRight: 12, flexShrink: 0, gap: 4,
-    },
-    actionIconDot: { width: 14, height: 2, borderRadius: 1, backgroundColor: c.pinOrigin },
-    actionLabel: { fontSize: 14, fontWeight: '600', color: c.text, marginBottom: 2 },
-    actionSub: { fontSize: 12, color: c.authPlaceholder },
-    actionChevron: { fontSize: 20, color: c.authTextSecondary, lineHeight: 24 },
-  });
+function resolveIcon(nome: string) {
+  return (LucideIcons as unknown as Record<string, typeof Sparkles>)[nome] ?? Sparkles;
 }
 
 export default function VehicleInfoScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
-  const s = useMemo(() => createStyles(colors), [colors]);
+  const s = createStyles(colors);
 
-  const STATUS_COLOR = { approved: colors.success, pending: colors.warning, rejected: colors.error };
+  const [motorista, setMotorista] = useState<MotoristaMeDto | null>(null);
+  const [veiculo, setVeiculo] = useState<MeuVeiculo | null>(null);
+  const [servicos, setServicos] = useState<MeuServicoPersonalizado[]>([]);
+  const [documentos, setDocumentos] = useState<MeuDocumento[]>([]);
+  const [atividades, setAtividades] = useState<MinhaAtividade[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const allApproved = DOCS.every((d) => d.status === 'approved');
+  const [viewer, setViewer] = useState<{ nome: string; uri: string } | null>(null);
+  const [viewerLoadingId, setViewerLoadingId] = useState<string | null>(null);
+  const [sendingTipoId, setSendingTipoId] = useState<string | null>(null);
+
+  const { pick } = useImagePicker({ variant: 'document' });
+
+  const load = useCallback(async () => {
+    try {
+      const [m, v, srv, docs, ativ] = await Promise.all([
+        motoristaService.getMe(),
+        vehicleInfoService.getVeiculo(),
+        vehicleInfoService.getServicosPersonalizados(),
+        vehicleInfoService.getDocumentos(),
+        vehicleInfoService.getAtividades(1, 30),
+      ]);
+      setMotorista(m);
+      setVeiculo(v);
+      setServicos(srv);
+      setDocumentos(docs);
+      setAtividades(ativ.data);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+
+  useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  }, [load]);
+
+  const abrirDocumento = useCallback(async (doc: MeuDocumento) => {
+    if (!doc.documentoId) return;
+    setViewerLoadingId(doc.documentoId);
+    try {
+      const { arquivoBase64 } = await vehicleInfoService.getArquivoDocumento(doc.documentoId);
+      if (arquivoBase64) {
+        setViewer({ nome: doc.nome, uri: `data:image/jpeg;base64,${arquivoBase64}` });
+      } else {
+        Alert.alert('Documento indisponível', 'Não foi possível carregar o arquivo agora.');
+      }
+    } catch {
+      Alert.alert('Documento indisponível', 'Não foi possível carregar o arquivo agora.');
+    } finally {
+      setViewerLoadingId(null);
+    }
+  }, [setViewer, setViewerLoadingId]);
+
+  const enviarDocumento = useCallback(async (doc: MeuDocumento, source: 'camera' | 'gallery') => {
+    const uri = await pick(source);
+    if (!uri) return;
+    setSendingTipoId(doc.tipoDocumentoId);
+    try {
+      await vehicleInfoService.enviarDocumento(doc.tipoDocumentoId, uri, `${doc.nome}.jpg`);
+      await load();
+    } catch (err: any) {
+      Alert.alert('Não foi possível enviar', err?.response?.data?.message ?? 'Tente novamente em instantes.');
+    } finally {
+      setSendingTipoId(null);
+    }
+  }, [pick, load]);
+
+  const fotosGaleria = useMemo(() => documentos.filter((d) => d.documentoId && isDocumentoImagem(d)), [documentos]);
+
+  const statusGeral = motorista ? STATUS_GERAL[motorista.status] : null;
 
   return (
     <ScreenBackground>
-    <SafeAreaView style={s.container}>
-      <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={s.backText}>‹</Text>
-        </TouchableOpacity>
-        <Text style={s.headerTitle}>Meu Veículo</Text>
-        <TouchableOpacity onPress={() => navigation.navigate(Routes.DRIVER_EDIT_VEHICLE)}>
-          <Text style={s.editText}>Editar</Text>
-        </TouchableOpacity>
-      </View>
+      <SafeAreaView style={s.container}>
+        <ScrollView
+          contentContainerStyle={s.scroll}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.turquoise} />}
+        >
+          <ScreenHeader
+            title="Informações do Veículo"
+            subtitle="Visualize, acompanhe e gerencie todas as informações do seu veículo."
+            onBack={() => navigation.goBack()}
+          />
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
+          {loading ? (
+            <View style={s.centerBox}><ActivityIndicator color={colors.turquoise} /></View>
+          ) : failed || !veiculo ? (
+            <View style={s.centerBox}>
+              <Text style={s.stateTitle}>Não foi possível carregar seu veículo</Text>
+              <Text style={s.stateBody}>Puxe a tela para baixo para tentar novamente.</Text>
+            </View>
+          ) : (
+            <>
+              {/* Veículo Principal */}
+              <Text style={s.vehicleName}>{veiculo.marca} {veiculo.modelo} {veiculo.ano}</Text>
+              <View style={s.heroRow}>
+                <Text style={s.plateText}>{veiculo.cor} · {veiculo.placa}</Text>
+                {statusGeral && (
+                  <Text style={[s.statusBadge, { color: tone(colors, statusGeral.tone) }]}>{statusGeral.label}</Text>
+                )}
+              </View>
 
-        {/* Vehicle card */}
-        <View style={s.vehicleCard}>
-          <View style={s.carIllustration}>
-            {/* Cabin */}
-            <View style={s.carCabin} />
-            {/* Body */}
-            <View style={s.carBody} />
-            {/* Wheels */}
-            <View style={[s.wheel, { left: '18%' }]} />
-            <View style={[s.wheel, { right: '18%' }]} />
-            {/* Windshield */}
-            <View style={s.windshield} />
-          </View>
-          <Text style={s.vehicleName}>{VEHICLE.make} {VEHICLE.model} {VEHICLE.year}</Text>
-          <Text style={s.vehicleColor}>{VEHICLE.color}</Text>
-          <View style={s.plateBadge}>
-            <Text style={s.plateText}>{VEHICLE.plate}</Text>
-          </View>
-          <View style={[s.statusBadge, { borderColor: allApproved ? colors.success + '50' : colors.warning + '50', backgroundColor: allApproved ? colors.success + '12' : colors.warning + '12' }]}>
-            <View style={[s.statusDot, { backgroundColor: allApproved ? colors.success : colors.warning }]} />
-            <Text style={[s.statusText, { color: allApproved ? colors.success : colors.warning }]}>
-              {allApproved ? 'Aprovado para operar' : 'Documentação pendente'}
-            </Text>
-          </View>
-        </View>
+              <View style={s.divider} />
 
-        {/* Details */}
-        <View style={s.section}>
-          <Text style={s.sectionTitle}>Dados do veículo</Text>
-          <View style={s.infoCard}>
-            <InfoRow label="Marca / Modelo" value={`${VEHICLE.make} ${VEHICLE.model}`} />
-            <InfoRow label="Ano" value={VEHICLE.year} />
-            <InfoRow label="Cor" value={VEHICLE.color} />
-            <InfoRow label="Combustível" value={VEHICLE.fuel} />
-            <InfoRow label="Capacidade" value={`${VEHICLE.seats} passageiros`} />
-            <InfoRow label="Categoria" value={VEHICLE.category} last />
-          </View>
-        </View>
-
-        {/* Documents */}
-        <View style={s.section}>
-          <View style={s.sectionHeader}>
-            <Text style={s.sectionTitle}>Documentação</Text>
-            <TouchableOpacity onPress={() => navigation.navigate(Routes.DRIVER_VEHICLE_DOCUMENTS)}>
-              <Text style={s.sectionLink}>Ver tudo</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={s.docsCard}>
-            {DOCS.map((d, i) => (
-              <View key={d.id} style={[s.docRow, i < DOCS.length - 1 && s.docBorder]}>
-                <View style={[s.docDot, { backgroundColor: STATUS_COLOR[d.status] }]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.docLabel}>{d.label}</Text>
-                  {d.expires !== '—' && (
-                    <Text style={s.docExpires}>Validade: {d.expires}</Text>
-                  )}
+              {veiculo.categoria && (
+                <View style={s.row}>
+                  <Text style={s.rowLabel}>Categoria</Text>
+                  <Text style={s.rowValue}>{veiculo.categoria.nome}</Text>
                 </View>
-                <View style={[s.docPill, { borderColor: STATUS_COLOR[d.status] + '40' }]}>
-                  <Text style={[s.docPillText, { color: STATUS_COLOR[d.status] }]}>
-                    {STATUS_LABEL[d.status]}
-                  </Text>
+              )}
+              {veiculo.categoria && (
+                <View style={[s.row, s.rowLast]}>
+                  <Text style={s.rowLabel}>Modalidade</Text>
+                  <Text style={s.rowValue}>{MODALIDADE_LABEL[veiculo.categoria.serviceType]}</Text>
                 </View>
-              </View>
-            ))}
-          </View>
+              )}
+              {!veiculo.categoria && (
+                <Text style={[s.stateBody, s.rowLast, { paddingVertical: 12 }]}>Nenhuma categoria vinculada a este veículo ainda.</Text>
+              )}
+
+              {/* Serviços Especializados */}
+              <Text style={s.sectionLabel}>Serviços especializados</Text>
+              {servicos.length === 0 ? (
+                <Text style={[s.stateBody, s.sectionSpacer]}>Nenhum serviço especializado habilitado.</Text>
+              ) : (
+                servicos.map((srv, i) => {
+                  const Icon = resolveIcon(srv.icone);
+                  return (
+                    <View key={srv.id} style={[s.serviceRow, i === servicos.length - 1 && s.rowLast]}>
+                      <Icon size={17} color={srv.cor || colors.turquoise} style={{ marginRight: 12 }} />
+                      <Text style={s.serviceName}>{srv.nome}</Text>
+                    </View>
+                  );
+                })
+              )}
+
+              {/* Galeria */}
+              <Text style={s.sectionLabel}>Galeria do veículo</Text>
+              {fotosGaleria.length === 0 ? (
+                <Text style={[s.stateBody, s.sectionSpacer]}>Nenhuma foto enviada ainda.</Text>
+              ) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.sectionSpacer} contentContainerStyle={{ gap: 10 }}>
+                  {fotosGaleria.map((doc) => (
+                    <TouchableOpacity
+                      key={doc.tipoDocumentoId}
+                      style={s.galleryThumb}
+                      onPress={() => abrirDocumento(doc)}
+                      activeOpacity={0.75}
+                      disabled={viewerLoadingId === doc.documentoId}
+                    >
+                      {viewerLoadingId === doc.documentoId ? (
+                        <ActivityIndicator color={colors.turquoise} />
+                      ) : (
+                        <LucideIcons.Image size={20} color={colors.authTextSecondary} />
+                      )}
+                      <Text style={s.galleryLabel} numberOfLines={2}>{doc.nome}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              )}
+
+              {/* Documentos */}
+              <Text style={s.sectionLabel}>Documentos do veículo</Text>
+              {documentos.map((doc, i) => {
+                const cfg = DOC_STATUS[doc.status];
+                const podeEnviar = doc.status === 'NAO_ENVIADO' || (doc.status === 'REPROVADO' && doc.permitirReenvio) || (doc.status === 'APROVADO' && doc.permitirReenvio);
+                const validade = fmtData(doc.validade);
+                const enviando = sendingTipoId === doc.tipoDocumentoId;
+                return (
+                  <View key={doc.tipoDocumentoId} style={[s.docBlock, i === documentos.length - 1 && s.rowLast]}>
+                    <View style={s.docLine}>
+                      <Text style={s.docName}>{doc.nome}{doc.obrigatorio ? ' *' : ''}</Text>
+                      <Text style={[s.docStatus, { color: tone(colors, cfg.tone) }]}>{cfg.label}</Text>
+                    </View>
+                    {(doc.enviadoEm || validade) && (
+                      <Text style={s.docMeta}>
+                        {doc.enviadoEm && `Enviado em ${fmtData(doc.enviadoEm)}`}
+                        {doc.enviadoEm && validade ? '  ·  ' : ''}
+                        {validade && `Validade ${validade}`}
+                      </Text>
+                    )}
+                    {doc.status === 'REPROVADO' && doc.motivoReprovacao && (
+                      <Text style={[s.docMeta, { color: colors.error }]}>{doc.motivoReprovacao}</Text>
+                    )}
+                    <View style={s.docActions}>
+                      {doc.documentoId && isDocumentoImagem(doc) && (
+                        <TouchableOpacity onPress={() => abrirDocumento(doc)} disabled={viewerLoadingId === doc.documentoId}>
+                          <Text style={s.docActionText}>Visualizar</Text>
+                        </TouchableOpacity>
+                      )}
+                      {podeEnviar && (
+                        <TouchableOpacity onPress={() => enviarDocumento(doc, 'gallery')} disabled={enviando}>
+                          <Text style={[s.docActionText, s.docActionAccent]}>
+                            {enviando ? 'Enviando…' : doc.status === 'NAO_ENVIADO' ? 'Enviar' : 'Reenviar'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+
+              {/* Histórico de Aprovações */}
+              <Text style={s.sectionLabel}>Histórico de aprovações</Text>
+              {atividades.length === 0 ? (
+                <Text style={[s.stateBody, s.sectionSpacer]}>Nenhuma atividade registrada ainda.</Text>
+              ) : (
+                atividades.map((a, i) => (
+                  <View key={a.id} style={[s.historyRow, i === atividades.length - 1 && s.rowLast]}>
+                    <Text style={s.historyDesc}>{a.descricao}</Text>
+                    <Text style={s.historyDate}>{fmtDataHora(a.data)}</Text>
+                  </View>
+                ))
+              )}
+            </>
+          )}
+
+          <View style={{ height: 32 }} />
+        </ScrollView>
+      </SafeAreaView>
+
+      <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
+        <View style={s.viewerBackdrop}>
+          <TouchableOpacity style={s.viewerClose} onPress={() => setViewer(null)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <X size={22} color="#fff" />
+          </TouchableOpacity>
+          {viewer && (
+            <>
+              <Image source={{ uri: viewer.uri }} style={s.viewerImage} resizeMode="contain" />
+              <Text style={s.viewerLabel}>{viewer.nome}</Text>
+            </>
+          )}
         </View>
-
-        {/* Actions */}
-        <View style={[s.section, { marginBottom: 40 }]}>
-          <Text style={s.sectionTitle}>Ações</Text>
-          <View style={s.actionsCard}>
-            <TouchableOpacity
-              style={s.actionRow}
-              onPress={() => navigation.navigate(Routes.DRIVER_VEHICLE_PHOTOS)}
-              activeOpacity={0.8}
-            >
-              <View style={[s.actionIcon, { backgroundColor: colors.pinOrigin + '20', borderColor: colors.pinOrigin + '40' }]}>
-                <View style={s.actionIconDot} />
-                <View style={[s.actionIconDot, { width: 8 }]} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.actionLabel}>Fotos do veículo</Text>
-                <Text style={s.actionSub}>Adicionar ou atualizar fotos</Text>
-              </View>
-              <Text style={s.actionChevron}>›</Text>
-            </TouchableOpacity>
-            <View style={s.actionDivider} />
-            <TouchableOpacity
-              style={s.actionRow}
-              onPress={() => navigation.navigate(Routes.DRIVER_VEHICLE_DOCUMENTS)}
-              activeOpacity={0.8}
-            >
-              <View style={[s.actionIcon, { backgroundColor: colors.turquoise + '20', borderColor: colors.turquoise + '40' }]}>
-                <View style={[s.actionIconDot, { backgroundColor: colors.turquoise }]} />
-                <View style={[s.actionIconDot, { backgroundColor: colors.turquoise, width: 12 }]} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.actionLabel}>Documentos</Text>
-                <Text style={s.actionSub}>Gerenciar CRLV, seguro e vistoria</Text>
-              </View>
-              <Text style={s.actionChevron}>›</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-      </ScrollView>
-
-    </SafeAreaView>
+      </Modal>
     </ScreenBackground>
   );
+}
+
+function createStyles(c: ThemeColors) {
+  return StyleSheet.create({
+    container: { flex: 1 },
+    scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
+
+    centerBox: { paddingVertical: 60, alignItems: 'center' },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 6, textAlign: 'center' },
+    stateBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center' },
+    sectionSpacer: { marginBottom: 4 },
+
+    vehicleName: { fontSize: 20, fontWeight: '800', color: c.text, marginBottom: 6 },
+    heroRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+    plateText: { fontSize: 14, color: c.authTextSecondary, letterSpacing: 0.5 },
+    statusBadge: { fontSize: 12.5, fontWeight: '700' },
+
+    divider: { height: 1, backgroundColor: c.authBorder, marginVertical: 20 },
+
+    row: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+      paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder,
+    },
+    rowLast: { borderBottomWidth: 0 },
+    rowLabel: { fontSize: 14, color: c.authTextSecondary },
+    rowValue: { fontSize: 15, fontWeight: '700', color: c.text },
+
+    sectionLabel: {
+      fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
+      textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 26, marginBottom: 12,
+    },
+
+    serviceRow: {
+      flexDirection: 'row', alignItems: 'center',
+      paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder,
+    },
+    serviceName: { fontSize: 14, fontWeight: '600', color: c.text },
+
+    galleryThumb: {
+      width: 84, height: 84, borderRadius: 12,
+      backgroundColor: c.authSurface + '90',
+      alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, gap: 6,
+    },
+    galleryLabel: { fontSize: 10, color: c.authTextSecondary, textAlign: 'center', lineHeight: 13 },
+
+    docBlock: { paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder, gap: 4 },
+    docLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    docName: { flex: 1, fontSize: 14, fontWeight: '600', color: c.text, marginRight: 12 },
+    docStatus: { fontSize: 12.5, fontWeight: '700' },
+    docMeta: { fontSize: 12, color: c.authTextSecondary },
+    docActions: { flexDirection: 'row', gap: 18, marginTop: 4 },
+    docActionText: { fontSize: 12.5, fontWeight: '700', color: c.authTextSecondary },
+    docActionAccent: { color: c.turquoise },
+
+    historyRow: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder, gap: 3 },
+    historyDesc: { fontSize: 13.5, color: c.text, lineHeight: 19 },
+    historyDate: { fontSize: 11.5, color: c.authPlaceholder },
+
+    viewerBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+    viewerClose: { position: 'absolute', top: 56, right: 20, zIndex: 1 },
+    viewerImage: { width: '100%', height: '75%', borderRadius: 12 },
+    viewerLabel: { color: '#fff', fontSize: 13, fontWeight: '600', marginTop: 16 },
+  });
 }

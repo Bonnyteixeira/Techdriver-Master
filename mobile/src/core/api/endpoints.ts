@@ -37,6 +37,15 @@ export const Endpoints = {
   // prefixo /motoristas, distinto do bloco "Driver" acima que aponta pra
   // /drivers/me/* — scaffold antigo, sem rota real correspondente hoje).
   MOTORISTA_ME: '/motoristas/me',
+  // Tela "Informações do Veículo" — Central de Consulta/Documentação real
+  // (ver backend/src/veiculos/veiculos.controller.ts GET /veiculos/me e
+  // backend/src/motoristas/driver-documents.controller.ts GET/POST
+  // /motoristas/documentos/minhas*) — tudo dinâmico por tenant, nada fixo.
+  VEICULO_ME: '/veiculos/me',
+  MOTORISTA_ME_SERVICOS: '/motoristas/me/servicos-personalizados',
+  MOTORISTA_ME_ATIVIDADES: '/motoristas/me/atividades',
+  DOCUMENTOS_MINHAS: '/motoristas/documentos/minhas',
+  DOCUMENTO_MEU_ARQUIVO: (id: string) => `/motoristas/documentos/minhas/${id}/arquivo`,
   // Toggle Online/Offline/Busy real (POST /motoristas/:id/status) — grava
   // motoristas.online_status E abre/fecha DriverOnlineSession (ver
   // MotoristasService.setOnlineStatus), fonte real do card "Tempo Online" do

@@ -3,6 +3,7 @@ import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { DriverDocumentsService } from './driver-documents.service';
 import { CreateDriverDocumentDto } from './dto/create-driver-document.dto';
 import { DecideDriverDocumentDto } from './dto/decide-driver-document.dto';
+import { SubmitOwnDriverDocumentDto } from './dto/submit-own-driver-document.dto';
 import { DriverDocumentStatus } from './entities/driver-document.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -26,6 +27,31 @@ export class DriverDocumentsController {
   private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
     if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || null;
     return user.tenantId ?? null;
+  }
+
+  // Central de Documentação (app mobile, tela Informações do Veículo) — rotas
+  // de UM segmento fixo ("minhas"), precisam vir ANTES de qualquer rota com
+  // parâmetro no mesmo controller (mesmo achado real documentado em
+  // MotoristasModule sobre ordem de registro de rotas no Express).
+  @Get('minhas')
+  @Roles(Role.DRIVER)
+  async listMinhas(@CurrentUser('sub') userId: string) {
+    const data = await this.svc.listMinhas(userId);
+    return { success: true, data };
+  }
+
+  @Post('minhas')
+  @Roles(Role.DRIVER)
+  async enviarMeu(@Body() dto: SubmitOwnDriverDocumentDto, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.enviarMeu(userId, dto);
+    return { success: true, message: 'Documento enviado para análise', data };
+  }
+
+  @Get('minhas/:id/arquivo')
+  @Roles(Role.DRIVER)
+  async getMeuArquivo(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.getMeuArquivo(userId, id);
+    return { success: true, data };
   }
 
   @Get()

@@ -88,6 +88,31 @@ export class MotoristasController {
     return { success: true, data };
   }
 
+  // Mesmo motivo do getMe acima — rota de UM segmento fixo, precisa vir
+  // ANTES de GET ':id'/':id/servicos-personalizados' no registro.
+  @Get('me/servicos-personalizados')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Serviços Personalizados selecionados pelo motorista logado no autocadastro' })
+  async getMeusServicosPersonalizados(@CurrentUser() user: RequestingUser & { sub: string }) {
+    const motorista = await this.motoService.getMe(user.sub);
+    const data = await this.motoService.listServiceOptions(motorista.id);
+    return { success: true, data };
+  }
+
+  @Get('me/atividades')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Histórico de aprovações/alterações do motorista logado' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async getMinhasAtividades(
+    @CurrentUser() user: RequestingUser & { sub: string },
+    @Query('page') page = 1,
+    @Query('limit') limit = 50,
+  ) {
+    const result = await this.motoService.listMinhasAtividades(user.sub, +page, +limit);
+    return { success: true, ...result };
+  }
+
   @Get(':id')
   @Roles(...MOTORISTA_MGMT_ROLES)
   @ApiOperation({ summary: 'Buscar motorista por ID' })

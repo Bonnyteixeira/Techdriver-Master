@@ -175,10 +175,10 @@ describe('MotoristasService', () => {
   // getMe — perfil mínimo pro app montar POST /tracking/location sozinho
   // ────────────────────────────────────────────
   describe('getMe', () => {
-    it('retorna {id, tenantId} do motorista resolvido por userId', async () => {
+    it('retorna {id, tenantId, name, status} do motorista resolvido por userId', async () => {
       mockRepo.findOne.mockResolvedValue(mockMotorista);
       const result = await service.getMe('user-1');
-      expect(result).toEqual({ id: 'motorista-uuid-1', tenantId: 'tenant-1' });
+      expect(result).toEqual({ id: 'motorista-uuid-1', tenantId: 'tenant-1', name: mockMotorista.name, status: mockMotorista.status });
     });
 
     it('lança NotFoundException quando o userId não corresponde a nenhum motorista', async () => {

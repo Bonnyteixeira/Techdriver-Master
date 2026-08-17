@@ -3,6 +3,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { VeiculosService } from './veiculos.service';
 import { Veiculo } from './entities/veiculo.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { Role } from '../roles/roles.enum';
 
 // RN-QA-011: isolamento multi-tenant em veículos (achado real de auditoria).
@@ -12,6 +14,8 @@ const tenantB = { role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
 const master = { role: Role.MASTER_ADMIN, tenantId: undefined };
 
 const mockRepo = { findOne: jest.fn(), update: jest.fn() };
+const mockMotoristasRepo = { findOne: jest.fn() };
+const mockServiceCategoryRepo = { findOne: jest.fn() };
 
 describe('VeiculosService — isolamento multi-tenant (RN-QA-011)', () => {
   let service: VeiculosService;
@@ -21,6 +25,8 @@ describe('VeiculosService — isolamento multi-tenant (RN-QA-011)', () => {
       providers: [
         VeiculosService,
         { provide: getRepositoryToken(Veiculo), useValue: mockRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristasRepo },
+        { provide: getRepositoryToken(ServiceCategory), useValue: mockServiceCategoryRepo },
       ],
     }).compile();
 

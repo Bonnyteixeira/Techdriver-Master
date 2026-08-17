@@ -100,10 +100,19 @@ export class MotoristasService {
   // padrão de CorridasService.getOfertaPendente) — só o suficiente pro app
   // montar POST /tracking/location ({driverId, tenantId}) sozinho, sem
   // precisar de nenhuma corrida existir antes.
-  async getMe(userId: string): Promise<{ id: string; tenantId: string }> {
+  async getMe(userId: string): Promise<{ id: string; tenantId: string; name: string; status: MotoristaSatus }> {
     const motorista = await this.motoristasRepository.findOne({ where: { userId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
-    return { id: motorista.id, tenantId: motorista.tenantId };
+    return { id: motorista.id, tenantId: motorista.tenantId, name: motorista.name, status: motorista.status };
+  }
+
+  // Tela "Informações do Veículo" (app mobile) — histórico de aprovações do
+  // PRÓPRIO motorista (documentos enviados/aprovados/reprovados, troca de
+  // categoria etc.), reaproveitando o mesmo audit trail de listActivities
+  // sem expor o filtro por tenantId livre (sempre o do motorista logado).
+  async listMinhasAtividades(userId: string, page = 1, limit = 50) {
+    const motorista = await this.getMe(userId);
+    return this.listActivities(motorista.tenantId, motorista.id, page, limit);
   }
 
   async create(dto: CreateMotoristaDto): Promise<Motorista> {

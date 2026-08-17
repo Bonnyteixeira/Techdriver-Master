@@ -79,11 +79,8 @@ export const Routes = {
   DRIVER_COMPLAINTS: 'DriverComplaints',
   DRIVER_ABOUT: 'DriverAbout',
 
-  // Driver — Vehicle
+  // Driver — Vehicle (tudo consolidado numa tela só, ver VehicleInfoScreen)
   DRIVER_VEHICLE: 'DriverVehicle',
-  DRIVER_EDIT_VEHICLE: 'DriverEditVehicle',
-  DRIVER_VEHICLE_PHOTOS: 'DriverVehiclePhotos',
-  DRIVER_VEHICLE_DOCUMENTS: 'DriverVehicleDocuments',
 
   // Driver — Documents
   DRIVER_DOCUMENTS: 'DriverDocuments',

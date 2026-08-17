@@ -2,6 +2,8 @@ import { Injectable, NotFoundException, ConflictException, ForbiddenException } 
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Veiculo, VeiculoStatus, VeiculoCategoria } from './entities/veiculo.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { CreateVeiculoDto } from './dto/create-veiculo.dto';
 import { UpdateVeiculoDto } from './dto/update-veiculo.dto';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
@@ -20,6 +22,10 @@ export class VeiculosService {
   constructor(
     @InjectRepository(Veiculo)
     private readonly veiculosRepository: Repository<Veiculo>,
+    @InjectRepository(Motorista)
+    private readonly motoristasRepository: Repository<Motorista>,
+    @InjectRepository(ServiceCategory)
+    private readonly serviceCategoryRepository: Repository<ServiceCategory>,
   ) {}
 
   async findAll(requester: RequestingUser, tenantIdParam?: string, motoristaId?: string, categoria?: VeiculoCategoria, status?: VeiculoStatus, page = 1, limit = 20) {
@@ -95,6 +101,35 @@ export class VeiculosService {
     await this.findOne(id, requester);
     await this.veiculosRepository.update(id, { motoristaId });
     return this.findOne(id);
+  }
+
+  // Tela "Informações do Veículo" (app mobile) — o veículo vinculado ao
+  // motorista logado, com a categoria dinâmica (service_categories) já
+  // resolvida. Sem join TypeORM declarado (mesmo padrão manual do resto do
+  // módulo) — categoria fica null quando o veículo ainda não tem
+  // serviceCategoryId (cadastros antigos, anteriores ao wizard).
+  async getMeu(userId: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Usuário autenticado não corresponde a um motorista');
+    const veiculo = await this.veiculosRepository.findOne({ where: { motoristaId: motorista.id } });
+    if (!veiculo) throw new NotFoundException('Nenhum veículo vinculado a este motorista ainda');
+
+    const categoria = veiculo.serviceCategoryId
+      ? await this.serviceCategoryRepository.findOne({ where: { id: veiculo.serviceCategoryId } })
+      : null;
+
+    return {
+      id: veiculo.id,
+      placa: veiculo.placa,
+      marca: veiculo.marca,
+      modelo: veiculo.modelo,
+      ano: veiculo.ano,
+      cor: veiculo.cor,
+      fotoUrl: veiculo.fotoUrl,
+      status: veiculo.status,
+      blockReason: veiculo.blockReason,
+      categoria: categoria ? { id: categoria.id, nome: categoria.name, serviceType: categoria.serviceType, vehicleType: categoria.vehicleType } : null,
+    };
   }
 
   async getStats(requester: RequestingUser, tenantIdParam?: string) {

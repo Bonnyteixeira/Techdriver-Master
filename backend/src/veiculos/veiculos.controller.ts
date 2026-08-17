@@ -55,6 +55,17 @@ export class VeiculosController {
     return { success: true, data };
   }
 
+  // Tela "Informações do Veículo" (app mobile) — rota de UM segmento fixo,
+  // precisa vir ANTES de GET ':id' no registro (mesmo achado real já
+  // documentado em MotoristasController pra 'me'/'oferta-pendente' etc.).
+  @Get('me')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Veículo vinculado ao motorista logado, com categoria dinâmica resolvida' })
+  async getMeu(@CurrentUser('sub') userId: string) {
+    const data = await this.veicService.getMeu(userId);
+    return { success: true, data };
+  }
+
   @Get(':id')
   @Roles(...VEICULO_ROLES)
   @ApiOperation({ summary: 'Buscar veículo por ID' })

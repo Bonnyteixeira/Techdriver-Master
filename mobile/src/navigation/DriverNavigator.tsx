@@ -31,10 +31,12 @@ export default function DriverNavigator() {
       <Stack.Screen name={Routes.DRIVER_LANGUAGE} getComponent={() => require('@modules/driver/language/LanguageScreen').default} />
       <Stack.Screen name={Routes.DRIVER_COMPLAINTS} getComponent={() => require('@modules/driver/complaints/ComplaintsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_ABOUT} getComponent={() => require('@modules/driver/about/AboutScreen').default} />
+      {/* Informações do Veículo — Central de Consulta/Documentação real, tudo
+          numa tela só (ver VehicleInfoScreen). Editar/Fotos/Documentos como
+          sub-telas separadas foram descontinuadas: essa tela nunca é um
+          cadastro, então não existe fluxo de reescrever marca/modelo/etc.,
+          só reenvio de documento (inline) e visualização em tela cheia. */}
       <Stack.Screen name={Routes.DRIVER_VEHICLE} getComponent={() => require('@modules/driver/vehicle/VehicleInfoScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_EDIT_VEHICLE} getComponent={() => require('@modules/driver/vehicle/EditVehicleScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_VEHICLE_PHOTOS} getComponent={() => require('@modules/driver/vehicle/VehiclePhotosScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_VEHICLE_DOCUMENTS} getComponent={() => require('@modules/driver/vehicle/VehicleDocumentsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_DOCUMENTS} getComponent={() => require('@modules/driver/documents/DocumentsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_UPLOAD_DOCUMENT} getComponent={() => require('@modules/driver/documents/UploadDocumentScreen').default} />
       <Stack.Screen name={Routes.DRIVER_DOCUMENT_DETAILS} getComponent={() => require('@modules/driver/documents/DocumentDetailsScreen').default} />

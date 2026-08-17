@@ -39,6 +39,12 @@ export class DriverDocument {
   @Column({ name: 'motivo_reprovacao', nullable: true })
   motivoReprovacao: string | null;
 
+  // Central de Documentação (app mobile, tela Informações do Veículo) —
+  // preenchida pelo motorista no envio quando o tipo exige controle de
+  // vencimento (DriverDocumentType.controlarVencimento).
+  @Column({ type: 'date', nullable: true })
+  validade: Date | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

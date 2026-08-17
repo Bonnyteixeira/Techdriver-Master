@@ -1,9 +1,15 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 
+export type MotoristaStatus =
+  | 'PENDENTE' | 'EM_ANALISE' | 'DOCUMENTACAO_PENDENTE' | 'AGUARDANDO_CORRECAO'
+  | 'ATIVO' | 'REPROVADO' | 'SUSPENSO' | 'BLOQUEADO' | 'INATIVO';
+
 export interface MotoristaMeDto {
   id: string;
   tenantId: string;
+  name: string;
+  status: MotoristaStatus;
 }
 
 // Perfil mínimo do próprio motorista logado — só o suficiente pro Home
