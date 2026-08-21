@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { TenantsService } from '../../tenants/tenants.service';
 import { UsersService } from '../../users/users.service';
 import { REQUIRE_MODULE_KEY } from '../decorators/require-module.decorator';
-import { ADMIN_ROLES } from '../../roles/roles.enum';
+import { ADMIN_ROLES, Role } from '../../roles/roles.enum';
 
 // Aplica o que foi configurado no wizard de franquia (etapa "Módulos & Permissões",
 // persistido em `Tenant.enabledModules`) e, em cima disso, as permissões individuais
@@ -34,6 +34,12 @@ export class ModuleAccessGuard implements CanActivate {
     if (!user) return true; // JwtAuthGuard já barra antes deste guard rodar
 
     if (ADMIN_ROLES.includes(user.role)) return true;
+    // `enabledModules` configura os módulos opcionais do Painel Master para a
+    // equipe da operação. Ele não pode impedir o motorista de consultar os
+    // próprios dados obrigatórios no app (documentos, veículo, carteira etc.).
+    // Isso também deixa a implementação consistente com o escopo descrito
+    // acima: a restrição é para TENANT_ADMIN/MANAGER/FRANCHISEE.
+    if (user.role === Role.DRIVER || user.role === Role.PASSENGER) return true;
     if (!user.tenantId) return true;
 
     const tenant = await this.tenantsService.findOne(user.tenantId).catch(() => null);

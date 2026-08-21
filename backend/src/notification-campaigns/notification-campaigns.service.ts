@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { NotificationTemplate } from './entities/notification-template.entity';
@@ -44,6 +45,7 @@ export class NotificationCampaignsService {
     private readonly fcmService: FcmService,
     private readonly notificationsService: NotificationsService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly configService: ConfigService,
   ) {}
 
   private audit(tenantId: string | null, userId: string | undefined, action: string, resourceId: string) {
@@ -233,7 +235,39 @@ export class NotificationCampaignsService {
   private async resolveSenderName(tenantId: string | null): Promise<string> {
     if (!tenantId) return 'TechDriver Matriz';
     const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
-    return tenant ? `TechDriver ${tenant.name}` : 'TechDriver Matriz';
+    if (!tenant) return 'TechDriver Matriz';
+    // tenant.name é o nomeFantasia cadastrado no wizard (Cadastro.tsx) — franquias
+    // costumam já digitar "TechDriver <cidade>" ali, então prefixar direto duplicava
+    // a marca (achado real: "TechDriver TechDriver Catanduva"). Remove um "TechDriver"
+    // já presente no início antes de prefixar, pra sempre sair com exatamente um.
+    const nome = tenant.name.replace(/^techdriver\s+/i, '').trim();
+    return `TechDriver ${nome}`;
+  }
+
+  // A imagem chega do painel como data URI (base64, ver ImageUploadArea no
+  // frontend) e fica salva assim na coluna `imagem` — nunca em disco/S3. O FCM
+  // não aceita base64 em notification.imageUrl, só uma URL HTTPS pública que os
+  // servidores do Google conseguem buscar (achado real: o painel mostrava a
+  // imagem no preview, mas ela nunca chegava no celular porque dispatch() nem
+  // repassava `imagem` pro FCM). GET /notification-campaigns/:id/imagem (rota
+  // pública, ver controller) serve o base64 decodificado com o Content-Type
+  // certo — essa é a URL que entra no payload do push.
+  private imagemUrlPublica(campanhaId: string, temImagem: boolean): string | undefined {
+    if (!temImagem) return undefined;
+    const base = this.configService.get<string>('API_PUBLIC_URL', 'http://localhost:3001').replace(/\/+$/, '');
+    const prefix = this.configService.get<string>('API_PREFIX', 'api/v1').replace(/^\/+|\/+$/g, '');
+    return `${base}/${prefix}/notification-campaigns/${campanhaId}/imagem`;
+  }
+
+  // Usado pela rota pública GET /notification-campaigns/:id/imagem — decodifica
+  // a data URI salva em `imagem` de volta pros bytes reais + mime type, pra
+  // servir como imagem HTTP de verdade (é isso que o FCM busca ao entregar o push).
+  async getImagemBytes(id: string): Promise<{ buffer: Buffer; mime: string } | null> {
+    const campanha = await this.campaignRepo.findOne({ where: { id } });
+    if (!campanha?.imagem) return null;
+    const match = /^data:([\w/+.-]+);base64,(.+)$/.exec(campanha.imagem);
+    if (!match) return null;
+    return { mime: match[1], buffer: Buffer.from(match[2], 'base64') };
   }
 
   private async dispatch(campanha: NotificationCampaign, motoristas: Motorista[], passageiros: Passageiro[]): Promise<void> {
@@ -247,6 +281,7 @@ export class NotificationCampaignsService {
       campanha.titulo,
       campanha.mensagem,
       { campaignId: campanha.id, ...(campanha.urlDestino ? { url: campanha.urlDestino } : {}) },
+      this.imagemUrlPublica(campanha.id, !!campanha.imagem),
     );
 
     // Registro in-app (Menu do Motorista → Notificações, GET /notifications) —

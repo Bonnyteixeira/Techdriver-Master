@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
+import { Repository, In, IsNull } from 'typeorm';
 import { Conversation, ConversationType } from './entities/conversation.entity';
 import { ConversationMember, MemberRole } from './entities/conversation-member.entity';
 import { Message, MessageType } from './entities/message.entity';
@@ -149,7 +149,7 @@ export class MessagingService {
   async getMessages(convId: string, userId: string, page = 1, limit = 50): Promise<{ data: Message[]; meta: any }> {
     await this.assertMember(convId, userId);
     const [data, total] = await this.msgRepo.findAndCount({
-      where: { conversationId: convId, deletedAt: null as any },
+      where: { conversationId: convId, deletedAt: IsNull() },
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,

@@ -1,8 +1,9 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { SupportService } from './support.service';
 import { CreateTicketDto } from './dto/create-ticket.dto';
 import { AddTicketMessageDto } from './dto/add-message.dto';
+import { CreateComplaintCategoryDto, UpdateComplaintCategoryDto } from './dto/complaint-category.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -137,5 +138,40 @@ export class SupportController {
   async updateIncidentStage(@Param('id', ParseUUIDPipe) id: string, @Body('stage') stage: IncidentStage, @CurrentUser('sub') userId?: string) {
     const data = await this.svc.updateIncidentStage(id, stage, userId);
     return { success: true, message: 'Etapa atualizada', data };
+  }
+
+  // ─── Categorias de Reclamação (tela "Fazer uma Reclamação", app motorista) ─
+  @Get('complaint-categories')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiOperation({ summary: 'Listar categorias de reclamação' })
+  async listComplaintCategories(@Query('tenantId') tenantId?: string) {
+    const data = await this.svc.listComplaintCategoriesAdmin(tenantId);
+    return { success: true, data };
+  }
+
+  @Post('complaint-categories')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiOperation({ summary: 'Criar categoria de reclamação' })
+  async createComplaintCategory(@Body() dto: CreateComplaintCategoryDto, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.createComplaintCategory(tenantId ?? null, dto);
+    return { success: true, message: 'Categoria criada', data };
+  }
+
+  @Patch('complaint-categories/:id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Editar/ativar/desativar categoria de reclamação' })
+  async updateComplaintCategory(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateComplaintCategoryDto) {
+    const data = await this.svc.updateComplaintCategory(id, dto);
+    return { success: true, message: 'Categoria atualizada', data };
+  }
+
+  @Delete('complaint-categories/:id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Remover categoria de reclamação' })
+  async removeComplaintCategory(@Param('id', ParseUUIDPipe) id: string) {
+    await this.svc.removeComplaintCategory(id);
+    return { success: true, message: 'Categoria removida' };
   }
 }

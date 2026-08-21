@@ -1,298 +1,343 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Animated } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Share, Linking, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
-import { ScreenBackground } from '@shared/components';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
+import { Siren, Phone, MessageCircle, MapPin, FileWarning, Clock, Users, ShieldCheck } from 'lucide-react-native';
+import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
+import ScreenModal from '@shared/components/Modal/Modal';
+import { DARK_MAP_STYLE } from '@shared/theme/mapStyle';
 import { Routes } from '@navigation/routes';
-
-const TIPS = [
-  'Mantenha as portas travadas enquanto aguarda o passageiro confirmar embarque.',
-  'Confira a identidade do passageiro (nome e foto no app) antes de iniciar a corrida.',
-  'Em caso de comportamento suspeito, cancele a corrida e vá a local movimentado.',
-  'Evite rotas isoladas em horários de baixo movimento.',
-  'Compartilhe sua localização com um contato de emergência durante corridas noturnas.',
-];
-
-function PulseButton({ onPress, activated }: { onPress: () => void; activated: boolean }) {
-  const pb = useThemedStyles(createPbStyles);
-  const ring1 = useRef(new Animated.Value(1)).current;
-  const ring1Op = useRef(new Animated.Value(0.5)).current;
-  const ring2 = useRef(new Animated.Value(1)).current;
-  const ring2Op = useRef(new Animated.Value(0.3)).current;
-
-  useEffect(() => {
-    if (activated) return;
-    const anim = Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(ring1, { toValue: 1.5, duration: 900, useNativeDriver: true }),
-          Animated.timing(ring1, { toValue: 1, duration: 0, useNativeDriver: true }),
-        ]),
-        Animated.sequence([
-          Animated.timing(ring1Op, { toValue: 0, duration: 900, useNativeDriver: true }),
-          Animated.timing(ring1Op, { toValue: 0.5, duration: 0, useNativeDriver: true }),
-        ]),
-      ])
-    );
-    const anim2 = Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.delay(450),
-          Animated.timing(ring2, { toValue: 1.5, duration: 900, useNativeDriver: true }),
-          Animated.timing(ring2, { toValue: 1, duration: 0, useNativeDriver: true }),
-        ]),
-        Animated.sequence([
-          Animated.delay(450),
-          Animated.timing(ring2Op, { toValue: 0, duration: 900, useNativeDriver: true }),
-          Animated.timing(ring2Op, { toValue: 0.3, duration: 0, useNativeDriver: true }),
-        ]),
-      ])
-    );
-    anim.start();
-    anim2.start();
-    return () => { anim.stop(); anim2.stop(); };
-  }, [activated]);
-
-  if (activated) {
-    return (
-      <View style={pb.wrap}>
-        <View style={[pb.btn, pb.btnActivated]}>
-          <Text style={pb.checkMark}>✓</Text>
-          <Text style={pb.btnTextActivated}>Ajuda acionada</Text>
-        </View>
-      </View>
-    );
-  }
-
-  return (
-    <View style={pb.wrap}>
-      <Animated.View style={[pb.ring, { transform: [{ scale: ring2 }], opacity: ring2Op }]} />
-      <Animated.View style={[pb.ring, pb.ring1, { transform: [{ scale: ring1 }], opacity: ring1Op }]} />
-      <TouchableOpacity style={pb.btn} onPress={onPress} activeOpacity={0.85}>
-        <Text style={pb.btnLabel}>SOS</Text>
-        <Text style={pb.btnSub}>Toque para emergência</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
+import { driverLocationService } from '@modules/driver/services/driverLocation.service';
+import {
+  sosService, PanicEvent, SosConfig, EmergencyContact, SecurityTip,
+} from './services/sos.service';
 
 export default function SOSScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
-  const [activated, setActivated] = useState(false);
 
-  const EMERGENCY_CONTACTS = [
-    { id: '1', label: 'Polícia Militar',        number: '190',           color: colors.pinOrigin },
-    { id: '2', label: 'SAMU',                   number: '192',           color: colors.warning },
-    { id: '3', label: 'Bombeiros',              number: '193',           color: colors.warning },
-    { id: '4', label: 'Suporte TechDriver 24h', number: '0800 999 0001', color: colors.turquoise },
-  ];
+  const [loading, setLoading] = useState(true);
+  const [ativo, setAtivo] = useState<PanicEvent | null>(null);
+  const [config, setConfig] = useState<SosConfig | null>(null);
+  const [contatos, setContatos] = useState<EmergencyContact[]>([]);
+  const [dicas, setDicas] = useState<SecurityTip[]>([]);
+  const [posicaoAtiva, setPosicaoAtiva] = useState<{ latitude: number; longitude: number } | null>(null);
 
-  const handleSOS = () => setActivated(true);
-  const handleCancel = () => setActivated(false);
+  const [confirmVisible, setConfirmVisible] = useState(false);
+  const [acionando, setAcionando] = useState(false);
+
+  const watchSub = useRef<{ remove: () => void } | null>(null);
+
+  const load = useCallback(async () => {
+    const [a, cfg, c, d] = await Promise.all([
+      sosService.active(), sosService.config(), sosService.listContacts(), sosService.securityTips(),
+    ]);
+    setAtivo(a);
+    setConfig(cfg);
+    setContatos(c);
+    setDicas(d);
+    if (a) setPosicaoAtiva({ latitude: a.lat, longitude: a.lng });
+  }, []);
+
+  useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  // BR-SOS-012: localização contínua enquanto o SOS estiver ativo.
+  useEffect(() => {
+    if (!ativo || ativo.status === 'ENCERRADO') {
+      watchSub.current?.remove();
+      watchSub.current = null;
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      const granted = await driverLocationService.requestPermission();
+      if (!granted || cancelled) return;
+      watchSub.current = await driverLocationService.watchPosition((coords) => {
+        setPosicaoAtiva({ latitude: coords.latitude, longitude: coords.longitude });
+        sosService.updateLocation(ativo.id, coords.latitude, coords.longitude).catch(() => {});
+      });
+    })();
+    return () => { cancelled = true; watchSub.current?.remove(); watchSub.current = null; };
+  }, [ativo?.id, ativo?.status]);
+
+  const acionarSOS = async () => {
+    setConfirmVisible(false);
+    setAcionando(true);
+    try {
+      const granted = await driverLocationService.requestPermission();
+      if (!granted) {
+        Alert.alert('Localização necessária', 'Ative a permissão de localização para acionar o SOS — a Central precisa saber onde você está.');
+        return;
+      }
+      const coords = await driverLocationService.getCurrentPositionSafe();
+      if (!coords) {
+        Alert.alert('Não foi possível obter sua localização', 'Verifique se o GPS está ativado e tente novamente.');
+        return;
+      }
+      const evento = await sosService.trigger(coords.latitude, coords.longitude);
+      setAtivo(evento);
+      setPosicaoAtiva({ latitude: coords.latitude, longitude: coords.longitude });
+
+      // Aciona o contato de emergência principal via WhatsApp (deep link real —
+      // abre o WhatsApp com a mensagem pronta; o motorista confirma o envio,
+      // já que não existe integração de disparo automático de WhatsApp/SMS
+      // configurada nesta instalação).
+      const principal = contatos[0];
+      if (principal) {
+        const texto = encodeURIComponent(
+          `Emergência acionada pelo motorista da TechDriver.\nLocalização atual: https://maps.google.com/?q=${coords.latitude},${coords.longitude}`,
+        );
+        const numero = principal.telefone.replace(/\D/g, '');
+        Linking.openURL(`whatsapp://send?phone=55${numero}&text=${texto}`).catch(() => {});
+      }
+    } catch (err: any) {
+      Alert.alert('Não foi possível acionar o SOS', err?.response?.data?.message ?? 'Tente novamente ou ligue direto para a Central.');
+    } finally {
+      setAcionando(false);
+    }
+  };
+
+  const compartilharLocalizacao = async () => {
+    const coords = await driverLocationService.getCurrentPositionSafe();
+    if (!coords) {
+      Alert.alert('Não foi possível obter sua localização', 'Verifique se o GPS está ativado.');
+      return;
+    }
+    await Share.share({
+      message: `Minha localização atual: https://maps.google.com/?q=${coords.latitude},${coords.longitude}`,
+      title: 'Minha localização — TechDriver',
+    });
+  };
+
+  const ligarCentral = () => config?.telefoneCentral && Linking.openURL(`tel:${config.telefoneCentral.replace(/\D/g, '')}`);
+  const whatsappCentral = () => config?.whatsappCentral && Linking.openURL(`whatsapp://send?phone=${config.whatsappCentral.replace(/\D/g, '')}`);
+
+  if (loading) {
+    return (
+      <ScreenBackground>
+        <SafeAreaView style={s.container}>
+          <View style={s.centerBox}><ActivityIndicator color={colors.turquoise} /></View>
+        </SafeAreaView>
+      </ScreenBackground>
+    );
+  }
+
+  const sosAtivo = !!ativo && ativo.status !== 'ENCERRADO';
 
   return (
     <ScreenBackground>
-    <SafeAreaView style={s.container}>
-      <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.7}>
-          <Text style={s.backText}>‹</Text>
-        </TouchableOpacity>
-        <Text style={s.headerTitle}>Segurança — SOS</Text>
-        <View style={s.backBtn} />
-      </View>
+      <SafeAreaView style={s.container}>
+        <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+          <ScreenHeader title="Central SOS" subtitle="Estamos prontos para ajudar você em situações de emergência." onBack={() => navigation.goBack()} />
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
-
-        <View style={s.sosArea}>
-          {activated ? (
-            <View style={s.activatedBanner}>
-              <View style={s.activatedDot} />
-              <Text style={s.activatedText}>
-                Alerta enviado! O suporte TechDriver foi notificado. Sua localização está sendo compartilhada em tempo real.
-              </Text>
+          {sosAtivo && ativo ? (
+            <View style={s.activeCard}>
+              <View style={s.activeHeader}>
+                <View style={s.activePulse}><Siren size={20} color={colors.error} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.activeTitle}>{ativo.status === 'RECONHECIDO' ? 'Central respondendo' : 'SOS acionado'}</Text>
+                  <Text style={s.activeSubtitle}>{ativo.status === 'RECONHECIDO' ? 'Um operador já foi designado pro seu chamado.' : 'Sua emergência foi enviada — aguarde contato.'}</Text>
+                </View>
+              </View>
+              {posicaoAtiva && (
+                <View style={s.mapWrap}>
+                  <MapView
+                    provider={PROVIDER_GOOGLE}
+                    style={{ flex: 1 }}
+                    customMapStyle={DARK_MAP_STYLE}
+                    region={{ ...posicaoAtiva, latitudeDelta: 0.01, longitudeDelta: 0.01 }}
+                    scrollEnabled={false}
+                    zoomEnabled={false}
+                    pointerEvents="none"
+                  >
+                    <Marker coordinate={posicaoAtiva} anchor={{ x: 0.5, y: 0.5 }}>
+                      <View style={s.mapPin} />
+                    </Marker>
+                  </MapView>
+                </View>
+              )}
             </View>
           ) : (
-            <Text style={s.sosHint}>
-              Em caso de emergência durante uma corrida, pressione o botão para acionar o suporte e compartilhar sua localização.
-            </Text>
-          )}
-
-          <PulseButton onPress={handleSOS} activated={activated} />
-
-          {activated && (
-            <TouchableOpacity style={s.cancelBtn} onPress={handleCancel} activeOpacity={0.8}>
-              <Text style={s.cancelBtnText}>Cancelar alerta (falso alarme)</Text>
+            <TouchableOpacity style={s.sosBtn} onPress={() => setConfirmVisible(true)} activeOpacity={0.88} disabled={acionando}>
+              {acionando ? <ActivityIndicator color={colors.white} /> : (
+                <>
+                  <View style={s.sosIconWrap}><Siren size={19} color={colors.error} /></View>
+                  <Text style={s.sosBtnText}>Acionar SOS</Text>
+                </>
+              )}
             </TouchableOpacity>
           )}
-        </View>
 
-        {activated && (
-          <View style={s.locationCard}>
-            <View style={s.locationDotWrap}>
-              <View style={s.locationDot} />
-              <View style={s.locationPulse} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.locationTitle}>Localização sendo compartilhada</Text>
-              <Text style={s.locationSub}>Suporte e contatos de emergência recebem sua posição em tempo real</Text>
-            </View>
-          </View>
-        )}
+          <TouchableOpacity style={s.secondaryBtn} onPress={compartilharLocalizacao} activeOpacity={0.85}>
+            <MapPin size={18} color={colors.turquoise} />
+            <Text style={s.secondaryBtnText}>Compartilhar Minha Localização</Text>
+          </TouchableOpacity>
 
-        <View style={s.section}>
-          <Text style={s.sectionTitle}>Contatos de emergência</Text>
-          <View style={s.contactsCard}>
-            {EMERGENCY_CONTACTS.map((c, i) => (
-              <View key={c.id} style={[s.contactRow, i < EMERGENCY_CONTACTS.length - 1 && s.contactBorder]}>
-                <View style={[s.contactDot, { backgroundColor: c.color }]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.contactLabel}>{c.label}</Text>
-                </View>
-                <TouchableOpacity style={[s.callBtn, { borderColor: c.color + '50', backgroundColor: c.color + '12' }]}>
-                  <Text style={[s.callBtnText, { color: c.color }]}>{c.number}</Text>
-                </TouchableOpacity>
+          {(config?.telefoneCentral || config?.whatsappCentral) && (
+            <View style={s.section}>
+              <Text style={s.sectionTitle}>Falar com a Central</Text>
+              <View style={s.contactRow}>
+                {config.telefoneCentral && (
+                  <TouchableOpacity style={s.contactBtn} onPress={ligarCentral} activeOpacity={0.85}>
+                    <Phone size={18} color={colors.turquoise} />
+                    <Text style={s.contactBtnText}>Ligar</Text>
+                  </TouchableOpacity>
+                )}
+                {config.whatsappCentral && (
+                  <TouchableOpacity style={s.contactBtn} onPress={whatsappCentral} activeOpacity={0.85}>
+                    <MessageCircle size={18} color={colors.turquoise} />
+                    <Text style={s.contactBtnText}>WhatsApp</Text>
+                  </TouchableOpacity>
+                )}
               </View>
-            ))}
-          </View>
-        </View>
+            </View>
+          )}
 
-        <View style={[s.section, { marginBottom: 40 }]}>
-          <Text style={s.sectionTitle}>Dicas de segurança para motoristas</Text>
-          <View style={s.tipsCard}>
-            {TIPS.map((tip, i) => (
-              <View key={i} style={[s.tipRow, i < TIPS.length - 1 && s.tipBorder]}>
-                <View style={s.tipNumber}>
-                  <Text style={s.tipNumberText}>{i + 1}</Text>
+          <View style={s.section}>
+            <View style={s.sectionHeaderRow}>
+              <Text style={s.sectionTitle}>Contatos de Emergência</Text>
+              <TouchableOpacity onPress={() => navigation.navigate(Routes.DRIVER_SOS_CONTACTS)}>
+                <Text style={s.linkText}>Gerenciar</Text>
+              </TouchableOpacity>
+            </View>
+            {contatos.length === 0 ? (
+              <TouchableOpacity style={s.card} onPress={() => navigation.navigate(Routes.DRIVER_SOS_CONTACTS)} activeOpacity={0.85}>
+                <Users size={18} color={colors.authTextSecondary} />
+                <Text style={s.cardEmptyText}>Nenhum contato cadastrado — toque para adicionar</Text>
+              </TouchableOpacity>
+            ) : (
+              contatos.slice(0, 3).map((c) => (
+                <View key={c.id} style={s.card}>
+                  <Users size={16} color={colors.turquoise} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.cardTitle}>{c.nome}</Text>
+                    <Text style={s.cardSubtitle}>{c.parentesco} · {c.telefone}</Text>
+                  </View>
                 </View>
-                <Text style={s.tipText}>{tip}</Text>
-              </View>
-            ))}
+              ))
+            )}
           </View>
-        </View>
 
-      </ScrollView>
+          <TouchableOpacity style={s.reportBtn} onPress={() => navigation.navigate(Routes.DRIVER_SOS_REPORT)} activeOpacity={0.85}>
+            <FileWarning size={18} color={colors.text} />
+            <Text style={s.reportBtnText}>Registrar Ocorrência</Text>
+          </TouchableOpacity>
 
+          <View style={s.section}>
+            <View style={s.sectionHeaderRow}>
+              <Text style={s.sectionTitle}>Histórico SOS</Text>
+              <TouchableOpacity onPress={() => navigation.navigate(Routes.DRIVER_SOS_HISTORY)}>
+                <Text style={s.linkText}>Ver tudo</Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity style={s.card} onPress={() => navigation.navigate(Routes.DRIVER_SOS_HISTORY)} activeOpacity={0.85}>
+              <Clock size={16} color={colors.authTextSecondary} />
+              <Text style={s.cardEmptyText}>Ver acionamentos e ocorrências anteriores</Text>
+            </TouchableOpacity>
+          </View>
 
-    </SafeAreaView>
+          {dicas.length > 0 && (
+            <View style={s.section}>
+              <Text style={s.sectionTitle}>Central de Segurança</Text>
+              {dicas.map((d) => (
+                <View key={d.id} style={s.card}>
+                  <ShieldCheck size={16} color={colors.success} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.cardTitle}>{d.titulo}</Text>
+                    <Text style={s.cardSubtitle} numberOfLines={2}>{d.conteudo}</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+
+          <View style={{ height: 24 }} />
+        </ScrollView>
+
+        <ScreenModal
+          visible={confirmVisible}
+          title="Acionar SOS"
+          message="Deseja realmente acionar o protocolo de emergência? Sua localização será enviada imediatamente para a Central Operacional."
+          onClose={() => setConfirmVisible(false)}
+          onConfirm={acionarSOS}
+          confirmLabel="Acionar SOS"
+          cancelLabel="Cancelar"
+        />
+      </SafeAreaView>
     </ScreenBackground>
   );
-}
-
-function createPbStyles(c: ThemeColors) {
-  return StyleSheet.create({
-    wrap: { alignItems: 'center', justifyContent: 'center', height: 200 },
-    ring: {
-      position: 'absolute',
-      width: 140, height: 140, borderRadius: 70,
-      borderWidth: 2, borderColor: c.turquoise,
-    },
-    ring1: { borderColor: c.turquoise + '80' },
-    btn: {
-      width: 120, height: 120, borderRadius: 60,
-      backgroundColor: c.turquoise,
-      alignItems: 'center', justifyContent: 'center',
-      shadowColor: c.turquoise,
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.55, shadowRadius: 20, elevation: 14,
-    },
-    btnActivated: { backgroundColor: c.success, shadowColor: c.success },
-    btnLabel: { fontSize: 28, fontWeight: '900', color: c.black, letterSpacing: 2 },
-    btnSub: { fontSize: 10, color: 'rgba(0,0,0,0.6)', marginTop: 4, textAlign: 'center' },
-    checkMark: { fontSize: 32, color: c.text, fontWeight: '900' },
-    btnTextActivated: { fontSize: 12, fontWeight: '700', color: c.text, marginTop: 4 },
-  });
 }
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
     container: { flex: 1 },
-    scroll: { paddingBottom: 16 },
+    scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
+    centerBox: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
-    header: {
-      flexDirection: 'row', alignItems: 'center',
-      paddingHorizontal: 16, paddingVertical: 14,
-      borderBottomWidth: 1, borderBottomColor: c.authBorder,
+    sosBtn: {
+      flexDirection: 'row', alignSelf: 'center', backgroundColor: c.authSurface + 'E6', borderRadius: 999,
+      paddingVertical: 15, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', gap: 10,
+      borderWidth: 1, borderColor: c.error + '66',
+      shadowColor: c.authText, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.12, shadowRadius: 6, elevation: 2,
     },
-    backBtn: { width: 40, alignItems: 'center' },
-    backText: { fontSize: 28, color: c.turquoise, lineHeight: 32, fontWeight: '300' },
-    headerTitle: { flex: 1, fontSize: 17, fontWeight: '700', color: c.text, textAlign: 'center' },
+    sosIconWrap: {
+      width: 32, height: 32, borderRadius: 999, backgroundColor: c.error + '18',
+      alignItems: 'center', justifyContent: 'center',
+    },
+    sosBtnText: { fontSize: 15, fontWeight: '700', color: c.error },
 
-    sosArea: {
-      alignItems: 'center',
-      paddingHorizontal: 32, paddingTop: 28, paddingBottom: 16,
-      borderBottomWidth: 1, borderBottomColor: c.authBorder,
+    activeCard: {
+      backgroundColor: c.authSurface + 'E6', borderWidth: 1, borderColor: c.error + '55',
+      borderRadius: 20, padding: 16, gap: 14,
     },
-    sosHint: { fontSize: 14, color: c.authTextSecondary, textAlign: 'center', lineHeight: 21, marginBottom: 8 },
-    activatedBanner: {
-      flexDirection: 'row', alignItems: 'flex-start',
-      backgroundColor: c.success + '12',
-      borderRadius: 12, borderWidth: 1, borderColor: c.success + '30',
-      padding: 12, marginBottom: 8, width: '100%',
-    },
-    activatedDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.success, marginRight: 8, marginTop: 3, flexShrink: 0 },
-    activatedText: { flex: 1, fontSize: 13, color: c.success, lineHeight: 19 },
-    cancelBtn: {
-      marginTop: 12, borderWidth: 1, borderColor: c.authBorder,
-      borderRadius: 12, paddingVertical: 10, paddingHorizontal: 20,
-    },
-    cancelBtnText: { fontSize: 13, color: c.authTextSecondary },
+    activeHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    activePulse: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.error + '22', alignItems: 'center', justifyContent: 'center' },
+    activeTitle: { fontSize: 15, fontWeight: '800', color: c.text },
+    activeSubtitle: { fontSize: 12, color: c.authTextSecondary, marginTop: 2 },
+    mapWrap: { height: 160, borderRadius: 14, overflow: 'hidden' },
+    mapPin: { width: 16, height: 16, borderRadius: 8, backgroundColor: c.error, borderWidth: 3, borderColor: '#fff' },
 
-    locationCard: {
-      flexDirection: 'row', alignItems: 'center',
-      marginHorizontal: 20, marginTop: 16,
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.turquoise + '30',
-      padding: 14,
+    secondaryBtn: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+      borderWidth: 1, borderColor: c.authBorder, backgroundColor: c.authSurface + 'CC',
+      borderRadius: 14, paddingVertical: 14, marginTop: 14,
     },
-    locationDotWrap: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginRight: 12, flexShrink: 0 },
-    locationDot: {
-      position: 'absolute',
-      width: 12, height: 12, borderRadius: 6, backgroundColor: c.turquoise,
-    },
-    locationPulse: {
-      width: 28, height: 28, borderRadius: 14,
-      borderWidth: 1.5, borderColor: c.turquoise + '50',
-    },
-    locationTitle: { fontSize: 13, fontWeight: '700', color: c.turquoise, marginBottom: 3 },
-    locationSub: { fontSize: 12, color: c.authTextSecondary, lineHeight: 17 },
+    secondaryBtnText: { fontSize: 14, fontWeight: '700', color: c.turquoise },
 
-    section: { paddingHorizontal: 20, paddingTop: 24 },
+    section: { marginTop: 24 },
+    sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
     sectionTitle: {
       fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
-      textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 12,
+      textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 10,
     },
+    linkText: { fontSize: 12, fontWeight: '700', color: c.turquoise },
 
-    contactsCard: {
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, overflow: 'hidden',
+    contactRow: { flexDirection: 'row', gap: 10 },
+    contactBtn: {
+      flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+      backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
+      borderRadius: 14, paddingVertical: 14,
     },
-    contactRow: { flexDirection: 'row', alignItems: 'center', padding: 14 },
-    contactBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    contactDot: { width: 10, height: 10, borderRadius: 5, marginRight: 12, flexShrink: 0 },
-    contactLabel: { fontSize: 14, color: c.text, fontWeight: '500' },
-    callBtn: {
-      borderWidth: 1, borderRadius: 10,
-      paddingHorizontal: 12, paddingVertical: 6,
-    },
-    callBtnText: { fontSize: 13, fontWeight: '700' },
+    contactBtnText: { fontSize: 13, fontWeight: '700', color: c.text },
 
-    tipsCard: {
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, overflow: 'hidden',
+    card: {
+      flexDirection: 'row', alignItems: 'center', gap: 10,
+      backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
+      borderRadius: 14, padding: 14, marginBottom: 8,
     },
-    tipRow: { flexDirection: 'row', alignItems: 'flex-start', padding: 14 },
-    tipBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    tipNumber: {
-      width: 22, height: 22, borderRadius: 11,
-      backgroundColor: c.turquoise + '20',
-      borderWidth: 1, borderColor: c.turquoise + '40',
-      alignItems: 'center', justifyContent: 'center',
-      marginRight: 12, flexShrink: 0, marginTop: 1,
+    cardTitle: { fontSize: 13, fontWeight: '700', color: c.text },
+    cardSubtitle: { fontSize: 11, color: c.authTextSecondary, marginTop: 2 },
+    cardEmptyText: { fontSize: 13, color: c.authTextSecondary, flex: 1 },
+
+    reportBtn: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+      backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
+      borderRadius: 14, paddingVertical: 14, marginTop: 24,
     },
-    tipNumberText: { fontSize: 11, fontWeight: '700', color: c.turquoise },
-    tipText: { flex: 1, fontSize: 13, color: c.authTextSecondary, lineHeight: 20 },
+    reportBtnText: { fontSize: 14, fontWeight: '700', color: c.text },
   });
 }

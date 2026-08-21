@@ -1,9 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { ConsentRecord } from './entities/consent-record.entity';
 import { LgpdRequest, LgpdRequestType, LgpdRequestStatus } from './entities/lgpd-request.entity';
+import { AccountDeletionReason } from './entities/account-deletion-reason.entity';
+import { CreateAccountDeletionRequestDto } from './dto/create-account-deletion-request.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 
 @Injectable()
 export class LgpdService {
@@ -13,6 +16,12 @@ export class LgpdService {
 
     @InjectRepository(LgpdRequest)
     private readonly requestRepo: Repository<LgpdRequest>,
+
+    @InjectRepository(AccountDeletionReason)
+    private readonly deletionReasonRepo: Repository<AccountDeletionReason>,
+
+    @InjectRepository(Motorista)
+    private readonly motoristaRepo: Repository<Motorista>,
 
     private readonly auditLogsService: AuditLogsService,
     private readonly dataSource: DataSource,
@@ -100,6 +109,72 @@ export class LgpdService {
       action: 'LGPD_REQUEST_UPDATED',
       resource: 'lgpd_requests',
       resourceId: saved.id,
+    });
+    return saved;
+  }
+
+  // ─── "Excluir Conta" (app motorista) — BR-DEL-001..008 ─────────────────────
+  // Self-service sobre o motor de LGPD já existente (createRequest acima) —
+  // ver account-deletion-driver.controller.ts. Nunca aceita userId/tenantId
+  // do corpo da requisição, sempre resolvidos pelo JWT.
+
+  async listDeletionReasons(userId: string): Promise<AccountDeletionReason[]> {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
+    return this.deletionReasonRepo
+      .createQueryBuilder('r')
+      .where('(r.tenant_id IS NULL OR r.tenant_id = :tenantId)', { tenantId: motorista?.tenantId ?? null })
+      .andWhere('r.ativo = true')
+      .orderBy('r.ordem', 'ASC')
+      .getMany();
+  }
+
+  // BR-DEL-003/004/005: gera protocolo único (mesmo esquema EXC-ANO-00001 de
+  // support.service.ts/PROTOCOLO_PREFIXO) e registra o motivo obrigatório.
+  // Idempotente: uma solicitação PENDENTE/EM_ANDAMENTO já existente do mesmo
+  // usuário devolve o protocolo dela em vez de abrir uma segunda — evita
+  // duplicar solicitação por reenvio duplo/retry de rede.
+  async createDeletionRequestSelf(userId: string, dto: CreateAccountDeletionRequestDto, ip?: string): Promise<LgpdRequest> {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
+    const tenantId = motorista?.tenantId ?? undefined;
+
+    const existing = await this.requestRepo.findOne({
+      where: [
+        { userId, requestType: LgpdRequestType.EXCLUSAO, status: LgpdRequestStatus.PENDENTE },
+        { userId, requestType: LgpdRequestType.EXCLUSAO, status: LgpdRequestStatus.EM_ANDAMENTO },
+      ],
+    });
+    if (existing) return existing;
+
+    const reason = await this.deletionReasonRepo.findOne({ where: { id: dto.reasonId, ativo: true } });
+    if (!reason) throw new BadRequestException('Motivo de exclusão inválido.');
+
+    const ano = new Date().getFullYear();
+    const totalNoAno = await this.requestRepo
+      .createQueryBuilder('r')
+      .where('r.request_type = :tipo', { tipo: LgpdRequestType.EXCLUSAO })
+      .andWhere('EXTRACT(YEAR FROM r.created_at) = :ano', { ano })
+      .getCount();
+    const protocolo = `EXC-${ano}-${String(totalNoAno + 1).padStart(5, '0')}`;
+
+    const description = dto.comments ? `${reason.nome} — ${dto.comments}` : reason.nome;
+
+    const req = this.requestRepo.create({
+      userId,
+      tenantId,
+      requestType: LgpdRequestType.EXCLUSAO,
+      status: LgpdRequestStatus.PENDENTE,
+      description,
+      protocolo,
+      ip,
+    });
+    const saved = await this.requestRepo.save(req);
+    void this.auditLogsService.log({
+      tenantId,
+      userId,
+      action: 'LGPD_REQUEST_EXCLUSAO',
+      resource: 'lgpd_requests',
+      resourceId: saved.id,
+      ip,
     });
     return saved;
   }

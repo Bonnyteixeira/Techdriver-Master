@@ -7,6 +7,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useThemedStyles, useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAuth } from '@core/auth/AuthContext';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 const { width: SW } = Dimensions.get('window');
 const MENU_W = Math.min(SW * 0.82, 340);
@@ -304,6 +305,7 @@ interface PassengerMenuProps {
 }
 
 function PassengerMenu({ visible, onClose }: PassengerMenuProps) {
+  useHideStatusBarOnVisible(visible);
   const navigation = useNavigation<any>();
   const { user } = useAuth();
   const { colors } = useTheme();

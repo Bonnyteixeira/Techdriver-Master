@@ -141,7 +141,7 @@ export default function BiometricGateScreen() {
         </View>
 
         <View style={styles.bottomBlock}>
-          <TouchableOpacity style={styles.fallbackBtn} onPress={logout} activeOpacity={0.8}>
+          <TouchableOpacity style={styles.fallbackBtn} onPress={() => logout()} activeOpacity={0.8}>
             <Text style={styles.fallbackText}>Entrar com Email e Senha</Text>
           </TouchableOpacity>
         </View>

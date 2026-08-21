@@ -28,6 +28,38 @@ export class TrackingController {
     return { success: true, data };
   }
 
+  @Get('geocode')
+  @ApiOperation({ summary: 'Geocodificar um endereço/cidade — usado pra centralizar o mapa do motorista na cidade da franquia' })
+  @ApiQuery({ name: 'address', required: true })
+  async geocode(@Query('address') address: string) {
+    const data = await this.trackingService.geocodeAddress(address);
+    return { success: true, data };
+  }
+
+  @Get('speed-limit')
+  @ApiOperation({ summary: 'Limite de velocidade da via mais próxima (Roads API) — pode vir null se a região não tiver cobertura' })
+  @ApiQuery({ name: 'lat', required: true })
+  @ApiQuery({ name: 'lng', required: true })
+  async speedLimit(@Query('lat') lat: string, @Query('lng') lng: string) {
+    const data = await this.trackingService.getSpeedLimit(+lat, +lng);
+    return { success: true, data };
+  }
+
+  @Get('gas-stations')
+  @ApiOperation({ summary: 'Postos de combustível próximos (Places API) — usado pelo ícone de posto na Home do motorista' })
+  @ApiQuery({ name: 'lat', required: true })
+  @ApiQuery({ name: 'lng', required: true })
+  @ApiQuery({ name: 'radius', required: false, description: 'Raio de busca em metros (padrão 5000)' })
+  async gasStations(@Query('lat') lat: string, @Query('lng') lng: string, @Query('radius') radius?: string) {
+    const data = await this.trackingService.getNearbyGasStations(+lat, +lng, radius ? +radius : undefined);
+    return { success: true, data };
+  }
+
+  // 'geocode'/'speed-limit'/'gas-stations' acima e 'route/calculate' abaixo precisam vir ANTES
+  // de ':rideId' — é um segmento dinâmico de UM nível só, então casaria com
+  // qualquer path literal de um segmento registrado depois dele (mesmo achado
+  // real já documentado em outros controllers deste projeto, ex.
+  // 'oferta-pendente' em corridas.controller.ts).
   @Get(':rideId')
   @Roles(...TRACKING_READ_ROLES)
   @ApiOperation({ summary: 'Localização atual da corrida — GET /tracking/:rideId' })

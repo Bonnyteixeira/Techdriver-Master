@@ -8,6 +8,7 @@ import { StepHeader } from '@shared/components/StepHeader';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
+import BiometricEnrollCard from '@modules/auth/biometric/BiometricEnrollCard';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { validateCredentials } from '../validations/driverRegistration.schema';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
@@ -42,6 +43,8 @@ export default function CredentialsScreen() {
   const confirmPassword = useDriverRegistrationStore((s) => s.confirmPassword);
   const setCredentials = useDriverRegistrationStore((s) => s.setCredentials);
   const setStep = useDriverRegistrationStore((s) => s.setStep);
+  const biometricOptIn = useDriverRegistrationStore((s) => s.biometricOptIn);
+  const setBiometricOptIn = useDriverRegistrationStore((s) => s.setBiometricOptIn);
 
   const [pass, setPass] = useState(password);
   const [confirm, setConfirm] = useState(confirmPassword);
@@ -92,6 +95,8 @@ export default function CredentialsScreen() {
               <Text style={styles.eyeText}>{showConfirm ? 'Ocultar' : 'Mostrar'}</Text>
             </TouchableOpacity>
           </View>
+
+          <BiometricEnrollCard value={biometricOptIn} onChange={setBiometricOptIn} />
 
           <TouchableOpacity style={styles.btnPrimary} onPress={handleNext} activeOpacity={0.85}>
             <Text style={styles.btnText}>Continuar  →</Text>

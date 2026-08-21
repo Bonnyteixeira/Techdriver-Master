@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, Image, StyleSheet, StatusBar } from 'react-native';
+import { View, Image, StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Routes } from '@navigation/routes';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
@@ -20,7 +20,6 @@ export default function SplashScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar hidden translucent backgroundColor="transparent" />
       <Image
         key={theme}
         source={assets.splash}

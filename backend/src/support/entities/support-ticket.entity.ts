@@ -110,6 +110,13 @@ export class SupportTicket {
   @Column({ name: 'satisfaction_comment', type: 'text', nullable: true })
   satisfactionComment: string;
 
+  // Anexos da abertura (Fazer uma Reclamação, app motorista) — data URIs,
+  // mesmo padrão já usado em help_articles/security_occurrences. Anexos de
+  // um complemento posterior usam TicketMessage.attachmentUrl (um por
+  // mensagem, já existente) em vez de crescer este array.
+  @Column({ type: 'jsonb', default: [] })
+  anexos: string[];
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

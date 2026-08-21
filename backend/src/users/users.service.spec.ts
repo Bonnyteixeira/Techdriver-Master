@@ -237,6 +237,33 @@ describe('UsersService', () => {
     });
   });
 
+  describe('updatePreferredTheme', () => {
+    it('persiste o tema escolhido e retorna o usuário atualizado', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      mockRepo.findOne.mockResolvedValue(makeUser({ preferredTheme: 'gold' } as any));
+
+      const result = await service.updatePreferredTheme('user-1', 'gold');
+
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { preferredTheme: 'gold' });
+      expect((result as any).preferredTheme).toBe('gold');
+    });
+  });
+
+  describe('updateNotificationPreferences', () => {
+    it('persiste som/volume/vibração juntos e retorna o usuário atualizado', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      const prefs = { notificationSoundId: 'pulso', notificationVolume: 80, vibrationMode: 'strong' };
+      mockRepo.findOne.mockResolvedValue(makeUser(prefs as any));
+
+      const result = await service.updateNotificationPreferences('user-1', prefs);
+
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', prefs);
+      expect((result as any).notificationSoundId).toBe('pulso');
+      expect((result as any).notificationVolume).toBe(80);
+      expect((result as any).vibrationMode).toBe('strong');
+    });
+  });
+
   describe('isolamento multi-tenant (RN-QA-006)', () => {
     it('findAll filtra por tenantId na query', async () => {
       await service.findAll('tenant-A');

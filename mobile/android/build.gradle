@@ -6,16 +6,10 @@ buildscript {
     mavenCentral()
   }
   dependencies {
+        classpath 'com.google.gms:google-services:4.4.1'
     classpath('com.android.tools.build:gradle')
     classpath('com.facebook.react:react-native-gradle-plugin')
     classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')
-    // Push notifications (Central de Notificações / expo-notifications) —
-    // faltava por completo: sem este classpath + o "apply plugin" em
-    // android/app/build.gradle, o Firebase nunca inicializa de verdade no
-    // app, mesmo com google-services.json presente. Mesmo caso das
-    // permissões de biometria — projeto Android nativo checado no git antes
-    // dessas dependências existirem.
-    classpath('com.google.gms:google-services:4.4.2')
   }
 }
 

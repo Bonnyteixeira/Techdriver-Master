@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  View, Image, StyleSheet, StatusBar, Text,
+  View, Image, StyleSheet, Text,
   TouchableOpacity, Modal, FlatList, useWindowDimensions, ActivityIndicator,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -11,6 +11,7 @@ import { countries as DIAL_COUNTRIES } from '@shared/constants/countries';
 import { brazilianStateName } from '@shared/constants/brazilianStates';
 import { useFranchiseLocations } from './useFranchiseLocations';
 import { FranchiseLocation } from '../onboarding.types';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 function countryName(code: string): string {
   return DIAL_COUNTRIES.find((c) => c.code === code)?.name ?? code;
@@ -27,6 +28,7 @@ function PickerModal({ visible, title, options, selectedValue, onSelect, onClose
   selectedValue: string | null; onSelect: (v: string) => void; onClose: () => void;
 }) {
   const mod = useThemedStyles(createModStyles);
+  useHideStatusBarOnVisible(visible);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={mod.overlay}>
@@ -126,8 +128,6 @@ export default function CountryScreen() {
 
   return (
     <View style={[styles.root, { width, height }]}>
-      <StatusBar hidden translucent backgroundColor="transparent" />
-
       <Image
         key={theme}
         source={assets.location}

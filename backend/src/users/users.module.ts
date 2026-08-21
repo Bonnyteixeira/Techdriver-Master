@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { UsersService } from './users.service';
 import { UsersController } from './users.controller';
 import { User } from './entities/user.entity';
+import { LanguagesModule } from '../languages/languages.module';
 
 // Global pelo mesmo motivo de TenantsModule: ModuleAccessGuard (AccessControlModule,
 // também @Global()) injeta UsersService pra checar User.permissoes, e como o guard é
@@ -11,7 +12,7 @@ import { User } from './entities/user.entity';
 // importar UsersModule localmente.
 @Global()
 @Module({
-  imports: [TypeOrmModule.forFeature([User])],
+  imports: [TypeOrmModule.forFeature([User]), LanguagesModule],
   controllers: [UsersController],
   providers: [UsersService],
   exports: [UsersService],

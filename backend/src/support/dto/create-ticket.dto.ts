@@ -45,4 +45,8 @@ export class CreateTicketDto {
   @IsOptional()
   @IsString()
   relacionadoId?: string;
+
+  @ApiProperty({ type: [String], required: false, description: 'Data URIs dos anexos da abertura' })
+  @IsOptional()
+  anexos?: string[];
 }

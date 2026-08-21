@@ -5,6 +5,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
+import { authService } from '@core/auth/auth.service';
+import { device } from '@core/security/device';
+import { secureStorage } from '@core/storage/secureStore';
 
 const STATUS_LABEL: Record<string, string> = {
   PENDENTE: 'Cadastro em análise',
@@ -50,10 +53,11 @@ function createStyles(c: ThemeColors) {
 export default function RegistrationSuccessScreen() {
   const route = useRoute<any>();
   const styles = useThemedStyles(createStyles);
-  const { refreshUser } = useAuth();
+  const { refreshUser, setBiometricEnabledLocal } = useAuth();
   const [confirming, setConfirming] = useState(false);
 
   const status: string = route.params?.status ?? 'PENDENTE';
+  const biometricOptIn: boolean = !!route.params?.biometricOptIn;
   const statusLabel = STATUS_LABEL[status] ?? 'Cadastro em análise';
 
   // O cadastro já retorna uma sessão válida (token gravado em
@@ -62,6 +66,31 @@ export default function RegistrationSuccessScreen() {
   // assim que isAuthenticated vira true (sem hack de devHomeRole).
   useEffect(() => {
     refreshUser().catch(() => {});
+
+    // Motorista já confirmou a biometria no aparelho durante o wizard
+    // (CredentialsScreen/BiometricEnrollCard) — só falta o PATCH de verdade,
+    // que exige uma sessão JWT que só passa a existir agora. Sem isso o
+    // BiometricActivationModal perguntaria de novo na Home, forçando o
+    // motorista a autenticar duas vezes pela mesma coisa.
+    if (biometricOptIn) {
+      (async () => {
+        try {
+          const deviceId = await device.getOrCreateDeviceId();
+          const info = device.getInfo();
+          await authService.enableBiometric(
+            deviceId,
+            [info.brand, info.modelName].filter(Boolean).join(' ') || undefined,
+            info.osName ? `${info.osName} ${info.osVersion ?? ''}`.trim() : undefined,
+          );
+          setBiometricEnabledLocal(true);
+          await secureStorage.setBiometricPromptSeen();
+        } catch {
+          // Não bloqueia a tela de sucesso — o motorista ainda pode ativar
+          // depois em Configurações → Segurança.
+        }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshUser]);
 
   const handleGoHome = async () => {

@@ -223,6 +223,11 @@ export class DriverRegistrationService {
           phone: dto.phone,
           cpf: dto.cpf.replace(/\D/g, ''),
           birthDate: new Date(dto.birthDate),
+          // Achado real: a Etapa 02 sempre coletou e validou `sexo`
+          // (RegisterDriverDto), mas nunca era persistido aqui — Editar
+          // Perfil (BR-PROF-001) mostraria o campo sempre vazio pra todo
+          // motorista, mesmo quem preencheu no cadastro.
+          sexo: dto.sexo,
           city: tenant.city,
           state: tenant.state,
           status: MotoristaSatus.PENDENTE,

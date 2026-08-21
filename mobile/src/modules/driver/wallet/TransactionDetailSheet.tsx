@@ -4,6 +4,7 @@ import { X } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 const TYPE_LABEL: Record<string, string> = {
   CREDITO: 'Crédito', DEBITO: 'Débito', SAQUE: 'Saque', ESTORNO: 'Estorno',
@@ -35,6 +36,7 @@ export default function TransactionDetailSheet({ visible, transaction, onClose }
   const s = createStyles(colors);
   const [corrida, setCorrida] = useState<any | null>(null);
   const [loadingCorrida, setLoadingCorrida] = useState(false);
+  useHideStatusBarOnVisible(visible);
 
   // "Forma de pagamento" / "Taxa TechDriver" / bruto vs líquido só existem de
   // verdade pra transações do tipo COMISSAO (ligadas a uma corrida via

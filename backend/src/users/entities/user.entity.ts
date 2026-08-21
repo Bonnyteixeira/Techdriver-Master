@@ -84,6 +84,40 @@ export class User {
   @Column({ name: 'last_device_id', nullable: true })
   lastDeviceId: string | null;
 
+  // Idioma de interface individual (Central de Idiomas, app mobile) —
+  // BR-LANG-001/002: pertence só a este usuário, nunca afeta outros. Livre
+  // (não FK pra app_languages) de propósito: se um idioma for desativado no
+  // Painel Master depois, quem já estava nele não fica com um valor "órfão"
+  // quebrando uma FK — o app mobile já cai pro fallback pt-BR sozinho
+  // (i18n.ts.translate()) quando o dicionário não existe mais na lista ativa.
+  @Column({ name: 'preferred_language', default: 'pt-BR' })
+  preferredLanguage: string;
+
+  // Tema visual do app mobile (Central de Aparência) — BR-THEME-001: pertence
+  // só a este usuário, nunca afeta outros, mesmo raciocínio de
+  // `preferredLanguage` acima. Guarda o `ThemeMode` do app
+  // (mobile/src/shared/theme/themes/types.ts: 'light'|'dark'|'gold') sem
+  // reencodar em um enum próprio — evita uma camada de mapeamento redundante
+  // entre backend e o Theme Engine, que já é a fonte de verdade da paleta.
+  @Column({ name: 'preferred_theme', default: 'dark' })
+  preferredTheme: string;
+
+  // Central de Som de Notificação (app mobile, motorista) — BR-SOUND-001:
+  // individual por usuário. `notificationSoundId` guarda o id técnico da
+  // biblioteca embarcada no app (mobile/src/modules/driver/sounds/
+  // soundLibrary.ts — os 10 sons já existem como asset real, catalogados sem
+  // depender de uma tabela administrável, mesmo raciocínio de
+  // `preferredTheme`). Volume em 0–100 (não 0–1) pra não carregar duas
+  // convenções de escala entre backend e app.
+  @Column({ name: 'notification_sound_id', default: 'sino-suave' })
+  notificationSoundId: string;
+
+  @Column({ name: 'notification_volume', type: 'smallint', default: 100 })
+  notificationVolume: number;
+
+  @Column({ name: 'vibration_mode', default: 'medium' })
+  vibrationMode: string;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

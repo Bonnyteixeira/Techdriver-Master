@@ -196,12 +196,23 @@ export class AuthService {
     return { success: true, message: 'Senha alterada com sucesso' };
   }
 
+  // Confirmação de Identidade — "Excluir Conta" (app motorista, fallback sem
+  // biometria, BR-DEL-002). Checagem pura, sem efeito colateral (não muda
+  // senha nem token) — mesma verificação já usada em changePassword/
+  // mfaService.disable, só sem a parte que altera algo.
+  async verifyCurrentPassword(userId: string, password: string): Promise<boolean> {
+    const user = await this.usersService.findByEmail(
+      (await this.usersService.findOne(userId)).email,
+    );
+    return verifyPassword(user.passwordHash, password);
+  }
+
   // BR-BIO-001/002: só chega aqui quem já tem uma sessão JWT válida (rota
   // atrás de JwtAuthGuard) — biometria nunca substitui o login tradicional,
   // só evita repeti-lo enquanto a sessão continuar válida.
-  async enableBiometric(userId: string, deviceId: string, ip?: string, userAgent?: string) {
+  async enableBiometric(userId: string, deviceId: string, ip?: string, userAgent?: string, deviceModel?: string, platform?: string) {
     await this.usersService.setBiometricEnabled(userId, true, deviceId);
-    void this.siemService.emit({ userId, action: SiemAction.BIOMETRIC_ENABLED, ip, userAgent, metadata: { deviceId } });
+    void this.siemService.emit({ userId, action: SiemAction.BIOMETRIC_ENABLED, ip, userAgent, metadata: { deviceId, deviceModel, platform } });
     return { success: true, message: 'Biometria ativada com sucesso' };
   }
 
@@ -259,6 +270,35 @@ export class AuthService {
     await this.usersService.clearResetToken(user.id);
     void this.siemService.emit({ tenantId: (user as any).tenantId, userId: user.id, action: SiemAction.PASSWORD_RESET, ip, userAgent });
     return { success: true, message: 'Senha redefinida com sucesso.' };
+  }
+
+  // Central de Segurança (app mobile) — BR-SEC-006/009/010. Não cria
+  // estrutura nova: só lê o siem_events que já existe (login/logout/MFA/
+  // biometria/senha já são gravados ali por este mesmo AuthService), auto-
+  // escopado pelo próprio usuário logado.
+  async getMyAccessHistory(userId: string, page = 1, limit = 20) {
+    return this.siemService.findByUser(userId, page, limit);
+  }
+
+  async getMyDevices(userId: string) {
+    const user = await this.usersService.findOne(userId);
+    const devices = await this.siemService.findDevicesByUser(userId);
+    return devices.map((d) => ({
+      ...d,
+      isCurrentBiometricDevice: user.biometricEnabled && user.lastDeviceId === d.deviceId,
+    }));
+  }
+
+  // BR-SEC-008: arquitetura atual tem um único refresh_token válido por
+  // usuário (updateRefreshToken sobrescreve, nunca soma) — não existe uma
+  // tabela de sessões por dispositivo. "Encerrar todas as sessões" é,
+  // portanto, revogar esse único token: derruba de fato todos os
+  // aparelhos, incluindo o atual (o app chamador deve deslogar localmente
+  // em seguida). Reaproveita updateRefreshToken já usado por logout().
+  async logoutAllDevices(userId: string, ip?: string, userAgent?: string) {
+    await this.usersService.updateRefreshToken(userId, null);
+    void this.siemService.emit({ userId, action: SiemAction.LOGOUT, ip, userAgent, metadata: { scope: 'all_devices' } });
+    return { success: true, message: 'Todas as sessões foram encerradas' };
   }
 
   // Chamado pelo autocadastro do motorista (DriverRegistrationService), logo

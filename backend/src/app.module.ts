@@ -56,6 +56,9 @@ import { MessagingModule } from './messaging/messaging.module';
 import { ContractsModule } from './contracts/contracts.module';
 import { JuridicoDocumentosModule } from './juridico-documentos/juridico-documentos.module';
 import { SupportModule } from './support/support.module';
+import { HelpArticlesModule } from './help-articles/help-articles.module';
+import { CompanyModule } from './company/company.module';
+import { LanguagesModule } from './languages/languages.module';
 import { ServiceCategoriesModule } from './service-categories/service-categories.module';
 import { RoyaltiesModule } from './royalties/royalties.module';
 import { IntegrationsModule } from './integrations/integrations.module';
@@ -224,6 +227,9 @@ import { QueueModule } from './queue/queue.module';
 
     // Suporte / Help Desk — tickets com SLA (doc/9)
     SupportModule,
+    HelpArticlesModule,
+    CompanyModule,
+    LanguagesModule,
 
     // Categorias de serviço — mototáxi, entregas, agendado (doc/17 Fase 6)
     ServiceCategoriesModule,

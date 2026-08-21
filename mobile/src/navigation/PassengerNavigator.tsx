@@ -32,8 +32,10 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_EDIT_PROFILE} getComponent={() => require('@modules/passenger/account/EditProfileScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_DELETE_ACCOUNT} getComponent={() => require('@modules/passenger/account/DeleteAccountScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_LOGOUT} getComponent={() => require('@modules/passenger/account/LogoutScreen').default} />
-      <Stack.Screen name={Routes.THEME_SETTINGS} getComponent={() => require('@modules/settings/ThemeSettingsScreen').default} />
-      <Stack.Screen name={Routes.SECURITY_SETTINGS} getComponent={() => require('@modules/settings/SecuritySettingsScreen').default} />
+      <Stack.Screen name={Routes.THEME_SETTINGS} getComponent={() => require('@modules/settings/AparenciaScreen').default} />
+      <Stack.Screen name={Routes.SECURITY_SETTINGS} getComponent={() => require('@modules/settings/SegurancaScreen').default} />
+      <Stack.Screen name={Routes.CHANGE_PASSWORD} getComponent={() => require('@modules/settings/ChangePasswordScreen').default} />
+      <Stack.Screen name={Routes.TWO_FACTOR_SETUP} getComponent={() => require('@modules/settings/TwoFactorSetupScreen').default} />
     </Stack.Navigator>
   );
 }

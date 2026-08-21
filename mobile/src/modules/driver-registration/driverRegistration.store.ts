@@ -14,6 +14,7 @@ interface DriverRegistrationState {
   banking: BankingData;
   password: string;
   confirmPassword: string;
+  biometricOptIn: boolean;
   contractId: string | null;
   contractAccepted: boolean;
   billingPlanId: string | null;
@@ -29,6 +30,7 @@ interface DriverRegistrationState {
   toggleServiceOption: (serviceOptionId: string) => void;
   setBanking: (fields: Partial<BankingData>) => void;
   setCredentials: (password: string, confirmPassword: string) => void;
+  setBiometricOptIn: (optIn: boolean) => void;
   setContract: (contractId: string, accepted: boolean) => void;
   setBillingPlan: (billingPlanId: string) => void;
   setReferralCode: (referralCode: string) => void;
@@ -57,6 +59,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       banking: emptyBanking,
       password: '',
       confirmPassword: '',
+      biometricOptIn: false,
       contractId: null,
       contractAccepted: false,
       billingPlanId: null,
@@ -80,13 +83,14 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       })),
       setBanking: (fields) => set((s) => ({ banking: { ...s.banking, ...fields } })),
       setCredentials: (password, confirmPassword) => set({ password, confirmPassword }),
+      setBiometricOptIn: (biometricOptIn) => set({ biometricOptIn }),
       setContract: (contractId, contractAccepted) => set({ contractId, contractAccepted }),
       setBillingPlan: (billingPlanId) => set({ billingPlanId }),
       setReferralCode: (referralCode) => set({ referralCode }),
       reset: () => set({
         currentStep: 1, selfieUri: null, personal: emptyPersonal, vehicle: emptyVehicle,
         documents: {}, selectedServiceOptions: [], banking: emptyBanking, password: '', confirmPassword: '',
-        contractId: null, contractAccepted: false, billingPlanId: null, referralCode: '',
+        biometricOptIn: false, contractId: null, contractAccepted: false, billingPlanId: null, referralCode: '',
       }),
     }),
     {

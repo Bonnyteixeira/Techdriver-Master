@@ -34,6 +34,7 @@ const TABS = [
   { label: "Central de Fraudes", to: "/seguranca-risco/fraudes" },
   { label: "Bloqueios", to: "/seguranca-risco/bloqueios" },
   { label: "Botões de Pânico", to: "/seguranca-risco/panico" },
+  { label: "Central de Segurança (App)", to: "/seguranca-risco/central-seguranca" },
   { label: "Monitoramento em Tempo Real", to: "/seguranca-risco/monitoramento" },
   { label: "Áreas de Risco", to: "/seguranca-risco/areas-risco" },
   { label: "Regras de Segurança", to: "/seguranca-risco/regras" },

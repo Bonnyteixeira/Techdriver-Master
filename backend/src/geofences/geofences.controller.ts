@@ -22,7 +22,13 @@ const GEOFENCE_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, 
 export class GeofencesController {
   constructor(private readonly svc: GeofencesService) {}
 
+  // Sobrepõe o @Roles da classe (Nest getAllAndOverride: método vence) só pra
+  // leitura — motorista precisa ver a região da própria franquia no mapa
+  // (Home/Centro Operacional), mas nunca cria/edita/exclui cerca nenhuma.
+  // GeofencesService.list() já escopa não-admin ao próprio tenantId + cercas
+  // de rede, então DRIVER nunca vê cerca de outra franquia.
   @Get()
+  @Roles(...GEOFENCE_ROLES, Role.DRIVER)
   @ApiQuery({ name: 'tenantId', required: false })
   async list(@CurrentUser() user: { role: string; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.list(user, tenantId);

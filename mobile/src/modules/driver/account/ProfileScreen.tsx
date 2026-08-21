@@ -1,27 +1,19 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
+import { motoristaService, DriverProfile } from '../services/motorista.service';
+import { walletService } from '../services/wallet.service';
+import { vehicleInfoService, MeuVeiculo } from '../services/vehicleInfo.service';
 
-const PROFILE = {
-  name: 'Carlos Silva',
-  email: 'carlos.silva@email.com',
-  phone: '(12) 98888-8888',
-  cpf: '•••.•••.•••-••',
-  birthDate: '22/07/1985',
-  memberSince: 'Mar 2023',
-  rating: 4.8,
-  trips: 1247,
-  earnings: 'R$ 18.420',
-  initial: 'C',
-  car: 'Honda Civic',
-  plate: 'SJC-4E21',
-  carColor: 'Prata',
-  docsStatus: 'Aprovado',
+const DOCS_STATUS_LABEL: Record<string, string> = {
+  ATIVO: 'Aprovado', INATIVO: 'Inativo', EM_MANUTENCAO: 'Em manutenção', BLOQUEADO: 'Bloqueado',
 };
+
+const fmtCurrency = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 function InfoRow({ color, label, value, last }: { color: string; label: string; value: string; last?: boolean }) {
   const s = useThemedStyles(createStyles);
@@ -46,10 +38,43 @@ function MenuItem({ label, onPress, danger }: { label: string; onPress: () => vo
   );
 }
 
+// "Meu Perfil" — hub de navegação do motorista. Consome os mesmos serviços
+// reais já usados em Editar Perfil/Carteira/Informações do Veículo (nenhum
+// dado próprio, nenhum mock) — achado real: esta tela estava 100% hardcoded
+// ("Carlos Silva") e vários itens de menu navegavam pra tela errada
+// (Alterar Senha/Segurança apontavam pra Editar Perfil em vez das telas
+// reais da Central de Segurança).
 export default function ProfileScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+
+  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<DriverProfile | null>(null);
+  const [earnings, setEarnings] = useState<number | null>(null);
+  const [vehicle, setVehicle] = useState<MeuVeiculo | null>(null);
+
+  useEffect(() => {
+    Promise.all([
+      motoristaService.getMyProfile().catch(() => null),
+      walletService.getMinhaCarteira().catch(() => null),
+      vehicleInfoService.getVeiculo().catch(() => null),
+    ]).then(([p, wallet, v]) => {
+      setProfile(p);
+      setEarnings(wallet ? wallet.totalRecebido : null);
+      setVehicle(v);
+    }).finally(() => setLoading(false));
+  }, []);
+
+  if (loading || !profile) {
+    return (
+      <ScreenBackground>
+        <SafeAreaView style={s.container}>
+          <View style={s.loadingBox}><ActivityIndicator color={colors.turquoise} /></View>
+        </SafeAreaView>
+      </ScreenBackground>
+    );
+  }
 
   return (
     <ScreenBackground>
@@ -63,9 +88,11 @@ export default function ProfileScreen() {
           </TouchableOpacity>
 
           <View style={s.avatarWrap}>
-            <View style={s.avatar}>
-              <Text style={s.avatarText}>{PROFILE.initial}</Text>
-            </View>
+            {profile.profilePhotoUrl ? (
+              <Image source={{ uri: profile.profilePhotoUrl }} style={s.avatarImg} />
+            ) : (
+              <View style={s.avatar}><Text style={s.avatarText}>{profile.name[0]?.toUpperCase() ?? '?'}</Text></View>
+            )}
             <TouchableOpacity
               style={s.cameraBtn}
               onPress={() => navigation.navigate(Routes.DRIVER_EDIT_PROFILE)}
@@ -76,24 +103,24 @@ export default function ProfileScreen() {
             </TouchableOpacity>
           </View>
 
-          <Text style={s.name}>{PROFILE.name}</Text>
+          <Text style={s.name}>{profile.name}</Text>
           <View style={s.roleBadge}>
             <Text style={s.roleBadgeText}>MOTORISTA</Text>
           </View>
 
           <View style={s.statsRow}>
             <View style={s.statItem}>
-              <Text style={s.statValue}>{PROFILE.trips.toLocaleString('pt-BR')}</Text>
+              <Text style={s.statValue}>{profile.totalRides.toLocaleString('pt-BR')}</Text>
               <Text style={s.statLabel}>Corridas</Text>
             </View>
             <View style={s.statSep} />
             <View style={s.statItem}>
-              <Text style={s.statValue}>★ {PROFILE.rating}</Text>
+              <Text style={s.statValue}>★ {Number(profile.rating ?? 0).toFixed(1)}</Text>
               <Text style={s.statLabel}>Avaliação</Text>
             </View>
             <View style={s.statSep} />
             <View style={s.statItem}>
-              <Text style={s.statValue}>{PROFILE.earnings}</Text>
+              <Text style={s.statValue}>{earnings !== null ? fmtCurrency(earnings) : '—'}</Text>
               <Text style={s.statLabel}>Total ganhos</Text>
             </View>
           </View>
@@ -103,10 +130,10 @@ export default function ProfileScreen() {
         <View style={s.section}>
           <Text style={s.sectionTitle}>Informações pessoais</Text>
           <View style={s.card}>
-            <InfoRow color={colors.turquoise} label="E-mail" value={PROFILE.email} />
-            <InfoRow color={colors.avatarPurple} label="Telefone" value={PROFILE.phone} />
-            <InfoRow color={colors.pinOrigin} label="CPF" value={PROFILE.cpf} />
-            <InfoRow color={colors.warning} label="Data de nascimento" value={PROFILE.birthDate} last />
+            <InfoRow color={colors.turquoise} label="E-mail" value={profile.email} />
+            <InfoRow color={colors.avatarPurple} label="Telefone" value={profile.phone ?? '—'} />
+            <InfoRow color={colors.pinOrigin} label="CPF" value={profile.cpf} />
+            <InfoRow color={colors.warning} label="Data de nascimento" value={profile.birthDate ? new Date(profile.birthDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '—'} last />
           </View>
           <TouchableOpacity
             style={s.editBtn}
@@ -118,21 +145,23 @@ export default function ProfileScreen() {
         </View>
 
         {/* ── Veículo ── */}
-        <View style={s.section}>
-          <Text style={s.sectionTitle}>Veículo</Text>
-          <View style={s.card}>
-            <InfoRow color={colors.turquoise} label="Modelo" value={`${PROFILE.car} · ${PROFILE.carColor}`} />
-            <InfoRow color={colors.pinOrigin} label="Placa" value={PROFILE.plate} />
-            <InfoRow color={colors.success} label="Documentos" value={PROFILE.docsStatus} last />
+        {vehicle && (
+          <View style={s.section}>
+            <Text style={s.sectionTitle}>Veículo</Text>
+            <View style={s.card}>
+              <InfoRow color={colors.turquoise} label="Modelo" value={`${vehicle.marca} ${vehicle.modelo} · ${vehicle.cor}`} />
+              <InfoRow color={colors.pinOrigin} label="Placa" value={vehicle.placa} />
+              <InfoRow color={colors.success} label="Documentos" value={DOCS_STATUS_LABEL[vehicle.status] ?? vehicle.status} last />
+            </View>
+            <TouchableOpacity
+              style={s.editBtn}
+              onPress={() => navigation.navigate(Routes.DRIVER_VEHICLE)}
+              activeOpacity={0.85}
+            >
+              <Text style={s.editBtnText}>Gerenciar veículo</Text>
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity
-            style={s.editBtn}
-            onPress={() => navigation.navigate(Routes.DRIVER_VEHICLE)}
-            activeOpacity={0.85}
-          >
-            <Text style={s.editBtnText}>Gerenciar veículo</Text>
-          </TouchableOpacity>
-        </View>
+        )}
 
         {/* ── Minha conta ── */}
         <View style={s.section}>
@@ -152,7 +181,6 @@ export default function ProfileScreen() {
           <Text style={s.sectionTitle}>Suporte</Text>
           <View style={s.card}>
             <MenuItem label="FAQ" onPress={() => navigation.navigate(Routes.DRIVER_FAQ)} />
-            <MenuItem label="Chat com suporte" onPress={() => navigation.navigate(Routes.DRIVER_FAQ)} />
             <MenuItem label="Tickets" onPress={() => navigation.navigate(Routes.DRIVER_COMPLAINTS)} />
             <MenuItem label="SOS" onPress={() => navigation.navigate(Routes.DRIVER_SOS)} />
             <MenuItem label="Fazer uma reclamação" onPress={() => navigation.navigate(Routes.DRIVER_COMPLAINTS)} />
@@ -163,11 +191,11 @@ export default function ProfileScreen() {
         <View style={s.section}>
           <Text style={s.sectionTitle}>Configurações</Text>
           <View style={s.card}>
-            <MenuItem label="Alterar senha" onPress={() => navigation.navigate(Routes.DRIVER_EDIT_PROFILE)} />
-            <MenuItem label="Segurança e biometria" onPress={() => navigation.navigate(Routes.DRIVER_EDIT_PROFILE)} />
+            <MenuItem label="Alterar senha" onPress={() => navigation.navigate(Routes.CHANGE_PASSWORD)} />
+            <MenuItem label="Segurança e biometria" onPress={() => navigation.navigate(Routes.SECURITY_SETTINGS)} />
             <MenuItem label="Notificações" onPress={() => navigation.navigate(Routes.DRIVER_NOTIFICATIONS)} />
             <MenuItem label="Som de notificação" onPress={() => navigation.navigate(Routes.DRIVER_SOUND_GALLERY)} />
-            <MenuItem label="Preferências de corridas" onPress={() => navigation.navigate(Routes.DRIVER_RIDES)} />
+            <MenuItem label="Aparência" onPress={() => navigation.navigate(Routes.THEME_SETTINGS)} />
             <MenuItem label="Idioma" onPress={() => navigation.navigate(Routes.DRIVER_LANGUAGE)} />
             <MenuItem label="Sobre o TechDriver" onPress={() => navigation.navigate(Routes.DRIVER_ABOUT)} />
           </View>
@@ -191,6 +219,7 @@ function createStyles(c: ThemeColors) {
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingBottom: 16 },
+    loadingBox: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
     header: {
       backgroundColor: c.authSurface,
@@ -212,6 +241,7 @@ function createStyles(c: ThemeColors) {
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.4, shadowRadius: 12, elevation: 8,
     },
+    avatarImg: { width: 84, height: 84, borderRadius: 42 },
     avatarText: { fontSize: 34, fontWeight: '700', color: c.black },
     cameraBtn: {
       position: 'absolute', bottom: 0, right: 0,

@@ -162,6 +162,15 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
       mockAuthService.issueTokensForUser.mockResolvedValue({ access_token: 'at', refresh_token: 'rt' });
     });
 
+    it('persiste o sexo coletado na Etapa 02 (achado real: era validado mas nunca gravado no Motorista)', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+      await service.register(baseDto({ sexo: Sexo.FEMININO }));
+
+      expect(repos.motorista.create).toHaveBeenCalledWith(expect.objectContaining({ sexo: Sexo.FEMININO }));
+    });
+
     it('cria um vínculo driver_service_options por serviço selecionado, escopado ao tenant do motorista', async () => {
       const { manager, driverServiceOptionRepo } = buildManagerMock();
       mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SecurityOccurrence, OccurrenceStatus } from './entities/security-occurrence.entity';
@@ -9,14 +9,29 @@ import { SecurityBlock } from './entities/security-block.entity';
 import { SecurityPanicEvent, PanicStatus } from './entities/security-panic-event.entity';
 import { SecurityRiskArea } from './entities/security-risk-area.entity';
 import { SecurityRule } from './entities/security-rule.entity';
+import { DriverEmergencyContact } from './entities/driver-emergency-contact.entity';
+import { SecurityTip } from './entities/security-tip.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { EventsGateway } from '../events/events.gateway';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const REGRA_PADRAO = (tenantId: string): Omit<SecurityRule, 'id'> => ({
   tenantId,
   exigirSelfieMotorista: true, exigirSelfiePassageiro: false, pinEmbarque: true, pinDesembarque: false,
   codigoSeguranca: false, limiteCorridasNoturnas: false, monitoramentoAutomatico: true, alertaAreaRisco: true,
   bloqueioAutomaticoFraude: false,
+  sosTelefoneCentral: null, sosWhatsappCentral: null, sosMaxContatosEmergencia: 5,
 });
+
+// Estados em que uma corrida do motorista conta como "ativa" pra fins de
+// vínculo automático ao SOS/ocorrência (BR-SOS-013) — mesmo conjunto usado
+// pela tela Botões de Pânico do Painel Master (ATIVAS em pages/panico).
+const CORRIDA_STATUS_ATIVOS = [
+  CorridaStatus.MOTORISTA_ACEITO, CorridaStatus.MOTORISTA_A_CAMINHO,
+  CorridaStatus.MOTORISTA_CHEGOU, CorridaStatus.EM_ANDAMENTO,
+];
 
 @Injectable()
 export class SecurityService {
@@ -29,7 +44,13 @@ export class SecurityService {
     @InjectRepository(SecurityPanicEvent) private readonly panicRepo: Repository<SecurityPanicEvent>,
     @InjectRepository(SecurityRiskArea) private readonly riskAreaRepo: Repository<SecurityRiskArea>,
     @InjectRepository(SecurityRule) private readonly ruleRepo: Repository<SecurityRule>,
+    @InjectRepository(DriverEmergencyContact) private readonly contactRepo: Repository<DriverEmergencyContact>,
+    @InjectRepository(SecurityTip) private readonly tipRepo: Repository<SecurityTip>,
+    @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(Corrida) private readonly corridaRepo: Repository<Corrida>,
     private readonly auditLogsService: AuditLogsService,
+    private readonly eventsGateway: EventsGateway,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   private audit(tenantId: string, userId: string | undefined, action: string, resourceId: string) {
@@ -162,6 +183,9 @@ export class SecurityService {
   async triggerPanic(tenantId: string, dto: Partial<SecurityPanicEvent>): Promise<SecurityPanicEvent> {
     const novo = await this.panicRepo.save(this.panicRepo.create({ ...dto, tenantId, status: PanicStatus.ATIVO, reconhecidoPor: null, reconhecidoEm: null }));
     await this.audit(tenantId, dto.motoristaId, 'SECURITY_PANICO_ACIONADO', novo.id);
+    // BR-SOS-003: chega em tempo real na Central Operacional — todo admin
+    // conectado na sala do tenant recebe na hora, sem precisar dar refresh.
+    this.eventsGateway.broadcastToTenant(tenantId, 'sos.triggered', novo);
     return novo;
   }
 
@@ -171,6 +195,8 @@ export class SecurityService {
     if (!atual) throw new NotFoundException('Evento de pânico não encontrado');
     await this.panicRepo.update(id, { status: PanicStatus.RECONHECIDO, reconhecidoPor: userId ?? null, reconhecidoEm: new Date() });
     await this.audit(atual.tenantId, userId, 'SECURITY_PANICO_RECONHECIDO', id);
+    this.eventsGateway.broadcastToTenant(atual.tenantId, 'sos.updated', { ...atual, status: PanicStatus.RECONHECIDO });
+    await this.notifyMotoristaPanicStatus(atual.motoristaId, atual.tenantId, 'Central notificada', 'Um operador foi designado para o seu chamado de emergência.');
     return this.panicRepo.findOne({ where: { id } }) as Promise<SecurityPanicEvent>;
   }
 
@@ -180,7 +206,188 @@ export class SecurityService {
     if (!atual) throw new NotFoundException('Evento de pânico não encontrado');
     await this.panicRepo.update(id, { status: PanicStatus.ENCERRADO });
     await this.audit(atual.tenantId, userId, 'SECURITY_PANICO_ENCERRADO', id);
+    this.eventsGateway.broadcastToTenant(atual.tenantId, 'sos.updated', { ...atual, status: PanicStatus.ENCERRADO });
+    await this.notifyMotoristaPanicStatus(atual.motoristaId, atual.tenantId, 'Emergência finalizada', 'Seu chamado de emergência foi encerrado pela Central.');
     return this.panicRepo.findOne({ where: { id } }) as Promise<SecurityPanicEvent>;
+  }
+
+  private async notifyMotoristaPanicStatus(motoristaId: string, tenantId: string, title: string, body: string): Promise<void> {
+    const motorista = await this.motoristaRepo.findOne({ where: { id: motoristaId } });
+    if (!motorista?.userId) return;
+    await this.notificationsService.sendPush(motorista.userId, tenantId, title, body, motorista.fcmToken ?? undefined, { type: 'SOS' });
+  }
+
+  /* ═══════════════════════ Central SOS — App Motorista ═══════════════════ */
+
+  // Nunca confia em motoristaId/tenantId vindos do corpo da requisição — só o
+  // JWT decide quem é o motorista (mesmo raciocínio de help-articles
+  // resolveMotorista/driver-payment-methods). Evita um motorista acionar SOS
+  // "em nome" de outro.
+  private async resolveMotorista(userId: string): Promise<Motorista> {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado');
+    return motorista;
+  }
+
+  private async findCorridaAtivaId(motoristaId: string, tenantId: string): Promise<string | null> {
+    const corrida = await this.corridaRepo.createQueryBuilder('c')
+      .where('c.motorista_id = :motoristaId', { motoristaId })
+      .andWhere('c.tenant_id = :tenantId', { tenantId })
+      .andWhere('c.status IN (:...status)', { status: CORRIDA_STATUS_ATIVOS })
+      .orderBy('c.updated_at', 'DESC')
+      .getOne();
+    return corrida?.id ?? null;
+  }
+
+  // BR-SOS-001/002/003/004/013: protocolo único (id da linha), localização
+  // obrigatória, tempo real pra Central, corrida ativa vinculada automático.
+  async triggerPanicSelf(userId: string, lat: number, lng: number, observacoes?: string): Promise<SecurityPanicEvent> {
+    const motorista = await this.resolveMotorista(userId);
+    const corridaId = await this.findCorridaAtivaId(motorista.id, motorista.tenantId);
+    const evento = await this.triggerPanic(motorista.tenantId, {
+      motoristaId: motorista.id,
+      motoristaNome: motorista.name,
+      corridaId,
+      lat,
+      lng,
+      dataHora: new Date(),
+      observacoes: observacoes ?? null,
+    } as Partial<SecurityPanicEvent>);
+    await this.notificationsService.create(userId, motorista.tenantId, 'SOS acionado', 'Sua emergência foi enviada para a Central Operacional. Aguarde contato.', undefined, evento.id, 'sos_panic', 'TechDriver Segurança');
+    return evento;
+  }
+
+  // BR-SOS-012: localização contínua enquanto o evento está ativo — o app
+  // chama isso em loop curto; encerra sozinho (não falha) se o evento não
+  // estiver mais ATIVO, pra não exigir round-trip extra do cliente perguntando.
+  async updatePanicLocation(userId: string, panicId: string, lat: number, lng: number): Promise<{ status: PanicStatus }> {
+    const motorista = await this.resolveMotorista(userId);
+    const evento = await this.panicRepo.findOne({ where: { id: panicId, motoristaId: motorista.id } });
+    if (!evento) throw new NotFoundException('Evento SOS não encontrado');
+    if (evento.status === PanicStatus.ATIVO) {
+      await this.panicRepo.update(panicId, { lat, lng });
+      this.eventsGateway.broadcastToTenant(motorista.tenantId, 'sos.location', { id: panicId, motoristaId: motorista.id, lat, lng });
+    }
+    return { status: evento.status };
+  }
+
+  async myActivePanic(userId: string): Promise<SecurityPanicEvent | null> {
+    const motorista = await this.resolveMotorista(userId);
+    return this.panicRepo.findOne({ where: { motoristaId: motorista.id, status: PanicStatus.ATIVO } })
+      ?? this.panicRepo.findOne({ where: { motoristaId: motorista.id, status: PanicStatus.RECONHECIDO } });
+  }
+
+  async myPanicHistory(userId: string): Promise<SecurityPanicEvent[]> {
+    const motorista = await this.resolveMotorista(userId);
+    return this.panicRepo.find({ where: { motoristaId: motorista.id }, order: { dataHora: 'DESC' } });
+  }
+
+  // ─── Ocorrências — self-service do motorista ───────────────────────────
+
+  async createOccurrenceSelf(userId: string, dto: {
+    tipo: SecurityOccurrence['tipo']; descricao: string; lat?: number; lng?: number;
+    anexos?: Partial<SecurityOccurrence['anexos']>;
+  }): Promise<SecurityOccurrence> {
+    const motorista = await this.resolveMotorista(userId);
+    const corridaId = await this.findCorridaAtivaId(motorista.id, motorista.tenantId);
+    const corrida = corridaId ? await this.corridaRepo.findOne({ where: { id: corridaId } }) : null;
+    const agora = new Date();
+    const nova = await this.createOccurrence(motorista.tenantId, {
+      tipo: dto.tipo,
+      data: agora.toISOString().slice(0, 10),
+      hora: agora.toTimeString().slice(0, 5),
+      motoristaId: motorista.id,
+      corridaId,
+      passageiroId: corrida?.passageiroId ?? null,
+      lat: dto.lat ?? null,
+      lng: dto.lng ?? null,
+      descricao: dto.descricao,
+      anexos: { fotos: [], audios: [], documentos: [], videos: [], boletimOcorrencia: null, ...dto.anexos },
+    }, userId);
+    return nova;
+  }
+
+  async listMyOccurrences(userId: string): Promise<SecurityOccurrence[]> {
+    const motorista = await this.resolveMotorista(userId);
+    return this.occurrenceRepo.find({ where: { motoristaId: motorista.id }, order: { createdAt: 'DESC' } });
+  }
+
+  // ─── Contatos de Emergência (BR-SOS-006/007) ───────────────────────────
+
+  async listContacts(userId: string): Promise<DriverEmergencyContact[]> {
+    const motorista = await this.resolveMotorista(userId);
+    return this.contactRepo.find({ where: { motoristaId: motorista.id }, order: { createdAt: 'ASC' } });
+  }
+
+  async createContact(userId: string, dto: { nome: string; parentesco: string; telefone: string }): Promise<DriverEmergencyContact> {
+    const motorista = await this.resolveMotorista(userId);
+    const regras = await this.getRules(motorista.tenantId);
+    const atuais = await this.contactRepo.count({ where: { motoristaId: motorista.id } });
+    if (atuais >= regras.sosMaxContatosEmergencia) {
+      throw new BadRequestException(`Limite de ${regras.sosMaxContatosEmergencia} contato(s) de emergência atingido.`);
+    }
+    return this.contactRepo.save(this.contactRepo.create({ ...dto, motoristaId: motorista.id }));
+  }
+
+  async updateContact(userId: string, id: string, dto: Partial<{ nome: string; parentesco: string; telefone: string }>): Promise<DriverEmergencyContact> {
+    const motorista = await this.resolveMotorista(userId);
+    const atual = await this.contactRepo.findOne({ where: { id } });
+    if (!atual) throw new NotFoundException('Contato não encontrado');
+    if (atual.motoristaId !== motorista.id) throw new ForbiddenException('Acesso negado a contato de outro motorista');
+    await this.contactRepo.update(id, dto);
+    return this.contactRepo.findOne({ where: { id } }) as Promise<DriverEmergencyContact>;
+  }
+
+  async removeContact(userId: string, id: string): Promise<void> {
+    const motorista = await this.resolveMotorista(userId);
+    const atual = await this.contactRepo.findOne({ where: { id } });
+    if (!atual) throw new NotFoundException('Contato não encontrado');
+    if (atual.motoristaId !== motorista.id) throw new ForbiddenException('Acesso negado a contato de outro motorista');
+    await this.contactRepo.delete(id);
+  }
+
+  // ─── Config SOS visível ao motorista (subconjunto público de SecurityRule) ─
+
+  async getSosConfigForDriver(userId: string): Promise<{ telefoneCentral: string | null; whatsappCentral: string | null; maxContatosEmergencia: number }> {
+    const motorista = await this.resolveMotorista(userId);
+    const regras = await this.getRules(motorista.tenantId);
+    return { telefoneCentral: regras.sosTelefoneCentral, whatsappCentral: regras.sosWhatsappCentral, maxContatosEmergencia: regras.sosMaxContatosEmergencia };
+  }
+
+  // ─── Central de Segurança educativa (BR-SOS-009) ───────────────────────
+
+  async listTipsAdmin(tenantId?: string): Promise<SecurityTip[]> {
+    const q = this.tipRepo.createQueryBuilder('t').orderBy('t.ordem', 'ASC');
+    if (tenantId) q.where('t.tenant_id = :tenantId', { tenantId });
+    return q.getMany();
+  }
+
+  async createTip(tenantId: string | null, dto: Partial<SecurityTip>): Promise<SecurityTip> {
+    return this.tipRepo.save(this.tipRepo.create({ ...dto, tenantId }));
+  }
+
+  async updateTip(id: string, dto: Partial<SecurityTip>, scopeTenantId: string | undefined): Promise<SecurityTip> {
+    const atual = await this.tipRepo.findOne({ where: { id } });
+    if (!atual) throw new NotFoundException('Conteúdo não encontrado');
+    if (scopeTenantId !== undefined && (atual.tenantId ?? null) !== (scopeTenantId ?? null)) throw new ForbiddenException('Acesso negado a recurso de outro tenant');
+    await this.tipRepo.update(id, dto);
+    return this.tipRepo.findOne({ where: { id } }) as Promise<SecurityTip>;
+  }
+
+  async removeTip(id: string, scopeTenantId: string | undefined): Promise<void> {
+    const atual = await this.tipRepo.findOne({ where: { id } });
+    if (!atual) throw new NotFoundException('Conteúdo não encontrado');
+    if (scopeTenantId !== undefined && (atual.tenantId ?? null) !== (scopeTenantId ?? null)) throw new ForbiddenException('Acesso negado a recurso de outro tenant');
+    await this.tipRepo.delete(id);
+  }
+
+  async listTipsForDriver(userId: string): Promise<SecurityTip[]> {
+    const motorista = await this.resolveMotorista(userId);
+    return this.tipRepo.createQueryBuilder('t')
+      .where('(t.tenant_id IS NULL OR t.tenant_id = :tenantId)', { tenantId: motorista.tenantId })
+      .andWhere('t.ativo = true')
+      .orderBy('t.ordem', 'ASC')
+      .getMany();
   }
 
   // ─── Áreas de Risco ─────────────────────────────────────────────────────

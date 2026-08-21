@@ -216,6 +216,7 @@ import SegurancaVeiculosRisco from "../modules/seguranca-risco/pages/veiculos-ri
 import SegurancaFraudes from "../modules/seguranca-risco/pages/fraudes";
 import SegurancaBloqueios from "../modules/seguranca-risco/pages/bloqueios";
 import SegurancaPanico from "../modules/seguranca-risco/pages/panico";
+import SegurancaCentralSeguranca from "../modules/seguranca-risco/pages/central-seguranca";
 import SegurancaMonitoramento from "../modules/seguranca-risco/pages/monitoramento";
 import SegurancaAreasRisco from "../modules/seguranca-risco/pages/areas-risco";
 import SegurancaRegras from "../modules/seguranca-risco/pages/regras";
@@ -248,6 +249,7 @@ import UsuariosAdministrativosCargos from "../modules/usuarios-administrativos/p
 ====================================================== */
 import PlataformaDashboard from "../modules/plataforma-integracoes/pages/Dashboard";
 import PlataformaAplicativoMobile from "../modules/plataforma-integracoes/pages/aplicativo-mobile";
+import PlataformaIdiomas from "../modules/plataforma-integracoes/pages/idiomas";
 import PlataformaGoogleMaps from "../modules/plataforma-integracoes/pages/google-maps";
 import PlataformaEmailCorporativo from "../modules/plataforma-integracoes/pages/email-corporativo";
 import PlataformaWhatsApp from "../modules/plataforma-integracoes/pages/whatsapp";
@@ -260,6 +262,7 @@ import PlataformaMonitoramento from "../modules/plataforma-integracoes/pages/mon
 import PlataformaConfiguracoes from "../modules/plataforma-integracoes/pages/configuracoes";
 import PlataformaAuditoria from "../modules/plataforma-integracoes/pages/auditoria";
 import PlataformaCentralAjudaGlobal from "../modules/plataforma-integracoes/pages/central-ajuda-global";
+import PlataformaInstitucional from "../modules/plataforma-integracoes/pages/institucional";
 
 /* ======================================================
    CONTABILIDADE (NOVO)
@@ -347,6 +350,8 @@ import CentralSuporteSla from "../modules/central-suporte/pages/sla";
 import CentralSuporteEquipes from "../modules/central-suporte/pages/equipes";
 import CentralSuporteBaseConhecimento from "../modules/central-suporte/pages/base-conhecimento";
 import CentralSuporteFaq from "../modules/central-suporte/pages/faq";
+import CentralSuporteAjudaMotorista from "../modules/central-suporte/pages/central-ajuda-motorista";
+import CentralSuporteCategoriasReclamacao from "../modules/central-suporte/pages/categorias-reclamacao";
 import CentralSuporteRelatorios from "../modules/central-suporte/pages/relatorios";
 import CentralSuporteAuditoria from "../modules/central-suporte/pages/auditoria";
 
@@ -611,6 +616,7 @@ const Router: React.FC = () => {
         <Route path="seguranca-risco/fraudes" element={<SegurancaFraudes />} />
         <Route path="seguranca-risco/bloqueios" element={<SegurancaBloqueios />} />
         <Route path="seguranca-risco/panico" element={<SegurancaPanico />} />
+        <Route path="seguranca-risco/central-seguranca" element={<SegurancaCentralSeguranca />} />
         <Route path="seguranca-risco/monitoramento" element={<SegurancaMonitoramento />} />
         <Route path="seguranca-risco/areas-risco" element={<SegurancaAreasRisco />} />
         <Route path="seguranca-risco/regras" element={<SegurancaRegras />} />
@@ -637,6 +643,7 @@ const Router: React.FC = () => {
         {/* ===== PLATAFORMA & INTEGRAÇÕES ===== */}
         <Route path="plataforma-integracoes" element={<PlataformaDashboard />} />
         <Route path="plataforma-integracoes/aplicativo-mobile" element={<PlataformaAplicativoMobile />} />
+        <Route path="plataforma-integracoes/idiomas" element={<PlataformaIdiomas />} />
         <Route path="plataforma-integracoes/google-maps" element={<PlataformaGoogleMaps />} />
         <Route path="plataforma-integracoes/email-corporativo" element={<PlataformaEmailCorporativo />} />
         <Route path="plataforma-integracoes/whatsapp" element={<PlataformaWhatsApp />} />
@@ -649,6 +656,7 @@ const Router: React.FC = () => {
         <Route path="plataforma-integracoes/configuracoes" element={<PlataformaConfiguracoes />} />
         <Route path="plataforma-integracoes/auditoria" element={<PlataformaAuditoria />} />
         <Route path="plataforma-integracoes/central-ajuda-global" element={<PlataformaCentralAjudaGlobal />} />
+        <Route path="plataforma-integracoes/institucional" element={<PlataformaInstitucional />} />
 
         {/* ===== CONTABILIDADE ===== */}
         <Route path="contabilidade" element={<ContabDashboard />} />
@@ -724,6 +732,8 @@ const Router: React.FC = () => {
         <Route path="central-suporte/equipes" element={<CentralSuporteEquipes />} />
         <Route path="central-suporte/base-conhecimento" element={<CentralSuporteBaseConhecimento />} />
         <Route path="central-suporte/faq" element={<CentralSuporteFaq />} />
+        <Route path="central-suporte/central-ajuda-motorista" element={<CentralSuporteAjudaMotorista />} />
+        <Route path="central-suporte/categorias-reclamacao" element={<CentralSuporteCategoriasReclamacao />} />
         <Route path="central-suporte/relatorios" element={<CentralSuporteRelatorios />} />
         <Route path="central-suporte/auditoria" element={<CentralSuporteAuditoria />} />
 

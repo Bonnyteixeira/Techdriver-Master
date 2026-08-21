@@ -233,4 +233,17 @@ export class TrackingService {
   ): Promise<RouteResult> {
     return this.mapsService.getRoute(originLat, originLng, destLat, destLng);
   }
+
+  async geocodeAddress(address: string) {
+    return this.mapsService.geocode(address);
+  }
+
+  async getSpeedLimit(lat: number, lng: number): Promise<{ speedLimitKmh: number | null }> {
+    const speedLimitKmh = await this.mapsService.getSpeedLimitKmh(lat, lng);
+    return { speedLimitKmh };
+  }
+
+  async getNearbyGasStations(lat: number, lng: number, radiusMeters?: number) {
+    return this.mapsService.getNearbyGasStations(lat, lng, radiusMeters);
+  }
 }

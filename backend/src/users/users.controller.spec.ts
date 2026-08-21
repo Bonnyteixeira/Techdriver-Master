@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
+import { LanguagesService } from '../languages/languages.service';
 import { Role } from '../roles/roles.enum';
 
 const mockUsersService = {
@@ -9,6 +10,13 @@ const mockUsersService = {
   create: jest.fn(),
   update: jest.fn(),
   softDelete: jest.fn(),
+  updatePreferredLanguage: jest.fn(),
+  updatePreferredTheme: jest.fn(),
+  updateNotificationPreferences: jest.fn(),
+};
+
+const mockLanguagesService = {
+  listActive: jest.fn(),
 };
 
 describe('UsersController', () => {
@@ -17,11 +25,45 @@ describe('UsersController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [UsersController],
-      providers: [{ provide: UsersService, useValue: mockUsersService }],
+      providers: [
+        { provide: UsersService, useValue: mockUsersService },
+        { provide: LanguagesService, useValue: mockLanguagesService },
+      ],
     }).compile();
 
     controller = module.get<UsersController>(UsersController);
     jest.clearAllMocks();
+  });
+
+  describe('updateMyTheme', () => {
+    it('atualiza o tema do usuário logado e envelopa com mensagem de sucesso', async () => {
+      mockUsersService.updatePreferredTheme.mockResolvedValue({ id: 'u1', preferredTheme: 'gold' });
+
+      const result = await controller.updateMyTheme('u1', { theme: 'gold' });
+
+      expect(mockUsersService.updatePreferredTheme).toHaveBeenCalledWith('u1', 'gold');
+      expect(result).toEqual({
+        success: true,
+        message: 'Tema atualizado',
+        data: { id: 'u1', preferredTheme: 'gold' },
+      });
+    });
+  });
+
+  describe('updateMyNotificationPreferences', () => {
+    it('atualiza som/volume/vibração do usuário logado e envelopa com mensagem de sucesso', async () => {
+      const dto = { notificationSoundId: 'pulso', notificationVolume: 80, vibrationMode: 'strong' };
+      mockUsersService.updateNotificationPreferences.mockResolvedValue({ id: 'u1', ...dto });
+
+      const result = await controller.updateMyNotificationPreferences('u1', dto);
+
+      expect(mockUsersService.updateNotificationPreferences).toHaveBeenCalledWith('u1', dto);
+      expect(result).toEqual({
+        success: true,
+        message: 'Preferências de notificação atualizadas',
+        data: { id: 'u1', ...dto },
+      });
+    });
   });
 
   describe('findAll', () => {

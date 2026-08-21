@@ -3,7 +3,10 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { SupportService } from './support.service';
 import { SupportTicket, TicketStatus, TicketTipo, IncidentStage } from './entities/support-ticket.entity';
 import { TicketMessage } from './entities/ticket-message.entity';
+import { ComplaintCategory } from './entities/complaint-category.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const mockTicketRepo = {
   create: jest.fn(),
@@ -18,7 +21,19 @@ const mockMsgRepo = {
   save: jest.fn(),
 };
 
+const mockComplaintCategoryRepo = {
+  createQueryBuilder: jest.fn(),
+  create: jest.fn(),
+  save: jest.fn(),
+  findOne: jest.fn(),
+  update: jest.fn(),
+  delete: jest.fn(),
+};
+
+const mockMotoristaRepo = { findOne: jest.fn() };
+
 const mockAuditLogsService = { log: jest.fn() };
+const mockNotificationsService = { create: jest.fn(), sendPush: jest.fn() };
 
 describe('SupportService — auditoria (Fase 2 item 6)', () => {
   let service: SupportService;
@@ -29,7 +44,10 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
         SupportService,
         { provide: getRepositoryToken(SupportTicket), useValue: mockTicketRepo },
         { provide: getRepositoryToken(TicketMessage), useValue: mockMsgRepo },
+        { provide: getRepositoryToken(ComplaintCategory), useValue: mockComplaintCategoryRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
+        { provide: NotificationsService, useValue: mockNotificationsService },
       ],
     }).compile();
 
@@ -37,6 +55,7 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
     jest.clearAllMocks();
     mockTicketRepo.count.mockResolvedValue(0);
     mockTicketRepo.update.mockResolvedValue({ affected: 1 });
+    mockMotoristaRepo.findOne.mockResolvedValue(null);
   });
 
   it('create() grava SUPPORT_TICKET_ABERTURA', async () => {

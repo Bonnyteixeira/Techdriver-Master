@@ -13,6 +13,13 @@ export type AuthUser = {
   driverStatus?: 'under_review' | 'approved' | 'rejected' | 'blocked';
   biometricEnabled?: boolean;
   lastBiometricLoginAt?: string | null;
+  preferredLanguage?: string;
+  preferredTheme?: string;
+  notificationSoundId?: string;
+  notificationVolume?: number;
+  vibrationMode?: string;
+  mfaEnabled?: boolean;
+  lastDeviceId?: string | null;
 };
 
 export type AuthTokens = {
@@ -42,7 +49,12 @@ export type AuthContextValue = {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (payload: LoginPayload) => Promise<void>;
-  logout: () => Promise<void>;
+  // `preserveBiometrics`: só a saída voluntária ("Encerrar Sessão") passa
+  // true — mantém a preferência de biometria ativa pra próxima abertura.
+  // Bloqueio automático e limite de tentativas na tela biométrica NUNCA
+  // passam isso (permanece false, o padrão), pois ali a desativação é uma
+  // medida de segurança deliberada.
+  logout: (options?: { preserveBiometrics?: boolean }) => Promise<void>;
   refreshUser: () => Promise<void>;
   // Biometria — camada opcional sobre a sessão já autenticada (ver AppNavigator).
   // biometricEnabled: lido do SecureStore no boot, é a preferência do usuário
@@ -54,6 +66,10 @@ export type AuthContextValue = {
   biometricUnlocked: boolean;
   setBiometricEnabledLocal: (enabled: boolean) => void;
   confirmBiometricUnlock: () => void;
+  // Bloqueio Automático (Central de Segurança) — força a tela de
+  // reautenticação (biométrica, ou login completo se a biometria estiver
+  // desativada) na próxima vez que o app for renderizado.
+  lockApp: () => void;
   justLoggedIn: boolean;
   consumeJustLoggedIn: () => void;
 };

@@ -451,9 +451,13 @@ export const procuracoesService = {
 
 /* ─── Termos e Políticas (com histórico de versões) ──────────────────────── */
 
+// "Política de Segurança" entrou junto com a tela "Sobre o TechDriver" do app
+// do motorista, que lista exatamente Termos de Uso / Privacidade / Segurança /
+// LGPD — os quatro precisam existir aqui para serem publicáveis.
 export const TIPOS_TERMO = [
-  "Termos de Uso", "Política de Privacidade", "LGPD", "Política de Motoristas",
-  "Política de Passageiros", "Política de Cancelamento", "Outros Regulamentos",
+  "Termos de Uso", "Política de Privacidade", "Política de Segurança", "LGPD",
+  "Política de Motoristas", "Política de Passageiros", "Política de Cancelamento",
+  "Outros Regulamentos",
 ] as const;
 export type TipoTermo = typeof TIPOS_TERMO[number];
 
@@ -466,6 +470,10 @@ export interface TermoPolitica {
   responsavel: string;
   arquivo?: string | null;
   arquivoNome?: string | null;
+  /** Texto integral. É o que o app do motorista consegue renderizar na tela de
+   *  leitura — um PDF em base64 (`arquivo`) serve para o acervo jurídico, mas
+   *  não é exibível dentro do aplicativo. */
+  conteudo?: string | null;
   ativo: boolean;
   criadoEm: string;
 }
@@ -475,7 +483,8 @@ function termoFromApi(row: JuridicoDocumentoRow): TermoPolitica {
   return {
     id: row.id, tenantId: row.tenantId, tipo: (m.tipoTermo as TipoTermo) ?? "Outros Regulamentos",
     versao: (m.versao as string) ?? "", data: (m.data as string) ?? "", responsavel: (m.responsavel as string) ?? "",
-    arquivo: row.arquivoBase64, arquivoNome: row.arquivoNome, ativo: row.ativo, criadoEm: row.createdAt,
+    arquivo: row.arquivoBase64, arquivoNome: row.arquivoNome, conteudo: (m.conteudo as string) ?? null,
+    ativo: row.ativo, criadoEm: row.createdAt,
   };
 }
 
@@ -490,7 +499,10 @@ export const termosPoliticasService = {
     const row = await criarJuridicoDocumento({
       tenantId: payload.tenantId, tipo: "TERMO", titulo: payload.tipo, ativo: payload.ativo,
       arquivoBase64: payload.arquivo, arquivoNome: payload.arquivoNome,
-      metadata: { tipoTermo: payload.tipo, versao: payload.versao, data: payload.data, responsavel: payload.responsavel },
+      metadata: {
+        tipoTermo: payload.tipo, versao: payload.versao, data: payload.data,
+        responsavel: payload.responsavel, conteudo: payload.conteudo ?? null,
+      },
     });
     return termoFromApi(row);
   },

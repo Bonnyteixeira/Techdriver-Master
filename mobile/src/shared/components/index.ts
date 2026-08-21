@@ -19,3 +19,7 @@ export { default as ScreenBackground, LOGO_SAFE_TOP } from './ScreenBackground/S
 export { default as ScreenHeader } from './ScreenHeader';
 
 export { default as Card, CardHeader } from './Card/Card';
+
+export { default as SectionTitle } from './SectionTitle/SectionTitle';
+
+export { default as GradientHairline } from './GradientHairline/GradientHairline';

@@ -1,12 +1,15 @@
 import {
-  Controller, Get, Post, Patch, Delete, Body, Param, Query,
+  Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
   UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { MotoristasService, RequestingUser, scopedTenantId } from './motoristas.service';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
+import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
+import { UpdateMyPhotoDto } from './dto/update-my-photo.dto';
 import { SubmitDriverDocumentDto } from './dto/submit-document.dto';
+import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -111,6 +114,42 @@ export class MotoristasController {
   ) {
     const result = await this.motoService.listMinhasAtividades(user.sub, +page, +limit);
     return { success: true, ...result };
+  }
+
+  // "Editar Perfil" (app motorista) — BR-PROF-*. Rotas de segmento fixo,
+  // mesmo motivo de ordenação de 'me'/'me/atividades' acima: precisam vir
+  // antes de GET/PATCH ':id'.
+  @Get('me/profile')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Perfil completo do motorista logado — Editar Perfil' })
+  async getMyProfile(@CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.motoService.getMyProfile(user.sub);
+    return { success: true, data };
+  }
+
+  @Patch('me/profile')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Atualizar perfil do motorista logado (nunca CPF/data de nascimento/status)' })
+  async updateMyProfile(@Body() dto: UpdateMyProfileDto, @CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
+    const data = await this.motoService.updateMyProfile(user.sub, dto, req.ip);
+    return { success: true, message: 'Perfil atualizado com sucesso.', data };
+  }
+
+  @Post('me/profile/photo')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Atualizar foto de perfil do motorista logado' })
+  async updateMyPhoto(@Body() dto: UpdateMyPhotoDto, @CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
+    const data = await this.motoService.updateMyPhoto(user.sub, dto.photoBase64, req.ip);
+    return { success: true, message: 'Foto de perfil atualizada com sucesso.', data };
+  }
+
+  @Delete('me/profile/photo')
+  @Roles(Role.DRIVER)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Remover foto de perfil do motorista logado' })
+  async deleteMyPhoto(@CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
+    await this.motoService.deleteMyPhoto(user.sub, req.ip);
+    return { success: true, message: 'Foto de perfil removida.' };
   }
 
   @Get(':id')

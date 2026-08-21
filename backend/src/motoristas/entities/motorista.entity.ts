@@ -119,6 +119,15 @@ export class Motorista {
   @Column({ nullable: true })
   address: string;
 
+  @Column({ name: 'address_number', nullable: true })
+  addressNumber: string | null;
+
+  @Column({ name: 'address_complement', nullable: true })
+  addressComplement: string | null;
+
+  @Column({ nullable: true })
+  neighborhood: string | null;
+
   @Column({ nullable: true })
   city: string;
 
@@ -127,6 +136,27 @@ export class Motorista {
 
   @Column({ name: 'zip_code', nullable: true })
   zipCode: string;
+
+  // "Editar Perfil" (app motorista) — coletados na Etapa 02 do wizard
+  // (sexo) ou só a partir de Editar Perfil (os demais, nunca fizeram parte
+  // do autocadastro). Ver migration 1700000084000.
+  @Column({ nullable: true })
+  sexo: string | null;
+
+  @Column({ name: 'estado_civil', nullable: true })
+  estadoCivil: string | null;
+
+  @Column({ nullable: true, default: 'Brasileira' })
+  nacionalidade: string | null;
+
+  @Column({ name: 'phone_secondary', nullable: true })
+  phoneSecondary: string | null;
+
+  // BR-PROF-005: quando a foto muda (self-service, motoristas.me/profile/
+  // photo), grava aqui — "Última atualização" na tela, distinto de
+  // `updatedAt` (que muda pra qualquer campo do perfil, não só a foto).
+  @Column({ name: 'photo_updated_at', type: 'timestamp', nullable: true })
+  photoUpdatedAt: Date | null;
 
   // Coluna existe desde a migration 1700000014000 mas nunca tinha sido mapeada em
   // nenhuma entity — sem app mobile ainda, nunca foi preenchida por um dispositivo

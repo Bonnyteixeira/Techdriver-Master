@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 type Place = { id: string; label: string; address: string; icon: string; fixed?: boolean };
 
@@ -25,6 +26,7 @@ export default function FavoritesScreen() {
   const s = createStyles(colors);
   const [places, setPlaces] = useState<Place[]>(INITIAL_PLACES);
   const [modal, setModal] = useState<ModalState>(MODAL_CLOSED);
+  useHideStatusBarOnVisible(modal.visible);
   const [errors, setErrors] = useState<{ label?: string; address?: string }>({});
 
   const openAdd = () =>

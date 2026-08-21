@@ -1,0 +1,95 @@
+# .easignore — controla o que sobe pro EAS Build (arquivo enviado pro builder).
+#
+# POR QUE ESTE ARQUIVO EXISTE
+# O build Android falhava em `:app:processReleaseGoogleServices` com
+# "File google-services.json is missing". Causa: o arquivo é (corretamente)
+# ignorado pelo git, então não ia junto no upload — e o EAS **não** roda
+# `expo prebuild` neste projeto ("Skipped running expo prebuild because the
+# android directory already exists"), que é justamente a etapa que copiaria
+# `mobile/google-services.json` → `mobile/android/app/google-services.json`.
+# Sem prebuild, o Gradle só lê o arquivo se ele já vier fisicamente no upload.
+#
+# COMO O EAS-CLI LÊ ESTE ARQUIVO (verificado no código do eas-cli 22)
+# - Ele é procurado em UM único caminho: a raiz do repositório git
+#   (`git rev-parse --show-toplevel`), ou seja, aqui. Um `.easignore` dentro
+#   de `mobile/` é simplesmente ignorado.
+# - Se este arquivo existe, TODOS os `.gitignore` do repositório deixam de
+#   valer pro upload. Por isso as regras da raiz e as de
+#   `mobile/android/.gitignore` estão replicadas abaixo — sem isso, `.env`
+#   com segredos e os diretórios de build do Gradle iriam junto.
+# - `.git` e `node_modules` já são excluídos por padrão pelo eas-cli.
+#
+# REGRA PRÁTICA: mantenha este arquivo em sincronia com o `.gitignore` da
+# raiz. A ÚNICA divergência intencional é o google-services.json, que fica
+# fora do git mas precisa entrar no upload (o arquivo enviado é privado).
+
+# --- Espelho do .gitignore da raiz ---
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+**/*.local.ts
+*.tsbuildinfo
+
+# Variáveis de ambiente — NUNCA enviar arquivos .env com segredos.
+# No EAS, as variáveis vêm de `eas env:create`, não deste upload.
+.env
+.env.local
+.env.*.local
+.env.staging
+.env.production
+.env.deploy
+backend/.env
+backend/.env.local
+backend/.env.staging
+backend/.env.production
+
+# Cobertura de testes
+coverage
+backend/coverage
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+docker-compose.override.yml
+
+# Expo (mobile)
+mobile/.expo
+
+# --- Espelho do mobile/android/.gitignore ---
+# ATENÇÃO: aqui NÃO se usa barra final ("build/"). O eas-cli testa cada
+# caminho com `fs.cp`, que entrega o diretório sem barra final — padrões
+# terminados em "/" simplesmente não casam e o diretório sobe junto
+# (verificado com `eas build:inspect --stage archive`). Sem barra, a regra
+# vale em qualquer nível, igual ao git.
+build
+.gradle
+local.properties
+*.iml
+*.hprof
+.cxx
+*.jsbundle
+
+# Saída local do `eas build:inspect` — nunca deve entrar no próprio upload.
+eas_inspect_out
+
+# NOTA: mobile/google-services.json e mobile/android/app/google-services.json
+# estão deliberadamente FORA desta lista — é o que corrige o build.

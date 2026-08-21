@@ -74,10 +74,18 @@ export const Routes = {
   DRIVER_REFERRALS: 'DriverReferrals',
   DRIVER_EARNINGS: 'DriverEarnings',
   DRIVER_FAQ: 'DriverFAQ',
+  DRIVER_FAQ_ARTICLE: 'DriverFAQArticle',
+  DRIVER_FAQ_FAVORITES: 'DriverFAQFavorites',
   DRIVER_SOS: 'DriverSOS',
+  DRIVER_SOS_CONTACTS: 'DriverSOSContacts',
+  DRIVER_SOS_REPORT: 'DriverSOSReport',
+  DRIVER_SOS_HISTORY: 'DriverSOSHistory',
   DRIVER_LANGUAGE: 'DriverLanguage',
   DRIVER_COMPLAINTS: 'DriverComplaints',
+  DRIVER_COMPLAINT_DETAIL: 'DriverComplaintDetail',
   DRIVER_ABOUT: 'DriverAbout',
+  // Leitura de um termo/política vigente aberto a partir da tela Sobre.
+  DRIVER_ABOUT_POLICY: 'DriverAboutPolicy',
 
   // Driver — Vehicle (tudo consolidado numa tela só, ver VehicleInfoScreen)
   DRIVER_VEHICLE: 'DriverVehicle',
@@ -101,6 +109,8 @@ export const Routes = {
   // Settings (shared)
   THEME_SETTINGS: 'ThemeSettings',
   SECURITY_SETTINGS: 'SecuritySettings',
+  CHANGE_PASSWORD: 'ChangePassword',
+  TWO_FACTOR_SETUP: 'TwoFactorSetup',
 } as const;
 
 export type RouteName = (typeof Routes)[keyof typeof Routes];

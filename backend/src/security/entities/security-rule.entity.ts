@@ -14,4 +14,11 @@ export class SecurityRule {
   @Column({ name: 'monitoramento_automatico', default: true }) monitoramentoAutomatico: boolean;
   @Column({ name: 'alerta_area_risco', default: true }) alertaAreaRisco: boolean;
   @Column({ name: 'bloqueio_automatico_fraude', default: false }) bloqueioAutomaticoFraude: boolean;
+
+  // Central SOS (app motorista) — número/WhatsApp exibidos no card "Falar com
+  // a Central" e limite de contatos de emergência que o motorista pode
+  // cadastrar (BR-SOS: "máximo configurável pelo Painel Master").
+  @Column({ name: 'sos_telefone_central', nullable: true }) sosTelefoneCentral: string | null;
+  @Column({ name: 'sos_whatsapp_central', nullable: true }) sosWhatsappCentral: string | null;
+  @Column({ name: 'sos_max_contatos_emergencia', default: 5 }) sosMaxContatosEmergencia: number;
 }

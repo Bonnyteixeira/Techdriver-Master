@@ -69,6 +69,55 @@ export class SiemService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
+  // Central de Segurança (app mobile) — histórico de acessos do próprio
+  // usuário logado (BR-SEC-009/010). Mesma tabela/consulta de `findAll`, só
+  // que auto-escopada por userId em vez de tenantId+role admin — nunca
+  // duplica o log, só expõe uma fatia dele pro dono da conta.
+  async findByUser(userId: string, page = 1, limit = 20) {
+    const qb = this.eventRepo.createQueryBuilder('e').where('e.user_id = :userId', { userId });
+
+    const total = await qb.getCount();
+    const data = await qb
+      .orderBy('e.created_at', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getMany();
+
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+  }
+
+  // "Dispositivos Conectados" (BR-SEC-006) — deriva a lista de aparelhos dos
+  // eventos de biometria já registrados (únicos que carregam `deviceId` no
+  // metadata hoje), 1 linha por deviceId com o evento mais recente. Não é
+  // uma tabela de sessões nova: é uma leitura agregada do mesmo siem_events.
+  async findDevicesByUser(userId: string) {
+    const rows = await this.eventRepo
+      .createQueryBuilder('e')
+      .where('e.user_id = :userId', { userId })
+      .andWhere('e.action IN (:...actions)', {
+        actions: [SiemAction.BIOMETRIC_ENABLED, SiemAction.BIOMETRIC_LOGIN_SUCCESS],
+      })
+      .orderBy('e.created_at', 'DESC')
+      .getMany();
+
+    const byDevice = new Map<string, SiemEvent>();
+    for (const row of rows) {
+      const deviceId = (row.metadata as any)?.deviceId;
+      if (!deviceId || byDevice.has(deviceId)) continue;
+      byDevice.set(deviceId, row);
+    }
+
+    return Array.from(byDevice.values()).map((row) => {
+      const meta = (row.metadata ?? {}) as Record<string, unknown>;
+      return {
+        deviceId: meta.deviceId as string,
+        deviceModel: (meta.deviceModel as string) ?? null,
+        platform: (meta.platform as string) ?? null,
+        lastAccessAt: row.createdAt,
+      };
+    });
+  }
+
   async getStats(tenantId?: string) {
     const qb = this.eventRepo.createQueryBuilder('e');
     if (tenantId) qb.where('e.tenant_id = :tenantId', { tenantId });

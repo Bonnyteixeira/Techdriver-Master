@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal as RNModal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useThemedStyles, spacing, radius, typography, ThemeColors } from '@shared/theme';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 interface ModalProps {
   visible: boolean;
@@ -24,6 +25,7 @@ export default function Modal({
   children,
 }: ModalProps) {
   const styles = useThemedStyles(createStyles);
+  useHideStatusBarOnVisible(visible);
 
   return (
     <RNModal visible={visible} transparent animationType="fade" onRequestClose={onClose}>

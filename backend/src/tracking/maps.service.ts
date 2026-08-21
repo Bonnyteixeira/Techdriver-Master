@@ -14,6 +14,15 @@ export interface GeocodeResult {
   formattedAddress: string;
 }
 
+export interface GasStation {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  address: string | null;
+  openNow: boolean | null;
+}
+
 @Injectable()
 export class MapsService {
   private readonly logger = new Logger(MapsService.name);
@@ -80,6 +89,55 @@ export class MapsService {
     } catch (err) {
       this.logger.error('Geocode error:', err.message);
       return null;
+    }
+  }
+
+  // Roads API (Speed Limits) — cobertura de dados é histórica/restrita a poucos
+  // países (majoritariamente EUA); fora dessa cobertura a API responde vazio,
+  // não erro — aqui isso vira null e o app simplesmente não mostra limite,
+  // nunca quebra o velocímetro.
+  async getSpeedLimitKmh(lat: number, lng: number): Promise<number | null> {
+    const apiKey = await this.resolveApiKey();
+    if (!apiKey) return null;
+    try {
+      const url = `https://roads.googleapis.com/v1/speedLimits?path=${lat},${lng}&units=KPH&key=${apiKey}`;
+      const res = await fetch(url);
+      const data = await res.json() as any;
+      const limit = data?.speedLimits?.[0]?.speedLimit;
+      return typeof limit === 'number' ? Math.round(limit) : null;
+    } catch (err) {
+      this.logger.error('Roads API speedLimits error:', err.message);
+      return null;
+    }
+  }
+
+  // Places API (Nearby Search) — postos de combustível próximos, pro ícone
+  // "Posto de Combustível" da Home do motorista. Sem fallback (diferente de
+  // getRoute/geocode): se a Places API não estiver habilitada/sem cota, volta
+  // lista vazia — o FAB some sem markers em vez de quebrar o mapa.
+  async getNearbyGasStations(lat: number, lng: number, radiusMeters = 5000): Promise<GasStation[]> {
+    const apiKey = await this.resolveApiKey();
+    if (!apiKey) return [];
+    try {
+      const url = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&radius=${radiusMeters}&type=gas_station&key=${apiKey}&language=pt-BR`;
+      const res = await fetch(url);
+      const data = await res.json() as any;
+      if (data.status !== 'OK') {
+        this.logger.warn(`Places API nearbysearch status=${data.status} ${data.error_message ?? ''}`.trim());
+        return [];
+      }
+      if (!data.results?.length) return [];
+      return data.results.slice(0, 20).map((r: any) => ({
+        id: r.place_id,
+        name: r.name,
+        lat: r.geometry?.location?.lat,
+        lng: r.geometry?.location?.lng,
+        address: r.vicinity ?? null,
+        openNow: r.opening_hours?.open_now ?? null,
+      })).filter((g: GasStation) => typeof g.lat === 'number' && typeof g.lng === 'number');
+    } catch (err) {
+      this.logger.error('Places API nearbysearch error:', err.message);
+      return [];
     }
   }
 

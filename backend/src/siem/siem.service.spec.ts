@@ -151,6 +151,51 @@ describe('SiemService — doc/10 §SIEM', () => {
     });
   });
 
+  // ─── findByUser / findDevicesByUser — Central de Segurança (app mobile) ───
+
+  describe('findByUser', () => {
+    it('filtra por user_id e retorna eventos paginados', async () => {
+      const qb = makeQB(1, [makeEvent()]);
+      mockRepo.createQueryBuilder.mockReturnValue(qb);
+
+      const result = await service.findByUser('user-1');
+
+      expect(qb.where).toHaveBeenCalledWith(expect.stringContaining('user_id'), { userId: 'user-1' });
+      expect(result.data).toHaveLength(1);
+      expect(result.meta.total).toBe(1);
+    });
+  });
+
+  describe('findDevicesByUser', () => {
+    it('deduplica por deviceId mantendo só o evento mais recente de cada aparelho', async () => {
+      const rows = [
+        makeEvent({ id: 'ev-3', action: SiemAction.BIOMETRIC_LOGIN_SUCCESS, metadata: { deviceId: 'device-abc', deviceModel: 'Samsung Galaxy S24', platform: 'Android 14' }, createdAt: new Date('2026-08-19') }),
+        makeEvent({ id: 'ev-2', action: SiemAction.BIOMETRIC_LOGIN_SUCCESS, metadata: { deviceId: 'device-abc', deviceModel: 'Samsung Galaxy S24', platform: 'Android 14' }, createdAt: new Date('2026-08-10') }),
+        makeEvent({ id: 'ev-1', action: SiemAction.BIOMETRIC_ENABLED, metadata: { deviceId: 'device-antigo', deviceModel: 'iPhone 15', platform: 'iOS 17' }, createdAt: new Date('2026-08-01') }),
+      ];
+      const qb = makeQB(0, rows);
+      mockRepo.createQueryBuilder.mockReturnValue(qb);
+
+      const result = await service.findDevicesByUser('user-1');
+
+      expect(qb.andWhere).toHaveBeenCalledWith(expect.stringContaining('action'), expect.objectContaining({
+        actions: [SiemAction.BIOMETRIC_ENABLED, SiemAction.BIOMETRIC_LOGIN_SUCCESS],
+      }));
+      expect(result).toHaveLength(2);
+      const device = result.find((d) => d.deviceId === 'device-abc');
+      expect(device?.deviceModel).toBe('Samsung Galaxy S24');
+    });
+
+    it('ignora eventos sem deviceId no metadata', async () => {
+      const qb = makeQB(0, [makeEvent({ action: SiemAction.BIOMETRIC_ENABLED, metadata: {} })]);
+      mockRepo.createQueryBuilder.mockReturnValue(qb);
+
+      const result = await service.findDevicesByUser('user-1');
+
+      expect(result).toHaveLength(0);
+    });
+  });
+
   // ─── toCef / formatCefString — exportação CEF ─────────────────────────────
 
   describe('toCef — Common Event Format (Wazuh/Elastic/Splunk/Sentinel)', () => {

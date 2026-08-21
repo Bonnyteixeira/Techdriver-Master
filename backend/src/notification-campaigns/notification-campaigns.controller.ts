@@ -1,10 +1,12 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Res, UseGuards, ParseUUIDPipe, NotFoundException } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { NotificationCampaignsService, RequestingUser } from './notification-campaigns.service';
 import { CreateNotificationTemplateDto } from './dto/notification-template.dto';
 import { CreateNotificationSegmentDto } from './dto/notification-segment.dto';
 import { CreateNotificationCampaignDto, UpdateNotificationCampaignDto, AudienciaPreviewDto } from './dto/notification-campaign.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { Public } from '../auth/decorators/public.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -131,5 +133,21 @@ export class NotificationCampaignsController {
   async reenviarCampaign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.reenviarCampaign(id, user);
     return { success: true, message: 'Notificação reenviada', data };
+  }
+
+  // Rota pública de propósito: os servidores do FCM/Google buscam essa URL sem
+  // nenhum header de autenticação pra montar a notificação com imagem no
+  // celular — não dá pra exigir JWT aqui. UUID como identificador (não
+  // enumerável) e só a imagem em si é exposta, nada de dados da campanha. Ver
+  // dispatch()/imagemUrlPublica() em notification-campaigns.service.ts.
+  @Get(':id/imagem')
+  @Public()
+  @Roles()
+  async getImagem(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const imagem = await this.svc.getImagemBytes(id);
+    if (!imagem) throw new NotFoundException('Imagem não encontrada');
+    res.set('Content-Type', imagem.mime);
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(imagem.buffer);
   }
 }

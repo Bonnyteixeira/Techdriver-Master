@@ -5,6 +5,7 @@ import { Ride } from '@types-app/ride';
 import { RideOfferDto } from '../types/rideOffer.types';
 import { RideAcceptedDto } from '../types/rideAccepted.types';
 import { DEFAULT_SOUND_ID } from '../sounds/soundLibrary';
+import { DEFAULT_VIBRATION_MODE, VibrationMode } from '../sounds/vibration';
 
 type DriverState = {
   isOnline: boolean;
@@ -15,7 +16,10 @@ type DriverState = {
   // não tinha nenhum outro jeito de descobrir isso antes de uma corrida
   // existir). Estado de sessão — não persiste entre reaberturas do app (ver
   // partialize abaixo), busca de novo a cada sessão.
-  driverProfile: { id: string; tenantId: string } | null;
+  // name/profilePhotoUrl vêm do mesmo GET /motoristas/me e alimentam o avatar
+  // do menu do motorista (a selfie do autocadastro) — o AuthContext só tem o
+  // User, que não guarda foto nenhuma.
+  driverProfile: { id: string; tenantId: string; name?: string; profilePhotoUrl?: string | null } | null;
   // Split 2 — Card de Oferta de Corrida. Campo já existia como `incomingRide:
   // Ride | null` mas nunca foi lido em lugar nenhum (estado morto desde o
   // scaffold inicial) — retipado pro shape real vindo de
@@ -25,17 +29,22 @@ type DriverState = {
   // logado, vinda de GET /corridas/aceita-atual (RideAcceptedContainer).
   acceptedRide: RideAcceptedDto | null;
   chargingModel: 'commission' | 'subscription' | 'hybrid' | null;
-  // Preferência de som da Galeria de Sons (SoundGalleryScreen) — só essa
-  // chave persiste entre sessões (ver partialize abaixo); o resto é estado
-  // de execução, não faz sentido sobreviver a fechar o app.
+  // Preferências da Central de Som de Notificação (SomNotificacaoScreen) —
+  // essas 3 chaves persistem entre sessões (ver partialize abaixo) e também
+  // sincronizam com o backend (users.notification_*, PATCH /users/me/
+  // notification-preferences) via useSyncNotificationPreferences.
   notificationSoundId: string;
+  notificationVolume: number;
+  vibrationMode: VibrationMode;
   setIsOnline: (online: boolean) => void;
   setActiveRide: (ride: Ride | null) => void;
-  setDriverProfile: (profile: { id: string; tenantId: string } | null) => void;
+  setDriverProfile: (profile: { id: string; tenantId: string; name?: string; profilePhotoUrl?: string | null } | null) => void;
   setIncomingRideOffer: (offer: RideOfferDto | null) => void;
   setAcceptedRide: (ride: RideAcceptedDto | null) => void;
   setChargingModel: (model: 'commission' | 'subscription' | 'hybrid') => void;
   setNotificationSoundId: (id: string) => void;
+  setNotificationVolume: (volume: number) => void;
+  setVibrationMode: (mode: VibrationMode) => void;
 };
 
 export const useDriverStore = create<DriverState>()(
@@ -48,6 +57,8 @@ export const useDriverStore = create<DriverState>()(
       acceptedRide: null,
       chargingModel: null,
       notificationSoundId: DEFAULT_SOUND_ID,
+      notificationVolume: 100,
+      vibrationMode: DEFAULT_VIBRATION_MODE,
       setIsOnline: (isOnline) => set({ isOnline }),
       setActiveRide: (activeRide) => set({ activeRide }),
       setDriverProfile: (driverProfile) => set({ driverProfile }),
@@ -55,11 +66,17 @@ export const useDriverStore = create<DriverState>()(
       setAcceptedRide: (acceptedRide) => set({ acceptedRide }),
       setChargingModel: (chargingModel) => set({ chargingModel }),
       setNotificationSoundId: (notificationSoundId) => set({ notificationSoundId }),
+      setNotificationVolume: (notificationVolume) => set({ notificationVolume }),
+      setVibrationMode: (vibrationMode) => set({ vibrationMode }),
     }),
     {
       name: '@techdriver:driver-store',
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: (s) => ({ notificationSoundId: s.notificationSoundId }),
+      partialize: (s) => ({
+        notificationSoundId: s.notificationSoundId,
+        notificationVolume: s.notificationVolume,
+        vibrationMode: s.vibrationMode,
+      }),
     },
   ),
 );

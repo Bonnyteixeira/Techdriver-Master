@@ -11,16 +11,27 @@ module.exports = {
     version: '1.0.0',
     orientation: 'portrait',
     userInterfaceStyle: 'light',
+    // Marca TechDriver (pin + volante, mesma geometria/cor de
+    // shared/components/TechDriverLogo/TechDriverLogo.tsx) gerada como PNG
+    // estático em ./assets — antes deste ajuste o app usava o ícone/splash
+    // padrão do Expo (achado real da auditoria de produção).
+    icon: './assets/icon.png',
     splash: {
       backgroundColor: '#080E1A',
     },
     plugins: [
       'expo-secure-store',
       'expo-audio',
+      'expo-asset',
       [
         'expo-splash-screen',
         {
           backgroundColor: '#080E1A',
+          // Tela de Abertura real do app (mesma arte usada no SplashScreen
+          // JS via lightAssets.ts) — cover pra preencher a tela toda antes
+          // do JS carregar, não o ícone de marca isolado.
+          image: './assets/splash.png',
+          resizeMode: 'cover',
         },
       ],
       // Card 02 — Corrida Aceita. Só foreground (app aberto) — nenhum modo
@@ -35,13 +46,34 @@ module.exports = {
       // Reconstrução da Central de Notificações (app motorista) — cor usada
       // pela bandeja Android (heads-up + tela bloqueada); o canal/som real é
       // configurado em runtime (usePushNotifications.ts, setNotificationChannelAsync).
-      // Sem `icon`: o projeto ainda não tem um ícone dedicado de notificação
-      // em src/assets — apontar pra um arquivo inexistente quebraria o
-      // prebuild; o plugin usa o ícone padrão do app enquanto isso.
+      // `icon`: Android exige silhueta lisa (só alfa, sem cor) — a marca
+      // TechDriver em branco, gerada junto com os outros assets em ./assets.
       [
         'expo-notifications',
         {
+          icon: './assets/notification-icon.png',
           color: '#00D1B2',
+        },
+      ],
+      // Login biométrico (Central de Segurança) — sem isto o iOS recusa
+      // NSFaceIDUsageDescription ausente e o Face ID falha em runtime (a
+      // Apple exige essa string; Face ID/Touch ID no Android não precisa de
+      // permissão declarada à parte, já funcionava sem isto).
+      [
+        'expo-local-authentication',
+        {
+          faceIDPermission: 'O TechDriver usa Face ID para agilizar o seu login, sem precisar digitar a senha toda vez.',
+        },
+      ],
+      // Pré-visualização de câmera ao vivo na tela de ativação de biometria
+      // (BiometricScanScreen) — só mostra o rosto do motorista com a moldura
+      // por cima, puramente visual. A autenticação de verdade continua 100%
+      // do Face ID/biometria do sistema (expo-local-authentication acima);
+      // a câmera nunca é usada para validar identidade nem envia nada ao backend.
+      [
+        'expo-camera',
+        {
+          cameraPermission: 'O TechDriver usa a câmera só para mostrar seu rosto na tela ao ativar o reconhecimento facial. A validação em si é sempre feita pelo Face ID do seu aparelho.',
         },
       ],
     ],
@@ -60,6 +92,7 @@ module.exports = {
       predictiveBackGestureEnabled: false,
       adaptiveIcon: {
         backgroundColor: '#080E1A',
+        foregroundImage: './assets/adaptive-icon.png',
       },
       // Precisa bater com o `applicationId`/`namespace` já gerados em
       // android/app/build.gradle (projeto nativo já existente, checado no
@@ -80,6 +113,18 @@ module.exports = {
       // neste repositório. Sem o arquivo, o build nativo falha (build-time,
       // não afeta `expo start`/dev client sem push).
       googleServicesFile: './google-services.json',
+    },
+    web: {
+      favicon: './assets/favicon.png',
+    },
+    // Vincula este projeto ao projeto EAS criado em
+    // https://expo.dev/accounts/bonnyteixeira/projects/TechDriver-Mobile —
+    // config dinâmica (app.config.js) exige isso manual, o `eas build` não
+    // escreve aqui sozinho (achado real do primeiro `eas build`).
+    extra: {
+      eas: {
+        projectId: '5aad544d-77a0-4698-b7ef-a8578102460d',
+      },
     },
   },
 };

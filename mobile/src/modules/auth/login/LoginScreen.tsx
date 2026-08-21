@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   View, Image, Text, StyleSheet, TouchableOpacity,
-  KeyboardAvoidingView, Platform, StatusBar, useWindowDimensions,
+  KeyboardAvoidingView, Platform, useWindowDimensions,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -127,8 +127,6 @@ export default function LoginScreen() {
 
   return (
     <View style={[styles.root, { width, height }]}>
-      <StatusBar hidden translucent backgroundColor="transparent" />
-
       <Image
         key={theme}
         source={assets.login}

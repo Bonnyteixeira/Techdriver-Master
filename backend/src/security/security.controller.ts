@@ -106,6 +106,20 @@ export class SecurityController {
   @Delete('risk-areas/:id')
   async removeRiskArea(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.removeRiskArea(id, this.resolveScope(user), user.sub); return { success: true, message: 'Área de risco removida' }; }
 
+  // ─── Central de Segurança educativa (conteúdo da tela SOS do app) ──────
+  @Get('tips') @ApiQuery({ name: 'tenantId', required: false })
+  listTips(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.listTipsAdmin(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
+  // Rota SEM :tenantId no path (diferente de occurrences/incidents/frauds/
+  // blocks/panic/risk-areas acima) — conteúdo educativo é o único recurso de
+  // Segurança & Risco que pode ser "rede inteira" (tenantId nulo), igual
+  // help_articles; um path param nunca representa null (?tenantId= sim).
+  @Post('tips') @ApiQuery({ name: 'tenantId', required: false })
+  createTip(@Query('tenantId') t: string | undefined, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.createTip(this.resolveScope(user, t) ?? null, dto).then((data) => ({ success: true, message: 'Conteúdo criado', data })); }
+  @Patch('tips/:id')
+  updateTip(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.updateTip(id, dto, this.resolveScope(user)).then((data) => ({ success: true, message: 'Conteúdo atualizado', data })); }
+  @Delete('tips/:id')
+  async removeTip(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.removeTip(id, this.resolveScope(user)); return { success: true, message: 'Conteúdo removido' }; }
+
   // ─── Regras de Segurança ────────────────────────────────────────────────
   @Get('rules/:tenantId')
   getRules(@Param('tenantId') t: string, @CurrentUser() user: RequestingUser) { return this.svc.getRules(this.resolveScope(user, t) as string).then((data) => ({ success: true, data })); }

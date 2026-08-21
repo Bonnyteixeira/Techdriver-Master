@@ -66,6 +66,8 @@ const mockTenantsService = {
 
 const mockSiemService = {
   emit: jest.fn(),
+  findByUser: jest.fn(),
+  findDevicesByUser: jest.fn(),
 };
 
 describe('AuthService', () => {
@@ -326,12 +328,74 @@ describe('AuthService', () => {
     });
   });
 
+  describe('verifyCurrentPassword — Excluir Conta (BR-DEL-002)', () => {
+    it('retorna true quando a senha confere, sem alterar nada', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      mockUsersService.findByEmail.mockResolvedValue(mockUser);
+      const result = await service.verifyCurrentPassword(mockUser.id, PASSWORD);
+      expect(result).toBe(true);
+      expect(mockUsersService.updatePasswordHash).not.toHaveBeenCalled();
+    });
+
+    it('retorna false quando a senha não confere', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      mockUsersService.findByEmail.mockResolvedValue(mockUser);
+      const result = await service.verifyCurrentPassword(mockUser.id, 'SenhaErrada@1');
+      expect(result).toBe(false);
+    });
+  });
+
   describe('enableBiometric (BR-BIO-002/010)', () => {
     it('ativa biometria com o deviceId informado e emite evento SIEM', async () => {
       mockUsersService.setBiometricEnabled.mockResolvedValue(undefined);
       const result = await service.enableBiometric(mockUser.id, 'device-abc');
       expect(mockUsersService.setBiometricEnabled).toHaveBeenCalledWith(mockUser.id, true, 'device-abc');
       expect(mockSiemService.emit).toHaveBeenCalledWith(expect.objectContaining({ action: 'BIOMETRIC_ENABLED', userId: mockUser.id }));
+      expect(result.success).toBe(true);
+    });
+
+    it('inclui deviceModel/platform no metadata do evento SIEM quando informados (Central de Segurança)', async () => {
+      mockUsersService.setBiometricEnabled.mockResolvedValue(undefined);
+      await service.enableBiometric(mockUser.id, 'device-abc', '127.0.0.1', 'jest-agent', 'Samsung Galaxy S24', 'Android 14');
+      expect(mockSiemService.emit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'BIOMETRIC_ENABLED',
+        metadata: { deviceId: 'device-abc', deviceModel: 'Samsung Galaxy S24', platform: 'Android 14' },
+      }));
+    });
+  });
+
+  describe('getMyAccessHistory (BR-SEC-009/010)', () => {
+    it('delega ao SiemService.findByUser escopado pelo próprio usuário', async () => {
+      mockSiemService.findByUser.mockResolvedValue({ data: [{ id: 'ev-1' }], meta: { total: 1, page: 1, limit: 20, totalPages: 1 } });
+      const result = await service.getMyAccessHistory(mockUser.id, 1, 20);
+      expect(mockSiemService.findByUser).toHaveBeenCalledWith(mockUser.id, 1, 20);
+      expect(result.data).toEqual([{ id: 'ev-1' }]);
+    });
+  });
+
+  describe('getMyDevices (BR-SEC-006)', () => {
+    it('marca isCurrentBiometricDevice=true só para o deviceId registrado em user.lastDeviceId', async () => {
+      mockUsersService.findOne.mockResolvedValue({ ...mockUser, biometricEnabled: true, lastDeviceId: 'device-abc' });
+      mockSiemService.findDevicesByUser.mockResolvedValue([
+        { deviceId: 'device-abc', deviceModel: 'Samsung Galaxy S24', platform: 'Android 14', lastAccessAt: new Date() },
+        { deviceId: 'device-antigo', deviceModel: 'iPhone 15', platform: 'iOS 17', lastAccessAt: new Date() },
+      ]);
+
+      const result = await service.getMyDevices(mockUser.id);
+
+      expect(result.find((d) => d.deviceId === 'device-abc')?.isCurrentBiometricDevice).toBe(true);
+      expect(result.find((d) => d.deviceId === 'device-antigo')?.isCurrentBiometricDevice).toBe(false);
+    });
+  });
+
+  describe('logoutAllDevices (BR-SEC-008)', () => {
+    it('revoga o refresh token único e emite LOGOUT com escopo all_devices', async () => {
+      mockUsersService.updateRefreshToken.mockResolvedValue(undefined);
+      const result = await service.logoutAllDevices(mockUser.id, '127.0.0.1', 'jest-agent');
+      expect(mockUsersService.updateRefreshToken).toHaveBeenCalledWith(mockUser.id, null);
+      expect(mockSiemService.emit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'LOGOUT', userId: mockUser.id, metadata: { scope: 'all_devices' },
+      }));
       expect(result.success).toBe(true);
     });
   });

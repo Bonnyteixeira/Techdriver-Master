@@ -29,7 +29,13 @@ const mockMotoristasService = {
   updateEnabledCategories: jest.fn(),
   listActivities: jest.fn(),
   listServiceOptions: jest.fn(),
+  getMyProfile: jest.fn(),
+  updateMyProfile: jest.fn(),
+  updateMyPhoto: jest.fn(),
+  deleteMyPhoto: jest.fn(),
 };
+
+const mockReq = { ip: '127.0.0.1' } as any;
 
 describe('MotoristasController', () => {
   let controller: MotoristasController;
@@ -206,6 +212,43 @@ describe('MotoristasController', () => {
       mockMotoristasService.listActivities.mockResolvedValue({ data: [], meta: { total: 0 } });
       await controller.listActivities({ role: 'TENANT_ADMIN', tenantId: 't1' }, 't2', 'm1', 1 as any, 50 as any);
       expect(mockMotoristasService.listActivities).toHaveBeenCalledWith('t1', 'm1', 1, 50);
+    });
+  });
+
+  describe('getMyProfile — Editar Perfil', () => {
+    it('delega ao MotoristasService.getMyProfile com o userId do JWT e envelopa a resposta', async () => {
+      mockMotoristasService.getMyProfile.mockResolvedValue({ id: 'm1', name: 'João' });
+      const result = await controller.getMyProfile({ role: Role.DRIVER, sub: 'user-1' } as any);
+      expect(mockMotoristasService.getMyProfile).toHaveBeenCalledWith('user-1');
+      expect(result).toEqual({ success: true, data: { id: 'm1', name: 'João' } });
+    });
+  });
+
+  describe('updateMyProfile — Editar Perfil', () => {
+    it('delega ao MotoristasService.updateMyProfile com userId/dto/ip', async () => {
+      mockMotoristasService.updateMyProfile.mockResolvedValue({ id: 'm1', name: 'Novo Nome' });
+      const dto = { name: 'Novo Nome' };
+      const result = await controller.updateMyProfile(dto as any, { role: Role.DRIVER, sub: 'user-1' } as any, mockReq);
+      expect(mockMotoristasService.updateMyProfile).toHaveBeenCalledWith('user-1', dto, '127.0.0.1');
+      expect(result).toEqual({ success: true, message: 'Perfil atualizado com sucesso.', data: { id: 'm1', name: 'Novo Nome' } });
+    });
+  });
+
+  describe('updateMyPhoto — Editar Perfil', () => {
+    it('delega ao MotoristasService.updateMyPhoto com userId/photoBase64/ip', async () => {
+      mockMotoristasService.updateMyPhoto.mockResolvedValue({ profilePhotoUrl: 'data:image/jpeg;base64,xxx' });
+      const result = await controller.updateMyPhoto({ photoBase64: 'xxx' } as any, { role: Role.DRIVER, sub: 'user-1' } as any, mockReq);
+      expect(mockMotoristasService.updateMyPhoto).toHaveBeenCalledWith('user-1', 'xxx', '127.0.0.1');
+      expect(result).toEqual({ success: true, message: 'Foto de perfil atualizada com sucesso.', data: { profilePhotoUrl: 'data:image/jpeg;base64,xxx' } });
+    });
+  });
+
+  describe('deleteMyPhoto — Editar Perfil', () => {
+    it('delega ao MotoristasService.deleteMyPhoto com userId/ip', async () => {
+      mockMotoristasService.deleteMyPhoto.mockResolvedValue(undefined);
+      const result = await controller.deleteMyPhoto({ role: Role.DRIVER, sub: 'user-1' } as any, mockReq);
+      expect(mockMotoristasService.deleteMyPhoto).toHaveBeenCalledWith('user-1', '127.0.0.1');
+      expect(result).toEqual({ success: true, message: 'Foto de perfil removida.' });
     });
   });
 });

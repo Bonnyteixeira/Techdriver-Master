@@ -15,6 +15,18 @@ export interface ThemeContextValue {
   assets: ThemeAssets;
   isThemeReady: boolean;
   setTheme: (mode: ThemeMode) => void;
+  // Central de Aparência — modo automático (BR-THEME-009): quando true,
+  // `theme` segue o esquema claro/escuro do aparelho e ignora a última
+  // escolha manual (que fica preservada em `manualTheme` pra quando o
+  // usuário desativar o automático de novo). Gold nunca é escolhido pelo
+  // automático (BR-THEME-009 nota).
+  autoMode: boolean;
+  setAutoMode: (enabled: boolean) => void;
+  manualTheme: ThemeMode;
+  // true enquanto a troca de tema está sendo persistida no backend — usado
+  // pra feedback visual (ex.: spinner no modal de confirmação), nunca
+  // bloqueia a aplicação local do tema (offline-first).
+  changingTheme: boolean;
 }
 
 export const ThemeContext = createContext<ThemeContextValue>({
@@ -28,4 +40,8 @@ export const ThemeContext = createContext<ThemeContextValue>({
   assets: darkAssets,
   isThemeReady: false,
   setTheme: () => {},
+  autoMode: false,
+  setAutoMode: () => {},
+  manualTheme: 'dark',
+  changingTheme: false,
 });

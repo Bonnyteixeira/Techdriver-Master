@@ -15,6 +15,12 @@ export const StorageKeys = {
   // Controla se o modal de ativação de biometria já foi mostrado neste
   // aparelho — não deve repetir a cada login, só na primeira vez de verdade.
   BIOMETRIC_PROMPT_SEEN: 'techdriver.biometric_prompt_seen',
+  // Central de Segurança — "Permanecer Conectado" (padrão: ativado) e
+  // "Bloqueio Automático" (minutos de inatividade; '0' = Nunca). Preferências
+  // só deste aparelho, não sincronizam com o backend (BR-SEC-012 trata da
+  // sessão/senha/MFA, que são de conta — estas duas são hábito de uso local).
+  REMEMBER_ME: 'techdriver.remember_me',
+  AUTO_LOCK_MINUTES: 'techdriver.auto_lock_minutes',
 } as const;
 
 export type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];

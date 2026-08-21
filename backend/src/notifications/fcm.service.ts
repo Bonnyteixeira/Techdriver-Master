@@ -109,14 +109,38 @@ export class FcmService {
     return instance.messaging !== null;
   }
 
-  async sendToToken(tenantId: string | null | undefined, token: string, title: string, body: string, data?: Record<string, string>): Promise<void> {
+  // Sem android.notification.channelId/priority e apns.payload.aps.sound, o FCM
+  // entrega a notificação com prioridade/canal padrão do sistema — no Android isso
+  // vira uma notificação silenciosa na gaveta (achado real: cliente reportou que a
+  // notificação "chegava no app" mas não aparecia na tela com o celular bloqueado/no
+  // bolso). channelId 'default' tem que bater com o canal criado no app
+  // (ensureAndroidChannel em usePushNotifications.ts, importance MAX + som).
+  private androidAndApnsOverrides(): { android: import('firebase-admin/messaging').AndroidConfig; apns: import('firebase-admin/messaging').ApnsConfig } {
+    return {
+      android: {
+        priority: 'high',
+        notification: { channelId: 'default', priority: 'max', sound: 'default', defaultVibrateTimings: true },
+      },
+      apns: {
+        headers: { 'apns-priority': '10' },
+        payload: { aps: { sound: 'default', 'content-available': 1 } },
+      },
+    };
+  }
+
+  async sendToToken(tenantId: string | null | undefined, token: string, title: string, body: string, data?: Record<string, string>, imageUrl?: string): Promise<void> {
     const instance = await this.ensure(tenantId);
     if (!instance.messaging) {
       this.logger.log(`[DRY-RUN] FCM(${this.scopeKey(tenantId)}) → ${token.substring(0, 12)}... | ${title}: ${body}`);
       return;
     }
     try {
-      await instance.messaging.send({ token, notification: { title, body }, data: data ?? {} });
+      await instance.messaging.send({
+        token,
+        notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
+        data: data ?? {},
+        ...this.androidAndApnsOverrides(),
+      });
     } catch (err) {
       this.logger.error(`FCM send error for token ${token.substring(0, 12)}: ${err.message}`);
     }
@@ -127,7 +151,7 @@ export class FcmService {
   // verdadeiras em vez de simuladas. Em dry-run (sem Firebase configurado) ou sem
   // nenhum token, todos os destinatários contam como falha — é a realidade hoje
   // (nenhum dispositivo real registrou token ainda, sem app mobile em produção).
-  async sendToMultiple(tenantId: string | null | undefined, tokens: string[], title: string, body: string, data?: Record<string, string>): Promise<{ successCount: number; failureCount: number }> {
+  async sendToMultiple(tenantId: string | null | undefined, tokens: string[], title: string, body: string, data?: Record<string, string>, imageUrl?: string): Promise<{ successCount: number; failureCount: number }> {
     if (!tokens.length) return { successCount: 0, failureCount: 0 };
     const instance = await this.ensure(tenantId);
     if (!instance.messaging) {
@@ -135,7 +159,12 @@ export class FcmService {
       return { successCount: 0, failureCount: tokens.length };
     }
     try {
-      const response = await instance.messaging.sendEachForMulticast({ tokens, notification: { title, body }, data: data ?? {} });
+      const response = await instance.messaging.sendEachForMulticast({
+        tokens,
+        notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
+        data: data ?? {},
+        ...this.androidAndApnsOverrides(),
+      });
       if (response.failureCount > 0) {
         this.logger.warn(`FCM multicast: ${response.failureCount}/${tokens.length} tokens falharam`);
       }

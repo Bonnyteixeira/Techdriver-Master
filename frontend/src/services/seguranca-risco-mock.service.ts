@@ -455,7 +455,42 @@ export interface RegraSeguranca {
   monitoramentoAutomatico: boolean;
   alertaAreaRisco: boolean;
   bloqueioAutomaticoFraude: boolean;
+  sosTelefoneCentral: string | null;
+  sosWhatsappCentral: string | null;
+  sosMaxContatosEmergencia: number;
 }
+
+export type SecurityTipCategoria = "DICA" | "BOA_PRATICA" | "PROCEDIMENTO";
+
+export interface SecurityTip {
+  id: string;
+  tenantId: string | null;
+  titulo: string;
+  conteudo: string;
+  categoria: SecurityTipCategoria;
+  ordem: number;
+  ativo: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const securityTipsService = {
+  async list(tenantId?: string | null): Promise<SecurityTip[]> {
+    const { data } = await api.get("/security/tips", tenantId ? { params: { tenantId } } : undefined);
+    return data.data ?? [];
+  },
+  async create(payload: { titulo: string; conteudo: string; categoria: SecurityTipCategoria; ordem?: number }, tenantId?: string | null): Promise<SecurityTip> {
+    const { data } = await api.post("/security/tips", payload, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
+  },
+  async update(id: string, payload: Partial<Pick<SecurityTip, "titulo" | "conteudo" | "categoria" | "ordem" | "ativo">>): Promise<SecurityTip> {
+    const { data } = await api.patch(`/security/tips/${id}`, payload);
+    return data.data;
+  },
+  async remove(id: string): Promise<void> {
+    await api.delete(`/security/tips/${id}`);
+  },
+};
 
 export const regrasSegurancaService = {
   async get(tenantId: string): Promise<RegraSeguranca> {

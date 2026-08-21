@@ -78,6 +78,23 @@ const RegrasSegurancaPage: React.FC = () => {
                 <CheckRow label="Bloqueio Automático por Fraude" checked={regra.bloqueioAutomaticoFraude} onChange={(v) => update("bloqueioAutomaticoFraude", v)} />
               </div>
             </SectionCard>
+
+            <SectionCard title="Central SOS (App Motorista)" className="xl:col-span-2" description="Números do card 'Falar com a Central' e limite de contatos de emergência que o motorista pode cadastrar.">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Telefone da Central</label>
+                  <input value={regra.sosTelefoneCentral ?? ""} onChange={(e) => update("sosTelefoneCentral", e.target.value || null)} placeholder="(00) 0000-0000" className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">WhatsApp da Central</label>
+                  <input value={regra.sosWhatsappCentral ?? ""} onChange={(e) => update("sosWhatsappCentral", e.target.value || null)} placeholder="5500000000000" className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Máx. contatos de emergência</label>
+                  <input type="number" min={1} max={10} value={regra.sosMaxContatosEmergencia} onChange={(e) => update("sosMaxContatosEmergencia", Number(e.target.value))} className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+                </div>
+              </div>
+            </SectionCard>
           </div>
 
           <div className="flex items-center gap-3">

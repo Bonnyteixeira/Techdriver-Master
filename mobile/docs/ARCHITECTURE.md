@@ -112,7 +112,7 @@ src/
     │   └── register.service.ts    # monta FormData multipart, POST /passengers/register ou /drivers/register
     │
     ├── settings/
-    │   └── ThemeSettingsScreen.tsx    # seleção de aparência (light/dark/gold) — rota THEME_SETTINGS, compartilhada por Driver e Passenger
+    │   └── AparenciaScreen.tsx        # Central de Aparência (light/dark/gold + modo automático + preview em tempo real) — rota THEME_SETTINGS, compartilhada por Driver e Passenger
     │
     ├── passenger/                 # 33 arquivos de tela + store/services/types
     │   ├── home/HomeScreen.tsx, PassengerMenu.tsx   # HomeMap/HomeStyles/HomeBottomSheet/HomeHeader existem mas são ÓRFÃOS (HomeScreen implementa tudo inline)
@@ -202,13 +202,19 @@ Sistema completo de temas, adicionado após a documentação anterior. Três tem
 
 **`ThemeProvider`**: estado `theme: ThemeMode` (default `'dark'`), persistido em `AsyncStorage` sob a chave `@techdriver:theme`. Ao montar, lê o valor salvo e aplica se válido; `isThemeReady` fica `true` ao final. `setTheme(mode)` atualiza o state e grava no `AsyncStorage` (fire-and-forget). Faz preload silencioso das 4 imagens do tema ativo (evita decodificar assets dos outros temas).
 
-**`ThemeContext`** expõe: `theme, themeDefinition, colors, spacing, radius, typography, shadows, assets, isThemeReady, setTheme`.
+**`ThemeContext`** expõe: `theme, themeDefinition, colors, spacing, radius, typography, shadows, assets, isThemeReady, setTheme, autoMode, setAutoMode, manualTheme, changingTheme`.
 
 **Hooks**: `useTheme()` → `useContext(ThemeContext)`. `useThemedStyles<T>(factory: (colors) => T)` → memoiza estilos por `colors`; padrão usado em praticamente 100% das telas (`const styles = useThemedStyles(colors => StyleSheet.create({...}))`).
 
-**Assets por tema** (`darkAssets`/`lightAssets`/`goldAssets`): interface `ThemeAssets = { splash, welcome, location, profile }` (imagens estáticas via `require`). Usadas pelas telas de onboarding para trocar a imagem de fundo conforme o tema ativo. O antigo `menu.png` por tema **não existe mais** na interface — sua remoção do repositório é esperada.
+**Assets por tema** (`darkAssets`/`lightAssets`/`goldAssets`): interface `ThemeAssets = { splash, welcome, location, profile, login, background }` (imagens estáticas via `require`). Usadas pelas telas de onboarding/menu para trocar a imagem de fundo conforme o tema ativo. O antigo `menu.png` por tema **não existe mais** na interface — sua remoção do repositório é esperada.
 
-**`ThemeSettingsScreen`**: 3 cards (Light ☀️ / Dark Blue 🌙 — padrão / Gold Premium 🟡), toque chama `setTheme()`. Acessível pelo menu lateral de ambos os perfis (item "Aparência" → rota `THEME_SETTINGS`).
+**Persistência e sincronização com backend**: `manualTheme` fica salvo em `AsyncStorage` (`@techdriver:theme`, offline-first) e, quando há usuário logado, é espelhado em `users.preferred_theme` via `PATCH /users/me/theme` (best-effort — falha de rede nunca desfaz a escolha local). No login, se `user.preferredTheme` divergir do valor local, o servidor prevalece (mesmo padrão de `LanguageContext`/`preferredLanguage`). `ThemeProvider` precisou passar a viver **dentro** de `AuthProvider` em `App.tsx` para poder chamar `useAuth()`.
+
+**Modo automático** (`autoMode`/`setAutoMode`, persistido só localmente em `@techdriver:themeAutoMode`): quando ativo, o tema efetivo (`theme`) segue `Appearance.getColorScheme()` do aparelho (claro→`light`, escuro→`dark`) via `Appearance.addChangeListener`, e nunca resolve para `'gold'`. A última escolha manual fica preservada em `manualTheme` e volta a valer assim que o automático é desligado.
+
+**Transição entre temas**: `ThemeProvider` envolve `children` num `Animated.View` cujo `opacity` faz um fade rápido (~240ms, `useNativeDriver`) toda vez que `theme` muda — cobre a árvore inteira de uma vez, sem cada tela precisar animar nada.
+
+**`AparenciaScreen`** (`modules/settings/AparenciaScreen.tsx`, reconstruída do zero sobre `ScreenBackground`/`ScreenHeader`/`Card`/`Modal`): card "Tema Atual", mini-preview de interface (Home/Corridas/Carteira/Perfil) que reage em tempo real via `colors` do contexto, lista de cards por tema (miniatura real com as cores de `THEME_CATALOG`, badges Padrão/Premium) que abrem um modal de confirmação ("Deseja aplicar este tema?"/"Aplicar Tema") antes de chamar `setTheme()`, card do modo automático, e uma seção "Em Breve" (`UPCOMING_THEMES`) só ilustrativa. Acessível pelo menu lateral de ambos os perfis (item "Aparência" → rota `THEME_SETTINGS`). Catálogo extensível em `shared/theme/themeCatalog.ts` — um tema novo de verdade entra registrando a paleta em `themes/<nome>.ts` + `ThemeProvider.themeMap/assetsMap` e uma entrada em `THEME_CATALOG`; a tela não muda.
 
 Existe também um módulo de tema legado e **desconectado**: `src/core/config/theme.ts`, marcado `@deprecated`, paleta azul não relacionada — não é usado pelo `ThemeProvider` atual.
 

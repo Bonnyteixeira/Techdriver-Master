@@ -117,6 +117,33 @@ export class UsersService {
     await this.usersRepository.update(id, { passwordHash });
   }
 
+  // Self-service (BR-LANG-001/002/003) — validação de que o código é um
+  // idioma ativo de verdade fica no controller (LanguagesService), aqui é só
+  // persistência.
+  async updatePreferredLanguage(id: string, language: string): Promise<User> {
+    await this.usersRepository.update(id, { preferredLanguage: language });
+    return this.findOne(id);
+  }
+
+  // Self-service (BR-THEME-001/005) — validação de que o valor é um
+  // ThemeMode válido fica no DTO (UpdateMyThemeDto/@IsIn), aqui é só
+  // persistência, mesmo padrão de updatePreferredLanguage acima.
+  async updatePreferredTheme(id: string, theme: string): Promise<User> {
+    await this.usersRepository.update(id, { preferredTheme: theme });
+    return this.findOne(id);
+  }
+
+  // Self-service (BR-SOUND-001/003/004) — som/volume/vibração são salvos
+  // juntos num único PATCH (a tela não tem botão "Salvar": cada mudança já
+  // dispara isto). Validação de valores permitidos fica no DTO (@IsIn/@Min/@Max).
+  async updateNotificationPreferences(
+    id: string,
+    prefs: { notificationSoundId: string; notificationVolume: number; vibrationMode: string },
+  ): Promise<User> {
+    await this.usersRepository.update(id, prefs);
+    return this.findOne(id);
+  }
+
   // Ativar sempre grava o deviceId (aparelho autorizado); desativar limpa
   // lastDeviceId junto — reativar depois conta como um "novo" registro de
   // aparelho, nunca reaproveita um valor antigo de uma desativação anterior.

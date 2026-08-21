@@ -71,10 +71,14 @@ export default function OperationalModalityScreen() {
         billingPlanId: selectedPlanId,
         referralCode: store.referralCode,
       });
+      const biometricOptIn = store.biometricOptIn;
       store.reset();
       navigation.reset({
         index: 0,
-        routes: [{ name: Routes.DRIVER_REG_SUCCESS, params: { status: (result.motorista as { status: string }).status } }],
+        routes: [{
+          name: Routes.DRIVER_REG_SUCCESS,
+          params: { status: (result.motorista as { status: string }).status, biometricOptIn },
+        }],
       });
     } catch (err: any) {
       setSubmitError(err?.response?.data?.message ?? 'Não foi possível concluir o cadastro. Tente novamente.');

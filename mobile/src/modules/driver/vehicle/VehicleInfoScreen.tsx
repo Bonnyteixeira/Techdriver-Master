@@ -14,6 +14,7 @@ import {
   MeuDocumentoStatus, ServiceType, isDocumentoImagem,
 } from '@modules/driver/services/vehicleInfo.service';
 import { motoristaService, MotoristaMeDto, MotoristaStatus } from '@modules/driver/services/motorista.service';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 const STATUS_GERAL: Record<MotoristaStatus, { label: string; tone: 'success' | 'info' | 'warning' | 'error' | 'neutral' }> = {
   ATIVO: { label: 'Aprovado', tone: 'success' },
@@ -64,6 +65,7 @@ export default function VehicleInfoScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [viewer, setViewer] = useState<{ nome: string; uri: string } | null>(null);
+  useHideStatusBarOnVisible(!!viewer);
   const [viewerLoadingId, setViewerLoadingId] = useState<string | null>(null);
   const [sendingTipoId, setSendingTipoId] = useState<string | null>(null);
 

@@ -16,6 +16,10 @@ const mockAuthService = {
   enableBiometric: jest.fn(),
   disableBiometric: jest.fn(),
   biometricLogin: jest.fn(),
+  getMyAccessHistory: jest.fn(),
+  getMyDevices: jest.fn(),
+  logoutAllDevices: jest.fn(),
+  verifyCurrentPassword: jest.fn(),
 };
 
 const mockReq = { ip: '127.0.0.1', headers: { 'user-agent': 'jest-test-agent' } } as any;
@@ -155,8 +159,18 @@ describe('AuthController', () => {
 
       const result = await controller.enableBiometric('user-1', { deviceId: 'device-abc' }, mockReq);
 
-      expect(mockAuthService.enableBiometric).toHaveBeenCalledWith('user-1', 'device-abc', mockReq.ip, mockReq.headers['user-agent']);
+      expect(mockAuthService.enableBiometric).toHaveBeenCalledWith('user-1', 'device-abc', mockReq.ip, mockReq.headers['user-agent'], undefined, undefined);
       expect(result).toEqual({ success: true });
+    });
+
+    it('repassa deviceModel/platform quando o app mobile envia', async () => {
+      mockAuthService.enableBiometric.mockResolvedValue({ success: true });
+
+      await controller.enableBiometric('user-1', { deviceId: 'device-abc', deviceModel: 'Samsung Galaxy S24', platform: 'Android 14' }, mockReq);
+
+      expect(mockAuthService.enableBiometric).toHaveBeenCalledWith(
+        'user-1', 'device-abc', mockReq.ip, mockReq.headers['user-agent'], 'Samsung Galaxy S24', 'Android 14',
+      );
     });
   });
 
@@ -179,6 +193,58 @@ describe('AuthController', () => {
 
       expect(mockAuthService.biometricLogin).toHaveBeenCalledWith('user-1', 'device-abc', mockReq.ip, mockReq.headers['user-agent']);
       expect(result).toEqual({ success: true, data: { id: 'user-1' } });
+    });
+  });
+
+  describe('verifyPassword', () => {
+    it('retorna success=true quando a senha confere', async () => {
+      mockAuthService.verifyCurrentPassword.mockResolvedValue(true);
+
+      const result = await controller.verifyPassword('user-1', 'Senha@123');
+
+      expect(mockAuthService.verifyCurrentPassword).toHaveBeenCalledWith('user-1', 'Senha@123');
+      expect(result).toEqual({ success: true, message: 'Senha confirmada' });
+    });
+
+    it('retorna success=false quando a senha não confere', async () => {
+      mockAuthService.verifyCurrentPassword.mockResolvedValue(false);
+
+      const result = await controller.verifyPassword('user-1', 'errada');
+
+      expect(result).toEqual({ success: false, message: 'Senha incorreta' });
+    });
+  });
+
+  describe('myAccessHistory', () => {
+    it('delega ao AuthService.getMyAccessHistory e envelopa a resposta', async () => {
+      mockAuthService.getMyAccessHistory.mockResolvedValue({ data: [{ id: 'ev-1' }], meta: { total: 1, page: 1, limit: 20, totalPages: 1 } });
+
+      const result = await controller.myAccessHistory('user-1', 1, 20);
+
+      expect(mockAuthService.getMyAccessHistory).toHaveBeenCalledWith('user-1', 1, 20);
+      expect(result).toEqual({ success: true, data: [{ id: 'ev-1' }], meta: { total: 1, page: 1, limit: 20, totalPages: 1 } });
+    });
+  });
+
+  describe('myDevices', () => {
+    it('delega ao AuthService.getMyDevices e envelopa a resposta', async () => {
+      mockAuthService.getMyDevices.mockResolvedValue([{ deviceId: 'device-abc' }]);
+
+      const result = await controller.myDevices('user-1');
+
+      expect(mockAuthService.getMyDevices).toHaveBeenCalledWith('user-1');
+      expect(result).toEqual({ success: true, data: [{ deviceId: 'device-abc' }] });
+    });
+  });
+
+  describe('logoutAll', () => {
+    it('delega ao AuthService.logoutAllDevices', async () => {
+      mockAuthService.logoutAllDevices.mockResolvedValue({ success: true, message: 'Todas as sessões foram encerradas' });
+
+      const result = await controller.logoutAll('user-1', mockReq);
+
+      expect(mockAuthService.logoutAllDevices).toHaveBeenCalledWith('user-1', mockReq.ip, mockReq.headers['user-agent']);
+      expect(result).toEqual({ success: true, message: 'Todas as sessões foram encerradas' });
     });
   });
 });

@@ -1,16 +1,17 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import MapView, { Marker, Heatmap, PROVIDER_GOOGLE, Region } from 'react-native-maps';
-import { Car } from 'lucide-react-native';
+import MapView, { Marker, Heatmap, Polygon, Circle, PROVIDER_GOOGLE, Region } from 'react-native-maps';
+import { Car, Fuel } from 'lucide-react-native';
 import { useTheme } from '@shared/theme';
 import { DARK_MAP_STYLE } from '@shared/theme/mapStyle';
 import { driverLocationService, DriverCoords } from '../services/driverLocation.service';
+import { GeofenceOverlay, GasStation } from './homeIntelligence.service';
 
-// São Paulo — só aparece antes do primeiro fix de GPS (ou se a permissão
-// for negada); vira posição real assim que getCurrentPositionSafe/
-// useDriverLocationTracking (ver HomeScreen.tsx) responderem. Delta baixo
-// (~0,008) já abre no "segundo zoom" (nível de rua), não no zoom largo de
-// cidade inteira que tinha antes.
+// São Paulo — último recurso: só aparece se nem o GPS (getCurrentPositionSafe/
+// useDriverLocationTracking, ver HomeScreen.tsx) nem o geocode da cidade da
+// franquia (`initialCenter`, abaixo) responderem ainda. Delta baixo (~0,008)
+// já abre no "segundo zoom" (nível de rua), não no zoom largo de cidade
+// inteira que tinha antes.
 const ZOOM_DELTA = 0.008;
 const FALLBACK_REGION: Region = {
   latitude: -23.5505,
@@ -40,6 +41,18 @@ interface HomeMapProps {
   mapType?: 'standard' | 'satellite';
   showsTraffic?: boolean;
   heatmapPoints?: HeatmapPoint[] | null;
+  // "Região da Franquia" — cercas geográficas reais (GET /geofences, mesma
+  // fonte do Painel Master), só desenhadas quando o FAB correspondente está
+  // ligado (ver HomeScreen.tsx).
+  geofences?: GeofenceOverlay[] | null;
+  // Postos de combustível próximos (GET /tracking/gas-stations, Places API) —
+  // só buscados/desenhados quando o FAB correspondente está ligado.
+  gasStations?: GasStation[] | null;
+  // Centro conhecido da cidade da franquia (geocodificado) — só usado ANTES
+  // do primeiro fix real de GPS, pra não abrir mais em São Paulo hardcoded
+  // quando dá pra saber a cidade certa. Uma vez que hasRealFix vira true, é
+  // ignorado (o GPS real sempre tem prioridade).
+  initialCenter?: { latitude: number; longitude: number } | null;
   // Modo Navegação — câmera vira "heading-up" (gira com o sentido do
   // trajeto, igual Google Maps/Waze em navegação), com tilt 3D e zoom de
   // rua. Desligado = norte sempre pra cima (mapa tradicional).
@@ -50,7 +63,7 @@ const NAV_PITCH = 55;
 const NAV_ZOOM = 18;
 
 const HomeMap = forwardRef<HomeMapHandle, HomeMapProps>(function HomeMap(
-  { liveCoords, mapType = 'standard', showsTraffic = false, heatmapPoints, navigationMode = false },
+  { liveCoords, mapType = 'standard', showsTraffic = false, heatmapPoints, geofences, gasStations, initialCenter, navigationMode = false },
   ref,
 ) {
   const { theme, colors } = useTheme();
@@ -68,6 +81,23 @@ const HomeMap = forwardRef<HomeMapHandle, HomeMapProps>(function HomeMap(
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Centralização provisória pela cidade da franquia (geocodificada em
+  // HomeScreen.tsx) — só entra em jogo se o GPS real ainda não respondeu;
+  // não marca hasRealFix (isso é reservado pro GPS de verdade, que sempre
+  // assume assim que chegar, via o efeito abaixo).
+  useEffect(() => {
+    if (!initialCenter || liveCoords || hasRealFix) return;
+    // setTimeout(0): evita disparar o setState síncrono dentro do corpo do
+    // efeito (react-hooks/set-state-in-effect) sem mudar o comportamento —
+    // é uma centralização provisória de qualquer forma, um tick depois é
+    // imperceptível.
+    const id = setTimeout(() => {
+      setRegion({ latitude: initialCenter.latitude, longitude: initialCenter.longitude, latitudeDelta: ZOOM_DELTA, longitudeDelta: ZOOM_DELTA });
+    }, 0);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialCenter]);
 
   useEffect(() => {
     if (!liveCoords) return;
@@ -135,6 +165,33 @@ const HomeMap = forwardRef<HomeMapHandle, HomeMapProps>(function HomeMap(
           />
         )}
 
+        {geofences?.map((g) => (
+          g.tipoDesenho === 'CIRCULO' && g.circuloCentro ? (
+            <Circle
+              key={g.id}
+              center={{ latitude: g.circuloCentro.lat, longitude: g.circuloCentro.lng }}
+              radius={g.circuloRaioMetros}
+              strokeColor={g.cor}
+              fillColor={g.cor + '22'}
+              strokeWidth={2}
+            />
+          ) : g.poligono.length > 0 ? (
+            <Polygon
+              key={g.id}
+              coordinates={g.poligono.map((p) => ({ latitude: p.lat, longitude: p.lng }))}
+              strokeColor={g.cor}
+              fillColor={g.cor + '22'}
+              strokeWidth={2}
+            />
+          ) : null
+        ))}
+
+        {gasStations?.map((g) => (
+          <Marker key={g.id} coordinate={{ latitude: g.lat, longitude: g.lng }} anchor={{ x: 0.5, y: 0.5 }} title={g.name} description={g.address ?? undefined}>
+            <GasStationMarker />
+          </Marker>
+        ))}
+
         {markerCoords && (
           <Marker coordinate={markerCoords} anchor={{ x: 0.5, y: 0.5 }} flat rotation={liveCoords?.heading ?? 0}>
             <DriverMarker color={colors.turquoise} />
@@ -162,10 +219,29 @@ function DriverMarker({ color }: { color: string }) {
   );
 }
 
+// Marker de posto de combustível (Places API) — pin laranja, mesma família
+// visual do marker do motorista (círculo com anel translúcido).
+function GasStationMarker() {
+  return (
+    <View style={markerStyles.gasOuter}>
+      <View style={markerStyles.gasInner}>
+        <Fuel size={14} color="#fff" strokeWidth={2.5} />
+      </View>
+    </View>
+  );
+}
+
 const markerStyles = StyleSheet.create({
   outer: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   mid: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   inner: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
+  gasOuter: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  gasInner: {
+    width: 26, height: 26, borderRadius: 13,
+    backgroundColor: '#F5871F',
+    alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: '#fff',
+  },
 });
 
 const styles = StyleSheet.create({

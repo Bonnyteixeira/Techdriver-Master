@@ -1,8 +1,8 @@
 import React, { useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { StatusBar } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
+import { setStatusBarHidden } from 'expo-status-bar';
 import { useAuth } from '@core/auth/AuthContext';
 import { useAppStore } from '@store/app.store';
 import AuthNavigator from './AuthNavigator';
@@ -72,8 +72,16 @@ export default function AppNavigator() {
   };
 
   return (
-    <NavigationContainer ref={navigationRef}>
-      <StatusBar hidden translucent backgroundColor="transparent" />
+    <NavigationContainer
+      ref={navigationRef}
+      // App.tsx já esconde a barra de status no boot/retomada — isto aqui é
+      // a segunda camada, reafirmando a cada troca de tela. Achado real: no
+      // Android moderno (edge-to-edge) uma transição de navegação sozinha já
+      // basta pra o sistema "devolver" a barra em telas específicas, mesmo
+      // com o hide já aplicado antes — só o listener de AppState não cobria
+      // esse gatilho.
+      onStateChange={() => { try { setStatusBarHidden(true, 'none'); } catch { /* módulo pode não estar pronto ainda */ } }}
+    >
       <Stack.Navigator screenOptions={{ headerShown: false, animation: 'fade' }}>
         {resolveScreen()}
       </Stack.Navigator>

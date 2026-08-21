@@ -10,6 +10,56 @@ export interface MotoristaMeDto {
   tenantId: string;
   name: string;
   status: MotoristaStatus;
+  // Selfie enviada pelo próprio motorista no autocadastro (data URI base64,
+  // gravada em motoristas.profile_photo_url) — é a foto do avatar do menu.
+  profilePhotoUrl: string | null;
+}
+
+export type Sexo = 'MASCULINO' | 'FEMININO' | 'PREFIRO_NAO_INFORMAR';
+
+export interface DriverProfile {
+  id: string;
+  name: string;
+  cpf: string;
+  birthDate: string | null;
+  sexo: Sexo | null;
+  estadoCivil: string | null;
+  nacionalidade: string | null;
+  phone: string | null;
+  phoneSecondary: string | null;
+  email: string;
+  zipCode: string | null;
+  address: string | null;
+  addressNumber: string | null;
+  addressComplement: string | null;
+  neighborhood: string | null;
+  city: string | null;
+  state: string | null;
+  profilePhotoUrl: string | null;
+  photoUpdatedAt: string | null;
+  categoriasAtivas: string[];
+  modalidade: string | null;
+  status: MotoristaStatus;
+  rating: number;
+  totalRides: number;
+  createdAt: string;
+}
+
+export interface UpdateDriverProfilePayload {
+  name?: string;
+  phone?: string;
+  phoneSecondary?: string;
+  email?: string;
+  sexo?: Sexo;
+  estadoCivil?: string;
+  nacionalidade?: string;
+  zipCode?: string;
+  address?: string;
+  addressNumber?: string;
+  addressComplement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
 }
 
 // Perfil mínimo do próprio motorista logado — só o suficiente pro Home
@@ -21,5 +71,25 @@ export const motoristaService = {
   async getMe(): Promise<MotoristaMeDto> {
     const { data } = await api.get(Endpoints.MOTORISTA_ME);
     return data.data;
+  },
+
+  // "Editar Perfil" — BR-PROF-001, carrega os dados já existentes do wizard.
+  async getMyProfile(): Promise<DriverProfile> {
+    const { data } = await api.get(Endpoints.MOTORISTA_ME_PROFILE);
+    return data.data;
+  },
+
+  async updateMyProfile(payload: UpdateDriverProfilePayload): Promise<DriverProfile> {
+    const { data } = await api.patch(Endpoints.MOTORISTA_ME_PROFILE, payload);
+    return data.data;
+  },
+
+  async updateMyPhoto(photoBase64: string): Promise<{ profilePhotoUrl: string; photoUpdatedAt: string; sizeBytes: number }> {
+    const { data } = await api.post(Endpoints.MOTORISTA_ME_PROFILE_PHOTO, { photoBase64 });
+    return data.data;
+  },
+
+  async deleteMyPhoto(): Promise<void> {
+    await api.delete(Endpoints.MOTORISTA_ME_PROFILE_PHOTO);
   },
 };

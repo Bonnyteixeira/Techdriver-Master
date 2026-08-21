@@ -1,13 +1,16 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, Modal,
+  View, Text, StyleSheet, TouchableOpacity, Modal, Image,
   Animated, ScrollView, Dimensions, TouchableWithoutFeedback,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useThemedStyles, useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAuth } from '@core/auth/AuthContext';
+import { useLanguage } from '@core/localization/LanguageContext';
 import { useAppStore } from '@store/app.store';
+import { useDriverStore } from '../store/driver.store';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 const { width: SW } = Dimensions.get('window');
 const MENU_W = Math.min(SW * 0.82, 340);
@@ -269,6 +272,11 @@ function createStyles(c: ThemeColors) {
       marginRight: 12,
     },
     avatarLetter: { fontSize: 22, fontWeight: '700', color: c.turquoise },
+    avatarPhoto: {
+      width: 54, height: 54, borderRadius: 27,
+      borderWidth: 2, borderColor: c.turquoise,
+      marginRight: 12,
+    },
     profileInfo: { flex: 1 },
     profileName: { fontSize: 14, fontWeight: '700', color: c.text, marginBottom: 4 },
     profileDetail: { fontSize: 11, color: c.authTextSecondary, marginBottom: 2 },
@@ -325,14 +333,28 @@ function createStyles(c: ThemeColors) {
 interface DriverMenuProps {
   visible: boolean;
   onClose: () => void;
+  // Fechamento causado por abrir uma página do menu — diferente de fechar de
+  // propósito (✕ / toque no overlay). A Home usa isso pra lembrar que o menu
+  // estava aberto e reabri-lo quando a página voltar (setinha / botão físico
+  // de voltar); sem isso, a única saída de qualquer página do menu era cair
+  // direto no mapa e ter que abrir o menu de novo pra ir pra próxima.
+  onNavigate?: () => void;
 }
 
-function DriverMenu({ visible, onClose }: DriverMenuProps) {
+function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
+  useHideStatusBarOnVisible(visible);
   const navigation = useNavigation<any>();
   const { user } = useAuth();
+  const { t } = useLanguage();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const unreadNotifications = useAppStore((s) => s.unreadNotifications);
+  // Perfil do motorista já buscado uma vez por sessão pela Home
+  // (motoristaService.getMe → driver.store) — é de onde vem a foto do
+  // autocadastro; o User do AuthContext não guarda imagem nenhuma.
+  const driverProfile = useDriverStore((s) => s.driverProfile);
+  const fotoPerfil = driverProfile?.profilePhotoUrl ?? null;
+  const nomeExibido = driverProfile?.name ?? user?.name ?? null;
   const slideX = useRef(new Animated.Value(-MENU_W)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
 
@@ -344,7 +366,10 @@ function DriverMenu({ visible, onClose }: DriverMenuProps) {
   }, [visible]);
 
   const nav = (route: string) => {
-    onClose();
+    // Fecha o painel antes de navegar (o Modal é uma janela nativa por cima
+    // de tudo — sem isso a tela nova entraria por trás dele), mas avisa a Home
+    // que foi saída por navegação, pra o menu voltar ao voltar.
+    (onNavigate ?? onClose)();
     setTimeout(() => navigation.navigate(route), 120);
   };
 
@@ -363,12 +388,19 @@ function DriverMenu({ visible, onClose }: DriverMenuProps) {
 
           {/* ── Profile card ── */}
           <View style={styles.profileCard}>
-            <View style={styles.avatarCircle}>
-              <Text style={styles.avatarLetter}>{(user?.name ?? 'U').charAt(0).toUpperCase()}</Text>
-            </View>
+            {/* Foto real do motorista (selfie do autocadastro, GET
+                /motoristas/me) — a inicial só entra como fallback pra quem
+                ainda não tem foto gravada. */}
+            {fotoPerfil ? (
+              <Image source={{ uri: fotoPerfil }} style={styles.avatarPhoto} />
+            ) : (
+              <View style={styles.avatarCircle}>
+                <Text style={styles.avatarLetter}>{(nomeExibido ?? 'U').charAt(0).toUpperCase()}</Text>
+              </View>
+            )}
             <View style={styles.profileInfo}>
               <Text style={styles.profileName} numberOfLines={1}>
-                {(user?.name ?? 'Motorista').toUpperCase()}
+                {(nomeExibido ?? 'Motorista').toUpperCase()}
               </Text>
               <Text style={styles.profileDetail} numberOfLines={1}>✉  {user?.email ?? ''}</Text>
               <Text style={styles.profileDetail}>☏  {user?.phone ?? ''}</Text>
@@ -380,25 +412,25 @@ function DriverMenu({ visible, onClose }: DriverMenuProps) {
 
           {/* ── Menu list ── */}
           <ScrollView style={styles.list} showsVerticalScrollIndicator={false} bounces={false}>
-            <MenuItem icon="bell" label="Notificações" badge={unreadNotifications} onPress={() => nav(Routes.DRIVER_NOTIFICATIONS)} />
-            <MenuItem icon="clock" label="Histórico" onPress={() => nav(Routes.DRIVER_HISTORY)} />
-            <MenuItem icon="wallet" label="Carteira" onPress={() => nav(Routes.DRIVER_WALLET)} />
-            <MenuItem icon="add-user" label="Indicação" onPress={() => nav(Routes.DRIVER_REFERRALS)} />
-            <MenuItem icon="car" label="Informações do veículo" onPress={() => nav(Routes.DRIVER_VEHICLE)} />
-            <MenuItem icon="chart" label="Ganhos" onPress={() => nav(Routes.DRIVER_EARNINGS)} />
-            <MenuItem icon="doc" label="Gerenciar Documentos" onPress={() => nav(Routes.DRIVER_DOCUMENTS)} />
-            <MenuItem icon="question" label="FAQ" onPress={() => nav(Routes.DRIVER_FAQ)} />
-            <MenuItem icon="shield" label="SOS" onPress={() => nav(Routes.DRIVER_SOS)} />
-            <MenuItem icon="globe" label="Alterar idioma" onPress={() => nav(Routes.DRIVER_LANGUAGE)} />
-            <MenuItem icon="palette" label="Aparência" onPress={() => nav(Routes.THEME_SETTINGS)} />
-            <MenuItem icon="lock" label="Segurança" onPress={() => nav(Routes.SECURITY_SETTINGS)} />
-            <MenuItem icon="sound" label="Som de notificação" onPress={() => nav(Routes.DRIVER_SOUND_GALLERY)} />
-            <MenuItem icon="bank" label="Formas de recebimento" onPress={() => nav(Routes.DRIVER_PAYMENT_METHODS)} />
-            <MenuItem icon="chat" label="Fazer uma reclamação" onPress={() => nav(Routes.DRIVER_COMPLAINTS)} />
-            <MenuItem icon="info" label="Sobre" onPress={() => nav(Routes.DRIVER_ABOUT)} />
+            <MenuItem icon="bell" label={t('menu.notifications')} badge={unreadNotifications} onPress={() => nav(Routes.DRIVER_NOTIFICATIONS)} />
+            <MenuItem icon="clock" label={t('menu.history')} onPress={() => nav(Routes.DRIVER_HISTORY)} />
+            <MenuItem icon="wallet" label={t('menu.wallet')} onPress={() => nav(Routes.DRIVER_WALLET)} />
+            <MenuItem icon="add-user" label={t('menu.referrals')} onPress={() => nav(Routes.DRIVER_REFERRALS)} />
+            <MenuItem icon="car" label={t('menu.vehicleInfo')} onPress={() => nav(Routes.DRIVER_VEHICLE)} />
+            <MenuItem icon="chart" label={t('menu.earnings')} onPress={() => nav(Routes.DRIVER_EARNINGS)} />
+            <MenuItem icon="doc" label={t('menu.documents')} onPress={() => nav(Routes.DRIVER_DOCUMENTS)} />
+            <MenuItem icon="question" label={t('menu.faq')} onPress={() => nav(Routes.DRIVER_FAQ)} />
+            <MenuItem icon="shield" label={t('menu.sos')} onPress={() => nav(Routes.DRIVER_SOS)} />
+            <MenuItem icon="globe" label={t('menu.language')} onPress={() => nav(Routes.DRIVER_LANGUAGE)} />
+            <MenuItem icon="palette" label={t('menu.appearance')} onPress={() => nav(Routes.THEME_SETTINGS)} />
+            <MenuItem icon="lock" label={t('menu.security')} onPress={() => nav(Routes.SECURITY_SETTINGS)} />
+            <MenuItem icon="sound" label={t('menu.notificationSound')} onPress={() => nav(Routes.DRIVER_SOUND_GALLERY)} />
+            <MenuItem icon="bank" label={t('menu.paymentMethods')} onPress={() => nav(Routes.DRIVER_PAYMENT_METHODS)} />
+            <MenuItem icon="chat" label={t('menu.complaint')} onPress={() => nav(Routes.DRIVER_COMPLAINTS)} />
+            <MenuItem icon="info" label={t('menu.about')} onPress={() => nav(Routes.DRIVER_ABOUT)} />
             <View style={styles.divider} />
-            <MenuItem icon="trash" label="Excluir conta" onPress={() => nav(Routes.DRIVER_DELETE_ACCOUNT)} />
-            <MenuItem icon="logout" label="Sair" onPress={() => nav(Routes.DRIVER_LOGOUT)} />
+            <MenuItem icon="trash" label={t('menu.deleteAccount')} onPress={() => nav(Routes.DRIVER_DELETE_ACCOUNT)} />
+            <MenuItem icon="logout" label={t('menu.logout')} onPress={() => nav(Routes.DRIVER_LOGOUT)} />
           </ScrollView>
 
           {/* ── Footer ── */}
@@ -406,11 +438,11 @@ function DriverMenu({ visible, onClose }: DriverMenuProps) {
             <View style={styles.supportRow}>
               <MIcon name="headphones" color={colors.turquoise} />
               <View style={{ marginLeft: 10, flex: 1 }}>
-                <Text style={styles.supportTitle}>Precisa de ajuda?</Text>
-                <Text style={styles.supportSub}>Fale com o suporte 24h</Text>
+                <Text style={styles.supportTitle}>{t('menu.needHelp')}</Text>
+                <Text style={styles.supportSub}>{t('menu.support24h')}</Text>
               </View>
               <TouchableOpacity style={styles.contactBtn} activeOpacity={0.8}>
-                <Text style={styles.contactText}>Contato</Text>
+                <Text style={styles.contactText}>{t('menu.contact')}</Text>
               </TouchableOpacity>
             </View>
             <Text style={styles.version}>TechDriver v1.0.0</Text>

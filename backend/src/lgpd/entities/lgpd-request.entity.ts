@@ -37,6 +37,13 @@ export class LgpdRequest {
   @Column({ nullable: true })
   description: string;
 
+  // Só preenchido pra solicitações self-service (app mobile — hoje só
+  // EXCLUSAO/"Excluir Conta"). Formato EXC-ANO-00001, mesmo esquema de
+  // support_tickets.protocolo (support.service.ts) — não existia nenhum
+  // protocolo pra requests criadas pelo Painel Master antes disto.
+  @Column({ nullable: true })
+  protocolo: string | null;
+
   @Column({ name: 'response_notes', nullable: true })
   responseNotes: string;
 

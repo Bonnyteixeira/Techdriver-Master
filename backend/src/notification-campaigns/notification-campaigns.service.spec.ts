@@ -11,6 +11,7 @@ import { Tenant } from '../tenants/entities/tenant.entity';
 import { FcmService } from '../notifications/fcm.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { ConfigService } from '@nestjs/config';
 import { Role } from '../roles/roles.enum';
 
 // RN-QA-012: isolamento multi-tenant em campanhas de notificação (achado real de
@@ -29,6 +30,7 @@ const mockTenantRepo = { findOne: jest.fn() };
 const mockFcmService = { sendToMultiple: jest.fn() };
 const mockNotificationsService = { create: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
+const mockConfigService = { get: jest.fn((_key: string, defaultValue?: string) => defaultValue) };
 
 describe('NotificationCampaignsService — isolamento multi-tenant (RN-QA-012)', () => {
   let service: NotificationCampaignsService;
@@ -46,6 +48,7 @@ describe('NotificationCampaignsService — isolamento multi-tenant (RN-QA-012)',
         { provide: FcmService, useValue: mockFcmService },
         { provide: NotificationsService, useValue: mockNotificationsService },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
+        { provide: ConfigService, useValue: mockConfigService },
       ],
     }).compile();
 

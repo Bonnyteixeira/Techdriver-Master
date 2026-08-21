@@ -87,13 +87,13 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.techdrivermobile"
+    namespace 'com.techdrivermobile'
     defaultConfig {
-        applicationId "com.techdrivermobile"
+        applicationId 'com.techdrivermobile'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0"
+        versionName "1.0.0"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -181,11 +181,4 @@ dependencies {
     }
 }
 
-// Push notifications (expo-notifications/FCM) — precisa do arquivo real
-// android/app/google-services.json (baixado do Firebase Console, app Android
-// registrado com o package "com.techdrivermobile", igual ao applicationId
-// acima) para o build funcionar. Sem o arquivo, este plugin falha o build
-// com um erro claro — de propósito (mesmo espírito do resto do projeto: sem
-// sucesso simulado), em vez do app compilar normalmente e só falhar em
-// runtime na tela, como acontecia antes desta correção.
-apply plugin: "com.google.gms.google-services"
+apply plugin: 'com.google.gms.google-services'

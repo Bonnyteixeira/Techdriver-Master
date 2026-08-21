@@ -3,6 +3,7 @@ import { Modal, View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView,
 import { useTheme, ThemeColors } from '@shared/theme';
 import { maskCPF } from '@shared/utils/masks';
 import { BankAccount, BankAccountType, CreateBankAccountInput } from '@modules/driver/services/paymentMethods.service';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 const BANKS = [
   { id: '001', name: 'Banco do Brasil' },
@@ -56,6 +57,7 @@ export default function AddBankAccountSheet({ visible, initial, onClose, onSubmi
   const { colors } = useTheme();
   const s = createStyles(colors);
   const isEditing = !!initial;
+  useHideStatusBarOnVisible(visible);
   const [bankId, setBankId] = useState('');
   const [showBanks, setShowBanks] = useState(false);
   const [accountType, setAccountType] = useState<BankAccountType>('CORRENTE');

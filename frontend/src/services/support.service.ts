@@ -115,3 +115,34 @@ export const supportService = {
     return data.data;
   },
 };
+
+/* ─── Categorias de Reclamação (tela "Fazer uma Reclamação", app motorista) ─ */
+
+export interface ComplaintCategory {
+  id: string;
+  tenantId: string | null;
+  nome: string;
+  ticketCategory: TicketCategory;
+  ativo: boolean;
+  ordem: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const complaintCategoriesService = {
+  async list(tenantId?: string | null): Promise<ComplaintCategory[]> {
+    const { data } = await api.get('/support/complaint-categories', tenantId ? { params: { tenantId } } : undefined);
+    return data.data ?? [];
+  },
+  async create(payload: { nome: string; ticketCategory: TicketCategory; ordem?: number }, tenantId?: string | null): Promise<ComplaintCategory> {
+    const { data } = await api.post('/support/complaint-categories', payload, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
+  },
+  async update(id: string, payload: Partial<Pick<ComplaintCategory, 'nome' | 'ticketCategory' | 'ativo' | 'ordem'>>): Promise<ComplaintCategory> {
+    const { data } = await api.patch(`/support/complaint-categories/${id}`, payload);
+    return data.data;
+  },
+  async remove(id: string): Promise<void> {
+    await api.delete(`/support/complaint-categories/${id}`);
+  },
+};

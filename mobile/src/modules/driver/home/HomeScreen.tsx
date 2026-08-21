@@ -3,13 +3,15 @@ import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated, PanResponder,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { Building2, Fuel } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAppStore } from '@store/app.store';
 import DriverMenu from './DriverMenu';
 import BiometricActivationModal from '@modules/auth/biometric/BiometricActivationModal';
 import HomeMap, { HomeMapHandle, HeatmapPoint } from './HomeMap';
+import { homeIntelligenceService, GeofenceOverlay, GasStation, StatusOperacionalNivel } from './homeIntelligence.service';
 import { useDriverStore } from '../store/driver.store';
 import { motoristaService } from '../services/motorista.service';
 import { driverService } from '../services/driver.service';
@@ -275,7 +277,7 @@ function createStyles(c: ThemeColors) {
     fabRight: {
       position: 'absolute',
       right: 16,
-      bottom: 210,
+      bottom: 150,
       zIndex: 8,
     },
     fabBtn: {
@@ -320,6 +322,25 @@ function createStyles(c: ThemeColors) {
     toggleLabelOff: { color: c.error },
     toggleLabelOn: { color: c.success },
 
+    // "Status Operacional da Cidade" — indicador discreto, canto superior
+    // direito, abaixo da topBar (não disputa espaço com os 3 ícones).
+    statusPill: {
+      position: 'absolute',
+      top: 62,
+      right: 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 12,
+      backgroundColor: c.card + 'BF',
+      borderWidth: 1,
+      borderColor: c.cardBorder,
+      zIndex: 9,
+    },
+    statusDot: { width: 7, height: 7, borderRadius: 3.5 },
+    statusPillText: { fontSize: 11, fontWeight: '600', color: c.authTextSecondary },
   });
 }
 
@@ -332,7 +353,31 @@ export default function HomeScreen() {
   const [statsOpen, setStatsOpen] = useState(false);
   const { colors } = useTheme();
   const styles = createStyles(colors);
-  const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+  // Navegação entre as páginas do menu: sair de qualquer página aberta pelo
+  // menu (setinha de voltar ou botão físico do Android) devolve o motorista
+  // ao menu, não ao mapa — assim dá pra ir de Notificações direto pra
+  // Carteira sem ter que reabrir o menu no hambúrguer a cada vez. Um ref (e
+  // não state) porque a HomeScreen continua montada embaixo da pilha: o valor
+  // sobrevive à ida e à volta sem re-renderizar o mapa. Fechar de propósito
+  // (✕ ou toque fora) limpa a marca — nesse caso voltar pro mapa é o certo.
+  const reabrirMenuAoVoltar = useRef(false);
+  const closeMenu = useCallback(() => {
+    reabrirMenuAoVoltar.current = false;
+    setMenuOpen(false);
+  }, []);
+  const handleMenuNavigate = useCallback(() => {
+    reabrirMenuAoVoltar.current = true;
+    setMenuOpen(false);
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      if (reabrirMenuAoVoltar.current) {
+        reabrirMenuAoVoltar.current = false;
+        setMenuOpen(true);
+      }
+    }, []),
+  );
   const driverProfile = useDriverStore((s) => s.driverProfile);
   const setDriverProfile = useDriverStore((s) => s.setDriverProfile);
   const [liveCoords, setLiveCoords] = useState<DriverCoords | null>(null);
@@ -368,11 +413,109 @@ export default function HomeScreen() {
     });
   }, [heatmapPoints, heatmapLoading]);
 
+  // "Região da Franquia" — cercas geográficas reais (GET /geofences, mesmo
+  // dado do Painel Master), mesmo padrão liga/desliga + busca preguiçosa do
+  // heatmap acima.
+  const [geofencesOn, setGeofencesOn] = useState(false);
+  const [geofences, setGeofences] = useState<GeofenceOverlay[] | null>(null);
+  const [geofencesLoading, setGeofencesLoading] = useState(false);
+
+  const toggleGeofences = useCallback(() => {
+    setGeofencesOn((prev) => {
+      const next = !prev;
+      if (next && !geofences && !geofencesLoading) {
+        setGeofencesLoading(true);
+        homeIntelligenceService.getGeofences()
+          .then(setGeofences)
+          .finally(() => setGeofencesLoading(false));
+      }
+      return next;
+    });
+  }, [geofences, geofencesLoading]);
+
+  // Centraliza o mapa na cidade da franquia (geocodificada em runtime) antes
+  // do primeiro fix de GPS — só substitui o fallback hardcoded de São Paulo
+  // em HomeMap.tsx, nunca sobrepõe o GPS real quando ele chegar.
+  const [initialCenter, setInitialCenter] = useState<{ latitude: number; longitude: number } | null>(null);
+
+  useEffect(() => {
+    motoristaService.getMyProfile()
+      .then((profile) => {
+        if (!profile.city) return;
+        const address = [profile.city, profile.state, 'Brasil'].filter(Boolean).join(', ');
+        return homeIntelligenceService.geocodeAddress(address).then((coords) => {
+          if (coords) setInitialCenter({ latitude: coords.lat, longitude: coords.lng });
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  // "Posto de Combustível" — postos próximos reais (Places API via backend),
+  // mesmo padrão liga/desliga + busca preguiçosa das FABs acima; usa a
+  // posição atual (GPS ou, sem fix ainda, o centro geocodificado da cidade).
+  const [gasStationsOn, setGasStationsOn] = useState(false);
+  const [gasStations, setGasStations] = useState<GasStation[] | null>(null);
+  const [gasStationsLoading, setGasStationsLoading] = useState(false);
+
+  const toggleGasStations = useCallback(() => {
+    setGasStationsOn((prev) => {
+      const next = !prev;
+      if (next && !gasStations && !gasStationsLoading) {
+        const origin = liveCoords ?? initialCenter;
+        if (origin) {
+          setGasStationsLoading(true);
+          homeIntelligenceService.getNearbyGasStations(origin.latitude, origin.longitude)
+            .then(setGasStations)
+            .finally(() => setGasStationsLoading(false));
+        }
+      }
+      return next;
+    });
+  }, [gasStations, gasStationsLoading, liveCoords, initialCenter]);
+
+  // "Status Operacional da Cidade" — indicador discreto (verde/amarelo/
+  // vermelho), busca no mount e a cada 60s enquanto a Home estiver montada.
+  const [statusOperacional, setStatusOperacional] = useState<{ nivel: StatusOperacionalNivel } | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const fetchStatus = () => homeIntelligenceService.getStatusOperacional().then((r) => { if (mounted) setStatusOperacional(r); });
+    fetchStatus();
+    const interval = setInterval(fetchStatus, 60000);
+    return () => { mounted = false; clearInterval(interval); };
+  }, []);
+
+  const STATUS_LABEL: Record<StatusOperacionalNivel, { label: string; color: string }> = {
+    alto: { label: 'Movimento Alto', color: colors.success },
+    moderado: { label: 'Movimento Moderado', color: colors.warning },
+    baixo: { label: 'Movimento Baixo', color: colors.error },
+  };
+
   // Velocidade em km/h — DriverCoords.speed vem em m/s (padrão Geolocation);
   // só mostra o velômetro com fix real (Online), nunca um "0" falso Offline.
   const speedKmh = liveCoords?.speed != null && liveCoords.speed >= 0
     ? Math.round(liveCoords.speed * 3.6)
     : null;
+
+  // Limite de velocidade da via (Roads API — pode vir null fora da cobertura
+  // do Google, comum fora dos EUA, não é bug) — throttle de 20s pra não
+  // estourar quota a cada atualização de GPS.
+  const [speedLimitKmh, setSpeedLimitKmh] = useState<number | null>(null);
+  const lastSpeedLimitFetch = useRef(0);
+
+  useEffect(() => {
+    if (!liveCoords || speedKmh === null) return;
+    const now = Date.now();
+    if (now - lastSpeedLimitFetch.current < 20000) return;
+    lastSpeedLimitFetch.current = now;
+    homeIntelligenceService.getSpeedLimitKmh(liveCoords.latitude, liveCoords.longitude)
+      .then(setSpeedLimitKmh);
+  }, [liveCoords, speedKmh]);
+
+  const speedExcessRatio = speedLimitKmh && speedKmh !== null && speedKmh > speedLimitKmh
+    ? (speedKmh - speedLimitKmh) / speedLimitKmh
+    : 0;
+  const speedColor = speedExcessRatio > 0.15 ? colors.error : speedExcessRatio > 0 ? colors.warning : colors.text;
 
   // Modo Navegação — mapa gira pra acompanhar o sentido do trajeto (heading-
   // up) com tilt 3D e zoom de rua, igual Google Maps/Waze navegando; toda a
@@ -459,18 +602,30 @@ export default function HomeScreen() {
         mapType={mapType}
         showsTraffic={trafficOn}
         heatmapPoints={heatmapOn ? heatmapPoints : null}
+        geofences={geofencesOn ? geofences : null}
+        gasStations={gasStationsOn ? gasStations : null}
+        initialCenter={initialCenter}
         navigationMode={navigationMode}
       />
 
       {speedKmh !== null && (
         <View style={styles.speedBadge}>
-          <Text style={styles.speedBadgeValue}>{speedKmh}</Text>
+          <Text style={[styles.speedBadgeValue, { color: speedColor }]}>{speedKmh}</Text>
           <Text style={styles.speedBadgeUnit}>km/h</Text>
+          {speedLimitKmh !== null && (
+            <Text style={[styles.speedBadgeUnit, { marginTop: 1 }]}>lim. {speedLimitKmh}</Text>
+          )}
         </View>
       )}
 
       {/* ── Top bar ── */}
       <SafeAreaView edges={['top']} style={styles.topBarWrap}>
+        {statusOperacional && (
+          <View style={styles.statusPill}>
+            <View style={[styles.statusDot, { backgroundColor: STATUS_LABEL[statusOperacional.nivel].color }]} />
+            <Text style={styles.statusPillText}>{STATUS_LABEL[statusOperacional.nivel].label}</Text>
+          </View>
+        )}
         <View style={styles.topBar}>
           <TouchableOpacity style={styles.iconBtn} onPress={() => setMenuOpen(true)} activeOpacity={0.8}>
             <HamburgerIcon />
@@ -602,6 +757,20 @@ export default function HomeScreen() {
           <HeatmapIcon active={heatmapOn} />
         </TouchableOpacity>
         <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 12 }, geofencesOn && styles.fabBtnActive]}
+          activeOpacity={0.85}
+          onPress={toggleGeofences}
+        >
+          <Building2 size={20} color={geofencesOn ? colors.turquoise : colors.text} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 12 }, gasStationsOn && styles.fabBtnActive]}
+          activeOpacity={0.85}
+          onPress={toggleGasStations}
+        >
+          <Fuel size={20} color={gasStationsOn ? colors.turquoise : colors.text} />
+        </TouchableOpacity>
+        <TouchableOpacity
           style={[styles.fabBtn, { marginTop: 12 }]}
           onPress={() => navigation.navigate(Routes.DRIVER_SOS)}
           activeOpacity={0.85}
@@ -618,7 +787,7 @@ export default function HomeScreen() {
         <Text style={[styles.toggleLabel, isOnline && styles.toggleLabelOn]}>Online</Text>
       </View>
 
-      <DriverMenu visible={menuOpen} onClose={closeMenu} />
+      <DriverMenu visible={menuOpen} onClose={closeMenu} onNavigate={handleMenuNavigate} />
       <BiometricActivationModal />
     </View>
   );

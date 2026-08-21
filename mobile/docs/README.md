@@ -33,7 +33,7 @@ O app é sustentado por um backend centralizado e multi-tenant. Cada **franquia*
 | Onboarding | ✅ Implementado | Splash, Welcome, Country (país/estado/cidade em um único formulário), ProfileSelection. `StateScreen`/`CityScreen` existem mas estão órfãs (não navegáveis) |
 | Sistema UI fullscreen | ✅ Implementado | Nav bar + status bar ocultas no Android |
 | Navegação raiz | ✅ Implementado | AppNavigator, OnboardingNavigator, AuthNavigator, DriverNavigator (28 rotas), PassengerNavigator (21 rotas) + atalho de dev (`devHomeRole`) |
-| Sistema de temas | ✅ Implementado | 3 temas (light/dark/gold) via Theme Engine (`shared/theme/`), persistido em AsyncStorage, `ThemeSettingsScreen` acessível pelo menu de ambos os perfis |
+| Sistema de temas | ✅ Implementado | 3 temas (light/dark/gold) via Theme Engine (`shared/theme/`), persistido em AsyncStorage + `users.preferred_theme` (backend), modo automático (segue o aparelho, exceto Gold), `AparenciaScreen` acessível pelo menu de ambos os perfis |
 | Internacionalização | 🟡 Construído, não conectado | `src/localization/` tem pt-BR/en-US/es-ES prontos, mas nenhuma tela usa `t()` ainda — textos hardcoded em PT |
 | Auth — login/cadastro | 🟡 UI completa, integração parcial | Cadastro Passageiro (4 telas) e Motorista (6 telas, uma a mais que o PRD) enviam `POST` real para `/passengers│drivers/register`; login consulta `/auth/me` real |
 | Home Passageiro / Motorista | 🟡 UI completa, dados mock | Mapa simulado (`MapRoadGrid`), toggle online/offline, menu lateral — sem integração de mapa real nem API |
@@ -261,7 +261,7 @@ Notificações · Histórico · Carteira · Formas de Pagamento · Indicação �
 ### Menu Motorista
 Notificações · Histórico · Carteira · Pagamentos · Indicação · Informações do Veículo · Ganhos · Gerenciar Documentos · FAQ · SOS · Alterar Idioma · **Aparência** · Informações Bancárias · Reclamações · Sobre · Excluir Conta · Sair
 
-> "Aparência" (`ThemeSettingsScreen`) foi adicionada aos dois menus depois do PRD v2.0 — não está descrita no documento de produto.
+> "Aparência" (`AparenciaScreen`) foi adicionada aos dois menus depois do PRD v2.0 — não está descrita no documento de produto.
 
 ### SOS
 Disponível para ambos os perfis. Contato emergencial, compartilhamento de localização e acionamento rápido. Durante corrida ativa, um indicador de SOS permanece sempre visível na tela de corrida. Hoje é implementado inline em cada tela `SOSScreen`, sem usar o componente compartilhado `SosButton`.
@@ -362,7 +362,7 @@ TechDriver-Mobile/
     └── modules/
         ├── onboarding/      splash, welcome, location (Country/State/City), profile
         ├── auth/            login, forgot-password, passenger-register (4), driver-register (6)
-        ├── settings/        ThemeSettingsScreen (rota compartilhada)
+        ├── settings/        AparenciaScreen (rota compartilhada)
         ├── passenger/       home, rides, account, wallet, payments, referrals, favorites, faq, sos,
         │                    language, complaints, lost-found, city-center, about, notifications,
         │                    history + store/services/types próprios

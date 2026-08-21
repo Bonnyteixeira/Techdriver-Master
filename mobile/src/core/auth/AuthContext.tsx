@@ -22,12 +22,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     (async () => {
       try {
-        const [token, biometricsFlag] = await Promise.all([
+        const [token, biometricsFlag, rememberMe] = await Promise.all([
           secureStorage.getToken(),
           secureStorage.getBiometricsEnabled(),
+          secureStorage.getRememberMe(),
         ]);
         setBiometricEnabledState(biometricsFlag);
-        if (token) {
+        // "Permanecer Conectado" desativado (Central de Segurança) — a
+        // sessão salva só sobrevive até o app ser fechado de verdade; nesta
+        // reabertura (AuthProvider só monta uma vez por boot) ela é
+        // descartada aqui, antes de qualquer tentativa de restaurá-la.
+        if (token && !rememberMe) {
+          await secureStorage.clearAuth().catch(() => {});
+        } else if (token) {
           try {
             const me = await authService.getMe();
             setUser(me);
@@ -52,19 +59,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setJustLoggedIn(true);
   }, []);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (options?: { preserveBiometrics?: boolean }) => {
     // Limpa a sessão local imediatamente — não bloqueia o redirecionamento
     // esperando a chamada de rede (que pode travar até o timeout se o backend estiver fora do ar)
     setUser(null);
     setBiometricUnlocked(false);
     setJustLoggedIn(false);
-    setBiometricEnabledState(false);
-    // Por especificação: depois de um "Sair" explícito (ou de esgotar as 3
-    // tentativas na tela biométrica, que também chama logout()), a próxima
-    // abertura do app sempre cai no Login tradicional — nunca na tela
-    // biométrica, mesmo que o usuário faça login de novo neste aparelho sem
-    // reativar a opção.
-    secureStorage.setBiometricsEnabled(false).catch(() => {});
+    // Por padrão (bloqueio automático, limite de tentativas na tela
+    // biométrica), a próxima abertura do app cai no Login tradicional — é
+    // uma medida de segurança deliberada, não algo pra relaxar por engano.
+    // A saída voluntária ("Encerrar Sessão") passa preserveBiometrics=true
+    // (BR-LOGOUT-006): a preferência continua ativa, então o gate biométrico
+    // volta a proteger a sessão assim que o usuário fizer login de novo
+    // neste aparelho — o token em si ainda é revogado abaixo, então não dá
+    // pra "entrar" sem senha, só evita reconfigurar a biometria do zero.
+    if (!options?.preserveBiometrics) {
+      setBiometricEnabledState(false);
+      secureStorage.setBiometricsEnabled(false).catch(() => {});
+    }
     authService.logout().catch(() => {});
   }, []);
 
@@ -80,6 +92,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const confirmBiometricUnlock = useCallback(() => {
     setBiometricUnlocked(true);
+  }, []);
+
+  // Bloqueio Automático (Central de Segurança, BR-SEC — "solicitar
+  // autenticação após período de inatividade") — reaproveita exatamente o
+  // mesmo portão que já existe pro cold start (biometricUnlocked=false faz o
+  // AppNavigator mostrar BiometricGateScreen de novo, ver AppNavigator.tsx).
+  // Nunca cria uma segunda tela/fluxo de re-autenticação.
+  const lockApp = useCallback(() => {
+    setBiometricUnlocked(false);
   }, []);
 
   const consumeJustLoggedIn = useCallback(() => {
@@ -98,10 +119,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       biometricUnlocked,
       setBiometricEnabledLocal,
       confirmBiometricUnlock,
+      lockApp,
       justLoggedIn,
       consumeJustLoggedIn,
     }),
-    [user, isLoading, login, logout, refreshUser, biometricEnabled, biometricUnlocked, setBiometricEnabledLocal, confirmBiometricUnlock, justLoggedIn, consumeJustLoggedIn],
+    [user, isLoading, login, logout, refreshUser, biometricEnabled, biometricUnlocked, setBiometricEnabledLocal, confirmBiometricUnlock, lockApp, justLoggedIn, consumeJustLoggedIn],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

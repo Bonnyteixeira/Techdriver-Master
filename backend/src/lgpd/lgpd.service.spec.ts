@@ -3,15 +3,20 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { LgpdService } from './lgpd.service';
 import { ConsentRecord } from './entities/consent-record.entity';
-import { LgpdRequest, LgpdRequestType } from './entities/lgpd-request.entity';
+import { LgpdRequest, LgpdRequestType, LgpdRequestStatus } from './entities/lgpd-request.entity';
+import { AccountDeletionReason } from './entities/account-deletion-reason.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 const mockConsentRepo  = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), find: jest.fn() };
 const mockRequestRepo  = { findOne: jest.fn(), find: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn() };
+const mockDeletionReasonRepo = { findOne: jest.fn(), createQueryBuilder: jest.fn() };
+const mockMotoristaRepo = { findOne: jest.fn() };
 const mockDataSource   = { query: jest.fn() };
 const mockAuditLogs    = { log: jest.fn() };
 
 const mockQBReq: any = {
+  where: jest.fn().mockReturnThis(),
   andWhere: jest.fn().mockReturnThis(),
   orderBy: jest.fn().mockReturnThis(),
   skip: jest.fn().mockReturnThis(),
@@ -29,6 +34,8 @@ describe('LgpdService', () => {
         LgpdService,
         { provide: getRepositoryToken(ConsentRecord), useValue: mockConsentRepo },
         { provide: getRepositoryToken(LgpdRequest), useValue: mockRequestRepo },
+        { provide: getRepositoryToken(AccountDeletionReason), useValue: mockDeletionReasonRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
         { provide: DataSource, useValue: mockDataSource },
         { provide: AuditLogsService, useValue: mockAuditLogs },
       ],
@@ -108,6 +115,68 @@ describe('LgpdService', () => {
       const result = await service.findRequests(undefined, 'tenant-A', 1, 10);
       expect(result.data).toHaveLength(1);
       expect(result.meta).toMatchObject({ total: 1, page: 1 });
+    });
+  });
+
+  describe('listDeletionReasons — Excluir Conta (app motorista)', () => {
+    const mockQBReason: any = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([{ id: 'reason-1', nome: 'Não utilizo mais a plataforma' }]),
+    };
+
+    it('busca motivos globais + do tenant do motorista', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A' });
+      mockDeletionReasonRepo.createQueryBuilder.mockReturnValue(mockQBReason);
+
+      const result = await service.listDeletionReasons('user-1');
+
+      expect(mockQBReason.where).toHaveBeenCalledWith(expect.stringContaining('tenant_id'), { tenantId: 'tenant-A' });
+      expect(result).toHaveLength(1);
+    });
+  });
+
+  describe('createDeletionRequestSelf — BR-DEL-001..008', () => {
+    beforeEach(() => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A' });
+      mockDeletionReasonRepo.findOne.mockResolvedValue({ id: 'reason-1', nome: 'Não utilizo mais a plataforma', ativo: true });
+      mockQBReq.getCount.mockResolvedValue(0);
+      mockRequestRepo.create.mockImplementation((v: any) => v);
+    });
+
+    it('lança BadRequestException quando o motivo é inválido/inativo', async () => {
+      mockRequestRepo.findOne.mockResolvedValue(null);
+      mockDeletionReasonRepo.findOne.mockResolvedValue(null);
+      await expect(service.createDeletionRequestSelf('user-1', { reasonId: 'ghost' })).rejects.toThrow('Motivo de exclusão inválido.');
+    });
+
+    it('gera protocolo EXC-ANO-00001 e salva a solicitação com status PENDENTE', async () => {
+      mockRequestRepo.findOne.mockResolvedValue(null);
+      const saved = { id: 'req-new', protocolo: `EXC-${new Date().getFullYear()}-00001` };
+      mockRequestRepo.save.mockResolvedValue(saved);
+
+      const result = await service.createDeletionRequestSelf('user-1', { reasonId: 'reason-1', comments: 'Não uso mais' });
+
+      expect(mockRequestRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+        userId: 'user-1',
+        tenantId: 'tenant-A',
+        requestType: LgpdRequestType.EXCLUSAO,
+        status: LgpdRequestStatus.PENDENTE,
+        protocolo: `EXC-${new Date().getFullYear()}-00001`,
+        description: 'Não utilizo mais a plataforma — Não uso mais',
+      }));
+      expect(result).toBe(saved);
+    });
+
+    it('idempotente: devolve a solicitação PENDENTE já existente em vez de duplicar', async () => {
+      const existing = { id: 'req-existing', protocolo: 'EXC-2026-00001', status: LgpdRequestStatus.PENDENTE };
+      mockRequestRepo.findOne.mockResolvedValue(existing);
+
+      const result = await service.createDeletionRequestSelf('user-1', { reasonId: 'reason-1' });
+
+      expect(result).toBe(existing);
+      expect(mockRequestRepo.save).not.toHaveBeenCalled();
     });
   });
 });

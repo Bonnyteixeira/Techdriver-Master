@@ -1,17 +1,35 @@
 import 'react-native-gesture-handler';
 import * as SplashScreen from 'expo-splash-screen';
 import * as NavigationBar from 'expo-navigation-bar';
+import { setStatusBarHidden } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { AppState, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '@core/auth/AuthContext';
+import { LanguageProvider } from '@core/localization/LanguageContext';
 import { ThemeProvider } from '@shared/theme/ThemeProvider';
 import AppNavigator from '@navigation/AppNavigator';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+// Barra de status (topo — wifi/bateria/relógio) e barra de navegação
+// (embaixo, só Android) escondidas de propósito em todo o app — nenhuma
+// tela usa cabeçalho nativo, então nenhuma precisa desse espaço reservado.
+// Reafirmado aqui (não só uma vez no boot) porque o Android moderno
+// (edge-to-edge, a partir do SDK 35) pode "devolver" as barras sozinho em
+// transições de tela/retomada do app — um único <StatusBar> declarativo no
+// topo da árvore (como era antes) não sobrevivia a isso de forma
+// confiável, causando o ícone reaparecer só em algumas telas. `expo-status-
+// bar` (API imperativa, WindowInsetsController por baixo) é mais robusto
+// que o `StatusBar` do react-native puro pra isto no Android atual.
 function hideSystemUI() {
+  try {
+    setStatusBarHidden(true, 'none');
+  } catch {
+    // módulo nativo pode não estar pronto no primeiro tick — a chamada em
+    // AppState 'active' logo abaixo cobre esse caso.
+  }
   if (Platform.OS !== 'android') return;
   NavigationBar.setVisibilityAsync('hidden').catch(() => {});
   NavigationBar.setBehaviorAsync('overlay-swipe').catch(() => {});
@@ -34,11 +52,13 @@ export default function App() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <ThemeProvider>
-          <AuthProvider>
-            <AppNavigator />
-          </AuthProvider>
-        </ThemeProvider>
+        <AuthProvider>
+          <ThemeProvider>
+            <LanguageProvider>
+              <AppNavigator />
+            </LanguageProvider>
+          </ThemeProvider>
+        </AuthProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

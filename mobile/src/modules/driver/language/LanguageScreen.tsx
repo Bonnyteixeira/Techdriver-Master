@@ -1,90 +1,116 @@
 import React, { useState } from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView,
-} from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useThemedStyles, ThemeColors } from '@shared/theme';
-import { ScreenBackground } from '@shared/components';
-import { Routes } from '@navigation/routes';
+import { Check } from 'lucide-react-native';
+import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
+import ScreenModal from '@shared/components/Modal/Modal';
+import { useLanguage } from '@core/localization/LanguageContext';
+import { translate, TranslationKey } from '@core/localization/i18n';
+import { AppLanguage } from '@core/localization/language.service';
 
-type Language = { code: string; name: string; nativeName: string; flag: string };
-
-const LANGUAGES: Language[] = [
-  { code: 'pt-BR', name: 'Português', nativeName: 'Português (Brasil)', flag: '🇧🇷' },
-  { code: 'en-US', name: 'Inglês', nativeName: 'English (US)', flag: '🇺🇸' },
-  { code: 'es-ES', name: 'Espanhol', nativeName: 'Español', flag: '🇪🇸' },
-  { code: 'fr-FR', name: 'Francês', nativeName: 'Français', flag: '🇫🇷' },
-  { code: 'de-DE', name: 'Alemão', nativeName: 'Deutsch', flag: '🇩🇪' },
-  { code: 'it-IT', name: 'Italiano', nativeName: 'Italiano', flag: '🇮🇹' },
-];
+const PREVIEW_KEYS: TranslationKey[] = ['preview.home', 'preview.rides', 'preview.wallet', 'preview.profile'];
 
 export default function LanguageScreen() {
   const navigation = useNavigation<any>();
-  const s = useThemedStyles(createStyles);
-  const [selected, setSelected] = useState('pt-BR');
-  const [saved, setSaved] = useState(false);
+  const { colors } = useTheme();
+  const s = createStyles(colors);
+  const { language, availableLanguages, loadingLanguages, t, setLanguage, changing } = useLanguage();
 
-  const handleSelect = (code: string) => {
-    setSelected(code);
-    setSaved(false);
-  };
+  const [pendente, setPendente] = useState<AppLanguage | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
 
-  const handleSave = () => {
-    setSaved(true);
-    setTimeout(() => navigation.goBack(), 700);
+  const atual = availableLanguages.find((l) => l.codigo === language);
+
+  const confirmarTroca = async () => {
+    if (!pendente) return;
+    const codigo = pendente.codigo;
+    setPendente(null);
+    setErro(null);
+    try {
+      await setLanguage(codigo);
+    } catch {
+      setErro(t('language.errorSaving'));
+    }
   };
 
   return (
     <ScreenBackground>
-    <SafeAreaView style={s.container}>
-      <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.7}>
-          <Text style={s.backArrow}>‹</Text>
-        </TouchableOpacity>
-        <Text style={s.title}>Idioma</Text>
-        <View style={s.backBtn} />
-      </View>
+      <SafeAreaView style={s.container}>
+        <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+          <ScreenHeader title={t('language.title')} subtitle={t('language.subtitle')} onBack={() => navigation.goBack()} />
 
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-        <Text style={s.subtitle}>Escolha o idioma do aplicativo</Text>
+          <Text style={s.sectionLabel}>{t('language.currentLanguage')}</Text>
+          <View style={s.currentCard}>
+            <Text style={s.currentFlag}>{atual?.bandeira ?? '🌐'}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={s.currentName}>{atual?.nome ?? language}</Text>
+              <Text style={s.currentCode}>{language}</Text>
+            </View>
+          </View>
 
-        <View style={s.card}>
-          {LANGUAGES.map((lang, i) => {
-            const isSelected = selected === lang.code;
-            return (
-              <TouchableOpacity
-                key={lang.code}
-                style={[s.langRow, i < LANGUAGES.length - 1 && s.rowBorder, isSelected && s.langRowSelected]}
-                onPress={() => handleSelect(lang.code)}
-                activeOpacity={0.75}
-              >
-                <Text style={s.langFlag}>{lang.flag}</Text>
-                <View style={s.langInfo}>
-                  <Text style={[s.langName, isSelected && s.langNameSelected]}>{lang.name}</Text>
-                  <Text style={s.langNative}>{lang.nativeName}</Text>
-                </View>
-                <View style={[s.radio, isSelected && s.radioSelected]}>
-                  {isSelected && <View style={s.radioDot} />}
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+          {erro && <Text style={s.errorText}>{erro}</Text>}
 
-        <View style={s.footer}>
-          <TouchableOpacity
-            style={[s.saveBtn, saved && s.saveBtnDone]}
-            onPress={handleSave}
-            activeOpacity={0.85}
-          >
-            <Text style={s.saveBtnText}>{saved ? 'Salvo ✓' : 'Confirmar idioma'}</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
+          <Text style={s.sectionLabel}>{t('language.available')}</Text>
+          {loadingLanguages ? (
+            <View style={s.centerBox}><ActivityIndicator color={colors.turquoise} /></View>
+          ) : availableLanguages.length === 0 ? (
+            <Text style={s.errorText}>{t('language.errorLoading')}</Text>
+          ) : (
+            <View style={s.card}>
+              {availableLanguages.map((lang, i) => {
+                const isSelected = lang.codigo === language;
+                return (
+                  <TouchableOpacity
+                    key={lang.id}
+                    style={[s.langRow, i < availableLanguages.length - 1 && s.rowBorder, isSelected && s.langRowSelected]}
+                    onPress={() => !isSelected && setPendente(lang)}
+                    activeOpacity={0.75}
+                    disabled={changing}
+                  >
+                    <Text style={s.langFlag}>{lang.bandeira}</Text>
+                    <View style={s.langInfo}>
+                      <Text style={[s.langName, isSelected && s.langNameSelected]}>{lang.nome}</Text>
+                      <Text style={s.langCode}>{lang.codigo}</Text>
+                    </View>
+                    {isSelected ? (
+                      <View style={s.checkWrap}><Check size={14} color={colors.black} /></View>
+                    ) : (
+                      <View style={s.radio} />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
 
+          <View style={{ height: 24 }} />
+        </ScrollView>
 
-    </SafeAreaView>
+        <ScreenModal
+          visible={!!pendente}
+          title={t('language.confirmTitle')}
+          message={t('language.confirmMessage')}
+          onClose={() => setPendente(null)}
+          onConfirm={confirmarTroca}
+          confirmLabel={t('language.confirmButton')}
+          cancelLabel={t('common.cancel')}
+        >
+          {pendente && (
+            <View style={s.previewBox}>
+              <Text style={s.previewLabel}>{translate(pendente.codigo, 'language.preview')}</Text>
+              <View style={s.previewRow}>
+                {PREVIEW_KEYS.map((key) => (
+                  <View key={key} style={s.previewChip}>
+                    <Text style={s.previewChipText}>{translate(pendente.codigo, key)}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+        </ScreenModal>
+      </SafeAreaView>
     </ScreenBackground>
   );
 }
@@ -92,49 +118,44 @@ export default function LanguageScreen() {
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
     container: { flex: 1 },
-    header: {
-      flexDirection: 'row', alignItems: 'center',
-      paddingHorizontal: 16, paddingVertical: 14,
-      borderBottomWidth: 1, borderBottomColor: c.authBorder,
-    },
-    backBtn: { width: 40, alignItems: 'center' },
-    backArrow: { fontSize: 28, color: c.turquoise, lineHeight: 32, fontWeight: '300' },
-    title: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700', color: c.text },
+    scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
+    centerBox: { paddingVertical: 30, alignItems: 'center' },
 
-    scroll: { padding: 20, paddingBottom: 40 },
-    subtitle: { fontSize: 14, color: c.authTextSecondary, marginBottom: 20, lineHeight: 21 },
+    sectionLabel: {
+      fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
+      textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 10, marginTop: 18,
+    },
+
+    currentCard: {
+      flexDirection: 'row', alignItems: 'center', gap: 14,
+      backgroundColor: c.turquoise + '14', borderWidth: 1, borderColor: c.turquoise + '55',
+      borderRadius: 16, padding: 16,
+    },
+    currentFlag: { fontSize: 30 },
+    currentName: { fontSize: 15, fontWeight: '700', color: c.text },
+    currentCode: { fontSize: 12, color: c.authTextSecondary, marginTop: 2 },
+
+    errorText: { fontSize: 12, color: c.error, marginTop: 8 },
 
     card: {
-      backgroundColor: c.authSurface,
+      backgroundColor: c.authSurface + 'CC',
       borderRadius: 16, borderWidth: 1, borderColor: c.authBorder, overflow: 'hidden',
     },
-    langRow: {
-      flexDirection: 'row', alignItems: 'center',
-      paddingHorizontal: 16, paddingVertical: 14,
-    },
+    langRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 },
     langRowSelected: { backgroundColor: c.turquoise + '0C' },
     rowBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    langFlag: { fontSize: 26, marginRight: 14 },
+    langFlag: { fontSize: 24, marginRight: 14 },
     langInfo: { flex: 1 },
-    langName: { fontSize: 15, fontWeight: '600', color: c.text, marginBottom: 2 },
+    langName: { fontSize: 14, fontWeight: '600', color: c.text },
     langNameSelected: { color: c.turquoise },
-    langNative: { fontSize: 12, color: c.authTextSecondary },
-    radio: {
-      width: 22, height: 22, borderRadius: 11,
-      borderWidth: 2, borderColor: c.authBorder,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    radioSelected: { borderColor: c.turquoise },
-    radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.turquoise },
+    langCode: { fontSize: 11, color: c.authTextSecondary, marginTop: 2 },
+    radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: c.authBorder },
+    checkWrap: { width: 20, height: 20, borderRadius: 10, backgroundColor: c.turquoise, alignItems: 'center', justifyContent: 'center' },
 
-    footer: { marginTop: 28 },
-    saveBtn: {
-      backgroundColor: c.turquoise, borderRadius: 14,
-      paddingVertical: 16, alignItems: 'center',
-      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
-    },
-    saveBtnDone: { opacity: 0.7 },
-    saveBtnText: { fontSize: 16, fontWeight: '700', color: c.black },
+    previewBox: { marginBottom: 8 },
+    previewLabel: { fontSize: 11, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
+    previewRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    previewChip: { backgroundColor: c.authBg, borderWidth: 1, borderColor: c.authBorder, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+    previewChipText: { fontSize: 12, fontWeight: '600', color: c.text },
   });
 }

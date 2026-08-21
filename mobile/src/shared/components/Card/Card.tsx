@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, ViewStyle, StyleProp } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { LucideIcon } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
@@ -9,7 +9,7 @@ interface CardProps {
   tint?: string;
   hero?: boolean;
   noPadding?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
 // Card "premium" — substitui o antigo `authSurface` sólido + borda 1px reta

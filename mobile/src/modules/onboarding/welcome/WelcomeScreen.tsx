@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Image, StyleSheet, StatusBar, TouchableOpacity, Text, useWindowDimensions } from 'react-native';
+import { View, Image, StyleSheet, TouchableOpacity, Text, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Routes } from '@navigation/routes';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
@@ -12,7 +12,6 @@ export default function WelcomeScreen() {
 
   return (
     <View style={[styles.root, { width, height }]}>
-      <StatusBar hidden translucent backgroundColor="transparent" />
       <Image
         key={theme}
         source={assets.welcome}

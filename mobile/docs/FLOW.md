@@ -192,10 +192,13 @@ App inicia → ThemeProvider monta
     ├── isThemeReady = true
     └── Preload silencioso das 4 imagens do tema ativo (splash/welcome/location/profile)
 
-Usuário abre menu lateral (Driver ou Passenger) → "Aparência" → ThemeSettingsScreen
-    └── Toca em Light / Dark Blue / Gold Premium → setTheme(mode)
-          ├── Atualiza o estado (re-render imediato de toda a árvore via ThemeContext)
-          └── AsyncStorage.setItem('@techdriver:theme', mode)  — fire-and-forget
+Usuário abre menu lateral (Driver ou Passenger) → "Aparência" → AparenciaScreen
+    └── Toca em Light / Dark Blue / Gold Premium → modal "Deseja aplicar este tema?" → confirma → setTheme(mode)
+          ├── Atualiza o estado (re-render imediato de toda a árvore via ThemeContext, fade cross-theme)
+          ├── AsyncStorage.setItem('@techdriver:theme', mode)  — fire-and-forget, offline-first
+          └── PATCH /users/me/theme (best-effort, não desfaz a escolha local se falhar)
+    └── Toggle "Seguir configuração do aparelho" → setAutoMode(true)
+          └── theme efetivo passa a seguir Appearance.getColorScheme() (nunca 'gold') até ser desligado
 ```
 
 ---

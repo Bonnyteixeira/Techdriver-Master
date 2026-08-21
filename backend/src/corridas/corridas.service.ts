@@ -1496,4 +1496,26 @@ export class CorridasService {
 
     return { points, franquias, diaMaisMovimentado };
   }
+
+  // "Status Operacional da Cidade" — indicador agregado (verde/amarelo/vermelho),
+  // NUNCA posições de motoristas (GET /tracking/drivers/online é vetado pro DRIVER
+  // de propósito — ver tracking.controller.ts). Heurística inicial (não calibrada
+  // contra dado histórico real ainda): demanda = corridas pendentes ÷ motoristas
+  // online; sem motorista online, qualquer corrida pendente já é "alto".
+  async getStatusOperacional(user: RequestingUser, tenantIdParam?: string): Promise<{ nivel: 'baixo' | 'moderado' | 'alto'; motoristasOnline: number; corridasPendentes: number }> {
+    const tenantId = scopedTenantId(user, tenantIdParam);
+    const [onlineDrivers, corridasPendentes] = await Promise.all([
+      this.trackingService.getDriversOnline(user, tenantId),
+      this.corridasRepository.count({ where: { tenantId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } }),
+    ]);
+    const motoristasOnline = onlineDrivers.length;
+    let nivel: 'baixo' | 'moderado' | 'alto';
+    if (motoristasOnline === 0) {
+      nivel = corridasPendentes > 0 ? 'alto' : 'baixo';
+    } else {
+      const demandaPorMotorista = corridasPendentes / motoristasOnline;
+      nivel = demandaPorMotorista >= 0.6 ? 'alto' : demandaPorMotorista >= 0.25 ? 'moderado' : 'baixo';
+    }
+    return { nivel, motoristasOnline, corridasPendentes };
+  }
 }

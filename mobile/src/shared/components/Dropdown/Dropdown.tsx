@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Modal, FlatList, ActivityIndicator } from 'react-native';
 import { useTheme, useThemedStyles } from '@shared/theme';
 import { createDropdownStyles } from './Dropdown.styles';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 export interface DropdownOption {
   id: string;
@@ -33,6 +34,7 @@ export default function Dropdown({
   const { colors } = useTheme();
   const s = useThemedStyles(createDropdownStyles);
   const [open, setOpen] = useState(false);
+  useHideStatusBarOnVisible(open);
   const [query, setQuery] = useState('');
 
   const selected = options.find((o) => o.id === value) ?? null;

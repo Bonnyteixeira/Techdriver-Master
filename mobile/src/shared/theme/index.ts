@@ -22,6 +22,11 @@ export { rideFlowColors } from './rideFlowPalette';
 // Assets
 export { lightAssets, darkAssets, goldAssets } from './assets';
 
+// Central de Aparência
+export { themeService } from './theme.service';
+export { THEME_CATALOG, UPCOMING_THEMES } from './themeCatalog';
+export type { ThemeCatalogEntry, UpcomingThemeEntry } from './themeCatalog';
+
 // Types
 export type { ThemeMode, ThemeDefinition, ThemeColors, ThemeSpacing, ThemeRadius, ThemeTypography, ThemeShadows } from './themes/types';
 export type { ThemeAssets } from './assets/darkAssets';

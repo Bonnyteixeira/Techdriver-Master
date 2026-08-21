@@ -130,6 +130,19 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // Rota de UM segmento, mesmo motivo já documentado em 'oferta-pendente'
+  // logo abaixo: precisa vir ANTES de GET ':id'. Sem @RequireModule próprio
+  // (herda 'corridas' da classe) e sem @Roles (aberto a qualquer autenticado,
+  // mesmo padrão do heatmap acima — nunca expõe posição de terceiros, só o
+  // nível agregado).
+  @Get('status-operacional')
+  @ApiOperation({ summary: 'Nível agregado de movimento (verde/amarelo/vermelho) — nunca expõe posições de motoristas' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getStatusOperacional(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.corrService.getStatusOperacional(user, tenantId);
+    return { success: true, data };
+  }
+
   // Split 2 — Card de Oferta de Corrida. Rota de UM segmento (igual 'stats'/
   // 'heatmap' acima) — precisa vir ANTES de GET ':id' no registro, senão o
   // Express casa "oferta-pendente" como se fosse um :id (mesmo achado real

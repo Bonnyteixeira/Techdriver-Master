@@ -12,6 +12,7 @@ export { exportarCsv, exportarExcel, exportarPdf } from "../../financeiro/compon
 const TABS = [
   { label: "Dashboard", to: "/plataforma-integracoes", end: true },
   { label: "Aplicativo Mobile", to: "/plataforma-integracoes/aplicativo-mobile" },
+  { label: "Idiomas", to: "/plataforma-integracoes/idiomas" },
   { label: "Google Maps", to: "/plataforma-integracoes/google-maps" },
   { label: "E-mail Corporativo", to: "/plataforma-integracoes/email-corporativo" },
   { label: "WhatsApp", to: "/plataforma-integracoes/whatsapp" },
@@ -24,6 +25,7 @@ const TABS = [
   { label: "Configurações", to: "/plataforma-integracoes/configuracoes" },
   { label: "Auditoria", to: "/plataforma-integracoes/auditoria" },
   { label: "Central de Ajuda Global", to: "/plataforma-integracoes/central-ajuda-global" },
+  { label: "Institucional (Sobre o App)", to: "/plataforma-integracoes/institucional" },
 ];
 
 export const PlataformaTopNav: React.FC = () => (

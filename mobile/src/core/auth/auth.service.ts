@@ -1,6 +1,36 @@
 import { api } from '@core/api/axios';
+import { Endpoints } from '@core/api/endpoints';
 import { secureStorage } from '@core/storage/secureStore';
 import { AuthTokens, LoginPayload, AuthUser } from './auth.types';
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+export interface AccessHistoryEvent {
+  id: string;
+  action: string;
+  ip: string | null;
+  userAgent: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface ConnectedDevice {
+  deviceId: string;
+  deviceModel: string | null;
+  platform: string | null;
+  lastAccessAt: string;
+  isCurrentBiometricDevice: boolean;
+}
+
+export interface MfaSetupData {
+  otpauthUrl: string;
+  qrCode: string;
+  secret: string;
+}
 
 // Backend devolve o usuário com role em maiúsculas (Role.DRIVER = "DRIVER",
 // mesmo enum de backend/src/roles/roles.enum.ts) — o app inteiro usa
@@ -55,8 +85,11 @@ export const authService = {
     await api.post('/auth/reset-password', { token, password });
   },
 
-  async enableBiometric(deviceId: string): Promise<void> {
-    await api.patch('/auth/biometric/enable', { deviceId });
+  // deviceModel/platform só enriquecem o log SIEM exibido em "Dispositivos
+  // Conectados" (Central de Segurança) — nunca são exigidos pra ativar a
+  // biometria em si.
+  async enableBiometric(deviceId: string, deviceModel?: string, platform?: string): Promise<void> {
+    await api.patch('/auth/biometric/enable', { deviceId, deviceModel, platform });
   },
 
   async disableBiometric(): Promise<void> {
@@ -70,5 +103,47 @@ export const authService = {
   async biometricLogin(deviceId: string): Promise<AuthUser> {
     const { data } = await api.post('/auth/biometric/login', { deviceId });
     return normalizeUser(data.data);
+  },
+
+  // Central de Segurança — BR-SEC-005: exige a senha atual, já validado no
+  // backend (rota já existente, PATCH /auth/change-password).
+  async changePassword(payload: ChangePasswordPayload): Promise<void> {
+    await api.patch(Endpoints.AUTH_CHANGE_PASSWORD, payload);
+  },
+
+  async getMyAccessHistory(page = 1, limit = 20): Promise<{ data: AccessHistoryEvent[]; meta: { total: number; page: number; limit: number; totalPages: number } }> {
+    const { data } = await api.get(Endpoints.AUTH_MY_ACCESS_HISTORY, { params: { page, limit } });
+    return { data: data.data ?? [], meta: data.meta };
+  },
+
+  async getMyDevices(): Promise<ConnectedDevice[]> {
+    const { data } = await api.get(Endpoints.AUTH_MY_DEVICES);
+    return data.data ?? [];
+  },
+
+  async logoutAllDevices(): Promise<void> {
+    await api.post(Endpoints.AUTH_LOGOUT_ALL);
+  },
+
+  // MFA (TOTP — app autenticador) — self-service, sem passar pelo fluxo
+  // obrigatório de login de admin (mfa/setup-token). BR-SEC-011.
+  async mfaSetup(): Promise<MfaSetupData> {
+    const { data } = await api.post(Endpoints.AUTH_MFA_SETUP);
+    return data.data;
+  },
+
+  async mfaVerifySetup(code: string): Promise<void> {
+    await api.post(Endpoints.AUTH_MFA_VERIFY_SETUP, { code });
+  },
+
+  async mfaDisable(password: string): Promise<void> {
+    await api.post(Endpoints.AUTH_MFA_DISABLE, { password });
+  },
+
+  // Confirmação de Identidade (fallback sem biometria — Excluir Conta e
+  // outros fluxos sensíveis). Sem efeito colateral.
+  async verifyPassword(password: string): Promise<boolean> {
+    const { data } = await api.post(Endpoints.AUTH_VERIFY_PASSWORD, { password });
+    return !!data.success;
   },
 };

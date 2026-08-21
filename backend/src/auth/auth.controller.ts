@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Patch, Body, Req, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Body, Req, Query, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -69,7 +69,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Ativar login biométrico para o dispositivo atual' })
   async enableBiometric(@CurrentUser('sub') userId: string, @Body() dto: EnableBiometricDto, @Req() req: Request) {
-    return this.authService.enableBiometric(userId, dto.deviceId, req.ip, req.headers['user-agent']);
+    return this.authService.enableBiometric(userId, dto.deviceId, req.ip, req.headers['user-agent'], dto.deviceModel, dto.platform);
   }
 
   @Patch('biometric/disable')
@@ -116,6 +116,48 @@ export class AuthController {
   async mfaVerifySetupToken(@Body() body: { tempToken: string; code: string }, @Req() req: Request) {
     const data = await this.authService.mfaSetupComplete(body.tempToken, body.code, req.ip, req.headers['user-agent']);
     return { success: true, data };
+  }
+
+  // Confirmação de Identidade — "Excluir Conta" e outros fluxos sensíveis do
+  // app mobile que não têm biometria disponível (BR-DEL-002). Só confirma;
+  // não altera nada, nunca substitui login/change-password.
+  @Post('verify-password')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'Confirma a senha atual do usuário logado, sem efeito colateral' })
+  async verifyPassword(@CurrentUser('sub') userId: string, @Body('password') password: string) {
+    const valid = await this.authService.verifyCurrentPassword(userId, password);
+    return { success: valid, message: valid ? 'Senha confirmada' : 'Senha incorreta' };
+  }
+
+  // Central de Segurança (app mobile, motorista) — BR-SEC-006/009/010.
+  @Get('my-access-history')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @ApiOperation({ summary: 'Histórico de acessos do usuário logado' })
+  async myAccessHistory(@CurrentUser('sub') userId: string, @Query('page') page = 1, @Query('limit') limit = 20) {
+    const result = await this.authService.getMyAccessHistory(userId, +page, +limit);
+    return { success: true, ...result };
+  }
+
+  @Get('my-devices')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @ApiOperation({ summary: 'Dispositivos com biometria registrada para o usuário logado' })
+  async myDevices(@CurrentUser('sub') userId: string) {
+    const data = await this.authService.getMyDevices(userId);
+    return { success: true, data };
+  }
+
+  @Post('logout-all')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Encerrar todas as sessões (revoga acesso em todos os aparelhos)' })
+  async logoutAll(@CurrentUser('sub') userId: string, @Req() req: Request) {
+    return this.authService.logoutAllDevices(userId, req.ip, req.headers['user-agent']);
   }
 
   @Post('forgot-password')

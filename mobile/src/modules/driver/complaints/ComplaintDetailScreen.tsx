@@ -1,0 +1,265 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import * as ImagePicker from 'expo-image-picker';
+import { File } from 'expo-file-system';
+import { Camera, Send, X, Check } from 'lucide-react-native';
+import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
+import { useAuth } from '@core/auth/AuthContext';
+import {
+  complaintsService, Complaint, ComplaintMessage, STATUS_LABEL, PRIORITY_LABEL, ComplaintStatus,
+} from './services/complaints.service';
+
+const TIMELINE_ORDEM: ComplaintStatus[] = ['ABERTO', 'EM_ATENDIMENTO', 'AGUARDANDO_CLIENTE', 'RESOLVIDO', 'FECHADO'];
+
+async function toDataUri(uri: string): Promise<string> {
+  const base64 = await new File(uri).base64();
+  return `data:image/jpeg;base64,${base64}`;
+}
+
+export default function ComplaintDetailScreen() {
+  const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const { user } = useAuth();
+  const { colors } = useTheme();
+  const s = createStyles(colors);
+  const id: string = route.params?.id;
+
+  const [ticket, setTicket] = useState<Complaint | null>(null);
+  const [messages, setMessages] = useState<ComplaintMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  const [resposta, setResposta] = useState('');
+  const [anexo, setAnexo] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const detalhe = await complaintsService.getDetail(id);
+      setTicket(detalhe.ticket);
+      setMessages(detalhe.messages);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [id]);
+
+  useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
+
+  const anexarFoto = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (permission.status !== 'granted') return Alert.alert('Permissão necessária', 'Autorize a câmera para anexar uma foto.');
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (result.canceled || !result.assets[0]) return;
+    setAnexo(await toDataUri(result.assets[0].uri));
+  };
+
+  const enviarComplemento = async () => {
+    if (!resposta.trim()) return;
+    setEnviando(true);
+    try {
+      await complaintsService.addMessage(id, resposta.trim(), anexo ?? undefined);
+      setResposta('');
+      setAnexo(null);
+      await load();
+    } catch (err: any) {
+      Alert.alert('Não foi possível enviar', err?.response?.data?.message ?? 'Tente novamente em instantes.');
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <ScreenBackground>
+        <SafeAreaView style={s.container}>
+          <View style={s.centerBox}><ActivityIndicator color={colors.turquoise} /></View>
+        </SafeAreaView>
+      </ScreenBackground>
+    );
+  }
+
+  if (failed || !ticket) {
+    return (
+      <ScreenBackground>
+        <SafeAreaView style={s.container}>
+          <View style={[s.scroll, s.centerBox]}>
+            <ScreenHeader title="Reclamação" onBack={() => navigation.goBack()} />
+            <Text style={s.stateBody}>Não foi possível carregar esta reclamação.</Text>
+          </View>
+        </SafeAreaView>
+      </ScreenBackground>
+    );
+  }
+
+  const podecomplementar = ticket.status !== 'FECHADO';
+  const etapaAtual = TIMELINE_ORDEM.indexOf(ticket.status);
+
+  return (
+    <ScreenBackground>
+      <SafeAreaView style={s.container}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+          <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            <ScreenHeader title={ticket.protocolo} onBack={() => navigation.goBack()} />
+
+            <View style={s.headerCard}>
+              <Text style={s.subject}>{ticket.subject}</Text>
+              <View style={s.metaRow}>
+                {!!ticket.subcategoria && <View style={s.metaChip}><Text style={s.metaChipText}>{ticket.subcategoria}</Text></View>}
+                <View style={s.metaChip}><Text style={s.metaChipText}>{PRIORITY_LABEL[ticket.priority as 'BAIXA' | 'MEDIA' | 'ALTA'] ?? ticket.priority}</Text></View>
+              </View>
+              <Text style={s.description}>{ticket.description}</Text>
+              {ticket.anexos.length > 0 && (
+                <View style={s.thumbRow}>
+                  {ticket.anexos.map((uri, i) => (
+                    <Image key={i} source={{ uri }} style={s.thumb} />
+                  ))}
+                </View>
+              )}
+              <Text style={s.dateText}>Aberta em {new Date(ticket.createdAt).toLocaleString('pt-BR')}</Text>
+            </View>
+
+            <Text style={s.sectionLabel}>Acompanhamento</Text>
+            <View style={s.timeline}>
+              {TIMELINE_ORDEM.map((st, i) => {
+                const concluida = i <= etapaAtual;
+                return (
+                  <View key={st} style={s.timelineRow}>
+                    <View style={[s.timelineDot, concluida && s.timelineDotDone]}>
+                      {concluida && <Check size={11} color={colors.black} />}
+                    </View>
+                    <Text style={[s.timelineLabel, concluida && s.timelineLabelDone]}>{STATUS_LABEL[st]}</Text>
+                  </View>
+                );
+              })}
+            </View>
+
+            <Text style={s.sectionLabel}>Respostas</Text>
+            {messages.length === 0 ? (
+              <Text style={s.stateBody}>Nenhuma resposta ainda.</Text>
+            ) : (
+              messages.map((m) => {
+                const propria = m.authorId === user?.id;
+                return (
+                  <View key={m.id} style={[s.msgCard, propria ? s.msgCardSelf : s.msgCardTeam]}>
+                    <Text style={s.msgAuthor}>{propria ? 'Você' : `Resposta da Equipe TechDriver — ${m.authorName}`}</Text>
+                    <Text style={s.msgContent}>{m.content}</Text>
+                    {!!m.attachmentUrl && <Image source={{ uri: m.attachmentUrl }} style={s.msgAttachment} />}
+                    <Text style={s.msgDate}>{new Date(m.createdAt).toLocaleString('pt-BR')}</Text>
+                  </View>
+                );
+              })
+            )}
+
+            {podecomplementar ? (
+              <View style={s.replyBox}>
+                <Text style={s.sectionLabel}>Complementar informações</Text>
+                <TextInput
+                  style={s.replyInput}
+                  value={resposta}
+                  onChangeText={setResposta}
+                  placeholder="Escreva uma mensagem..."
+                  placeholderTextColor={colors.authPlaceholder}
+                  multiline
+                />
+                {anexo && (
+                  <View style={s.thumbWrap}>
+                    <Image source={{ uri: anexo }} style={s.thumb} />
+                    <TouchableOpacity style={s.thumbRemove} onPress={() => setAnexo(null)}>
+                      <X size={12} color="#fff" />
+                    </TouchableOpacity>
+                  </View>
+                )}
+                <View style={s.replyActions}>
+                  <TouchableOpacity style={s.attachIconBtn} onPress={anexarFoto} activeOpacity={0.8}>
+                    <Camera size={18} color={colors.turquoise} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.sendBtn, (!resposta.trim() || enviando) && s.sendBtnDisabled]}
+                    onPress={enviarComplemento}
+                    disabled={!resposta.trim() || enviando}
+                    activeOpacity={0.85}
+                  >
+                    {enviando ? <ActivityIndicator size="small" color={colors.black} /> : <><Send size={14} color={colors.black} /><Text style={s.sendBtnText}>Enviar</Text></>}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <Text style={[s.stateBody, { marginTop: 16 }]}>Esta reclamação foi encerrada e não aceita mais complementos.</Text>
+            )}
+
+            <View style={{ height: 24 }} />
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </ScreenBackground>
+  );
+}
+
+function createStyles(c: ThemeColors) {
+  return StyleSheet.create({
+    container: { flex: 1 },
+    scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
+    centerBox: { paddingVertical: 60, alignItems: 'center' },
+    stateBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center' },
+
+    headerCard: {
+      backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
+      borderRadius: 16, padding: 16,
+    },
+    subject: { fontSize: 17, fontWeight: '800', color: c.text },
+    metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+    metaChip: { backgroundColor: c.turquoise + '18', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+    metaChipText: { fontSize: 11, fontWeight: '700', color: c.turquoise },
+    description: { fontSize: 13, color: c.text, lineHeight: 20, marginTop: 12 },
+    dateText: { fontSize: 11, color: c.authTextSecondary, marginTop: 12 },
+
+    sectionLabel: {
+      fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
+      textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 10, marginTop: 22,
+    },
+
+    timeline: { gap: 10 },
+    timelineRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    timelineDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: c.authBorder, alignItems: 'center', justifyContent: 'center' },
+    timelineDotDone: { backgroundColor: c.turquoise, borderColor: c.turquoise },
+    timelineLabel: { fontSize: 13, color: c.authTextSecondary },
+    timelineLabelDone: { color: c.text, fontWeight: '700' },
+
+    msgCard: { borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1 },
+    msgCardSelf: { backgroundColor: c.authSurface + 'CC', borderColor: c.authBorder },
+    msgCardTeam: { backgroundColor: c.turquoise + '10', borderColor: c.turquoise + '40' },
+    msgAuthor: { fontSize: 11, fontWeight: '700', color: c.turquoise, marginBottom: 4 },
+    msgContent: { fontSize: 13, color: c.text, lineHeight: 19 },
+    msgDate: { fontSize: 10, color: c.authTextSecondary, marginTop: 8 },
+
+    thumbRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+    thumbWrap: { position: 'relative', marginTop: 10, alignSelf: 'flex-start' },
+    thumb: { width: 64, height: 64, borderRadius: 10, backgroundColor: c.authSurface },
+    thumbRemove: {
+      position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: 10,
+      backgroundColor: c.error, alignItems: 'center', justifyContent: 'center',
+    },
+    msgAttachment: { width: 120, height: 120, borderRadius: 10, marginTop: 10, backgroundColor: c.authSurface },
+
+    replyBox: {},
+    replyInput: {
+      backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
+      borderRadius: 14, padding: 14, fontSize: 14, color: c.text, minHeight: 80, textAlignVertical: 'top',
+    },
+    replyActions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+    attachIconBtn: {
+      width: 44, height: 44, borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
+      backgroundColor: c.authSurface + 'CC', alignItems: 'center', justifyContent: 'center',
+    },
+    sendBtn: {
+      flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+      backgroundColor: c.turquoise, borderRadius: 12, paddingVertical: 12,
+    },
+    sendBtnDisabled: { opacity: 0.5 },
+    sendBtnText: { fontSize: 14, fontWeight: '700', color: c.black },
+  });
+}

@@ -6,6 +6,18 @@ export const Endpoints = {
   AUTH_ME: '/auth/me',
   AUTH_FORGOT_PASSWORD: '/auth/forgot-password',
   AUTH_RESET_PASSWORD: '/auth/reset-password',
+  AUTH_CHANGE_PASSWORD: '/auth/change-password',
+  AUTH_MY_ACCESS_HISTORY: '/auth/my-access-history',
+  AUTH_MY_DEVICES: '/auth/my-devices',
+  AUTH_LOGOUT_ALL: '/auth/logout-all',
+  AUTH_MFA_SETUP: '/auth/mfa/setup',
+  AUTH_MFA_VERIFY_SETUP: '/auth/mfa/verify-setup',
+  AUTH_MFA_DISABLE: '/auth/mfa/disable',
+  AUTH_VERIFY_PASSWORD: '/auth/verify-password',
+
+  // Excluir Conta
+  ACCOUNT_DELETION_REASONS: '/motoristas/me/account-deletion/reasons',
+  ACCOUNT_DELETION_CREATE: '/motoristas/me/account-deletion',
 
   // Onboarding — Localização: única fonte de país/estado/cidade da tela,
   // já retorna o tenantId de cada cidade com franquia ATIVO (ver app.store.ts).
@@ -44,6 +56,8 @@ export const Endpoints = {
   VEICULO_ME: '/veiculos/me',
   MOTORISTA_ME_SERVICOS: '/motoristas/me/servicos-personalizados',
   MOTORISTA_ME_ATIVIDADES: '/motoristas/me/atividades',
+  MOTORISTA_ME_PROFILE: '/motoristas/me/profile',
+  MOTORISTA_ME_PROFILE_PHOTO: '/motoristas/me/profile/photo',
   DOCUMENTOS_MINHAS: '/motoristas/documentos/minhas',
   DOCUMENTO_MEU_ARQUIVO: (id: string) => `/motoristas/documentos/minhas/${id}/arquivo`,
   // Toggle Online/Offline/Busy real (POST /motoristas/:id/status) — grava
@@ -73,6 +87,9 @@ export const Endpoints = {
   // Matriz) — pontos de origem de corridas recentes, usados pro overlay de
   // zonas de maior demanda no mapa do motorista.
   CORRIDA_HEATMAP: '/corridas/heatmap',
+  // Centro Operacional Inteligente — nível agregado de movimento
+  // (verde/amarelo/vermelho), nunca posição de terceiros.
+  CORRIDA_STATUS_OPERACIONAL: '/corridas/status-operacional',
   CORRIDA_ACEITAR: (id: string) => `/corridas/${id}/aceitar`,
   CORRIDA_RECUSAR: (id: string) => `/corridas/${id}/recusar`,
   // Card 02 — Corrida Aceita
@@ -117,6 +134,17 @@ export const Endpoints = {
 
   // Tracking (backend real — ver backend/src/tracking/tracking.controller.ts)
   TRACKING_LOCATION: '/tracking/location',
+  // Centro Operacional Inteligente (Home do motorista) — geocode pra
+  // centralizar o mapa na cidade da franquia, limite de velocidade via Roads
+  // API (pode vir null fora da cobertura do Google, não é bug).
+  TRACKING_GEOCODE: '/tracking/geocode',
+  TRACKING_SPEED_LIMIT: '/tracking/speed-limit',
+  TRACKING_GAS_STATIONS: '/tracking/gas-stations',
+
+  // Cercas Geográficas (backend/src/geofences/geofences.controller.ts) —
+  // leitura aberta pro DRIVER (escopada ao próprio tenant no backend), usada
+  // pro overlay "Região da Franquia" na Home.
+  GEOFENCES_LIST: '/geofences',
 
   // Rides
   RIDES: '/rides',
@@ -144,12 +172,51 @@ export const Endpoints = {
   NOTIFICATIONS_DELETE_READ: '/notifications/read',
   PUSH_TOKEN: '/notifications/push-token',
 
+  // Central de Ajuda (FAQ) — conteúdo 100% editorial (Painel Master), nunca hardcoded no app
+  HELP_CATEGORIES: '/motoristas/me/help/categories',
+  HELP_ARTICLES: '/motoristas/me/help/articles',
+  HELP_ARTICLES_POPULAR: '/motoristas/me/help/articles/popular',
+  HELP_ARTICLE_BY_ID: (id: string) => `/motoristas/me/help/articles/${id}`,
+  HELP_ARTICLE_FEEDBACK: (id: string) => `/motoristas/me/help/articles/${id}/feedback`,
+  HELP_ARTICLE_FAVORITE: (id: string) => `/motoristas/me/help/articles/${id}/favorite`,
+  HELP_FAVORITES: '/motoristas/me/help/favorites',
+  HELP_FAQ: '/motoristas/me/help/faq',
+  HELP_SEARCH: '/motoristas/me/help/search',
+
+  // Sobre o TechDriver — conteúdo institucional do Painel Master (nada fixo no app)
+  ABOUT: '/motoristas/me/about',
+  ABOUT_POLICY: (id: string) => `/motoristas/me/about/policies/${id}`,
+
+  // Central SOS
+  SOS_TRIGGER: '/motoristas/me/panic',
+  SOS_UPDATE_LOCATION: (id: string) => `/motoristas/me/panic/${id}/location`,
+  SOS_ACTIVE: '/motoristas/me/panic/active',
+  SOS_HISTORY: '/motoristas/me/panic/history',
+  SOS_CONFIG: '/motoristas/me/sos-config',
+  SOS_OCCURRENCES: '/motoristas/me/occurrences',
+  SOS_CONTACTS: '/motoristas/me/emergency-contacts',
+  SOS_CONTACT_BY_ID: (id: string) => `/motoristas/me/emergency-contacts/${id}`,
+  SOS_SECURITY_TIPS: '/motoristas/me/security-tips',
+
+  // Idiomas
+  LANGUAGES_ACTIVE: '/languages/active',
+  USER_LANGUAGE: '/users/me/language',
+
+  // Aparência
+  USER_THEME: '/users/me/theme',
+
+  // Som de Notificação
+  USER_NOTIFICATION_PREFERENCES: '/users/me/notification-preferences',
+
+  // Fazer uma Reclamação
+  COMPLAINT_CATEGORIES: '/motoristas/me/complaint-categories',
+  COMPLAINTS: '/motoristas/me/complaints',
+  COMPLAINT_BY_ID: (id: string) => `/motoristas/me/complaints/${id}`,
+  COMPLAINT_MESSAGES: (id: string) => `/motoristas/me/complaints/${id}/messages`,
+
   // Profile
   PROFILE: '/users/me',
   PROFILE_AVATAR: '/users/me/avatar',
   DELETE_ACCOUNT: '/users/me',
 
-  // SOS
-  SOS_ALERT: '/sos/alert',
-  SOS_CONTACTS: '/sos/contacts',
 } as const;

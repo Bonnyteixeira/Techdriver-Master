@@ -64,4 +64,29 @@ export const secureStorage = {
   async setBiometricPromptSeen(): Promise<void> {
     await SecureStore.setItemAsync(StorageKeys.BIOMETRIC_PROMPT_SEEN, 'true');
   },
+
+  // "Permanecer Conectado" — padrão true (comportamento de sempre); só
+  // grava algo quando o motorista desativa, pra não escrever no boot de
+  // todo mundo que nunca mexeu na tela de Segurança.
+  async getRememberMe(): Promise<boolean> {
+    const raw = await SecureStore.getItemAsync(StorageKeys.REMEMBER_ME);
+    return raw !== 'false';
+  },
+
+  async setRememberMe(enabled: boolean): Promise<void> {
+    if (enabled) await SecureStore.deleteItemAsync(StorageKeys.REMEMBER_ME);
+    else await SecureStore.setItemAsync(StorageKeys.REMEMBER_ME, 'false');
+  },
+
+  // "Bloqueio Automático" — minutos de inatividade em background antes de
+  // exigir reautenticação; 0 = Nunca (padrão).
+  async getAutoLockMinutes(): Promise<number> {
+    const raw = await SecureStore.getItemAsync(StorageKeys.AUTO_LOCK_MINUTES);
+    const n = raw ? parseInt(raw, 10) : 0;
+    return Number.isFinite(n) ? n : 0;
+  },
+
+  async setAutoLockMinutes(minutes: number): Promise<void> {
+    await SecureStore.setItemAsync(StorageKeys.AUTO_LOCK_MINUTES, String(minutes));
+  },
 };

@@ -3,6 +3,7 @@ import { Modal, View, Text, StyleSheet, TouchableOpacity, TextInput, Pressable, 
 import { useTheme, ThemeColors } from '@shared/theme';
 import { maskCPF, maskPhone } from '@shared/utils/masks';
 import { PixKey, PixKeyType, CreatePixKeyInput } from '@modules/driver/services/paymentMethods.service';
+import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 
 const KEY_TYPES: { key: PixKeyType; label: string; placeholder: string; keyboardType: any }[] = [
   { key: 'CPF',    label: 'CPF',            placeholder: '000.000.000-00',         keyboardType: 'numeric' },
@@ -39,6 +40,7 @@ export default function AddPixKeySheet({ visible, initial, onClose, onSubmit }: 
   const { colors } = useTheme();
   const s = createStyles(colors);
   const isEditing = !!initial;
+  useHideStatusBarOnVisible(visible);
   const [selectedType, setSelectedType] = useState<PixKeyType>('CPF');
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);

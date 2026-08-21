@@ -1,17 +1,31 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
+import { Repository, In, IsNull } from 'typeorm';
 import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
 import { DriverOnlineSession } from './entities/driver-online-session.entity';
+import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan.entity';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
+import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
 import { EmailService } from '../email/email.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { UsersService } from '../users/users.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
+
+function stripDataUriPrefix(value: string): string {
+  const match = value.match(/^data:[^;]+;base64,(.*)$/s);
+  return match ? match[1] : value;
+}
+
+function detectImageMime(buffer: Buffer): string {
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return 'image/png';
+  return 'image/jpeg';
+}
 
 const DEFAULT_ENABLED_CATEGORIES: Record<string, boolean> = { moto: false, economico: true, executivo: false, suv: false, taxi: false };
 
@@ -49,10 +63,13 @@ export class MotoristasService {
     private readonly customServiceRepository: Repository<CustomService>,
     @InjectRepository(DriverOnlineSession)
     private readonly onlineSessionRepository: Repository<DriverOnlineSession>,
+    @InjectRepository(DriverBillingPlan)
+    private readonly billingPlanRepository: Repository<DriverBillingPlan>,
     private readonly emailService: EmailService,
     private readonly lgpdService: LgpdService,
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
+    private readonly usersService: UsersService,
   ) {}
 
   // Motoristas cadastrados pelo admin antes do autocadastro existir não têm
@@ -100,10 +117,133 @@ export class MotoristasService {
   // padrão de CorridasService.getOfertaPendente) — só o suficiente pro app
   // montar POST /tracking/location ({driverId, tenantId}) sozinho, sem
   // precisar de nenhuma corrida existir antes.
-  async getMe(userId: string): Promise<{ id: string; tenantId: string; name: string; status: MotoristaSatus }> {
+  async getMe(userId: string): Promise<{ id: string; tenantId: string; name: string; status: MotoristaSatus; profilePhotoUrl: string | null }> {
     const motorista = await this.motoristasRepository.findOne({ where: { userId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
-    return { id: motorista.id, tenantId: motorista.tenantId, name: motorista.name, status: motorista.status };
+    // profilePhotoUrl é a selfie enviada no próprio autocadastro (gravada como
+    // data URI base64 por DriverRegistrationService) — é a foto que o app
+    // mostra no avatar do menu do motorista.
+    return {
+      id: motorista.id,
+      tenantId: motorista.tenantId,
+      name: motorista.name,
+      status: motorista.status,
+      profilePhotoUrl: motorista.profilePhotoUrl ?? null,
+    };
+  }
+
+  // "Editar Perfil" (app motorista) — BR-PROF-001: perfil completo, carregado
+  // do cadastro já existente (wizard), nunca de um cadastro paralelo. CPF e
+  // birthDate voltam junto (somente leitura na tela, BR-PROF-003/004) —
+  // "categoriaAtual"/"modalidade" resolvidos a partir dos mesmos campos já
+  // usados por getEnabledCategories/DriverBillingPlan, não duplicam nada.
+  async getMyProfile(userId: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+
+    const plano = motorista.billingPlanId
+      ? await this.billingPlanRepository.findOne({ where: { id: motorista.billingPlanId } })
+      : null;
+
+    const categoriasAtivas = Object.entries(motorista.enabledCategories ?? DEFAULT_ENABLED_CATEGORIES)
+      .filter(([, ativo]) => ativo)
+      .map(([nome]) => nome);
+
+    return {
+      id: motorista.id,
+      name: motorista.name,
+      cpf: motorista.cpf,
+      birthDate: motorista.birthDate,
+      sexo: motorista.sexo,
+      estadoCivil: motorista.estadoCivil,
+      nacionalidade: motorista.nacionalidade,
+      phone: motorista.phone,
+      phoneSecondary: motorista.phoneSecondary,
+      email: motorista.email,
+      zipCode: motorista.zipCode,
+      address: motorista.address,
+      addressNumber: motorista.addressNumber,
+      addressComplement: motorista.addressComplement,
+      neighborhood: motorista.neighborhood,
+      city: motorista.city,
+      state: motorista.state,
+      profilePhotoUrl: motorista.profilePhotoUrl,
+      photoUpdatedAt: motorista.photoUpdatedAt,
+      categoriasAtivas,
+      modalidade: plano?.name ?? null,
+      status: motorista.status,
+      rating: motorista.rating,
+      totalRides: motorista.totalRides,
+      createdAt: motorista.createdAt,
+    };
+  }
+
+  // BR-PROF-002/003/004/007/009: nunca aceita cpf/birthDate/status/etc (fora
+  // do UpdateMyProfileDto por design). Sincroniza name/email com `users`
+  // também (BR-PROF-009) — sem isso o motorista trocaria o e-mail "do
+  // perfil" mas continuaria logando com o antigo, porque o login usa
+  // users.email, não motoristas.email.
+  async updateMyProfile(userId: string, dto: UpdateMyProfileDto, ip?: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+
+    if (dto.email && dto.email !== motorista.email) {
+      const emailEmUso = await this.motoristasRepository.findOne({ where: { email: dto.email } });
+      if (emailEmUso) throw new ConflictException('E-mail já cadastrado');
+      const userEmailEmUso = await this.usersService.findByEmail(dto.email);
+      if (userEmailEmUso) throw new ConflictException('E-mail já cadastrado');
+    }
+
+    await this.motoristasRepository.update(motorista.id, dto);
+
+    if (dto.name || dto.email) {
+      await this.usersService.update(userId, {
+        ...(dto.name ? { name: dto.name } : {}),
+        ...(dto.email ? { email: dto.email } : {}),
+      });
+    }
+
+    void this.auditLogsService.log({
+      tenantId: motorista.tenantId, userId, action: 'PERFIL_ATUALIZADO', resource: 'motorista', resourceId: motorista.id,
+      metadata: { descricao: `${motorista.name} atualizou o próprio perfil`, campos: Object.keys(dto) }, ip,
+    });
+
+    return this.getMyProfile(userId);
+  }
+
+  // BR-PROF-005: atualiza em UMA coluna só (profilePhotoUrl) que já é a
+  // fonte única lida em todo o resto do sistema (menu, corridas, avaliações,
+  // Painel Master) — "propagar" é automático, não existe cópia da foto em
+  // mais nenhum lugar pra sincronizar à parte.
+  async updateMyPhoto(userId: string, photoBase64: string, ip?: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+
+    const buffer = Buffer.from(stripDataUriPrefix(photoBase64), 'base64');
+    if (buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46) {
+      throw new BadRequestException('Envie uma imagem (JPEG ou PNG) — PDF não é aceito para foto de perfil.');
+    }
+    const mime = detectImageMime(buffer);
+    const photoUpdatedAt = new Date();
+    await this.motoristasRepository.update(motorista.id, {
+      profilePhotoUrl: `data:${mime};base64,${stripDataUriPrefix(photoBase64)}`,
+      photoUpdatedAt,
+    });
+    void this.auditLogsService.log({
+      tenantId: motorista.tenantId, userId, action: 'FOTO_PERFIL_ATUALIZADA', resource: 'motorista', resourceId: motorista.id,
+      metadata: { descricao: `${motorista.name} atualizou a foto de perfil`, tamanhoBytes: buffer.length }, ip,
+    });
+    return { profilePhotoUrl: `data:${mime};base64,${stripDataUriPrefix(photoBase64)}`, photoUpdatedAt, sizeBytes: buffer.length };
+  }
+
+  async deleteMyPhoto(userId: string, ip?: string): Promise<void> {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+    await this.motoristasRepository.update(motorista.id, { profilePhotoUrl: null as any, photoUpdatedAt: null });
+    void this.auditLogsService.log({
+      tenantId: motorista.tenantId, userId, action: 'FOTO_PERFIL_REMOVIDA', resource: 'motorista', resourceId: motorista.id,
+      metadata: { descricao: `${motorista.name} removeu a foto de perfil` }, ip,
+    });
   }
 
   // Tela "Informações do Veículo" (app mobile) — histórico de aprovações do
@@ -242,7 +382,7 @@ export class MotoristasService {
       );
     } else if (estavaOnline && !ficaOnline) {
       const aberta = await this.onlineSessionRepository.findOne({
-        where: { motoristaId: motorista.id, finalizadoAt: null as any },
+        where: { motoristaId: motorista.id, finalizadoAt: IsNull() },
         order: { iniciadoAt: 'DESC' },
       });
       if (aberta) await this.onlineSessionRepository.update(aberta.id, { finalizadoAt: new Date() });

@@ -1,15 +1,17 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { MotoristasService } from './motoristas.service';
 import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
 import { DriverOnlineSession } from './entities/driver-online-session.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
+import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan.entity';
 import { EmailService } from '../email/email.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { UsersService } from '../users/users.service';
 import { Role } from '../roles/roles.enum';
 
 const tenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-1', sub: 'u1' };
@@ -56,6 +58,8 @@ const mockRepo = {
 
 const mockDriverServiceOptionRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockCustomServiceRepo = { findBy: jest.fn().mockResolvedValue([]) };
+const mockBillingPlanRepo = { findOne: jest.fn().mockResolvedValue(null) };
+const mockUsersService = { findByEmail: jest.fn().mockResolvedValue(null), update: jest.fn().mockResolvedValue(undefined) };
 
 const onlineSessionQbMock: any = {
   where: jest.fn(),
@@ -86,10 +90,12 @@ describe('MotoristasService', () => {
         { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
         { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
         { provide: getRepositoryToken(DriverOnlineSession), useValue: mockOnlineSessionRepo },
+        { provide: getRepositoryToken(DriverBillingPlan), useValue: mockBillingPlanRepo },
         { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn() } },
         { provide: LgpdService, useValue: { recordConsent: jest.fn() } },
         { provide: AuditLogsService, useValue: { log: jest.fn(), findAll: jest.fn() } },
         { provide: NotificationsService, useValue: { create: jest.fn() } },
+        { provide: UsersService, useValue: mockUsersService },
       ],
     }).compile();
 
@@ -175,15 +181,141 @@ describe('MotoristasService', () => {
   // getMe — perfil mínimo pro app montar POST /tracking/location sozinho
   // ────────────────────────────────────────────
   describe('getMe', () => {
-    it('retorna {id, tenantId, name, status} do motorista resolvido por userId', async () => {
+    it('retorna {id, tenantId, name, status, profilePhotoUrl} do motorista resolvido por userId', async () => {
       mockRepo.findOne.mockResolvedValue(mockMotorista);
       const result = await service.getMe('user-1');
-      expect(result).toEqual({ id: 'motorista-uuid-1', tenantId: 'tenant-1', name: mockMotorista.name, status: mockMotorista.status });
+      expect(result).toEqual({
+        id: 'motorista-uuid-1',
+        tenantId: 'tenant-1',
+        name: mockMotorista.name,
+        status: mockMotorista.status,
+        profilePhotoUrl: mockMotorista.profilePhotoUrl ?? null,
+      });
+    });
+
+    // A foto é a selfie do autocadastro — quem ainda não tem uma gravada
+    // precisa receber null explícito (o app cai no avatar com a inicial),
+    // nunca undefined sumindo do JSON.
+    it('devolve profilePhotoUrl null quando o motorista não tem selfie gravada', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, profilePhotoUrl: null });
+      const result = await service.getMe('user-1');
+      expect(result.profilePhotoUrl).toBeNull();
     });
 
     it('lança NotFoundException quando o userId não corresponde a nenhum motorista', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       await expect(service.getMe('user-fantasma')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  // ────────────────────────────────────────────
+  // "Editar Perfil" (app motorista) — BR-PROF-*
+  // ────────────────────────────────────────────
+
+  describe('getMyProfile', () => {
+    it('resolve categoriasAtivas a partir de enabledCategories e modalidade a partir do plano', async () => {
+      mockRepo.findOne.mockResolvedValue({
+        ...mockMotorista, enabledCategories: { economico: true, executivo: true, moto: false }, billingPlanId: 'plan-1',
+      });
+      mockBillingPlanRepo.findOne.mockResolvedValue({ id: 'plan-1', name: 'Comissão 20%' });
+
+      const result = await service.getMyProfile('user-1');
+
+      expect(result.categoriasAtivas).toEqual(['economico', 'executivo']);
+      expect(result.modalidade).toBe('Comissão 20%');
+    });
+
+    it('nunca esconde CPF/data de nascimento (somente leitura na tela, não removidos do payload)', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      const result = await service.getMyProfile('user-1');
+      expect(result.cpf).toBe(mockMotorista.cpf);
+    });
+
+    it('lança NotFoundException quando o userId não corresponde a nenhum motorista', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(service.getMyProfile('user-fantasma')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('updateMyProfile', () => {
+    it('nunca aceita cpf/birthDate — não estão no DTO, um payload manipulado não altera nada crítico', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce(mockMotorista);
+      await service.updateMyProfile('user-1', { name: 'João Atualizado' } as any);
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', { name: 'João Atualizado' });
+    });
+
+    it('sincroniza name/email com users quando alterados (BR-PROF-009)', async () => {
+      // updateMyProfile faz 3 chamadas de findOne, nesta ordem: (1) resolve
+      // o motorista pelo userId, (2) checa unicidade do novo e-mail em
+      // motoristas (precisa vir null = e-mail livre, não o próprio
+      // mockMotorista, senão o service acharia que já está em uso e lançaria
+      // ConflictException antes de chegar em usersService.update), (3) o
+      // getMyProfile() interno no final do método, pra montar o retorno.
+      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce(null).mockResolvedValueOnce(mockMotorista);
+      mockUsersService.findByEmail.mockResolvedValueOnce(null);
+
+      await service.updateMyProfile('user-1', { name: 'Novo Nome', email: 'novo@test.com' } as any);
+
+      expect(mockUsersService.update).toHaveBeenCalledWith('user-1', { name: 'Novo Nome', email: 'novo@test.com' });
+    });
+
+    it('lança ConflictException quando o novo e-mail já pertence a outro motorista', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce({ id: 'outro-motorista', email: 'ocupado@test.com' });
+      await expect(service.updateMyProfile('user-1', { email: 'ocupado@test.com' } as any)).rejects.toThrow(ConflictException);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('lança ConflictException quando o novo e-mail já pertence a um user de outro papel', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce(null);
+      mockUsersService.findByEmail.mockResolvedValueOnce({ id: 'outro-user' });
+      await expect(service.updateMyProfile('user-1', { email: 'ocupado@test.com' } as any)).rejects.toThrow(ConflictException);
+    });
+
+    it('registra auditoria com os campos alterados', async () => {
+      const auditLog = jest.fn();
+      (service as any).auditLogsService.log = auditLog;
+      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce(mockMotorista);
+
+      await service.updateMyProfile('user-1', { name: 'João Atualizado' } as any, '127.0.0.1');
+
+      expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'PERFIL_ATUALIZADO', resource: 'motorista', resourceId: 'motorista-uuid-1', ip: '127.0.0.1',
+      }));
+    });
+  });
+
+  describe('updateMyPhoto', () => {
+    const JPEG_BASE64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]).toString('base64');
+    const PNG_BASE64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]).toString('base64');
+    const PDF_BASE64 = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]).toString('base64');
+
+    it('detecta JPEG pelos magic bytes e grava como data URI', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      const result = await service.updateMyPhoto('user-1', JPEG_BASE64);
+      expect(result.profilePhotoUrl).toContain('data:image/jpeg;base64,');
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', expect.objectContaining({
+        profilePhotoUrl: expect.stringContaining('image/jpeg'),
+        photoUpdatedAt: expect.any(Date),
+      }));
+    });
+
+    it('detecta PNG pelos magic bytes', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      const result = await service.updateMyPhoto('user-1', PNG_BASE64);
+      expect(result.profilePhotoUrl).toContain('data:image/png;base64,');
+    });
+
+    it('rejeita PDF explicitamente (foto de perfil precisa ser imagem)', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      await expect(service.updateMyPhoto('user-1', PDF_BASE64)).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('deleteMyPhoto', () => {
+    it('limpa profilePhotoUrl e photoUpdatedAt', async () => {
+      mockRepo.findOne.mockResolvedValue(mockMotorista);
+      await service.deleteMyPhoto('user-1');
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', { profilePhotoUrl: null, photoUpdatedAt: null });
     });
   });
 

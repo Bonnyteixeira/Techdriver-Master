@@ -9,6 +9,7 @@ import { DriverOnlineSession } from './entities/driver-online-session.entity';
 import { DriverBankAccount } from './entities/driver-bank-account.entity';
 import { DriverPixKey } from './entities/driver-pix-key.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
+import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan.entity';
 import { MotoristasService } from './motoristas.service';
 import { MotoristasController } from './motoristas.controller';
 import { DriverDocumentTypesService } from './driver-document-types.service';
@@ -26,7 +27,7 @@ import { SiemModule } from '../siem/siem.module';
   imports: [
     TypeOrmModule.forFeature([
       Motorista, DriverDocument, DriverDocumentType, DriverDisciplinaryAction, DriverServiceOption,
-      DriverOnlineSession, DriverBankAccount, DriverPixKey, CustomService,
+      DriverOnlineSession, DriverBankAccount, DriverPixKey, CustomService, DriverBillingPlan,
     ]),
     NotificationsModule,
     SiemModule,

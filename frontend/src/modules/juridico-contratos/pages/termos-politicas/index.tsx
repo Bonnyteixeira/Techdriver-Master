@@ -8,9 +8,9 @@ import { fmtDate } from "../../../../lib/utils";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, UploadArea, exportarCsv } from "../../components/shared";
 
 interface FormTermo {
-  tipo: TipoTermo; versao: string; data: string; responsavel: string; ativo: boolean; arquivo: string | null; arquivoNome: string | null;
+  tipo: TipoTermo; versao: string; data: string; responsavel: string; ativo: boolean; arquivo: string | null; arquivoNome: string | null; conteudo: string;
 }
-const FORM_VAZIO: FormTermo = { tipo: "Termos de Uso", versao: "", data: new Date().toISOString().slice(0, 10), responsavel: "", ativo: true, arquivo: null, arquivoNome: null };
+const FORM_VAZIO: FormTermo = { tipo: "Termos de Uso", versao: "", data: new Date().toISOString().slice(0, 10), responsavel: "", ativo: true, arquivo: null, arquivoNome: null, conteudo: "" };
 
 const TermosPoliticas: React.FC = () => {
   const rede = useRedeVisao();
@@ -37,7 +37,8 @@ const TermosPoliticas: React.FC = () => {
     if (!form.versao.trim() || !form.responsavel.trim() || !form.data) return;
     await termosPoliticasService.create({
       tipo: form.tipo, versao: form.versao.trim(), data: form.data, responsavel: form.responsavel.trim(),
-      ativo: form.ativo, arquivo: form.arquivo, arquivoNome: form.arquivoNome, tenantId: rede.tenantId ?? "",
+      ativo: form.ativo, arquivo: form.arquivo, arquivoNome: form.arquivoNome,
+      conteudo: form.conteudo.trim() || null, tenantId: rede.tenantId ?? "",
     });
     setModalAberto(false);
     carregar();
@@ -141,6 +142,16 @@ const TermosPoliticas: React.FC = () => {
                   Definir como versão vigente (desativa as anteriores deste tipo)
                 </label>
               </div>
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Conteúdo (texto exibido no aplicativo)</label>
+              <textarea
+                rows={8}
+                value={form.conteudo}
+                onChange={(e) => setForm({ ...form, conteudo: e.target.value })}
+                placeholder="Cole aqui o texto integral do documento. É esta versão em texto que o motorista lê dentro do app — o arquivo anexado abaixo fica só no acervo jurídico."
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+              />
             </div>
             <UploadArea label="Arquivo" value={form.arquivo} nomeArquivo={form.arquivoNome}
               onChange={(dataUrl, nome) => setForm({ ...form, arquivo: dataUrl, arquivoNome: nome })}

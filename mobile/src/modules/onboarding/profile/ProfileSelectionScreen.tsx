@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, StyleSheet, StatusBar, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Image, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useAppStore } from '@store/app.store';
 import { Routes } from '@navigation/routes';
@@ -19,7 +19,6 @@ export default function ProfileSelectionScreen() {
 
   return (
     <View style={[styles.root, { width, height }]}>
-      <StatusBar hidden translucent backgroundColor="transparent" />
       <Image
         key={theme}
         source={assets.profile}

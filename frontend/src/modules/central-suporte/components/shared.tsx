@@ -15,6 +15,8 @@ const TABS = [
   { label: "Equipes", to: "/central-suporte/equipes" },
   { label: "Base de Conhecimento", to: "/central-suporte/base-conhecimento" },
   { label: "FAQ", to: "/central-suporte/faq" },
+  { label: "Central de Ajuda do Motorista", to: "/central-suporte/central-ajuda-motorista" },
+  { label: "Categorias de Reclamação", to: "/central-suporte/categorias-reclamacao" },
   { label: "Relatórios", to: "/central-suporte/relatorios" },
   { label: "Auditoria", to: "/central-suporte/auditoria" },
 ];
