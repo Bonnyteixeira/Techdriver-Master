@@ -3,6 +3,9 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
+# Evita travar em rotas IPv6 instáveis ao baixar headers nativos (argon2/node-gyp)
+ENV NODE_OPTIONS=--dns-result-order=ipv4first
+
 COPY package*.json ./
 RUN apk add --no-cache --virtual .build-deps python3 make g++ \
   && npm ci \
@@ -17,6 +20,8 @@ FROM node:20-alpine AS production
 WORKDIR /app
 
 ENV NODE_ENV=production
+# Evita travar em rotas IPv6 instáveis ao baixar headers nativos (argon2/node-gyp)
+ENV NODE_OPTIONS=--dns-result-order=ipv4first
 
 # postgresql-client fornece pg_isready para o entrypoint aguardar o banco
 RUN apk add --no-cache postgresql-client

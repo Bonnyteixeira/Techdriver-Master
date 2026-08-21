@@ -6,5 +6,6 @@ dist
 .gitignore
 *.md
 backend
+mobile
 docker
 docker-compose*.yml
