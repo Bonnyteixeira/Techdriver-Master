@@ -18,6 +18,8 @@ export type AuthUser = {
   notificationSoundId?: string;
   notificationVolume?: number;
   vibrationMode?: string;
+  newRideSoundId?: string;
+  notificationRepeatMode?: string;
   mfaEnabled?: boolean;
   lastDeviceId?: string | null;
 };

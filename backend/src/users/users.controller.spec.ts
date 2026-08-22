@@ -52,7 +52,7 @@ describe('UsersController', () => {
 
   describe('updateMyNotificationPreferences', () => {
     it('atualiza som/volume/vibração do usuário logado e envelopa com mensagem de sucesso', async () => {
-      const dto = { notificationSoundId: 'pulso', notificationVolume: 80, vibrationMode: 'strong' };
+      const dto = { notificationSoundId: 'digital_ring', notificationVolume: 80, vibrationMode: 'strong', newRideSoundId: 'crystal', notificationRepeatMode: 'thrice' };
       mockUsersService.updateNotificationPreferences.mockResolvedValue({ id: 'u1', ...dto });
 
       const result = await controller.updateMyNotificationPreferences('u1', dto);

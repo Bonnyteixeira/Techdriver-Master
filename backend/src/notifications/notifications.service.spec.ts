@@ -83,7 +83,7 @@ describe('NotificationsService', () => {
 
       await service.sendPush('user-1', 't1', 'Corrida Concluída', 'Você ganhou R$ 10,00', 'device-token', { type: 'EARNINGS' });
 
-      expect(mockFcm.sendToToken).toHaveBeenCalledWith('t1', 'device-token', 'Corrida Concluída', 'Você ganhou R$ 10,00', { type: 'EARNINGS', notificationId: 'n3' });
+      expect(mockFcm.sendToToken).toHaveBeenCalledWith('t1', 'device-token', 'Corrida Concluída', 'Você ganhou R$ 10,00', { type: 'EARNINGS', notificationId: 'n3' }, undefined, undefined);
     });
 
     it('não chama o FCM quando não há token do dispositivo', async () => {

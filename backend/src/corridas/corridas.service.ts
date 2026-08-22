@@ -8,6 +8,7 @@ import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { RideOfferDto } from './dto/ride-offer.dto';
 import { RideAcceptedDto } from './dto/ride-accepted.dto';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { User } from '../users/entities/user.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
@@ -150,6 +151,8 @@ export class CorridasService {
     private readonly customServicesRepository: Repository<CustomService>,
     @InjectRepository(CorridaMensagem)
     private readonly corridaMensagensRepository: Repository<CorridaMensagem>,
+    @InjectRepository(User)
+    private readonly usersRepository: Repository<User>,
     private readonly emailService: EmailService,
     private readonly pricingRulesService: PricingRulesService,
     private readonly billingPlansService: BillingPlansService,
@@ -617,11 +620,40 @@ export class CorridasService {
         metodoDespacho: metodo,
         motoristasConvocados: convocados,
       });
+      await this.notificarMotoristasConvocados(saved.id, saved.tenantId, convocados);
     } catch (err) {
       this.logger.warn(`Dispatch falhou pra corrida ${saved.id}, seguindo disponível pra atribuição manual: ${(err as Error).message}`);
     }
 
     return this.findOne(saved.id);
+  }
+
+  // BR-SOUND-003/008 (Central de Som de Notificação): antes disto, um
+  // motorista só sabia de uma oferta nova enquanto o app estivesse vivo e
+  // "pollando" GET /corridas/oferta-pendente a cada 5s (useIncomingRideOffer.ts)
+  // — com o app fechado/tela bloqueada não existia aviso nenhum. O push aqui
+  // é só o "despertador"; a fonte de verdade da oferta continua sendo aquele
+  // polling (o app resolve o estado real ao reabrir, sem risco de divergir
+  // do push). channelId por som (`ride_<soundId>`) porque o Android trava o
+  // som de um canal de notificação depois de criado — ver
+  // ensureAndroidChannels em usePushNotifications.ts, que já cria um canal
+  // pra cada um dos 10 sons possíveis na inicialização do app. Nunca derruba
+  // a criação da corrida (mesma politica de fail-open do bloco de dispatch
+  // acima, que já envolve esta chamada em try/catch).
+  private async notificarMotoristasConvocados(rideId: string, tenantId: string, convocados: string[]): Promise<void> {
+    if (convocados.length === 0) return;
+    const motoristas = await this.motoristasRepository.find({ where: { id: In(convocados) } });
+    const userIds = motoristas.map((m) => m.userId).filter((id): id is string => !!id);
+    if (userIds.length === 0) return;
+    const users = await this.usersRepository.find({ where: { id: In(userIds) }, select: { id: true, newRideSoundId: true } });
+    const soundByUserId = new Map(users.map((u) => [u.id, u.newRideSoundId]));
+    await Promise.all(
+      motoristas
+        .filter((m) => m.fcmToken && m.userId)
+        .map((m) => this.notificationsService.notifyNewRideOffer(
+          m.fcmToken!, m.userId!, tenantId, rideId, soundByUserId.get(m.userId!) ?? 'priority_ring',
+        )),
+    );
   }
 
   private async motoristasOcupados(tenantId: string): Promise<Set<string>> {

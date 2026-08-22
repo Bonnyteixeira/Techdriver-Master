@@ -114,21 +114,37 @@ export class FcmService {
   // vira uma notificação silenciosa na gaveta (achado real: cliente reportou que a
   // notificação "chegava no app" mas não aparecia na tela com o celular bloqueado/no
   // bolso). channelId 'default' tem que bater com o canal criado no app
-  // (ensureAndroidChannel em usePushNotifications.ts, importance MAX + som).
-  private androidAndApnsOverrides(): { android: import('firebase-admin/messaging').AndroidConfig; apns: import('firebase-admin/messaging').ApnsConfig } {
+  // (ensureAndroidChannels em usePushNotifications.ts, importance MAX + som).
+  //
+  // `channelId`/`sound` permitem sobrepor o canal padrão — usado pra Nova
+  // Corrida (BR-SOUND-003): cada som escolhível vira um canal Android próprio
+  // (`ride_<soundId>`, Android trava o som de um canal depois de criado, não
+  // dá pra só trocar o campo) e o nome do som (sem extensão) tem que bater
+  // com o recurso nativo em android/app/src/main/res/raw/<sound>.wav. No iOS,
+  // aps.sound usa o nome do arquivo COM extensão (som empacotado via
+  // `sounds` do plugin expo-notifications, ver app.config.js).
+  private androidAndApnsOverrides(channelId = 'default', sound = 'default'): { android: import('firebase-admin/messaging').AndroidConfig; apns: import('firebase-admin/messaging').ApnsConfig } {
     return {
       android: {
         priority: 'high',
-        notification: { channelId: 'default', priority: 'max', sound: 'default', defaultVibrateTimings: true },
+        notification: { channelId, priority: 'max', sound, defaultVibrateTimings: sound === 'default' },
       },
       apns: {
         headers: { 'apns-priority': '10' },
-        payload: { aps: { sound: 'default', 'content-available': 1 } },
+        payload: { aps: { sound: sound === 'default' ? 'default' : `${sound}.wav`, 'content-available': 1 } },
       },
     };
   }
 
-  async sendToToken(tenantId: string | null | undefined, token: string, title: string, body: string, data?: Record<string, string>, imageUrl?: string): Promise<void> {
+  async sendToToken(
+    tenantId: string | null | undefined,
+    token: string,
+    title: string,
+    body: string,
+    data?: Record<string, string>,
+    imageUrl?: string,
+    overrides?: { channelId?: string; sound?: string },
+  ): Promise<void> {
     const instance = await this.ensure(tenantId);
     if (!instance.messaging) {
       this.logger.log(`[DRY-RUN] FCM(${this.scopeKey(tenantId)}) → ${token.substring(0, 12)}... | ${title}: ${body}`);
@@ -139,7 +155,7 @@ export class FcmService {
         token,
         notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
         data: data ?? {},
-        ...this.androidAndApnsOverrides(),
+        ...this.androidAndApnsOverrides(overrides?.channelId, overrides?.sound),
       });
     } catch (err) {
       this.logger.error(`FCM send error for token ${token.substring(0, 12)}: ${err.message}`);
@@ -151,7 +167,15 @@ export class FcmService {
   // verdadeiras em vez de simuladas. Em dry-run (sem Firebase configurado) ou sem
   // nenhum token, todos os destinatários contam como falha — é a realidade hoje
   // (nenhum dispositivo real registrou token ainda, sem app mobile em produção).
-  async sendToMultiple(tenantId: string | null | undefined, tokens: string[], title: string, body: string, data?: Record<string, string>, imageUrl?: string): Promise<{ successCount: number; failureCount: number }> {
+  async sendToMultiple(
+    tenantId: string | null | undefined,
+    tokens: string[],
+    title: string,
+    body: string,
+    data?: Record<string, string>,
+    imageUrl?: string,
+    overrides?: { channelId?: string; sound?: string },
+  ): Promise<{ successCount: number; failureCount: number }> {
     if (!tokens.length) return { successCount: 0, failureCount: 0 };
     const instance = await this.ensure(tenantId);
     if (!instance.messaging) {
@@ -163,7 +187,7 @@ export class FcmService {
         tokens,
         notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
         data: data ?? {},
-        ...this.androidAndApnsOverrides(),
+        ...this.androidAndApnsOverrides(overrides?.channelId, overrides?.sound),
       });
       if (response.failureCount > 0) {
         this.logger.warn(`FCM multicast: ${response.failureCount}/${tokens.length} tokens falharam`);

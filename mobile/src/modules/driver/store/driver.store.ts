@@ -4,8 +4,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ride } from '@types-app/ride';
 import { RideOfferDto } from '../types/rideOffer.types';
 import { RideAcceptedDto } from '../types/rideAccepted.types';
-import { DEFAULT_SOUND_ID } from '../sounds/soundLibrary';
+import { DEFAULT_SOUND_ID, RECOMMENDED_FOR_RIDE_ID } from '../sounds/soundLibrary';
 import { DEFAULT_VIBRATION_MODE, VibrationMode } from '../sounds/vibration';
+import { DEFAULT_REPEAT_MODE, RepeatMode } from '../sounds/repeat';
 
 type DriverState = {
   isOnline: boolean;
@@ -30,12 +31,17 @@ type DriverState = {
   acceptedRide: RideAcceptedDto | null;
   chargingModel: 'commission' | 'subscription' | 'hybrid' | null;
   // Preferências da Central de Som de Notificação (SomNotificacaoScreen) —
-  // essas 3 chaves persistem entre sessões (ver partialize abaixo) e também
+  // essas chaves persistem entre sessões (ver partialize abaixo) e também
   // sincronizam com o backend (users.notification_*, PATCH /users/me/
   // notification-preferences) via useSyncNotificationPreferences.
   notificationSoundId: string;
   notificationVolume: number;
   vibrationMode: VibrationMode;
+  // BR-SOUND-003 — som de Nova Corrida, independente do geral acima (usado
+  // por useNewOfferChime.ts, não pela prévia genérica da tela).
+  newRideSoundId: string;
+  // BR-SOUND-010 — quantas vezes repetir o alerta de Nova Corrida.
+  repeatMode: RepeatMode;
   setIsOnline: (online: boolean) => void;
   setActiveRide: (ride: Ride | null) => void;
   setDriverProfile: (profile: { id: string; tenantId: string; name?: string; profilePhotoUrl?: string | null } | null) => void;
@@ -45,6 +51,8 @@ type DriverState = {
   setNotificationSoundId: (id: string) => void;
   setNotificationVolume: (volume: number) => void;
   setVibrationMode: (mode: VibrationMode) => void;
+  setNewRideSoundId: (id: string) => void;
+  setRepeatMode: (mode: RepeatMode) => void;
 };
 
 export const useDriverStore = create<DriverState>()(
@@ -59,6 +67,8 @@ export const useDriverStore = create<DriverState>()(
       notificationSoundId: DEFAULT_SOUND_ID,
       notificationVolume: 100,
       vibrationMode: DEFAULT_VIBRATION_MODE,
+      newRideSoundId: RECOMMENDED_FOR_RIDE_ID,
+      repeatMode: DEFAULT_REPEAT_MODE,
       setIsOnline: (isOnline) => set({ isOnline }),
       setActiveRide: (activeRide) => set({ activeRide }),
       setDriverProfile: (driverProfile) => set({ driverProfile }),
@@ -68,6 +78,8 @@ export const useDriverStore = create<DriverState>()(
       setNotificationSoundId: (notificationSoundId) => set({ notificationSoundId }),
       setNotificationVolume: (notificationVolume) => set({ notificationVolume }),
       setVibrationMode: (vibrationMode) => set({ vibrationMode }),
+      setNewRideSoundId: (newRideSoundId) => set({ newRideSoundId }),
+      setRepeatMode: (repeatMode) => set({ repeatMode }),
     }),
     {
       name: '@techdriver:driver-store',
@@ -76,6 +88,8 @@ export const useDriverStore = create<DriverState>()(
         notificationSoundId: s.notificationSoundId,
         notificationVolume: s.notificationVolume,
         vibrationMode: s.vibrationMode,
+        newRideSoundId: s.newRideSoundId,
+        repeatMode: s.repeatMode,
       }),
     },
   ),

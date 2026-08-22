@@ -37,43 +37,70 @@ export class NotificationsService {
     return notification;
   }
 
-  async sendPush(userId: string, tenantId: string, title: string, body: string, fcmToken?: string, data?: Record<string, string>): Promise<void> {
+  async sendPush(
+    userId: string,
+    tenantId: string,
+    title: string,
+    body: string,
+    fcmToken?: string,
+    data?: Record<string, string>,
+    overrides?: { channelId?: string; sound?: string },
+  ): Promise<void> {
     const notification = await this.create(userId, tenantId, title, body, NotificationChannel.PUSH);
     if (fcmToken) {
       // notificationId no payload — é o que deixa o app abrir a tela de
       // detalhe certa ao tocar no push com o app fechado/em background (ver
       // usePushNotifications.ts no mobile), sem precisar adivinhar qual das
       // notificações do usuário acabou de chegar.
-      await this.fcm.sendToToken(tenantId, fcmToken, title, body, { ...data, notificationId: notification.id });
+      await this.fcm.sendToToken(tenantId, fcmToken, title, body, { ...data, notificationId: notification.id }, undefined, overrides);
     }
   }
 
+  // Prioridade média (RN de priorização do prompt de reconstrução da Central
+  // de Som): atualizações de uma corrida já em andamento/paga, não a oferta
+  // em si — essa (notifyNewRideOffer, abaixo) é a única de prioridade alta,
+  // com canal por som escolhido pelo motorista.
+  private readonly MEDIA_PRIORIDADE = { channelId: 'media_prioridade' };
+
   async notifyRideAccepted(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string, driverName: string): Promise<void> {
-    await this.sendPush(passengerId, tenantId, 'Motorista Encontrado!', `${driverName} aceitou sua corrida`, passengerFcmToken, { rideId, type: 'RIDE_ACCEPTED' });
+    await this.sendPush(passengerId, tenantId, 'Motorista Encontrado!', `${driverName} aceitou sua corrida`, passengerFcmToken, { rideId, type: 'RIDE_ACCEPTED' }, this.MEDIA_PRIORIDADE);
   }
 
   async notifyDriverArrived(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string): Promise<void> {
-    await this.sendPush(passengerId, tenantId, 'Motorista Chegou!', 'Seu motorista está aguardando', passengerFcmToken, { rideId, type: 'DRIVER_ARRIVED' });
+    await this.sendPush(passengerId, tenantId, 'Motorista Chegou!', 'Seu motorista está aguardando', passengerFcmToken, { rideId, type: 'DRIVER_ARRIVED' }, this.MEDIA_PRIORIDADE);
   }
 
   async notifyRideStarted(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string): Promise<void> {
-    await this.sendPush(passengerId, tenantId, 'Corrida Iniciada', 'Boa viagem!', passengerFcmToken, { rideId, type: 'RIDE_STARTED' });
+    await this.sendPush(passengerId, tenantId, 'Corrida Iniciada', 'Boa viagem!', passengerFcmToken, { rideId, type: 'RIDE_STARTED' }, this.MEDIA_PRIORIDADE);
   }
 
   async notifyRideFinished(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string, value: string): Promise<void> {
-    await this.sendPush(passengerId, tenantId, 'Corrida Finalizada', `Total: R$ ${value}`, passengerFcmToken, { rideId, type: 'RIDE_FINISHED' });
+    await this.sendPush(passengerId, tenantId, 'Corrida Finalizada', `Total: R$ ${value}`, passengerFcmToken, { rideId, type: 'RIDE_FINISHED' }, this.MEDIA_PRIORIDADE);
   }
 
   async notifyRideCancelled(fcmToken: string, userId: string, tenantId: string, rideId: string, cancelledBy: string): Promise<void> {
-    await this.sendPush(userId, tenantId, 'Corrida Cancelada', `Cancelada por: ${cancelledBy}`, fcmToken, { rideId, type: 'RIDE_CANCELLED' });
+    await this.sendPush(userId, tenantId, 'Corrida Cancelada', `Cancelada por: ${cancelledBy}`, fcmToken, { rideId, type: 'RIDE_CANCELLED' }, this.MEDIA_PRIORIDADE);
   }
 
   async notifyPaymentApproved(passengerFcmToken: string, passengerId: string, tenantId: string, value: string): Promise<void> {
-    await this.sendPush(passengerId, tenantId, 'Pagamento Aprovado', `R$ ${value} processado com sucesso`, passengerFcmToken, { type: 'PAYMENT_APPROVED' });
+    await this.sendPush(passengerId, tenantId, 'Pagamento Aprovado', `R$ ${value} processado com sucesso`, passengerFcmToken, { type: 'PAYMENT_APPROVED' }, this.MEDIA_PRIORIDADE);
   }
 
   async notifyEarnings(driverFcmToken: string, driverId: string, tenantId: string, value: string): Promise<void> {
-    await this.sendPush(driverId, tenantId, 'Corrida Concluída', `Você ganhou R$ ${value}`, driverFcmToken, { type: 'EARNINGS' });
+    await this.sendPush(driverId, tenantId, 'Corrida Concluída', `Você ganhou R$ ${value}`, driverFcmToken, { type: 'EARNINGS' }, this.MEDIA_PRIORIDADE);
+  }
+
+  // BR-SOUND-003/008 — a única notificação de prioridade alta: nova oferta de
+  // corrida disponível pro motorista. `soundId` é o `newRideSoundId` gravado
+  // em User (motorista.userId) — o canal `ride_<soundId>` já foi criado no
+  // app na inicialização (ensureAndroidChannels, usePushNotifications.ts),
+  // um por som possível, porque o Android trava o som de um canal depois de
+  // criado. Chamado por CorridasService.create() pra cada motorista convocado.
+  async notifyNewRideOffer(driverFcmToken: string, driverUserId: string, tenantId: string, rideId: string, soundId: string): Promise<void> {
+    await this.sendPush(
+      driverUserId, tenantId, 'Nova Corrida Disponível', 'Toque para ver os detalhes da corrida.',
+      driverFcmToken, { rideId, type: 'RIDE_OFFER' }, { channelId: `ride_${soundId}`, sound: soundId },
+    );
   }
 
   // tenantId ausente = usuário global (MASTER_ADMIN/SUPER_ADMIN, sem tenant próprio) —

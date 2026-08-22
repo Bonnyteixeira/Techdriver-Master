@@ -4,6 +4,21 @@
 // config nenhuma quando a chave real chegar (só o .env).
 const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_MAPS_API_KEY ?? '';
 
+// Central de Som de Notificação (BR-SOUND-003) — mesmos 10 ids de
+// mobile/src/modules/driver/sounds/soundLibrary.ts. Empacota os sons como
+// som nativo de push no iOS via este plugin (prebuild roda de verdade lá,
+// não existe ios/ commitado no repo). No Android é inerte: android/ já
+// existe commitado e o prebuild é pulado (ver
+// [[eas-build-mobile-prebuild-easignore]]) — por isso os mesmos .wav também
+// são copiados à mão pra android/app/src/main/res/raw/ (ver
+// mobile/scripts/generate-notification-sounds.js) e referenciados por nome
+// de canal em usePushNotifications.ts.
+const NOTIFICATION_SOUND_IDS = [
+  'classic_ring', 'digital_ring', 'modern_bell', 'crystal', 'pulse_ring',
+  'dynamic_tone', 'premium_bell', 'smart_alert', 'classic_digital', 'priority_ring',
+];
+const NOTIFICATION_SOUND_FILES = NOTIFICATION_SOUND_IDS.map((id) => `./assets/sounds/${id}.wav`);
+
 module.exports = {
   expo: {
     name: 'TechDriver-Mobile',
@@ -53,6 +68,7 @@ module.exports = {
         {
           icon: './assets/notification-icon.png',
           color: '#00D1B2',
+          sounds: NOTIFICATION_SOUND_FILES,
         },
       ],
       // Login biométrico (Central de Segurança) — sem isto o iOS recusa

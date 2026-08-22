@@ -138,7 +138,7 @@ export class UsersService {
   // dispara isto). Validação de valores permitidos fica no DTO (@IsIn/@Min/@Max).
   async updateNotificationPreferences(
     id: string,
-    prefs: { notificationSoundId: string; notificationVolume: number; vibrationMode: string },
+    prefs: { notificationSoundId: string; notificationVolume: number; vibrationMode: string; newRideSoundId: string; notificationRepeatMode: string },
   ): Promise<User> {
     await this.usersRepository.update(id, prefs);
     return this.findOne(id);

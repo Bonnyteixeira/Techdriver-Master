@@ -1,11 +1,14 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 import { VibrationMode } from './vibration';
+import { RepeatMode } from './repeat';
 
 export interface NotificationPreferencesPayload {
   notificationSoundId: string;
   notificationVolume: number;
   vibrationMode: VibrationMode;
+  newRideSoundId: string;
+  notificationRepeatMode: RepeatMode;
 }
 
 // Espelha theme.service.ts / language.service.ts — mesmo padrão de

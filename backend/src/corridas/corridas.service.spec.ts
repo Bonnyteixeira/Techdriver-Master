@@ -5,6 +5,7 @@ import { CorridasService } from './corridas.service';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { User } from '../users/entities/user.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Veiculo } from '../veiculos/entities/veiculo.entity';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
@@ -73,6 +74,7 @@ const mockCorridasRepo = {
 };
 
 const mockMotoristasRepo = { findOne: jest.fn(), find: jest.fn(), increment: jest.fn(), update: jest.fn() };
+const mockUsersRepo = { find: jest.fn() };
 const mockPassageirosRepo = { findOne: jest.fn(), find: jest.fn(), increment: jest.fn(), update: jest.fn(), manager: { query: jest.fn() } };
 const mockVeiculosRepo = { findOne: jest.fn() };
 const mockServiceCategoriesRepo = { findOne: jest.fn(), find: jest.fn() };
@@ -91,6 +93,7 @@ const mockNotificationsService = {
   notifyRideFinished: jest.fn(),
   notifyRideCancelled: jest.fn(),
   notifyEarnings: jest.fn(),
+  notifyNewRideOffer: jest.fn(),
 };
 const mockTrackingService = { getDriverPositions: jest.fn() };
 const mockEventsGateway = { broadcastToRide: jest.fn() };
@@ -114,6 +117,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: getRepositoryToken(ServiceCategory), useValue: mockServiceCategoriesRepo },
         { provide: getRepositoryToken(CustomService), useValue: mockCustomServicesRepo },
         { provide: getRepositoryToken(CorridaMensagem), useValue: mockCorridaMensagensRepo },
+        { provide: getRepositoryToken(User), useValue: mockUsersRepo },
         { provide: EmailService, useValue: mockEmailService },
         { provide: PricingRulesService, useValue: mockPricingService },
         { provide: BillingPlansService, useValue: mockBillingService },
@@ -159,8 +163,10 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     mockNotificationsService.notifyRideFinished.mockResolvedValue(undefined);
     mockNotificationsService.notifyRideCancelled.mockResolvedValue(undefined);
     mockNotificationsService.notifyEarnings.mockResolvedValue(undefined);
+    mockNotificationsService.notifyNewRideOffer.mockResolvedValue(undefined);
     mockPassageirosRepo.findOne.mockResolvedValue(null);
     mockPassageirosRepo.find.mockResolvedValue([]);
+    mockUsersRepo.find.mockResolvedValue([]);
   });
 
   describe('create', () => {
@@ -206,6 +212,25 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       }));
     });
 
+    it('envia push de Nova Corrida (BR-SOUND-003) pra cada motorista convocado, usando o newRideSoundId dele', async () => {
+      const dto = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'A', destinoEndereco: 'B' } as any;
+      const saved = { ...dto, id: 'new-1', status: CorridaStatus.SOLICITADA };
+      mockCorridasRepo.create.mockReturnValue(saved);
+      mockCorridasRepo.save.mockResolvedValue(saved);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+      mockDispatchService.resolve.mockResolvedValue({ metodo: 'OFERTA_ABERTA', convocados: ['driver-1', 'driver-2'] });
+      mockMotoristasRepo.find.mockResolvedValue([
+        { id: 'driver-1', userId: 'user-1', fcmToken: 'token-1' },
+        { id: 'driver-2', userId: 'user-2', fcmToken: null }, // sem token — não deve tentar enviar
+      ]);
+      mockUsersRepo.find.mockResolvedValue([{ id: 'user-1', newRideSoundId: 'crystal' }]);
+
+      await service.create(dto);
+
+      expect(mockNotificationsService.notifyNewRideOffer).toHaveBeenCalledTimes(1);
+      expect(mockNotificationsService.notifyNewRideOffer).toHaveBeenCalledWith('token-1', 'user-1', 'tenant-A', 'new-1', 'crystal');
+    });
+
     it('não derruba a criação da corrida se o Dispatch Engine falhar', async () => {
       const dto = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'A', destinoEndereco: 'B' } as any;
       const saved = { ...dto, id: 'new-1', status: CorridaStatus.SOLICITADA };
@@ -236,7 +261,15 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       }));
     });
 
-    it('não notifica os motoristas convocados — o Card de Oferta em tela cheia já cobre isso, notificação era redundante', async () => {
+    // Decisão revertida (Central de Som de Notificação, BR-SOUND-003/008): a
+    // versão anterior deste teste assumia que o Card de Oferta em tela cheia
+    // (polling de GET /corridas/oferta-pendente) já era suficiente e que um
+    // push seria redundante — premissa válida só com o app aberto/vivo. Com
+    // o app fechado ou a tela bloqueada por tempo suficiente o polling para,
+    // e não existia NENHUM aviso; por isso o push passou a ser necessário
+    // (ver notificarMotoristasConvocados). Motorista sem fcmToken/userId
+    // continua sem tentativa de envio (nada mudou aí).
+    it('notifica só os motoristas convocados que têm fcmToken (motorista sem app não recebe tentativa de envio)', async () => {
       const dto = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'Shopping Catanduva', destinoEndereco: 'B' } as any;
       const saved = { ...dto, id: 'corrida-nova', status: CorridaStatus.SOLICITADA };
       mockCorridasRepo.create.mockReturnValue(saved);
@@ -247,11 +280,12 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { id: 'd-com-app', userId: 'user-1', fcmToken: 'token-1' },
         { id: 'd-sem-app', userId: null, fcmToken: null },
       ]);
+      mockUsersRepo.find.mockResolvedValue([{ id: 'user-1', newRideSoundId: 'priority_ring' }]);
 
       await service.create(dto);
-      await new Promise(process.nextTick);
 
-      expect(mockMotoristasRepo.find).not.toHaveBeenCalled();
+      expect(mockNotificationsService.notifyNewRideOffer).toHaveBeenCalledTimes(1);
+      expect(mockNotificationsService.notifyNewRideOffer).toHaveBeenCalledWith('token-1', 'user-1', 'tenant-A', 'corrida-nova', 'priority_ring');
     });
   });
 

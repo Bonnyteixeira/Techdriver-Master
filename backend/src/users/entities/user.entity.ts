@@ -109,7 +109,7 @@ export class User {
   // depender de uma tabela administrável, mesmo raciocínio de
   // `preferredTheme`). Volume em 0–100 (não 0–1) pra não carregar duas
   // convenções de escala entre backend e app.
-  @Column({ name: 'notification_sound_id', default: 'sino-suave' })
+  @Column({ name: 'notification_sound_id', default: 'classic_ring' })
   notificationSoundId: string;
 
   @Column({ name: 'notification_volume', type: 'smallint', default: 100 })
@@ -117,6 +117,19 @@ export class User {
 
   @Column({ name: 'vibration_mode', default: 'medium' })
   vibrationMode: string;
+
+  // BR-SOUND-003: som de Nova Corrida é independente do som geral acima —
+  // é o alerta que precisa ser percebido de verdade (celular no bolso), por
+  // isso tem escolha própria em vez de herdar notificationSoundId.
+  @Column({ name: 'new_ride_sound_id', default: 'priority_ring' })
+  newRideSoundId: string;
+
+  // 'once' | 'twice' | 'thrice' | 'until_interaction' — validado no DTO
+  // (UpdateMyNotificationPreferencesDto). 'until_interaction' tem timeout de
+  // segurança do lado do app (BR-SOUND-010, useNewOfferChime.ts) — nunca é
+  // "infinito" de verdade mesmo quando salvo assim.
+  @Column({ name: 'notification_repeat_mode', default: 'twice' })
+  notificationRepeatMode: string;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

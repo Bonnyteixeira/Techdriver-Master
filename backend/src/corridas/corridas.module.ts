@@ -13,6 +13,7 @@ import { CorridasAgendadasProcessor } from './corridas-agendadas.processor';
 import { OcorrenciasService } from './ocorrencias.service';
 import { OcorrenciasController } from './ocorrencias.controller';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { User } from '../users/entities/user.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Veiculo } from '../veiculos/entities/veiculo.entity';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
@@ -33,7 +34,7 @@ import { SettingsModule } from '../settings/settings.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User]),
     PricingRulesModule,
     BillingPlansModule,
     MotoristasModule,

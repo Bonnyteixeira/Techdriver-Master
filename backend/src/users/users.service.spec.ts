@@ -252,15 +252,17 @@ describe('UsersService', () => {
   describe('updateNotificationPreferences', () => {
     it('persiste som/volume/vibração juntos e retorna o usuário atualizado', async () => {
       mockRepo.update.mockResolvedValue({ affected: 1 });
-      const prefs = { notificationSoundId: 'pulso', notificationVolume: 80, vibrationMode: 'strong' };
+      const prefs = { notificationSoundId: 'digital_ring', notificationVolume: 80, vibrationMode: 'strong', newRideSoundId: 'crystal', notificationRepeatMode: 'thrice' };
       mockRepo.findOne.mockResolvedValue(makeUser(prefs as any));
 
       const result = await service.updateNotificationPreferences('user-1', prefs);
 
       expect(mockRepo.update).toHaveBeenCalledWith('user-1', prefs);
-      expect((result as any).notificationSoundId).toBe('pulso');
+      expect((result as any).notificationSoundId).toBe('digital_ring');
       expect((result as any).notificationVolume).toBe(80);
       expect((result as any).vibrationMode).toBe('strong');
+      expect((result as any).newRideSoundId).toBe('crystal');
+      expect((result as any).notificationRepeatMode).toBe('thrice');
     });
   });
 

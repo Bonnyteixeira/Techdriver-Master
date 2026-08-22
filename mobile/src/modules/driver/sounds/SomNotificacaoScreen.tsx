@@ -3,13 +3,14 @@ import { View, Text, TouchableOpacity, StyleSheet, ScrollView, PanResponder, Lay
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { Play, Square, Check, Volume2, VolumeX, Vibrate, Info, Bell } from 'lucide-react-native';
+import { Play, Square, Check, Volume2, VolumeX, Vibrate, Info, Bell, Star, Repeat } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, Card } from '@shared/components';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import ScreenModal from '@shared/components/Modal/Modal';
 import { useDriverStore } from '../store/driver.store';
-import { NOTIFICATION_SOUNDS, getSoundFile, getSoundEntry, NotificationSound } from './soundLibrary';
+import { NOTIFICATION_SOUNDS, getSoundFile, getSoundEntry, RECOMMENDED_FOR_RIDE_ID, NotificationSound } from './soundLibrary';
 import { VIBRATION_MODES, VibrationMode, triggerVibration, stopVibration } from './vibration';
+import { REPEAT_MODES, REPEAT_LABELS, RepeatMode } from './repeat';
 import { notificationPreferencesService } from './notificationPreferences.service';
 
 const VIBRATION_LABELS: Record<VibrationMode, string> = {
@@ -20,10 +21,11 @@ const VIBRATION_LABELS: Record<VibrationMode, string> = {
 };
 
 // Central de Som de Notificação — reconstruída do zero (BR-SOUND-*), no
-// mesmo padrão premium de ScreenBackground/ScreenHeader/Card já usado em
-// Carteira/Histórico/Notificações/FAQ/SOS/Aparência. Controla só som, volume
-// e vibração dos alertas — não mexe em permissões push nem categorias
-// (isso é Central de Notificações). Cada alteração salva sozinha (local via
+// mesmo padrão premium de ScreenBackground/ScreenHeader já usado em
+// Carteira/Histórico/Notificações/FAQ/SOS/Aparência. Segunda leva: som geral
+// (Toques Disponíveis) e som dedicado de Nova Corrida (BR-SOUND-003) usam a
+// mesma galeria/lista, cada um com sua própria seleção — e repetição do
+// alerta (BR-SOUND-010). Cada alteração salva sozinha (local via
 // useDriverStore + AsyncStorage, e no backend via `save()` abaixo) — não há
 // botão "Salvar" em lugar nenhum da tela.
 export default function SomNotificacaoScreen() {
@@ -34,15 +36,20 @@ export default function SomNotificacaoScreen() {
   const soundId = useDriverStore((st) => st.notificationSoundId);
   const volume = useDriverStore((st) => st.notificationVolume);
   const vibrationMode = useDriverStore((st) => st.vibrationMode);
+  const newRideSoundId = useDriverStore((st) => st.newRideSoundId);
+  const repeatMode = useDriverStore((st) => st.repeatMode);
   const setNotificationSoundId = useDriverStore((st) => st.setNotificationSoundId);
   const setNotificationVolume = useDriverStore((st) => st.setNotificationVolume);
   const setVibrationMode = useDriverStore((st) => st.setVibrationMode);
+  const setNewRideSoundId = useDriverStore((st) => st.setNewRideSoundId);
+  const setRepeatMode = useDriverStore((st) => st.setRepeatMode);
 
   const currentSound = getSoundEntry(soundId);
+  const currentRideSound = getSoundEntry(newRideSoundId);
 
-  // Player de prévia — usado tanto pra ouvir uma linha da galeria quanto
-  // pro botão "Testar Som Selecionado" / slider de volume (mesmo player,
-  // troca só a source e o volume ao vivo).
+  // Player de prévia — compartilhado entre as duas galerias (som geral e Nova
+  // Corrida) e o botão "Testar Som Selecionado" / slider de volume (mesmo
+  // player, troca só a source e o volume ao vivo) — só uma prévia toca por vez.
   const [previewId, setPreviewId] = useState<string | null>(null);
   const player = useAudioPlayer(previewId ? getSoundFile(previewId) : null);
   const status = useAudioPlayerStatus(player);
@@ -56,12 +63,17 @@ export default function SomNotificacaoScreen() {
   // arraste, pra não spammar a rede. Local (AsyncStorage) já é instantâneo
   // via useDriverStore/persist, então isto nunca bloqueia a UI nem quebra
   // BR-SOUND-009 (offline): falha aqui é sempre silenciosa.
-  const save = (overrides?: Partial<{ notificationSoundId: string; notificationVolume: number; vibrationMode: VibrationMode }>) => {
+  const save = (overrides?: Partial<{
+    notificationSoundId: string; notificationVolume: number; vibrationMode: VibrationMode;
+    newRideSoundId: string; notificationRepeatMode: RepeatMode;
+  }>) => {
     notificationPreferencesService
       .updateMyPreferences({
         notificationSoundId: overrides?.notificationSoundId ?? soundId,
         notificationVolume: overrides?.notificationVolume ?? volume,
         vibrationMode: overrides?.vibrationMode ?? vibrationMode,
+        newRideSoundId: overrides?.newRideSoundId ?? newRideSoundId,
+        notificationRepeatMode: overrides?.notificationRepeatMode ?? repeatMode,
       })
       .catch(() => {});
   };
@@ -114,6 +126,11 @@ export default function SomNotificacaoScreen() {
     save({ notificationSoundId: sound.id });
   };
 
+  const handleSelectRideSound = (sound: NotificationSound) => {
+    setNewRideSoundId(sound.id);
+    save({ newRideSoundId: sound.id });
+  };
+
   const handleTogglePlay = (sound: NotificationSound) => {
     if (isPlaying(sound.id)) stopPreview();
     else playPreview(sound.id);
@@ -135,6 +152,11 @@ export default function SomNotificacaoScreen() {
     setVibrationMode(mode);
     triggerVibration(mode);
     save({ vibrationMode: mode });
+  };
+
+  const handleSelectRepeat = (mode: RepeatMode) => {
+    setRepeatMode(mode);
+    save({ notificationRepeatMode: mode });
   };
 
   // Enquanto arrasta o slider, toca uma prévia contínua do som selecionado
@@ -165,7 +187,7 @@ export default function SomNotificacaoScreen() {
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
           <ScreenHeader
             title="Som de Notificação"
-            subtitle="Personalize os alertas sonoros utilizados pelo aplicativo."
+            subtitle="Escolha como o TechDriver irá avisar você."
             onBack={() => navigation.goBack()}
           />
 
@@ -173,7 +195,7 @@ export default function SomNotificacaoScreen() {
           <View style={s.infoCard}>
             <Info size={15} color={colors.authTextSecondary} />
             <Text style={s.infoText}>
-              O som selecionado será utilizado para alertas importantes do aplicativo, incluindo novas oportunidades de corrida.
+              O som selecionado será utilizado para alertas gerais. Nova Corrida tem um alerta dedicado, mais abaixo.
             </Text>
           </View>
 
@@ -185,51 +207,78 @@ export default function SomNotificacaoScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.currentName}>{currentSound.label}</Text>
-              <Text style={s.currentDescription}>Som atualmente utilizado para alertas de corridas e notificações.</Text>
+              <Text style={s.currentDescription}>Som atualmente utilizado para os demais alertas do aplicativo.</Text>
             </View>
           </View>
 
-          {/* ── Galeria de sons ────────────────────────────────────────── */}
-          <Text style={s.sectionLabel}>Galeria de Sons</Text>
-          <View style={s.gallery}>
-            {NOTIFICATION_SOUNDS.map((sound, i) => {
-              const active = sound.id === soundId;
-              const playing = isPlaying(sound.id);
-              return (
-                <TouchableOpacity
-                  key={sound.id}
-                  style={[s.soundRow, i < NOTIFICATION_SOUNDS.length - 1 && s.soundRowBorder]}
-                  activeOpacity={0.75}
-                  onPress={() => handleSelect(sound)}
-                >
-                  <TouchableOpacity
-                    style={[s.playBtn, playing && s.playBtnActive]}
-                    onPress={() => handleTogglePlay(sound)}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    {playing ? <Square size={13} color={colors.black} fill={colors.black} /> : <Play size={13} color={colors.text} fill={colors.text} />}
-                  </TouchableOpacity>
-                  <View style={{ flex: 1, marginLeft: 12 }}>
-                    <Text style={[s.soundLabel, active && s.soundLabelActive]}>{sound.label}</Text>
-                    <Text style={s.soundDescription}>{sound.description}</Text>
-                  </View>
-                  {active ? (
-                    <View style={s.selectedBadge}>
-                      <Check size={11} color={colors.black} />
-                      <Text style={s.selectedBadgeText}>Selecionado</Text>
-                    </View>
-                  ) : (
-                    <View style={s.radio} />
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+          {/* ── Toques disponíveis ────────────────────────────────────── */}
+          <Text style={s.sectionLabel}>Toques Disponíveis</Text>
+          <SoundGalleryList
+            styles={s}
+            colors={colors}
+            selectedId={soundId}
+            isPlaying={isPlaying}
+            onSelect={handleSelect}
+            onTogglePlay={handleTogglePlay}
+          />
 
           <TouchableOpacity style={s.testButton} activeOpacity={0.85} onPress={handleTestSelected}>
             <Bell size={15} color={colors.black} />
             <Text style={s.testButtonText}>Testar Som Selecionado</Text>
           </TouchableOpacity>
+
+          {/* ── Som para Nova Corrida (BR-SOUND-003) ───────────────────── */}
+          <Text style={s.sectionLabel}>Som para Nova Corrida</Text>
+          <View style={s.infoCard}>
+            <Star size={15} color={colors.turquoise} />
+            <Text style={s.infoText}>
+              Este é o alerta mais importante: toca mesmo com o aplicativo em segundo plano ou a tela bloqueada.
+            </Text>
+          </View>
+          <View style={{ height: 10 }} />
+          <SoundGalleryList
+            styles={s}
+            colors={colors}
+            selectedId={newRideSoundId}
+            isPlaying={isPlaying}
+            onSelect={handleSelectRideSound}
+            onTogglePlay={handleTogglePlay}
+          />
+          <View style={s.currentCard}>
+            <View style={s.currentIconWrap}>
+              <Bell size={20} color={colors.turquoise} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.currentName}>{currentRideSound.label}</Text>
+              <Text style={s.currentDescription}>Selecionado para avisar sobre novas corridas.</Text>
+            </View>
+          </View>
+
+          {/* ── Repetir alerta (BR-SOUND-010) ──────────────────────────── */}
+          <Text style={s.sectionLabel}>Repetir Alerta</Text>
+          <View style={s.vibrationRow}>
+            {REPEAT_MODES.map((mode) => {
+              const active = mode === repeatMode;
+              return (
+                <TouchableOpacity
+                  key={mode}
+                  style={[s.vibrationChip, active && s.vibrationChipActive]}
+                  activeOpacity={0.8}
+                  onPress={() => handleSelectRepeat(mode)}
+                >
+                  <Repeat size={13} color={active ? colors.black : colors.authTextSecondary} />
+                  <Text
+                    style={[s.vibrationChipText, active && s.vibrationChipTextActive]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
+                    {REPEAT_LABELS[mode]}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           {/* ── Vibração ───────────────────────────────────────────────── */}
           <Text style={s.sectionLabel}>Vibração</Text>
@@ -244,7 +293,14 @@ export default function SomNotificacaoScreen() {
                   onPress={() => handleSelectVibration(mode)}
                 >
                   <Vibrate size={13} color={active ? colors.black : colors.authTextSecondary} />
-                  <Text style={[s.vibrationChipText, active && s.vibrationChipTextActive]}>{VIBRATION_LABELS[mode]}</Text>
+                  <Text
+                    style={[s.vibrationChipText, active && s.vibrationChipTextActive]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
+                    {VIBRATION_LABELS[mode]}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
@@ -252,19 +308,17 @@ export default function SomNotificacaoScreen() {
 
           {/* ── Volume ─────────────────────────────────────────────────── */}
           <Text style={s.sectionLabel}>Volume do Alerta</Text>
-          <Card>
-            <View style={s.volumeHeader}>
-              <VolumeIcon size={16} color={colors.turquoise} />
-              <Text style={s.volumeValue}>{volume}%</Text>
-            </View>
-            <VolumeSlider
-              value={volume}
-              colors={colors}
-              onDragStart={handleVolumeDragStart}
-              onChange={handleVolumeChange}
-              onCommit={handleVolumeCommit}
-            />
-          </Card>
+          <View style={s.volumeHeader}>
+            <VolumeIcon size={16} color={colors.turquoise} />
+            <Text style={s.volumeValue}>{volume}%</Text>
+          </View>
+          <VolumeSlider
+            value={volume}
+            colors={colors}
+            onDragStart={handleVolumeDragStart}
+            onChange={handleVolumeChange}
+            onCommit={handleVolumeCommit}
+          />
 
           <View style={{ height: 24 }} />
         </ScrollView>
@@ -278,6 +332,64 @@ export default function SomNotificacaoScreen() {
         />
       </SafeAreaView>
     </ScreenBackground>
+  );
+}
+
+// Lista de toques reutilizada pelas duas galerias (som geral e Nova Corrida)
+// — só troca `selectedId`/`onSelect`. Preview (play/pause) é compartilhado
+// via `isPlaying`/`onTogglePlay`, vindos do player único da tela.
+function SoundGalleryList({
+  styles: s, colors, selectedId, isPlaying, onSelect, onTogglePlay,
+}: {
+  styles: ReturnType<typeof createStyles>;
+  colors: ThemeColors;
+  selectedId: string;
+  isPlaying: (id: string) => boolean;
+  onSelect: (sound: NotificationSound) => void;
+  onTogglePlay: (sound: NotificationSound) => void;
+}) {
+  return (
+    <View style={s.gallery}>
+      {NOTIFICATION_SOUNDS.map((sound, i) => {
+        const active = sound.id === selectedId;
+        const playing = isPlaying(sound.id);
+        const recommended = sound.id === RECOMMENDED_FOR_RIDE_ID;
+        return (
+          <TouchableOpacity
+            key={sound.id}
+            style={[s.soundRow, i < NOTIFICATION_SOUNDS.length - 1 && s.soundRowBorder]}
+            activeOpacity={0.75}
+            onPress={() => onSelect(sound)}
+          >
+            <TouchableOpacity
+              style={[s.playBtn, playing && s.playBtnActive]}
+              onPress={() => onTogglePlay(sound)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              {playing ? <Square size={13} color={colors.black} fill={colors.black} /> : <Play size={13} color={colors.text} fill={colors.text} />}
+            </TouchableOpacity>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={[s.soundLabel, active && s.soundLabelActive]}>{sound.label}</Text>
+              <Text style={s.soundDescription}>{sound.description}</Text>
+              {recommended && (
+                <View style={s.recommendedBadge}>
+                  <Star size={9} color={colors.turquoise} fill={colors.turquoise} />
+                  <Text style={s.recommendedBadgeText}>Recomendado para Nova Corrida</Text>
+                </View>
+              )}
+            </View>
+            {active ? (
+              <View style={s.selectedBadge}>
+                <Check size={11} color={colors.black} />
+                <Text style={s.selectedBadgeText}>Selecionado</Text>
+              </View>
+            ) : (
+              <View style={s.radio} />
+            )}
+          </TouchableOpacity>
+        );
+      })}
+    </View>
   );
 }
 
@@ -363,7 +475,7 @@ function createStyles(c: ThemeColors) {
     currentCard: {
       flexDirection: 'row', alignItems: 'center', gap: 14,
       backgroundColor: c.turquoise + '14', borderWidth: 1, borderColor: c.turquoise + '55',
-      borderRadius: 16, padding: 16,
+      borderRadius: 16, padding: 16, marginTop: 10,
     },
     currentIconWrap: {
       width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
@@ -386,6 +498,8 @@ function createStyles(c: ThemeColors) {
     soundLabel: { fontSize: 14, fontWeight: '700', color: c.text },
     soundLabelActive: { color: c.turquoise },
     soundDescription: { fontSize: 11, color: c.authTextSecondary, marginTop: 2 },
+    recommendedBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 5 },
+    recommendedBadgeText: { fontSize: 9, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.3 },
     radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: c.authBorder },
     selectedBadge: {
       flexDirection: 'row', alignItems: 'center', gap: 4,
@@ -401,13 +515,17 @@ function createStyles(c: ThemeColors) {
     testButtonText: { fontSize: 14, fontWeight: '700', color: c.black },
 
     vibrationRow: { flexDirection: 'row', gap: 8 },
+    // Empilhado (ícone em cima, texto embaixo) em vez de lado a lado — com 4
+    // chips iguais dividindo a largura da tela, "Desativada" não cabia ao
+    // lado do ícone e estourava a borda do chip (achado real reportado pelo
+    // motorista). Empilhado sobra a largura toda do chip só pro texto.
     vibrationChip: {
-      flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
-      paddingVertical: 12, borderRadius: 12,
+      flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4,
+      paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12,
       backgroundColor: c.authSurface + 'A0', borderWidth: 1, borderColor: c.authBorder,
     },
     vibrationChipActive: { backgroundColor: c.turquoise, borderColor: c.turquoise },
-    vibrationChipText: { fontSize: 11, fontWeight: '700', color: c.authTextSecondary },
+    vibrationChipText: { fontSize: 10, fontWeight: '700', color: c.authTextSecondary, textAlign: 'center' },
     vibrationChipTextActive: { color: c.black },
 
     volumeHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },

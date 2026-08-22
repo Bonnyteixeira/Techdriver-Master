@@ -6,6 +6,7 @@ import { navigationRef } from '@navigation/navigationRef';
 import { Routes } from '@navigation/routes';
 import { notificationsService } from '../services/notifications.service';
 import { useAppStore } from '@store/app.store';
+import { NOTIFICATION_SOUNDS } from '../sounds/soundLibrary';
 
 // Cenário 1 (app aberto): mostra alerta + som mesmo em foreground — igual
 // apps bancários, que não esperam o usuário minimizar pra ver a notificação.
@@ -18,7 +19,18 @@ Notifications.setNotificationHandler({
   }),
 });
 
-async function ensureAndroidChannel() {
+// BR-SOUND-003/008: Android trava o som de um canal de notificação depois de
+// criado (não existe "update" de `sound` num canal existente) — por isso a
+// única forma de o motorista trocar o som de Nova Corrida e o push respeitar
+// isso em segundo plano/tela bloqueada é ter um canal PRÓPRIO por som
+// possível, criado (idempotente) uma vez aqui. O backend escolhe qual canal
+// usar no payload do push (`channelId: 'ride_<soundId>'`, ver
+// CorridasService.notificarMotoristasConvocados / FcmService), lendo a
+// preferência salva do motorista — não depende do app estar aberto pra saber
+// qual som tocar. `sound: <id>` bate com o recurso nativo em
+// android/app/src/main/res/raw/<id>.wav (prebuild não roda aqui, ver
+// mobile/scripts/generate-notification-sounds.js).
+async function ensureAndroidChannels() {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync('default', {
     name: 'TechDriver',
@@ -27,6 +39,35 @@ async function ensureAndroidChannel() {
     vibrationPattern: [0, 250, 250, 250],
     lightColor: '#00D1B2',
   });
+  // 3 níveis de prioridade pras notificações "normais" (corrida em andamento,
+  // pagamento, cancelamento, etc. — ver NotificationsService no backend).
+  await Notifications.setNotificationChannelAsync('alta_prioridade', {
+    name: 'TechDriver — Alta Prioridade',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'default',
+    vibrationPattern: [0, 450, 120, 450],
+    lightColor: '#00D1B2',
+  });
+  await Notifications.setNotificationChannelAsync('media_prioridade', {
+    name: 'TechDriver — Corridas e Pagamentos',
+    importance: Notifications.AndroidImportance.HIGH,
+    sound: 'default',
+    vibrationPattern: [0, 250, 250, 250],
+    lightColor: '#00D1B2',
+  });
+  await Notifications.setNotificationChannelAsync('baixa_prioridade', {
+    name: 'TechDriver — Avisos Gerais',
+    importance: Notifications.AndroidImportance.DEFAULT,
+    sound: 'default',
+  });
+  // Um canal por som possível, só para o alerta de Nova Corrida.
+  await Promise.all(NOTIFICATION_SOUNDS.map((sound) => Notifications.setNotificationChannelAsync(`ride_${sound.id}`, {
+    name: `TechDriver — Nova Corrida (${sound.label})`,
+    importance: Notifications.AndroidImportance.MAX,
+    sound: sound.id,
+    vibrationPattern: [0, 450, 120, 450, 120, 450],
+    lightColor: '#00D1B2',
+  })));
 }
 
 // Emuladores Android com Google Play também podem receber push. Caso o ambiente
@@ -48,7 +89,7 @@ async function registerDeviceToken() {
     return;
   }
 
-  await ensureAndroidChannel();
+  await ensureAndroidChannels();
   const token = await Notifications.getDevicePushTokenAsync();
   await notificationsService.registerPushToken(token.data as string);
 }
@@ -85,8 +126,17 @@ export function usePushNotifications() {
     // notification-campaigns.service.ts.dispatch), cai na lista em vez de
     // adivinhar qual notificação abrir.
     const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const notificationId = response.notification.request.content.data?.notificationId as string | undefined;
+      const data = response.notification.request.content.data;
+      const notificationId = data?.notificationId as string | undefined;
       if (!navigationRef.isReady()) return;
+      // BR-SOUND-003: toque no push de Nova Corrida vai pra Home (não pro
+      // detalhe de notificação) — é lá que o polling existente
+      // (useIncomingRideOffer.ts, GET /corridas/oferta-pendente) resolve o
+      // estado real e mostra o Card de Oferta, cold-start ou não.
+      if (data?.type === 'RIDE_OFFER') {
+        navigationRef.navigate(Routes.DRIVER_HOME as never);
+        return;
+      }
       // Navegação imperativa fora de qualquer Navigator (mesmo caso de uso de
       // navigationRef documentado em navigationRef.ts) — dois args exige `any`
       // aqui porque o overload de `navigate` não infere tupla a partir de dois
