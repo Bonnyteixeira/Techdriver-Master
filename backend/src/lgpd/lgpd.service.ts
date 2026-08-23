@@ -34,6 +34,11 @@ export class LgpdService {
     tenantId?: string;
     termVersion: string;
     ip?: string;
+    // Onboarding do passageiro (BR-PASS-009) — qual documento foi aceito.
+    // Omitido = 'TERMOS_GERAL' (default da coluna), mesmo comportamento de
+    // antes desta coluna existir — chamadores existentes (motoristas.service.ts,
+    // passageiros.service.ts) não precisam passar isto.
+    documentType?: string;
   }): Promise<ConsentRecord> {
     const record = this.consentRepo.create({
       ...params,

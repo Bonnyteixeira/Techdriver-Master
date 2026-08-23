@@ -1,0 +1,211 @@
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StepHeader } from '@shared/components/StepHeader';
+import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
+import { Input } from '@shared/components/Input';
+import Checkbox from '@shared/components/Checkbox';
+import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { useAuth } from '@core/auth/AuthContext';
+import { authService } from '@core/auth/auth.service';
+import { device } from '@core/security/device';
+import { secureStorage } from '@core/storage/secureStore';
+import { usePassengerRegistrationStore } from '../passengerRegistration.store';
+import { validateConsents } from '../validations/passengerRegistration.schema';
+import { passengerRegistrationService } from '../services/passengerRegistration.service';
+import { useTenantId } from '../hooks/useTenantId';
+import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
+
+const TERMS_TEXT = `Bem-vindo ao TechDriver!
+
+Ao criar uma conta, você concorda com os seguintes Termos de Uso, Política de Privacidade, tratamento de dados pessoais (LGPD) e Regras de Utilização do Serviço.
+
+1. USO DA PLATAFORMA
+O aplicativo TechDriver conecta passageiros e motoristas parceiros para realização de viagens urbanas. O uso está condicionado ao cumprimento destes termos.
+
+2. DADOS PESSOAIS
+Seus dados são coletados e armazenados conforme nossa Política de Privacidade, em conformidade com a LGPD (Lei 13.709/2018). Utilizamos seus dados exclusivamente para prestação dos serviços da plataforma.
+
+3. RESPONSABILIDADES
+O passageiro é responsável pelas informações fornecidas no cadastro.
+
+4. PAGAMENTOS
+Os valores das corridas são determinados pelo sistema e pela franquia operante na cidade, conforme os métodos de pagamento configurados na etapa anterior.
+
+5. CANCELAMENTOS
+Cancelamentos pré-match são gratuitos. Cancelamentos pós-match podem estar sujeitos a taxa.
+
+6. ALTERAÇÕES
+A TechDriver reserva-se o direito de atualizar estes termos.`;
+
+function createStyles(c: ThemeColors) {
+  return StyleSheet.create({
+    container: { flex: 1 },
+    scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP, paddingBottom: 40 },
+    title: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 14 },
+    titleAccent: { color: c.turquoise },
+    section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 },
+    termsBox: {
+      borderWidth: 1, borderColor: c.authBorder, borderRadius: 12, backgroundColor: c.authSurface,
+      padding: 16, maxHeight: 200, marginBottom: 20,
+    },
+    termsText: { fontSize: 13, color: c.authTextSecondary, lineHeight: 21 },
+    checkRow: { marginBottom: 4 },
+    referralLabel: { fontSize: 13, fontWeight: '600', color: c.authTextSecondary, marginTop: 16, marginBottom: 2 },
+    errorText: { color: c.error, fontSize: 13, textAlign: 'center', marginTop: 12, marginBottom: 4 },
+    btnPrimary: {
+      backgroundColor: c.turquoise, borderRadius: 14,
+      paddingVertical: 16, alignItems: 'center', marginTop: 24,
+      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
+    },
+    btnDisabled: { opacity: 0.4 },
+    btnText: { color: c.black, fontSize: 16, fontWeight: '700' },
+  });
+}
+
+export default function TermsScreen() {
+  const navigation = useNavigation<any>();
+  const styles = useThemedStyles(createStyles);
+  const { tenantId, error: tenantError } = useTenantId();
+  const store = usePassengerRegistrationStore();
+  const { refreshUser, setBiometricEnabledLocal, confirmBiometricUnlock } = useAuth();
+
+  const [consents, setConsents] = useState(store.consents);
+  const [referralCode, setReferralCode] = useState(store.referralCode);
+  const [errors, setErrors] = useState<Partial<Record<keyof typeof consents, string>>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const toggle = (field: keyof typeof consents) => setConsents((c) => ({ ...c, [field]: !c[field] }));
+
+  // Diferente do motorista (que tem status PENDENTE/EM_ANALISE e por isso
+  // mostra uma tela de conclusão própria), o passageiro já sai ATIVO — não
+  // há nenhuma etapa de análise pra comunicar. Por isso, nenhuma navegação
+  // explícita pra uma "tela de sucesso": assim que refreshUser() resolve e
+  // isAuthenticated vira true, o AppNavigator troca sozinho o Auth stack
+  // inteiro pela Home real do passageiro (mapa + menu lateral) — sem
+  // interstitial nenhum no meio.
+  const handleSubmit = async () => {
+    const errs = validateConsents(consents);
+    if (Object.keys(errs).length) { setErrors(errs); return; }
+    if (!tenantId) { setSubmitError(tenantError ?? 'Não foi possível identificar a operação. Tente novamente.'); return; }
+
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      store.setConsents(consents);
+      store.setReferralCode(referralCode);
+
+      await passengerRegistrationService.register({
+        tenantId,
+        personal: store.personal,
+        selfieUri: store.selfieUri,
+        password: store.password,
+        biometricOptIn: store.biometricOptIn,
+        emergencyContact: store.emergencyContactSkipped ? null : store.emergencyContact,
+        paymentPreferences: store.paymentPreferences,
+        consents,
+        referralCode,
+      });
+
+      if (store.biometricOptIn) {
+        try {
+          const deviceId = await device.getOrCreateDeviceId();
+          const info = device.getInfo();
+          await authService.enableBiometric(
+            deviceId,
+            [info.brand, info.modelName].filter(Boolean).join(' ') || undefined,
+            info.osName ? `${info.osName} ${info.osVersion ?? ''}`.trim() : undefined,
+          );
+          setBiometricEnabledLocal(true);
+          // O passageiro acabou de provar quem é (selfie+senha+cadastro
+          // completo) — não faz sentido exigir o Portão Biométrico de novo
+          // na mesma sessão em que a biometria acabou de ser ativada.
+          confirmBiometricUnlock();
+          await secureStorage.setBiometricPromptSeen();
+        } catch {
+          // Não bloqueia o cadastro — dá pra ativar depois em Configurações → Segurança.
+        }
+      }
+
+      const { pendingCard } = store;
+      if (pendingCard) {
+        try {
+          await passengerRegistrationService.saveCard(pendingCard, store.personal.cpf);
+        } catch {
+          Alert.alert('Cartão não salvo', 'Não foi possível salvar seu cartão agora — você pode adicioná-lo depois em Formas de Pagamento.');
+        }
+      }
+
+      store.reset();
+      // isAuthenticated vira true aqui — AppNavigator troca pra Home sozinho.
+      await refreshUser();
+    } catch (err: any) {
+      setSubmitError(err?.response?.data?.message ?? 'Não foi possível concluir o cadastro. Tente novamente.');
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ScreenBackground>
+      <SafeAreaView style={styles.container}>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <StepHeader current={STEP.TERMS} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
+
+          <Text style={styles.title}>
+            Criar <Text style={styles.titleAccent}>sua conta</Text>
+          </Text>
+          <Text style={styles.section}>Termos e consentimentos</Text>
+
+          <ScrollView style={styles.termsBox} nestedScrollEnabled>
+            <Text style={styles.termsText}>{TERMS_TEXT}</Text>
+          </ScrollView>
+
+          <View style={styles.checkRow}>
+            <Checkbox dark checked={consents.termosUso} onToggle={() => toggle('termosUso')} error={errors.termosUso}>
+              Li e aceito os Termos de Uso
+            </Checkbox>
+          </View>
+          <View style={styles.checkRow}>
+            <Checkbox dark checked={consents.politicaPrivacidade} onToggle={() => toggle('politicaPrivacidade')} error={errors.politicaPrivacidade}>
+              Li e aceito a Política de Privacidade
+            </Checkbox>
+          </View>
+          <View style={styles.checkRow}>
+            <Checkbox dark checked={consents.lgpd} onToggle={() => toggle('lgpd')} error={errors.lgpd}>
+              Autorizo o tratamento dos meus dados pessoais (LGPD)
+            </Checkbox>
+          </View>
+          <View style={styles.checkRow}>
+            <Checkbox dark checked={consents.regrasUso} onToggle={() => toggle('regrasUso')} error={errors.regrasUso}>
+              Li e aceito as Regras de Utilização do Serviço
+            </Checkbox>
+          </View>
+          <View style={styles.checkRow}>
+            <Checkbox dark checked={consents.marketing} onToggle={() => toggle('marketing')}>
+              Aceito receber ofertas e novidades por e-mail/push (opcional)
+            </Checkbox>
+          </View>
+
+          <Text style={styles.referralLabel}>Código de indicação (opcional)</Text>
+          <Input dark value={referralCode}
+            onChangeText={(v) => setReferralCode(v.toUpperCase())}
+            autoCapitalize="characters" placeholder="Ex.: PASS3A8M" />
+
+          {submitError && <Text style={styles.errorText}>{submitError}</Text>}
+
+          <TouchableOpacity
+            style={[styles.btnPrimary, submitting && styles.btnDisabled]}
+            onPress={handleSubmit}
+            disabled={submitting}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.btnText}>{submitting ? 'Criando conta...' : 'Concluir cadastro'}</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    </ScreenBackground>
+  );
+}

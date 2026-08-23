@@ -1,17 +1,28 @@
-import React, { useCallback, useState } from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView,
-} from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { MapType } from 'react-native-maps';
+import * as Location from 'expo-location';
+import { Bell, Siren } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAppStore } from '@store/app.store';
+import { usePassengerStore } from '../store/passenger.store';
+import { passengerService } from '../services/passenger.service';
 import PassengerMenu from './PassengerMenu';
-import HomeMap from './HomeMap';
+import HomeMap, { HomeMapHandle, NearbyDriver } from './HomeMap';
 import BiometricActivationModal from '@modules/auth/biometric/BiometricActivationModal';
 
-// ─── Icon helpers ─────────────────────────────────────────────────────────────
+// Reconsulta os carrinhos próximos a cada 15s enquanto a Home está montada —
+// suficiente pra "sentir" movimento sem martelar o backend (sem polling
+// agressivo, sem websocket dedicado que a infraestrutura ainda não tem).
+const NEARBY_DRIVERS_POLL_MS = 15000;
+
+const MAP_TYPE_CYCLE: MapType[] = ['standard', 'satellite', 'terrain'];
+
+// ─── Icon helpers — mesmo conjunto/estilo de driver/home/HomeScreen.tsx,
+// trocando só os ícones que fazem sentido pro passageiro. ──
 function HamburgerIcon() {
   const { colors } = useTheme();
   return (
@@ -23,25 +34,77 @@ function HamburgerIcon() {
   );
 }
 
-function HeartIcon() {
+function CrosshairIcon() {
   const { colors } = useTheme();
   return (
     <View style={{ width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={{ flexDirection: 'row', marginTop: 2 }}>
-        <View style={{ width: 9, height: 9, borderRadius: 4.5, borderWidth: 2, borderColor: colors.text, marginRight: -2.5 }} />
-        <View style={{ width: 9, height: 9, borderRadius: 4.5, borderWidth: 2, borderColor: colors.text, marginLeft: -2.5 }} />
+      <View style={{ width: 14, height: 14, borderRadius: 7, borderWidth: 1.5, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: colors.text }} />
       </View>
-      <View style={{ width: 0, height: 0, borderLeftWidth: 9, borderRightWidth: 9, borderTopWidth: 9, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: colors.text, marginTop: -3 }} />
+      <View style={{ position: 'absolute', width: 22, height: 1.5, backgroundColor: colors.text }} />
+      <View style={{ position: 'absolute', width: 1.5, height: 22, backgroundColor: colors.text }} />
     </View>
   );
 }
 
-function SearchIcon() {
+// Bússola — "Reorientar Norte" (volta a câmera pro norte-pra-cima tradicional).
+function CompassIcon() {
   const { colors } = useTheme();
   return (
+    <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderBottomWidth: 8, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: colors.pinOrigin, marginBottom: -1 }} />
+      <View style={{ width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 8, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: colors.authTextSecondary, marginTop: -1 }} />
+    </View>
+  );
+}
+
+// Camadas — alterna Padrão/Satélite/Terreno, mesma família visual de
+// driver/home/HomeScreen.tsx MapTypeIcon (dois quadrados sobrepostos).
+function LayersIcon({ active }: { active?: boolean }) {
+  const { colors } = useTheme();
+  const c = active ? colors.turquoise : colors.text;
+  return (
+    <View style={{ width: 22, height: 22 }}>
+      <View style={{ position: 'absolute', top: 1, left: 1, width: 14, height: 14, borderWidth: 1.5, borderColor: c, borderRadius: 3 }} />
+      <View style={{ position: 'absolute', bottom: 1, right: 1, width: 14, height: 14, borderWidth: 1.5, borderColor: c, borderRadius: 3 }} />
+    </View>
+  );
+}
+
+// Trânsito — semáforo (3 pontos empilhados), liga/desliga showsTraffic do
+// MapView — mesmo ícone de driver/home/HomeScreen.tsx TrafficIcon.
+function TrafficIcon({ active }: { active?: boolean }) {
+  const { colors } = useTheme();
+  const border = active ? colors.turquoise : colors.text;
+  return (
+    <View style={{ width: 14, height: 20, borderRadius: 4, borderWidth: 1.5, borderColor: border, alignItems: 'center', justifyContent: 'space-evenly', paddingVertical: 3 }}>
+      <View style={{ width: 4.5, height: 4.5, borderRadius: 2.25, backgroundColor: colors.error }} />
+      <View style={{ width: 4.5, height: 4.5, borderRadius: 2.25, backgroundColor: colors.warning }} />
+      <View style={{ width: 4.5, height: 4.5, borderRadius: 2.25, backgroundColor: colors.success }} />
+    </View>
+  );
+}
+
+function HeartIcon() {
+  const { colors } = useTheme();
+  return (
+    <View style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ flexDirection: 'row', marginTop: 2 }}>
+        <View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: colors.text, marginRight: -2 }} />
+        <View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: colors.text, marginLeft: -2 }} />
+      </View>
+      <View style={{ width: 0, height: 0, borderLeftWidth: 8, borderRightWidth: 8, borderTopWidth: 8, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: colors.text, marginTop: -3 }} />
+    </View>
+  );
+}
+
+function SearchIcon({ color }: { color?: string } = {}) {
+  const { colors } = useTheme();
+  const c = color ?? colors.authTextSecondary;
+  return (
     <View style={{ width: 18, height: 18, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={{ width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: colors.authTextSecondary }} />
-      <View style={{ position: 'absolute', bottom: 0, right: 0, width: 6, height: 2, backgroundColor: colors.authTextSecondary, borderRadius: 1, transform: [{ rotate: '45deg' }] }} />
+      <View style={{ width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: c }} />
+      <View style={{ position: 'absolute', bottom: 0, right: 0, width: 6, height: 2, backgroundColor: c, borderRadius: 1, transform: [{ rotate: '45deg' }] }} />
     </View>
   );
 }
@@ -57,114 +120,7 @@ function PinIcon({ color }: { color: string }) {
   );
 }
 
-function CrosshairIcon() {
-  const { colors } = useTheme();
-  return (
-    <View style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={{ width: 13, height: 13, borderRadius: 6.5, borderWidth: 1.5, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: colors.text }} />
-      </View>
-      <View style={{ position: 'absolute', width: 20, height: 1.5, backgroundColor: colors.text }} />
-      <View style={{ position: 'absolute', width: 1.5, height: 20, backgroundColor: colors.text }} />
-    </View>
-  );
-}
-
-// ─── Quick destination chip ───────────────────────────────────────────────────
-function QuickDest({ icon, label, onPress }: { icon: string; label: string; onPress: () => void }) {
-  const { colors } = useTheme();
-  const qd = StyleSheet.create({
-    chip: { alignItems: 'center', gap: 6 },
-    iconWrap: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.authSurface, borderWidth: 1, borderColor: colors.authBorder, alignItems: 'center', justifyContent: 'center' },
-    iconText: { fontSize: 20 },
-    label: { fontSize: 11, color: colors.authTextSecondary, fontWeight: '500' },
-  });
-  return (
-    <TouchableOpacity style={qd.chip} onPress={onPress} activeOpacity={0.75}>
-      <View style={qd.iconWrap}>
-        <Text style={qd.iconText}>{icon}</Text>
-      </View>
-      <Text style={qd.label}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
-
-// ─── Tab bar button ───────────────────────────────────────────────────────────
-const RECENT_RIDES = [
-  { place: 'Shopping Vale Sul', meta: 'Hoje, 08:40', price: 'R$ 22,50' },
-  { place: 'Hospital Regional', meta: 'Ontem, 17:20', price: 'R$ 18,90' },
-];
-
-function DashboardTile({ label, value, accent }: { label: string; value: string; accent: string }) {
-  const { colors } = useTheme();
-  const tile = StyleSheet.create({
-    wrap: {
-      flex: 1,
-      minHeight: 74,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: colors.authBorder,
-      backgroundColor: colors.authSurface,
-      padding: 12,
-      justifyContent: 'space-between',
-    },
-    dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: accent },
-    label: { fontSize: 11, color: colors.authTextSecondary, fontWeight: '600' },
-    value: { fontSize: 15, color: colors.text, fontWeight: '800' },
-  });
-  return (
-    <View style={tile.wrap} accessibilityRole="summary">
-      <View style={tile.dot} />
-      <Text style={tile.label}>{label}</Text>
-      <Text style={tile.value} numberOfLines={1}>{value}</Text>
-    </View>
-  );
-}
-
-function RidePreview({ place, meta, price }: { place: string; meta: string; price: string }) {
-  const { colors } = useTheme();
-  const row = StyleSheet.create({
-    wrap: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
-    pin: {
-      width: 30, height: 30, borderRadius: 10,
-      backgroundColor: colors.turquoise + '18',
-      borderWidth: 1, borderColor: colors.turquoise + '35',
-      alignItems: 'center', justifyContent: 'center', marginRight: 10,
-    },
-    pinDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.turquoise },
-    body: { flex: 1, minWidth: 0 },
-    place: { fontSize: 13, fontWeight: '700', color: colors.text },
-    meta: { fontSize: 11, color: colors.authTextSecondary, marginTop: 2 },
-    price: { fontSize: 13, fontWeight: '800', color: colors.text, marginLeft: 8 },
-  });
-  return (
-    <View style={row.wrap}>
-      <View style={row.pin}><View style={row.pinDot} /></View>
-      <View style={row.body}>
-        <Text style={row.place} numberOfLines={1}>{place}</Text>
-        <Text style={row.meta}>{meta}</Text>
-      </View>
-      <Text style={row.price}>{price}</Text>
-    </View>
-  );
-}
-
-function TabBtn({ label, active, icon, onPress }: { label: string; active: boolean; icon: React.ReactNode; onPress: () => void }) {
-  const { colors } = useTheme();
-  const tab = StyleSheet.create({
-    btn: { flex: 1, alignItems: 'center', gap: 4 },
-    label: { fontSize: 11, color: colors.authTextSecondary, fontWeight: '500' },
-    labelActive: { color: colors.turquoise, fontWeight: '700' },
-  });
-  return (
-    <TouchableOpacity style={tab.btn} onPress={onPress} activeOpacity={0.75}>
-      {icon}
-      <Text style={[tab.label, active && tab.labelActive]}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
-
-// ─── Styles factory ───────────────────────────────────────────────────────────
+// ─── Styles factory — mesmos tokens/valores de driver/home/HomeScreen.tsx ──
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.mapBg },
@@ -173,14 +129,15 @@ function createStyles(c: ThemeColors) {
     topBar: {
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'space-between',
       paddingHorizontal: 16,
       paddingVertical: 10,
     },
     iconBtn: {
       width: 46, height: 46,
       borderRadius: 23,
-      backgroundColor: 'rgba(8,14,26,0.75)',
-      borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
+      backgroundColor: c.card + 'BF',
+      borderWidth: 1, borderColor: c.cardBorder,
       alignItems: 'center', justifyContent: 'center',
     },
     notifBadge: {
@@ -191,134 +148,83 @@ function createStyles(c: ThemeColors) {
     },
     notifBadgeText: { fontSize: 9, fontWeight: '700', color: c.black },
 
-    fabCrosshair: {
+    // Indicador discreto de disponibilidade — "N motoristas próximos",
+    // logo abaixo da top bar (não disputa espaço com os ícones).
+    availabilityPill: {
+      position: 'absolute',
+      top: 62,
+      left: 16,
+      right: 90,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 12,
+      backgroundColor: c.card + 'BF',
+      borderWidth: 1,
+      borderColor: c.cardBorder,
+      zIndex: 9,
+      alignSelf: 'flex-start',
+    },
+    availabilityDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: c.success, flexShrink: 0 },
+    availabilityText: { fontSize: 11, fontWeight: '600', color: c.authTextSecondary, flexShrink: 1 },
+
+    // Centralizado verticalmente na área do mapa (não mais colado perto do
+    // input do rodapé) — meio caminho entre a top bar e o campo de busca.
+    fabRight: {
       position: 'absolute',
       right: 16,
-      bottom: 340,
+      top: '38%',
+      zIndex: 8,
+    },
+    fabBtn: {
       width: 48, height: 48, borderRadius: 24,
-      backgroundColor: 'rgba(8,14,26,0.88)',
-      borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
+      backgroundColor: c.card + 'E0',
+      borderWidth: 1, borderColor: c.cardBorder,
       alignItems: 'center', justifyContent: 'center',
-      zIndex: 5,
       shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.3, shadowRadius: 8, elevation: 6,
     },
+    fabBtnActive: { borderColor: c.turquoise, backgroundColor: c.turquoise + '22' },
+    // Mesmo tom de emergência da tela SOS do motorista (sosIconWrap/sosBtnText
+    // — c.error translúcido), pra destacar visualmente que é uma ação
+    // diferente dos outros FABs de mapa.
+    fabBtnSos: { borderColor: c.error + '66', backgroundColor: c.error + '18' },
 
-    bottomSheet: {
-      position: 'absolute',
-      bottom: 0, left: 0, right: 0,
+    // Único input da Home — "Para onde vamos?" — mapa fullscreen agora, sem
+    // dashboard/card promocional/histórico fake pra seguir. Pill totalmente
+    // arredondada + badge circular colorido pro ícone de busca, em vez do
+    // retângulo com ícone solto de antes — mais próximo do padrão premium
+    // dos grandes apps de mobilidade.
+    searchWrap: { position: 'absolute', left: 16, right: 16, bottom: 32, zIndex: 6 },
+    searchBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
       backgroundColor: c.authBg,
-      borderTopLeftRadius: 24,
-      borderTopRightRadius: 24,
-      borderTopWidth: 1,
-      borderLeftWidth: 1,
-      borderRightWidth: 1,
+      borderRadius: 30,
+      borderWidth: 1,
       borderColor: c.authBorder,
-      paddingTop: 20,
-      paddingHorizontal: 20,
-      paddingBottom: 0,
-      maxHeight: '72%',
+      paddingLeft: 6,
+      paddingRight: 16,
+      paddingVertical: 6,
+      gap: 10,
       shadowColor: '#000',
-      shadowOffset: { width: 0, height: -6 },
+      shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.35,
       shadowRadius: 16,
       elevation: 12,
     },
-    sheetScroll: { maxHeight: 220 },
-    sheetScrollContent: { paddingBottom: 16 },
-
-    sheetTitle: {
-      fontSize: 20,
-      fontWeight: '700',
-      color: c.text,
-      marginBottom: 14,
-    },
-    greetingRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginBottom: 14,
-      gap: 12,
-    },
-    greetingText: { flex: 1, fontSize: 13, color: c.authTextSecondary, fontWeight: '600' },
-    cityPill: {
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: c.turquoise + '45',
-      backgroundColor: c.turquoise + '12',
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-    },
-    cityText: { fontSize: 11, color: c.turquoise, fontWeight: '800' },
-
-    searchBar: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: c.authSurface,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.authBorder,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
-      marginBottom: 20,
-      gap: 10,
-    },
-    searchPlaceholder: { flex: 1, fontSize: 15, color: c.authPlaceholder },
-    searchPinRight: { marginLeft: 4 },
-
-    quickRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-around',
-      marginBottom: 16,
-    },
-    dashboardGrid: { flexDirection: 'row', gap: 10, marginBottom: 14 },
-    dashboardCard: {
-      backgroundColor: c.authSurface,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.authBorder,
-      paddingHorizontal: 14,
-      marginBottom: 14,
-    },
-    dashboardHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingTop: 14,
-      paddingBottom: 4,
-    },
-    dashboardTitle: { fontSize: 12, fontWeight: '800', color: c.text },
-    dashboardLink: { fontSize: 11, fontWeight: '800', color: c.turquoise },
-    rideDivider: { height: 1, backgroundColor: c.authBorder },
-
-    promoCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      backgroundColor: c.authSurface,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.turquoise + '44',
-      paddingHorizontal: 16,
-      paddingVertical: 12,
-      marginBottom: 16,
-    },
-    promoTitle: { fontSize: 14, fontWeight: '600', color: c.text, marginBottom: 2 },
-    promoCta: { fontSize: 12, color: c.turquoise },
-    promoBadge: {
-      width: 44, height: 44, borderRadius: 22,
-      backgroundColor: c.turquoise + '22',
+    searchIconBadge: {
+      width: 34, height: 34, borderRadius: 17,
+      backgroundColor: c.turquoise,
       alignItems: 'center', justifyContent: 'center',
+      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.4, shadowRadius: 8, elevation: 4,
     },
-
-    tabBar: {
-      flexDirection: 'row',
-      borderTopWidth: 1,
-      borderTopColor: c.authBorder,
-      paddingTop: 10,
-      paddingBottom: 28,
-    },
-    tabDivider: { width: 1, backgroundColor: c.authBorder, marginVertical: 4 },
+    searchTextWrap: { flex: 1, alignItems: 'center' },
+    searchLabel: { fontSize: 10, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 1, textAlign: 'center' },
+    searchPlaceholder: { fontSize: 15, color: c.text, fontWeight: '700', textAlign: 'center' },
   });
 }
 
@@ -326,14 +232,103 @@ function createStyles(c: ThemeColors) {
 export default function HomeScreen() {
   const navigation = useNavigation<any>();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'home' | 'rides'>('home');
+  const [mapType, setMapType] = useState<MapType>('standard');
+  const [trafficOn, setTrafficOn] = useState(false);
   const { colors } = useTheme();
   const styles = createStyles(colors);
-  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const unreadNotifications = useAppStore((s) => s.unreadNotifications);
+  const franchiseCity = useAppStore((s) => s.city);
+  const franchiseState = useAppStore((s) => s.state);
+  const mapRef = useRef<HomeMapHandle>(null);
+
+  // Reabre o menu ao voltar de uma página aberta por ele (setinha/botão
+  // físico) — mesmo padrão de driver/home/HomeScreen.tsx (reabrirMenuAoVoltar).
+  const reabrirMenuAoVoltar = useRef(false);
+  const closeMenu = useCallback(() => {
+    reabrirMenuAoVoltar.current = false;
+    setMenuOpen(false);
+  }, []);
+  const handleMenuNavigate = useCallback(() => {
+    reabrirMenuAoVoltar.current = true;
+    setMenuOpen(false);
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      if (reabrirMenuAoVoltar.current) {
+        reabrirMenuAoVoltar.current = false;
+        setMenuOpen(true);
+      }
+    }, []),
+  );
+
+  // Perfil real do passageiro (nome/foto do autocadastro) — buscado uma vez
+  // por sessão e cacheado no passenger.store, mesmo padrão de driver.store —
+  // o User do AuthContext não guarda foto/dados extras do Passageiro.
+  const passengerProfile = usePassengerStore((s) => s.passengerProfile);
+  const setPassengerProfile = usePassengerStore((s) => s.setPassengerProfile);
+  useEffect(() => {
+    if (passengerProfile) return;
+    passengerService.getMe().then(setPassengerProfile).catch(() => {});
+  }, [passengerProfile, setPassengerProfile]);
+
+  // Centro provisório da cidade da franquia (geocodificada) — pra Home abrir
+  // na área operacional real em vez de coordenadas genéricas, mesmo padrão
+  // de driver/home/HomeScreen.tsx.
+  const [initialCenter, setInitialCenter] = useState<{ latitude: number; longitude: number } | null>(null);
+  useEffect(() => {
+    if (!franchiseCity) return;
+    const address = [franchiseCity, franchiseState, 'Brasil'].filter(Boolean).join(', ');
+    passengerService.geocodeAddress(address).then((coords) => {
+      if (coords) setInitialCenter({ latitude: coords.lat, longitude: coords.lng });
+    }).catch(() => {});
+  }, [franchiseCity, franchiseState]);
+
+  // Posição do GPS pra alimentar o polling de motoristas próximos — mesma
+  // API do Expo Location já usada dentro de HomeMap.tsx; o SO reaproveita a
+  // permissão já concedida, então isto não gera um segundo prompt.
+  const [gpsCoords, setGpsCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const current = await Location.getForegroundPermissionsAsync();
+        if (current.status !== Location.PermissionStatus.GRANTED || cancelled) return;
+        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (!cancelled) setGpsCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+      } catch {
+        // Falha isolada — indicador/estado vazio simplesmente não aparecem
+        // até o próximo ciclo; o mapa em si já trata falha de GPS sozinho.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Motoristas próximos — buscado aqui (Home) e passado como prop pro mapa,
+  // mesmo padrão de driver/home/HomeScreen.tsx (heatmap/geofences): permite
+  // o indicador de disponibilidade e a mensagem de estado vazio usarem os
+  // MESMOS dados que o mapa desenha, sem duplicar a busca.
+  const [nearbyDrivers, setNearbyDrivers] = useState<NearbyDriver[]>([]);
+  const [nearbyLoaded, setNearbyLoaded] = useState(false);
+  useEffect(() => {
+    if (!gpsCoords) return;
+    let cancelled = false;
+    const fetchNearby = () => {
+      passengerService.getNearbyDrivers(gpsCoords.latitude, gpsCoords.longitude)
+        .then((drivers) => { if (!cancelled) { setNearbyDrivers(drivers); setNearbyLoaded(true); } })
+        .catch(() => { if (!cancelled) setNearbyLoaded(true); });
+    };
+    fetchNearby();
+    const interval = setInterval(fetchNearby, NEARBY_DRIVERS_POLL_MS);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [gpsCoords]);
+
+  const cycleMapType = () => {
+    setMapType((t) => MAP_TYPE_CYCLE[(MAP_TYPE_CYCLE.indexOf(t) + 1) % MAP_TYPE_CYCLE.length]);
+  };
 
   return (
     <View style={styles.container}>
-      <HomeMap />
+      <HomeMap ref={mapRef} nearbyDrivers={nearbyDrivers} mapType={mapType} showsTraffic={trafficOn} initialCenter={initialCenter} />
 
       {/* ── Top bar ── */}
       <SafeAreaView edges={['top']} style={styles.topBarWrap}>
@@ -344,139 +339,97 @@ export default function HomeScreen() {
 
           <View style={{ flex: 1 }} />
 
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => navigation.navigate(Routes.PASSENGER_NOTIFICATIONS)}
-            activeOpacity={0.8}
-          >
-            <View style={{ width: 24, height: 24, alignItems: 'center', justifyContent: 'center' }}>
-              <View style={{ width: 16, height: 12, borderTopLeftRadius: 8, borderTopRightRadius: 8, borderWidth: 2, borderBottomWidth: 0, borderColor: colors.text }} />
-              <View style={{ width: 20, height: 2.5, backgroundColor: colors.text, borderRadius: 1 }} />
-              <View style={{ width: 6, height: 6, borderRadius: 3, borderWidth: 1.5, borderColor: colors.text, marginTop: 1.5 }} />
-            </View>
-            <View style={styles.notifBadge}><Text style={styles.notifBadgeText}>3</Text></View>
-          </TouchableOpacity>
+          {/* Grupo puxado pra dentro da borda direita (mais pro centro),
+              não mais colado no canto. */}
+          <View style={{ flexDirection: 'row', marginRight: '18%' }}>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() => navigation.navigate(Routes.PASSENGER_NOTIFICATIONS)}
+              activeOpacity={0.8}
+            >
+              <Bell size={22} color={colors.text} strokeWidth={2} />
+              {unreadNotifications > 0 && (
+                <View style={styles.notifBadge}>
+                  <Text style={styles.notifBadgeText}>{unreadNotifications > 9 ? '9+' : unreadNotifications}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.iconBtn, { marginLeft: 8 }]}
-            onPress={() => navigation.navigate(Routes.PASSENGER_FAVORITES)}
-            activeOpacity={0.8}
-          >
-            <HeartIcon />
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.iconBtn, { marginLeft: 8 }]}
+              onPress={() => navigation.navigate(Routes.PASSENGER_FAVORITES)}
+              activeOpacity={0.8}
+            >
+              <HeartIcon />
+            </TouchableOpacity>
+          </View>
         </View>
+
+        {/* Indicador de disponibilidade — automático, sem botão de
+            mostrar/ocultar motoristas. Só aparece quando há motorista de
+            verdade por perto; sem mensagem de "nenhum encontrado". */}
+        {nearbyLoaded && nearbyDrivers.length > 0 && (
+          <View style={styles.availabilityPill}>
+            <View style={styles.availabilityDot} />
+            <Text style={styles.availabilityText} numberOfLines={1}>
+              {`${nearbyDrivers.length} motorista${nearbyDrivers.length > 1 ? 's' : ''} próximo${nearbyDrivers.length > 1 ? 's' : ''}`}
+            </Text>
+          </View>
+        )}
       </SafeAreaView>
 
-      {/* ── FAB crosshair ── */}
-      <TouchableOpacity style={styles.fabCrosshair} activeOpacity={0.85}>
-        <CrosshairIcon />
-      </TouchableOpacity>
-
-      {/* ── Bottom sheet ── */}
-      <View style={styles.bottomSheet}>
-        <ScrollView
-          style={styles.sheetScroll}
-          contentContainerStyle={styles.sheetScrollContent}
-          showsVerticalScrollIndicator={false}
+      {/* ── FAB buttons (right) — só os 4 que geram valor real pro
+          passageiro: Minha Localização, Reorientar Norte, Camadas, Trânsito. ── */}
+      <View style={styles.fabRight}>
+        <TouchableOpacity style={styles.fabBtn} activeOpacity={0.85} onPress={() => mapRef.current?.recenter()}>
+          <CrosshairIcon />
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.fabBtn, { marginTop: 12 }]} activeOpacity={0.85} onPress={() => mapRef.current?.resetNorth()}>
+          <CompassIcon />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 12 }, mapType !== 'standard' && styles.fabBtnActive]}
+          activeOpacity={0.85}
+          onPress={cycleMapType}
         >
-          <View style={styles.greetingRow}>
-            <Text style={styles.greetingText}>Ola, Ana. Sua cidade selecionada esta pronta.</Text>
-            <View style={styles.cityPill}>
-              <Text style={styles.cityText}>Sao Jose dos Campos</Text>
-            </View>
-          </View>
+          <LayersIcon active={mapType !== 'standard'} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 12 }, trafficOn && styles.fabBtnActive]}
+          activeOpacity={0.85}
+          onPress={() => setTrafficOn((v) => !v)}
+        >
+          <TrafficIcon active={trafficOn} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fabBtn, styles.fabBtnSos, { marginTop: 16 }]}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate(Routes.PASSENGER_SOS)}
+        >
+          <Siren size={20} color={colors.error} />
+        </TouchableOpacity>
+      </View>
 
-          <View style={styles.dashboardGrid}>
-            <DashboardTile label="Gastos do mes" value="R$ 184,30" accent={colors.turquoise} />
-            <DashboardTile label="Enderecos salvos" value="6 locais" accent={colors.avatarPurple} />
-          </View>
-
-          <View style={styles.dashboardCard}>
-            <View style={styles.dashboardHeader}>
-              <Text style={styles.dashboardTitle}>Corridas recentes</Text>
-              <TouchableOpacity onPress={() => navigation.navigate(Routes.PASSENGER_HISTORY)} accessibilityRole="button">
-                <Text style={styles.dashboardLink}>Ver historico</Text>
-              </TouchableOpacity>
-            </View>
-            {RECENT_RIDES.map((ride, index) => (
-              <React.Fragment key={ride.place}>
-                <RidePreview {...ride} />
-                {index < RECENT_RIDES.length - 1 && <View style={styles.rideDivider} />}
-              </React.Fragment>
-            ))}
-          </View>
-        </ScrollView>
-        <Text style={styles.sheetTitle}>Para onde vamos?</Text>
-
+      {/* ── Único input: Para onde vamos? ── */}
+      <SafeAreaView edges={['bottom']} style={styles.searchWrap}>
         <TouchableOpacity
           style={styles.searchBar}
           onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_REQUEST)}
           activeOpacity={0.85}
         >
-          <SearchIcon />
-          <Text style={styles.searchPlaceholder}>Buscar destino...</Text>
-          <View style={styles.searchPinRight}>
-            <PinIcon color={colors.turquoise} />
+          <View style={styles.searchIconBadge}>
+            <SearchIcon color={colors.black} />
           </View>
+          <View style={styles.searchTextWrap}>
+            <Text style={styles.searchLabel}>Destino</Text>
+            <Text style={styles.searchPlaceholder}>Para onde vamos?</Text>
+          </View>
+          <PinIcon color={colors.turquoise} />
         </TouchableOpacity>
+      </SafeAreaView>
 
-        {/* Quick destinations */}
-        <View style={styles.quickRow}>
-          <QuickDest icon="🏠" label="Casa" onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_REQUEST)} />
-          <QuickDest icon="💼" label="Trabalho" onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_REQUEST)} />
-          <QuickDest icon="⭐" label="Favoritos" onPress={() => navigation.navigate(Routes.PASSENGER_FAVORITES)} />
-          <QuickDest icon="🔍" label="Ver mais" onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_REQUEST)} />
-        </View>
-
-        {/* Promo card */}
-        <TouchableOpacity style={styles.promoCard} activeOpacity={0.85}>
-          <View>
-            <Text style={styles.promoTitle}>Promoções disponíveis!</Text>
-            <Text style={styles.promoCta}>Ver cupons  ›</Text>
-          </View>
-          <View style={styles.promoBadge}>
-            <Text style={{ fontSize: 20 }}>🏷</Text>
-          </View>
-        </TouchableOpacity>
-
-        {/* Tab bar */}
-        <View style={styles.tabBar}>
-          <TabBtn
-            label="Início"
-            active={activeTab === 'home'}
-            onPress={() => setActiveTab('home')}
-            icon={
-              <View style={{ width: 22, height: 20, alignItems: 'center', justifyContent: 'flex-end' }}>
-                <View style={{ width: 18, height: 14, borderRadius: 3, borderTopLeftRadius: 0, borderWidth: 2, borderColor: activeTab === 'home' ? colors.turquoise : colors.authTextSecondary, borderBottomWidth: 0 }} />
-                <View style={{ width: 22, height: 3, borderTopLeftRadius: 2, borderTopRightRadius: 2, backgroundColor: activeTab === 'home' ? colors.turquoise : colors.authTextSecondary, marginTop: -1 }} />
-                <View style={{ position: 'absolute', top: 0, left: '50%', marginLeft: -8, width: 0, height: 0, borderLeftWidth: 11, borderRightWidth: 11, borderBottomWidth: 10, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: activeTab === 'home' ? colors.turquoise : colors.authTextSecondary }} />
-              </View>
-            }
-          />
-          <View style={styles.tabDivider} />
-          <TabBtn
-            label="Corridas"
-            active={activeTab === 'rides'}
-            onPress={() => {
-              setActiveTab('rides');
-              navigation.navigate(Routes.PASSENGER_HISTORY);
-            }}
-            icon={
-              <View style={{ width: 22, height: 20, alignItems: 'center', justifyContent: 'center' }}>
-                <View style={{ width: 18, height: 13, borderRadius: 3, borderWidth: 2, borderColor: activeTab === 'rides' ? colors.turquoise : colors.authTextSecondary }} />
-                <View style={{ flexDirection: 'row', justifyContent: 'space-around', width: 14, marginTop: 2 }}>
-                  <View style={{ width: 5, height: 5, borderRadius: 2.5, borderWidth: 2, borderColor: activeTab === 'rides' ? colors.turquoise : colors.authTextSecondary }} />
-                  <View style={{ width: 5, height: 5, borderRadius: 2.5, borderWidth: 2, borderColor: activeTab === 'rides' ? colors.turquoise : colors.authTextSecondary }} />
-                </View>
-              </View>
-            }
-          />
-        </View>
-      </View>
-
-      <PassengerMenu visible={menuOpen} onClose={closeMenu} />
+      <PassengerMenu visible={menuOpen} onClose={closeMenu} onNavigate={handleMenuNavigate} />
       <BiometricActivationModal />
-
     </View>
   );
 }

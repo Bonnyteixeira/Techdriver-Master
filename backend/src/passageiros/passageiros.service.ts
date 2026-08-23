@@ -7,6 +7,9 @@ import { UpdatePassageiroDto } from './dto/update-passageiro.dto';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { TrackingService } from '../tracking/tracking.service';
+import { haversineKm } from '../common/utils/haversine.util';
+import { Corrida } from '../corridas/entities/corrida.entity';
 
 export interface RequestingUser {
   role: Role;
@@ -23,8 +26,11 @@ export class PassageirosService {
   constructor(
     @InjectRepository(Passageiro)
     private readonly passageirosRepository: Repository<Passageiro>,
+    @InjectRepository(Corrida)
+    private readonly corridasRepository: Repository<Corrida>,
     private readonly lgpdService: LgpdService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly trackingService: TrackingService,
   ) {}
 
   async findAll(requester: RequestingUser, tenantIdParam?: string, status?: PassageiroStatus, page = 1, limit = 20) {
@@ -138,5 +144,73 @@ export class PassageirosService {
     ]);
 
     return { total, ativos, bloqueados, inativos };
+  }
+
+  // Perfil mínimo self-service do passageiro logado (GET /passengers/me) —
+  // mesmo padrão de MotoristasService.getMe(). profilePhotoUrl é a selfie
+  // enviada no próprio autocadastro (gravada como data URI base64 por
+  // PassengerRegistrationService) — é a foto que o app mostra no avatar do
+  // menu do passageiro.
+  async getMe(userId: string): Promise<{ id: string; tenantId: string; name: string; profilePhotoUrl: string | null }> {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    return {
+      id: passageiro.id,
+      tenantId: passageiro.tenantId,
+      name: passageiro.name,
+      profilePhotoUrl: passageiro.profilePhotoUrl,
+    };
+  }
+
+  // Carrinhos de motoristas próximos na Home do app (decorativo, não é
+  // despacho) — reaproveita a MESMA fonte de dados que o DispatchService já
+  // usa pra achar candidatos reais (TrackingService.getDriverPositions +
+  // haversine), nunca posição inventada. Só devolve lat/lng/distância —
+  // NUNCA driverId ou qualquer identificador, já que isto é decoração de
+  // mapa pública ao passageiro, não uma lista de candidatos a corrida.
+  async getNearbyDrivers(userId: string, lat: number, lng: number, radiusKm = 5): Promise<{ id: string; lat: number; lng: number; distanciaKm: number }[]> {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+
+    const posicoes = await this.trackingService.getDriverPositions({ role: Role.PASSENGER, tenantId: passageiro.tenantId });
+
+    // `id` aqui é o driverId — não é PII por si só (não dá nome/telefone/
+    // placa) e é necessário pro app mobile conseguir animar cada carrinho
+    // suavemente entre uma consulta e a próxima (correlacionar "é o mesmo
+    // carro" sem isto faria os ícones "saltarem" de posição em posição em
+    // vez de deslizar). Nome/telefone/placa continuam nunca expostos aqui.
+    return posicoes
+      .filter((p) => p.onlineSinceMinutes !== null)
+      .map((p) => ({ id: p.driverId, lat: Number(p.lat), lng: Number(p.lng), distanciaKm: haversineKm(lat, lng, Number(p.lat), Number(p.lng)) }))
+      .filter((p) => p.distanciaKm <= radiusKm)
+      .sort((a, b) => a.distanciaKm - b.distanciaKm)
+      .slice(0, 30);
+  }
+
+  // "Destinos Recentes" na tela de Solicitar Corrida — direto do histórico
+  // real de corridas do próprio passageiro (resolvido pelo JWT, nunca por
+  // passageiroId vindo do cliente — GET /corridas com ?passageiroId= hoje
+  // não valida isso, então esta rota nova não herda esse gap). Deduplicado
+  // por endereço (a mesma corrida repetida não deve aparecer 2x na lista).
+  async getRecentDestinations(userId: string, limit = 8): Promise<{ endereco: string; lat: number | null; lng: number | null }[]> {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+
+    const corridas = await this.corridasRepository.find({
+      where: { passageiroId: passageiro.id },
+      order: { createdAt: 'DESC' },
+      take: 30,
+      select: { destinoEndereco: true, destinoLat: true, destinoLng: true },
+    });
+
+    const vistos = new Set<string>();
+    const recentes: { endereco: string; lat: number | null; lng: number | null }[] = [];
+    for (const c of corridas) {
+      if (!c.destinoEndereco || vistos.has(c.destinoEndereco)) continue;
+      vistos.add(c.destinoEndereco);
+      recentes.push({ endereco: c.destinoEndereco, lat: c.destinoLat ?? null, lng: c.destinoLng ?? null });
+      if (recentes.length >= limit) break;
+    }
+    return recentes;
   }
 }

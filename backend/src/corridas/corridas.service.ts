@@ -1,12 +1,13 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
-import { Corrida, CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
+import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { RideOfferDto } from './dto/ride-offer.dto';
 import { RideAcceptedDto } from './dto/ride-accepted.dto';
+import { RidePassengerViewDto } from './dto/ride-passenger-view.dto';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { User } from '../users/entities/user.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
@@ -31,6 +32,8 @@ import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
 import { OperationalRulesService } from '../operational-rules/operational-rules.service';
 import { SettingsService } from '../settings/settings.service';
 import { MotoristasService } from '../motoristas/motoristas.service';
+import { PaymentsService } from '../payments/payments.service';
+import { PaymentMethod as GatewayPaymentMethod, PaymentStatus as GatewayPaymentStatus } from '../payments/entities/payment.entity';
 
 // Split 2 — estimativa de velocidade média urbana pra converter distância
 // (haversine, sem roteamento real — mesma técnica já usada em
@@ -167,6 +170,7 @@ export class CorridasService {
     private readonly operationalRulesService: OperationalRulesService,
     private readonly settingsService: SettingsService,
     private readonly motoristasService: MotoristasService,
+    private readonly paymentsService: PaymentsService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -588,6 +592,13 @@ export class CorridasService {
     return this.getResumoGanhos(motoristaId, period);
   }
 
+  // Fluxo Confirmação e Pagamento (antes de buscar motorista) — a corrida é
+  // criada aqui, mas o Dispatch Engine só é acionado depois do pagamento
+  // resolvido: Dinheiro/Carteira resolvem na hora (síncrono), Cartão cobra
+  // na hora (síncrono, Asaas), Pix fica pendente até o webhook confirmar
+  // (WebhooksService → iniciarDespachoSeAprovado). Pagamento recusado/saldo
+  // insuficiente cancela a corrida recém-criada em vez de deixá-la solta,
+  // nunca despachada, pra sempre.
   async create(dto: CreateCorridaDto): Promise<Corrida> {
     const corrida = this.corridasRepository.create({
       ...dto,
@@ -595,37 +606,138 @@ export class CorridasService {
     });
     const saved = await this.corridasRepository.save(corrida);
 
-    // Dispatch Engine (P3 — hardening): antes desta chamada, os 6 modelos de
-    // despacho configuráveis (Mais Próximo/Rodízio/Motorista Específico/Leilão/
-    // Prioridade/Híbrido) não tinham nenhum efeito real — toda corrida dependia
-    // de atribuição manual pelo atendimento. Falha aqui não derruba a criação
-    // da corrida (ela continua existindo e disponível pra atribuição manual);
-    // é só o motor de busca automática que não roda.
     try {
-      const ocupados = await this.motoristasOcupados(saved.tenantId);
-      // Split 2 — categoriaId/serviceOptionIds agora chegam ao motor de
-      // despacho: antes disso, DispatchService.resolve() recebia o parâmetro
-      // mas create() nunca passava — matchDriverCategories()/matchDriverServices()
-      // nunca filtravam nada de verdade num pedido real.
-      const { metodo, convocados } = await this.dispatchService.resolve({
-        tenantId: saved.tenantId,
-        origemLat: saved.origemLat,
-        origemLng: saved.origemLng,
-        categoriaId: saved.categoriaId,
-        serviceOptionIds: saved.serviceOptionIds,
-        ocupados,
-      });
-      await this.corridasRepository.update(saved.id, {
-        status: convocados.length > 0 ? CorridaStatus.BUSCANDO_MOTORISTA : saved.status,
-        metodoDespacho: metodo,
-        motoristasConvocados: convocados,
-      });
-      await this.notificarMotoristasConvocados(saved.id, saved.tenantId, convocados);
+      switch (dto.pagamentoMetodo) {
+        case PagamentoMetodo.CARTEIRA_DIGITAL: {
+          const valor = await this.valorEstimadoParaCobranca(saved);
+          await this.walletsService.bloquearSaldoInterno(dto.passageiroId, valor, `Reserva da corrida ${saved.id}`);
+          await this.corridasRepository.update(saved.id, { pagamentoStatus: PagamentoStatus.APROVADO, carteiraReservaValor: valor });
+          await this.iniciarDespacho(await this.findOne(saved.id));
+          break;
+        }
+        case PagamentoMetodo.CARTAO_CREDITO:
+        case PagamentoMetodo.CARTAO_DEBITO: {
+          const valor = await this.valorEstimadoParaCobranca(saved);
+          const method = dto.pagamentoMetodo === PagamentoMetodo.CARTAO_CREDITO ? GatewayPaymentMethod.CARTAO_CREDITO : GatewayPaymentMethod.CARTAO_DEBITO;
+          const payment = await this.paymentsService.create({
+            rideId: saved.id, tenantId: saved.tenantId, passengerId: saved.passageiroId, amount: valor, method,
+          });
+          if (payment.status !== GatewayPaymentStatus.APROVADO) {
+            await this.corridasRepository.update(saved.id, { pagamentoStatus: PagamentoStatus.RECUSADO });
+            throw new BadRequestException('Pagamento recusado pelo cartão. Tente outro cartão ou forma de pagamento.');
+          }
+          await this.corridasRepository.update(saved.id, { pagamentoStatus: PagamentoStatus.APROVADO });
+          await this.iniciarDespacho(await this.findOne(saved.id));
+          break;
+        }
+        case PagamentoMetodo.PIX: {
+          const valor = await this.valorEstimadoParaCobranca(saved);
+          await this.paymentsService.create({
+            rideId: saved.id, tenantId: saved.tenantId, passengerId: saved.passageiroId, amount: valor, method: GatewayPaymentMethod.PIX,
+          });
+          // Fica pendente de propósito — o app mostra o QR e aguarda; o
+          // Dispatch Engine só roda quando o webhook confirmar o pagamento
+          // (ver WebhooksService.tentarConciliarPagamentoCorrida).
+          break;
+        }
+        default:
+          // DINHEIRO (ou sem método informado — legado/atribuição manual)
+          await this.iniciarDespacho(saved);
+      }
     } catch (err) {
-      this.logger.warn(`Dispatch falhou pra corrida ${saved.id}, seguindo disponível pra atribuição manual: ${(err as Error).message}`);
+      if (err instanceof BadRequestException) {
+        await this.corridasRepository.update(saved.id, {
+          status: CorridaStatus.CANCELADA,
+          cancelamentoMotivo: CancelamentoMotivo.PROBLEMA_TECNICO,
+          cancelamentoDescricao: (err as Error).message,
+          canceladoAt: new Date(),
+        });
+        throw err;
+      }
+      this.logger.warn(`Falha ao processar pagamento/despacho da corrida ${saved.id}: ${(err as Error).message}`);
     }
 
     return this.findOne(saved.id);
+  }
+
+  // Valor usado pra cobrar/reservar na confirmação — sempre recalculado no
+  // servidor com a mesma fórmula real da estimativa pré-corrida
+  // (estimarCorrida/calcularTarifaPorDistancia), nunca um valor mandado pelo
+  // cliente. Pode diferir do valor final (finalizar() usa distância real
+  // reportada pelo motorista) — ver capturarReservaCarteira/gap documentado
+  // pra cartão.
+  private async valorEstimadoParaCobranca(corrida: Corrida): Promise<number> {
+    if (corrida.origemLat == null || corrida.origemLng == null || corrida.destinoLat == null || corrida.destinoLng == null) {
+      throw new BadRequestException('Origem e destino com coordenadas são obrigatórios pra processar o pagamento desta corrida.');
+    }
+    const estimativa = await this.estimarCorrida({
+      tenantId: corrida.tenantId,
+      origemLat: Number(corrida.origemLat), origemLng: Number(corrida.origemLng),
+      destinoLat: Number(corrida.destinoLat), destinoLng: Number(corrida.destinoLng),
+      paradas: (corrida.paradas ?? []).map((p) => ({ lat: p.lat, lng: p.lng })),
+      categoriaId: corrida.categoriaId ?? undefined,
+      serviceOptionIds: corrida.serviceOptionIds ?? undefined,
+    });
+    return estimativa.total;
+  }
+
+  // Dispatch Engine (P3 — hardening): antes desta chamada, os 6 modelos de
+  // despacho configuráveis (Mais Próximo/Rodízio/Motorista Específico/Leilão/
+  // Prioridade/Híbrido) não tinham nenhum efeito real — toda corrida dependia
+  // de atribuição manual pelo atendimento. Falha aqui não derruba a corrida
+  // (ela continua existindo e disponível pra atribuição manual); é só o
+  // motor de busca automática que não roda. Extraído de create() pra também
+  // ser chamado depois da confirmação de pagamento assíncrona (Pix).
+  private async iniciarDespacho(corrida: Corrida): Promise<void> {
+    try {
+      const ocupados = await this.motoristasOcupados(corrida.tenantId);
+      const { metodo, convocados } = await this.dispatchService.resolve({
+        tenantId: corrida.tenantId,
+        origemLat: corrida.origemLat,
+        origemLng: corrida.origemLng,
+        categoriaId: corrida.categoriaId,
+        serviceOptionIds: corrida.serviceOptionIds,
+        ocupados,
+      });
+      await this.corridasRepository.update(corrida.id, {
+        status: convocados.length > 0 ? CorridaStatus.BUSCANDO_MOTORISTA : corrida.status,
+        metodoDespacho: metodo,
+        motoristasConvocados: convocados,
+      });
+      await this.notificarMotoristasConvocados(corrida.id, corrida.tenantId, convocados);
+    } catch (err) {
+      this.logger.warn(`Dispatch falhou pra corrida ${corrida.id}, seguindo disponível pra atribuição manual: ${(err as Error).message}`);
+    }
+  }
+
+  // Chamado só por WebhooksService quando o Payment de uma corrida com Pix
+  // pendente é confirmado — nunca por um endpoint direto (confirmação de
+  // pagamento é sempre gatilho do gateway). Idempotente: corrida que já saiu
+  // de SOLICITADA (já despachada, cancelada etc.) é no-op.
+  async iniciarDespachoSeAprovado(rideId: string): Promise<void> {
+    const corrida = await this.corridasRepository.findOne({ where: { id: rideId } });
+    if (!corrida || corrida.status !== CorridaStatus.SOLICITADA || corrida.pagamentoStatus === PagamentoStatus.APROVADO) return;
+    await this.corridasRepository.update(rideId, { pagamentoStatus: PagamentoStatus.APROVADO });
+    await this.iniciarDespacho(await this.findOne(rideId));
+  }
+
+  // Reversão do pagamento no cancelamento — chamado por cancelar() abaixo,
+  // best-effort (nunca impede o cancelamento em si de acontecer).
+  private async reverterPagamento(corrida: Corrida): Promise<void> {
+    switch (corrida.pagamentoMetodo) {
+      case PagamentoMetodo.CARTEIRA_DIGITAL:
+        if (corrida.carteiraReservaValor) {
+          await this.walletsService.liberarSaldoInterno(corrida.passageiroId, Number(corrida.carteiraReservaValor), `Corrida ${corrida.id} cancelada`);
+        }
+        break;
+      case PagamentoMetodo.CARTAO_CREDITO:
+      case PagamentoMetodo.CARTAO_DEBITO:
+      case PagamentoMetodo.PIX:
+        await this.paymentsService.reverterPorCancelamentoCorrida(corrida.id);
+        break;
+      default:
+        break; // DINHEIRO — nada pra reverter
+    }
   }
 
   // BR-SOUND-003/008 (Central de Som de Notificação): antes disto, um
@@ -920,6 +1032,30 @@ export class CorridasService {
       );
     }
 
+    // Captura da reserva da Carteira (Confirmação e Pagamento reservou
+    // carteiraReservaValor na criação, via bloquearSaldoInterno — nunca
+    // capturou de vez antes da corrida). Libera a reserva inteira de volta
+    // pro saldo disponível e só então debita o valor FINAL real (pode
+    // diferir do estimado reservado) — se o final for maior que a reserva,
+    // debitSettlement só terá sucesso se o saldo total (já com a reserva
+    // liberada) cobrir a diferença. Best-effort/não-bloqueante, mesma
+    // filosofia de liquidarRepasses acima: a corrida já foi marcada
+    // FINALIZADA antes disso, uma falha de saldo insuficiente não desfaz a
+    // corrida, fica visível no log pra cobrança manual/reconciliação.
+    if (corrida.pagamentoMetodo === PagamentoMetodo.CARTEIRA_DIGITAL) {
+      void (async () => {
+        if (corrida.carteiraReservaValor) {
+          await this.walletsService.liberarSaldoInterno(corrida.passageiroId, Number(corrida.carteiraReservaValor), `Captura da corrida ${corrida.id}`);
+        }
+        await this.walletsService.debitSettlement({
+          ownerId: corrida.passageiroId, tenantId: corrida.tenantId, amount: valorFinal,
+          referenceId: corrida.id, description: `Pagamento da corrida ${corrida.id} via Carteira`,
+        });
+      })().catch((err) =>
+        this.logger.warn(`Captura de carteira falhou pra corrida ${id}: ${(err as Error).message}`),
+      );
+    }
+
     void this.rideEventsService.registrar({
       rideId: id, tenantId: corrida.tenantId, event: 'RIDE_COMPLETED',
       metadata: { valorTotal: valorFinal, valorMotorista, comissaoPlataforma, distanciaKm, duracaoMinutos },
@@ -1014,6 +1150,12 @@ export class CorridasService {
       rideId: id, tenantId: corrida.tenantId, event: 'RIDE_CANCELLED',
       metadata: { motivo, descricao: descricao ?? null },
     });
+    // Reversão do pagamento (libera reserva da Carteira / estorna cartão já
+    // cobrado / cancela cobrança Pix pendente) — best-effort, nunca desfaz o
+    // cancelamento já persistido acima se a reversão falhar.
+    void this.reverterPagamento(corrida).catch((err) =>
+      this.logger.warn(`Reversão de pagamento falhou pra corrida ${id}: ${(err as Error).message}`),
+    );
     // Motorista já sabia se foi ele quem cancelou (MOTORISTA_CANCELOU) — só
     // notifica quando a corrida tinha motorista designado e o cancelamento
     // veio de outra origem (passageiro, timeout, etc.).
@@ -1085,22 +1227,29 @@ export class CorridasService {
   // reta (haversine) — não existe roteamento real (Google Directions) no
   // backend hoje; tempo deriva de uma velocidade média urbana fixa (ver
   // VELOCIDADE_MEDIA_URBANA_KMH), nunca um valor "exato" fabricado.
-  private async calcularCorridaFinanceiro(corrida: Corrida, motoristaId: string) {
-    const [categoria, servicosSolicitados, posicoes] = await Promise.all([
-      corrida.categoriaId ? this.serviceCategoriesRepository.findOne({ where: { id: corrida.categoriaId } }) : Promise.resolve(null),
-      corrida.serviceOptionIds?.length ? this.customServicesRepository.find({ where: { id: In(corrida.serviceOptionIds) } }) : Promise.resolve([]),
-      this.trackingService.getDriverPositions({ role: Role.MASTER_ADMIN, tenantId: undefined }, corrida.tenantId),
+  // Extraído de calcularCorridaFinanceiro (Split 2, comentário abaixo) — a
+  // MESMA fórmula (tarifa base via PricingRulesService com fallback pra
+  // ServiceCategory, Tarifas Dinâmicas, soma de serviços personalizados),
+  // agora reaproveitável por qualquer chamador que já tenha
+  // distância/tempo em mãos: tanto a oferta pendente do motorista (abaixo)
+  // quanto a nova estimativa pré-corrida do passageiro (estimarCorrida).
+  // Nunca duplica a regra — as duas telas sempre concordam no mesmo cálculo.
+  private async calcularTarifaPorDistancia(
+    tenantId: string, distanciaKm: number, tempoMin: number,
+    categoriaId: string | null, serviceOptionIds: string[] | null | undefined,
+  ) {
+    const [categoria, servicosEncontrados] = await Promise.all([
+      categoriaId ? this.serviceCategoriesRepository.findOne({ where: { id: categoriaId } }) : Promise.resolve(null),
+      serviceOptionIds?.length ? this.customServicesRepository.find({ where: { id: In(serviceOptionIds) } }) : Promise.resolve([]),
     ]);
 
-    const posicaoMotorista = posicoes.find((p) => p.driverId === motoristaId);
-    const distanciaEmbarqueKm = posicaoMotorista && corrida.origemLat != null && corrida.origemLng != null
-      ? +haversineKm(Number(posicaoMotorista.lat), Number(posicaoMotorista.lng), Number(corrida.origemLat), Number(corrida.origemLng)).toFixed(1)
-      : 0;
-    const distanciaCorridaKm = corrida.origemLat != null && corrida.origemLng != null && corrida.destinoLat != null && corrida.destinoLng != null
-      ? +haversineKm(Number(corrida.origemLat), Number(corrida.origemLng), Number(corrida.destinoLat), Number(corrida.destinoLng)).toFixed(1)
-      : 0;
-    const tempoEmbarqueMin = kmParaMinutos(distanciaEmbarqueKm);
-    const tempoCorridaMin = kmParaMinutos(distanciaCorridaKm);
+    // Incompatibilidade validada no servidor (BR-RIDE-025): um serviço com
+    // categoriaId próprio só é aplicado/cobrado se bater com a categoria
+    // pedida — nunca confia que o app já filtrou certo do lado do cliente.
+    // Sem categoriaId no serviço = disponível pra qualquer categoria.
+    const servicosSolicitados = servicosEncontrados.filter(
+      (s) => !s.categoriaId || s.categoriaId === categoriaId,
+    );
 
     const totalServicos = +servicosSolicitados
       .reduce((acc, s) => acc + Number((s.config?.precificacao as { valor?: number } | undefined)?.valor ?? 0), 0)
@@ -1113,21 +1262,79 @@ export class CorridasService {
     // de tarifa; não é uma segunda engine concorrente, é o mesmo formato de
     // conta (base + km + minuto, piso no valor mínimo) com outra fonte de
     // configuração quando a primeira não existe.
-    const tarifaBaseCalculada = await this.pricingRulesService.calculateFare(corrida.tenantId, distanciaCorridaKm, tempoCorridaMin);
+    const tarifaBaseCalculada = await this.pricingRulesService.calculateFare(tenantId, distanciaKm, tempoMin);
     const tarifaBase = tarifaBaseCalculada ?? (categoria
       ? +Math.max(
-        Number(categoria.baseFare) + distanciaCorridaKm * Number(categoria.pricePerKm) + tempoCorridaMin * Number(categoria.pricePerMinute),
+        Number(categoria.baseFare) + distanciaKm * Number(categoria.pricePerKm) + tempoMin * Number(categoria.pricePerMinute),
         Number(categoria.minimumFare),
       ).toFixed(2)
       : 0);
-    const acrescimoPercentual = await this.dynamicFaresService.calcularAcrescimoTotal(corrida.tenantId, new Date(), corrida.categoriaId);
+    const acrescimoPercentual = await this.dynamicFaresService.calcularAcrescimoTotal(tenantId, new Date(), categoriaId);
     const taxasAdicionais = +(tarifaBase * (acrescimoPercentual / 100)).toFixed(2);
     const total = +(tarifaBase + taxasAdicionais + totalServicos).toFixed(2);
+
+    return { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total, acrescimoPercentual };
+  }
+
+  // Split 2 (Card 01) / Card 02 — cálculo de distâncias/tarifa comum às duas
+  // telas do motorista (oferta pendente e corrida já aceita): mesma fonte de
+  // verdade, pra nunca o valor mudar entre o que o motorista viu ao aceitar e
+  // o que vê depois de aceito. Distâncias/tempos são ESTIMATIVAS em linha
+  // reta (haversine) — não existe roteamento real (Google Directions) no
+  // backend hoje; tempo deriva de uma velocidade média urbana fixa (ver
+  // VELOCIDADE_MEDIA_URBANA_KMH), nunca um valor "exato" fabricado.
+  private async calcularCorridaFinanceiro(corrida: Corrida, motoristaId: string) {
+    const posicoes = await this.trackingService.getDriverPositions({ role: Role.MASTER_ADMIN, tenantId: undefined }, corrida.tenantId);
+
+    const posicaoMotorista = posicoes.find((p) => p.driverId === motoristaId);
+    const distanciaEmbarqueKm = posicaoMotorista && corrida.origemLat != null && corrida.origemLng != null
+      ? +haversineKm(Number(posicaoMotorista.lat), Number(posicaoMotorista.lng), Number(corrida.origemLat), Number(corrida.origemLng)).toFixed(1)
+      : 0;
+    const distanciaCorridaKm = corrida.origemLat != null && corrida.origemLng != null && corrida.destinoLat != null && corrida.destinoLng != null
+      ? +haversineKm(Number(corrida.origemLat), Number(corrida.origemLng), Number(corrida.destinoLat), Number(corrida.destinoLng)).toFixed(1)
+      : 0;
+    const tempoEmbarqueMin = kmParaMinutos(distanciaEmbarqueKm);
+    const tempoCorridaMin = kmParaMinutos(distanciaCorridaKm);
+
+    const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total } =
+      await this.calcularTarifaPorDistancia(corrida.tenantId, distanciaCorridaKm, tempoCorridaMin, corrida.categoriaId, corrida.serviceOptionIds);
 
     return {
       categoria, servicosSolicitados, posicaoMotorista,
       distanciaEmbarqueKm, tempoEmbarqueMin, distanciaCorridaKm, tempoCorridaMin,
       tarifaBase, totalServicos, taxasAdicionais, total,
+    };
+  }
+
+  // Tela de Solicitar Corrida (app passageiro) — estimativa ANTES de criar a
+  // corrida (BR-RIDE-024: recalculada a cada mudança de categoria/serviços).
+  // Reaproveita a MESMA fórmula real de tarifa (calcularTarifaPorDistancia)
+  // — nunca um cálculo local/paralelo no app. Distância em linha reta
+  // (mesmo raciocínio/limite documentado acima), somando cada trecho quando
+  // há paradas intermediárias (origem→parada1→...→destino) — sem isso, uma
+  // corrida com paradas cotaria como se elas não existissem.
+  async estimarCorrida(params: {
+    tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
+    paradas?: { lat: number; lng: number }[]; categoriaId?: string; serviceOptionIds?: string[];
+  }) {
+    const pontos = [
+      { lat: params.origemLat, lng: params.origemLng },
+      ...(params.paradas ?? []),
+      { lat: params.destinoLat, lng: params.destinoLng },
+    ];
+    let distanciaKm = 0;
+    for (let i = 0; i < pontos.length - 1; i++) {
+      distanciaKm += haversineKm(pontos[i].lat, pontos[i].lng, pontos[i + 1].lat, pontos[i + 1].lng);
+    }
+    distanciaKm = +distanciaKm.toFixed(1);
+    const tempoMin = kmParaMinutos(distanciaKm);
+
+    const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total, acrescimoPercentual } =
+      await this.calcularTarifaPorDistancia(params.tenantId, distanciaKm, tempoMin, params.categoriaId ?? null, params.serviceOptionIds);
+
+    return {
+      distanciaKm, tempoMin, categoria, servicosSolicitados,
+      tarifaBase, totalServicos, taxasAdicionais, acrescimoPercentual, total,
     };
   }
 
@@ -1315,6 +1522,81 @@ export class CorridasService {
         concluidaAt: p.concluidaAt ?? null,
       })),
       metricas: { distanciaEmbarqueKm, tempoEmbarqueMin, distanciaCorridaKm, tempoCorridaMin },
+      financeiro: { tarifaBase, servicosPersonalizados: totalServicos, taxasAdicionais, total },
+    };
+  }
+
+  // RideActiveScreen (app passageiro) — GET /corridas/:id/motorista. Espelha
+  // getCorridaAceita() acima na direção contrária: resolve o passageiro pelo
+  // JWT (nunca confia em passageiroId vindo do cliente), confirma que a
+  // corrida pedida é dele mesmo, e devolve só os campos seguros do
+  // motorista/veículo (nunca CNH, endereço, documentos). Reaproveita
+  // calcularCorridaFinanceiro — mesma fórmula real usada no card do
+  // motorista, nunca um valor recalculado à parte.
+  async getCorridaComoPassageiro(corridaId: string, userId: string): Promise<RidePassengerViewDto> {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new ForbiddenException('Usuário autenticado não corresponde a um passageiro');
+
+    const corrida = await this.corridasRepository.findOne({ where: { id: corridaId } });
+    if (!corrida) throw new NotFoundException('Corrida não encontrada');
+    if (corrida.passageiroId !== passageiro.id) {
+      throw new ForbiddenException('Esta corrida não pertence ao passageiro autenticado');
+    }
+    if (!corrida.motoristaId) {
+      throw new BadRequestException('Corrida ainda não tem motorista atribuído');
+    }
+
+    const [motorista, veiculo] = await Promise.all([
+      this.motoristasRepository.findOne({ where: { id: corrida.motoristaId } }),
+      corrida.veiculoId ? this.veiculosRepository.findOne({ where: { id: corrida.veiculoId } }) : Promise.resolve(null),
+    ]);
+    if (!motorista) throw new NotFoundException('Motorista da corrida não encontrado');
+
+    const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total } =
+      await this.calcularCorridaFinanceiro(corrida, motorista.id);
+
+    return {
+      corridaId: corrida.id,
+      tenantId: corrida.tenantId,
+      status: corrida.status,
+      aceitoAt: corrida.aceitoAt ? corrida.aceitoAt.toISOString() : null,
+      arrivedAt: corrida.arrivedAt ? corrida.arrivedAt.toISOString() : null,
+      waitingStartedAt: corrida.waitingStartedAt ? corrida.waitingStartedAt.toISOString() : null,
+      destinoReadyAt: corrida.destinoReadyAt ? corrida.destinoReadyAt.toISOString() : null,
+      motorista: {
+        id: motorista.id,
+        name: motorista.name,
+        fotoUrl: motorista.profilePhotoUrl ?? null,
+        rating: Number(motorista.rating),
+        totalRides: motorista.totalRides,
+        phone: motorista.phone ?? null,
+      },
+      veiculo: veiculo ? {
+        id: veiculo.id, marca: veiculo.marca, modelo: veiculo.modelo, cor: veiculo.cor, placa: veiculo.placa,
+        fotoUrl: veiculo.fotoUrl ?? null,
+      } : null,
+      categoria: categoria
+        ? { id: categoria.id, name: categoria.name, iconUrl: categoria.iconUrl ?? null }
+        : { id: '', name: 'Não especificada', iconUrl: null },
+      servicos: servicosSolicitados.map((s) => ({
+        id: s.id,
+        nome: s.nome,
+        icone: s.icone,
+        valorAdicional: Number((s.config?.precificacao as { valor?: number } | undefined)?.valor ?? 0),
+      })),
+      origemEndereco: corrida.origemEndereco,
+      origemLat: corrida.origemLat != null ? Number(corrida.origemLat) : null,
+      origemLng: corrida.origemLng != null ? Number(corrida.origemLng) : null,
+      destinoEndereco: corrida.destinoEndereco,
+      destinoLat: corrida.destinoLat != null ? Number(corrida.destinoLat) : null,
+      destinoLng: corrida.destinoLng != null ? Number(corrida.destinoLng) : null,
+      paradas: (corrida.paradas ?? []).map((p) => ({
+        endereco: p.endereco,
+        lat: p.lat ?? null,
+        lng: p.lng ?? null,
+        chegadaAt: p.chegadaAt ?? null,
+        concluidaAt: p.concluidaAt ?? null,
+      })),
       financeiro: { tarifaBase, servicosPersonalizados: totalServicos, taxasAdicionais, total },
     };
   }

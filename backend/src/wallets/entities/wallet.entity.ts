@@ -3,6 +3,10 @@ import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateCol
 export enum WalletOwnerType {
   DRIVER = 'DRIVER',
   TENANT = 'TENANT',
+  // Carteira do passageiro (Gestão Operacional → app passageiro) — saldo
+  // recarregado via Pix real (WalletTopup) e debitado como forma de
+  // pagamento na corrida (ver Corrida.PagamentoMetodo.CARTEIRA_DIGITAL).
+  PASSENGER = 'PASSENGER',
 }
 
 @Entity('wallets')

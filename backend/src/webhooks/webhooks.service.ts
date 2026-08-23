@@ -6,6 +6,8 @@ import { Setting } from '../settings/entities/setting.entity';
 import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
 import { PaymentRouterService } from '../payment-providers/payment-router.service';
 import { PaymentsService } from '../payments/payments.service';
+import { WalletsService } from '../wallets/wallets.service';
+import { CorridasService } from '../corridas/corridas.service';
 
 export const GATEWAY_LAST_WEBHOOK_KEY = 'GATEWAY_LAST_WEBHOOK_ASAAS';
 
@@ -32,6 +34,8 @@ export class WebhooksService {
     private readonly providerRegistry: PaymentProviderRegistry,
     private readonly paymentRouterService: PaymentRouterService,
     private readonly paymentsService: PaymentsService,
+    private readonly walletsService: WalletsService,
+    private readonly corridasService: CorridasService,
   ) {}
 
   // Escrita interna do sistema (disparada pelo próprio Asaas, não por um
@@ -62,7 +66,8 @@ export class WebhooksService {
       : await this.paymentRepo.findOne({ where: { asaasPaymentId: asaasId } });
 
     if (!payment) {
-      this.logger.warn(`Pagamento não encontrado para Asaas ID: ${asaasId}`);
+      const conciliou = await this.tentarConciliarWalletTopup(externalReference, asaasId, status);
+      if (!conciliou) this.logger.warn(`Pagamento não encontrado para Asaas ID: ${asaasId}`);
       return;
     }
 
@@ -87,8 +92,35 @@ export class WebhooksService {
       // motorista/franquia nunca é creditada.
       if (newStatus === PaymentStatus.APROVADO) {
         await this.paymentsService.settleIfApproved(payment.id);
+        // Fluxo Confirmação e Pagamento — Pix de corrida confirmado: dispara
+        // o Dispatch Engine agora (a corrida ficou parada em SOLICITADA sem
+        // buscar motorista até este momento, ver CorridasService.create()).
+        // No-op se não for uma corrida aguardando pagamento (idempotente).
+        await this.corridasService.iniciarDespachoSeAprovado(payment.rideId);
       }
     }
+  }
+
+  // Reconciliação de recarga de carteira do passageiro (WalletTopup) — só
+  // entra aqui quando o externalReference/externalId do webhook não bate
+  // com nenhum Payment (recarga de carteira nunca cria um Payment, é um
+  // fluxo próprio, ver WalletsService.criarRecargaPix). Puramente aditivo:
+  // não muda nada do caminho de Payment já existente acima.
+  private readonly asaasStatusAprovado = new Set(['CONFIRMED', 'RECEIVED', 'PAYMENT_APPROVED']);
+
+  private async tentarConciliarWalletTopup(externalReference: string | undefined, asaasId: string, status: string): Promise<boolean> {
+    if (!this.asaasStatusAprovado.has(status)) return false;
+    return this.tentarConciliarWalletTopupPorId(externalReference, asaasId);
+  }
+
+  private async tentarConciliarWalletTopupPorId(externalReference: string | undefined, externalId: string): Promise<boolean> {
+    const topup = externalReference
+      ? await this.walletsService.findTopupByExternalReference(externalReference)
+      : await this.walletsService.findTopupByExternalId(externalId);
+    if (!topup) return false;
+    await this.walletsService.confirmarRecargaPix(topup.id);
+    this.logger.log(`Recarga de carteira ${topup.id} confirmada via webhook`);
+    return true;
   }
 
   // Arquitetura multi-gateway: URL de callback embute qual tenant_payment_provider
@@ -129,7 +161,9 @@ export class WebhooksService {
       : await this.paymentRepo.findOne({ where: { externalId: result.externalId } });
 
     if (!payment) {
-      this.logger.warn(`Pagamento não encontrado para o callback do gateway ${provider.fornecedor} (${provider.nome}) — external id ${result.externalId}`);
+      const conciliou = result.status === 'APROVADO'
+        && await this.tentarConciliarWalletTopupPorId(result.externalReference, result.externalId);
+      if (!conciliou) this.logger.warn(`Pagamento não encontrado para o callback do gateway ${provider.fornecedor} (${provider.nome}) — external id ${result.externalId}`);
       return;
     }
 
@@ -138,6 +172,7 @@ export class WebhooksService {
       this.logger.log(`Pagamento ${payment.id} → ${result.status} (via ${provider.fornecedor})`);
       if (result.status === PaymentStatus.APROVADO) {
         await this.paymentsService.settleIfApproved(payment.id);
+        await this.corridasService.iniciarDespachoSeAprovado(payment.rideId);
       }
     }
   }

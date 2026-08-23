@@ -23,6 +23,19 @@ export interface GasStation {
   openNow: boolean | null;
 }
 
+export interface PlaceSuggestion {
+  placeId: string;
+  mainText: string;
+  secondaryText: string | null;
+}
+
+export interface PlaceDetails {
+  placeId: string;
+  formattedAddress: string;
+  lat: number;
+  lng: number;
+}
+
 @Injectable()
 export class MapsService {
   private readonly logger = new Logger(MapsService.name);
@@ -92,6 +105,24 @@ export class MapsService {
     }
   }
 
+  // Geocoding reverso (lat/lng → endereço) — "Saindo de" na tela de
+  // Solicitar Corrida (app passageiro), preenchido automaticamente a partir
+  // do GPS real, nunca um texto genérico tipo "Sua localização atual".
+  async reverseGeocode(lat: number, lng: number): Promise<GeocodeResult | null> {
+    const apiKey = await this.resolveApiKey();
+    if (!apiKey) return null;
+    try {
+      const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${apiKey}&language=pt-BR`;
+      const res = await fetch(url);
+      const data = await res.json() as any;
+      if (data.status !== 'OK' || !data.results?.length) return null;
+      return { lat, lng, formattedAddress: data.results[0].formatted_address };
+    } catch (err) {
+      this.logger.error('Reverse geocode error:', err.message);
+      return null;
+    }
+  }
+
   // Roads API (Speed Limits) — cobertura de dados é histórica/restrita a poucos
   // países (majoritariamente EUA); fora dessa cobertura a API responde vazio,
   // não erro — aqui isso vira null e o app simplesmente não mostra limite,
@@ -138,6 +169,73 @@ export class MapsService {
     } catch (err) {
       this.logger.error('Places API nearbysearch error:', err.message);
       return [];
+    }
+  }
+
+  // Places Autocomplete — tela de Solicitar Corrida (busca de destino).
+  // Usa a Places API "clássica" (place/autocomplete/json) de propósito, não
+  // a "Places API (New)" — a New é um produto separado na Google Cloud
+  // (precisa ser habilitado à parte, mesmo com a clássica já ativa; achado
+  // real ao testar em produção). `sessiontoken` agrupa autocomplete+details
+  // numa única sessão faturável (recomendação do Google); `lat/lng` viram
+  // location+radius (prioriza resultados perto do passageiro, sem
+  // restringir a busca só a essa área). Sem fallback — sem chave/sem cota,
+  // volta lista vazia (mesmo espírito de getNearbyGasStations acima).
+  async placesAutocomplete(input: string, sessionToken: string, lat?: number, lng?: number): Promise<PlaceSuggestion[]> {
+    const apiKey = await this.resolveApiKey();
+    if (!apiKey || !input.trim()) return [];
+    try {
+      const params = new URLSearchParams({
+        input, key: apiKey, language: 'pt-BR', components: 'country:br', sessiontoken: sessionToken,
+      });
+      if (lat != null && lng != null) {
+        params.set('location', `${lat},${lng}`);
+        params.set('radius', '30000');
+      }
+      const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`);
+      const data = await res.json() as any;
+      if (data.status !== 'OK') {
+        if (data.status !== 'ZERO_RESULTS') this.logger.warn(`Places Autocomplete falhou (${data.status}) ${data.error_message ?? ''}`.trim());
+        return [];
+      }
+      return (data.predictions ?? []).map((p: any) => ({
+        placeId: p.place_id,
+        mainText: p.structured_formatting?.main_text ?? p.description ?? '',
+        secondaryText: p.structured_formatting?.secondary_text ?? null,
+      }));
+    } catch (err) {
+      this.logger.error('Places Autocomplete error:', err.message);
+      return [];
+    }
+  }
+
+  // Resolve um placeId escolhido nas sugestões pra lat/lng+endereço formatado
+  // — chamado só quando o passageiro TOCA numa sugestão (não a cada tecla),
+  // fecha a mesma sessão faturável do autocomplete acima. Mesma Places API
+  // clássica (place/details/json) do método acima.
+  async placeDetails(placeId: string, sessionToken: string): Promise<PlaceDetails | null> {
+    const apiKey = await this.resolveApiKey();
+    if (!apiKey) return null;
+    try {
+      const params = new URLSearchParams({
+        place_id: placeId, key: apiKey, language: 'pt-BR', sessiontoken: sessionToken,
+        fields: 'formatted_address,geometry',
+      });
+      const res = await fetch(`https://maps.googleapis.com/maps/api/place/details/json?${params}`);
+      const data = await res.json() as any;
+      if (data.status !== 'OK' || !data.result?.geometry?.location) {
+        if (data.status !== 'OK') this.logger.warn(`Places Details falhou (${data.status}) ${data.error_message ?? ''}`.trim());
+        return null;
+      }
+      return {
+        placeId,
+        formattedAddress: data.result.formatted_address ?? '',
+        lat: data.result.geometry.location.lat,
+        lng: data.result.geometry.location.lng,
+      };
+    } catch (err) {
+      this.logger.error('Places Details error:', err.message);
+      return null;
     }
   }
 

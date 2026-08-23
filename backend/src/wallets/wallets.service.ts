@@ -3,17 +3,24 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { Wallet, WalletOwnerType } from './entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from './entities/wallet-transaction.entity';
+import { WalletTopup, WalletTopupStatus } from './entities/wallet-topup.entity';
 import { WithdrawDto } from './dto/withdraw.dto';
 import { AdjustBalanceDto } from './dto/adjust-balance.dto';
 import { BlockBalanceDto } from './dto/block-balance.dto';
 import { ReleaseBalanceDto } from './dto/release-balance.dto';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { DriverPixKey } from '../motoristas/entities/driver-pix-key.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { MfaService } from '../auth/mfa.service';
 import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
+import { PaymentRouterService, RoutingCandidate } from '../payment-providers/payment-router.service';
+import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
+import { ContextoNegocio, MetodoPagamento } from '../payment-providers/entities/payment-routing-rule.entity';
+import { CreateChargeParams } from '../payment-providers/interfaces/payment-provider.interface';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export interface RequestingUser {
   tenantId?: string;
@@ -35,11 +42,16 @@ export class WalletsService {
   constructor(
     @InjectRepository(Wallet)            private readonly walletRepo:    Repository<Wallet>,
     @InjectRepository(WalletTransaction) private readonly txRepo:        Repository<WalletTransaction>,
+    @InjectRepository(WalletTopup)       private readonly topupRepo:     Repository<WalletTopup>,
     @InjectRepository(Motorista)         private readonly motoristasRepo: Repository<Motorista>,
     @InjectRepository(DriverPixKey)      private readonly pixKeyRepo: Repository<DriverPixKey>,
+    @InjectRepository(Passageiro)        private readonly passageirosRepo: Repository<Passageiro>,
     private readonly emailService: EmailService,
     private readonly auditLogsService: AuditLogsService,
     private readonly mfaService: MfaService,
+    private readonly paymentRouterService: PaymentRouterService,
+    private readonly asaasAdapter: AsaasAdapter,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async findOrCreateWallet(ownerId: string, ownerType: WalletOwnerType, tenantId: string): Promise<Wallet> {
@@ -211,6 +223,55 @@ export class WalletsService {
         // incremento de saldo que acabamos de aplicar (a transação de banco
         // inteira faz rollback com o throw, então o increment também é
         // desfeito) e devolve a transação que realmente ganhou a corrida.
+        if (err.code === '23505') {
+          const winner = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type } });
+          if (winner) return winner;
+        }
+        throw err;
+      }
+    });
+  }
+
+  // Débito genérico de carteira por consumo real (ex.: corrida paga com
+  // saldo da Carteira — Corrida.PagamentoMetodo.CARTEIRA_DIGITAL). Mesmo
+  // padrão de lock pessimista + idempotência por referenceId do
+  // creditSettlement acima, na direção oposta: nunca deixa o saldo negativo
+  // (BadRequestException se insuficiente — quem chama decide se bloqueia a
+  // corrida ou cai pra outra forma de pagamento).
+  async debitSettlement(params: {
+    ownerId: string;
+    tenantId: string;
+    amount: number;
+    referenceId: string;
+    description: string;
+    type?: TransactionType;
+  }): Promise<WalletTransaction> {
+    const amount = Number(params.amount);
+    if (!(amount > 0)) throw new BadRequestException('Valor de débito inválido');
+    const type = params.type ?? TransactionType.DEBITO;
+
+    return this.walletRepo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const txRepo = manager.getRepository(WalletTransaction);
+
+      const wallet = await walletRepo.findOne({ where: { ownerId: params.ownerId }, lock: { mode: 'pessimistic_write' } });
+      if (!wallet) throw new NotFoundException('Carteira não encontrada');
+
+      const already = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type } });
+      if (already) return already; // idempotente: já debitado por este referenceId
+
+      if (Number(wallet.balance) < amount) throw new BadRequestException('Saldo insuficiente na carteira');
+
+      await walletRepo.decrement({ id: wallet.id }, 'balance', amount);
+      const balanceAfter = Number(wallet.balance) - amount;
+      try {
+        return await txRepo.save(
+          txRepo.create({
+            walletId: wallet.id, tenantId: params.tenantId, type, amount, balanceAfter,
+            status: TransactionStatus.CONCLUIDO, referenceId: params.referenceId, description: params.description,
+          }),
+        );
+      } catch (err: any) {
         if (err.code === '23505') {
           const winner = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type } });
           if (winner) return winner;
@@ -447,6 +508,48 @@ export class WalletsService {
     });
   }
 
+  // ─── Reserva de saldo pra corrida paga com Carteira (chamado internamente
+  // por CorridasService — mesmo padrão "sem requester" de credit/debitSettlement
+  // acima, só que aqui bloqueando/liberando em vez de mover saldo disponível.
+  // Confirmação bloqueia (nunca captura antes da corrida); cancelamento
+  // libera; finalizar() libera + debita o valor real via debitSettlement. ──
+  async bloquearSaldoInterno(ownerId: string, amount: number, motivo: string): Promise<void> {
+    if (!(amount > 0)) throw new BadRequestException('Valor de reserva inválido');
+    await this.walletRepo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const wallet = await walletRepo.findOne({ where: { ownerId }, lock: { mode: 'pessimistic_write' } });
+      if (!wallet) throw new NotFoundException('Carteira não encontrada');
+      if (Number(wallet.balance) < amount) throw new BadRequestException('Saldo da carteira insuficiente');
+      await walletRepo.update(wallet.id, {
+        balance: Number(wallet.balance) - amount,
+        balanceBlocked: Number(wallet.balanceBlocked) + amount,
+      });
+      void this.auditLogsService.log({
+        tenantId: wallet.tenantId, userId: ownerId, action: 'WALLET_BLOQUEIO', resource: 'wallets',
+        resourceId: wallet.id, metadata: { amount, motivo },
+      });
+    });
+  }
+
+  async liberarSaldoInterno(ownerId: string, amount: number, motivo: string): Promise<void> {
+    if (!(amount > 0)) return;
+    await this.walletRepo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const wallet = await walletRepo.findOne({ where: { ownerId }, lock: { mode: 'pessimistic_write' } });
+      if (!wallet) return;
+      const liberar = Math.min(amount, Number(wallet.balanceBlocked));
+      if (liberar <= 0) return;
+      await walletRepo.update(wallet.id, {
+        balance: Number(wallet.balance) + liberar,
+        balanceBlocked: Number(wallet.balanceBlocked) - liberar,
+      });
+      void this.auditLogsService.log({
+        tenantId: wallet.tenantId, userId: ownerId, action: 'WALLET_LIBERACAO', resource: 'wallets',
+        resourceId: wallet.id, metadata: { amount: liberar, motivo },
+      });
+    });
+  }
+
   // Menu do Motorista — Carteira. Resolve o motorista a partir do JWT (nunca
   // confia em ownerId/walletId vindo do cliente) e reaproveita
   // resumoCarteiraMotorista()/getTransactions() já existentes — mesmo padrão
@@ -483,6 +586,116 @@ export class WalletsService {
     if (!wallet) throw new NotFoundException('Carteira não encontrada');
     await this.walletRepo.update(wallet.id, { pixKey });
     return { ...wallet, pixKey };
+  }
+
+  // ─── Carteira do Passageiro (app mobile — tela Solicitar Corrida) ─────────
+  // Mesmo padrão de auto-resolução de resolveMotoristaPeloUsuario: nunca
+  // confia em passageiroId/walletId vindo do cliente.
+  private async resolvePassageiroPeloUsuario(userId: string): Promise<Passageiro> {
+    const passageiro = await this.passageirosRepo.findOne({ where: { userId } });
+    if (!passageiro) throw new ForbiddenException('Usuário autenticado não corresponde a um passageiro');
+    return passageiro;
+  }
+
+  async getMinhaCarteiraPassageiro(userId: string): Promise<{ wallet: Wallet }> {
+    const passageiro = await this.resolvePassageiroPeloUsuario(userId);
+    const wallet = await this.findOrCreateWallet(passageiro.id, WalletOwnerType.PASSENGER, passageiro.tenantId);
+    return { wallet };
+  }
+
+  async getMinhasTransacoesPassageiro(userId: string, page = 1, limit = 20) {
+    const passageiro = await this.resolvePassageiroPeloUsuario(userId);
+    const wallet = await this.findOrCreateWallet(passageiro.id, WalletOwnerType.PASSENGER, passageiro.tenantId);
+    return this.getTransactions(wallet.id, { role: Role.PASSENGER, tenantId: passageiro.tenantId, sub: userId }, page, limit);
+  }
+
+  // Recarga real via Pix — cobrança de cartão nunca foi ligada ao gateway em
+  // nenhum lugar do sistema (ver comentário em WalletTopup), então por
+  // decisão explícita esta é a única forma de entrada de saldo por enquanto.
+  // Mesmo padrão de resolução de gateway do PaymentsService.processarCobranca:
+  // Payment Router (ContextoNegocio.OUTROS — recarga de carteira não é
+  // corrida/serviço/assinatura/royalty/mensalidade) com fallback pra Asaas em
+  // dry-run se o tenant ainda não configurou nenhuma regra de roteamento.
+  async criarRecargaPix(userId: string, amount: number): Promise<WalletTopup> {
+    if (!(amount > 0)) throw new BadRequestException('Valor de recarga inválido');
+    const passageiro = await this.resolvePassageiroPeloUsuario(userId);
+    const wallet = await this.findOrCreateWallet(passageiro.id, WalletOwnerType.PASSENGER, passageiro.tenantId);
+
+    const chain = await this.paymentRouterService.resolveChain(passageiro.tenantId, ContextoNegocio.OUTROS, MetodoPagamento.PIX);
+    const candidates: RoutingCandidate[] = chain.length > 0 ? chain : [{
+      adapter: this.asaasAdapter,
+      credentials: { ambiente: 'Sandbox' },
+      tenantPaymentProvider: null as any,
+    }];
+
+    let topup = await this.topupRepo.save(this.topupRepo.create({
+      tenantId: passageiro.tenantId, walletId: wallet.id, passengerId: passageiro.id,
+      amount, status: WalletTopupStatus.PENDENTE,
+    }));
+
+    const params: CreateChargeParams = {
+      externalReference: topup.id,
+      value: amount,
+      dueDate: new Date().toISOString().split('T')[0],
+      description: `Recarga de carteira TechDriver — ${passageiro.name}`,
+      customerName: passageiro.name,
+      customerDocument: passageiro.cpf ?? undefined,
+      customerEmail: passageiro.email ?? undefined,
+    };
+
+    let lastError: Error | null = null;
+    for (const candidate of candidates) {
+      try {
+        const result = await candidate.adapter.createPix(candidate.credentials, params);
+        topup = await this.topupRepo.save({
+          ...topup,
+          externalId: result.externalId,
+          tenantPaymentProviderId: candidate.tenantPaymentProvider?.id ?? null,
+          pixQrCode: result.pixQrCode ?? null,
+          pixPayload: result.pixPayload ?? null,
+        });
+        return topup;
+      } catch (err) {
+        lastError = err as Error;
+      }
+    }
+    await this.topupRepo.update(topup.id, { status: WalletTopupStatus.CANCELADO });
+    throw lastError ?? new BadRequestException('Nenhum gateway de pagamento disponível pra recarga agora');
+  }
+
+  // Chamado só pelo WebhooksService (nunca por um endpoint direto — confirmação
+  // de dinheiro entrando é sempre gatilho do gateway, nunca o cliente
+  // afirmando "paguei"). Idempotente: recarga já APROVADA é no-op seguro.
+  async confirmarRecargaPix(topupId: string): Promise<void> {
+    const topup = await this.topupRepo.findOne({ where: { id: topupId } });
+    if (!topup || topup.status === WalletTopupStatus.APROVADO) return;
+
+    await this.topupRepo.update(topup.id, { status: WalletTopupStatus.APROVADO });
+    await this.creditSettlement({
+      ownerId: topup.passengerId, ownerType: WalletOwnerType.PASSENGER, tenantId: topup.tenantId,
+      amount: Number(topup.amount), referenceId: topup.id, description: 'Recarga de carteira via Pix',
+      type: TransactionType.CREDITO,
+    });
+
+    void this.auditLogsService.log({
+      tenantId: topup.tenantId, userId: topup.passengerId, action: 'WALLET_TOPUP_CONFIRMED',
+      resource: 'wallet_topups', resourceId: topup.id, metadata: { amount: topup.amount },
+    });
+
+    const passageiro = await this.passageirosRepo.findOne({ where: { id: topup.passengerId } });
+    if (passageiro?.userId) {
+      void this.notificationsService.notifyPaymentApproved(
+        passageiro.fcmToken ?? undefined, passageiro.userId, topup.tenantId, Number(topup.amount).toFixed(2),
+      );
+    }
+  }
+
+  async findTopupByExternalReference(externalReference: string): Promise<WalletTopup | null> {
+    return this.topupRepo.findOne({ where: { id: externalReference } });
+  }
+
+  async findTopupByExternalId(externalId: string): Promise<WalletTopup | null> {
+    return this.topupRepo.findOne({ where: { externalId } });
   }
 
   // Campos extras da tela "Carteira Motorista" que não vivem na tabela wallets

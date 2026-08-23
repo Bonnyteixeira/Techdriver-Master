@@ -1,0 +1,161 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getDataSourceToken } from '@nestjs/typeorm';
+import { PassengerRegistrationService } from './passenger-registration.service';
+import { User } from '../users/entities/user.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import { PassengerEmergencyContact } from '../security/entities/passenger-emergency-contact.entity';
+import { PassengerPixKey, PixKeyType } from '../security/entities/passenger-pix-key.entity';
+import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
+import { AuthService } from '../auth/auth.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { LgpdService } from '../lgpd/lgpd.service';
+import { RegisterPassengerDto } from './dto/register-passenger.dto';
+
+// Cobre os gaps encontrados ao auditar este service antes de ligar o wizard
+// mobile: (1) userId nunca era gravado no Passageiro (bloqueava qualquer
+// self-service futuro), (2) referralCode nunca era gerado pro novo
+// passageiro, (3) dto.referralCode nunca era consumido (referredBy sempre
+// ficava vazio), (4) paymentPreferences/pix key (Etapa 05) não existiam.
+
+const mockDataSource = { getRepository: jest.fn(), transaction: jest.fn() };
+const mockAuthService = { issueTokensForUser: jest.fn() };
+const mockAuditLogsService = { log: jest.fn() };
+const mockLgpdService = { recordConsent: jest.fn() };
+
+describe('PassengerRegistrationService', () => {
+  let service: PassengerRegistrationService;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        PassengerRegistrationService,
+        { provide: getDataSourceToken(), useValue: mockDataSource },
+        { provide: AuthService, useValue: mockAuthService },
+        { provide: AuditLogsService, useValue: mockAuditLogsService },
+        { provide: LgpdService, useValue: mockLgpdService },
+      ],
+    }).compile();
+
+    service = module.get(PassengerRegistrationService);
+    jest.clearAllMocks();
+    mockAuthService.issueTokensForUser.mockResolvedValue({ access_token: 'at', refresh_token: 'rt' });
+  });
+
+  const baseDto = (overrides: Partial<RegisterPassengerDto> = {}): RegisterPassengerDto => ({
+    tenantId: 'tenant-A',
+    name: 'Maria',
+    lastName: 'Silva',
+    email: 'maria@test.com',
+    phone: '11999999999',
+    cpf: '52998224725', // CPF válido (checksum)
+    birthDate: '1990-01-01',
+    password: 'SenhaForte@123',
+    biometricOptIn: false,
+    paymentPreferences: { aceitaDinheiro: true },
+    consents: { termosUso: true, politicaPrivacidade: true, lgpd: true, regrasUso: true, marketing: false },
+    ...overrides,
+  } as RegisterPassengerDto);
+
+  function buildManagerMock() {
+    const savedUser = { id: 'user-1', email: 'maria@test.com' };
+    const passageiroSaveMock = jest.fn().mockResolvedValue({ id: 'passageiro-1', name: 'Maria Silva' });
+    const pixKeySaveMock = jest.fn().mockResolvedValue({ id: 'pix-1' });
+
+    const repos = {
+      user: { findOne: jest.fn().mockResolvedValue(null), create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue(savedUser) },
+      passageiro: {
+        findOne: jest.fn().mockResolvedValue(null), // sem duplicata de e-mail/CPF, sem indicador encontrado por padrão
+        create: jest.fn((v: any) => v),
+        save: passageiroSaveMock,
+      },
+      emergencyContact: { create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue({}) },
+      pixKey: { create: jest.fn((v: any) => v), save: pixKeySaveMock },
+      tenant: { findOne: jest.fn().mockResolvedValue({ id: 'tenant-A', city: 'Catanduva', state: 'SP', status: TenantStatus.ATIVO }) },
+    };
+
+    const manager = {
+      getRepository: (entity: any) => {
+        switch (entity) {
+          case User: return repos.user;
+          case Passageiro: return repos.passageiro;
+          case PassengerEmergencyContact: return repos.emergencyContact;
+          case PassengerPixKey: return repos.pixKey;
+          case Tenant: return repos.tenant;
+          default: throw new Error('entidade inesperada no mock de transação');
+        }
+      },
+    };
+    return { manager, repos, passageiroSaveMock, pixKeySaveMock };
+  }
+
+  it('gera um referralCode pro novo passageiro (gap real: antes ficava sempre null)', async () => {
+    const { manager, repos } = buildManagerMock();
+    mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+    await service.register(baseDto());
+
+    expect(repos.passageiro.create).toHaveBeenCalledWith(expect.objectContaining({
+      referralCode: expect.stringMatching(/^[A-Z0-9]{6}$/),
+    }));
+  });
+
+  it('grava userId do Passageiro apontando pro User recém-criado (gap real: Passageiro não tinha vínculo com a conta de login)', async () => {
+    const { manager, repos } = buildManagerMock();
+    mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+    await service.register(baseDto());
+
+    expect(repos.passageiro.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }));
+  });
+
+  it('consome dto.referralCode: acha o indicador no mesmo tenant e grava referredBy (gap real: campo nunca era usado)', async () => {
+    const { manager, repos } = buildManagerMock();
+    repos.passageiro.findOne.mockImplementation(({ where }: any) =>
+      Promise.resolve(where.referralCode === 'ABC123' ? { id: 'indicador-1', referralCode: 'ABC123' } : null));
+    mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+    await service.register(baseDto({ referralCode: 'abc123' }));
+
+    expect(repos.passageiro.create).toHaveBeenCalledWith(expect.objectContaining({ referredBy: 'ABC123' }));
+  });
+
+  it('código de indicação inexistente não bloqueia o cadastro — só não grava referredBy', async () => {
+    const { manager, repos } = buildManagerMock();
+    mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+    await service.register(baseDto({ referralCode: 'NAOEXISTE' }));
+
+    expect(repos.passageiro.create).toHaveBeenCalledWith(expect.objectContaining({ referredBy: undefined }));
+  });
+
+  it('persiste aceitaDinheiro vindo da Etapa 05 (paymentPreferences)', async () => {
+    const { manager, repos } = buildManagerMock();
+    mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+    await service.register(baseDto({ paymentPreferences: { aceitaDinheiro: false } as any }));
+
+    expect(repos.passageiro.create).toHaveBeenCalledWith(expect.objectContaining({ aceitaDinheiro: false }));
+  });
+
+  it('cria a chave Pix de reembolso quando informada na Etapa 05', async () => {
+    const { manager, repos } = buildManagerMock();
+    mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+    await service.register(baseDto({
+      paymentPreferences: { aceitaDinheiro: true, pixKeyType: PixKeyType.EMAIL, pixKeyValue: 'maria@test.com' } as any,
+    }));
+
+    expect(repos.pixKey.save).toHaveBeenCalledWith(expect.objectContaining({
+      passengerId: 'passageiro-1', keyType: PixKeyType.EMAIL, keyValue: 'maria@test.com', isPrincipal: true,
+    }));
+  });
+
+  it('sem chave Pix informada, nenhum PassengerPixKey é criado', async () => {
+    const { manager, repos } = buildManagerMock();
+    mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+    await service.register(baseDto());
+
+    expect(repos.pixKey.save).not.toHaveBeenCalled();
+  });
+});

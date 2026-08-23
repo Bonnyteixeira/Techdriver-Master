@@ -1,13 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, Modal,
+  View, Text, StyleSheet, TouchableOpacity, Modal, Image,
   Animated, ScrollView, Dimensions, TouchableWithoutFeedback,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useThemedStyles, useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAuth } from '@core/auth/AuthContext';
+import { useAppStore } from '@store/app.store';
 import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
+import { usePassengerStore } from '../store/passenger.store';
 
 const { width: SW } = Dimensions.get('window');
 const MENU_W = Math.min(SW * 0.82, 340);
@@ -246,6 +248,11 @@ function createStyles(c: ThemeColors) {
       marginRight: 12,
     },
     avatarLetter: { fontSize: 22, fontWeight: '700', color: c.turquoise },
+    avatarPhoto: {
+      width: 54, height: 54, borderRadius: 27,
+      borderWidth: 2, borderColor: c.turquoise,
+      marginRight: 12,
+    },
     profileInfo: { flex: 1 },
     profileName: { fontSize: 14, fontWeight: '700', color: c.text, marginBottom: 4 },
     profileDetail: { fontSize: 11, color: c.authTextSecondary, marginBottom: 2 },
@@ -302,14 +309,26 @@ function createStyles(c: ThemeColors) {
 interface PassengerMenuProps {
   visible: boolean;
   onClose: () => void;
+  // Fechamento causado por abrir uma página do menu — diferente de fechar de
+  // propósito (✕ / toque no overlay). A Home usa isso pra lembrar que o menu
+  // estava aberto e reabri-lo quando a página voltar, mesmo padrão de
+  // DriverMenu.tsx.
+  onNavigate?: () => void;
 }
 
-function PassengerMenu({ visible, onClose }: PassengerMenuProps) {
+function PassengerMenu({ visible, onClose, onNavigate }: PassengerMenuProps) {
   useHideStatusBarOnVisible(visible);
   const navigation = useNavigation<any>();
   const { user } = useAuth();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+  // Perfil do passageiro já buscado uma vez por sessão pela Home
+  // (passengerService.getMe → passenger.store) — é de onde vem a foto do
+  // autocadastro; o User do AuthContext não guarda imagem nenhuma.
+  const passengerProfile = usePassengerStore((s) => s.passengerProfile);
+  const fotoPerfil = passengerProfile?.profilePhotoUrl ?? null;
+  const nomeExibido = passengerProfile?.name ?? user?.name ?? null;
+  const unreadNotifications = useAppStore((s) => s.unreadNotifications);
   const slideX = useRef(new Animated.Value(-MENU_W)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
 
@@ -321,7 +340,7 @@ function PassengerMenu({ visible, onClose }: PassengerMenuProps) {
   }, [visible]);
 
   const nav = (route: string) => {
-    onClose();
+    (onNavigate ?? onClose)();
     setTimeout(() => navigation.navigate(route), 120);
   };
 
@@ -340,12 +359,19 @@ function PassengerMenu({ visible, onClose }: PassengerMenuProps) {
 
           {/* ── Profile card ── */}
           <View style={styles.profileCard}>
-            <View style={styles.avatarCircle}>
-              <Text style={styles.avatarLetter}>{(user?.name ?? 'U').charAt(0).toUpperCase()}</Text>
-            </View>
+            {/* Foto real do passageiro (selfie do autocadastro, GET
+                /passengers/me) — a inicial só entra como fallback pra quem
+                ainda não tem foto gravada. */}
+            {fotoPerfil ? (
+              <Image source={{ uri: fotoPerfil }} style={styles.avatarPhoto} />
+            ) : (
+              <View style={styles.avatarCircle}>
+                <Text style={styles.avatarLetter}>{(nomeExibido ?? 'U').charAt(0).toUpperCase()}</Text>
+              </View>
+            )}
             <View style={styles.profileInfo}>
               <Text style={styles.profileName} numberOfLines={1}>
-                {(user?.name ?? 'Passageiro').toUpperCase()}
+                {(nomeExibido ?? 'Passageiro').toUpperCase()}
               </Text>
               <Text style={styles.profileDetail} numberOfLines={1}>✉  {user?.email ?? ''}</Text>
               <Text style={styles.profileDetail}>☏  {user?.phone ?? ''}</Text>
@@ -357,7 +383,7 @@ function PassengerMenu({ visible, onClose }: PassengerMenuProps) {
 
           {/* ── Menu list ── */}
           <ScrollView style={styles.list} showsVerticalScrollIndicator={false} bounces={false}>
-            <MenuItem icon="bell" label="Notificações" badge={3} onPress={() => nav(Routes.PASSENGER_NOTIFICATIONS)} />
+            <MenuItem icon="bell" label="Notificações" badge={unreadNotifications} onPress={() => nav(Routes.PASSENGER_NOTIFICATIONS)} />
             <MenuItem icon="clock" label="Histórico" onPress={() => nav(Routes.PASSENGER_HISTORY)} />
             <MenuItem icon="wallet" label="Carteira" onPress={() => nav(Routes.PASSENGER_WALLET)} />
             <MenuItem icon="card" label="Formas de Pagamento" onPress={() => nav(Routes.PASSENGER_PAYMENTS)} />

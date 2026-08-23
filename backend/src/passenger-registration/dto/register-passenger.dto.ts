@@ -1,0 +1,101 @@
+import { Type } from 'class-transformer';
+import {
+  IsBoolean, IsDateString, IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, Matches, MinLength, ValidateNested,
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsSafeFileBase64 } from '../../common/validators/safe-file-base64.validator';
+import { PixKeyType } from '../../security/entities/passenger-pix-key.entity';
+
+// Onboarding do passageiro (app mobile, 6 etapas) — corpo único de
+// POST /passengers/register, submetido no fim da Etapa 05 (Termos e
+// Consentimentos) com tudo coletado nas etapas anteriores. Mesmo raciocínio
+// de RegisterDriverDto (driver-registration/dto/register-driver.dto.ts): um
+// só corpo, persistido numa única transação (PassengerRegistrationService).
+
+export class RegisterPassengerEmergencyContactDto {
+  @ApiProperty() @IsNotEmpty() @IsString() nome: string;
+  @ApiProperty() @IsNotEmpty() @IsString() parentesco: string;
+  @ApiProperty() @IsNotEmpty() @IsString() telefone: string;
+}
+
+// BR-PASS-009 — os 4 primeiros precisam ser `true` (validado no service, não
+// aqui, pra devolver uma mensagem específica de qual documento falta em vez
+// de um 400 genérico de DTO). `marketing` é sempre opcional (BR-PASS-010).
+export class RegisterPassengerConsentsDto {
+  @ApiProperty() @IsBoolean() termosUso: boolean;
+  @ApiProperty() @IsBoolean() politicaPrivacidade: boolean;
+  @ApiProperty() @IsBoolean() lgpd: boolean;
+  @ApiProperty() @IsBoolean() regrasUso: boolean;
+  @ApiProperty() @IsBoolean() marketing: boolean;
+}
+
+// BR-PASS-011 — Etapa 05 do wizard. `aceitaDinheiro` é sempre um boolean
+// consciente (default true na UI, mas obrigatório aqui — mesma régua de
+// `biometricOptIn`). Pix é só para reembolso/estorno/cashback, nunca para
+// pagar corrida — os dois campos são opcionais e devem vir juntos ou
+// nenhum dos dois (validado no service, mesma régua de `consents`).
+export class RegisterPassengerPaymentPreferencesDto {
+  @ApiProperty() @IsBoolean() aceitaDinheiro: boolean;
+  @ApiPropertyOptional({ enum: PixKeyType }) @IsOptional() @IsEnum(PixKeyType) pixKeyType?: PixKeyType;
+  @ApiPropertyOptional() @IsOptional() @IsString() pixKeyValue?: string;
+}
+
+export class RegisterPassengerDto {
+  @ApiProperty() @IsNotEmpty() @IsString() tenantId: string;
+
+  // ─── Etapa 02 — Dados pessoais ─────────────────────────────────────────
+  @ApiProperty() @IsNotEmpty() @MinLength(2) @IsString() name: string;
+  @ApiProperty() @IsNotEmpty() @IsString() lastName: string;
+  @ApiProperty() @IsEmail() email: string;
+  @ApiProperty() @IsNotEmpty() @IsString() phone: string;
+  // Checksum real validado em PassengerRegistrationService (isValidCpf) — aqui só a forma.
+  @ApiProperty() @IsNotEmpty() @IsString() cpf: string;
+  @ApiProperty() @IsDateString() birthDate: string;
+
+  // Endereço — opcional, nenhum campo bloqueia o cadastro (BR-PASS-002).
+  @ApiPropertyOptional() @IsOptional() @IsString() zipCode?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() address?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() addressNumber?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() addressComplement?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() neighborhood?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() city?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() state?: string;
+
+  // ─── Etapa 01 — Verificação de identidade ───────────────────────────────
+  @ApiPropertyOptional() @IsOptional() @IsSafeFileBase64() selfieBase64?: string;
+
+  // ─── Etapa 03 — Credenciais e Segurança ─────────────────────────────────
+  // Mesma política de RegisterDriverDto/CreateUserDto (doc/SECURITY.md §6) —
+  // qualquer conta com login real segue a mesma régua.
+  @ApiProperty({ minLength: 12 })
+  @IsNotEmpty({ message: 'Senha é obrigatória' })
+  @MinLength(12, { message: 'Senha deve ter no mínimo 12 caracteres' })
+  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, {
+    message: 'Senha deve conter: maiúscula, minúscula, número e símbolo',
+  })
+  password: string;
+
+  @ApiProperty() @IsBoolean() biometricOptIn: boolean;
+
+  // ─── Etapa 04 — Contato de Emergência (opcional, BR-PASS-008) ───────────
+  @ApiPropertyOptional({ type: RegisterPassengerEmergencyContactDto })
+  @IsOptional() @ValidateNested() @Type(() => RegisterPassengerEmergencyContactDto)
+  emergencyContact?: RegisterPassengerEmergencyContactDto;
+
+  // ─── Etapa 05 — Métodos de Pagamento (BR-PASS-011) ──────────────────────
+  // Cartão tokenizado NÃO entra aqui de propósito — dados de cartão nunca
+  // passam pelo endpoint público de cadastro. O cartão é salvo depois, já
+  // autenticado, via POST /passengers/me/cards (PassengerPaymentMethodsModule),
+  // chamado pela tela de Conclusão assim que a sessão real existe.
+  @ApiProperty({ type: RegisterPassengerPaymentPreferencesDto })
+  @ValidateNested() @Type(() => RegisterPassengerPaymentPreferencesDto)
+  paymentPreferences: RegisterPassengerPaymentPreferencesDto;
+
+  // ─── Etapa 06 — Termos e Consentimentos ─────────────────────────────────
+  @ApiProperty({ type: RegisterPassengerConsentsDto })
+  @ValidateNested() @Type(() => RegisterPassengerConsentsDto)
+  consents: RegisterPassengerConsentsDto;
+
+  // Centro de Indicações (opcional) — mesmo raciocínio de RegisterDriverDto.referralCode.
+  @ApiPropertyOptional() @IsOptional() @IsString() referralCode?: string;
+}

@@ -31,6 +31,26 @@ export const Endpoints = {
   PASSENGER_REGISTER: '/passengers/register',
   PASSENGER_PROFILE: '/passengers/me',
 
+  // Formas de Pagamento do passageiro (backend real — ver
+  // backend/src/passenger-payment-methods/passenger-payment-methods.controller.ts).
+  // Cartão tokenizado só é salvo aqui (autenticado), nunca no cadastro público.
+  PASSENGER_PAYMENT_METHODS: '/passengers/me/payment-methods',
+  PASSENGER_WALLET: '/passengers/me/wallet',
+  PASSENGER_WALLET_TRANSACTIONS: '/passengers/me/wallet/transactions',
+  PASSENGER_WALLET_TOPUP_PIX: '/passengers/me/wallet/topup-pix',
+  PASSENGER_CASH_PREFERENCE: '/passengers/me/cash',
+  PASSENGER_PIX_KEYS: '/passengers/me/pix-keys',
+  PASSENGER_PIX_KEY_BY_ID: (id: string) => `/passengers/me/pix-keys/${id}`,
+  PASSENGER_PIX_KEY_PRINCIPAL: (id: string) => `/passengers/me/pix-keys/${id}/principal`,
+  PASSENGER_CARDS: '/passengers/me/cards',
+  PASSENGER_CARD_BY_ID: (id: string) => `/passengers/me/cards/${id}`,
+  PASSENGER_CARD_PRINCIPAL: (id: string) => `/passengers/me/cards/${id}/principal`,
+
+  // Carrinhos de motoristas próximos na Home (decorativo — ver
+  // backend/src/passageiros/passenger-profile.controller.ts, reaproveita
+  // TrackingService.getDriverPositions, nunca posição/identidade inventada).
+  PASSENGER_NEARBY_DRIVERS: '/passengers/me/nearby-drivers',
+
   // Driver — Autocadastro (wizard, público/pré-login)
   DRIVER_REGISTER: '/drivers/register',
   DRIVER_REGISTRATION_DOCUMENT_TYPES: '/drivers/registration/document-types',
@@ -81,6 +101,21 @@ export const Endpoints = {
   // Corridas (backend real — ver backend/src/corridas/corridas.controller.ts;
   // distinto do bloco "Rides" abaixo, que aponta pra rotas /rides/* que não
   // existem no backend real ainda)
+  // Solicitar Corrida (app passageiro) — backend real, ver
+  // backend/src/corridas/corridas.controller.ts.
+  CORRIDAS: '/corridas',
+  CORRIDA_ESTIMAR: '/corridas/estimar',
+  SERVICE_CATEGORIES: '/service-categories',
+  PASSENGER_AVAILABLE_SERVICES: '/passengers/me/available-services',
+  PASSENGER_FAVORITE_PLACES: '/passengers/me/favorite-places',
+  PASSENGER_FAVORITE_PLACE_BY_ID: (id: string) => `/passengers/me/favorite-places/${id}`,
+  PASSENGER_RECENT_DESTINATIONS: '/passengers/me/recent-destinations',
+  CUPOM_VALIDAR: '/cupons/validar',
+  TRACKING_REVERSE_GEOCODE: '/tracking/reverse-geocode',
+  TRACKING_PLACES_AUTOCOMPLETE: '/tracking/places/autocomplete',
+  TRACKING_PLACES_DETAILS: '/tracking/places/details',
+  TRACKING_ROUTE_CALCULATE: '/tracking/route/calculate',
+
   CORRIDAS_OFERTA_PENDENTE: '/corridas/oferta-pendente',
   // Mapa de Calor real (backend/src/corridas/corridas.controller.ts —
   // GET /corridas/heatmap, sempre travado no próprio tenant pra quem não é
@@ -103,6 +138,7 @@ export const Endpoints = {
   CORRIDA_MINHAS_RESUMO: '/corridas/minhas/resumo-periodo',
   CORRIDA_MINHAS_GANHOS: '/corridas/minhas/ganhos',
   CORRIDA_DETALHE: (id: string) => `/corridas/${id}`,
+  CORRIDA_MOTORISTA: (id: string) => `/corridas/${id}/motorista`,
 
   // Menu do Motorista — Carteira (ver GET /wallets/me* e POST/GET
   // /withdrawal-requests/minha(s) em wallets.controller.ts/withdrawals.controller.ts

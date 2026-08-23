@@ -14,6 +14,7 @@ import { WalletsService } from '../wallets/wallets.service';
 import { WalletOwnerType } from '../wallets/entities/wallet.entity';
 import { MfaService } from '../auth/mfa.service';
 import { MetricsService } from '../observability/metrics.service';
+import { PassengerCardToken } from '../security/entities/passenger-card-token.entity';
 
 // RN-QA-004: testes financeiros obrigatórios
 
@@ -34,6 +35,7 @@ const mockPassageirosService = { findOne: jest.fn() };
 const mockWalletsService = { creditSettlement: jest.fn(), reverseSettlement: jest.fn() };
 const mockMfaService = { validateCode: jest.fn() };
 const mockMetricsService = { recordPaymentOperation: jest.fn(), recordHttpRequest: jest.fn(), recordWebsocketConnection: jest.fn() };
+const mockCardTokenRepo = { findOne: jest.fn() };
 
 const makePayment = (status: PaymentStatus, tenantId = 'tenant-A'): Partial<Payment> => ({
   id: 'pay-1',
@@ -55,6 +57,7 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       providers: [
         PaymentsService,
         { provide: getRepositoryToken(Payment), useValue: mockRepo },
+        { provide: getRepositoryToken(PassengerCardToken), useValue: mockCardTokenRepo },
         { provide: AuditLogsService, useValue: mockAuditLogs },
         { provide: BillingPlansService, useValue: mockBillingPlans },
         { provide: SiemService, useValue: mockSiem },
@@ -138,12 +141,15 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       mockRepo.create.mockReturnValue(saved);
       mockRepo.save.mockResolvedValue(saved);
       mockAsaasAdapter.createPix.mockResolvedValueOnce({ externalId: 'asaas-pix-1', status: 'PENDING', pixQrCode: 'qr', pixPayload: 'payload' });
-      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'PIX', status: PaymentStatus.APROVADO });
+      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'PIX', status: PaymentStatus.PENDENTE });
 
       await service.create({ ...dto, method: 'PIX' });
 
       expect(mockAsaasAdapter.createPix).toHaveBeenCalledWith({ ambiente: 'Sandbox' }, expect.objectContaining({ externalReference: 'pay-1', value: 100 }));
-      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({ status: PaymentStatus.APROVADO, externalId: 'asaas-pix-1', tenantPaymentProviderId: null }));
+      // PIX nunca vira APROVADO na hora de gerar o QR — só quando o webhook
+      // confirmar o pagamento de verdade (achado real: antes ficava
+      // APROVADO aqui mesmo sem o passageiro ter pago nada).
+      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({ status: PaymentStatus.PENDENTE, externalId: 'asaas-pix-1', tenantPaymentProviderId: null }));
     });
 
     it('PIX com gateway configurado no roteamento chama o adapter certo com as credenciais do tenant', async () => {
@@ -156,12 +162,12 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       mockPaymentRouterService.resolveChain.mockResolvedValueOnce([
         { adapter: mpAdapter, credentials: { ambiente: 'Produção', accessToken: 'tok' }, tenantPaymentProvider: { id: 'tpp-1' } },
       ]);
-      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'PIX', status: PaymentStatus.APROVADO });
+      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'PIX', status: PaymentStatus.PENDENTE });
 
       await service.create({ ...dto, method: 'PIX' });
 
       expect(mpAdapter.createPix).toHaveBeenCalledWith({ ambiente: 'Produção', accessToken: 'tok' }, expect.anything());
-      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({ tenantPaymentProviderId: 'tpp-1' }));
+      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({ tenantPaymentProviderId: 'tpp-1', status: PaymentStatus.PENDENTE }));
     });
 
     it('BOLETO fica PENDENTE até o webhook confirmar', async () => {
@@ -195,13 +201,13 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
         { adapter: falho, credentials: { ambiente: 'Produção' }, tenantPaymentProvider: { id: 'tpp-1' } },
         { adapter: backup, credentials: { ambiente: 'Sandbox' }, tenantPaymentProvider: { id: 'tpp-2' } },
       ]);
-      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'PIX', status: PaymentStatus.APROVADO });
+      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'PIX', status: PaymentStatus.PENDENTE });
 
       await service.create({ ...dto, method: 'PIX' });
 
       expect(falho.createPix).toHaveBeenCalled();
       expect(backup.createPix).toHaveBeenCalled();
-      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({ tenantPaymentProviderId: 'tpp-2' }));
+      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({ tenantPaymentProviderId: 'tpp-2', status: PaymentStatus.PENDENTE }));
     });
   });
 
@@ -283,10 +289,20 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
     });
   });
 
-  describe('Financial Settlement Engine (P1 — auditoria de hardening)', () => {
+  // Achado real construindo o fluxo de Confirmação e Pagamento: settle()
+  // (chamado por create()/settleIfApproved) e CorridasService.finalizar()'s
+  // liquidarRepasses() são DOIS motores de liquidação independentes que
+  // creditavam a mesma carteira da franquia com `referenceId`s diferentes
+  // (payment.id vs corrida.id) — a idempotência de creditSettlement (chave
+  // referenceId+type) não pega essa duplicata. liquidarRepasses() já é real,
+  // testado e usa o valor FINAL da corrida (não a estimativa usada aqui);
+  // settle() foi desativado (vira no-op) pra não duplicar/divergir. Estes
+  // testes agora travam esse comportamento em vez do antigo (que nunca
+  // chegou a rodar contra uma corrida real em produção).
+  describe('settle() desativado — liquidação é só CorridasService.finalizar() (achado real)', () => {
     const dto: any = { rideId: 'corrida-1', tenantId: 'tenant-A', passengerId: 'pass-1', driverId: 'driver-1', amount: 100 };
 
-    it('corrida de R$100 (80% motorista / 20% franquia) credita as duas carteiras corretamente ao aprovar', async () => {
+    it('create() aprovado não credita carteira nenhuma (liquidação fica a cargo de finalizar())', async () => {
       mockRepo.findOne.mockResolvedValueOnce(null);
       mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
       const saved = makePayment(PaymentStatus.PROCESSANDO);
@@ -296,34 +312,13 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
 
       await service.create(dto);
 
-      expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
-        ownerId: 'tenant-A', ownerType: WalletOwnerType.TENANT, amount: 20, referenceId: 'pay-1',
-      }));
-      expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
-        ownerId: 'driver-1', ownerType: WalletOwnerType.DRIVER, amount: 80, referenceId: 'pay-1',
-      }));
-    });
-
-    it('não credita carteira nenhuma enquanto o pagamento está PENDENTE (boleto sem confirmação)', async () => {
-      mockRepo.findOne.mockResolvedValueOnce(null);
-      mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
-      const saved = makePayment(PaymentStatus.PROCESSANDO);
-      mockRepo.create.mockReturnValue(saved);
-      mockRepo.save.mockResolvedValue(saved);
-      mockAsaasAdapter.createBoleto.mockResolvedValueOnce({ externalId: 'asaas-boleto-1', status: 'PENDING' });
-      mockRepo.findOne.mockResolvedValueOnce({ ...saved, method: 'BOLETO', status: PaymentStatus.PENDENTE });
-
-      await service.create({ ...dto, method: 'BOLETO' });
-
       expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
     });
 
-    it('settleIfApproved (chamado pelo webhook) liquida um pagamento que estava PENDENTE e virou APROVADO', async () => {
+    it('settleIfApproved não credita carteira nenhuma mesmo pra pagamento aprovado', async () => {
       mockRepo.findOne.mockResolvedValueOnce({ ...makePayment(PaymentStatus.APROVADO) });
-
       await service.settleIfApproved('pay-1');
-
-      expect(mockWalletsService.creditSettlement).toHaveBeenCalledTimes(2);
+      expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
     });
 
     it('settleIfApproved não faz nada se o pagamento não existe ou não está aprovado', async () => {
@@ -336,14 +331,9 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
     });
 
-    it('pagamento aprovado sem motorista atribuído credita só a carteira da franquia', async () => {
-      mockRepo.findOne.mockResolvedValueOnce({ ...makePayment(PaymentStatus.APROVADO), driverId: undefined });
-      await service.settleIfApproved('pay-1');
-      expect(mockWalletsService.creditSettlement).toHaveBeenCalledTimes(1);
-      expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerType: WalletOwnerType.TENANT }));
-    });
-
-    it('estorno reverte o crédito de motorista e de franquia (RN-FIN-011)', async () => {
+    // refund() é ação administrativa independente de settle() — nunca foi
+    // tocada por essa mudança, continua chamando reverseSettlement direto.
+    it('refund() continua revertendo o crédito de motorista e de franquia (RN-FIN-011)', async () => {
       mockRepo.findOne
         .mockResolvedValueOnce(makePayment(PaymentStatus.APROVADO))
         .mockResolvedValueOnce(makePayment(PaymentStatus.ESTORNADO));

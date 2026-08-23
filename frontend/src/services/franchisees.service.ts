@@ -29,6 +29,7 @@ export interface Tenant {
   state?: string | null;
   country: string;
   enabledModules?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }> | null;
+  enabledPaymentMethods?: string[] | null;
   appName?: string | null;
   logoUrl?: string | null;
   iconUrl?: string | null;
@@ -69,6 +70,7 @@ export interface CreateTenantPayload {
   city?: string;
   state?: string;
   enabledModules?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
+  enabledPaymentMethods?: string[];
   appName?: string;
   primaryColor?: string;
   secondaryColor?: string;

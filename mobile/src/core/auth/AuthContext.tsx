@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { authService } from './auth.service';
 import { secureStorage } from '@core/storage/secureStore';
 import { AuthContextValue, AuthUser, LoginPayload } from './auth.types';
+import { registerForceLogout } from './authEvents';
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -79,6 +80,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     authService.logout().catch(() => {});
   }, []);
+
+  // Acorda quando o refresh automático de token (interceptors.ts) desiste de
+  // vez — sem isso, o SecureStore ficava limpo mas `user` continuava setado
+  // em memória, prendendo o app numa tela autenticada fantasma (toda
+  // chamada seguinte 401 pra sempre, sem redirecionar pro login). Mesmo
+  // caminho de logout já existente — nunca um fluxo de re-autenticação
+  // separado.
+  useEffect(() => registerForceLogout(() => logout()), [logout]);
 
   const refreshUser = useCallback(async () => {
     const me = await authService.getMe();

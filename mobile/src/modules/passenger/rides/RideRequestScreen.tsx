@@ -1,489 +1,904 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView,
+  View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, ActivityIndicator, Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
+import * as Location from 'expo-location';
+import { ChevronDown } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
+import { DARK_MAP_STYLE } from '@shared/theme/mapStyle';
 import { Routes } from '@navigation/routes';
+import { useAppStore } from '@store/app.store';
 import { usePassengerStore } from '../store/passenger.store';
-import MapRoadGrid from '@shared/components/MapRoadGrid';
+import { passengerService } from '../services/passenger.service';
+import { rideRequestService } from '../services/ride-request.service';
+import {
+  RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto,
+  FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto,
+} from '../types/rideRequest.types';
 
-// ─── Static data ─────────────────────────────────────────────────────────────
-const SUGGESTIONS = [
-  { id: '1', address: 'Aeroporto de São José dos Campos', area: 'São José dos Campos' },
-  { id: '2', address: 'Shopping Vale Sul', area: 'Centro' },
-  { id: '3', address: 'INPE – Pesquisas Espaciais', area: 'Jardim Satélite' },
-  { id: '4', address: 'Univap – Universidade do Vale do Paraíba', area: 'Urbanova' },
-  { id: '5', address: 'Hospital Regional', area: 'Parque Industrial' },
-  { id: '6', address: 'Parque Vicentina Aranha', area: 'Centro' },
-  { id: '7', address: 'CTA – Centro Técnico Aeroespacial', area: 'Putim' },
-];
+// Defaults sensíveis — ainda não configuráveis via Painel Master (auditoria
+// confirmou que nenhum dos dois existe hoje em nenhuma tabela/regra).
+// Prontos pra virar campo de configuração depois, sem precisar redesenhar a tela.
+const MAX_PARADAS = 3;
+const NOTES_MAX_LENGTH = 200;
+const ESTIMATE_DEBOUNCE_MS = 450;
+const AUTOCOMPLETE_DEBOUNCE_MS = 350;
 
-const RIDE_TYPES = [
-  { id: 'eco', name: 'TechEco', desc: 'Econômico', price: 'R$ 14,90', eta: '3 min' },
-  { id: 'comfort', name: 'TechConfort', desc: 'Mais espaçoso', price: 'R$ 22,50', eta: '5 min' },
-  { id: 'premium', name: 'TechPremium', desc: 'Experiência superior', price: 'R$ 38,00', eta: '8 min' },
-];
+type LocalPoint = { address: string; lat: number; lng: number };
+type EditingField = 'origin' | 'destination' | 'new-stop' | number;
 
-const PAYMENT_METHODS = [
-  { id: 'wallet', label: 'Carteira', symbol: 'W' },
-  { id: 'pix', label: 'Pix', symbol: 'P' },
-  { id: 'card', label: 'Cartão', symbol: 'C' },
-];
-
-// ─── Map styles factory ───────────────────────────────────────────────────────
-function createMapStyles(c: ThemeColors) {
-  return StyleSheet.create({
-    cityLabel: { position: 'absolute', bottom: '32%', left: 0, right: 0, alignItems: 'center' },
-    cityText: { color: 'rgba(255,255,255,0.35)', fontSize: 15, fontWeight: '700', letterSpacing: 1.5 },
-    originOuter: {
-      position: 'absolute', top: '42%', left: '27%',
-      width: 44, height: 44, borderRadius: 22,
-      backgroundColor: 'rgba(0,130,255,0.18)',
-      alignItems: 'center', justifyContent: 'center',
-    },
-    originMid: { width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,130,255,0.35)', alignItems: 'center', justifyContent: 'center' },
-    originInner: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#ffffff' },
-    routeLine: {
-      position: 'absolute', top: '34%', left: '30%',
-      width: '32%', height: 2,
-      backgroundColor: c.turquoise, opacity: 0.55,
-      transform: [{ rotate: '-18deg' }],
-    },
-    destPin: { position: 'absolute', top: '22%', left: '60%', alignItems: 'center' },
-    destPinCircle: {
-      width: 28, height: 28, borderRadius: 14,
-      backgroundColor: c.turquoise,
-      alignItems: 'center', justifyContent: 'center',
-      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.6, shadowRadius: 8, elevation: 6,
-    },
-    destPinDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.mapBg },
-    destPinTail: {
-      width: 0, height: 0,
-      borderLeftWidth: 6, borderRightWidth: 6, borderTopWidth: 10,
-      borderLeftColor: 'transparent', borderRightColor: 'transparent',
-      borderTopColor: c.turquoise,
-    },
-    carDot: { position: 'absolute', width: 8, height: 8, borderRadius: 4, backgroundColor: 'rgba(0,212,232,0.45)' },
+function genSessionToken(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
   });
 }
 
-// ─── Map ─────────────────────────────────────────────────────────────────────
-function MapBackground({ showRoute }: { showRoute?: boolean }) {
+const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+// Acima de 60min mostra no formato H:MM (ex.: 90 → "1:30 min"), igual
+// duração de app de mapa — abaixo disso continua só "X min".
+const fmtDuration = (min: number) => {
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `${h}:${String(m).padStart(2, '0')} min`;
+};
+
+// ─── Icon helpers ─────────────────────────────────────────────────────────────
+function BackIcon() {
   const { colors } = useTheme();
-  const map = createMapStyles(colors);
-  return (
-    <MapRoadGrid hideLabel>
-      <View style={map.cityLabel}>
-        <Text style={map.cityText}>SÃO JOSÉ DOS CAMPOS</Text>
-      </View>
-      {/* Origin dot */}
-      <View style={map.originOuter}>
-        <View style={map.originMid}>
-          <View style={map.originInner} />
-        </View>
-      </View>
-      {showRoute && (
-        <>
-          <View style={map.routeLine} />
-          {/* Destination pin */}
-          <View style={map.destPin}>
-            <View style={map.destPinCircle}>
-              <View style={map.destPinDot} />
-            </View>
-            <View style={map.destPinTail} />
-          </View>
-        </>
-      )}
-      <View style={[map.carDot, { top: '25%', left: '15%' }]} />
-      <View style={[map.carDot, { top: '62%', left: '72%' }]} />
-      <View style={[map.carDot, { top: '42%', left: '82%' }]} />
-    </MapRoadGrid>
-  );
+  return <Text style={{ fontSize: 26, color: colors.text, lineHeight: 28 }}>{'‹'}</Text>;
 }
-
-
-// ─── Car icon ─────────────────────────────────────────────────────────────────
-function CarIcon({ type, selected }: { type: string; selected: boolean }) {
-  const { colors } = useTheme();
-  const c = selected ? colors.turquoise : 'rgba(255,255,255,0.3)';
-  const scale = type === 'eco' ? 1 : type === 'comfort' ? 1.1 : 1.25;
+function PlusIcon({ color }: { color: string }) {
   return (
-    <View style={{ alignItems: 'center', marginBottom: 8, height: 44, justifyContent: 'flex-end' }}>
-      <View style={{ width: 20 * scale, height: 9, borderRadius: 4, borderWidth: 1.5, borderColor: c, marginBottom: 2 }} />
-      <View style={{ width: 30 * scale, height: 10, borderRadius: 3, borderWidth: 1.5, borderColor: c, marginBottom: 4 }} />
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: c }} />
-        <View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: c }} />
-      </View>
+    <View style={{ width: 16, height: 16, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ position: 'absolute', width: 14, height: 2, backgroundColor: color, borderRadius: 1 }} />
+      <View style={{ position: 'absolute', width: 2, height: 14, backgroundColor: color, borderRadius: 1 }} />
     </View>
   );
+}
+function TrashIcon({ color }: { color: string }) {
+  return (
+    <View style={{ width: 14, height: 14, alignItems: 'center' }}>
+      <View style={{ width: 10, height: 2, backgroundColor: color, borderRadius: 1, marginBottom: 1 }} />
+      <View style={{ width: 12, height: 11, borderRadius: 2, borderWidth: 1.4, borderColor: color }} />
+    </View>
+  );
+}
+function DotIcon({ color }: { color: string }) {
+  return <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color, flexShrink: 0 }} />;
 }
 
 // ─── Screen ──────────────────────────────────────────────────────────────────
 export default function RideRequestScreen() {
   const navigation = useNavigation<any>();
-  const { setDestination, setSelectedCategory, setSelectedPaymentMethod } = usePassengerStore();
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const s = createStyles(colors);
+  const tenantId = useAppStore((st) => st.tenantId);
+  const { setDestination, setSelectedCategory, setSelectedPaymentMethod } = usePassengerStore();
 
   const [phase, setPhase] = useState<'search' | 'confirm'>('search');
+  const [editingField, setEditingField] = useState<EditingField>('destination');
+
+  const [origin, setOrigin] = useState<LocalPoint | null>(null);
+  const [originLoading, setOriginLoading] = useState(true);
+  const [destination, setDestinationLocal] = useState<LocalPoint | null>(null);
+  const [stops, setStops] = useState<LocalPoint[]>([]);
+
   const [query, setQuery] = useState('');
-  const [selectedDest, setSelectedDest] = useState<(typeof SUGGESTIONS)[0] | null>(null);
-  const [selectedRide, setSelectedRide] = useState('eco');
-  const [selectedPayment, setSelectedPayment] = useState('wallet');
+  const [suggestions, setSuggestions] = useState<PlaceSuggestionDto[]>([]);
+  const [searching, setSearching] = useState(false);
+  const sessionTokenRef = useRef(genSessionToken());
 
-  const filtered = query.length > 0
-    ? SUGGESTIONS.filter((s) => s.address.toLowerCase().includes(query.toLowerCase()))
-    : SUGGESTIONS;
+  const [recent, setRecent] = useState<RecentDestinationDto[]>([]);
+  const [favorites, setFavorites] = useState<FavoritePlaceDto[]>([]);
 
-  const handleSelectDest = (dest: (typeof SUGGESTIONS)[0]) => {
-    setSelectedDest(dest);
-    setDestination({ address: dest.address, latitude: -23.1896, longitude: -45.8841 });
-    setPhase('confirm');
-  };
+  const [categories, setCategories] = useState<RideServiceCategoryDto[]>([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [services, setServices] = useState<CustomServiceOptionDto[]>([]);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
 
-  const handleRequest = () => {
-    const rt = RIDE_TYPES.find((r) => r.id === selectedRide)!;
-    setSelectedCategory({
-      id: rt.id,
-      name: rt.name,
-      description: rt.desc,
-      iconUrl: '',
-      estimatedFare: parseFloat(rt.price.replace('R$ ', '').replace(',', '.')),
-      estimatedMinutes: parseInt(rt.eta),
+  const [estimate, setEstimate] = useState<RideEstimateDto | null>(null);
+  const [categoryEstimates, setCategoryEstimates] = useState<Record<string, RideEstimateDto>>({});
+  const [estimating, setEstimating] = useState(false);
+  const [routePolylinePoints, setRoutePolylinePoints] = useState<{ latitude: number; longitude: number }[] | null>(null);
+
+  const [paymentMethods, setPaymentMethods] = useState<{ aceitaDinheiro: boolean; cards: { id: string; brand: string | null; last4: string | null }[] } | null>(null);
+  const [selectedPayment, setSelectedPayment] = useState<RidePaymentMethod | null>(null);
+  const [paymentPickerOpen, setPaymentPickerOpen] = useState(false);
+
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+
+  const [couponCode, setCouponCode] = useState('');
+  const [couponResult, setCouponResult] = useState<CouponValidationDto | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // ── Origem: GPS real + endereço reverso (nunca um texto genérico) ──
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const current = await Location.getForegroundPermissionsAsync();
+        let granted = current.status === Location.PermissionStatus.GRANTED;
+        if (!granted) {
+          const requested = await Location.requestForegroundPermissionsAsync();
+          granted = requested.status === Location.PermissionStatus.GRANTED;
+        }
+        if (!granted) return;
+        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (cancelled) return;
+        const rev = await rideRequestService.reverseGeocode(pos.coords.latitude, pos.coords.longitude).catch(() => null);
+        if (cancelled) return;
+        setOrigin({ address: rev?.formattedAddress ?? 'Localização atual', lat: pos.coords.latitude, lng: pos.coords.longitude });
+      } catch {
+        // Sem permissão/GPS — passageiro ainda pode digitar a origem manualmente.
+      } finally {
+        if (!cancelled) setOriginLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // ── Destinos recentes + favoritos (BR-RIDE — vêm do backend, nunca só local) ──
+  useEffect(() => {
+    rideRequestService.getRecentDestinations().then(setRecent).catch(() => {});
+    rideRequestService.getFavoritePlaces().then(setFavorites).catch(() => {});
+  }, []);
+
+  // ── Categorias (dinâmicas, Painel Master — BR-RIDE-021) ──
+  useEffect(() => {
+    if (!tenantId) return;
+    rideRequestService.getServiceCategories(tenantId)
+      .then((cats) => { setCategories(cats); if (cats.length && !selectedCategoryId) setSelectedCategoryId(cats[0].id); })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId]);
+
+  // ── Serviços Adicionais — refeito a cada troca de categoria (BR-RIDE-022):
+  // um serviço pode ser restrito a uma categoria específica (Executivo, por
+  // ex.), então a lista de "Personalizar sua viagem" muda junto com a
+  // categoria escolhida. Serviços já marcados que deixaram de ser
+  // compatíveis somem da seleção também, pra nunca mostrar um preço que o
+  // backend recusaria cobrar (mesma validação de incompatibilidade do
+  // servidor em calcularTarifaPorDistancia).
+  useEffect(() => {
+    if (!tenantId || !selectedCategoryId) return;
+    rideRequestService.getAvailableServices(tenantId, selectedCategoryId)
+      .then((svcs) => {
+        setServices(svcs);
+        const validIds = new Set(svcs.map((s) => s.id));
+        setSelectedServiceIds((prev) => prev.filter((id) => validIds.has(id)));
+      })
+      .catch(() => {});
+  }, [tenantId, selectedCategoryId]);
+
+  // ── Formas de pagamento cadastradas no onboarding ──
+  // Se a chamada falhar (rede instável, endpoint indisponível), o botão
+  // "Solicitar Corrida" não pode ficar desabilitado pra sempre sem explicar
+  // por quê — cai pra Dinheiro (sempre uma opção válida) em vez de deixar
+  // selectedPayment nulo silenciosamente.
+  useEffect(() => {
+    rideRequestService.getPaymentMethods()
+      .then((pm) => {
+        setPaymentMethods(pm);
+        if (pm.aceitaDinheiro) setSelectedPayment('DINHEIRO');
+        else if (pm.cards.length) setSelectedPayment('CARTAO_CREDITO');
+        else setSelectedPayment('PIX');
+      })
+      .catch(() => setSelectedPayment('DINHEIRO'));
+  }, []);
+
+  // ── Carteira — só leitura de saldo aqui. Recarga é função do módulo
+  // Carteira (WalletScreen), não desta tela — aqui só entra na escolha de
+  // forma de pagamento se já tiver saldo.
+  useEffect(() => {
+    rideRequestService.getWallet()
+      .then((w) => setWalletBalance(Number(w.wallet.balance)))
+      .catch(() => {});
+  }, []);
+
+  // ── Autocomplete (Places API New) — debounced enquanto digita ──
+  useEffect(() => {
+    if (phase !== 'search' || !query.trim()) { setSuggestions([]); setSearching(false); return; }
+    setSearching(true);
+    const id = setTimeout(() => {
+      rideRequestService.placesAutocomplete(query, sessionTokenRef.current, origin?.lat, origin?.lng)
+        .then(setSuggestions)
+        .catch(() => setSuggestions([]))
+        .finally(() => setSearching(false));
+    }, AUTOCOMPLETE_DEBOUNCE_MS);
+    return () => clearTimeout(id);
+  }, [query, phase, origin?.lat, origin?.lng]);
+
+  // ── Estimativa real (BR-RIDE-024 — recalcula a cada mudança) ──
+  useEffect(() => {
+    if (phase !== 'confirm' || !origin || !destination || !tenantId) return;
+    setEstimating(true);
+    const id = setTimeout(() => {
+      rideRequestService.estimateRide({
+        tenantId,
+        origemLat: origin.lat, origemLng: origin.lng,
+        destinoLat: destination.lat, destinoLng: destination.lng,
+        paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
+        categoriaId: selectedCategoryId ?? undefined,
+        serviceOptionIds: selectedServiceIds,
+      })
+        .then(setEstimate)
+        .catch(() => setEstimate(null))
+        .finally(() => setEstimating(false));
+    }, ESTIMATE_DEBOUNCE_MS);
+    return () => clearTimeout(id);
+  }, [phase, origin, destination, stops, selectedCategoryId, selectedServiceIds, tenantId]);
+
+  // ── Preço-base por categoria (pra comparação na lista de categorias) —
+  // cada categoria tem sua própria tarifa configurada no Painel Master
+  // (base/km/minuto), então o valor muda de categoria pra categoria; aqui
+  // estimamos TODAS de uma vez (sem serviços adicionais, que são
+  // específicos da categoria já selecionada) pra o passageiro comparar
+  // antes de escolher. A categoria selecionada continua usando `estimate`
+  // acima (que já inclui os adicionais marcados) — isto aqui é só a base
+  // das demais.
+  useEffect(() => {
+    if (phase !== 'confirm' || !origin || !destination || !tenantId || categories.length === 0) return;
+    const id = setTimeout(() => {
+      Promise.all(categories.map((cat) =>
+        rideRequestService.estimateRide({
+          tenantId,
+          origemLat: origin.lat, origemLng: origin.lng,
+          destinoLat: destination.lat, destinoLng: destination.lng,
+          paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
+          categoriaId: cat.id,
+        }).then((est) => [cat.id, est] as const).catch(() => null),
+      )).then((results) => {
+        const map: Record<string, RideEstimateDto> = {};
+        for (const r of results) if (r) map[r[0]] = r[1];
+        setCategoryEstimates(map);
+      });
+    }, ESTIMATE_DEBOUNCE_MS);
+    return () => clearTimeout(id);
+  }, [phase, origin, destination, stops, tenantId, categories]);
+
+  // ── Rota real (Directions) só pro desenho do mapa — o preço usa sempre a
+  // mesma estimativa em linha reta do backend (calcularTarifaPorDistancia),
+  // pra nunca cotar um valor e cobrar outro por causa de duas fontes de
+  // distância diferentes. ──
+  useEffect(() => {
+    if (phase !== 'confirm' || !origin || !destination) { setRoutePolylinePoints(null); return; }
+    let cancelled = false;
+    rideRequestService.calculateRoute(origin.lat, origin.lng, destination.lat, destination.lng)
+      .then((route) => {
+        if (cancelled || !route.polyline) return;
+        setRoutePolylinePoints(decodePolyline(route.polyline));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [phase, origin, destination]);
+
+  const applyPoint = useCallback((p: LocalPoint) => {
+    setEditingField((field) => {
+      if (field === 'origin') setOrigin(p);
+      else if (field === 'destination') setDestinationLocal(p);
+      else if (field === 'new-stop') setStops((prev) => [...prev, p]);
+      else setStops((prev) => prev.map((st, i) => (i === field ? p : st)));
+      return field;
     });
-    setSelectedPaymentMethod(selectedPayment);
-    navigation.replace(Routes.PASSENGER_RIDE_TRACKING);
+    setQuery('');
+    setSuggestions([]);
+    setPhase('confirm');
+  }, []);
+
+  const handlePickSuggestion = async (sug: PlaceSuggestionDto) => {
+    const details = await rideRequestService.placeDetails(sug.placeId, sessionTokenRef.current).catch(() => null);
+    if (!details) return;
+    applyPoint({ address: details.formattedAddress, lat: details.lat, lng: details.lng });
+    sessionTokenRef.current = genSessionToken();
   };
 
-  // ── Confirm phase ─────────────────────────────────────────────────────────
-  if (phase === 'confirm') {
+  const openSearch = (field: EditingField) => {
+    setEditingField(field);
+    setQuery('');
+    setSuggestions([]);
+    setPhase('search');
+  };
+
+  const handleBackFromSearch = () => {
+    if (destination) setPhase('confirm');
+    else navigation.goBack();
+  };
+
+  const removeStop = (index: number) => setStops((prev) => prev.filter((_, i) => i !== index));
+
+  const toggleService = (id: string) => {
+    setSelectedServiceIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleApplyCoupon = async () => {
+    if (!couponCode.trim()) return;
+    setCouponLoading(true);
+    try {
+      const passenger = await passengerService.getMe();
+      const result = await rideRequestService.validateCoupon(couponCode.trim().toUpperCase(), passenger.id, estimate?.total);
+      setCouponResult(result);
+    } catch {
+      setCouponResult({ valido: false, desconto: 0, mensagem: 'Não foi possível validar o cupom agora.' });
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  // Fluxo Confirmação e Pagamento: "Solicitar Corrida" aqui não cria a
+  // corrida — só reúne tudo que já foi escolhido e leva pra tela dedicada de
+  // revisão + pagamento (a corrida só é criada de fato lá, depois do
+  // pagamento resolvido).
+  const handleSubmit = async () => {
+    if (!origin || !destination || !selectedCategoryId || !selectedPayment || !tenantId) {
+      setSubmitError('Selecione destino, categoria e forma de pagamento antes de continuar.');
+      return;
+    }
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const passenger = await passengerService.getMe();
+      const cat = categories.find((c) => c.id === selectedCategoryId) ?? null;
+      const selectedServices = services.filter((s) => selectedServiceIds.includes(s.id));
+      navigation.navigate(Routes.PASSENGER_RIDE_CONFIRM_PAYMENT, {
+        tenantId, passageiroId: passenger.id,
+        origin, destination, stops,
+        categoriaId: selectedCategoryId, category: cat,
+        serviceOptionIds: selectedServiceIds, services: selectedServices,
+        estimate,
+        notes: notes.trim() || undefined,
+        cupomCodigo: couponResult?.valido ? couponCode.trim().toUpperCase() : undefined,
+        couponDesconto: couponResult?.valido ? couponResult.desconto : 0,
+        selectedPayment, paymentMethods, walletBalance,
+      });
+    } catch (err: any) {
+      setSubmitError(err?.response?.data?.message ?? 'Não foi possível continuar. Tente novamente.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const isDarkStyle = theme === 'dark' || theme === 'gold';
+
+  // 5 opções sempre visíveis pro passageiro escolher — configurar chave Pix,
+  // recarregar carteira ou cadastrar cartão é função de outro módulo, não
+  // desta tela. Só Dinheiro respeita a config real da franquia
+  // (Tenant.enabledPaymentMethods → paymentMethods.aceitaDinheiro); as
+  // demais ficam sempre selecionáveis, com o saldo da Carteira exibido só
+  // como informação.
+  const paymentOptions: { value: RidePaymentMethod; label: string; disabled: boolean }[] = [
+    { value: 'DINHEIRO', label: 'Dinheiro', disabled: paymentMethods ? !paymentMethods.aceitaDinheiro : false },
+    { value: 'PIX', label: 'Pix', disabled: false },
+    { value: 'CARTAO_CREDITO', label: 'Cartão de Crédito', disabled: false },
+    { value: 'CARTAO_DEBITO', label: 'Cartão de Débito', disabled: false },
+    { value: 'CARTEIRA_DIGITAL', label: `Carteira${walletBalance != null ? ` · ${fmtBRL(walletBalance)}` : ''}`, disabled: false },
+  ];
+
+  // ══════════════════════════════════════════════════════════════════════
+  // FASE DE BUSCA — tela dedicada (não card/modal), igual Uber/99/InDrive.
+  // ══════════════════════════════════════════════════════════════════════
+  if (phase === 'search') {
+    const showingResults = query.trim().length > 0;
     return (
-      <View style={{ flex: 1 }}>
-        <MapBackground showRoute />
-
-        {/* Floating back button */}
-        <SafeAreaView style={s.floatSafe} pointerEvents="box-none">
-          <TouchableOpacity style={s.floatBack} onPress={() => setPhase('search')}>
-            <Text style={s.floatBackText}>‹</Text>
-          </TouchableOpacity>
-        </SafeAreaView>
-
-        {/* Bottom sheet */}
-        <View style={s.sheet}>
-          <View style={s.sheetHandle} />
-
-          {/* Origin → Destination */}
-          <View style={s.routeCard}>
-            <View style={s.routeRow}>
-              <View style={s.dotBlue} />
-              <Text style={s.routeAddr} numberOfLines={1}>Sua localização atual</Text>
-            </View>
-            <View style={s.routeConnector} />
-            <View style={s.routeRow}>
-              <View style={s.dotTurq} />
-              <Text style={s.routeAddr} numberOfLines={1}>{selectedDest?.address}</Text>
+      <ScreenBackground>
+        <SafeAreaView style={s.container}>
+          <View style={s.searchHeader}>
+            <TouchableOpacity style={s.backBtn} onPress={handleBackFromSearch} activeOpacity={0.8}>
+              <BackIcon />
+            </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Text style={s.title}>Solicitar Corrida</Text>
+              <Text style={s.subtitle}>{editingField === 'origin' ? 'De onde você vai sair?' : 'Escolha seu destino'}</Text>
             </View>
           </View>
 
-          {/* Ride types */}
-          <Text style={s.sectionLabel}>Escolha o tipo de corrida</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={s.rideScroll}
-            contentContainerStyle={s.rideScrollContent}
-          >
-            {RIDE_TYPES.map((rt) => {
-              const sel = selectedRide === rt.id;
-              return (
-                <TouchableOpacity
-                  key={rt.id}
-                  style={[s.rideCard, sel && s.rideCardSel]}
-                  onPress={() => setSelectedRide(rt.id)}
-                  activeOpacity={0.8}
-                >
-                  <CarIcon type={rt.id} selected={sel} />
-                  <Text style={[s.rideName, sel && s.rideNameSel]}>{rt.name}</Text>
-                  <Text style={s.rideDesc}>{rt.desc}</Text>
-                  <Text style={s.rideEta}>{rt.eta}</Text>
-                  <Text style={[s.ridePrice, sel && s.ridePriceSel]}>{rt.price}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+          <View style={s.searchInputWrap}>
+            <DotIcon color={editingField === 'origin' ? colors.pinOrigin : colors.turquoise} />
+            <TextInput
+              style={s.searchInput}
+              placeholder={editingField === 'origin' ? 'Buscar endereço de origem...' : 'Para onde vamos?'}
+              placeholderTextColor={colors.authPlaceholder}
+              value={query}
+              onChangeText={setQuery}
+              autoFocus
+            />
+            {searching && <ActivityIndicator size="small" color={colors.turquoise} />}
+          </View>
 
-          {/* Payment */}
-          <View style={s.payRow}>
-            <Text style={s.payLabel}>Pagamento</Text>
-            <View style={s.payMethods}>
-              {PAYMENT_METHODS.map((pm) => {
-                const sel = selectedPayment === pm.id;
-                return (
-                  <TouchableOpacity
-                    key={pm.id}
-                    style={[s.payBtn, sel && s.payBtnSel]}
-                    onPress={() => setSelectedPayment(pm.id)}
-                  >
-                    <View style={[s.paySymbol, sel && s.paySymbolSel]}>
-                      <Text style={[s.paySymbolText, sel && s.paySymbolTextSel]}>{pm.symbol}</Text>
+          <ScrollView style={s.searchList} keyboardShouldPersistTaps="handled">
+            {showingResults ? (
+              suggestions.length === 0 && !searching ? (
+                <Text style={s.emptyHint}>Nenhum resultado para "{query}"</Text>
+              ) : (
+                suggestions.map((sug) => (
+                  <TouchableOpacity key={sug.placeId} style={s.resultRow} onPress={() => handlePickSuggestion(sug)} activeOpacity={0.7}>
+                    <View style={s.resultIcon}><DotIcon color={colors.turquoise} /></View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.resultTitle} numberOfLines={1}>{sug.mainText}</Text>
+                      {!!sug.secondaryText && <Text style={s.resultSub} numberOfLines={1}>{sug.secondaryText}</Text>}
                     </View>
-                    <Text style={[s.payBtnText, sel && s.payBtnTextSel]}>{pm.label}</Text>
                   </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-
-          {/* Confirm */}
-          <TouchableOpacity style={s.confirmBtn} onPress={handleRequest} activeOpacity={0.85}>
-            <Text style={s.confirmBtnText}>Solicitar Corrida  →</Text>
-          </TouchableOpacity>
-        </View>
-
-
-      </View>
+                ))
+              )
+            ) : (
+              <>
+                {favorites.length > 0 && (
+                  <>
+                    <Text style={s.sectionLabel}>Favoritos</Text>
+                    {favorites.map((f) => (
+                      <TouchableOpacity key={f.id} style={s.resultRow} onPress={() => applyPoint({ address: f.address, lat: f.lat, lng: f.lng })} activeOpacity={0.7}>
+                        <View style={s.resultIcon}><DotIcon color={colors.turquoise} /></View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.resultTitle} numberOfLines={1}>{f.label}</Text>
+                          <Text style={s.resultSub} numberOfLines={1}>{f.address}</Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                )}
+                {recent.length > 0 && (
+                  <>
+                    <Text style={s.sectionLabel}>Destinos Recentes</Text>
+                    {recent.map((r, i) => (
+                      <TouchableOpacity
+                        key={`${r.endereco}-${i}`}
+                        style={s.resultRow}
+                        activeOpacity={0.7}
+                        disabled={r.lat == null || r.lng == null}
+                        onPress={() => r.lat != null && r.lng != null && applyPoint({ address: r.endereco, lat: r.lat, lng: r.lng })}
+                      >
+                        <View style={s.resultIcon}><DotIcon color={colors.authTextSecondary} /></View>
+                        <Text style={s.resultTitle} numberOfLines={1}>{r.endereco}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                )}
+                {favorites.length === 0 && recent.length === 0 && (
+                  <Text style={s.emptyHint}>Digite pra buscar um endereço.</Text>
+                )}
+              </>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </ScreenBackground>
     );
   }
 
-  // ── Search phase ──────────────────────────────────────────────────────────
-  return (
-    <View style={{ flex: 1 }}>
-      <MapBackground />
-      <View style={s.overlay} pointerEvents="none" />
+  // ══════════════════════════════════════════════════════════════════════
+  // FASE DE CONFIRMAÇÃO — mapa embutido + tudo mais.
+  // ══════════════════════════════════════════════════════════════════════
+  const routeMarkers = [
+    origin && { ...origin, kind: 'origin' as const },
+    ...stops.map((st) => ({ ...st, kind: 'stop' as const })),
+    destination && { ...destination, kind: 'dest' as const },
+  ].filter(Boolean) as (LocalPoint & { kind: 'origin' | 'stop' | 'dest' })[];
 
-      <SafeAreaView style={{ flex: 1 }}>
-        {/* Search card */}
-        <View style={s.searchCard}>
-          <TouchableOpacity style={s.searchBack} onPress={() => navigation.goBack()}>
-            <Text style={s.searchBackText}>‹</Text>
+  return (
+    <ScreenBackground>
+      <SafeAreaView style={s.container}>
+        <View style={s.confirmHeader}>
+          <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.8}>
+            <BackIcon />
           </TouchableOpacity>
-          <View style={s.searchBody}>
-            <View style={s.locationRow}>
-              <View style={s.dotBlueSm} />
-              <Text style={s.locationText}>Sua localização atual</Text>
-            </View>
-            <View style={s.locationSep} />
-            <View style={s.locationRow}>
-              <View style={s.dotTurqSm} />
-              <TextInput
-                style={s.searchInput}
-                placeholder="Para onde vamos?"
-                placeholderTextColor={colors.authPlaceholder}
-                value={query}
-                onChangeText={setQuery}
-                autoFocus
-              />
-            </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.title}>Solicitar Corrida</Text>
+            <Text style={s.subtitle}>Confira os detalhes da viagem</Text>
           </View>
         </View>
 
-        {/* Suggestions */}
-        <ScrollView style={s.suggestions} keyboardShouldPersistTaps="handled">
-          {query.length > 0 && filtered.length === 0 ? (
-            <View style={s.noResult}>
-              <Text style={s.noResultText}>Nenhum resultado para "{query}"</Text>
-            </View>
-          ) : (
-            filtered.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                style={s.suggItem}
-                onPress={() => handleSelectDest(item)}
-                activeOpacity={0.7}
-              >
-                <View style={s.suggIcon}>
-                  <View style={s.suggIconDot} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.suggAddr}>{item.address}</Text>
-                  <Text style={s.suggArea}>{item.area}</Text>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+          {/* Origem / Paradas / Destino */}
+          <View style={s.card}>
+            <TouchableOpacity style={s.routeRow} onPress={() => openSearch('origin')} activeOpacity={0.7}>
+              <DotIcon color={colors.pinOrigin} />
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={s.routeLabel}>Saindo de</Text>
+                <Text style={s.routeAddr} numberOfLines={2}>
+                  {originLoading ? 'Localizando...' : origin?.address ?? 'Toque para definir'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {stops.map((stop, i) => (
+              <View key={i} style={s.routeConnectorRow}>
+                <View style={s.routeConnector} />
+                <TouchableOpacity style={[s.routeRow, { flex: 1 }]} onPress={() => openSearch(i)} activeOpacity={0.7}>
+                  <DotIcon color={colors.warning} />
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={s.routeLabel}>Parada {i + 1}</Text>
+                    <Text style={s.routeAddr} numberOfLines={1}>{stop.address}</Text>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity style={s.stopRemoveBtn} onPress={() => removeStop(i)} activeOpacity={0.7}>
+                  <TrashIcon color={colors.error} />
+                </TouchableOpacity>
+              </View>
+            ))}
+
+            <View style={s.routeConnectorRow}>
+              <View style={s.routeConnector} />
+              <TouchableOpacity style={[s.routeRow, { flex: 1 }]} onPress={() => openSearch('destination')} activeOpacity={0.7}>
+                <DotIcon color={colors.turquoise} />
+                <View style={{ flex: 1, marginLeft: 10 }}>
+                  <Text style={s.routeLabel}>Para onde vamos</Text>
+                  <Text style={s.routeAddr} numberOfLines={2}>{destination?.address ?? 'Toque para definir'}</Text>
                 </View>
               </TouchableOpacity>
-            ))
+            </View>
+
+            {stops.length < MAX_PARADAS && (
+              <TouchableOpacity style={s.addStopBtn} onPress={() => openSearch('new-stop')} activeOpacity={0.75}>
+                <PlusIcon color={colors.turquoise} />
+                <Text style={s.addStopText}>Adicionar parada</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Mapa embutido — não fullscreen */}
+          {origin && destination && (
+            <View style={s.mapWrap}>
+              <MapView
+                provider={PROVIDER_GOOGLE}
+                style={{ flex: 1 }}
+                customMapStyle={isDarkStyle ? DARK_MAP_STYLE : []}
+                initialRegion={{
+                  latitude: (origin.lat + destination.lat) / 2,
+                  longitude: (origin.lng + destination.lng) / 2,
+                  latitudeDelta: Math.max(Math.abs(origin.lat - destination.lat) * 1.8, 0.02),
+                  longitudeDelta: Math.max(Math.abs(origin.lng - destination.lng) * 1.8, 0.02),
+                }}
+                scrollEnabled={false}
+                zoomEnabled={false}
+                pitchEnabled={false}
+                rotateEnabled={false}
+              >
+                {routeMarkers.map((m, i) => (
+                  <Marker
+                    key={i}
+                    coordinate={{ latitude: m.lat, longitude: m.lng }}
+                    pinColor={m.kind === 'origin' ? colors.pinOrigin : m.kind === 'dest' ? colors.turquoise : colors.warning}
+                  />
+                ))}
+                <Polyline
+                  coordinates={routePolylinePoints ?? routeMarkers.map((m) => ({ latitude: m.lat, longitude: m.lng }))}
+                  strokeColor={colors.turquoise}
+                  strokeWidth={3}
+                />
+              </MapView>
+            </View>
           )}
+
+          {/* Distância / Tempo / Valor estimado */}
+          <View style={s.estimateRow}>
+            <View style={s.estimateItem}>
+              <Text style={s.estimateLabel}>Distância</Text>
+              <Text style={s.estimateValue}>{estimate ? `${estimate.distanciaKm.toFixed(1)} km` : '—'}</Text>
+            </View>
+            <View style={s.estimateDivider} />
+            <View style={s.estimateItem}>
+              <Text style={s.estimateLabel}>Tempo</Text>
+              <Text style={s.estimateValue}>{estimate ? fmtDuration(estimate.tempoMin) : '—'}</Text>
+            </View>
+            <View style={s.estimateDivider} />
+            <View style={s.estimateItem}>
+              <Text style={s.estimateLabel}>Valor estimado</Text>
+              {estimating ? <ActivityIndicator size="small" color={colors.turquoise} /> : (
+                <Text style={[s.estimateValue, { color: colors.turquoise }]}>{estimate ? fmtBRL(estimate.total) : '—'}</Text>
+              )}
+            </View>
+          </View>
+
+          {/* Categoria */}
+          <Text style={s.sectionTitle}>Categoria</Text>
+          {categories.length === 0 ? (
+            <Text style={s.emptyHintInline}>Nenhuma categoria disponível nesta operação no momento.</Text>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.categoryScroll}>
+              {categories.map((cat) => {
+                const sel = selectedCategoryId === cat.id;
+                // Categoria selecionada mostra o `estimate` ao vivo (já com
+                // os adicionais marcados); as demais mostram sua própria
+                // tarifa-base (categoryEstimates), pra o passageiro comparar
+                // valores reais entre categorias antes de escolher — nunca
+                // um preço fixo/mockado, sempre vindo do Painel Master.
+                const preview = sel && estimate ? estimate : categoryEstimates[cat.id];
+                return (
+                  <TouchableOpacity
+                    key={cat.id}
+                    style={[s.categoryCard, sel && s.categoryCardSel]}
+                    onPress={() => setSelectedCategoryId(cat.id)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[s.categoryName, sel && s.categoryNameSel]} numberOfLines={1}>{cat.name}</Text>
+                    {preview ? (
+                      <>
+                        <Text style={s.categoryEta}>{fmtDuration(preview.tempoMin)}</Text>
+                        <Text style={[s.categoryPrice, sel && s.categoryPriceSel]}>{fmtBRL(preview.total)}</Text>
+                      </>
+                    ) : (
+                      <Text style={s.categoryDesc} numberOfLines={2}>{cat.description ?? ''}</Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+
+          {/* Serviços Adicionais — 100% dinâmico (BR-RIDE-021/022) */}
+          {services.length > 0 && (
+            <>
+              <Text style={s.sectionTitle}>Personalizar sua viagem</Text>
+              <View style={s.chipsWrap}>
+                {services.map((svc) => {
+                  const sel = selectedServiceIds.includes(svc.id);
+                  const valor = Number(svc.config?.precificacao?.valor ?? 0);
+                  return (
+                    <TouchableOpacity
+                      key={svc.id}
+                      style={[s.chip, sel && s.chipSel]}
+                      onPress={() => toggleService(svc.id)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[s.chipText, sel && s.chipTextSel]}>{svc.nome}{valor > 0 ? ` · +${fmtBRL(valor)}` : ''}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </>
+          )}
+
+          {/* Forma de pagamento — seletor único (estilo dropdown): as 5
+              opções ficam sempre disponíveis pra escolha aqui; configurar
+              chave Pix, recarregar carteira ou cadastrar cartão é função de
+              outro módulo, não desta tela. */}
+          <Text style={s.sectionTitle}>Forma de pagamento</Text>
+          <TouchableOpacity
+            style={s.paymentSelector}
+            onPress={() => setPaymentPickerOpen(true)}
+            activeOpacity={0.8}
+            disabled={!paymentOptions.some((o) => !o.disabled)}
+          >
+            <Text style={s.paymentSelectorText}>
+              {paymentOptions.find((o) => o.value === selectedPayment)?.label ?? 'Selecione'}
+            </Text>
+            <ChevronDown size={18} color={colors.authTextSecondary} />
+          </TouchableOpacity>
+
+          <Modal visible={paymentPickerOpen} animationType="fade" transparent onRequestClose={() => setPaymentPickerOpen(false)}>
+            <TouchableOpacity style={s.pickerOverlay} activeOpacity={1} onPress={() => setPaymentPickerOpen(false)}>
+              <View style={s.pickerCard}>
+                {paymentOptions.map((opt) => (
+                  <TouchableOpacity
+                    key={opt.value}
+                    style={[s.pickerRow, opt.disabled && s.pickerRowDisabled]}
+                    disabled={opt.disabled}
+                    onPress={() => { setSelectedPayment(opt.value); setPaymentPickerOpen(false); }}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[s.pickerRowText, opt.value === selectedPayment && s.pickerRowTextSel]}>{opt.label}</Text>
+                    {opt.value === selectedPayment && <Text style={s.pickerRowCheck}>✓</Text>}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </TouchableOpacity>
+          </Modal>
+
+          {/* Cupom */}
+          <Text style={s.sectionTitle}>Cupom</Text>
+          <View style={s.couponRow}>
+            <TextInput
+              style={s.couponInput}
+              placeholder="Adicionar cupom"
+              placeholderTextColor={colors.authPlaceholder}
+              value={couponCode}
+              onChangeText={(v) => { setCouponCode(v.toUpperCase()); setCouponResult(null); }}
+              autoCapitalize="characters"
+            />
+            <TouchableOpacity style={s.couponBtn} onPress={handleApplyCoupon} disabled={couponLoading || !couponCode.trim()} activeOpacity={0.8}>
+              {couponLoading ? <ActivityIndicator size="small" color={colors.black} /> : <Text style={s.couponBtnText}>Aplicar</Text>}
+            </TouchableOpacity>
+          </View>
+          {couponResult && (
+            <Text style={[s.couponMsg, { color: couponResult.valido ? colors.success : colors.error }]}>
+              {couponResult.valido ? `Cupom válido — desconto de ${fmtBRL(couponResult.desconto)}` : couponResult.mensagem}
+            </Text>
+          )}
+
+          {/* Observações */}
+          <Text style={s.sectionTitle}>Observações ao motorista (opcional)</Text>
+          <TextInput
+            style={s.notesInput}
+            placeholder="Ex.: Entrar pelo portão lateral, estou com cadeira de rodas..."
+            placeholderTextColor={colors.authPlaceholder}
+            value={notes}
+            onChangeText={(v) => setNotes(v.slice(0, NOTES_MAX_LENGTH))}
+            multiline
+            maxLength={NOTES_MAX_LENGTH}
+          />
+          <Text style={s.notesCounter}>{notes.length}/{NOTES_MAX_LENGTH}</Text>
+
+          {submitError && <Text style={s.submitError}>{submitError}</Text>}
         </ScrollView>
+
+        {/* Botão fixo no rodapé */}
+        <View style={s.footer}>
+          <TouchableOpacity
+            style={[s.submitBtn, (submitting || !destination || !selectedCategoryId || !selectedPayment) && s.submitBtnDisabled]}
+            onPress={handleSubmit}
+            disabled={submitting || !destination || !selectedCategoryId || !selectedPayment}
+            activeOpacity={0.85}
+          >
+            {submitting ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Solicitar Corrida  →</Text>}
+          </TouchableOpacity>
+        </View>
       </SafeAreaView>
-
-
-    </View>
+    </ScreenBackground>
   );
+}
+
+// Decodificador padrão de polyline do Google (Directions/Routes) — só usado
+// pro desenho visual da rota no mapa embutido, nunca pro cálculo de preço.
+function decodePolyline(encoded: string): { latitude: number; longitude: number }[] {
+  const points: { latitude: number; longitude: number }[] = [];
+  let index = 0, lat = 0, lng = 0;
+  while (index < encoded.length) {
+    let result = 1, shift = 0, b: number;
+    do { b = encoded.charCodeAt(index++) - 63 - 1; result += b << shift; shift += 5; } while (b >= 0x1f);
+    lat += (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+    result = 1; shift = 0;
+    do { b = encoded.charCodeAt(index++) - 63 - 1; result += b << shift; shift += 5; } while (b >= 0x1f);
+    lng += (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+    points.push({ latitude: lat * 1e-5, longitude: lng * 1e-5 });
+  }
+  return points;
 }
 
 // ─── Styles factory ───────────────────────────────────────────────────────────
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(8,14,26,0.6)' },
-
-    // Search phase
-    searchCard: {
-      marginHorizontal: 16,
-      marginTop: 8,
-      backgroundColor: c.authSurface,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: c.authBorder,
-      padding: 16,
-      flexDirection: 'row',
-      alignItems: 'center',
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.5,
-      shadowRadius: 12,
-      elevation: 10,
-    },
-    searchBack: { marginRight: 12, padding: 4 },
-    searchBackText: { fontSize: 30, color: c.text, lineHeight: 34 },
-    searchBody: { flex: 1 },
-    locationRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
-    locationSep: { height: 1, backgroundColor: c.authBorder, marginLeft: 24, marginVertical: 2 },
-    locationText: { fontSize: 14, color: c.authTextSecondary, marginLeft: 10 },
-    searchInput: { flex: 1, fontSize: 15, color: c.text, marginLeft: 10, paddingVertical: 0 },
-    dotBlueSm: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.pinOrigin },
-    dotTurqSm: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.turquoise },
-
-    suggestions: { flex: 1, marginTop: 8 },
-    noResult: { alignItems: 'center', padding: 32 },
-    noResultText: { color: c.authTextSecondary, fontSize: 14 },
-    suggItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 20,
-      paddingVertical: 14,
-      borderBottomWidth: 1,
-      borderBottomColor: 'rgba(255,255,255,0.05)',
-      backgroundColor: 'rgba(15,26,46,0.88)',
-    },
-    suggIcon: {
-      width: 36, height: 36, borderRadius: 18,
-      backgroundColor: c.authSurface,
-      borderWidth: 1, borderColor: c.authBorder,
+    container: { flex: 1 },
+    searchHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 16, marginBottom: 16 },
+    confirmHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 16, marginBottom: 16 },
+    backBtn: {
+      width: 40, height: 40, borderRadius: 20, marginRight: 12,
+      backgroundColor: c.authSurface, borderWidth: 1, borderColor: c.authBorder,
       alignItems: 'center', justifyContent: 'center',
-      marginRight: 14, flexShrink: 0,
     },
-    suggIconDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.turquoise },
-    suggAddr: { fontSize: 14, color: c.text, fontWeight: '500', marginBottom: 2 },
-    suggArea: { fontSize: 12, color: c.authPlaceholder },
+    title: { fontSize: 20, fontWeight: '700', color: c.text },
+    subtitle: { fontSize: 13, color: c.authTextSecondary, marginTop: 2 },
 
-    // Confirm phase
-    floatSafe: { position: 'absolute', top: 0, left: 0, right: 0 },
-    floatBack: {
-      margin: 16, width: 40, height: 40, borderRadius: 20,
-      backgroundColor: c.authSurface,
-      borderWidth: 1, borderColor: c.authBorder,
-      alignItems: 'center', justifyContent: 'center',
-      shadowColor: '#000', shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.5, shadowRadius: 8, elevation: 6,
+    searchInputWrap: {
+      flexDirection: 'row', alignItems: 'center', gap: 10,
+      marginHorizontal: 20, marginBottom: 12,
+      backgroundColor: c.authSurface, borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
+      paddingHorizontal: 14, paddingVertical: 12,
     },
-    floatBackText: { fontSize: 26, color: c.text, lineHeight: 30 },
-
-    sheet: {
-      position: 'absolute',
-      bottom: 0, left: 0, right: 0,
-      backgroundColor: c.authSurface,
-      borderTopLeftRadius: 24, borderTopRightRadius: 24,
-      borderWidth: 1, borderColor: c.authBorder,
-      paddingBottom: 80,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: -4 },
-      shadowOpacity: 0.45,
-      shadowRadius: 16,
-      elevation: 14,
-    },
-    sheetHandle: {
-      width: 36, height: 4, borderRadius: 2,
-      backgroundColor: c.authBorder,
-      alignSelf: 'center', marginTop: 10, marginBottom: 16,
-    },
-
-    routeCard: {
-      marginHorizontal: 20, marginBottom: 16,
-      backgroundColor: c.authBg,
-      borderRadius: 12,
-      borderWidth: 1, borderColor: c.authBorder,
-      padding: 14,
-    },
-    routeRow: { flexDirection: 'row', alignItems: 'center' },
-    routeAddr: { fontSize: 13, color: c.text, marginLeft: 10, flex: 1 },
-    dotBlue: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.pinOrigin, flexShrink: 0 },
-    dotTurq: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.turquoise, flexShrink: 0 },
-    routeConnector: { width: 1.5, height: 14, backgroundColor: c.authBorder, marginLeft: 4, marginVertical: 4 },
-
+    searchInput: { flex: 1, fontSize: 15, color: c.text, paddingVertical: 0 },
+    searchList: { flex: 1, paddingHorizontal: 20 },
+    emptyHint: { color: c.authTextSecondary, fontSize: 13, textAlign: 'center', marginTop: 32 },
+    emptyHintInline: { color: c.authTextSecondary, fontSize: 12, marginHorizontal: 20, marginBottom: 12 },
     sectionLabel: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: c.authTextSecondary,
-      textTransform: 'uppercase',
-      letterSpacing: 0.8,
-      marginHorizontal: 20,
-      marginBottom: 10,
+      fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
+      textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 14, marginBottom: 6,
     },
-    rideScroll: { marginBottom: 16 },
-    rideScrollContent: { paddingHorizontal: 20, gap: 10 },
-    rideCard: {
-      width: 112,
-      padding: 14,
-      backgroundColor: c.authBg,
-      borderRadius: 14,
-      borderWidth: 1.5,
-      borderColor: c.authBorder,
-      alignItems: 'center',
-    },
-    rideCardSel: {
-      borderColor: c.turquoise,
-      backgroundColor: c.turquoise + '10',
-    },
-    rideName: { fontSize: 12, fontWeight: '700', color: c.text, textAlign: 'center' },
-    rideNameSel: { color: c.turquoise },
-    rideDesc: { fontSize: 11, color: c.authPlaceholder, marginTop: 2, textAlign: 'center' },
-    rideEta: { fontSize: 11, color: c.authTextSecondary, marginTop: 1, textAlign: 'center' },
-    ridePrice: { fontSize: 14, fontWeight: '700', color: c.text, marginTop: 6, textAlign: 'center' },
-    ridePriceSel: { color: c.turquoise },
+    resultRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12 },
+    resultIcon: { width: 24, alignItems: 'center', marginRight: 10 },
+    resultTitle: { fontSize: 14, color: c.text, fontWeight: '500' },
+    resultSub: { fontSize: 12, color: c.authPlaceholder, marginTop: 1 },
 
-    payRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginHorizontal: 20,
-      marginBottom: 16,
+    card: {
+      marginHorizontal: 20, marginBottom: 26, padding: 14,
+      backgroundColor: c.authSurface, borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
     },
-    payLabel: { fontSize: 13, color: c.authTextSecondary, marginRight: 12, flexShrink: 0 },
-    payMethods: { flexDirection: 'row', gap: 8 },
-    payBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 12, paddingVertical: 7,
-      backgroundColor: c.authBg,
-      borderRadius: 20,
-      borderWidth: 1, borderColor: c.authBorder,
-    },
-    payBtnSel: { borderColor: c.turquoise, backgroundColor: c.turquoise + '12' },
-    paySymbol: {
-      width: 18, height: 18, borderRadius: 9,
-      backgroundColor: c.authBorder,
-      alignItems: 'center', justifyContent: 'center',
-      marginRight: 5,
-    },
-    paySymbolSel: { backgroundColor: c.turquoise },
-    paySymbolText: { fontSize: 8, color: c.authTextSecondary, fontWeight: '700' },
-    paySymbolTextSel: { color: c.black },
-    payBtnText: { fontSize: 13, color: c.authTextSecondary },
-    payBtnTextSel: { color: c.text, fontWeight: '600' },
+    routeRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
+    routeLabel: { fontSize: 11, color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.4 },
+    routeAddr: { fontSize: 14, color: c.text, fontWeight: '500', marginTop: 2 },
+    routeConnectorRow: { flexDirection: 'row', alignItems: 'center' },
+    routeConnector: { width: 1.5, height: 20, backgroundColor: c.authBorder, marginLeft: 4.25, marginRight: 5.75 },
+    stopRemoveBtn: { padding: 8 },
+    addStopBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, paddingVertical: 6 },
+    addStopText: { fontSize: 13, fontWeight: '600', color: c.turquoise },
 
-    confirmBtn: {
-      marginHorizontal: 20,
-      backgroundColor: c.turquoise,
-      borderRadius: 14,
-      paddingVertical: 16,
-      alignItems: 'center',
-      shadowColor: c.turquoise,
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.35,
-      shadowRadius: 12,
-      elevation: 8,
+    mapWrap: {
+      marginHorizontal: 20, marginBottom: 26, height: 200,
+      borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: c.authBorder,
     },
-    confirmBtnText: { fontSize: 16, fontWeight: '700', color: c.black },
+
+    estimateRow: {
+      flexDirection: 'row', marginHorizontal: 20, marginBottom: 30,
+      backgroundColor: c.authSurface, borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
+      paddingVertical: 14,
+    },
+    estimateItem: { flex: 1, alignItems: 'center' },
+    estimateDivider: { width: 1, backgroundColor: c.authBorder },
+    estimateLabel: { fontSize: 11, color: c.authTextSecondary, marginBottom: 4 },
+    estimateValue: { fontSize: 15, fontWeight: '700', color: c.text },
+
+    sectionTitle: {
+      fontSize: 12, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase',
+      letterSpacing: 0.6, marginHorizontal: 20, marginTop: 4, marginBottom: 12,
+    },
+    categoryScroll: { paddingHorizontal: 20, gap: 10, paddingBottom: 28 },
+    categoryCard: {
+      width: 128, padding: 12, borderRadius: 14, borderWidth: 1.5, borderColor: c.authBorder,
+      backgroundColor: c.authSurface,
+    },
+    categoryCardSel: { borderColor: c.turquoise, backgroundColor: c.turquoise + '12' },
+    categoryName: { fontSize: 13, fontWeight: '700', color: c.text },
+    categoryNameSel: { color: c.turquoise },
+    categoryDesc: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
+    categoryEta: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
+    categoryPrice: { fontSize: 14, fontWeight: '700', color: c.text, marginTop: 4 },
+    categoryPriceSel: { color: c.turquoise },
+
+    chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginHorizontal: 20, marginBottom: 28 },
+    chip: {
+      paddingVertical: 9, paddingHorizontal: 14, borderRadius: 999,
+      borderWidth: 1.5, borderColor: c.authBorder, backgroundColor: c.authSurface,
+    },
+    chipSel: { borderColor: c.turquoise, backgroundColor: c.turquoise + '18' },
+    chipText: { fontSize: 12.5, color: c.authTextSecondary, fontWeight: '500' },
+    chipTextSel: { color: c.turquoise, fontWeight: '700' },
+
+    paymentSelector: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+      marginHorizontal: 20, marginBottom: 28,
+      backgroundColor: c.authSurface, borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
+      paddingHorizontal: 14, paddingVertical: 14,
+    },
+    paymentSelectorText: { fontSize: 14, fontWeight: '600', color: c.text },
+    pickerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', paddingHorizontal: 32 },
+    pickerCard: {
+      backgroundColor: c.authBg, borderRadius: 16, borderWidth: 1, borderColor: c.authBorder,
+      paddingVertical: 6, overflow: 'hidden',
+    },
+    pickerRow: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+      paddingHorizontal: 18, paddingVertical: 15,
+      borderBottomWidth: 1, borderBottomColor: c.authBorder,
+    },
+    pickerRowDisabled: { opacity: 0.4 },
+    pickerRowText: { fontSize: 14.5, color: c.text, fontWeight: '500' },
+    pickerRowTextSel: { color: c.turquoise, fontWeight: '700' },
+    pickerRowCheck: { color: c.turquoise, fontWeight: '700', fontSize: 15 },
+
+    couponRow: { flexDirection: 'row', gap: 10, marginHorizontal: 20, marginBottom: 28 },
+    couponInput: {
+      flex: 1, fontSize: 14, color: c.text, backgroundColor: c.authSurface,
+      borderRadius: 12, borderWidth: 1, borderColor: c.authBorder, paddingHorizontal: 14, paddingVertical: 12,
+    },
+    couponBtn: { backgroundColor: c.turquoise, borderRadius: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
+    couponBtnText: { fontSize: 13, fontWeight: '700', color: c.black },
+    couponMsg: { fontSize: 12, marginHorizontal: 20, marginBottom: 24 },
+
+    notesInput: {
+      marginHorizontal: 20, minHeight: 70, fontSize: 14, color: c.text,
+      backgroundColor: c.authSurface, borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
+      paddingHorizontal: 14, paddingVertical: 12, textAlignVertical: 'top',
+    },
+    notesCounter: { fontSize: 11, color: c.authPlaceholder, textAlign: 'right', marginHorizontal: 20, marginTop: 4, marginBottom: 8 },
+    submitError: { color: c.error, fontSize: 13, textAlign: 'center', marginHorizontal: 20, marginTop: 8 },
+
+    footer: {
+      paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20,
+      borderTopWidth: 1, borderTopColor: c.authBorder, backgroundColor: c.authBg,
+    },
+    submitBtn: {
+      backgroundColor: c.turquoise, borderRadius: 14, paddingVertical: 16, alignItems: 'center',
+      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
+    },
+    submitBtnDisabled: { opacity: 0.4 },
+    submitBtnText: { fontSize: 16, fontWeight: '700', color: c.black },
   });
 }

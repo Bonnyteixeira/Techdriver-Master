@@ -16,8 +16,9 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
-import { CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
+import { CorridaStatus, CancelamentoMotivo, PagamentoMetodo } from './entities/corrida.entity';
 import { CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
+import { PaymentsService } from '../payments/payments.service';
 
 class AceitarCorridaDto {
   @ApiProperty() @IsUUID() motoristaId: string;
@@ -57,13 +58,36 @@ class AvaliarPassageiroDto {
   @ApiPropertyOptional() @IsOptional() @IsString() comentario?: string;
 }
 
+class EstimarParadaDto {
+  @ApiProperty() @IsNumber() lat: number;
+  @ApiProperty() @IsNumber() lng: number;
+}
+
+// Tela de Solicitar Corrida (app passageiro) — estimativa ANTES de criar a
+// corrida. Só coordenadas: nenhum campo de identidade do passageiro
+// (tenantId/categoriaId/serviços já bastam pra calcular, sem precisar saber
+// QUEM está pedindo).
+class EstimarCorridaDto {
+  @ApiProperty() @IsUUID() tenantId: string;
+  @ApiProperty() @IsNumber() origemLat: number;
+  @ApiProperty() @IsNumber() origemLng: number;
+  @ApiProperty() @IsNumber() destinoLat: number;
+  @ApiProperty() @IsNumber() destinoLng: number;
+  @ApiPropertyOptional({ type: [EstimarParadaDto] }) @IsOptional() paradas?: EstimarParadaDto[];
+  @ApiPropertyOptional() @IsOptional() @IsUUID() categoriaId?: string;
+  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsUUID('4', { each: true }) serviceOptionIds?: string[];
+}
+
 @ApiTags('Corridas')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
 @RequireModule('corridas')
 @Controller('corridas')
 export class CorridasController {
-  constructor(private readonly corrService: CorridasService) {}
+  constructor(
+    private readonly corrService: CorridasService,
+    private readonly paymentsService: PaymentsService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Listar corridas' })
@@ -259,13 +283,43 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // RideActiveScreen (app passageiro) — dados seguros do motorista/veículo
+  // pra exibir depois do aceite (nome, foto, avaliação, telefone, placa).
+  // Nunca confia em passageiroId vindo do cliente — resolve pelo JWT e
+  // confere posse da corrida dentro do service.
+  @Get(':id/motorista')
+  @Roles(Role.PASSENGER)
+  @ApiOperation({ summary: 'Dados do motorista/veículo da corrida, pro passageiro' })
+  async getMotoristaDaCorrida(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { sub: string }) {
+    const data = await this.corrService.getCorridaComoPassageiro(id, user.sub);
+    return { success: true, data };
+  }
+
+  // Rota de UM segmento fixo — precisa vir antes de qualquer coisa que possa
+  // colidir por engano; POST aqui não conflita com o POST() base (verbos
+  // diferentes de path), mas mantém o mesmo cuidado documentado no resto do
+  // projeto.
+  @Post('estimar')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @ApiOperation({ summary: 'Estimar distância/tempo/valor ANTES de solicitar (BR-RIDE-024 — recalculado a cada mudança de categoria/serviços)' })
+  async estimar(@Body() dto: EstimarCorridaDto) {
+    const data = await this.corrService.estimarCorrida(dto);
+    return { success: true, data };
+  }
+
   @Post()
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: 'Solicitar corrida' })
   async create(@Body() dto: CreateCorridaDto) {
     const data = await this.corrService.create(dto);
-    return { success: true, message: 'Corrida solicitada com sucesso', data };
+    // Pix — o app precisa do QR/payload pra mostrar a cobrança e aguardar
+    // confirmação; os outros métodos não têm nada aqui (Cartão já veio
+    // aprovado/recusado, Dinheiro/Carteira nunca criam Payment).
+    const payment = dto.pagamentoMetodo === PagamentoMetodo.PIX ? await this.paymentsService.findByRideId(data.id) : null;
+    const pagamento = payment ? { status: payment.status, pixQrCode: payment.pixQrCode ?? null, pixPayload: payment.pixPayload ?? null } : null;
+    return { success: true, message: 'Corrida solicitada com sucesso', data, pagamento };
   }
 
   @Patch(':id')

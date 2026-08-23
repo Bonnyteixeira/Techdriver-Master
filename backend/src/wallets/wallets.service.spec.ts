@@ -4,12 +4,17 @@ import { BadRequestException, ForbiddenException, NotFoundException, Unauthorize
 import { WalletsService } from './wallets.service';
 import { Wallet, WalletOwnerType } from './entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from './entities/wallet-transaction.entity';
+import { WalletTopup } from './entities/wallet-topup.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { DriverPixKey } from '../motoristas/entities/driver-pix-key.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
 import { MfaService } from '../auth/mfa.service';
+import { PaymentRouterService } from '../payment-providers/payment-router.service';
+import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN, sub: 'admin-1' };
 const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN, sub: 'admin-2' };
@@ -38,9 +43,14 @@ const mockWalletRepo: any = {
 const mockTxRepo: any = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn().mockReturnValue(mockQBTx) };
 const mockMotRepo    = { findOne: jest.fn() };
 const mockPixKeyRepo = { findOne: jest.fn() };
+const mockTopupRepo  = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn() };
+const mockPassageiroRepo = { findOne: jest.fn() };
 const mockEmail      = { saqueSolicitado: jest.fn() };
 const mockAudit      = { log: jest.fn() };
 const mockMfaService = { validateCode: jest.fn() };
+const mockPaymentRouterService = { resolveChain: jest.fn().mockResolvedValue([]) };
+const mockAsaasAdapter = { createPix: jest.fn() };
+const mockNotificationsService = { notifyPaymentApproved: jest.fn() };
 
 const makeWallet = (balance: number, ownerType = WalletOwnerType.DRIVER, balanceBlocked = 0): Partial<Wallet> => ({
   id: 'wallet-1',
@@ -69,11 +79,16 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
         WalletsService,
         { provide: getRepositoryToken(Wallet), useValue: mockWalletRepo },
         { provide: getRepositoryToken(WalletTransaction), useValue: mockTxRepo },
+        { provide: getRepositoryToken(WalletTopup), useValue: mockTopupRepo },
         { provide: getRepositoryToken(Motorista), useValue: mockMotRepo },
         { provide: getRepositoryToken(DriverPixKey), useValue: mockPixKeyRepo },
+        { provide: getRepositoryToken(Passageiro), useValue: mockPassageiroRepo },
         { provide: EmailService, useValue: mockEmail },
         { provide: AuditLogsService, useValue: mockAudit },
         { provide: MfaService, useValue: mockMfaService },
+        { provide: PaymentRouterService, useValue: mockPaymentRouterService },
+        { provide: AsaasAdapter, useValue: mockAsaasAdapter },
+        { provide: NotificationsService, useValue: mockNotificationsService },
       ],
     }).compile();
 

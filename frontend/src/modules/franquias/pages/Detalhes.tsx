@@ -7,6 +7,7 @@ import { Input } from "../../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../components/ui/tabs";
+import { Checkbox } from "../../../components/ui/checkbox";
 import { fmtBRL, fmtDateTime } from "../../../lib/utils";
 import {
   getTenant, updateTenant, activateTenant, suspendTenant, blockTenant,
@@ -44,6 +45,17 @@ const TIPO_LABEL: Record<Tenant["tenantType"], string> = {
   WHITE_LABEL: "White Label",
 };
 
+// Mesmo vocabulário de Corrida.PagamentoMetodo (backend/src/corridas/entities/
+// corrida.entity.ts) — não um enum novo. Sem restrição salva = null no
+// backend (todos liberados), mesma filosofia de enabledModules ausente.
+const METODOS_PAGAMENTO: { value: string; label: string }[] = [
+  { value: "DINHEIRO", label: "Dinheiro" },
+  { value: "PIX", label: "Pix" },
+  { value: "CARTAO_CREDITO", label: "Cartão de Crédito" },
+  { value: "CARTAO_DEBITO", label: "Cartão de Débito" },
+  { value: "CARTEIRA_DIGITAL", label: "Carteira Digital" },
+];
+
 const DetalhesFranquia: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -72,6 +84,9 @@ const DetalhesFranquia: React.FC = () => {
   const [modulosForm, setModulosForm] = useState<PermissoesState>(permissoesVazias());
   const [salvandoModulos, setSalvandoModulos] = useState(false);
 
+  const [pagamentoForm, setPagamentoForm] = useState<string[]>(METODOS_PAGAMENTO.map((m) => m.value));
+  const [salvandoPagamento, setSalvandoPagamento] = useState(false);
+
   const carregarTudo = async (tenantId: string) => {
     setCarregando(true);
     setNaoEncontrada(false);
@@ -79,6 +94,7 @@ const DetalhesFranquia: React.FC = () => {
       const t = await getTenant(tenantId);
       setFranquia(t);
       setModulosForm({ ...permissoesVazias(), ...(t.enabledModules ?? {}) });
+      setPagamentoForm(t.enabledPaymentMethods ?? METODOS_PAGAMENTO.map((m) => m.value));
       setBrandingForm({
         appName: t.appName ?? "",
         logoUrl: t.logoUrl ?? "",
@@ -177,6 +193,17 @@ const DetalhesFranquia: React.FC = () => {
       setFranquia(atualizada);
     } finally {
       setSalvandoModulos(false);
+    }
+  };
+
+  const salvarPagamento = async () => {
+    if (!franquia) return;
+    setSalvandoPagamento(true);
+    try {
+      const atualizada = await updateTenant(franquia.id, { enabledPaymentMethods: pagamentoForm });
+      setFranquia(atualizada);
+    } finally {
+      setSalvandoPagamento(false);
     }
   };
 
@@ -284,6 +311,7 @@ const DetalhesFranquia: React.FC = () => {
         <TabsList>
           <TabsTrigger value="royalty">Royalty & Financeiro</TabsTrigger>
           <TabsTrigger value="modulos">Módulos</TabsTrigger>
+          <TabsTrigger value="pagamento">Pagamento</TabsTrigger>
           <TabsTrigger value="whitelabel">White Label</TabsTrigger>
           <TabsTrigger value="usuarios">Usuários</TabsTrigger>
           <TabsTrigger value="auditoria">Auditoria</TabsTrigger>
@@ -367,6 +395,37 @@ const DetalhesFranquia: React.FC = () => {
                 <Save size={14} /> {salvandoModulos ? "Salvando..." : "Salvar módulos"}
               </Button>
               <p className="text-xs text-neutral-500">Se nenhum módulo estiver marcado, a franquia fica sem restrição adicional (acesso equivalente a não ter passado pelo assistente de módulos).</p>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="pagamento">
+          <Card className="border-neutral-800">
+            <CardHeader>
+              <CardTitle>Métodos de Pagamento desta Franquia</CardTitle>
+              <CardDescription>
+                Define quais métodos de pagamento o passageiro pode configurar/usar nesta operação (wizard de cadastro do app e seleção na hora de pedir corrida). Nenhum marcado ao salvar = nenhum liberado; deixar sem salvar nunca = todos liberados por padrão.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-3">
+                {METODOS_PAGAMENTO.map((metodo) => (
+                  <label key={metodo.value} className="flex items-center gap-3 text-sm text-neutral-200">
+                    <Checkbox
+                      checked={pagamentoForm.includes(metodo.value)}
+                      onCheckedChange={(checked) =>
+                        setPagamentoForm((prev) =>
+                          checked ? [...prev, metodo.value] : prev.filter((v) => v !== metodo.value)
+                        )
+                      }
+                    />
+                    {metodo.label}
+                  </label>
+                ))}
+              </div>
+              <Button size="sm" disabled={salvandoPagamento} onClick={() => void salvarPagamento()}>
+                <Save size={14} /> {salvandoPagamento ? "Salvando..." : "Salvar métodos de pagamento"}
+              </Button>
             </CardContent>
           </Card>
         </TabsContent>

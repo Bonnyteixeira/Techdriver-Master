@@ -1,0 +1,170 @@
+import { api } from '@core/api/axios';
+import { Endpoints } from '@core/api/endpoints';
+import {
+  RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto, PlaceDetailsDto,
+  FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RideStopPoint, CouponValidationDto,
+  RidePaymentMethod, FavoritePlaceType, WalletBalanceDto,
+} from '../types/rideRequest.types';
+
+// Tela de Solicitar Corrida — cada método aqui bate 1:1 num endpoint real
+// (auditado antes de escrever qualquer coisa, ver plano da feature).
+// BR-RIDE-021: nada fixo na interface, tudo carregado daqui.
+export const rideRequestService = {
+  // ─── Places (busca de destino) ───────────────────────────────────────────
+  async placesAutocomplete(input: string, sessionToken: string, lat?: number, lng?: number): Promise<PlaceSuggestionDto[]> {
+    const { data } = await api.get(Endpoints.TRACKING_PLACES_AUTOCOMPLETE, { params: { input, sessionToken, lat, lng } });
+    return data.data;
+  },
+
+  async placeDetails(placeId: string, sessionToken: string): Promise<PlaceDetailsDto | null> {
+    const { data } = await api.get(Endpoints.TRACKING_PLACES_DETAILS, { params: { placeId, sessionToken } });
+    return data.data;
+  },
+
+  async geocodeAddress(address: string): Promise<{ lat: number; lng: number } | null> {
+    const { data } = await api.get(Endpoints.TRACKING_GEOCODE, { params: { address } });
+    return data.data;
+  },
+
+  async reverseGeocode(lat: number, lng: number): Promise<{ formattedAddress: string } | null> {
+    const { data } = await api.get(Endpoints.TRACKING_REVERSE_GEOCODE, { params: { lat, lng } });
+    return data.data;
+  },
+
+  async calculateRoute(originLat: number, originLng: number, destLat: number, destLng: number): Promise<{ distanceKm: number; durationMinutes: number; polyline?: string }> {
+    const { data } = await api.get(Endpoints.TRACKING_ROUTE_CALCULATE, { params: { originLat, originLng, destLat, destLng } });
+    return data.data;
+  },
+
+  // ─── Favoritos / Recentes ────────────────────────────────────────────────
+  async getFavoritePlaces(): Promise<FavoritePlaceDto[]> {
+    const { data } = await api.get(Endpoints.PASSENGER_FAVORITE_PLACES);
+    return data.data;
+  },
+
+  async saveFavoritePlace(payload: { tipo: FavoritePlaceType; label?: string; address: string; lat: number; lng: number }): Promise<FavoritePlaceDto> {
+    const { data } = await api.post(Endpoints.PASSENGER_FAVORITE_PLACES, payload);
+    return data.data;
+  },
+
+  async deleteFavoritePlace(id: string): Promise<void> {
+    await api.delete(Endpoints.PASSENGER_FAVORITE_PLACE_BY_ID(id));
+  },
+
+  async getRecentDestinations(): Promise<RecentDestinationDto[]> {
+    const { data } = await api.get(Endpoints.PASSENGER_RECENT_DESTINATIONS);
+    return data.data;
+  },
+
+  // ─── Categorias / Serviços Adicionais ────────────────────────────────────
+  async getServiceCategories(tenantId: string): Promise<RideServiceCategoryDto[]> {
+    const { data } = await api.get(Endpoints.SERVICE_CATEGORIES, { params: { tenantId, activeOnly: true } });
+    return data.data;
+  },
+
+  async getAvailableServices(tenantId: string, categoriaId?: string): Promise<CustomServiceOptionDto[]> {
+    const { data } = await api.get(Endpoints.PASSENGER_AVAILABLE_SERVICES, { params: { tenantId, categoriaId } });
+    return data.data;
+  },
+
+  // ─── Formas de pagamento (cadastradas no onboarding/Formas de Pagamento) ─
+  async getPaymentMethods(): Promise<{ aceitaDinheiro: boolean; pixKeys: unknown[]; cards: { id: string; brand: string | null; last4: string | null; isPrincipal: boolean }[] }> {
+    const { data } = await api.get(Endpoints.PASSENGER_PAYMENT_METHODS);
+    return data.data;
+  },
+
+  // Só leitura de saldo — usada pra decidir se a opção "Carteira" aparece na
+  // escolha de forma de pagamento. Recarregar é função do módulo Carteira
+  // (wallet.service.ts), não desta tela.
+  async getWallet(): Promise<WalletBalanceDto> {
+    const { data } = await api.get(Endpoints.PASSENGER_WALLET);
+    return data.data;
+  },
+
+  // ─── Estimativa (BR-RIDE-024 — recalculada a cada mudança) ──────────────
+  async estimateRide(payload: {
+    tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
+    paradas?: { lat: number; lng: number }[]; categoriaId?: string; serviceOptionIds?: string[];
+  }): Promise<RideEstimateDto> {
+    const { data } = await api.post(Endpoints.CORRIDA_ESTIMAR, payload);
+    return data.data;
+  },
+
+  // ─── Cupom ────────────────────────────────────────────────────────────────
+  async validateCoupon(codigo: string, passageiroId: string, valorCorrida?: number): Promise<CouponValidationDto> {
+    const { data } = await api.post(Endpoints.CUPOM_VALIDAR, { codigo, passageiroId, valorCorrida });
+    return data.data;
+  },
+
+  // ─── Criação da corrida ───────────────────────────────────────────────────
+  // `pagamento` só vem preenchido pra Pix (QR/payload da cobrança real) — os
+  // outros métodos já voltam resolvidos (cartão aprovado/recusado direto na
+  // resposta via erro; dinheiro/carteira não geram Payment nenhum).
+  async createRide(payload: {
+    tenantId: string; passageiroId: string;
+    origemEndereco: string; origemLat?: number; origemLng?: number;
+    destinoEndereco: string; destinoLat?: number; destinoLng?: number;
+    paradas?: RideStopPoint[];
+    categoriaId?: string; serviceOptionIds?: string[];
+    pagamentoMetodo?: RidePaymentMethod;
+    observacaoPassageiro?: string;
+    cupomCodigo?: string;
+  }): Promise<{
+    id: string; status: string; pagamentoStatus: string;
+    pagamento: { status: string; pixQrCode: string | null; pixPayload: string | null } | null;
+  }> {
+    const { data } = await api.post(Endpoints.CORRIDAS, payload);
+    return { ...data.data, pagamento: data.pagamento ?? null };
+  },
+
+  // ─── Ciclo de vida pós-solicitação (Confirmação/Pagamento → Procurando
+  // Motorista) — polling é sempre a fonte de verdade real (mesmo espírito já
+  // usado no lado motorista); o socket (ride.accepted) só acelera.
+  async getCorrida(id: string): Promise<RideStatusDto> {
+    const { data } = await api.get(Endpoints.CORRIDA_DETALHE(id));
+    return data.data;
+  },
+
+  async cancelarCorrida(id: string, motivo: string, descricao?: string): Promise<void> {
+    await api.patch(Endpoints.CORRIDA_CANCELAR(id), { motivo, descricao });
+  },
+
+  // RideActiveScreen — dados reais do motorista/veículo depois do aceite
+  // (GET /corridas/:id/motorista, backend/src/corridas/dto/ride-passenger-view.dto.ts).
+  async getMotoristaDaCorrida(id: string): Promise<RidePassengerViewDto> {
+    const { data } = await api.get(Endpoints.CORRIDA_MOTORISTA(id));
+    return data.data;
+  },
+};
+
+export interface RideStatusDto {
+  id: string;
+  status: 'SOLICITADA' | 'BUSCANDO_MOTORISTA' | 'MOTORISTA_ACEITO' | 'MOTORISTA_A_CAMINHO' | 'MOTORISTA_CHEGOU' | 'EM_ANDAMENTO' | 'FINALIZADA' | 'CANCELADA';
+  pagamentoStatus: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'ESTORNADO';
+  motoristasConvocados: string[] | null;
+  motoristaId: string | null;
+  veiculoId: string | null;
+  origemLat: number | null;
+  origemLng: number | null;
+  cancelamentoMotivo: string | null;
+  cancelamentoDescricao: string | null;
+}
+
+// Espelha backend/src/corridas/dto/ride-passenger-view.dto.ts.
+export interface RidePassengerViewDto {
+  corridaId: string;
+  tenantId: string;
+  status: string;
+  aceitoAt: string | null;
+  arrivedAt: string | null;
+  waitingStartedAt: string | null;
+  destinoReadyAt: string | null;
+  motorista: { id: string; name: string; fotoUrl: string | null; rating: number; totalRides: number; phone: string | null };
+  veiculo: { id: string; marca: string; modelo: string; cor: string; placa: string; fotoUrl: string | null } | null;
+  categoria: { id: string; name: string; iconUrl: string | null };
+  servicos: { id: string; nome: string; icone: string; valorAdicional: number }[];
+  origemEndereco: string; origemLat: number | null; origemLng: number | null;
+  destinoEndereco: string; destinoLat: number | null; destinoLng: number | null;
+  paradas: { endereco: string; lat: number | null; lng: number | null; chegadaAt: string | null; concluidaAt: string | null }[];
+  financeiro: { tarifaBase: number; servicosPersonalizados: number; taxasAdicionais: number; total: number };
+}

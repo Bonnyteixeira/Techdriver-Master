@@ -6,9 +6,11 @@ import { Payment } from '../payments/entities/payment.entity';
 import { Setting } from '../settings/entities/setting.entity';
 import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { WalletsModule } from '../wallets/wallets.module';
+import { CorridasModule } from '../corridas/corridas.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Payment, Setting]), PaymentProvidersModule, PaymentsModule],
+  imports: [TypeOrmModule.forFeature([Payment, Setting]), PaymentProvidersModule, PaymentsModule, WalletsModule, CorridasModule],
   controllers: [WebhooksController],
   providers: [WebhooksService],
 })

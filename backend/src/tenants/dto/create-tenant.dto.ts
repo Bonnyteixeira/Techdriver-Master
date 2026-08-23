@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsEmail, IsEnum, IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TenantType } from '../entities/tenant.entity';
 
@@ -110,6 +110,14 @@ export class CreateTenantDto {
   @IsOptional()
   @IsObject()
   enabledModules?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
+
+  // Métodos de pagamento liberados pro passageiro nesta franquia (valores de
+  // Corrida.PagamentoMetodo) — null/ausente = sem restrição.
+  @ApiPropertyOptional({ description: 'Métodos de pagamento liberados pro passageiro (PIX/CARTAO_CREDITO/CARTAO_DEBITO/CARTEIRA_DIGITAL/DINHEIRO) — ausente = todos liberados', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  enabledPaymentMethods?: string[];
 
   // ─── White Label / branding ───
   @ApiPropertyOptional({ example: 'Driver Paulista' })

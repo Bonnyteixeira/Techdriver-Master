@@ -14,6 +14,13 @@ export class ConsentRecord {
   @Column({ name: 'term_version' })
   termVersion: string;
 
+  // Onboarding do passageiro (BR-PASS-009) — qual documento foi aceito
+  // (TERMOS_USO/POLITICA_PRIVACIDADE/LGPD/REGRAS_USO/MARKETING), pra não
+  // depender de um único aceite genérico cobrindo tudo. 'TERMOS_GERAL' é o
+  // valor de compatibilidade das linhas gravadas antes desta coluna existir.
+  @Column({ name: 'document_type', default: 'TERMOS_GERAL' })
+  documentType: string;
+
   @Column({ nullable: true })
   ip: string;
 

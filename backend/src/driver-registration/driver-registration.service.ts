@@ -78,6 +78,10 @@ export class DriverRegistrationService {
     return this.dataSource.getRepository(Tenant).findOne({ where: { status: TenantStatus.ATIVO }, order: { createdAt: 'ASC' } });
   }
 
+  async getTenantById(tenantId: string): Promise<Tenant | null> {
+    return this.dataSource.getRepository(Tenant).findOne({ where: { id: tenantId, status: TenantStatus.ATIVO } });
+  }
+
   async listDocumentTypes(tenantId: string): Promise<DriverDocumentType[]> {
     return this.dataSource.getRepository(DriverDocumentType).find({ where: { tenantId, ativo: true }, order: { ordem: 'ASC' } });
   }

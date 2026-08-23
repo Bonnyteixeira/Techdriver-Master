@@ -1,0 +1,96 @@
+import { File } from 'expo-file-system';
+import { api } from '@core/api/axios';
+import { Endpoints } from '@core/api/endpoints';
+import { secureStorage } from '@core/storage/secureStore';
+import {
+  PersonalData, EmergencyContactData, PaymentPreferencesData, PendingCardData, ConsentsData,
+} from '../types/passengerRegistration.types';
+import { birthDateToIso } from '../validations/passengerRegistration.schema';
+
+async function fileToBase64(uri: string): Promise<string> {
+  return new File(uri).base64();
+}
+
+export interface RegisterPassengerPayload {
+  tenantId: string;
+  personal: PersonalData;
+  selfieUri: string;
+  password: string;
+  biometricOptIn: boolean;
+  emergencyContact: EmergencyContactData | null;
+  paymentPreferences: PaymentPreferencesData;
+  consents: ConsentsData;
+  referralCode?: string;
+}
+
+export const passengerRegistrationService = {
+  // `tenantId` — quando já resolvido pela tela de Localização (@store/app.store)
+  // — garante que enabledPaymentMethods venha da franquia REAL, não do "1º
+  // tenant ATIVO" que este endpoint devolve por padrão.
+  async fetchDefaultTenant(tenantId?: string): Promise<{ id: string; name: string; enabledPaymentMethods: string[] | null }> {
+    const { data } = await api.get(Endpoints.TENANT_PUBLIC_DEFAULT, { params: tenantId ? { tenantId } : undefined });
+    return data.data;
+  },
+
+  async register(payload: RegisterPassengerPayload) {
+    const body = {
+      tenantId: payload.tenantId,
+      name: payload.personal.name,
+      lastName: payload.personal.lastName,
+      email: payload.personal.email,
+      phone: payload.personal.phone,
+      cpf: payload.personal.cpf,
+      birthDate: birthDateToIso(payload.personal.birthDate),
+      zipCode: payload.personal.zipCode || undefined,
+      address: payload.personal.address || undefined,
+      addressNumber: payload.personal.addressNumber || undefined,
+      addressComplement: payload.personal.addressComplement || undefined,
+      neighborhood: payload.personal.neighborhood || undefined,
+      city: payload.personal.city || undefined,
+      state: payload.personal.state || undefined,
+      selfieBase64: payload.selfieUri ? await fileToBase64(payload.selfieUri) : undefined,
+      password: payload.password,
+      biometricOptIn: payload.biometricOptIn,
+      emergencyContact: payload.emergencyContact
+        ? {
+          nome: payload.emergencyContact.nome,
+          parentesco: payload.emergencyContact.parentesco,
+          telefone: payload.emergencyContact.telefone,
+        }
+        : undefined,
+      // Cartão NUNCA entra aqui — ver passengerRegistrationService.saveCard,
+      // chamado depois, já autenticado (mesmo raciocínio do DTO no backend).
+      paymentPreferences: {
+        aceitaDinheiro: payload.paymentPreferences.aceitaDinheiro,
+        pixKeyType: payload.paymentPreferences.pixKeyType || undefined,
+        pixKeyValue: payload.paymentPreferences.pixKeyValue || undefined,
+      },
+      consents: payload.consents,
+      referralCode: payload.referralCode?.trim() ? payload.referralCode.trim().toUpperCase() : undefined,
+    };
+
+    const { data } = await api.post(Endpoints.PASSENGER_REGISTER, body);
+    const result = data.data as { access_token: string; refresh_token: string; user: unknown; passageiro: unknown };
+
+    // Login automático — o cadastro já retorna sessão válida, sem precisar
+    // passar pela tela de Login nem por hack de dev.
+    await secureStorage.setToken(result.access_token);
+    await secureStorage.setRefreshToken(result.refresh_token);
+
+    return result;
+  },
+
+  // Chamado só em TermsScreen.tsx, logo depois de register() (sessão real já
+  // criada) — dados brutos do cartão trafegam nesta única requisição
+  // autenticada e nunca são persistidos localmente.
+  async saveCard(card: PendingCardData, holderDocument: string): Promise<void> {
+    await api.post(Endpoints.PASSENGER_CARDS, {
+      holderName: card.holderName,
+      number: card.number.replace(/\D/g, ''),
+      expiryMonth: card.expiryMonth.padStart(2, '0'),
+      expiryYear: card.expiryYear,
+      ccv: card.ccv,
+      holderDocument: holderDocument.replace(/\D/g, ''),
+    });
+  },
+};

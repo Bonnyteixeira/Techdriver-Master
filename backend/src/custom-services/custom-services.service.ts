@@ -87,6 +87,25 @@ export class CustomServicesService {
     return q.getMany();
   }
 
+  // Tela de Solicitar Corrida (app passageiro) — só o que o passageiro pode
+  // de fato ver: ATIVO + disponibilidade PASSAGEIRO/AMBOS, escopado ao
+  // tenant. Diferente de list() (admin, vê tudo inclusive INATIVO/ARQUIVADO)
+  // — BR-RIDE-021/022/023: nada fixo na interface, tudo carregado daqui.
+  // `categoriaId` (opcional): quando informado, além dos serviços "para
+  // todas as categorias" (categoriaId NULL) só entram os configurados
+  // especificamente pra essa categoria — sem isso, um serviço criado pra
+  // "Executivo" apareceria também num pedido de "Moto".
+  async listAvailableForPassenger(tenantId: string, categoriaId?: string): Promise<CustomService[]> {
+    const q = this.repo.createQueryBuilder('s')
+      .where('s.tenant_id = :tenantId', { tenantId })
+      .andWhere('s.status = :status', { status: CustomServiceStatus.ATIVO })
+      .andWhere('s.disponibilidade IN (:...disp)', { disp: ['PASSAGEIRO', 'AMBOS'] });
+    if (categoriaId) {
+      q.andWhere('(s.categoria_id IS NULL OR s.categoria_id = :categoriaId)', { categoriaId });
+    }
+    return q.orderBy('s.ordem', 'ASC').getMany();
+  }
+
   // requester opcional: chamado internamente por update/setStatus/duplicate/remove sem
   // requester (a checagem de tenant já é feita por eles logo em seguida) — só a rota
   // pública GET /:id passa requester aqui.

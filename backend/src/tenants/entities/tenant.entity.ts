@@ -94,6 +94,14 @@ export class Tenant {
   @Column({ name: 'enabled_modules', type: 'jsonb', nullable: true, default: {} })
   enabledModules: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
 
+  // Métodos de pagamento liberados pro passageiro nesta franquia (valores de
+  // Corrida.PagamentoMetodo — PIX/CARTAO_CREDITO/CARTAO_DEBITO/
+  // CARTEIRA_DIGITAL/DINHEIRO). Null = sem restrição (mesma filosofia de
+  // enabledModules ausente = tudo liberado) — o wizard de Métodos de
+  // Pagamento do app mobile só filtra as opções quando este campo existe.
+  @Column({ name: 'enabled_payment_methods', type: 'jsonb', nullable: true })
+  enabledPaymentMethods: string[] | null;
+
   @Column({ name: 'app_name', nullable: true })
   appName: string;
 

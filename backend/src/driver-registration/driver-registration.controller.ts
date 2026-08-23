@@ -15,11 +15,17 @@ export class DriverRegistrationController {
   constructor(private readonly svc: DriverRegistrationService) {}
 
   @Get('tenants/public/default')
-  @ApiOperation({ summary: 'Ponte temporária: 1º tenant ATIVO, até a etapa de Localização resolver por cidade de verdade' })
-  async defaultTenant() {
-    const tenant = await this.svc.getDefaultTenant();
+  @ApiQuery({ name: 'tenantId', required: false, description: 'Quando informado (tenant já resolvido pela tela de Localização), devolve ESTE tenant em vez do 1º ATIVO' })
+  @ApiOperation({ summary: 'Ponte temporária: 1º tenant ATIVO (ou o tenantId informado), até toda tela de cadastro consumir só a Localização' })
+  async defaultTenant(@Query('tenantId') tenantId?: string) {
+    // O wizard de passageiro (Etapa 05 — Métodos de Pagamento) reusa este
+    // mesmo endpoint pra ler enabledPaymentMethods, mas precisa do tenant
+    // REAL já resolvido pela Localização (@store/app.store tenantId) — nunca
+    // do "1º ATIVO" quando esse já existe, senão mostraria métodos de
+    // pagamento de uma franquia errada.
+    const tenant = tenantId ? await this.svc.getTenantById(tenantId) : await this.svc.getDefaultTenant();
     if (!tenant) throw new NotFoundException('Nenhuma operação ativa encontrada');
-    return { success: true, data: { id: tenant.id, name: tenant.name } };
+    return { success: true, data: { id: tenant.id, name: tenant.name, enabledPaymentMethods: tenant.enabledPaymentMethods } };
   }
 
   @Get('drivers/registration/document-types')

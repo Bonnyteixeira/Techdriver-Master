@@ -114,6 +114,76 @@ export class AsaasAdapter implements IPaymentProvider {
     return { status: result?.status ?? 'CANCELADO' };
   }
 
+  // Tokenização de cartão do passageiro (Onboarding Etapa 05, BR-PASS-011) —
+  // fora do contrato IPaymentProvider de propósito: nenhum outro adapter
+  // implementa isto ainda (PassengerPaymentMethodsService checa
+  // `adapter instanceof AsaasAdapter` antes de chamar). Nunca recebe/devolve
+  // PAN/CVV brutos além desta única chamada — quem persiste só guarda o
+  // `creditCardToken` devolvido aqui.
+  async tokenizeCard(
+    credentials: PaymentProviderCredentials,
+    params: {
+      customerId?: string; customerName: string; customerDocument: string; customerEmail?: string;
+      holderName: string; number: string; expiryMonth: string; expiryYear: string; ccv: string; remoteIp: string;
+    },
+  ): Promise<{ customerId: string; creditCardToken: string; creditCardNumber: string; creditCardBrand: string }> {
+    const customerId = params.customerId ?? await this.ensureCustomer(credentials, {
+      externalReference: '', value: 0, dueDate: '',
+      customerName: params.customerName, customerDocument: params.customerDocument, customerEmail: params.customerEmail,
+    });
+
+    const key = credentials.secretKey?.trim();
+    if (!key) {
+      this.logger.warn('[DRY-RUN] Asaas sem secretKey configurada — tokenizeCreditCard');
+      return {
+        customerId,
+        creditCardToken: `dry_token_${Date.now()}`,
+        creditCardNumber: `**** **** **** ${params.number.slice(-4)}`,
+        creditCardBrand: 'DESCONHECIDA',
+      };
+    }
+
+    const result = await this.request<{ creditCardToken: string; creditCardNumber: string; creditCardBrand: string }>(
+      credentials, 'POST', `/customers/${customerId}/tokenizeCreditCard`,
+      {
+        creditCard: {
+          holderName: params.holderName, number: params.number,
+          expiryMonth: params.expiryMonth, expiryYear: params.expiryYear, ccv: params.ccv,
+        },
+        creditCardHolderInfo: { name: params.holderName, email: params.customerEmail, cpfCnpj: params.customerDocument },
+        remoteIp: params.remoteIp,
+      },
+    );
+    return { customerId, ...result };
+  }
+
+  // Cobrança real de cartão usando um token já emitido por tokenizeCard()
+  // (Onboarding/Formas de Pagamento) — fora do contrato IPaymentProvider de
+  // propósito, mesma razão de tokenizeCard logo acima (nenhum outro adapter
+  // tem cartão tokenizado funcionando; PaymentsService checa
+  // `instanceof AsaasAdapter` antes de chamar). Diferente de createCharge():
+  // não chama ensureCustomer (o customerId já existe, veio da tokenização) e
+  // manda `creditCardToken` no corpo — sem isso a Asaas rejeita cobrança de
+  // cartão (exige creditCard OU creditCardToken, nunca nenhum dos dois).
+  async chargeWithToken(
+    credentials: PaymentProviderCredentials,
+    customerId: string,
+    creditCardToken: string,
+    params: { externalReference: string; value: number; description?: string },
+    billingType: 'CREDIT_CARD' | 'DEBIT_CARD',
+  ): Promise<ChargeResult> {
+    const payment = await this.request<any>(credentials, 'POST', '/payments', {
+      customer: customerId,
+      billingType,
+      value: params.value,
+      dueDate: new Date().toISOString().split('T')[0],
+      description: params.description,
+      externalReference: params.externalReference,
+      creditCardToken,
+    });
+    return { externalId: payment.id, status: payment.status };
+  }
+
   // Asaas assina o webhook com o header `asaas-access-token` == o token
   // configurado no próprio painel Asaas (não é HMAC) — comparação direta.
   validateWebhook(credentials: PaymentProviderCredentials, signature: string | undefined): boolean {

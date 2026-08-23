@@ -1,0 +1,197 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, EntityManager } from 'typeorm';
+import { User, UserStatus } from '../users/entities/user.entity';
+import { Role } from '../roles/roles.enum';
+import { Passageiro, PassageiroStatus } from '../passageiros/entities/passageiro.entity';
+import { PassengerEmergencyContact } from '../security/entities/passenger-emergency-contact.entity';
+import { PassengerPixKey } from '../security/entities/passenger-pix-key.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
+import { hashPassword } from '../common/utils/password.util';
+import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
+import { AuthService } from '../auth/auth.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { LgpdService } from '../lgpd/lgpd.service';
+import { RegisterPassengerDto } from './dto/register-passenger.dto';
+
+const CURRENT_TERMS_VERSION = '1.0';
+
+export interface PassengerRegistrationResult {
+  access_token: string;
+  refresh_token: string;
+  user: User;
+  passageiro: Passageiro;
+}
+
+@Injectable()
+export class PassengerRegistrationService {
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly authService: AuthService,
+    private readonly auditLogsService: AuditLogsService,
+    private readonly lgpdService: LgpdService,
+  ) {}
+
+  async register(dto: RegisterPassengerDto, ip?: string): Promise<PassengerRegistrationResult> {
+    if (!isValidCpf(dto.cpf)) throw new BadRequestException('CPF inválido');
+    if (!isAtLeast18(dto.birthDate)) throw new BadRequestException('É necessário ser maior de idade para se cadastrar como passageiro');
+
+    // BR-PASS-009 — termos obrigatórios precisam ser aceitos individualmente
+    // (não um único checkbox genérico); marketing (BR-PASS-010) fica de fora
+    // desta checagem de propósito.
+    const { termosUso, politicaPrivacidade, lgpd, regrasUso } = dto.consents;
+    const faltando: string[] = [];
+    if (!termosUso) faltando.push('Termos de Uso');
+    if (!politicaPrivacidade) faltando.push('Política de Privacidade');
+    if (!lgpd) faltando.push('LGPD');
+    if (!regrasUso) faltando.push('Regras de Utilização do Serviço');
+    if (faltando.length > 0) {
+      throw new BadRequestException(`É necessário aceitar: ${faltando.join(', ')}`);
+    }
+
+    const fullName = `${dto.name} ${dto.lastName}`.trim();
+
+    const { user, passageiro } = await this.dataSource.transaction(async (manager: EntityManager) => {
+      const userRepo = manager.getRepository(User);
+      const passageiroRepo = manager.getRepository(Passageiro);
+      const emergencyContactRepo = manager.getRepository(PassengerEmergencyContact);
+      const pixKeyRepo = manager.getRepository(PassengerPixKey);
+      const tenantRepo = manager.getRepository(Tenant);
+
+      if (await userRepo.findOne({ where: { email: dto.email } })) {
+        throw new ConflictException('E-mail já cadastrado');
+      }
+      if (await passageiroRepo.findOne({ where: { email: dto.email } })) {
+        throw new ConflictException('E-mail já cadastrado');
+      }
+      if (await passageiroRepo.findOne({ where: { cpf: dto.cpf.replace(/\D/g, '') } })) {
+        throw new ConflictException('CPF já cadastrado');
+      }
+
+      // Mesmo raciocínio de DriverRegistrationService.register() — a cidade/
+      // estado do passageiro não é digitada no wizard, vem do tenant
+      // (franquia) já resolvido na tela de Localização compartilhada
+      // (ver public-locations.service.ts, useAppStore().tenantId no app).
+      const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId } });
+      if (!tenant) throw new NotFoundException('Operação inválida');
+
+      const passwordHash = await hashPassword(dto.password);
+      const savedUser = await userRepo.save(
+        userRepo.create({
+          tenantId: dto.tenantId,
+          name: fullName,
+          email: dto.email,
+          phone: dto.phone,
+          passwordHash,
+          role: Role.PASSENGER,
+          status: UserStatus.ATIVO,
+          biometricEnabled: dto.biometricOptIn,
+        }),
+      );
+
+      // Mesma geração de PassageirosService.create() (linha ~64) — sem isto o
+      // passageiro autocadastrado ficava sem referralCode pra sempre, gap
+      // real encontrado ao auditar este service.
+      const referralCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+
+      // BR-PASS-011 (indicação) — só grava `referredBy` se o código informado
+      // corresponder a outro passageiro do mesmo tenant. Sem entidade de
+      // tracking/bônus própria (diferente do motorista com DriverReferral) —
+      // Passageiro.referredBy é só um campo informativo simples.
+      let referredBy: string | undefined;
+      if (dto.referralCode) {
+        const indicador = await passageiroRepo.findOne({
+          where: { referralCode: dto.referralCode.trim().toUpperCase(), tenantId: dto.tenantId },
+        });
+        if (indicador) referredBy = indicador.referralCode;
+      }
+
+      const savedPassageiro = await passageiroRepo.save(
+        passageiroRepo.create({
+          tenantId: dto.tenantId,
+          userId: savedUser.id,
+          name: fullName,
+          email: dto.email,
+          phone: dto.phone,
+          cpf: dto.cpf.replace(/\D/g, ''),
+          birthDate: new Date(dto.birthDate),
+          zipCode: dto.zipCode,
+          address: dto.address,
+          addressNumber: dto.addressNumber,
+          addressComplement: dto.addressComplement,
+          neighborhood: dto.neighborhood,
+          city: dto.city ?? tenant.city,
+          state: dto.state ?? tenant.state,
+          status: PassageiroStatus.ATIVO,
+          profilePhotoUrl: dto.selfieBase64 ? `data:image/jpeg;base64,${stripDataUriPrefix(dto.selfieBase64)}` : undefined,
+          referralCode,
+          referredBy,
+          aceitaDinheiro: dto.paymentPreferences.aceitaDinheiro,
+        }),
+      );
+
+      if (dto.emergencyContact) {
+        await emergencyContactRepo.save(
+          emergencyContactRepo.create({
+            passageiroId: savedPassageiro.id,
+            nome: dto.emergencyContact.nome,
+            parentesco: dto.emergencyContact.parentesco,
+            telefone: dto.emergencyContact.telefone,
+          }),
+        );
+      }
+
+      // Cartão tokenizado NÃO é criado aqui — ver comentário do DTO
+      // (RegisterPassengerPaymentPreferencesDto). Pix é só para
+      // reembolso/estorno, nunca para pagar corrida.
+      if (dto.paymentPreferences.pixKeyType && dto.paymentPreferences.pixKeyValue) {
+        await pixKeyRepo.save(
+          pixKeyRepo.create({
+            tenantId: dto.tenantId,
+            passengerId: savedPassageiro.id,
+            keyType: dto.paymentPreferences.pixKeyType,
+            keyValue: dto.paymentPreferences.pixKeyValue,
+            isPrincipal: true,
+          }),
+        );
+      }
+
+      return { user: savedUser, passageiro: savedPassageiro };
+    });
+
+    // Efeitos colaterais não-transacionais (sessão + consentimentos + auditoria)
+    // — só depois do commit, mesmo raciocínio de DriverRegistrationService.register().
+    const tokens = await this.authService.issueTokensForUser(user);
+
+    // BR-PASS-009 — um registro de consentimento por documento aceito, não um
+    // único blob. Marketing só entra se o passageiro de fato marcou (BR-PASS-010).
+    const acceptedDocs = [
+      dto.consents.termosUso && 'TERMOS_USO',
+      dto.consents.politicaPrivacidade && 'POLITICA_PRIVACIDADE',
+      dto.consents.lgpd && 'LGPD',
+      dto.consents.regrasUso && 'REGRAS_USO',
+      dto.consents.marketing && 'MARKETING',
+    ].filter((v): v is string => !!v);
+    for (const documentType of acceptedDocs) {
+      void this.lgpdService.recordConsent({
+        userId: user.id, tenantId: dto.tenantId, termVersion: CURRENT_TERMS_VERSION, ip, documentType,
+      });
+    }
+
+    void this.auditLogsService.log({
+      tenantId: dto.tenantId,
+      userId: user.id,
+      action: 'CADASTRO_AUTOATENDIMENTO',
+      resource: 'passageiro',
+      resourceId: passageiro.id,
+      metadata: { descricao: `Passageiro ${passageiro.name} concluiu o autocadastro pelo app` },
+    });
+
+    return { ...tokens, user, passageiro };
+  }
+}
+
+function stripDataUriPrefix(value: string): string {
+  const match = value.match(/^data:[^;]+;base64,(.*)$/s);
+  return match ? match[1] : value;
+}

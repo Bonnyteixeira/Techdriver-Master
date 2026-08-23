@@ -15,6 +15,13 @@ export class Passageiro {
   @Column({ name: 'tenant_id' })
   tenantId: string;
 
+  // Wizard de autocadastro (app mobile) — vínculo com a conta de login real,
+  // criada junto com o Passageiro em PassengerRegistrationService.register()
+  // (mesmo padrão de Motorista.userId). Null para passageiros cadastrados
+  // pelo admin via Painel Master antes de o autocadastro existir.
+  @Column({ name: 'user_id', nullable: true })
+  userId: string | null;
+
   @Column()
   name: string;
 
@@ -56,6 +63,18 @@ export class Passageiro {
   @Column({ nullable: true })
   address: string;
 
+  // Onboarding (etapa 2, BR-PASS-002) — granularidade que faltava pra
+  // autopreencher endereço via CEP como o motorista já faz
+  // (UpdateMyProfileDto). Todos opcionais: endereço não bloqueia o uso do app.
+  @Column({ name: 'address_number', nullable: true })
+  addressNumber: string;
+
+  @Column({ name: 'address_complement', nullable: true })
+  addressComplement: string;
+
+  @Column({ nullable: true })
+  neighborhood: string;
+
   @Column({ nullable: true })
   city: string;
 
@@ -77,6 +96,14 @@ export class Passageiro {
   // notification-campaigns) já sair pronta para quando o app mobile existir.
   @Column({ name: 'fcm_token', nullable: true })
   fcmToken: string | null;
+
+  // Onboarding (Etapa 05, BR-PASS-011) — preferência simples de "aceito pagar
+  // em dinheiro", default true (dinheiro é o fallback universal, nenhum
+  // passageiro deveria sair do cadastro sem nenhuma forma de pagar). Cartão
+  // tokenizado e chave Pix (reembolso) ficam em tabelas próprias — ver
+  // PassengerCardToken/PassengerPixKey (backend/src/security/entities/).
+  @Column({ name: 'aceita_dinheiro', default: true })
+  aceitaDinheiro: boolean;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

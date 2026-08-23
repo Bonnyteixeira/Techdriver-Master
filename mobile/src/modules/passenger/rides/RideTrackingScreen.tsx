@@ -1,456 +1,241 @@
-import React, { useState, useEffect, useRef } from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity, Animated, ViewStyle,
-} from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { MapPin, Check } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
-import { usePassengerStore } from '../store/passenger.store';
-import MapRoadGrid from '@shared/components/MapRoadGrid';
+import { getSocket, connectSocket } from '@core/api/socket';
+import { rideRequestService, RideStatusDto } from '../services/ride-request.service';
+import { passengerService } from '../services/passenger.service';
 
-type Phase = 'searching' | 'matched' | 'driver_en_route' | 'driver_arrived';
+const POLL_INTERVAL_MS = 4000;
 
-const MOCK_DRIVER = {
-  name: 'Carlos Silva',
-  car: 'Honda Civic',
-  color: 'Prata',
-  plate: 'SJC-4E21',
-  rating: 4.8,
-  trips: 1247,
-  initial: 'C',
-};
-
-// ─── Driver positions per phase ───────────────────────────────────────────────
-const DRIVER_POS: Record<Phase, Pick<ViewStyle, 'top' | 'left'>> = {
-  searching:       { top: '55%', left: '68%' },
-  matched:         { top: '48%', left: '52%' },
-  driver_en_route: { top: '44%', left: '38%' },
-  driver_arrived:  { top: '41%', left: '30%' },
-};
-
-// ─── Map styles factory ───────────────────────────────────────────────────────
-function createMapStyles(c: ThemeColors) {
-  return StyleSheet.create({
-    originOuter: {
-      position: 'absolute', top: '40%', left: '32%',
-      width: 44, height: 44, borderRadius: 22,
-      backgroundColor: 'rgba(0,130,255,0.18)',
-      alignItems: 'center', justifyContent: 'center',
-    },
-    originMid: { width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,130,255,0.35)', alignItems: 'center', justifyContent: 'center' },
-    originInner: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#ffffff' },
-    destPin: { position: 'absolute', top: '20%', left: '60%', alignItems: 'center' },
-    destPinCircle: {
-      width: 28, height: 28, borderRadius: 14,
-      backgroundColor: c.turquoise,
-      alignItems: 'center', justifyContent: 'center',
-      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.6, shadowRadius: 8, elevation: 6,
-    },
-    destPinDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.mapBg },
-    destPinTail: {
-      width: 0, height: 0,
-      borderLeftWidth: 6, borderRightWidth: 6, borderTopWidth: 10,
-      borderLeftColor: 'transparent', borderRightColor: 'transparent',
-      borderTopColor: c.turquoise,
-    },
-    routeLine: {
-      position: 'absolute', top: '34%', left: '35%',
-      width: '28%', height: 2,
-      backgroundColor: c.turquoise, opacity: 0.45,
-      transform: [{ rotate: '-18deg' }],
-    },
-    driverDot: {
-      position: 'absolute',
-      width: 30, height: 30, borderRadius: 15,
-      backgroundColor: c.turquoise,
-      alignItems: 'center', justifyContent: 'center',
-      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.7, shadowRadius: 8, elevation: 8,
-    },
-    driverArrow: { fontSize: 13, color: c.mapBg },
-    carDot: { position: 'absolute', width: 8, height: 8, borderRadius: 4, backgroundColor: 'rgba(0,212,232,0.4)' },
-  });
+function fmtElapsed(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-// ─── Map ─────────────────────────────────────────────────────────────────────
-function MapBackground({ phase }: { phase: Phase }) {
-  const { colors } = useTheme();
-  const map = createMapStyles(colors);
-  const pos = DRIVER_POS[phase];
+type StepState = 'done' | 'active' | 'pending';
+
+function Step({ label, state, styles: s }: { label: string; state: StepState; styles: ReturnType<typeof createStyles> }) {
   return (
-    <MapRoadGrid>
-      {/* Destination pin */}
-      <View style={map.destPin}>
-        <View style={map.destPinCircle}><View style={map.destPinDot} /></View>
-        <View style={map.destPinTail} />
+    <View style={s.stepRow}>
+      <View style={[s.stepIcon, state === 'done' && s.stepIconDone, state === 'active' && s.stepIconActive]}>
+        {state === 'done' ? <Check size={12} color="#000" /> : state === 'active' ? <View style={s.stepDotPulse} /> : <View style={s.stepDot} />}
       </View>
-
-      {/* Origin / passenger */}
-      <View style={map.originOuter}>
-        <View style={map.originMid}><View style={map.originInner} /></View>
-      </View>
-
-      {/* Route */}
-      <View style={map.routeLine} />
-
-      {/* Driver car */}
-      <View style={[map.driverDot, { top: pos.top, left: pos.left }]}>
-        <Text style={map.driverArrow}>▲</Text>
-      </View>
-
-      {/* Other cars */}
-      <View style={[map.carDot, { top: '22%', left: '15%' }]} />
-      <View style={[map.carDot, { top: '62%', left: '75%' }]} />
-    </MapRoadGrid>
-  );
-}
-
-
-// ─── Driver card ─────────────────────────────────────────────────────────────
-function DriverCard() {
-  const { colors } = useTheme();
-  const s = createStyles(colors);
-  return (
-    <View style={s.driverCard}>
-      <View style={s.driverAvatar}>
-        <Text style={s.driverAvatarText}>{MOCK_DRIVER.initial}</Text>
-      </View>
-      <View style={{ flex: 1 }}>
-        <View style={s.driverNameRow}>
-          <Text style={s.driverName}>{MOCK_DRIVER.name}</Text>
-          <View style={s.ratingRow}>
-            <Text style={s.ratingStar}>★</Text>
-            <Text style={s.ratingText}>{MOCK_DRIVER.rating}</Text>
-          </View>
-        </View>
-        <Text style={s.driverTrips}>{MOCK_DRIVER.trips.toLocaleString('pt-BR')} corridas</Text>
-        <View style={s.carRow}>
-          <Text style={s.carText}>{MOCK_DRIVER.car} · {MOCK_DRIVER.color}</Text>
-          <View style={s.plateBadge}>
-            <Text style={s.plateText}>{MOCK_DRIVER.plate}</Text>
-          </View>
-        </View>
-      </View>
+      <Text style={[s.stepLabel, state !== 'pending' && s.stepLabelActive]}>{label}</Text>
     </View>
   );
 }
 
-// ─── Screen ──────────────────────────────────────────────────────────────────
 export default function RideTrackingScreen() {
   const navigation = useNavigation<any>();
-  const { destination } = usePassengerStore();
+  const route = useRoute<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+  const corridaId: string = route.params?.corridaId;
 
-  const [phase, setPhase] = useState<Phase>('searching');
-  const spinAnim = useRef(new Animated.Value(0)).current;
-  const spinLoop = useRef<Animated.CompositeAnimation | null>(null);
+  const [corrida, setCorrida] = useState<RideStatusDto | null>(null);
+  const [nearbyCount, setNearbyCount] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const navigatedRef = useRef(false);
 
-  // Auto-advance phases for demo
+  const pulse = useRef(new Animated.Value(0)).current;
+
   useEffect(() => {
-    const t1 = setTimeout(() => setPhase('matched'), 3000);
-    const t2 = setTimeout(() => setPhase('driver_en_route'), 6000);
-    const t3 = setTimeout(() => setPhase('driver_arrived'), 11000);
-    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+    Animated.loop(
+      Animated.timing(pulse, { toValue: 1, duration: 1800, easing: Easing.out(Easing.ease), useNativeDriver: true }),
+    ).start();
+  }, [pulse]);
+
+  useEffect(() => {
+    const id = setInterval(() => setElapsed((e) => e + 1), 1000);
+    return () => clearInterval(id);
   }, []);
 
-  // Spinner animation during searching
+  const irParaCorridaAceita = (id: string) => {
+    if (navigatedRef.current) return;
+    navigatedRef.current = true;
+    if (pollRef.current) clearInterval(pollRef.current);
+    navigation.replace(Routes.PASSENGER_RIDE_ACTIVE, { corridaId: id });
+  };
+
+  // Fonte de verdade continua sendo o polling (mesmo espírito já usado do
+  // lado motorista) — o socket só acelera a transição quando chega a tempo.
   useEffect(() => {
-    if (phase === 'searching') {
-      spinLoop.current = Animated.loop(
-        Animated.timing(spinAnim, { toValue: 1, duration: 1200, useNativeDriver: true })
-      );
-      spinLoop.current.start();
-      return () => {
-        spinLoop.current?.stop();
-        spinAnim.setValue(0);
-      };
+    if (!corridaId) return undefined;
+    let cancelled = false;
+
+    const socket = getSocket();
+    connectSocket();
+    socket.emit('ride.join', { rideId: corridaId });
+    const handleAccepted = (evt: { corridaId: string }) => {
+      if (evt.corridaId === corridaId) irParaCorridaAceita(corridaId);
+    };
+    const handleCancelled = (evt: { corridaId: string }) => {
+      if (evt.corridaId === corridaId && !navigatedRef.current) {
+        navigatedRef.current = true;
+        navigation.replace(Routes.PASSENGER_HOME);
+      }
+    };
+    socket.on('ride.accepted', handleAccepted);
+    socket.on('ride.cancelled', handleCancelled);
+
+    const poll = async () => {
+      try {
+        const data = await rideRequestService.getCorrida(corridaId);
+        if (cancelled) return;
+        setCorrida(data);
+        if (data.status === 'MOTORISTA_ACEITO' || data.status === 'MOTORISTA_A_CAMINHO') {
+          irParaCorridaAceita(corridaId);
+        } else if (data.status === 'CANCELADA') {
+          if (!navigatedRef.current) { navigatedRef.current = true; navigation.replace(Routes.PASSENGER_HOME); }
+        }
+      } catch {
+        // rede instável — próximo tick tenta de novo, nunca derruba a tela
+      }
+    };
+    poll();
+    pollRef.current = setInterval(poll, POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      if (pollRef.current) clearInterval(pollRef.current);
+      socket.emit('ride.leave', { rideId: corridaId });
+      socket.off('ride.accepted', handleAccepted);
+      socket.off('ride.cancelled', handleCancelled);
+    };
+  }, [corridaId]);
+
+  // Motoristas próximos reais (mesmo endpoint da Home) — só pra dar a
+  // sensação de "a plataforma está trabalhando" com um número real, nunca
+  // inventado. Buscado uma vez com a origem da corrida.
+  useEffect(() => {
+    if (!corrida?.origemLat || !corrida?.origemLng) return;
+    passengerService.getNearbyDrivers(corrida.origemLat, corrida.origemLng)
+      .then((list) => setNearbyCount(list.length))
+      .catch(() => {});
+  }, [corrida?.origemLat, corrida?.origemLng]);
+
+  const handleCancelar = async () => {
+    if (!corridaId || cancelling) return;
+    setCancelling(true);
+    try {
+      await rideRequestService.cancelarCorrida(corridaId, 'PASSAGEIRO_CANCELOU');
+    } catch {
+      // segue pra Home mesmo se a chamada falhar — não trava o passageiro
+    } finally {
+      navigatedRef.current = true;
+      navigation.replace(Routes.PASSENGER_HOME);
     }
-  }, [phase]);
-
-  const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
-
-  const advancePhase = () => {
-    if (phase === 'searching') setPhase('matched');
-    else if (phase === 'matched') setPhase('driver_en_route');
-    else if (phase === 'driver_en_route') setPhase('driver_arrived');
-    else navigation.replace(Routes.PASSENGER_RIDE_ACTIVE);
   };
 
-  // ── Sheet content per phase ───────────────────────────────────────────────
-  const renderSheet = () => {
-    if (phase === 'searching') {
-      return (
-        <>
-          <View style={s.sheetHandle} />
-          <View style={s.searchingWrap}>
-            <Animated.View style={[s.spinner, { transform: [{ rotate: spin }] }]} />
-            <Text style={s.searchingTitle}>Procurando motorista...</Text>
-            <Text style={s.searchingBody}>
-              Estamos localizando o motorista mais próximo de você.
-            </Text>
-          </View>
-          {destination && (
-            <View style={s.destRow}>
-              <View style={s.destDot} />
-              <Text style={s.destText} numberOfLines={1}>{destination.address}</Text>
-            </View>
-          )}
-          <TouchableOpacity style={s.cancelBtn} onPress={() => navigation.goBack()} activeOpacity={0.8}>
-            <Text style={s.cancelBtnText}>Cancelar corrida</Text>
-          </TouchableOpacity>
-        </>
-      );
-    }
+  const convocados = corrida?.motoristasConvocados?.length ?? 0;
+  const buscando = !corrida || corrida.status === 'SOLICITADA' || corrida.status === 'BUSCANDO_MOTORISTA';
+  const semMotoristaEncontrado = !!corrida && corrida.status === 'SOLICITADA' && corrida.motoristasConvocados != null && convocados === 0;
 
-    if (phase === 'matched') {
-      return (
-        <>
-          <View style={s.sheetHandle} />
-          <View style={s.foundRow}>
-            <View style={s.foundBadge}>
-              <Text style={s.foundCheck}>✓</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.foundTitle}>Motorista encontrado!</Text>
-              <Text style={s.foundEta}>Chegando em aproximadamente 4 min</Text>
-            </View>
-          </View>
-          <DriverCard />
-          <View style={s.infoBar}>
-            <Text style={s.infoBarText}>A caminho do seu local de embarque</Text>
-          </View>
-        </>
-      );
-    }
-
-    // driver_arrived
-    if (phase === 'driver_arrived') {
-      return (
-        <>
-          <View style={s.sheetHandle} />
-          <View style={s.arrivedRow}>
-            <View style={s.arrivedBadge}>
-              <Text style={s.arrivedBadgeCheck}>✓</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.arrivedTitle}>Seu motorista chegou!</Text>
-              <Text style={s.arrivedSub}>Dirija-se ao veículo e prepare-se para embarcar.</Text>
-            </View>
-          </View>
-          <DriverCard />
-          <TouchableOpacity
-            style={s.boardBtn}
-            onPress={() => navigation.replace(Routes.PASSENGER_RIDE_ACTIVE)}
-            activeOpacity={0.85}
-          >
-            <Text style={s.boardBtnText}>Embarcar  →</Text>
-          </TouchableOpacity>
-        </>
-      );
-    }
-
-    // driver_en_route
-    return (
-      <>
-        <View style={s.sheetHandle} />
-        <View style={s.enRouteHeader}>
-          <Text style={s.enRouteTitle}>Motorista a caminho</Text>
-          <View style={s.etaBadge}>
-            <Text style={s.etaBadgeText}>2 min</Text>
-          </View>
-        </View>
-        <DriverCard />
-        <View style={s.prepRow}>
-          <View style={s.prepIcon}><View style={s.prepDot} /></View>
-          <Text style={s.prepText}>Dirija-se ao local de embarque e prepare-se para a corrida.</Text>
-        </View>
-        <TouchableOpacity style={s.sosBtn} activeOpacity={0.85}>
-          <View style={s.sosDotView} />
-          <Text style={s.sosBtnText}>SOS — Emergência</Text>
-        </TouchableOpacity>
-      </>
-    );
-  };
+  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] });
+  const opacity = pulse.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0.5, 0.15, 0] });
 
   return (
-    <View style={{ flex: 1 }}>
-      <MapBackground phase={phase} />
+    <ScreenBackground>
+      <SafeAreaView style={s.container}>
+        <View style={s.header}>
+          <Text style={s.title}>Procurando seu motorista</Text>
+          <Text style={s.subtitle}>Estamos localizando o melhor motorista para sua viagem.</Text>
+        </View>
 
-      {/* SOS floating (searching phase) */}
-      {phase === 'searching' && (
-        <SafeAreaView style={s.floatSafe} pointerEvents="box-none">
-          <TouchableOpacity style={s.floatSOS} activeOpacity={0.85}>
-            <View style={s.floatSOSDot} />
-            <Text style={s.floatSOSText}>SOS</Text>
+        <View style={s.radarWrap}>
+          <Animated.View style={[s.radarRing, { transform: [{ scale }], opacity }]} />
+          <View style={s.radarCenter}>
+            <MapPin size={28} color={colors.turquoise} />
+          </View>
+        </View>
+
+        <Text style={s.timer}>{fmtElapsed(elapsed)}</Text>
+
+        {nearbyCount != null && (
+          <View style={s.nearbyPill}>
+            <Text style={s.nearbyText}>Motoristas disponíveis próximos: <Text style={s.nearbyCount}>{nearbyCount}</Text></Text>
+          </View>
+        )}
+
+        <View style={s.stepsCard}>
+          <Step label="Corrida criada" state="done" styles={s} />
+          <Step label="Pagamento validado" state="done" styles={s} />
+          <Step label="Procurando motorista" state={buscando ? 'active' : 'done'} styles={s} />
+          <Step label="Aguardando aceite" state={convocados > 0 ? 'active' : 'pending'} styles={s} />
+        </View>
+
+        {semMotoristaEncontrado && (
+          <Text style={s.warnText}>Nenhum motorista encontrado por perto ainda. Continuamos tentando — você pode cancelar quando quiser.</Text>
+        )}
+
+        <View style={s.footer}>
+          <TouchableOpacity style={s.cancelBtn} onPress={handleCancelar} disabled={cancelling} activeOpacity={0.8}>
+            <Text style={s.cancelBtnText}>{cancelling ? 'Cancelando…' : 'Cancelar solicitação'}</Text>
           </TouchableOpacity>
-        </SafeAreaView>
-      )}
-
-      {/* Bottom sheet */}
-      <View style={s.sheet}>{renderSheet()}</View>
-
-
-    </View>
+        </View>
+      </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
-// ─── Styles factory ───────────────────────────────────────────────────────────
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    floatSafe: { position: 'absolute', top: 0, left: 0, right: 0 },
-    floatSOS: {
-      position: 'absolute', top: 12, right: 16,
-      flexDirection: 'row', alignItems: 'center',
-      backgroundColor: c.error,
-      borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8,
-      shadowColor: c.error, shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.5, shadowRadius: 8, elevation: 8,
-    },
-    floatSOSDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.text, marginRight: 6 },
-    floatSOSText: { fontSize: 14, fontWeight: '700', color: c.text },
+    container: { flex: 1, alignItems: 'center' },
+    header: { paddingHorizontal: 24, paddingTop: LOGO_SAFE_TOP + 24, alignItems: 'center', marginBottom: 8 },
+    title: { fontSize: 20, fontWeight: '700', color: c.text, textAlign: 'center' },
+    subtitle: { fontSize: 13, color: c.authTextSecondary, marginTop: 6, textAlign: 'center' },
 
-    sheet: {
-      position: 'absolute',
-      bottom: 0, left: 0, right: 0,
-      backgroundColor: c.authSurface,
-      borderTopLeftRadius: 24, borderTopRightRadius: 24,
-      borderWidth: 1, borderColor: c.authBorder,
-      paddingHorizontal: 20, paddingBottom: 80,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: -4 },
-      shadowOpacity: 0.45, shadowRadius: 16, elevation: 14,
+    radarWrap: { width: 140, height: 140, alignItems: 'center', justifyContent: 'center', marginTop: 32, marginBottom: 12 },
+    radarRing: {
+      position: 'absolute', width: 64, height: 64, borderRadius: 32,
+      backgroundColor: c.turquoise,
     },
-    sheetHandle: {
-      width: 36, height: 4, borderRadius: 2,
-      backgroundColor: c.authBorder,
-      alignSelf: 'center', marginTop: 10, marginBottom: 16,
+    radarCenter: {
+      width: 64, height: 64, borderRadius: 32, backgroundColor: c.authSurface,
+      borderWidth: 1.5, borderColor: c.turquoise, alignItems: 'center', justifyContent: 'center',
+      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.4, shadowRadius: 10, elevation: 6,
     },
 
-    // Searching
-    searchingWrap: { alignItems: 'center', paddingTop: 8, paddingBottom: 16 },
-    spinner: {
-      width: 54, height: 54, borderRadius: 27,
-      borderWidth: 3,
-      borderColor: c.turquoise,
-      borderTopColor: 'transparent',
-      marginBottom: 20,
+    timer: { fontSize: 15, fontWeight: '700', color: c.authTextSecondary, letterSpacing: 1, marginBottom: 18 },
+
+    nearbyPill: {
+      backgroundColor: c.authSurface, borderWidth: 1, borderColor: c.authBorder,
+      borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9, marginBottom: 24,
     },
-    searchingTitle: { fontSize: 18, fontWeight: '700', color: c.text, marginBottom: 8, textAlign: 'center' },
-    searchingBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center', lineHeight: 20 },
-    destRow: {
-      flexDirection: 'row', alignItems: 'center',
-      backgroundColor: c.authBg, borderRadius: 10,
-      padding: 12, marginBottom: 12,
-      borderWidth: 1, borderColor: c.authBorder,
+    nearbyText: { fontSize: 12.5, color: c.authTextSecondary },
+    nearbyCount: { color: c.turquoise, fontWeight: '700' },
+
+    stepsCard: {
+      width: '86%', backgroundColor: c.authSurface, borderRadius: 16, borderWidth: 1, borderColor: c.authBorder,
+      paddingVertical: 14, paddingHorizontal: 18, gap: 14,
     },
-    destDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.turquoise, marginRight: 10, flexShrink: 0 },
-    destText: { fontSize: 13, color: c.authTextSecondary, flex: 1 },
+    stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    stepIcon: {
+      width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: c.authBorder,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    stepIconDone: { backgroundColor: c.turquoise, borderColor: c.turquoise },
+    stepIconActive: { borderColor: c.turquoise },
+    stepDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.authBorder },
+    stepDotPulse: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.turquoise },
+    stepLabel: { fontSize: 13.5, color: c.authTextSecondary },
+    stepLabelActive: { color: c.text, fontWeight: '600' },
+
+    warnText: { fontSize: 12.5, color: c.warning, textAlign: 'center', marginTop: 18, marginHorizontal: 30 },
+
+    footer: { position: 'absolute', bottom: 32, left: 24, right: 24 },
     cancelBtn: {
-      borderWidth: 1.5, borderColor: c.authBorder,
-      borderRadius: 14, paddingVertical: 14, alignItems: 'center',
+      backgroundColor: c.authSurface, borderRadius: 14, paddingVertical: 15, alignItems: 'center',
+      borderWidth: 1, borderColor: c.error,
     },
-    cancelBtnText: { fontSize: 15, fontWeight: '600', color: c.authTextSecondary },
-
-    // Matched
-    foundRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
-    foundBadge: {
-      width: 42, height: 42, borderRadius: 21,
-      backgroundColor: c.turquoise,
-      alignItems: 'center', justifyContent: 'center',
-      marginRight: 14,
-      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.5, shadowRadius: 8, elevation: 6,
-    },
-    foundCheck: { fontSize: 22, color: c.black, fontWeight: '900' },
-    foundTitle: { fontSize: 16, fontWeight: '700', color: c.text },
-    foundEta: { fontSize: 13, color: c.turquoise, marginTop: 2 },
-    infoBar: {
-      marginTop: 12, paddingVertical: 10,
-      backgroundColor: c.authBg, borderRadius: 10,
-      borderWidth: 1, borderColor: c.authBorder,
-      alignItems: 'center',
-    },
-    infoBarText: { fontSize: 13, color: c.authTextSecondary },
-
-    // En route
-    enRouteHeader: { flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 16 },
-    enRouteTitle: { flex: 1, fontSize: 17, fontWeight: '700', color: c.text },
-    etaBadge: {
-      backgroundColor: c.turquoise + '20',
-      borderRadius: 10, paddingHorizontal: 12, paddingVertical: 4,
-      borderWidth: 1, borderColor: c.turquoise + '40',
-    },
-    etaBadgeText: { fontSize: 13, fontWeight: '700', color: c.turquoise },
-    prepRow: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 12, marginBottom: 12 },
-    prepIcon: {
-      width: 24, height: 24, borderRadius: 12,
-      backgroundColor: c.authBg, borderWidth: 1, borderColor: c.authBorder,
-      alignItems: 'center', justifyContent: 'center',
-      marginRight: 10, marginTop: 1, flexShrink: 0,
-    },
-    prepDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.turquoise },
-    prepText: { flex: 1, fontSize: 13, color: c.authTextSecondary, lineHeight: 20 },
-    sosBtn: {
-      flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-      backgroundColor: c.error + '15', borderRadius: 12,
-      paddingVertical: 12,
-      borderWidth: 1, borderColor: c.error + '35',
-    },
-    sosDotView: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.error, marginRight: 8 },
-    sosBtnText: { fontSize: 14, fontWeight: '700', color: c.error },
-
-    // Driver arrived
-    arrivedRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16, gap: 14 },
-    arrivedBadge: {
-      width: 46, height: 46, borderRadius: 23,
-      backgroundColor: c.success,
-      alignItems: 'center', justifyContent: 'center',
-      shadowColor: c.success, shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.5, shadowRadius: 8, elevation: 6, flexShrink: 0,
-    },
-    arrivedBadgeCheck: { fontSize: 24, color: c.text, fontWeight: '900' },
-    arrivedTitle: { fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 3 },
-    arrivedSub: { fontSize: 13, color: c.authTextSecondary, lineHeight: 18 },
-    boardBtn: {
-      backgroundColor: c.turquoise, borderRadius: 14,
-      paddingVertical: 15, alignItems: 'center', marginTop: 12,
-      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
-    },
-    boardBtnText: { fontSize: 16, fontWeight: '700', color: c.black },
-
-    // Driver card
-    driverCard: {
-      flexDirection: 'row', alignItems: 'center',
-      backgroundColor: c.authBg,
-      borderRadius: 14, padding: 14,
-      borderWidth: 1, borderColor: c.authBorder,
-    },
-    driverAvatar: {
-      width: 48, height: 48, borderRadius: 24,
-      backgroundColor: c.turquoise,
-      alignItems: 'center', justifyContent: 'center',
-      marginRight: 14,
-      shadowColor: c.turquoise, shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.4, shadowRadius: 8, elevation: 4,
-    },
-    driverAvatarText: { fontSize: 20, fontWeight: '700', color: c.black },
-    driverNameRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 2 },
-    driverName: { flex: 1, fontSize: 15, fontWeight: '700', color: c.text },
-    ratingRow: { flexDirection: 'row', alignItems: 'center' },
-    ratingStar: { fontSize: 14, color: c.starGold, marginRight: 3 },
-    ratingText: { fontSize: 13, fontWeight: '600', color: c.text },
-    driverTrips: { fontSize: 11, color: c.authPlaceholder, marginBottom: 6 },
-    carRow: { flexDirection: 'row', alignItems: 'center' },
-    carText: { fontSize: 12, color: c.authTextSecondary, flex: 1 },
-    plateBadge: {
-      backgroundColor: c.authSurface, borderRadius: 6,
-      paddingHorizontal: 8, paddingVertical: 3,
-      borderWidth: 1, borderColor: c.authBorder,
-    },
-    plateText: { fontSize: 11, fontWeight: '700', color: c.text, letterSpacing: 0.5 },
+    cancelBtnText: { fontSize: 14, fontWeight: '700', color: c.error },
   });
 }

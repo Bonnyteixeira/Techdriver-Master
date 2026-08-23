@@ -238,6 +238,10 @@ export class TrackingService {
     return this.mapsService.geocode(address);
   }
 
+  async reverseGeocode(lat: number, lng: number) {
+    return this.mapsService.reverseGeocode(lat, lng);
+  }
+
   async getSpeedLimit(lat: number, lng: number): Promise<{ speedLimitKmh: number | null }> {
     const speedLimitKmh = await this.mapsService.getSpeedLimitKmh(lat, lng);
     return { speedLimitKmh };
@@ -245,5 +249,13 @@ export class TrackingService {
 
   async getNearbyGasStations(lat: number, lng: number, radiusMeters?: number) {
     return this.mapsService.getNearbyGasStations(lat, lng, radiusMeters);
+  }
+
+  async placesAutocomplete(input: string, sessionToken: string, lat?: number, lng?: number) {
+    return this.mapsService.placesAutocomplete(input, sessionToken, lat, lng);
+  }
+
+  async placeDetails(placeId: string, sessionToken: string) {
+    return this.mapsService.placeDetails(placeId, sessionToken);
   }
 }

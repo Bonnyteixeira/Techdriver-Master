@@ -1,0 +1,91 @@
+// Tela de Solicitar Corrida — tipos alinhados ao backend real (ver
+// backend/src/service-categories/, backend/src/custom-services/,
+// backend/src/corridas/dto/create-corrida.dto.ts). Nada aqui é fixo/mockado
+// na interface — tudo carregado do Painel Master via API (BR-RIDE-021/022).
+
+export interface RideServiceCategoryDto {
+  id: string;
+  name: string;
+  description: string | null;
+  vehicleType: string;
+  baseFare: number;
+  pricePerKm: number;
+  pricePerMinute: number;
+  minimumFare: number;
+  iconUrl: string | null;
+  primaryColor: string | null;
+  maxWeightKg: number | null;
+}
+
+export interface CustomServiceOptionDto {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  icone: string;
+  cor: string;
+  config: { precificacao?: { tipo?: string; valor?: number } };
+}
+
+export interface PlaceSuggestionDto {
+  placeId: string;
+  mainText: string;
+  secondaryText: string | null;
+}
+
+export interface PlaceDetailsDto {
+  placeId: string;
+  formattedAddress: string;
+  lat: number;
+  lng: number;
+}
+
+export type FavoritePlaceType = 'CASA' | 'TRABALHO' | 'OUTRO';
+
+export interface FavoritePlaceDto {
+  id: string;
+  tipo: FavoritePlaceType;
+  label: string;
+  address: string;
+  lat: number;
+  lng: number;
+}
+
+export interface RecentDestinationDto {
+  endereco: string;
+  lat: number | null;
+  lng: number | null;
+}
+
+export interface RideEstimateDto {
+  distanciaKm: number;
+  tempoMin: number;
+  categoria: RideServiceCategoryDto | null;
+  servicosSolicitados: CustomServiceOptionDto[];
+  tarifaBase: number;
+  totalServicos: number;
+  taxasAdicionais: number;
+  acrescimoPercentual: number;
+  total: number;
+}
+
+export interface RideStopPoint {
+  address: string;
+  lat: number;
+  lng: number;
+}
+
+export interface CouponValidationDto {
+  valido: boolean;
+  desconto: number;
+  mensagem: string;
+}
+
+// Métodos aceitos por POST /corridas (Corrida.PagamentoMetodo).
+export type RidePaymentMethod = 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'CARTEIRA_DIGITAL' | 'DINHEIRO';
+
+// Saldo da Carteira — só leitura aqui (decide se a opção aparece na escolha
+// de forma de pagamento). Recarregar é função do módulo Carteira, ver
+// '../wallet/wallet.types'.
+export interface WalletBalanceDto {
+  wallet: { id: string; balance: number; balanceBlocked: number };
+}

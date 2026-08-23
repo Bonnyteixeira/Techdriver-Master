@@ -6,12 +6,20 @@ import { Setting } from '../settings/entities/setting.entity';
 import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
 import { PaymentRouterService } from '../payment-providers/payment-router.service';
 import { PaymentsService } from '../payments/payments.service';
+import { WalletsService } from '../wallets/wallets.service';
+import { CorridasService } from '../corridas/corridas.service';
 
 const mockPaymentRepo = { findOne: jest.fn(), update: jest.fn() };
 const mockSettingsRepo = { findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn() };
 const mockProviderRegistry = { get: jest.fn(), isImplementado: jest.fn() };
 const mockPaymentRouterService = { resolveChain: jest.fn(), findProviderById: jest.fn() };
 const mockPaymentsService = { settleIfApproved: jest.fn() };
+const mockWalletsService = {
+  findTopupByExternalReference: jest.fn().mockResolvedValue(null),
+  findTopupByExternalId: jest.fn().mockResolvedValue(null),
+  confirmarRecargaPix: jest.fn(),
+};
+const mockCorridasService = { iniciarDespachoSeAprovado: jest.fn() };
 
 describe('WebhooksService', () => {
   let service: WebhooksService;
@@ -25,6 +33,8 @@ describe('WebhooksService', () => {
         { provide: PaymentProviderRegistry, useValue: mockProviderRegistry },
         { provide: PaymentRouterService, useValue: mockPaymentRouterService },
         { provide: PaymentsService, useValue: mockPaymentsService },
+        { provide: WalletsService, useValue: mockWalletsService },
+        { provide: CorridasService, useValue: mockCorridasService },
       ],
     }).compile();
 

@@ -4,7 +4,7 @@ import { Routes } from './routes';
 import { useAppStore } from '@store/app.store';
 
 import LoginScreen from '@modules/auth/login/LoginScreen';
-import PassengerSelfieScreen from '@modules/auth/passenger-register/PassengerSelfieScreen';
+import PassengerRegSelfieScreen from '@modules/passenger-registration/screens/SelfieScreen';
 import ProfilePhotoScreen from '@modules/driver-registration/screens/ProfilePhotoScreen';
 
 const Stack = createNativeStackNavigator();
@@ -13,7 +13,7 @@ export default function AuthNavigator() {
   const pendingRole = useAppStore((s) => s.pendingRole);
   const initialRoute =
     pendingRole === 'driver' ? Routes.DRIVER_REG_PHOTO :
-    pendingRole === 'passenger' ? Routes.PASSENGER_SELFIE :
+    pendingRole === 'passenger' ? Routes.PASSENGER_REG_SELFIE :
     Routes.LOGIN;
 
   return (
@@ -21,11 +21,13 @@ export default function AuthNavigator() {
       <Stack.Screen name={Routes.LOGIN} component={LoginScreen} />
       <Stack.Screen name={Routes.FORGOT_PASSWORD} getComponent={() => require('@modules/auth/forgot-password/ForgotPasswordScreen').default} />
 
-      {/* Passenger register */}
-      <Stack.Screen name={Routes.PASSENGER_SELFIE} component={PassengerSelfieScreen} />
-      <Stack.Screen name={Routes.PASSENGER_DATA} getComponent={() => require('@modules/auth/passenger-register/PassengerDataScreen').default} />
-      <Stack.Screen name={Routes.PASSENGER_SECURITY} getComponent={() => require('@modules/auth/passenger-register/PassengerSecurityScreen').default} />
-      <Stack.Screen name={Routes.PASSENGER_TERMS} getComponent={() => require('@modules/auth/passenger-register/PassengerTermsScreen').default} />
+      {/* Passenger register — wizard dinâmico (6 etapas + conclusão) */}
+      <Stack.Screen name={Routes.PASSENGER_REG_SELFIE} component={PassengerRegSelfieScreen} />
+      <Stack.Screen name={Routes.PASSENGER_REG_PERSONAL} getComponent={() => require('@modules/passenger-registration/screens/PersonalDataScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_REG_CREDENTIALS} getComponent={() => require('@modules/passenger-registration/screens/CredentialsScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_REG_EMERGENCY_CONTACT} getComponent={() => require('@modules/passenger-registration/screens/EmergencyContactScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_REG_PAYMENT} getComponent={() => require('@modules/passenger-registration/screens/PaymentMethodsScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_REG_TERMS} getComponent={() => require('@modules/passenger-registration/screens/TermsScreen').default} />
 
       {/* Driver register — wizard dinâmico (9 etapas) */}
       <Stack.Screen name={Routes.DRIVER_REG_PHOTO} component={ProfilePhotoScreen} />

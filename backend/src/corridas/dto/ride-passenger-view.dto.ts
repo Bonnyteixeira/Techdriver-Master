@@ -1,0 +1,73 @@
+// RideActiveScreen (app passageiro) — GET /corridas/:id/motorista. Espelha
+// exatamente ride-accepted.dto.ts (Card 02 do motorista), na direção
+// contrária: só os campos seguros de mostrar pro passageiro (nunca CNH,
+// endereço, documentos — mesmo espírito de RideAcceptedPassengerDto do lado
+// motorista, que também nunca expõe CPF/endereço do passageiro).
+
+export interface RidePassengerViewMotoristaDto {
+  id: string;
+  name: string;
+  fotoUrl: string | null;
+  rating: number;
+  totalRides: number;
+  phone: string | null;
+}
+
+export interface RidePassengerViewVeiculoDto {
+  id: string;
+  marca: string;
+  modelo: string;
+  cor: string;
+  placa: string;
+  fotoUrl: string | null;
+}
+
+export interface RidePassengerViewCategoryDto {
+  id: string;
+  name: string;
+  iconUrl: string | null;
+}
+
+export interface RidePassengerViewServiceDto {
+  id: string;
+  nome: string;
+  icone: string;
+  valorAdicional: number;
+}
+
+export interface RidePassengerViewParadaDto {
+  endereco: string;
+  lat: number | null;
+  lng: number | null;
+  chegadaAt: string | null;
+  concluidaAt: string | null;
+}
+
+export interface RidePassengerViewFinancialsDto {
+  tarifaBase: number;
+  servicosPersonalizados: number;
+  taxasAdicionais: number;
+  total: number;
+}
+
+export interface RidePassengerViewDto {
+  corridaId: string;
+  tenantId: string;
+  status: string;
+  aceitoAt: string | null;
+  arrivedAt: string | null;
+  waitingStartedAt: string | null;
+  destinoReadyAt: string | null;
+  motorista: RidePassengerViewMotoristaDto;
+  veiculo: RidePassengerViewVeiculoDto | null;
+  categoria: RidePassengerViewCategoryDto;
+  servicos: RidePassengerViewServiceDto[];
+  origemEndereco: string;
+  origemLat: number | null;
+  origemLng: number | null;
+  destinoEndereco: string;
+  destinoLat: number | null;
+  destinoLng: number | null;
+  paradas: RidePassengerViewParadaDto[];
+  financeiro: RidePassengerViewFinancialsDto;
+}

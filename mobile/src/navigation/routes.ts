@@ -16,11 +16,18 @@ export const Routes = {
   FORGOT_PASSWORD: 'ForgotPassword',
   BIOMETRIC_GATE: 'BiometricGate',
 
-  // Auth — Passenger Register (4 steps)
-  PASSENGER_SELFIE: 'PassengerSelfie',
-  PASSENGER_DATA: 'PassengerData',
-  PASSENGER_SECURITY: 'PassengerSecurity',
-  PASSENGER_TERMS: 'PassengerTerms',
+  // Auth — Passenger Register (wizard dinâmico, 6 etapas + conclusão)
+  PASSENGER_REG_SELFIE: 'PassengerRegSelfie',
+  PASSENGER_REG_PERSONAL: 'PassengerRegPersonal',
+  PASSENGER_REG_CREDENTIALS: 'PassengerRegCredentials',
+  PASSENGER_REG_EMERGENCY_CONTACT: 'PassengerRegEmergencyContact',
+  PASSENGER_REG_PAYMENT: 'PassengerRegPayment',
+  // Sem PASSENGER_REG_SUCCESS de propósito — diferente do motorista (que tem
+  // status PENDENTE/EM_ANALISE e por isso precisa de uma tela de conclusão
+  // própria), o passageiro já sai ATIVO: TermsScreen conclui o cadastro e
+  // deixa o AppNavigator trocar sozinho pra Home real assim que a sessão
+  // autentica, sem interstitial nenhum.
+  PASSENGER_REG_TERMS: 'PassengerRegTerms',
 
   // Auth — Driver Register (wizard dinâmico, 9 etapas)
   DRIVER_REG_PHOTO: 'DriverRegPhoto',
@@ -38,6 +45,7 @@ export const Routes = {
   PASSENGER_HOME: 'PassengerHome',
   PASSENGER_RIDES: 'PassengerRides',
   PASSENGER_RIDE_REQUEST: 'PassengerRideRequest',
+  PASSENGER_RIDE_CONFIRM_PAYMENT: 'PassengerRideConfirmPayment',
   PASSENGER_RIDE_TRACKING: 'PassengerRideTracking',
   PASSENGER_RIDE_ACTIVE: 'PassengerRideActive',
   PASSENGER_RIDE_COMPLETED: 'PassengerRideCompleted',

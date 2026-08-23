@@ -31,6 +31,7 @@ import { RideEventsModule } from '../ride-events/ride-events.module';
 import { WalletsModule } from '../wallets/wallets.module';
 import { OperationalRulesModule } from '../operational-rules/operational-rules.module';
 import { SettingsModule } from '../settings/settings.module';
+import { PaymentsModule } from '../payments/payments.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { SettingsModule } from '../settings/settings.module';
     WalletsModule,
     OperationalRulesModule,
     SettingsModule,
+    PaymentsModule,
   ],
   controllers: [CorridasController, CorridasAgendadasController, OcorrenciasController],
   providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService],

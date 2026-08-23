@@ -25,6 +25,8 @@ import { WalletsService } from '../wallets/wallets.service';
 import { OperationalRulesService } from '../operational-rules/operational-rules.service';
 import { SettingsService } from '../settings/settings.service';
 import { MotoristasService } from '../motoristas/motoristas.service';
+import { PaymentsService } from '../payments/payments.service';
+import { PaymentStatus as GatewayPaymentStatus } from '../payments/entities/payment.entity';
 
 const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
 const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN };
@@ -102,6 +104,7 @@ const mockWalletsService = { creditSettlement: jest.fn().mockResolvedValue(null)
 const mockOperationalRulesService = { resolve: jest.fn().mockResolvedValue({ percentualFranquia: 15, percentualMatriz: 5, modeloOperacao: 'PERCENTUAL' }) };
 const mockSettingsService = { findAll: jest.fn().mockResolvedValue({}) };
 const mockMotoristasService = { somaTempoOnline: jest.fn().mockResolvedValue(0) };
+const mockPaymentsService = { create: jest.fn(), reverterPorCancelamentoCorrida: jest.fn() };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   let service: CorridasService;
@@ -132,6 +135,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: OperationalRulesService, useValue: mockOperationalRulesService },
         { provide: SettingsService, useValue: mockSettingsService },
         { provide: MotoristasService, useValue: mockMotoristasService },
+        { provide: PaymentsService, useValue: mockPaymentsService },
       ],
     }).compile();
 

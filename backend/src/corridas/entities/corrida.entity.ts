@@ -106,6 +106,12 @@ export class Corrida {
   @Column({ name: 'observacao_passageiro', type: 'text', nullable: true })
   observacaoPassageiro: string | null;
 
+  // Código de cupom validado (POST /cupons/validar) no momento do pedido —
+  // só registrado aqui. Ver comentário em CreateCorridaDto.cupomCodigo:
+  // ainda não aplicado ao valor final em finalizar() (gap conhecido).
+  @Column({ name: 'cupom_codigo', nullable: true })
+  cupomCodigo: string | null;
+
   // Métricas
   @Column({ name: 'distancia_km', type: 'decimal', precision: 8, scale: 2, nullable: true, transformer: decimalTransformer })
   distanciaKm: number;
@@ -134,6 +140,14 @@ export class Corrida {
 
   @Column({ name: 'pagamento_status', type: 'enum', enum: PagamentoStatus, default: PagamentoStatus.PENDENTE })
   pagamentoStatus: PagamentoStatus;
+
+  // Valor bloqueado na Carteira do passageiro (balanceBlocked) na
+  // confirmação — só preenchido quando pagamentoMetodo=CARTEIRA_DIGITAL.
+  // Liberado (cancelamento) ou capturado (finalizar()) usando este valor
+  // exato, nunca recalculado — a reserva foi feita sobre a estimativa, o
+  // valor real pode diferir e a captura lida com essa diferença.
+  @Column({ name: 'carteira_reserva_valor', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  carteiraReservaValor: number | null;
 
   // Avaliações
   @Column({ name: 'rating_passageiro', type: 'decimal', precision: 2, scale: 1, nullable: true, transformer: decimalTransformer })

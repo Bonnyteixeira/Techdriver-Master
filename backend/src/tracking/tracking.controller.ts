@@ -36,6 +36,43 @@ export class TrackingController {
     return { success: true, data };
   }
 
+  // Busca de destino (tela de Solicitar Corrida, app passageiro) — Places
+  // Autocomplete (New). `sessionToken` é gerado no app (um UUID por sessão
+  // de busca) e reaproveitado na chamada de detalhes abaixo.
+  @Get('reverse-geocode')
+  @ApiOperation({ summary: 'Endereço a partir de lat/lng — "Saindo de" na tela de Solicitar Corrida' })
+  @ApiQuery({ name: 'lat', required: true })
+  @ApiQuery({ name: 'lng', required: true })
+  async reverseGeocode(@Query('lat') lat: string, @Query('lng') lng: string) {
+    const data = await this.trackingService.reverseGeocode(+lat, +lng);
+    return { success: true, data };
+  }
+
+  @Get('places/autocomplete')
+  @ApiOperation({ summary: 'Sugestões de endereço enquanto o passageiro digita (Places Autocomplete New)' })
+  @ApiQuery({ name: 'input', required: true })
+  @ApiQuery({ name: 'sessionToken', required: true })
+  @ApiQuery({ name: 'lat', required: false })
+  @ApiQuery({ name: 'lng', required: false })
+  async placesAutocomplete(
+    @Query('input') input: string,
+    @Query('sessionToken') sessionToken: string,
+    @Query('lat') lat?: string,
+    @Query('lng') lng?: string,
+  ) {
+    const data = await this.trackingService.placesAutocomplete(input, sessionToken, lat ? +lat : undefined, lng ? +lng : undefined);
+    return { success: true, data };
+  }
+
+  @Get('places/details')
+  @ApiOperation({ summary: 'Resolve uma sugestão escolhida em lat/lng+endereço formatado (Places Details New)' })
+  @ApiQuery({ name: 'placeId', required: true })
+  @ApiQuery({ name: 'sessionToken', required: true })
+  async placeDetails(@Query('placeId') placeId: string, @Query('sessionToken') sessionToken: string) {
+    const data = await this.trackingService.placeDetails(placeId, sessionToken);
+    return { success: true, data };
+  }
+
   @Get('speed-limit')
   @ApiOperation({ summary: 'Limite de velocidade da via mais próxima (Roads API) — pode vir null se a região não tiver cobertura' })
   @ApiQuery({ name: 'lat', required: true })

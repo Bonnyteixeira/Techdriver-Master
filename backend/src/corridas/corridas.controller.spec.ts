@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { CorridasController } from './corridas.controller';
 import { CorridasService } from './corridas.service';
 import { CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
+import { PaymentsService } from '../payments/payments.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -37,13 +38,18 @@ const mockCorridasService = {
   listarEventos: jest.fn(),
 };
 
+const mockPaymentsService = { findByRideId: jest.fn() };
+
 describe('CorridasController', () => {
   let controller: CorridasController;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CorridasController],
-      providers: [{ provide: CorridasService, useValue: mockCorridasService }],
+      providers: [
+        { provide: CorridasService, useValue: mockCorridasService },
+        { provide: PaymentsService, useValue: mockPaymentsService },
+      ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
       .overrideGuard(RolesGuard).useValue(allowGuard)
@@ -221,6 +227,7 @@ describe('CorridasController', () => {
         success: true,
         message: 'Corrida solicitada com sucesso',
         data: { id: 'c1', ...dto },
+        pagamento: null,
       });
     });
   });

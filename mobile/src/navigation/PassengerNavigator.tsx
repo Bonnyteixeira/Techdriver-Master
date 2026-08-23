@@ -12,6 +12,7 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_HOME} component={HomeScreen} />
       <Stack.Screen name={Routes.PASSENGER_RIDES} getComponent={() => require('@modules/passenger/rides/RidesScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_REQUEST} getComponent={() => require('@modules/passenger/rides/RideRequestScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_RIDE_CONFIRM_PAYMENT} getComponent={() => require('@modules/passenger/rides/ConfirmPaymentScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_TRACKING} getComponent={() => require('@modules/passenger/rides/RideTrackingScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_ACTIVE} getComponent={() => require('@modules/passenger/rides/RideActiveScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_COMPLETED} getComponent={() => require('@modules/passenger/rides/RideCompletedScreen').default} />

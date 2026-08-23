@@ -90,4 +90,15 @@ export class CreateCorridaDto {
   @IsOptional()
   @IsString()
   observacaoPassageiro?: string;
+
+  // Só grava o código validado (POST /cupons/validar chamado antes, na tela
+  // de Solicitar Corrida) — NÃO aplica desconto automaticamente aqui nem em
+  // finalizar(). Gap real conhecido: falta ligar isto ao valor final
+  // cobrado + CuponsService.incrementarUso(), deixado explicitamente pra
+  // uma próxima passada (mexer em finalizar() sem poder testar o ciclo
+  // completo de corrida ao vivo é risco alto demais pra fazer às cegas).
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  cupomCodigo?: string;
 }

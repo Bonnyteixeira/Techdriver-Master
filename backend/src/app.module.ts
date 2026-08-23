@@ -13,6 +13,9 @@ import { DriverRegistrationModule } from './driver-registration/driver-registrat
 import { ReferralsModule } from './referrals/referrals.module';
 import { PublicLocationsModule } from './public-locations/public-locations.module';
 import { PassageirosModule } from './passageiros/passageiros.module';
+import { PassengerRegistrationModule } from './passenger-registration/passenger-registration.module';
+import { PassengerPaymentMethodsModule } from './passenger-payment-methods/passenger-payment-methods.module';
+import { PassengerFavoritesModule } from './passenger-favorites/passenger-favorites.module';
 import { VeiculosModule } from './veiculos/veiculos.module';
 import { CorridasModule } from './corridas/corridas.module';
 import { CitiesModule } from './cities/cities.module';
@@ -128,6 +131,9 @@ import { QueueModule } from './queue/queue.module';
     ReferralsModule,
     PublicLocationsModule,
     PassageirosModule,
+    PassengerRegistrationModule,
+    PassengerPaymentMethodsModule,
+    PassengerFavoritesModule,
     VeiculosModule,
     CorridasModule,
 

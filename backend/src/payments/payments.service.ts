@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Payment, PaymentMethod, PaymentStatus } from './entities/payment.entity';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { PassengerCardToken } from '../security/entities/passenger-card-token.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 import { SiemService } from '../siem/siem.service';
@@ -26,6 +27,8 @@ export class PaymentsService {
   constructor(
     @InjectRepository(Payment)
     private readonly repo: Repository<Payment>,
+    @InjectRepository(PassengerCardToken)
+    private readonly cardTokenRepo: Repository<PassengerCardToken>,
     private readonly auditLogsService: AuditLogsService,
     private readonly billingPlansService: BillingPlansService,
     private readonly siemService: SiemService,
@@ -38,50 +41,27 @@ export class PaymentsService {
     private readonly metricsService: MetricsService,
   ) {}
 
-  // ─── Financial Settlement Engine ────────────────────────────────────────
-  // Único ponto do sistema que credita carteira a partir de um pagamento.
-  // Chamado sempre que um Payment TRANSICIONA para APROVADO — no fluxo síncrono
-  // (create/reprocess, cartão/dinheiro/carteira/PIX) e no fluxo assíncrono
-  // (webhook confirmando boleto/PIX pendente). Idempotente: chamar de novo pra
-  // um pagamento já liquidado é um no-op seguro (ver WalletsService.creditSettlement).
-  // Nota de regra de negócio (doc/FINANCIAL_RULES.md §3): a Matriz não recebe
-  // percentual por corrida — só o motorista e o tenant (franquia) são
-  // liquidados aqui. platformFee é a retenção da FRANQUIA (seu próprio
-  // tenant_id), não da Matriz; a receita da Matriz é mensalidade/setup/
-  // royalty, calculada à parte (ver RoyaltiesSchedulerService).
+  // ─── Financial Settlement Engine — DESATIVADO (achado real construindo o
+  // fluxo de Confirmação e Pagamento) ──────────────────────────────────────
+  // Este método achava que era "o único ponto do sistema que credita carteira
+  // a partir de um pagamento", mas CorridasService.finalizar() já tem seu
+  // próprio motor de liquidação real e testado (liquidarRepasses(), rodando
+  // pra TODAS as formas de pagamento desde a Gestão Operacional), usando o
+  // valor FINAL real da corrida + OperationalRulesService — não o valor
+  // ESTIMADO usado aqui via BillingPlansService, e com um `referenceId`
+  // diferente (corrida.id, não payment.id), então a idempotência de
+  // WalletsService.creditSettlement (chave referenceId+type) NÃO pegaria a
+  // duplicata: os dois motores rodando juntos credita a franquia DUAS vezes
+  // pela mesma corrida, com valores até divergentes. Como Payment.create()
+  // nunca tinha uma chamada real vinda do ciclo de vida de Corridas até este
+  // pass (POST /payments genérico só é usado manualmente por admin), esta
+  // liquidação nunca chegou a rodar de verdade — desativada aqui antes que
+  // rode pela primeira vez e duplique valores. CorridasService.finalizar() é
+  // a única fonte de verdade de liquidação; Payment continua existindo só
+  // como registro de cobrança (Pix/cartão) e alvo de estorno/cancelamento.
   private async settle(payment: Payment): Promise<void> {
     if (payment.status !== PaymentStatus.APROVADO) return;
-
-    await this.walletsService.creditSettlement({
-      ownerId: payment.tenantId,
-      ownerType: WalletOwnerType.TENANT,
-      tenantId: payment.tenantId,
-      amount: Number(payment.platformFee),
-      referenceId: payment.id,
-      description: `Comissão retida — corrida ${payment.rideId}`,
-    });
-
-    if (payment.driverId) {
-      await this.walletsService.creditSettlement({
-        ownerId: payment.driverId,
-        ownerType: WalletOwnerType.DRIVER,
-        tenantId: payment.tenantId,
-        amount: Number(payment.driverAmount),
-        referenceId: payment.id,
-        description: `Repasse corrida ${payment.rideId}`,
-      });
-    } else {
-      this.logger.warn(`Pagamento ${payment.id} aprovado sem driverId — carteira do motorista não creditada (corrida sem motorista atribuído).`);
-    }
-
-    void this.auditLogsService.log({
-      tenantId: payment.tenantId,
-      userId: payment.driverId ?? payment.passengerId,
-      action: 'PAYMENT_SETTLED',
-      resource: 'payments',
-      resourceId: payment.id,
-      metadata: { driverAmount: payment.driverAmount, platformFee: payment.platformFee },
-    });
+    this.logger.debug(`Payment ${payment.id} aprovado — liquidação fica a cargo de CorridasService.finalizar() (liquidarRepasses), não deste método.`);
   }
 
   // Chamado pelo WebhooksService depois de atualizar o status — trata da
@@ -118,7 +98,12 @@ export class PaymentsService {
 
     if (dto.method === PaymentMethod.PIX || dto.method === PaymentMethod.BOLETO) {
       await this.repo.update(saved.id, await this.processarCobranca(saved, dto.method));
+    } else if (dto.method === PaymentMethod.CARTAO_CREDITO || dto.method === PaymentMethod.CARTAO_DEBITO) {
+      await this.repo.update(saved.id, await this.processarCobrancaCartao(saved, dto.method));
     } else {
+      // DINHEIRO/CARTEIRA — cobrados por fora do gateway (dinheiro em espécie
+      // na entrega; Carteira já é saldo bloqueado antes de chegar aqui, ver
+      // CorridasService.reservarCarteira). Registro só documental.
       await this.repo.update(saved.id, { status: PaymentStatus.APROVADO });
     }
 
@@ -183,7 +168,12 @@ export class PaymentsService {
           boletoUrl: result.boletoUrl ?? null,
           boletoLinhaDigitavel: result.boletoLinhaDigitavel ?? null,
           boletoVencimento: method === PaymentMethod.BOLETO ? dueDate : null,
-          status: method === PaymentMethod.PIX ? PaymentStatus.APROVADO : PaymentStatus.PENDENTE,
+          // PIX/Boleto nunca são "pagos" no instante em que a cobrança é
+          // gerada — só existe confirmação de verdade quando o webhook do
+          // gateway avisa (settleIfApproved). Achado real ao construir o
+          // fluxo de Confirmação e Pagamento: PIX ficava marcado APROVADO
+          // aqui mesmo sem o passageiro ter pago nada ainda.
+          status: PaymentStatus.PENDENTE,
         };
       } catch (err) {
         lastError = err as Error;
@@ -192,6 +182,69 @@ export class PaymentsService {
     }
     this.metricsService.recordPaymentOperation('create', 'falha');
     throw lastError ?? new BadRequestException('Nenhum gateway de pagamento disponível para esta operação');
+  }
+
+  // Cobrança real de cartão usando o token salvo no onboarding/Formas de
+  // Pagamento (PassengerCardToken.gatewayToken) — decisão explícita do
+  // usuário: cobra o valor na hora (a Asaas, único gateway com token de
+  // cartão funcionando hoje, não expõe hold/captura separados na API usada
+  // aqui), com estorno automático se a corrida não vingar (ver
+  // CorridasService.reverterPagamento). Roteamento normal (Tenant → Regra →
+  // cadeia de gateways); só completa de fato se o candidato resolvido for a
+  // Asaas — os outros 5 adapters não têm cobrança de cartão com token
+  // implementada (mesma limitação honesta do tokenizeCard).
+  private async processarCobrancaCartao(payment: Payment, method: PaymentMethod.CARTAO_CREDITO | PaymentMethod.CARTAO_DEBITO): Promise<Partial<Payment>> {
+    const cartao = await this.cardTokenRepo.findOne({ where: { passengerId: payment.passengerId, isPrincipal: true } });
+    if (!cartao) {
+      throw new BadRequestException('Nenhum cartão cadastrado. Cadastre um cartão em Formas de Pagamento antes de pagar com cartão.');
+    }
+
+    const metodoPagamento = method === PaymentMethod.CARTAO_CREDITO ? MetodoPagamento.CARTAO_CREDITO : MetodoPagamento.CARTAO_DEBITO;
+    const chain = await this.paymentRouterService.resolveChain(payment.tenantId, ContextoNegocio.CORRIDA, metodoPagamento);
+    const candidates: RoutingCandidate[] = chain.length > 0 ? chain : [{
+      adapter: this.asaasAdapter,
+      credentials: { ambiente: 'Sandbox' },
+      tenantPaymentProvider: null as any,
+    }];
+    const billingType = method === PaymentMethod.CARTAO_CREDITO ? 'CREDIT_CARD' : 'DEBIT_CARD';
+
+    let lastError: Error | null = null;
+    for (const candidate of candidates) {
+      if (!(candidate.adapter instanceof AsaasAdapter)) {
+        this.logger.warn(`Cobrança de cartão com token só suportada na Asaas hoje — gateway ${candidate.adapter.code} pulado (corrida ${payment.rideId})`);
+        continue;
+      }
+      try {
+        const result = await candidate.adapter.chargeWithToken(
+          candidate.credentials, cartao.gatewayCustomerId, cartao.gatewayToken,
+          { externalReference: payment.id, value: Number(payment.amount), description: `Corrida #${payment.rideId}` },
+          billingType,
+        );
+        // Sem secretKey configurada, o adapter roda em dry-run (mesmo padrão
+        // já usado em toda a Payment Routing Engine) — trata como aprovado
+        // pra permitir exercitar o fluxo completo sem gateway real
+        // configurado, sempre logado como [DRY-RUN] pelo adapter.
+        const dryRun = !candidate.credentials.secretKey?.trim();
+        const aprovado = dryRun || ['CONFIRMED', 'RECEIVED', 'PAYMENT_APPROVED'].includes(result.status);
+        return {
+          externalId: result.externalId,
+          tenantPaymentProviderId: candidate.tenantPaymentProvider?.id ?? null,
+          status: aprovado ? PaymentStatus.APROVADO : PaymentStatus.RECUSADO,
+        };
+      } catch (err) {
+        lastError = err as Error;
+        this.logger.warn(`Gateway ${candidate.adapter.code} falhou pra cobrança de cartão (corrida ${payment.rideId}): ${lastError.message}`);
+      }
+    }
+    if (lastError) throw lastError;
+    return { status: PaymentStatus.RECUSADO };
+  }
+
+  // Tela de Confirmação e Pagamento (app passageiro) — busca o Payment gerado
+  // por CorridasService.create() pra exibir QR/payload de Pix ou o status
+  // real de uma cobrança de cartão, sem duplicar a criação.
+  async findByRideId(rideId: string): Promise<Payment | null> {
+    return this.repo.findOne({ where: { rideId } });
   }
 
   async findOne(id: string): Promise<Payment> {
@@ -225,6 +278,46 @@ export class PaymentsService {
       credentials: { ambiente: provider.ambiente, publicKey: provider.publicKey, secretKey: provider.secretKey, accessToken: provider.accessToken, webhookSecret: provider.webhookSecret, certificado: provider.certificado, chavePix: provider.chavePix },
       tenantPaymentProvider: provider,
     };
+  }
+
+  // Reversão automática por cancelamento de corrida (chamada por
+  // CorridasService.cancelar(), nunca por um endpoint direto — diferente de
+  // refund(), que é ação administrativa com step-up de MFA, isto é um
+  // efeito colateral do sistema, sem operador humano confirmando). Se a
+  // cobrança já tinha sido aprovada (cartão), estorna de verdade no gateway;
+  // se ainda estava pendente (Pix aguardando pagamento), cancela a cobrança.
+  // No-op silencioso se a corrida nunca teve Payment (Dinheiro/Carteira usam
+  // outro mecanismo — ver CorridasService.reverterPagamento).
+  async reverterPorCancelamentoCorrida(rideId: string): Promise<void> {
+    const payment = await this.repo.findOne({ where: { rideId } });
+    if (!payment) return;
+
+    if (payment.status === PaymentStatus.APROVADO) {
+      if (payment.externalId) {
+        const { adapter, credentials } = await this.resolverGatewayDoPagamento(payment);
+        try {
+          await adapter.refund(credentials, payment.externalId);
+        } catch (err) {
+          this.logger.warn(`Estorno automático falhou pro pagamento ${payment.id} (corrida ${rideId}): ${(err as Error).message}`);
+        }
+      }
+      await this.repo.update(payment.id, { status: PaymentStatus.ESTORNADO, refundReason: 'Corrida cancelada' });
+    } else if (payment.status === PaymentStatus.PENDENTE || payment.status === PaymentStatus.PROCESSANDO) {
+      if (payment.externalId) {
+        const { adapter, credentials } = await this.resolverGatewayDoPagamento(payment);
+        try {
+          await adapter.cancel(credentials, payment.externalId);
+        } catch (err) {
+          this.logger.warn(`Cancelamento de cobrança pendente falhou pro pagamento ${payment.id} (corrida ${rideId}): ${(err as Error).message}`);
+        }
+      }
+      await this.repo.update(payment.id, { status: PaymentStatus.CANCELADO });
+    }
+
+    void this.auditLogsService.log({
+      tenantId: payment.tenantId, userId: payment.passengerId, action: 'PAYMENT_CANCELED_BY_RIDE_CANCELLATION',
+      resource: 'payments', resourceId: payment.id,
+    });
   }
 
   // P7 (hardening): estorno é operação financeira crítica (doc/SECURITY.md

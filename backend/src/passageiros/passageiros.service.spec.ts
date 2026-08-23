@@ -5,6 +5,8 @@ import { PassageirosService } from './passageiros.service';
 import { Passageiro } from './entities/passageiro.entity';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { TrackingService } from '../tracking/tracking.service';
+import { Corrida } from '../corridas/entities/corrida.entity';
 import { Role } from '../roles/roles.enum';
 
 // RN-QA-010: isolamento multi-tenant em passageiros (achado real de auditoria).
@@ -14,8 +16,10 @@ const tenantB = { role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
 const master = { role: Role.MASTER_ADMIN, tenantId: undefined };
 
 const mockRepo = { findOne: jest.fn(), update: jest.fn() };
+const mockCorridasRepo = { find: jest.fn() };
 const mockLgpdService = { recordConsent: jest.fn() };
 const mockAuditLogsService = { log: jest.fn(), findAll: jest.fn() };
+const mockTrackingService = { getDriverPositions: jest.fn() };
 
 describe('PassageirosService — isolamento multi-tenant (RN-QA-010)', () => {
   let service: PassageirosService;
@@ -25,8 +29,10 @@ describe('PassageirosService — isolamento multi-tenant (RN-QA-010)', () => {
       providers: [
         PassageirosService,
         { provide: getRepositoryToken(Passageiro), useValue: mockRepo },
+        { provide: getRepositoryToken(Corrida), useValue: mockCorridasRepo },
         { provide: LgpdService, useValue: mockLgpdService },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
+        { provide: TrackingService, useValue: mockTrackingService },
       ],
     }).compile();
 
