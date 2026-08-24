@@ -4,6 +4,7 @@ import { Corrida } from './entities/corrida.entity';
 import { CorridaMensagem } from './entities/corrida-mensagem.entity';
 import { CorridaAgendada } from './entities/corrida-agendada.entity';
 import { Ocorrencia } from './entities/ocorrencia.entity';
+import { Rating } from '../ratings/entities/rating.entity';
 import { CorridasService } from './corridas.service';
 import { CorridasController } from './corridas.controller';
 import { CorridasAgendadasService } from './corridas-agendadas.service';
@@ -32,10 +33,11 @@ import { WalletsModule } from '../wallets/wallets.module';
 import { OperationalRulesModule } from '../operational-rules/operational-rules.module';
 import { SettingsModule } from '../settings/settings.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { MarketingModule } from '../marketing/marketing.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating]),
     PricingRulesModule,
     BillingPlansModule,
     MotoristasModule,
@@ -50,6 +52,7 @@ import { PaymentsModule } from '../payments/payments.module';
     OperationalRulesModule,
     SettingsModule,
     PaymentsModule,
+    MarketingModule,
   ],
   controllers: [CorridasController, CorridasAgendadasController, OcorrenciasController],
   providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService],

@@ -34,6 +34,8 @@ import { SettingsService } from '../settings/settings.service';
 import { MotoristasService } from '../motoristas/motoristas.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PaymentMethod as GatewayPaymentMethod, PaymentStatus as GatewayPaymentStatus } from '../payments/entities/payment.entity';
+import { MarketingService } from '../marketing/marketing.service';
+import { Rating, RatingTarget } from '../ratings/entities/rating.entity';
 
 // Split 2 — estimativa de velocidade média urbana pra converter distância
 // (haversine, sem roteamento real — mesma técnica já usada em
@@ -156,6 +158,8 @@ export class CorridasService {
     private readonly corridaMensagensRepository: Repository<CorridaMensagem>,
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
+    @InjectRepository(Rating)
+    private readonly ratingsRepository: Repository<Rating>,
     private readonly emailService: EmailService,
     private readonly pricingRulesService: PricingRulesService,
     private readonly billingPlansService: BillingPlansService,
@@ -171,6 +175,7 @@ export class CorridasService {
     private readonly settingsService: SettingsService,
     private readonly motoristasService: MotoristasService,
     private readonly paymentsService: PaymentsService,
+    private readonly marketingService: MarketingService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -206,7 +211,7 @@ export class CorridasService {
   // feita (ou não se aplica) nesses pontos. O controller SEMPRE passa
   // requester nas rotas GET públicas.
   async findAll(
-    requester?: RequestingUser,
+    requester?: RequestingUser & { sub?: string },
     tenantIdParam?: string,
     passageiroId?: string,
     motoristaId?: string,
@@ -216,6 +221,18 @@ export class CorridasService {
   ) {
     const tenantId = requester ? scopedTenantId(requester, tenantIdParam) : tenantIdParam;
     const query = this.corridasRepository.createQueryBuilder('c');
+
+    // P7 hardening: achado real ao auditar o backend pra ligar o Histórico do
+    // Passageiro — GET /corridas não tem @Roles (mesmo motivo do DRIVER
+    // acima, é a listagem administrativa geral), então um PASSENGER
+    // autenticado conseguia ler o histórico de QUALQUER outro passageiro do
+    // mesmo tenant só passando o passageiroId de outra pessoa na query.
+    // Mesmo princípio de nunca confiar em identidade vinda do cliente já
+    // aplicado ao DRIVER logo acima nesta função.
+    if (requester?.role === Role.PASSENGER && requester.sub) {
+      const passageiro = await this.passageirosRepository.findOne({ where: { userId: requester.sub } });
+      passageiroId = passageiro?.id ?? '__nenhum__';
+    }
 
     if (tenantId) query.andWhere('c.tenant_id = :tenantId', { tenantId });
     if (passageiroId) query.andWhere('c.passageiro_id = :passageiroId', { passageiroId });
@@ -409,6 +426,115 @@ export class CorridasService {
       ganho: Number(row?.ganho ?? 0),
       km: Number(row?.km ?? 0),
       tempoOnlineMinutos,
+    };
+  }
+
+  // ─── Histórico do Passageiro ────────────────────────────────────────────
+  // Espelha buildMinhasQuery/findMinhas/getResumoFiltradoComoMotorista acima,
+  // só que escopado por passageiro em vez de motorista — mesmo endpoint
+  // (GET /corridas/minhas), o controller bifurca por user.role. Nunca confia
+  // em passageiroId vindo do cliente (resolvido do JWT), mesmo princípio já
+  // documentado em resolveMotoristaPeloUsuario.
+  private async resolvePassageiroPeloUsuario(userId: string): Promise<Passageiro> {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new ForbiddenException('Usuário autenticado não corresponde a um passageiro');
+    return passageiro;
+  }
+
+  private buildMinhasQueryPassageiro(passageiro: Passageiro, filtros: MinhasFiltros): SelectQueryBuilder<Corrida> {
+    const query = this.corridasRepository.createQueryBuilder('c')
+      .where('c.tenant_id = :tenantId', { tenantId: passageiro.tenantId })
+      .andWhere('c.passageiro_id = :passageiroId', { passageiroId: passageiro.id });
+
+    if (filtros.status) query.andWhere('c.status = :status', { status: filtros.status });
+    if (filtros.categoriaId) query.andWhere('c.categoria_id = :categoriaId', { categoriaId: filtros.categoriaId });
+
+    const { desde, ate } = this.resolveDateRange(filtros);
+    if (desde) query.andWhere('COALESCE(c.finalizado_at, c.cancelado_at, c.created_at) >= :desde', { desde });
+    if (ate) query.andWhere('COALESCE(c.finalizado_at, c.cancelado_at, c.created_at) <= :ate', { ate });
+
+    if (filtros.search?.trim()) {
+      const termo = `%${filtros.search.trim()}%`;
+      query.andWhere(new Brackets((qb) => {
+        qb.where('c.origem_endereco ILIKE :termo', { termo })
+          .orWhere('c.destino_endereco ILIKE :termo', { termo })
+          .orWhere('CAST(c.id AS TEXT) ILIKE :termo', { termo })
+          .orWhere('c.motorista_id IN (SELECT id FROM motoristas WHERE name ILIKE :termo)', { termo })
+          .orWhere('c.categoria_id IN (SELECT id FROM service_categories WHERE name ILIKE :termo)', { termo });
+      }));
+    }
+
+    return query;
+  }
+
+  // Zero round-trip extra pra abrir o Detalhe da Corrida a partir da lista —
+  // já vem com motoristaNome/categoriaNome/servicos (mesma técnica de
+  // enrichComPassageiroECategoria) e `avaliadoPeloPassageiro` (lookup em lote
+  // na tabela ratings, pra Tela de Detalhe saber se deve mostrar "Avaliar
+  // viagem" sem precisar de uma chamada por item da lista).
+  private async enrichComMotoristaECategoria(corridas: Corrida[], passageiroUserId: string) {
+    const motoristaIds = [...new Set(corridas.map((c) => c.motoristaId).filter(Boolean))] as string[];
+    const categoriaIds = [...new Set(corridas.map((c) => c.categoriaId).filter(Boolean))] as string[];
+    const servicoIds = [...new Set(corridas.flatMap((c) => c.serviceOptionIds ?? []))] as string[];
+    const rideIds = corridas.map((c) => c.id);
+
+    const [motoristas, categorias, servicos, avaliacoes] = await Promise.all([
+      motoristaIds.length ? this.motoristasRepository.find({ where: { id: In(motoristaIds) } }) : Promise.resolve([]),
+      categoriaIds.length ? this.serviceCategoriesRepository.find({ where: { id: In(categoriaIds) } }) : Promise.resolve([]),
+      servicoIds.length ? this.customServicesRepository.find({ where: { id: In(servicoIds) } }) : Promise.resolve([]),
+      rideIds.length
+        ? this.ratingsRepository.find({ where: { rideId: In(rideIds), fromUserId: passageiroUserId, target: RatingTarget.DRIVER } })
+        : Promise.resolve([]),
+    ]);
+    const motoristaMap = new Map(motoristas.map((m) => [m.id, m.name]));
+    const categoriaMap = new Map(categorias.map((c) => [c.id, c.name]));
+    const servicoMap = new Map(servicos.map((s) => [s.id, { nome: s.nome, icone: s.icone }]));
+    const avaliadaSet = new Set(avaliacoes.map((a) => a.rideId));
+
+    return corridas.map((c) => ({
+      ...c,
+      motoristaNome: c.motoristaId ? (motoristaMap.get(c.motoristaId) ?? null) : null,
+      categoriaNome: c.categoriaId ? (categoriaMap.get(c.categoriaId) ?? null) : null,
+      servicos: (c.serviceOptionIds ?? [])
+        .map((sid) => {
+          const s = servicoMap.get(sid);
+          return s ? { id: sid, nome: s.nome, icone: s.icone } : null;
+        })
+        .filter((s): s is { id: string; nome: string; icone: string } => !!s),
+      avaliadoPeloPassageiro: avaliadaSet.has(c.id),
+    }));
+  }
+
+  async findMinhasComoPassageiro(userId: string, filtros: MinhasFiltros, page = 1, limit = 20) {
+    const passageiro = await this.resolvePassageiroPeloUsuario(userId);
+    const query = this.buildMinhasQueryPassageiro(passageiro, filtros);
+    const total = await query.getCount();
+    const rows = await query
+      .orderBy('c.created_at', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getMany();
+    const data = await this.enrichComMotoristaECategoria(rows, userId);
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+  }
+
+  // Resumo do Histórico do Passageiro — Viagens realizadas/Valor total
+  // gasto/Distância percorrida (mesmos filtros de findMinhasComoPassageiro).
+  // Soma valor_total (o que o passageiro pagou), nunca valor_motorista (o
+  // que o motorista recebeu) — são naturezas diferentes de um mesmo registro.
+  async getResumoFiltradoComoPassageiro(userId: string, filtros: MinhasFiltros) {
+    const passageiro = await this.resolvePassageiroPeloUsuario(userId);
+    const row = await this.buildMinhasQueryPassageiro(passageiro, filtros)
+      .select('COUNT(*)', 'corridas')
+      .addSelect('COALESCE(SUM(CASE WHEN c.status = :statusFinalizada THEN c.valor_total ELSE 0 END), 0)', 'valorGasto')
+      .addSelect('COALESCE(SUM(CASE WHEN c.status = :statusFinalizada THEN c.distancia_km ELSE 0 END), 0)', 'km')
+      .setParameter('statusFinalizada', CorridaStatus.FINALIZADA)
+      .getRawOne<{ corridas: string; valorGasto: string; km: string }>();
+
+    return {
+      corridas: Number(row?.corridas ?? 0),
+      valorGasto: Number(row?.valorGasto ?? 0),
+      km: Number(row?.km ?? 0),
     };
   }
 
@@ -1055,6 +1181,13 @@ export class CorridasService {
         this.logger.warn(`Captura de carteira falhou pra corrida ${id}: ${(err as Error).message}`),
       );
     }
+
+    // Motor de Cashback (Carteira do Passageiro) — mesma filosofia best-effort
+    // de liquidarRepasses/captura de carteira acima: uma falha aqui nunca
+    // desfaz a corrida já finalizada, só fica visível no log.
+    void this.marketingService.aplicarCashbackSeElegivel(corridaFinalizada, valorFinal).catch((err) =>
+      this.logger.warn(`Cashback falhou pra corrida ${id}: ${(err as Error).message}`),
+    );
 
     void this.rideEventsService.registrar({
       rideId: id, tenantId: corrida.tenantId, event: 'RIDE_COMPLETED',

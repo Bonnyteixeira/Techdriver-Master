@@ -9,11 +9,10 @@ import {
   BarChart3, Car, Clock, RefreshCw, Percent, Inbox, EyeOff, Eye,
 } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, PeriodPickerModal } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { walletService, ModalidadeOperacional } from '@modules/driver/services/wallet.service';
 import { historyService } from '@modules/driver/services/history.service';
-import PeriodPickerModal from '@modules/driver/history/PeriodPickerModal';
 import TransactionDetailSheet from './TransactionDetailSheet';
 
 const PAGE_SIZE = 20;

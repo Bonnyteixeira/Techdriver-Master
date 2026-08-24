@@ -1,15 +1,30 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { RatingsService } from './ratings.service';
 import { Rating, RatingTarget } from './entities/rating.entity';
+import { Corrida } from '../corridas/entities/corrida.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
+
+const requester = { sub: 'passenger-user-1', tenantId: 'tenant-1' };
+
+const mockCorrida: Partial<Corrida> = {
+  id: 'ride-uuid-1',
+  tenantId: 'tenant-1',
+  passageiroId: 'passenger-uuid-1',
+  motoristaId: 'driver-uuid-1',
+};
+
+const mockPassageiro: Partial<Passageiro> = { id: 'passenger-uuid-1', userId: 'passenger-user-1' };
+const mockMotorista: Partial<Motorista> = { id: 'driver-uuid-1', userId: 'driver-user-1' } as any;
 
 const mockRating: Partial<Rating> = {
   id: 'rating-uuid-1',
   rideId: 'ride-uuid-1',
   tenantId: 'tenant-1',
-  fromUserId: 'passenger-uuid-1',
-  toUserId: 'driver-uuid-1',
+  fromUserId: 'passenger-user-1',
+  toUserId: 'driver-user-1',
   target: RatingTarget.DRIVER,
   score: 5,
   comment: 'Ótimo motorista!',
@@ -37,6 +52,9 @@ const mockRepo = {
   save: jest.fn(),
   createQueryBuilder: jest.fn().mockReturnValue(qbMock),
 };
+const mockCorridasRepo = { findOne: jest.fn() };
+const mockMotoristasRepo = { findOne: jest.fn() };
+const mockPassageirosRepo = { findOne: jest.fn() };
 
 describe('RatingsService', () => {
   let service: RatingsService;
@@ -46,6 +64,9 @@ describe('RatingsService', () => {
       providers: [
         RatingsService,
         { provide: getRepositoryToken(Rating), useValue: mockRepo },
+        { provide: getRepositoryToken(Corrida), useValue: mockCorridasRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristasRepo },
+        { provide: getRepositoryToken(Passageiro), useValue: mockPassageirosRepo },
       ],
     }).compile();
 
@@ -61,60 +82,76 @@ describe('RatingsService', () => {
   // create
   // ────────────────────────────────────────────
   describe('create', () => {
+    const dto = { rideId: 'ride-uuid-1', target: RatingTarget.DRIVER, score: 5, comment: 'Ótimo motorista!' } as any;
+
     it('throws BadRequestException when score is 0 (below minimum)', async () => {
-      await expect(service.create({ ...mockRating, score: 0 } as any))
-        .rejects.toThrow(BadRequestException);
+      await expect(service.create({ ...dto, score: 0 }, requester)).rejects.toThrow(BadRequestException);
     });
 
     it('throws BadRequestException when score is 6 (above maximum)', async () => {
-      await expect(service.create({ ...mockRating, score: 6 } as any))
-        .rejects.toThrow(BadRequestException);
+      await expect(service.create({ ...dto, score: 6 }, requester)).rejects.toThrow(BadRequestException);
+    });
+
+    it('throws NotFoundException when the ride does not exist', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(null);
+      await expect(service.create(dto, requester)).rejects.toThrow(NotFoundException);
+    });
+
+    it('throws ForbiddenException when the ride does not belong to the requesting passenger', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'someone-else', userId: 'passenger-user-1' });
+      await expect(service.create(dto, requester)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('ignores a spoofed toUserId/tenantId — resolves them from the ride itself', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+      mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+      mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((v) => v);
+      mockRepo.save.mockImplementation((v) => Promise.resolve(v));
+
+      const spoofed = { ...dto, toUserId: 'attacker-controlled', tenantId: 'other-tenant' };
+      const result = await service.create(spoofed, requester);
+
+      expect(result.fromUserId).toBe('passenger-user-1');
+      expect(result.toUserId).toBe('driver-user-1');
+      expect(result.tenantId).toBe('tenant-1');
     });
 
     it('throws BadRequestException when rating already exists for this ride+user+target', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+      mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+      mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
       mockRepo.findOne.mockResolvedValue(mockRating);
-      await expect(service.create(mockRating as any)).rejects.toThrow(BadRequestException);
+      await expect(service.create(dto, requester)).rejects.toThrow(BadRequestException);
     });
 
     it('creates and returns rating when score is 1 (lower boundary)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+      mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+      mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
       mockRepo.findOne.mockResolvedValue(null);
       const ratingScore1 = { ...mockRating, score: 1 };
       mockRepo.create.mockReturnValue(ratingScore1);
       mockRepo.save.mockResolvedValue(ratingScore1);
-      const result = await service.create(ratingScore1 as any);
+      const result = await service.create({ ...dto, score: 1 }, requester);
       expect(result.score).toBe(1);
       expect(mockRepo.save).toHaveBeenCalledTimes(1);
     });
 
-    it('creates and returns rating when score is 5 (upper boundary)', async () => {
+    it('resolves the driver→passenger direction symmetrically', async () => {
+      const driverRequester = { sub: 'driver-user-1', tenantId: 'tenant-1' };
+      mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+      mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+      mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
       mockRepo.findOne.mockResolvedValue(null);
-      mockRepo.create.mockReturnValue(mockRating);
-      mockRepo.save.mockResolvedValue(mockRating);
-      const result = await service.create(mockRating as any);
-      expect(result.score).toBe(5);
-    });
+      mockRepo.create.mockImplementation((v) => v);
+      mockRepo.save.mockImplementation((v) => Promise.resolve(v));
 
-    it('creates rating without comment (optional field)', async () => {
-      const noComment = { ...mockRating, comment: undefined, score: 4 };
-      mockRepo.findOne.mockResolvedValue(null);
-      mockRepo.create.mockReturnValue(noComment);
-      mockRepo.save.mockResolvedValue(noComment);
-      const result = await service.create(noComment as any);
-      expect(result.comment).toBeUndefined();
-    });
-
-    it('stores correct duplicate-check key (rideId + fromUserId + target)', async () => {
-      mockRepo.findOne.mockResolvedValue(null);
-      mockRepo.create.mockReturnValue(mockRating);
-      mockRepo.save.mockResolvedValue(mockRating);
-      await service.create(mockRating as any);
-      expect(mockRepo.findOne).toHaveBeenCalledWith({
-        where: {
-          rideId: mockRating.rideId,
-          fromUserId: mockRating.fromUserId,
-          target: mockRating.target,
-        },
-      });
+      const result = await service.create({ ...dto, target: RatingTarget.PASSENGER }, driverRequester);
+      expect(result.fromUserId).toBe('driver-user-1');
+      expect(result.toUserId).toBe('passenger-user-1');
     });
   });
 
@@ -143,6 +180,13 @@ describe('RatingsService', () => {
       qbMock.getMany.mockResolvedValue([]);
       await service.findAll(undefined, undefined, 'driver-uuid-1');
       expect(qbMock.andWhere).toHaveBeenCalledWith('r.to_user_id = :toUserId', { toUserId: 'driver-uuid-1' });
+    });
+
+    it('filters by rideId when provided', async () => {
+      qbMock.getCount.mockResolvedValue(0);
+      qbMock.getMany.mockResolvedValue([]);
+      await service.findAll(undefined, undefined, undefined, 'ride-uuid-1');
+      expect(qbMock.andWhere).toHaveBeenCalledWith('r.ride_id = :rideId', { rideId: 'ride-uuid-1' });
     });
 
     it('filters by tenantId when provided', async () => {

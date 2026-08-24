@@ -7,10 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Search, X, Inbox, Car, Wallet, Gauge, Clock } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, PeriodPickerModal } from '@shared/components';
 import { historyService, HistoryFiltros, HistoryPeriodo, HistoryResumo } from '@modules/driver/services/history.service';
 import RideCard from './RideCard';
-import PeriodPickerModal from './PeriodPickerModal';
 import { RideCardData, mapCorridaToCard } from './history.types';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {

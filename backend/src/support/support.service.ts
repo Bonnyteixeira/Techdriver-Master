@@ -5,6 +5,7 @@ import { SupportTicket, TicketStatus, TicketPriority, TicketCategory, TicketTipo
 import { TicketMessage } from './entities/ticket-message.entity';
 import { ComplaintCategory } from './entities/complaint-category.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { CreateTicketDto } from './dto/create-ticket.dto';
 import { AddTicketMessageDto } from './dto/add-message.dto';
 import { CreateComplaintCategoryDto, UpdateComplaintCategoryDto } from './dto/complaint-category.dto';
@@ -29,6 +30,8 @@ export class SupportService {
     private readonly complaintCategoryRepo: Repository<ComplaintCategory>,
     @InjectRepository(Motorista)
     private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(Passageiro)
+    private readonly passageiroRepo: Repository<Passageiro>,
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
   ) {}
@@ -288,6 +291,59 @@ export class SupportService {
     }
     const motorista = await this.resolveMotorista(userId);
     return this.addMessage(id, { content: dto.content, attachmentUrl: dto.attachmentUrl, isInternal: false }, userId, motorista.name);
+  }
+
+  /* ═══════════════════ Reclamações — App Passageiro (self-service) ═════════ */
+  // Espelha 1:1 os métodos "Reclamações — App Motorista" acima, só trocando
+  // Motorista por Passageiro e RelacionadoTipo.MOTORISTA por .PASSAGEIRO —
+  // mesmo motor de tickets (support_tickets), mesmas categorias (a lista de
+  // categorias de reclamação é compartilhada entre os dois perfis).
+
+  private async resolvePassageiro(userId: string): Promise<Passageiro> {
+    const passageiro = await this.passageiroRepo.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado');
+    return passageiro;
+  }
+
+  async listComplaintCategoriesForPassenger(userId: string): Promise<ComplaintCategory[]> {
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.complaintCategoryRepo.createQueryBuilder('c')
+      .where('(c.tenant_id IS NULL OR c.tenant_id = :tenantId)', { tenantId: passageiro.tenantId })
+      .andWhere('c.ativo = true')
+      .orderBy('c.ordem', 'ASC')
+      .getMany();
+  }
+
+  async createComplaintSelfPassageiro(userId: string, dto: CreateComplaintDto): Promise<SupportTicket> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const categoria = await this.complaintCategoryRepo.findOne({ where: { id: dto.categoriaId } });
+    if (!categoria || !categoria.ativo) throw new BadRequestException('Categoria de reclamação inválida.');
+
+    return this.create({
+      subject: dto.assunto,
+      description: dto.descricao,
+      category: categoria.ticketCategory,
+      subcategoria: categoria.nome,
+      priority: (dto.prioridade as TicketPriority) ?? TicketPriority.MEDIA,
+      tenantId: passageiro.tenantId,
+      tipo: TicketTipo.CHAMADO,
+      relacionadoTipo: RelacionadoTipo.PASSAGEIRO,
+      relacionadoId: passageiro.id,
+      anexos: dto.anexos ?? [],
+    }, userId);
+  }
+
+  // listMyComplaints/getMyComplaint já são genéricos (filtram por
+  // openedBy=userId, sem resolver motorista/passageiro) — reaproveitados
+  // sem mudança pelo controller do passageiro.
+
+  async addMyComplaintMessagePassageiro(userId: string, id: string, dto: { content: string; attachmentUrl?: string }): Promise<TicketMessage> {
+    const ticket = await this.getOwnComplaint(userId, id);
+    if (ticket.status === TicketStatus.FECHADO) {
+      throw new BadRequestException('Esta reclamação já foi encerrada e não aceita mais complementos.');
+    }
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.addMessage(id, { content: dto.content, attachmentUrl: dto.attachmentUrl, isInternal: false }, userId, passageiro.name);
   }
 
   async getStats(tenantId?: string): Promise<Record<string, number>> {

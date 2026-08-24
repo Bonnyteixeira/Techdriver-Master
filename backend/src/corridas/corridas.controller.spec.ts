@@ -12,11 +12,14 @@ const allowGuard = { canActivate: () => true };
 const requester = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN, sub: 'admin-user-1' };
 const master = { tenantId: undefined, role: Role.MASTER_ADMIN, sub: 'master-user-1' };
 const driver = { tenantId: 'tenant-A', role: Role.DRIVER, sub: 'driver-user-1' };
+const passenger = { tenantId: 'tenant-A', role: Role.PASSENGER, sub: 'passenger-user-1' };
 
 const mockCorridasService = {
   findAll: jest.fn(),
   findMinhas: jest.fn(),
+  findMinhasComoPassageiro: jest.fn(),
   getResumoFiltradoComoMotorista: jest.fn(),
+  getResumoFiltradoComoPassageiro: jest.fn(),
   getResumoGanhosComoMotorista: jest.fn(),
   getResumoGanhosMotorista: jest.fn(),
   getStats: jest.fn(),
@@ -108,6 +111,21 @@ describe('CorridasController', () => {
         20,
       );
     });
+
+    it('PASSENGER é resolvido por findMinhasComoPassageiro, não findMinhas', async () => {
+      mockCorridasService.findMinhasComoPassageiro.mockResolvedValue({ data: [{ id: 'c1' }], meta: { total: 1 } });
+
+      const result = await controller.findMinhas(passenger, CorridaStatus.FINALIZADA, undefined, undefined, undefined, undefined, undefined, 1 as any, 20 as any);
+
+      expect(mockCorridasService.findMinhasComoPassageiro).toHaveBeenCalledWith(
+        'passenger-user-1',
+        { status: CorridaStatus.FINALIZADA, categoriaId: undefined, periodo: undefined, dataInicial: undefined, dataFinal: undefined, search: undefined },
+        1,
+        20,
+      );
+      expect(mockCorridasService.findMinhas).not.toHaveBeenCalled();
+      expect(result).toEqual({ success: true, data: [{ id: 'c1' }], meta: { total: 1 } });
+    });
   });
 
   describe('getResumoPeriodo', () => {
@@ -121,6 +139,19 @@ describe('CorridasController', () => {
         { status: CorridaStatus.FINALIZADA, categoriaId: undefined, periodo: 'hoje', dataInicial: undefined, dataFinal: undefined, search: undefined },
       );
       expect(result).toEqual({ success: true, data: { corridas: 1, ganho: 10, km: 5, tempoOnlineMinutos: 60 } });
+    });
+
+    it('resolve o resumo filtrado do passageiro logado, não do motorista', async () => {
+      mockCorridasService.getResumoFiltradoComoPassageiro.mockResolvedValue({ corridas: 2, valorGasto: 80, km: 12 });
+
+      const result = await controller.getResumoPeriodo(passenger, CorridaStatus.FINALIZADA, undefined, 'hoje', undefined, undefined, undefined);
+
+      expect(mockCorridasService.getResumoFiltradoComoPassageiro).toHaveBeenCalledWith(
+        'passenger-user-1',
+        { status: CorridaStatus.FINALIZADA, categoriaId: undefined, periodo: 'hoje', dataInicial: undefined, dataFinal: undefined, search: undefined },
+      );
+      expect(mockCorridasService.getResumoFiltradoComoMotorista).not.toHaveBeenCalled();
+      expect(result).toEqual({ success: true, data: { corridas: 2, valorGasto: 80, km: 12 } });
     });
   });
 

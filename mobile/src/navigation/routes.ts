@@ -16,9 +16,10 @@ export const Routes = {
   FORGOT_PASSWORD: 'ForgotPassword',
   BIOMETRIC_GATE: 'BiometricGate',
 
-  // Auth — Passenger Register (wizard dinâmico, 6 etapas + conclusão)
+  // Auth — Passenger Register (wizard dinâmico, 7 etapas + conclusão)
   PASSENGER_REG_SELFIE: 'PassengerRegSelfie',
   PASSENGER_REG_PERSONAL: 'PassengerRegPersonal',
+  PASSENGER_REG_ADDRESS: 'PassengerRegAddress',
   PASSENGER_REG_CREDENTIALS: 'PassengerRegCredentials',
   PASSENGER_REG_EMERGENCY_CONTACT: 'PassengerRegEmergencyContact',
   PASSENGER_REG_PAYMENT: 'PassengerRegPayment',
@@ -29,9 +30,10 @@ export const Routes = {
   // autentica, sem interstitial nenhum.
   PASSENGER_REG_TERMS: 'PassengerRegTerms',
 
-  // Auth — Driver Register (wizard dinâmico, 9 etapas)
+  // Auth — Driver Register (wizard dinâmico, 10 etapas)
   DRIVER_REG_PHOTO: 'DriverRegPhoto',
   DRIVER_REG_PERSONAL: 'DriverRegPersonal',
+  DRIVER_REG_ADDRESS: 'DriverRegAddress',
   DRIVER_REG_VEHICLE: 'DriverRegVehicle',
   DRIVER_REG_DOCUMENTS: 'DriverRegDocuments',
   DRIVER_REG_SERVICES: 'DriverRegServices',
@@ -50,13 +52,20 @@ export const Routes = {
   PASSENGER_RIDE_ACTIVE: 'PassengerRideActive',
   PASSENGER_RIDE_COMPLETED: 'PassengerRideCompleted',
   PASSENGER_NOTIFICATIONS: 'PassengerNotifications',
+  PASSENGER_NOTIFICATION_DETAIL: 'PassengerNotificationDetail',
   PASSENGER_HISTORY: 'PassengerHistory',
+  PASSENGER_RIDE_DETAIL: 'PassengerRideDetail',
   PASSENGER_WALLET: 'PassengerWallet',
   PASSENGER_PAYMENTS: 'PassengerPayments',
   PASSENGER_REFERRALS: 'PassengerReferrals',
   PASSENGER_FAVORITES: 'PassengerFavorites',
   PASSENGER_FAQ: 'PassengerFAQ',
+  PASSENGER_FAQ_ARTICLE: 'PassengerFAQArticle',
+  PASSENGER_FAQ_FAVORITES: 'PassengerFAQFavorites',
   PASSENGER_SOS: 'PassengerSOS',
+  PASSENGER_SOS_CONTACTS: 'PassengerSOSContacts',
+  PASSENGER_SOS_REPORT: 'PassengerSOSReport',
+  PASSENGER_SOS_HISTORY: 'PassengerSOSHistory',
   PASSENGER_LANGUAGE: 'PassengerLanguage',
   PASSENGER_COMPLAINTS: 'PassengerComplaints',
   PASSENGER_LOST_FOUND: 'PassengerLostFound',

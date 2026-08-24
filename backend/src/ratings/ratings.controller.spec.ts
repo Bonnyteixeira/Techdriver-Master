@@ -30,24 +30,25 @@ describe('RatingsController', () => {
   });
 
   describe('create', () => {
-    it('registra a avaliação e envelopa com mensagem de sucesso', async () => {
-      const dto = { corridaId: 'c1', target: RatingTarget.DRIVER, toUserId: 'm1', nota: 5 } as any;
+    it('resolve o requester do JWT e repassa junto com o dto pro service', async () => {
+      const dto = { rideId: 'c1', target: RatingTarget.DRIVER, score: 5 } as any;
+      const user = { sub: 'passenger-user-1', tenantId: 't1' };
       mockRatingsService.create.mockResolvedValue({ id: 'rt1', ...dto });
 
-      const result = await controller.create(dto);
+      const result = await controller.create(dto, user);
 
-      expect(mockRatingsService.create).toHaveBeenCalledWith(dto);
+      expect(mockRatingsService.create).toHaveBeenCalledWith(dto, user);
       expect(result).toEqual({ success: true, message: 'Avaliação registrada com sucesso', data: { id: 'rt1', ...dto } });
     });
   });
 
   describe('findAll', () => {
-    it('repassa todos os filtros e paginação numérica', async () => {
+    it('repassa todos os filtros (incluindo rideId) e paginação numérica', async () => {
       mockRatingsService.findAll.mockResolvedValue({ data: [{ id: 'rt1' }], total: 1 });
 
-      const result = await controller.findAll('t1', RatingTarget.DRIVER, 'm1', 2 as any, 10 as any);
+      const result = await controller.findAll('t1', RatingTarget.DRIVER, 'm1', 'ride-1', 2 as any, 10 as any);
 
-      expect(mockRatingsService.findAll).toHaveBeenCalledWith('t1', RatingTarget.DRIVER, 'm1', 2, 10);
+      expect(mockRatingsService.findAll).toHaveBeenCalledWith('t1', RatingTarget.DRIVER, 'm1', 'ride-1', 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'rt1' }], total: 1 });
     });
   });

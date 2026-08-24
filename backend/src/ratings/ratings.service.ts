@@ -1,31 +1,88 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Rating, RatingTarget } from './entities/rating.entity';
 import { CreateRatingDto } from './dto/create-rating.dto';
+import { Corrida } from '../corridas/entities/corrida.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
+
+export interface RatingRequester {
+  sub: string;
+  tenantId?: string;
+}
 
 @Injectable()
 export class RatingsService {
   constructor(
     @InjectRepository(Rating)
     private readonly repo: Repository<Rating>,
+    @InjectRepository(Corrida)
+    private readonly corridasRepo: Repository<Corrida>,
+    @InjectRepository(Motorista)
+    private readonly motoristasRepo: Repository<Motorista>,
+    @InjectRepository(Passageiro)
+    private readonly passageirosRepo: Repository<Passageiro>,
   ) {}
 
-  async create(dto: CreateRatingDto): Promise<Rating> {
+  // P7 hardening: fromUserId/toUserId/tenantId nunca vêm do DTO — resolvidos
+  // aqui a partir do JWT (requester.sub) e dos participantes REAIS da corrida
+  // (dto.rideId), o mesmo padrão de posse já usado em
+  // CorridasService.avaliarComoMotorista/getCorridaComoPassageiro. Sem isso,
+  // qualquer usuário autenticado podia forjar uma avaliação em nome de
+  // qualquer pessoa, contra qualquer alvo, pra qualquer corrida.
+  private async resolveParticipantes(rideId: string, target: RatingTarget, requester: RatingRequester): Promise<{ fromUserId: string; toUserId: string; tenantId: string }> {
+    const corrida = await this.corridasRepo.findOne({ where: { id: rideId } });
+    if (!corrida) throw new NotFoundException('Corrida não encontrada');
+
+    if (target === RatingTarget.DRIVER) {
+      const passageiro = await this.passageirosRepo.findOne({ where: { userId: requester.sub } });
+      if (!passageiro || corrida.passageiroId !== passageiro.id) {
+        throw new ForbiddenException('Esta corrida não pertence ao passageiro autenticado');
+      }
+      if (!corrida.motoristaId) throw new BadRequestException('Corrida ainda não tem motorista atribuído');
+      const motorista = await this.motoristasRepo.findOne({ where: { id: corrida.motoristaId } });
+      if (!motorista) throw new NotFoundException('Motorista da corrida não encontrado');
+      return { fromUserId: requester.sub, toUserId: motorista.userId, tenantId: corrida.tenantId };
+    }
+
+    const motorista = await this.motoristasRepo.findOne({ where: { userId: requester.sub } });
+    if (!motorista || corrida.motoristaId !== motorista.id) {
+      throw new ForbiddenException('Esta corrida não pertence ao motorista autenticado');
+    }
+    const passageiro = await this.passageirosRepo.findOne({ where: { id: corrida.passageiroId } });
+    if (!passageiro) throw new NotFoundException('Passageiro da corrida não encontrado');
+    return { fromUserId: requester.sub, toUserId: passageiro.userId, tenantId: corrida.tenantId };
+  }
+
+  async create(dto: CreateRatingDto, requester: RatingRequester): Promise<Rating> {
     if (dto.score < 1 || dto.score > 5) throw new BadRequestException('Score deve ser entre 1 e 5');
+
+    const { fromUserId, toUserId, tenantId } = await this.resolveParticipantes(dto.rideId, dto.target, requester);
+
     const existing = await this.repo.findOne({
-      where: { rideId: dto.rideId, fromUserId: dto.fromUserId, target: dto.target },
+      where: { rideId: dto.rideId, fromUserId, target: dto.target },
     });
     if (existing) throw new BadRequestException('Avaliação já registrada para esta corrida');
-    const rating = this.repo.create(dto);
+
+    const rating = this.repo.create({
+      rideId: dto.rideId,
+      tenantId,
+      fromUserId,
+      toUserId,
+      target: dto.target,
+      score: dto.score,
+      comment: dto.comment,
+    });
     return this.repo.save(rating);
   }
 
-  async findAll(tenantId?: string, target?: RatingTarget, toUserId?: string, page = 1, limit = 20) {
+  async findAll(tenantId?: string, target?: RatingTarget, toUserId?: string, rideId?: string, page = 1, limit = 20) {
     const q = this.repo.createQueryBuilder('r');
     if (tenantId) q.where('r.tenant_id = :tenantId', { tenantId });
     if (target) q.andWhere('r.target = :target', { target });
     if (toUserId) q.andWhere('r.to_user_id = :toUserId', { toUserId });
+    if (rideId) q.andWhere('r.ride_id = :rideId', { rideId });
     const total = await q.getCount();
     const data = await q.skip((page - 1) * limit).take(limit).orderBy('r.created_at', 'DESC').getMany();
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };

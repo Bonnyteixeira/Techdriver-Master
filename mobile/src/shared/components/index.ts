@@ -23,3 +23,5 @@ export { default as Card, CardHeader } from './Card/Card';
 export { default as SectionTitle } from './SectionTitle/SectionTitle';
 
 export { default as GradientHairline } from './GradientHairline/GradientHairline';
+
+export { default as PeriodPickerModal } from './PeriodPickerModal';

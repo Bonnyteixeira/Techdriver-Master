@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, ActivityIndicator, Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { ChevronDown } from 'lucide-react-native';
@@ -76,20 +76,33 @@ function DotIcon({ color }: { color: string }) {
 }
 
 // ─── Screen ──────────────────────────────────────────────────────────────────
+// "Solicitar novamente" (Histórico do Passageiro → Detalhes da Corrida)
+// preenche estes params pra pular a busca e ir direto pra confirmação —
+// mesmos pontos, mesma categoria, sem reaproveitar nada da tela de origem.
+export interface RideRequestPrefillParams {
+  prefillOrigin?: { address: string; lat: number; lng: number };
+  prefillDestination?: { address: string; lat: number; lng: number };
+  prefillStops?: { address: string; lat: number; lng: number }[];
+  prefillCategoriaId?: string;
+}
+
 export default function RideRequestScreen() {
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const prefill: RideRequestPrefillParams = route.params ?? {};
+  const isPrefill = !!prefill.prefillDestination;
   const { colors, theme } = useTheme();
   const s = createStyles(colors);
   const tenantId = useAppStore((st) => st.tenantId);
   const { setDestination, setSelectedCategory, setSelectedPaymentMethod } = usePassengerStore();
 
-  const [phase, setPhase] = useState<'search' | 'confirm'>('search');
+  const [phase, setPhase] = useState<'search' | 'confirm'>(isPrefill ? 'confirm' : 'search');
   const [editingField, setEditingField] = useState<EditingField>('destination');
 
-  const [origin, setOrigin] = useState<LocalPoint | null>(null);
-  const [originLoading, setOriginLoading] = useState(true);
-  const [destination, setDestinationLocal] = useState<LocalPoint | null>(null);
-  const [stops, setStops] = useState<LocalPoint[]>([]);
+  const [origin, setOrigin] = useState<LocalPoint | null>(prefill.prefillOrigin ?? null);
+  const [originLoading, setOriginLoading] = useState(!isPrefill);
+  const [destination, setDestinationLocal] = useState<LocalPoint | null>(prefill.prefillDestination ?? null);
+  const [stops, setStops] = useState<LocalPoint[]>(prefill.prefillStops ?? []);
 
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<PlaceSuggestionDto[]>([]);
@@ -100,7 +113,7 @@ export default function RideRequestScreen() {
   const [favorites, setFavorites] = useState<FavoritePlaceDto[]>([]);
 
   const [categories, setCategories] = useState<RideServiceCategoryDto[]>([]);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(prefill.prefillCategoriaId ?? null);
   const [services, setServices] = useState<CustomServiceOptionDto[]>([]);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
 
@@ -124,7 +137,11 @@ export default function RideRequestScreen() {
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   // ── Origem: GPS real + endereço reverso (nunca um texto genérico) ──
+  // "Solicitar novamente" já vem com origem/destino preenchidos (mesmos da
+  // corrida anterior, ver RideRequestPrefillParams) — pula o GPS pra não
+  // sobrescrever o que o passageiro pediu pra repetir.
   useEffect(() => {
+    if (isPrefill) return;
     let cancelled = false;
     (async () => {
       try {

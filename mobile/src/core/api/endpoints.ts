@@ -1,3 +1,5 @@
+export type ActorBase = 'motoristas' | 'passengers';
+
 export const Endpoints = {
   // Auth
   AUTH_LOGIN: '/auth/login',
@@ -38,6 +40,8 @@ export const Endpoints = {
   PASSENGER_WALLET: '/passengers/me/wallet',
   PASSENGER_WALLET_TRANSACTIONS: '/passengers/me/wallet/transactions',
   PASSENGER_WALLET_TOPUP_PIX: '/passengers/me/wallet/topup-pix',
+  PASSENGER_WALLET_AUTO_USE: '/passengers/me/wallet/auto-use',
+  PASSENGER_WALLET_COUPONS: '/passengers/me/wallet/coupons',
   PASSENGER_CASH_PREFERENCE: '/passengers/me/cash',
   PASSENGER_PIX_KEYS: '/passengers/me/pix-keys',
   PASSENGER_PIX_KEY_BY_ID: (id: string) => `/passengers/me/pix-keys/${id}`,
@@ -208,31 +212,38 @@ export const Endpoints = {
   NOTIFICATIONS_DELETE_READ: '/notifications/read',
   PUSH_TOKEN: '/notifications/push-token',
 
-  // Central de Ajuda (FAQ) — conteúdo 100% editorial (Painel Master), nunca hardcoded no app
-  HELP_CATEGORIES: '/motoristas/me/help/categories',
-  HELP_ARTICLES: '/motoristas/me/help/articles',
-  HELP_ARTICLES_POPULAR: '/motoristas/me/help/articles/popular',
-  HELP_ARTICLE_BY_ID: (id: string) => `/motoristas/me/help/articles/${id}`,
-  HELP_ARTICLE_FEEDBACK: (id: string) => `/motoristas/me/help/articles/${id}/feedback`,
-  HELP_ARTICLE_FAVORITE: (id: string) => `/motoristas/me/help/articles/${id}/favorite`,
-  HELP_FAVORITES: '/motoristas/me/help/favorites',
-  HELP_FAQ: '/motoristas/me/help/faq',
-  HELP_SEARCH: '/motoristas/me/help/search',
+  // Central de Ajuda (FAQ) — conteúdo 100% editorial (Painel Master), nunca
+  // hardcoded no app. Tela compartilhada entre motorista e passageiro
+  // (mobile/src/modules/shared/faq) — backend tem um controller espelhado
+  // por perfil (help-articles-driver.controller.ts /
+  // help-articles-passenger.controller.ts), por isso o `base` aqui.
+  HELP_CATEGORIES: (base: ActorBase) => `/${base}/me/help/categories`,
+  HELP_ARTICLES: (base: ActorBase) => `/${base}/me/help/articles`,
+  HELP_ARTICLES_POPULAR: (base: ActorBase) => `/${base}/me/help/articles/popular`,
+  HELP_ARTICLE_BY_ID: (base: ActorBase, id: string) => `/${base}/me/help/articles/${id}`,
+  HELP_ARTICLE_FEEDBACK: (base: ActorBase, id: string) => `/${base}/me/help/articles/${id}/feedback`,
+  HELP_ARTICLE_FAVORITE: (base: ActorBase, id: string) => `/${base}/me/help/articles/${id}/favorite`,
+  HELP_FAVORITES: (base: ActorBase) => `/${base}/me/help/favorites`,
+  HELP_FAQ: (base: ActorBase) => `/${base}/me/help/faq`,
+  HELP_SEARCH: (base: ActorBase) => `/${base}/me/help/search`,
 
   // Sobre o TechDriver — conteúdo institucional do Painel Master (nada fixo no app)
   ABOUT: '/motoristas/me/about',
   ABOUT_POLICY: (id: string) => `/motoristas/me/about/policies/${id}`,
 
-  // Central SOS
-  SOS_TRIGGER: '/motoristas/me/panic',
-  SOS_UPDATE_LOCATION: (id: string) => `/motoristas/me/panic/${id}/location`,
-  SOS_ACTIVE: '/motoristas/me/panic/active',
-  SOS_HISTORY: '/motoristas/me/panic/history',
-  SOS_CONFIG: '/motoristas/me/sos-config',
-  SOS_OCCURRENCES: '/motoristas/me/occurrences',
-  SOS_CONTACTS: '/motoristas/me/emergency-contacts',
-  SOS_CONTACT_BY_ID: (id: string) => `/motoristas/me/emergency-contacts/${id}`,
-  SOS_SECURITY_TIPS: '/motoristas/me/security-tips',
+  // Central SOS — tela compartilhada entre motorista e passageiro
+  // (mobile/src/modules/shared/sos). Backend tem um controller espelhado por
+  // perfil na mesma base (security-driver.controller.ts em `motoristas/me`,
+  // security-passenger.controller.ts em `passengers/me`).
+  SOS_TRIGGER: (base: ActorBase) => `/${base}/me/panic`,
+  SOS_UPDATE_LOCATION: (base: ActorBase, id: string) => `/${base}/me/panic/${id}/location`,
+  SOS_ACTIVE: (base: ActorBase) => `/${base}/me/panic/active`,
+  SOS_HISTORY: (base: ActorBase) => `/${base}/me/panic/history`,
+  SOS_CONFIG: (base: ActorBase) => `/${base}/me/sos-config`,
+  SOS_OCCURRENCES: (base: ActorBase) => `/${base}/me/occurrences`,
+  SOS_CONTACTS: (base: ActorBase) => `/${base}/me/emergency-contacts`,
+  SOS_CONTACT_BY_ID: (base: ActorBase, id: string) => `/${base}/me/emergency-contacts/${id}`,
+  SOS_SECURITY_TIPS: (base: ActorBase) => `/${base}/me/security-tips`,
 
   // Idiomas
   LANGUAGES_ACTIVE: '/languages/active',
@@ -244,11 +255,22 @@ export const Endpoints = {
   // Som de Notificação
   USER_NOTIFICATION_PREFERENCES: '/users/me/notification-preferences',
 
-  // Fazer uma Reclamação
+  // Fazer uma Reclamação — App Motorista
   COMPLAINT_CATEGORIES: '/motoristas/me/complaint-categories',
   COMPLAINTS: '/motoristas/me/complaints',
   COMPLAINT_BY_ID: (id: string) => `/motoristas/me/complaints/${id}`,
   COMPLAINT_MESSAGES: (id: string) => `/motoristas/me/complaints/${id}/messages`,
+
+  // Fazer uma Reclamação — App Passageiro (ver
+  // backend/src/support/support-passenger.controller.ts, espelha o bloco
+  // acima 1:1 sobre o mesmo motor de tickets)
+  PASSENGER_COMPLAINT_CATEGORIES: '/passengers/me/complaint-categories',
+  PASSENGER_COMPLAINTS: '/passengers/me/complaints',
+  PASSENGER_COMPLAINT_BY_ID: (id: string) => `/passengers/me/complaints/${id}`,
+  PASSENGER_COMPLAINT_MESSAGES: (id: string) => `/passengers/me/complaints/${id}/messages`,
+
+  // Avaliações (backend real — ver backend/src/ratings/ratings.controller.ts)
+  RATINGS: '/ratings',
 
   // Profile
   PROFILE: '/users/me',

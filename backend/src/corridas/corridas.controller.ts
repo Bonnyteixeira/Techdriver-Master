@@ -193,9 +193,13 @@ export class CorridasController {
   // documentado acima em 'oferta-pendente'/'aceita-atual': precisa vir ANTES
   // de GET ':id'. Equivalente a GET / pra um DRIVER (ver findAll acima), só
   // existe como rota dedicada pra deixar explícito no client mobile.
+  // Histórico do Motorista E do Passageiro — mesma rota, mesmos filtros; o
+  // corpo de retorno muda (motoristaNome+avaliadoPeloPassageiro pro
+  // passageiro vs. passageiroNome pro motorista), resolvido por user.role,
+  // igual ao mesmo padrão já usado em findAll() acima.
   @Get('minhas')
-  @Roles(Role.DRIVER)
-  @ApiOperation({ summary: 'Histórico de corridas do motorista logado — busca inteligente + filtros avançados' })
+  @Roles(Role.DRIVER, Role.PASSENGER)
+  @ApiOperation({ summary: 'Histórico de corridas do usuário logado (motorista ou passageiro) — busca inteligente + filtros avançados' })
   @ApiQuery({ name: 'status', required: false, enum: CorridaStatus })
   @ApiQuery({ name: 'categoriaId', required: false })
   @ApiQuery({ name: 'periodo', required: false, enum: ['hoje', 'semana', 'mes'] })
@@ -216,13 +220,15 @@ export class CorridasController {
     @Query('limit') limit = 20,
   ) {
     const filtros: MinhasFiltros = { status, categoriaId, periodo, dataInicial, dataFinal, search };
-    const result = await this.corrService.findMinhas(user.sub, filtros, +page, +limit);
+    const result = user.role === Role.PASSENGER
+      ? await this.corrService.findMinhasComoPassageiro(user.sub, filtros, +page, +limit)
+      : await this.corrService.findMinhas(user.sub, filtros, +page, +limit);
     return { success: true, ...result };
   }
 
   @Get('minhas/resumo-periodo')
-  @Roles(Role.DRIVER)
-  @ApiOperation({ summary: 'Resumo financeiro do Histórico (Corridas/Ganhos/Km/Tempo Online) para os mesmos filtros da listagem' })
+  @Roles(Role.DRIVER, Role.PASSENGER)
+  @ApiOperation({ summary: 'Resumo do Histórico para os mesmos filtros da listagem (Corridas/Ganhos/Km/Tempo Online pro motorista; Corridas/Valor Gasto/Km pro passageiro)' })
   @ApiQuery({ name: 'status', required: false, enum: CorridaStatus })
   @ApiQuery({ name: 'categoriaId', required: false })
   @ApiQuery({ name: 'periodo', required: false, enum: ['hoje', 'semana', 'mes'] })
@@ -239,7 +245,9 @@ export class CorridasController {
     @Query('search') search?: string,
   ) {
     const filtros: MinhasFiltros = { status, categoriaId, periodo, dataInicial, dataFinal, search };
-    const data = await this.corrService.getResumoFiltradoComoMotorista(user.sub, filtros);
+    const data = user.role === Role.PASSENGER
+      ? await this.corrService.getResumoFiltradoComoPassageiro(user.sub, filtros)
+      : await this.corrService.getResumoFiltradoComoMotorista(user.sub, filtros);
     return { success: true, data };
   }
 

@@ -26,7 +26,9 @@ import { OperationalRulesService } from '../operational-rules/operational-rules.
 import { SettingsService } from '../settings/settings.service';
 import { MotoristasService } from '../motoristas/motoristas.service';
 import { PaymentsService } from '../payments/payments.service';
+import { MarketingService } from '../marketing/marketing.service';
 import { PaymentStatus as GatewayPaymentStatus } from '../payments/entities/payment.entity';
+import { Rating } from '../ratings/entities/rating.entity';
 
 const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
 const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN };
@@ -82,6 +84,7 @@ const mockVeiculosRepo = { findOne: jest.fn() };
 const mockServiceCategoriesRepo = { findOne: jest.fn(), find: jest.fn() };
 const mockCustomServicesRepo = { find: jest.fn() };
 const mockCorridaMensagensRepo = { create: jest.fn((v) => v), save: jest.fn((v) => Promise.resolve({ id: 'msg-1', ...v })) };
+const mockRatingsRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockEmailService   = { corridaFinalizada: jest.fn() };
 const mockPricingService = { calculateFare: jest.fn() };
 const mockBillingService = { calculateCommission: jest.fn() };
@@ -105,6 +108,7 @@ const mockOperationalRulesService = { resolve: jest.fn().mockResolvedValue({ per
 const mockSettingsService = { findAll: jest.fn().mockResolvedValue({}) };
 const mockMotoristasService = { somaTempoOnline: jest.fn().mockResolvedValue(0) };
 const mockPaymentsService = { create: jest.fn(), reverterPorCancelamentoCorrida: jest.fn() };
+const mockMarketingService = { aplicarCashbackSeElegivel: jest.fn().mockResolvedValue(undefined) };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   let service: CorridasService;
@@ -121,6 +125,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: getRepositoryToken(CustomService), useValue: mockCustomServicesRepo },
         { provide: getRepositoryToken(CorridaMensagem), useValue: mockCorridaMensagensRepo },
         { provide: getRepositoryToken(User), useValue: mockUsersRepo },
+        { provide: getRepositoryToken(Rating), useValue: mockRatingsRepo },
         { provide: EmailService, useValue: mockEmailService },
         { provide: PricingRulesService, useValue: mockPricingService },
         { provide: BillingPlansService, useValue: mockBillingService },
@@ -136,6 +141,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: SettingsService, useValue: mockSettingsService },
         { provide: MotoristasService, useValue: mockMotoristasService },
         { provide: PaymentsService, useValue: mockPaymentsService },
+        { provide: MarketingService, useValue: mockMarketingService },
       ],
     }).compile();
 
@@ -1376,6 +1382,68 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     it('sem requester (chamada interna pré-escopada), usa o tenantId recebido como final', async () => {
       await service.findAll(undefined, 'tenant-A');
       expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.tenant_id = :tenantId', { tenantId: 'tenant-A' });
+    });
+
+    // P7 (hardening — achado real ao ligar o Histórico do Passageiro): sem
+    // isso, um PASSENGER autenticado lia o histórico de QUALQUER outro
+    // passageiro do mesmo tenant passando o passageiroId dele na query.
+    it('PASSENGER é restrito ao próprio passageiroId mesmo pedindo outro na query', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-own', tenantId: 'tenant-A' });
+      const passengerRequester = { tenantId: 'tenant-A', role: Role.PASSENGER, sub: 'user-passenger-1' };
+      await service.findAll(passengerRequester, undefined, 'pass-outro-passageiro');
+      expect(mockPassageirosRepo.findOne).toHaveBeenCalledWith({ where: { userId: 'user-passenger-1' } });
+      expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.passageiro_id = :passageiroId', { passageiroId: 'pass-own' });
+    });
+
+    it('PASSENGER sem registro de passageiro correspondente não vê nenhuma corrida', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue(null);
+      const passengerRequester = { tenantId: 'tenant-A', role: Role.PASSENGER, sub: 'user-sem-passageiro' };
+      await service.findAll(passengerRequester);
+      expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.passageiro_id = :passageiroId', { passageiroId: '__nenhum__' });
+    });
+  });
+
+  describe('Histórico do Passageiro — findMinhasComoPassageiro/getResumoFiltradoComoPassageiro', () => {
+    const passageiro = { id: 'pass-1', userId: 'user-passenger-1', tenantId: 'tenant-A' };
+
+    beforeEach(() => {
+      mockPassageirosRepo.findOne.mockResolvedValue(passageiro);
+    });
+
+    it('rejeita usuário autenticado sem passageiro correspondente', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue(null);
+      await expect(service.findMinhasComoPassageiro('user-x', {}, 1, 20)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('escopa a query pelo tenant/passageiro resolvidos do JWT e enriquece o resultado', async () => {
+      mockOcupadosQB.getCount.mockResolvedValueOnce(1);
+      mockOcupadosQB.getMany.mockResolvedValueOnce([makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'mot-1' })]);
+      mockMotoristasRepo.find.mockResolvedValueOnce([{ id: 'mot-1', name: 'João Motorista' }]);
+
+      const result = await service.findMinhasComoPassageiro('user-passenger-1', {}, 1, 20);
+
+      expect(mockOcupadosQB.where).toHaveBeenCalledWith('c.tenant_id = :tenantId', { tenantId: 'tenant-A' });
+      expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.passageiro_id = :passageiroId', { passageiroId: 'pass-1' });
+      expect(result.data[0].motoristaNome).toBe('João Motorista');
+      expect(result.data[0].avaliadoPeloPassageiro).toBe(false);
+      expect(result.meta.total).toBe(1);
+    });
+
+    it('marca avaliadoPeloPassageiro=true quando já existe rating do passageiro pra essa corrida', async () => {
+      mockOcupadosQB.getCount.mockResolvedValueOnce(1);
+      mockOcupadosQB.getMany.mockResolvedValueOnce([makeCorrida(CorridaStatus.FINALIZADA, { id: 'corrida-avaliada', motoristaId: 'mot-1' })]);
+      mockMotoristasRepo.find.mockResolvedValueOnce([{ id: 'mot-1', name: 'João Motorista' }]);
+      mockRatingsRepo.find.mockResolvedValueOnce([{ rideId: 'corrida-avaliada' }]);
+
+      const result = await service.findMinhasComoPassageiro('user-passenger-1', {}, 1, 20);
+      expect(result.data[0].avaliadoPeloPassageiro).toBe(true);
+    });
+
+    it('resumo soma valor_total (não valor_motorista) e não expõe tempoOnlineMinutos', async () => {
+      mockOcupadosQB.getRawOne.mockResolvedValueOnce({ corridas: '3', valorGasto: '150.00', km: '42.5' });
+      const resumo = await service.getResumoFiltradoComoPassageiro('user-passenger-1', {});
+      expect(resumo).toEqual({ corridas: 3, valorGasto: 150, km: 42.5 });
+      expect((resumo as any).tempoOnlineMinutos).toBeUndefined();
     });
   });
 });

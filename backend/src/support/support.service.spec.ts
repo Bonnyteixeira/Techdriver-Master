@@ -5,6 +5,7 @@ import { SupportTicket, TicketStatus, TicketTipo, IncidentStage } from './entiti
 import { TicketMessage } from './entities/ticket-message.entity';
 import { ComplaintCategory } from './entities/complaint-category.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -31,6 +32,7 @@ const mockComplaintCategoryRepo = {
 };
 
 const mockMotoristaRepo = { findOne: jest.fn() };
+const mockPassageiroRepo = { findOne: jest.fn() };
 
 const mockAuditLogsService = { log: jest.fn() };
 const mockNotificationsService = { create: jest.fn(), sendPush: jest.fn() };
@@ -46,6 +48,7 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
         { provide: getRepositoryToken(TicketMessage), useValue: mockMsgRepo },
         { provide: getRepositoryToken(ComplaintCategory), useValue: mockComplaintCategoryRepo },
         { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(Passageiro), useValue: mockPassageiroRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: NotificationsService, useValue: mockNotificationsService },
       ],
@@ -154,5 +157,59 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
 
     await expect(service.updateIncidentStage('t-1', IncidentStage.INVESTIGANDO, 'user-1')).rejects.toThrow();
     expect(mockAuditLogsService.log).not.toHaveBeenCalled();
+  });
+
+  describe('Reclamações — App Passageiro (espelho do App Motorista)', () => {
+    const passageiro = { id: 'pass-1', tenantId: 'tenant-A', name: 'Maria Passageira' };
+    const passengerQb: any = { where: jest.fn(), andWhere: jest.fn(), orderBy: jest.fn(), getMany: jest.fn() };
+    Object.values(passengerQb).forEach((fn: any) => fn.mockReturnValue(passengerQb));
+
+    beforeEach(() => {
+      mockComplaintCategoryRepo.createQueryBuilder.mockReturnValue(passengerQb);
+    });
+
+    it('listComplaintCategoriesForPassenger() rejeita usuário sem passageiro correspondente', async () => {
+      mockPassageiroRepo.findOne.mockResolvedValue(null);
+      await expect(service.listComplaintCategoriesForPassenger('user-x')).rejects.toThrow();
+    });
+
+    it('listComplaintCategoriesForPassenger() escopa por rede + próprio tenant do passageiro', async () => {
+      mockPassageiroRepo.findOne.mockResolvedValue(passageiro);
+      passengerQb.getMany.mockResolvedValue([{ id: 'cat-1', nome: 'Comportamento' }]);
+
+      const result = await service.listComplaintCategoriesForPassenger('user-1');
+
+      expect(passengerQb.where).toHaveBeenCalledWith('(c.tenant_id IS NULL OR c.tenant_id = :tenantId)', { tenantId: 'tenant-A' });
+      expect(result).toEqual([{ id: 'cat-1', nome: 'Comportamento' }]);
+    });
+
+    it('createComplaintSelfPassageiro() rejeita categoria inválida/inativa', async () => {
+      mockPassageiroRepo.findOne.mockResolvedValue(passageiro);
+      mockComplaintCategoryRepo.findOne.mockResolvedValue(null);
+      await expect(service.createComplaintSelfPassageiro('user-1', { categoriaId: 'cat-x', assunto: 'a', descricao: 'b' } as any))
+        .rejects.toThrow();
+    });
+
+    it('createComplaintSelfPassageiro() cria o ticket com relacionadoTipo=PASSAGEIRO e tenantId/relacionadoId resolvidos do passageiro', async () => {
+      mockPassageiroRepo.findOne.mockResolvedValue(passageiro);
+      mockComplaintCategoryRepo.findOne.mockResolvedValue({ id: 'cat-1', nome: 'Cobrança', ativo: true, ticketCategory: 'FINANCEIRO' });
+      const ticket = { id: 't-1', tenantId: 'tenant-A' };
+      mockTicketRepo.create.mockReturnValue(ticket);
+      mockTicketRepo.save.mockResolvedValue(ticket);
+
+      await service.createComplaintSelfPassageiro('user-1', { categoriaId: 'cat-1', assunto: 'Cobrança indevida', descricao: 'x'.repeat(20) } as any);
+
+      expect(mockTicketRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: 'tenant-A',
+        relacionadoTipo: 'PASSAGEIRO',
+        relacionadoId: 'pass-1',
+      }));
+    });
+
+    it('addMyComplaintMessagePassageiro() bloqueia complemento em reclamação já FECHADA', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', openedBy: 'user-1', status: TicketStatus.FECHADO });
+      await expect(service.addMyComplaintMessagePassageiro('user-1', 't-1', { content: 'x' }))
+        .rejects.toThrow();
+    });
   });
 });

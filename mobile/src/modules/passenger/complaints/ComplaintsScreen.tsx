@@ -1,46 +1,66 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView,
-  TextInput, KeyboardAvoidingView, Platform,
+  TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import { Routes } from '@navigation/routes';
-
-const CATEGORIES = [
-  { id: 'driver', label: 'Comportamento do motorista', icon: '🚗' },
-  { id: 'route', label: 'Rota incorreta ou desvio', icon: '🗺️' },
-  { id: 'payment', label: 'Cobrança indevida', icon: '💳' },
-  { id: 'app', label: 'Problema técnico no app', icon: '📱' },
-  { id: 'safety', label: 'Segurança durante a corrida', icon: '🛡️' },
-  { id: 'other', label: 'Outro assunto', icon: '💬' },
-];
+import { complaintsService, ComplaintCategory } from './services/complaints.service';
 
 type Phase = 'form' | 'done';
 
 export default function ComplaintsScreen() {
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
-  const [phase, setPhase] = useState<Phase>('form');
-  const [category, setCategory] = useState<string | null>(null);
-  const [description, setDescription] = useState('');
-  const [errors, setErrors] = useState<{ category?: string; description?: string }>({});
-  const [sending, setSending] = useState(false);
-  const [protocol] = useState(() => Math.floor(Math.random() * 900000 + 100000));
 
-  const handleSubmit = () => {
+  const [phase, setPhase] = useState<Phase>('form');
+  const [categorias, setCategorias] = useState<ComplaintCategory[]>([]);
+  const [loadingCategorias, setLoadingCategorias] = useState(true);
+
+  const [category, setCategory] = useState<string | null>(null);
+  const [assunto, setAssunto] = useState<string>(route.params?.prefillAssunto ?? '');
+  const [description, setDescription] = useState<string>(route.params?.prefillDescricao ?? '');
+  const [errors, setErrors] = useState<{ category?: string; assunto?: string; description?: string }>({});
+  const [sending, setSending] = useState(false);
+  const [protocolo, setProtocolo] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const cats = await complaintsService.listCategories();
+      setCategorias(cats);
+    } catch {
+      setCategorias([]);
+    } finally {
+      setLoadingCategorias(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleSubmit = async () => {
     const errs: typeof errors = {};
     if (!category) errs.category = 'Selecione uma categoria';
+    if (!assunto.trim()) errs.assunto = 'Informe um assunto';
     if (description.trim().length < 20) errs.description = 'Descreva com pelo menos 20 caracteres';
     if (Object.keys(errs).length) { setErrors(errs); return; }
 
     setSending(true);
-    setTimeout(() => {
-      setSending(false);
+    try {
+      const reclamacao = await complaintsService.create({
+        categoriaId: category!,
+        assunto: assunto.trim(),
+        descricao: description.trim(),
+      });
+      setProtocolo(reclamacao.protocolo);
       setPhase('done');
-    }, 1000);
+    } catch (err: any) {
+      Alert.alert('Reclamação', err?.response?.data?.message ?? 'Não foi possível registrar sua reclamação agora. Tente novamente.');
+    } finally {
+      setSending(false);
+    }
   };
 
   if (phase === 'done') {
@@ -62,13 +82,11 @@ export default function ComplaintsScreen() {
           <Text style={s.doneSub}>
             Recebemos sua mensagem. Nossa equipe entrará em contato em até 2 dias úteis pelo e-mail cadastrado.
           </Text>
-          <Text style={s.doneProtocol}>Protocolo: #{protocol}</Text>
+          <Text style={s.doneProtocol}>Protocolo: {protocolo}</Text>
           <TouchableOpacity style={s.doneBtn} onPress={() => navigation.goBack()} activeOpacity={0.85}>
             <Text style={s.doneBtnText}>Voltar ao início</Text>
           </TouchableOpacity>
         </View>
-
-
       </SafeAreaView>
     );
   }
@@ -90,73 +108,89 @@ export default function ComplaintsScreen() {
             Descreva seu problema com detalhes. Respondemos em até 2 dias úteis.
           </Text>
 
-          <View style={s.section}>
-            <Text style={s.sectionTitle}>Categoria</Text>
-            {errors.category ? <Text style={s.errorText}>{errors.category}</Text> : null}
-            <View style={s.catGrid}>
-              {CATEGORIES.map((cat) => {
-                const isSelected = category === cat.id;
-                return (
-                  <TouchableOpacity
-                    key={cat.id}
-                    style={[s.catCard, isSelected && s.catCardSelected]}
-                    onPress={() => {
-                      setCategory(cat.id);
-                      setErrors((e) => ({ ...e, category: undefined }));
-                    }}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={s.catIcon}>{cat.icon}</Text>
-                    <Text style={[s.catLabel, isSelected && s.catLabelSelected]}>{cat.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
+          {loadingCategorias ? (
+            <View style={{ paddingVertical: 30, alignItems: 'center' }}><ActivityIndicator color={colors.turquoise} /></View>
+          ) : (
+            <>
+              <View style={s.section}>
+                <Text style={s.sectionTitle}>Categoria</Text>
+                {errors.category ? <Text style={s.errorText}>{errors.category}</Text> : null}
+                <View style={s.catGrid}>
+                  {categorias.map((cat) => {
+                    const isSelected = category === cat.id;
+                    return (
+                      <TouchableOpacity
+                        key={cat.id}
+                        style={[s.catCard, isSelected && s.catCardSelected]}
+                        onPress={() => {
+                          setCategory(cat.id);
+                          setErrors((e) => ({ ...e, category: undefined }));
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={[s.catLabel, isSelected && s.catLabelSelected]}>{cat.nome}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
 
-          <View style={s.section}>
-            <Text style={s.sectionTitle}>Descrição</Text>
-            <TextInput
-              style={[s.textarea, errors.description ? s.textareaError : null]}
-              value={description}
-              onChangeText={(v) => {
-                setDescription(v);
-                setErrors((e) => ({ ...e, description: undefined }));
-              }}
-              placeholder="Descreva o que aconteceu com o máximo de detalhes possível..."
-              placeholderTextColor={colors.authPlaceholder}
-              multiline
-              numberOfLines={6}
-              textAlignVertical="top"
-              autoCapitalize="sentences"
-            />
-            <View style={s.charRow}>
-              {errors.description ? (
-                <Text style={s.errorText}>{errors.description}</Text>
-              ) : (
-                <View />
-              )}
-              <Text style={[s.charCount, description.length >= 20 && s.charCountOk]}>
-                {description.length} / 20 min
-              </Text>
-            </View>
-          </View>
+              <View style={s.section}>
+                <Text style={s.sectionTitle}>Assunto</Text>
+                {errors.assunto ? <Text style={s.errorText}>{errors.assunto}</Text> : null}
+                <TextInput
+                  style={s.input}
+                  value={assunto}
+                  onChangeText={(v) => { setAssunto(v); setErrors((e) => ({ ...e, assunto: undefined })); }}
+                  placeholder="Ex.: Cobrança indevida na corrida de ontem"
+                  placeholderTextColor={colors.authPlaceholder}
+                  maxLength={160}
+                />
+              </View>
 
-          <View style={[s.section, { marginBottom: 40 }]}>
-            <TouchableOpacity
-              style={[s.submitBtn, sending && s.submitBtnDisabled]}
-              onPress={handleSubmit}
-              disabled={sending}
-              activeOpacity={0.85}
-            >
-              <Text style={s.submitBtnText}>{sending ? 'Enviando...' : 'Enviar reclamação'}</Text>
-            </TouchableOpacity>
-          </View>
+              <View style={s.section}>
+                <Text style={s.sectionTitle}>Descrição</Text>
+                <TextInput
+                  style={[s.textarea, errors.description ? s.textareaError : null]}
+                  value={description}
+                  onChangeText={(v) => {
+                    setDescription(v);
+                    setErrors((e) => ({ ...e, description: undefined }));
+                  }}
+                  placeholder="Descreva o que aconteceu com o máximo de detalhes possível..."
+                  placeholderTextColor={colors.authPlaceholder}
+                  multiline
+                  numberOfLines={6}
+                  textAlignVertical="top"
+                  autoCapitalize="sentences"
+                />
+                <View style={s.charRow}>
+                  {errors.description ? (
+                    <Text style={s.errorText}>{errors.description}</Text>
+                  ) : (
+                    <View />
+                  )}
+                  <Text style={[s.charCount, description.length >= 20 && s.charCountOk]}>
+                    {description.length} / 20 min
+                  </Text>
+                </View>
+              </View>
+
+              <View style={[s.section, { marginBottom: 40 }]}>
+                <TouchableOpacity
+                  style={[s.submitBtn, sending && s.submitBtnDisabled]}
+                  onPress={handleSubmit}
+                  disabled={sending}
+                  activeOpacity={0.85}
+                >
+                  {sending ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Enviar reclamação</Text>}
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
 
         </ScrollView>
       </KeyboardAvoidingView>
-
-
     </SafeAreaView>
   );
 }
@@ -192,9 +226,15 @@ function createStyles(c: ThemeColors) {
       paddingVertical: 14, paddingHorizontal: 12, alignItems: 'center',
     },
     catCardSelected: { borderColor: c.turquoise, backgroundColor: c.turquoise + '10' },
-    catIcon: { fontSize: 22, marginBottom: 6 },
     catLabel: { fontSize: 12, fontWeight: '600', color: c.authTextSecondary, textAlign: 'center' },
     catLabelSelected: { color: c.turquoise },
+
+    input: {
+      backgroundColor: c.authSurface,
+      borderWidth: 1, borderColor: c.authBorder,
+      borderRadius: 14, paddingHorizontal: 16, paddingVertical: 13,
+      fontSize: 14, color: c.text,
+    },
 
     textarea: {
       backgroundColor: c.authSurface,

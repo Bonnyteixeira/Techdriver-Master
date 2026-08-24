@@ -4,6 +4,7 @@ import { RatingsService } from './ratings.service';
 import { CreateRatingDto } from './dto/create-rating.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RatingTarget } from './entities/rating.entity';
 
 @ApiTags('Ratings')
@@ -15,8 +16,8 @@ export class RatingsController {
 
   @Post()
   @ApiOperation({ summary: 'Avaliar corrida — POST /ratings (RN-020: escala 1–5)' })
-  async create(@Body() dto: CreateRatingDto) {
-    const data = await this.ratingsService.create(dto);
+  async create(@Body() dto: CreateRatingDto, @CurrentUser() user: { sub: string; tenantId?: string }) {
+    const data = await this.ratingsService.create(dto, user);
     return { success: true, message: 'Avaliação registrada com sucesso', data };
   }
 
@@ -25,16 +26,18 @@ export class RatingsController {
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'target', required: false, enum: RatingTarget })
   @ApiQuery({ name: 'toUserId', required: false })
+  @ApiQuery({ name: 'rideId', required: false })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async findAll(
     @Query('tenantId') tenantId?: string,
     @Query('target') target?: RatingTarget,
     @Query('toUserId') toUserId?: string,
+    @Query('rideId') rideId?: string,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.ratingsService.findAll(tenantId, target, toUserId, +page, +limit);
+    const result = await this.ratingsService.findAll(tenantId, target, toUserId, rideId, +page, +limit);
     return { success: true, ...result };
   }
 
