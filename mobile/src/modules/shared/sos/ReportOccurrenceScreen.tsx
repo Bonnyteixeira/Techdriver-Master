@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, Alert, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -8,7 +8,8 @@ import { Camera, ImagePlus, Video as VideoIcon, X, CheckCircle2 } from 'lucide-r
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
-import { sosService, OccurrenceType, OCCURRENCE_TYPE_LABEL } from './services/sos.service';
+import { useAuth } from '@core/auth/AuthContext';
+import { createSosService, OccurrenceType, OCCURRENCE_TYPE_LABEL } from './sos.service';
 import { driverLocationService } from '@modules/driver/services/driverLocation.service';
 
 const TIPOS = Object.keys(OCCURRENCE_TYPE_LABEL) as OccurrenceType[];
@@ -22,6 +23,10 @@ export default function ReportOccurrenceScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+  const { user } = useAuth();
+  const isDriver = user?.role === 'driver';
+  const sosService = useMemo(() => createSosService(isDriver ? 'motoristas' : 'passengers'), [isDriver]);
+  const historyRoute = isDriver ? Routes.DRIVER_SOS_HISTORY : Routes.PASSENGER_SOS_HISTORY;
 
   const [tipo, setTipo] = useState<OccurrenceType | null>(null);
   const [descricao, setDescricao] = useState('');
@@ -75,7 +80,7 @@ export default function ReportOccurrenceScreen() {
             <Text style={s.sentTitle}>Ocorrência registrada</Text>
             <Text style={s.sentProtocolo}>Protocolo {protocolo}</Text>
             <Text style={s.sentBody}>Sua ocorrência foi enviada para a Central de Segurança e já pode ser acompanhada no histórico.</Text>
-            <TouchableOpacity style={s.primaryBtn} onPress={() => navigation.navigate(Routes.DRIVER_SOS_HISTORY)} activeOpacity={0.85}>
+            <TouchableOpacity style={s.primaryBtn} onPress={() => navigation.navigate(historyRoute)} activeOpacity={0.85}>
               <Text style={s.primaryBtnText}>Ver histórico</Text>
             </TouchableOpacity>
           </View>

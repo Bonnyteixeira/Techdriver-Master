@@ -55,6 +55,17 @@ export interface PersonalData {
   sexo: Sexo | null;
 }
 
+export interface AddressData {
+  zipCode: string;
+  country: string;
+  address: string;
+  addressNumber: string;
+  addressComplement: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+}
+
 export interface VehicleData {
   marca: string;
   modelo: string;
@@ -78,4 +89,4 @@ export interface BankingData {
   pixKeyValue: string;
 }
 
-export const TOTAL_STEPS = 9;
+export const TOTAL_STEPS = 10;

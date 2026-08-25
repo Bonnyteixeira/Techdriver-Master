@@ -69,6 +69,17 @@ export class RegisterDriverDto {
   @ApiProperty() @IsDateString() birthDate: string;
   @ApiProperty({ enum: Sexo }) @IsEnum(Sexo) sexo: Sexo;
 
+  // Endereço (Etapa de Endereço) — opcional, nenhum campo bloqueia o
+  // cadastro (mesmo raciocínio de RegisterPassengerDto/BR-PASS-002).
+  @ApiPropertyOptional() @IsOptional() @IsString() zipCode?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() country?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() address?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() addressNumber?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() addressComplement?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() neighborhood?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() city?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() state?: string;
+
   // ─── Etapa 01 — Foto de perfil ─────────────────────────────────────────
   @ApiPropertyOptional() @IsOptional() @IsSafeFileBase64() selfieBase64?: string;
 

@@ -8,7 +8,8 @@ import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/component
 import { Routes } from '@navigation/routes';
 import { getSocket, connectSocket } from '@core/api/socket';
 import { useAppStore } from '@store/app.store';
-import { notificationsService, RawNotification } from '../services/notifications.service';
+import { useAuth } from '@core/auth/AuthContext';
+import { notificationsService, RawNotification } from './notifications.service';
 
 export type NotifType = 'ride' | 'promo' | 'payment' | 'system' | 'alert';
 
@@ -106,6 +107,8 @@ export default function NotificationsScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+  const { user } = useAuth();
+  const detailRoute = user?.role === 'driver' ? Routes.DRIVER_NOTIFICATION_DETAIL : Routes.PASSENGER_NOTIFICATION_DETAIL;
   const setUnreadNotifications = useAppStore((st) => st.setUnreadNotifications);
   const [notifs, setNotifs] = useState<Notif[]>([]);
   const [loading, setLoading] = useState(true);
@@ -168,7 +171,7 @@ export default function NotificationsScreen() {
       setUnreadNotifications(Math.max(0, unreadCount - 1));
       notificationsService.markRead(n.id).catch(() => {});
     }
-    navigation.navigate(Routes.DRIVER_NOTIFICATION_DETAIL, { notif: { ...n, read: true } });
+    navigation.navigate(detailRoute, { notif: { ...n, read: true } });
   };
 
   const markAllRead = () => {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import { HelpArticle } from '../services/help.service';
+import { HelpArticle } from '../help.service';
 
 interface Props {
   article: HelpArticle;

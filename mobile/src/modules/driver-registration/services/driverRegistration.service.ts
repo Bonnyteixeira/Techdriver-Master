@@ -3,7 +3,7 @@ import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 import { secureStorage } from '@core/storage/secureStore';
 import {
-  BankingData, BillingModalitiesDto, DriverContractDto, DriverDocumentTypeDto,
+  AddressData, BankingData, BillingModalitiesDto, DriverContractDto, DriverDocumentTypeDto,
   PersonalData, ServiceOptionDto, Sexo, VehicleCategoryDto, VehicleData,
 } from '../types/driverRegistration.types';
 import { birthDateToIso } from '../validations/driverRegistration.schema';
@@ -15,6 +15,7 @@ async function fileToBase64(uri: string): Promise<string> {
 export interface RegisterDriverPayload {
   tenantId: string;
   personal: PersonalData;
+  address: AddressData;
   selfieUri: string | null;
   vehicle: VehicleData;
   documents: Record<string, { uri: string; nome: string }>;
@@ -79,6 +80,14 @@ export const driverRegistrationService = {
       cpf: payload.personal.cpf,
       birthDate: birthDateToIso(payload.personal.birthDate),
       sexo: payload.personal.sexo as Sexo,
+      zipCode: payload.address.zipCode || undefined,
+      country: payload.address.country || undefined,
+      address: payload.address.address || undefined,
+      addressNumber: payload.address.addressNumber || undefined,
+      addressComplement: payload.address.addressComplement || undefined,
+      neighborhood: payload.address.neighborhood || undefined,
+      city: payload.address.city || undefined,
+      state: payload.address.state || undefined,
       selfieBase64: payload.selfieUri ? await fileToBase64(payload.selfieUri) : undefined,
       vehicle: {
         marca: payload.vehicle.marca,

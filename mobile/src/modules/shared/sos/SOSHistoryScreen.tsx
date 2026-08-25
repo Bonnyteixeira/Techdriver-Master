@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Siren, FileWarning, CheckCircle2 } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
-import { sosService, PanicEvent, Occurrence, OCCURRENCE_TYPE_LABEL } from './services/sos.service';
+import { useAuth } from '@core/auth/AuthContext';
+import { createSosService, PanicEvent, Occurrence, OCCURRENCE_TYPE_LABEL } from './sos.service';
 
 type Item =
   | { tipo: 'SOS'; data: string; evento: PanicEvent }
@@ -29,6 +30,8 @@ export default function SOSHistoryScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+  const { user } = useAuth();
+  const sosService = useMemo(() => createSosService(user?.role === 'driver' ? 'motoristas' : 'passengers'), [user?.role]);
 
   const [itens, setItens] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,7 +50,7 @@ export default function SOSHistoryScreen() {
     } catch {
       setFailed(true);
     }
-  }, []);
+  }, [sosService]);
 
   useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
 

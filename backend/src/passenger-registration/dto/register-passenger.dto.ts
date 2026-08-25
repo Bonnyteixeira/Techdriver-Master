@@ -54,6 +54,7 @@ export class RegisterPassengerDto {
 
   // Endereço — opcional, nenhum campo bloqueia o cadastro (BR-PASS-002).
   @ApiPropertyOptional() @IsOptional() @IsString() zipCode?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() country?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() address?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() addressNumber?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() addressComplement?: string;

@@ -6,7 +6,7 @@ import { AlertTriangle, RotateCw } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Notif, NotifType, TYPE_ICON, TYPE_LABEL } from './NotificationsScreen';
-import { notificationsService } from '../services/notifications.service';
+import { notificationsService } from './notifications.service';
 
 const TYPE_TINT: Record<NotifType, (c: ThemeColors) => string> = {
   ride: (c) => c.pinOrigin,

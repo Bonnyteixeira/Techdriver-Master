@@ -1,13 +1,14 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BankingData, DocumentDraft, PersonalData, VehicleData } from './types/driverRegistration.types';
+import { AddressData, BankingData, DocumentDraft, PersonalData, VehicleData } from './types/driverRegistration.types';
 
 interface DriverRegistrationState {
   hasHydrated: boolean;
   currentStep: number;
   selfieUri: string | null;
   personal: PersonalData;
+  address: AddressData;
   vehicle: VehicleData;
   documents: Record<string, DocumentDraft>;
   selectedServiceOptions: string[];
@@ -24,6 +25,7 @@ interface DriverRegistrationState {
   setStep: (step: number) => void;
   setSelfie: (uri: string | null) => void;
   setPersonal: (fields: Partial<PersonalData>) => void;
+  setAddress: (fields: Partial<AddressData>) => void;
   setVehicle: (fields: Partial<VehicleData>) => void;
   setDocument: (tipoDocumentoId: string, doc: DocumentDraft) => void;
   removeDocument: (tipoDocumentoId: string) => void;
@@ -38,6 +40,9 @@ interface DriverRegistrationState {
 }
 
 const emptyPersonal: PersonalData = { name: '', lastName: '', email: '', phone: '', cpf: '', birthDate: '', sexo: null };
+const emptyAddress: AddressData = {
+  zipCode: '', country: '', address: '', addressNumber: '', addressComplement: '', neighborhood: '', city: '', state: '',
+};
 const emptyVehicle: VehicleData = { marca: '', modelo: '', ano: null, cor: '', placa: '', serviceCategoryId: null };
 const emptyBanking: BankingData = { bank: '', agency: '', account: '', accountType: null, pixKeyType: null, pixKeyValue: '' };
 
@@ -53,6 +58,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       currentStep: 1,
       selfieUri: null,
       personal: emptyPersonal,
+      address: emptyAddress,
       vehicle: emptyVehicle,
       documents: {},
       selectedServiceOptions: [],
@@ -69,6 +75,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       setStep: (currentStep) => set({ currentStep }),
       setSelfie: (selfieUri) => set({ selfieUri }),
       setPersonal: (fields) => set((s) => ({ personal: { ...s.personal, ...fields } })),
+      setAddress: (fields) => set((s) => ({ address: { ...s.address, ...fields } })),
       setVehicle: (fields) => set((s) => ({ vehicle: { ...s.vehicle, ...fields } })),
       setDocument: (tipoDocumentoId, doc) => set((s) => ({ documents: { ...s.documents, [tipoDocumentoId]: doc } })),
       removeDocument: (tipoDocumentoId) => set((s) => {
@@ -88,7 +95,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       setBillingPlan: (billingPlanId) => set({ billingPlanId }),
       setReferralCode: (referralCode) => set({ referralCode }),
       reset: () => set({
-        currentStep: 1, selfieUri: null, personal: emptyPersonal, vehicle: emptyVehicle,
+        currentStep: 1, selfieUri: null, personal: emptyPersonal, address: emptyAddress, vehicle: emptyVehicle,
         documents: {}, selectedServiceOptions: [], banking: emptyBanking, password: '', confirmPassword: '',
         biometricOptIn: false, contractId: null, contractAccepted: false, billingPlanId: null, referralCode: '',
       }),
@@ -97,7 +104,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       name: '@techdriver:driver-registration',
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
-        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: s.personal, vehicle: s.vehicle,
+        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: s.personal, address: s.address, vehicle: s.vehicle,
         documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, banking: s.banking, contractId: s.contractId,
         contractAccepted: s.contractAccepted, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
       }),

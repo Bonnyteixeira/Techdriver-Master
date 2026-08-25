@@ -60,6 +60,7 @@ export default function OperationalModalityScreen() {
       const result = await driverRegistrationService.register({
         tenantId,
         personal: store.personal,
+        address: store.address,
         selfieUri: store.selfieUri,
         vehicle: store.vehicle,
         documents: store.documents,

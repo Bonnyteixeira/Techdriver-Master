@@ -158,11 +158,13 @@ export class DriverRegistrationService {
         throw new ConflictException('CPF já cadastrado');
       }
 
-      // A cidade/estado do motorista não é digitada no wizard — a franquia
-      // (tenant) já É a operação daquela cidade, resolvida na tela de
-      // Localização (ver public-locations.service.ts). Sem isso, motorista.city
-      // ficava sempre NULL e a coluna "Cidade" da Listagem no Painel Master
-      // nunca preenchia, mesmo o cadastro sendo real.
+      // Cidade/estado: prioriza o que a Etapa de Endereço colheu (CEP real do
+      // motorista, pode ser de outra cidade dentro da mesma operação);
+      // sem endereço preenchido, cai pra cidade/estado da franquia (tenant)
+      // já resolvida na tela de Localização (ver public-locations.service.ts)
+      // — mesmo fallback de PassengerRegistrationService.register(). Sem
+      // isso, motorista.city ficava sempre NULL e a coluna "Cidade" da
+      // Listagem no Painel Master nunca preenchia, mesmo o cadastro sendo real.
       const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId } });
       if (!tenant) throw new NotFoundException('Operação inválida');
 
@@ -232,8 +234,14 @@ export class DriverRegistrationService {
           // Perfil (BR-PROF-001) mostraria o campo sempre vazio pra todo
           // motorista, mesmo quem preencheu no cadastro.
           sexo: dto.sexo,
-          city: tenant.city,
-          state: tenant.state,
+          zipCode: dto.zipCode,
+          country: dto.country,
+          address: dto.address,
+          addressNumber: dto.addressNumber,
+          addressComplement: dto.addressComplement,
+          neighborhood: dto.neighborhood,
+          city: dto.city ?? tenant.city,
+          state: dto.state ?? tenant.state,
           status: MotoristaSatus.PENDENTE,
           profilePhotoUrl: dto.selfieBase64 ? `data:image/jpeg;base64,${stripDataUriPrefix(dto.selfieBase64)}` : undefined,
           pixKey: dto.banking.pixKeyValue,

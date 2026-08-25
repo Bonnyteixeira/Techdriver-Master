@@ -4,9 +4,10 @@ import * as Notifications from 'expo-notifications';
 import { connectSocket, getSocket } from '@core/api/socket';
 import { navigationRef } from '@navigation/navigationRef';
 import { Routes } from '@navigation/routes';
-import { notificationsService } from '../services/notifications.service';
+import { notificationsService } from './notifications.service';
 import { useAppStore } from '@store/app.store';
-import { NOTIFICATION_SOUNDS } from '../sounds/soundLibrary';
+import { useAuth } from '@core/auth/AuthContext';
+import { NOTIFICATION_SOUNDS } from '@modules/driver/sounds/soundLibrary';
 
 // Cenário 1 (app aberto): mostra alerta + som mesmo em foreground — igual
 // apps bancários, que não esperam o usuário minimizar pra ver a notificação.
@@ -107,6 +108,8 @@ export function usePushNotifications() {
   const incrementUnread = useAppStore((s) => s.incrementUnreadNotifications);
   const incrementUnreadRef = useRef(incrementUnread);
   incrementUnreadRef.current = incrementUnread;
+  const { user } = useAuth();
+  const isDriver = user?.role === 'driver';
 
   useEffect(() => {
     // Sem token registrado não existe dispositivo para o FCM entregar. Não
@@ -132,8 +135,10 @@ export function usePushNotifications() {
       // BR-SOUND-003: toque no push de Nova Corrida vai pra Home (não pro
       // detalhe de notificação) — é lá que o polling existente
       // (useIncomingRideOffer.ts, GET /corridas/oferta-pendente) resolve o
-      // estado real e mostra o Card de Oferta, cold-start ou não.
-      if (data?.type === 'RIDE_OFFER') {
+      // estado real e mostra o Card de Oferta, cold-start ou não. Só o
+      // motorista recebe RIDE_OFFER — o backend nunca manda esse tipo pro
+      // passageiro, mas o guard por role deixa isso explícito aqui também.
+      if (data?.type === 'RIDE_OFFER' && isDriver) {
         navigationRef.navigate(Routes.DRIVER_HOME as never);
         return;
       }
@@ -142,10 +147,12 @@ export function usePushNotifications() {
       // aqui porque o overload de `navigate` não infere tupla a partir de dois
       // `as never` separados (achado real, ver GlobalDevNavBar.tsx pro caso
       // de 1 arg, que já funciona só com `as never`).
+      const notificationsRoute = isDriver ? Routes.DRIVER_NOTIFICATIONS : Routes.PASSENGER_NOTIFICATIONS;
+      const notificationDetailRoute = isDriver ? Routes.DRIVER_NOTIFICATION_DETAIL : Routes.PASSENGER_NOTIFICATION_DETAIL;
       if (notificationId) {
-        (navigationRef.navigate as any)(Routes.DRIVER_NOTIFICATION_DETAIL, { id: notificationId });
+        (navigationRef.navigate as any)(notificationDetailRoute, { id: notificationId });
       } else {
-        navigationRef.navigate(Routes.DRIVER_NOTIFICATIONS as never);
+        navigationRef.navigate(notificationsRoute as never);
       }
     });
 

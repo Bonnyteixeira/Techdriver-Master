@@ -42,6 +42,7 @@ export const passengerRegistrationService = {
       cpf: payload.personal.cpf,
       birthDate: birthDateToIso(payload.personal.birthDate),
       zipCode: payload.personal.zipCode || undefined,
+      country: payload.personal.country || undefined,
       address: payload.personal.address || undefined,
       addressNumber: payload.personal.addressNumber || undefined,
       addressComplement: payload.personal.addressComplement || undefined,

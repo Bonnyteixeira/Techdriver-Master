@@ -9,6 +9,7 @@ import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { LgpdService } from '../lgpd/lgpd.service';
+import { ReferralsService } from '../referrals/referrals.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
 
 // Cobre os gaps encontrados ao auditar este service antes de ligar o wizard
@@ -21,6 +22,7 @@ const mockDataSource = { getRepository: jest.fn(), transaction: jest.fn() };
 const mockAuthService = { issueTokensForUser: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockLgpdService = { recordConsent: jest.fn() };
+const mockReferralsService = { registrarIndicacaoPassageiro: jest.fn() };
 
 describe('PassengerRegistrationService', () => {
   let service: PassengerRegistrationService;
@@ -33,6 +35,7 @@ describe('PassengerRegistrationService', () => {
         { provide: AuthService, useValue: mockAuthService },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: LgpdService, useValue: mockLgpdService },
+        { provide: ReferralsService, useValue: mockReferralsService },
       ],
     }).compile();
 

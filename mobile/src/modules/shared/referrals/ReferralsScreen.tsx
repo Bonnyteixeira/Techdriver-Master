@@ -7,9 +7,10 @@ import { useNavigation } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
+import { useAuth } from '@core/auth/AuthContext';
 import {
   referralsService, ReferralResumo, ReferralHistoricoItem, ReferralStatus, ReferralRecompensaTipo,
-} from '@modules/driver/services/referrals.service';
+} from './referrals.service';
 
 const STATUS_CONFIG: Record<ReferralStatus, { label: string }> = {
   CADASTRADO: { label: 'Cadastrado' },
@@ -32,6 +33,8 @@ export default function ReferralsScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+  const { user } = useAuth();
+  const isDriver = user?.role === 'driver';
 
   const [resumo, setResumo] = useState<ReferralResumo | null>(null);
   const [historico, setHistorico] = useState<ReferralHistoricoItem[]>([]);
@@ -76,7 +79,7 @@ export default function ReferralsScreen() {
     setSharing(true);
     try {
       const { message } = await referralsService.registrarCompartilhamento();
-      await Share.share({ message, title: 'Convite TechDriver Motorista' });
+      await Share.share({ message, title: isDriver ? 'Convite TechDriver Motorista' : 'Convite TechDriver' });
       load();
     } catch {
       // falha ao compartilhar não é um erro que precise de feedback bloqueante
@@ -152,7 +155,7 @@ export default function ReferralsScreen() {
 
               <View style={s.divider} />
 
-              <Text style={s.sectionLabel}>Motoristas indicados</Text>
+              <Text style={s.sectionLabel}>{isDriver ? 'Motoristas indicados' : 'Passageiros indicados'}</Text>
 
               {historico.length === 0 ? (
                 <Text style={[s.stateBody, s.emptyListText]}>

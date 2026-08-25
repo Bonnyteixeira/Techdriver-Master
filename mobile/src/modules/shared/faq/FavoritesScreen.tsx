@@ -1,17 +1,22 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
-import { helpService, HelpArticle } from './services/help.service';
+import { useAuth } from '@core/auth/AuthContext';
+import { createHelpService, HelpArticle } from './help.service';
 import ArticleCard from './components/ArticleCard';
 
 export default function FavoritesScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+  const { user } = useAuth();
+  const isDriver = user?.role === 'driver';
+  const helpService = useMemo(() => createHelpService(isDriver ? 'motoristas' : 'passengers'), [isDriver]);
+  const articleRoute = isDriver ? Routes.DRIVER_FAQ_ARTICLE : Routes.PASSENGER_FAQ_ARTICLE;
 
   const [artigos, setArtigos] = useState<HelpArticle[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,7 +30,7 @@ export default function FavoritesScreen() {
     } catch {
       setFailed(true);
     }
-  }, []);
+  }, [helpService]);
 
   useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
 
@@ -57,7 +62,7 @@ export default function FavoritesScreen() {
           ) : (
             artigos.map((a) => (
               <View key={a.id} style={{ marginBottom: 10 }}>
-                <ArticleCard article={a} onPress={() => navigation.navigate(Routes.DRIVER_FAQ_ARTICLE, { id: a.id })} />
+                <ArticleCard article={a} onPress={() => navigation.navigate(articleRoute, { id: a.id })} />
               </View>
             ))
           )}

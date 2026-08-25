@@ -1,7 +1,7 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Routes } from './routes';
-import { usePushNotifications } from '@modules/driver/notifications/usePushNotifications';
+import { usePushNotifications } from '@modules/shared/notifications/usePushNotifications';
 import { useSyncNotificationPreferences } from '@modules/driver/sounds/useSyncNotificationPreferences';
 import { useAutoLock } from '@modules/driver/security/useAutoLock';
 
@@ -24,20 +24,20 @@ export default function DriverNavigator() {
       <Stack.Screen name={Routes.DRIVER_SOUND_GALLERY} getComponent={() => require('@modules/driver/sounds/SomNotificacaoScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RIDE_ACTIVE} getComponent={() => require('@modules/driver/rides/RideActiveScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RIDE_COMPLETED} getComponent={() => require('@modules/driver/rides/RideCompletedScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_NOTIFICATIONS} getComponent={() => require('@modules/driver/notifications/NotificationsScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_NOTIFICATION_DETAIL} getComponent={() => require('@modules/driver/notifications/NotificationDetailScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_NOTIFICATIONS} getComponent={() => require('@modules/shared/notifications/NotificationsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_NOTIFICATION_DETAIL} getComponent={() => require('@modules/shared/notifications/NotificationDetailScreen').default} />
       <Stack.Screen name={Routes.DRIVER_HISTORY} getComponent={() => require('@modules/driver/history/HistoryScreen').default} />
       <Stack.Screen name={Routes.DRIVER_WALLET} getComponent={() => require('@modules/driver/wallet/WalletScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_REFERRALS} getComponent={() => require('@modules/driver/referrals/ReferralsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REFERRALS} getComponent={() => require('@modules/shared/referrals/ReferralsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_EARNINGS} getComponent={() => require('@modules/driver/earnings/EarningsScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_FAQ} getComponent={() => require('@modules/driver/faq/FAQScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_FAQ_ARTICLE} getComponent={() => require('@modules/driver/faq/ArticleDetailScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_FAQ_FAVORITES} getComponent={() => require('@modules/driver/faq/FavoritesScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_SOS} getComponent={() => require('@modules/driver/sos/SOSScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_SOS_CONTACTS} getComponent={() => require('@modules/driver/sos/EmergencyContactsScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_SOS_REPORT} getComponent={() => require('@modules/driver/sos/ReportOccurrenceScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_SOS_HISTORY} getComponent={() => require('@modules/driver/sos/SOSHistoryScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_LANGUAGE} getComponent={() => require('@modules/driver/language/LanguageScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_FAQ} getComponent={() => require('@modules/shared/faq/FAQScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_FAQ_ARTICLE} getComponent={() => require('@modules/shared/faq/ArticleDetailScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_FAQ_FAVORITES} getComponent={() => require('@modules/shared/faq/FavoritesScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_SOS} getComponent={() => require('@modules/shared/sos/SOSScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_SOS_CONTACTS} getComponent={() => require('@modules/shared/sos/EmergencyContactsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_SOS_REPORT} getComponent={() => require('@modules/shared/sos/ReportOccurrenceScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_SOS_HISTORY} getComponent={() => require('@modules/shared/sos/SOSHistoryScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_LANGUAGE} getComponent={() => require('@modules/shared/language/LanguageScreen').default} />
       <Stack.Screen name={Routes.DRIVER_COMPLAINTS} getComponent={() => require('@modules/driver/complaints/ComplaintsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_COMPLAINT_DETAIL} getComponent={() => require('@modules/driver/complaints/ComplaintDetailScreen').default} />
       <Stack.Screen name={Routes.DRIVER_ABOUT} getComponent={() => require('@modules/driver/about/AboutScreen').default} />

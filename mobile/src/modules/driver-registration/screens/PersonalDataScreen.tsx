@@ -65,8 +65,8 @@ export default function PersonalDataScreen() {
     const errs = validatePersonalData(form);
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setPersonal(form);
-    setStep(STEP.VEHICLE);
-    navigation.navigate(Routes.DRIVER_REG_VEHICLE);
+    setStep(STEP.ADDRESS);
+    navigation.navigate(Routes.DRIVER_REG_ADDRESS);
   };
 
   return (

@@ -1,5 +1,5 @@
 import { maskPlate } from '@shared/utils/masks';
-import { BankingData, DriverDocumentTypeDto, PersonalData, VehicleData } from '../types/driverRegistration.types';
+import { AddressData, BankingData, DriverDocumentTypeDto, PersonalData, VehicleData } from '../types/driverRegistration.types';
 
 // Checksum real de CPF — mesma conta de backend/src/common/utils/cpf.util.ts
 // (os validadores antigos de auth.schema.ts só checavam "11 dígitos").
@@ -50,6 +50,16 @@ export function validatePersonalData(form: PersonalData) {
   if (!form.email) errors.email = 'E-mail obrigatório';
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errors.email = 'E-mail inválido';
   if (!form.sexo) errors.sexo = 'Selecione uma opção';
+  return errors;
+}
+
+// Endereço é opcional (mesmo raciocínio de BR-PASS-002 no cadastro do
+// passageiro) — só bloqueia se o CEP foi digitado pela metade
+// (autopreenchimento via ViaCEP exige os 8 dígitos completos).
+export function validateAddress(form: AddressData) {
+  const errors: Partial<Record<keyof AddressData, string>> = {};
+  const cepDigits = form.zipCode.replace(/\D/g, '');
+  if (cepDigits.length > 0 && cepDigits.length !== 8) errors.zipCode = 'CEP inválido';
   return errors;
 }
 

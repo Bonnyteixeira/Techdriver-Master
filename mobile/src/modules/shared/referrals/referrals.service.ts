@@ -1,8 +1,13 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 
-// Centro de Indicações — GET/POST /referrals/me* (backend/src/referrals).
-// Status do funil espelha DriverReferralStatus (backend/src/referrals/entities/driver-referral.entity.ts).
+// Centro de Indicações — tela compartilhada entre motorista e passageiro
+// (mobile/src/modules/shared/referrals). GET/POST /referrals/me* já é uma
+// rota única pros dois perfis (backend/src/referrals/referrals.controller.ts
+// resolve driver_referrals ou passenger_referrals pelo `role` do JWT) — ao
+// contrário de FAQ/SOS, este service não precisa de `base`/factory nenhuma.
+// Status do funil espelha DriverReferralStatus/PassengerReferralStatus
+// (backend/src/referrals/entities/*-referral.entity.ts — mesmos valores).
 export type ReferralStatus = 'CADASTRADO' | 'EM_ANALISE' | 'APROVADO' | 'BONIFICADO' | 'REJEITADO';
 
 export type ReferralRecompensaTipo = 'CUPOM' | 'CASHBACK' | 'BONUS_FINANCEIRO';
@@ -22,7 +27,7 @@ export interface ReferralHistoricoItem {
   id: string;
   nome: string;
   fotoUrl: string | null;
-  tipo: 'MOTORISTA';
+  tipo: 'MOTORISTA' | 'PASSAGEIRO';
   dataCadastro: string;
   dataAprovacao: string | null;
   status: ReferralStatus;

@@ -12,6 +12,7 @@ import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
 import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { LgpdService } from '../lgpd/lgpd.service';
+import { ReferralsService } from '../referrals/referrals.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
 
 const CURRENT_TERMS_VERSION = '1.0';
@@ -30,6 +31,7 @@ export class PassengerRegistrationService {
     private readonly authService: AuthService,
     private readonly auditLogsService: AuditLogsService,
     private readonly lgpdService: LgpdService,
+    private readonly referralsService: ReferralsService,
   ) {}
 
   async register(dto: RegisterPassengerDto, ip?: string): Promise<PassengerRegistrationResult> {
@@ -116,6 +118,7 @@ export class PassengerRegistrationService {
           cpf: dto.cpf.replace(/\D/g, ''),
           birthDate: new Date(dto.birthDate),
           zipCode: dto.zipCode,
+          country: dto.country,
           address: dto.address,
           addressNumber: dto.addressNumber,
           addressComplement: dto.addressComplement,
@@ -159,9 +162,14 @@ export class PassengerRegistrationService {
       return { user: savedUser, passageiro: savedPassageiro };
     });
 
-    // Efeitos colaterais não-transacionais (sessão + consentimentos + auditoria)
-    // — só depois do commit, mesmo raciocínio de DriverRegistrationService.register().
+    // Efeitos colaterais não-transacionais (sessão + consentimentos + auditoria
+    // + Centro de Indicações) — só depois do commit, mesmo raciocínio de
+    // DriverRegistrationService.register(). Passageiro.referredBy acima já
+    // grava o campo informativo simples; isto aqui é quem liga o rastreio de
+    // status/recompensa de verdade (achado real: só existia pro motorista até
+    // agora). Código inválido/de outro tenant é ignorado silenciosamente.
     const tokens = await this.authService.issueTokensForUser(user);
+    void this.referralsService.registrarIndicacaoPassageiro(dto.referralCode, dto.tenantId, passageiro.id);
 
     // BR-PASS-009 — um registro de consentimento por documento aceito, não um
     // único blob. Marketing só entra se o passageiro de fato marcou (BR-PASS-010).

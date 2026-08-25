@@ -6,7 +6,7 @@ import { Input } from '@shared/components/Input';
 import { StepHeader } from '@shared/components/StepHeader';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useThemedStyles, ThemeColors } from '@shared/theme';
-import { maskCPF, maskPhone, maskDate, maskCEP } from '@shared/utils/masks';
+import { maskCPF, maskPhone, maskDate } from '@shared/utils/masks';
 import { Routes } from '@navigation/routes';
 import { usePassengerRegistrationStore } from '../passengerRegistration.store';
 import { validatePersonalData } from '../validations/passengerRegistration.schema';
@@ -21,11 +21,6 @@ function createStyles(c: ThemeColors) {
     section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10, marginTop: 8 },
     row: { flexDirection: 'row', gap: 12 },
     half: { flex: 1 },
-    third: { flex: 1 },
-    twoThirds: { flex: 2 },
-    toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-    toggleLink: { color: c.turquoise, fontSize: 13, fontWeight: '600' },
-    hint: { fontSize: 12, color: c.authTextSecondary, marginBottom: 12 },
     btnPrimary: {
       backgroundColor: c.turquoise, borderRadius: 14,
       paddingVertical: 16, alignItems: 'center', marginTop: 8,
@@ -43,7 +38,6 @@ export default function PersonalDataScreen() {
   const setPersonal = usePassengerRegistrationStore((s) => s.setPersonal);
 
   const [form, setForm] = useState(personal);
-  const [showAddress, setShowAddress] = useState(!!personal.zipCode || !!personal.address);
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
 
   const update = (field: keyof typeof form, value: string) => setForm((f) => ({ ...f, [field]: value }));
@@ -52,7 +46,7 @@ export default function PersonalDataScreen() {
     const errs = validatePersonalData(form);
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setPersonal(form);
-    navigation.navigate(Routes.PASSENGER_REG_CREDENTIALS);
+    navigation.navigate(Routes.PASSENGER_REG_ADDRESS);
   };
 
   return (
@@ -99,63 +93,6 @@ export default function PersonalDataScreen() {
               onChangeText={(v) => update('birthDate', maskDate(v))}
               keyboardType="numeric" maxLength={10}
               placeholder="dd/mm/aaaa" error={errors.birthDate} />
-
-            <View style={styles.toggleRow}>
-              <Text style={styles.section}>Endereço (opcional)</Text>
-              <TouchableOpacity onPress={() => setShowAddress((v) => !v)}>
-                <Text style={styles.toggleLink}>{showAddress ? 'Ocultar' : 'Adicionar'}</Text>
-              </TouchableOpacity>
-            </View>
-
-            {showAddress && (
-              <>
-                <Text style={styles.hint}>Não é obrigatório — você pode usar o app normalmente sem preencher.</Text>
-
-                <Input dark label="CEP" value={form.zipCode}
-                  onChangeText={(v) => update('zipCode', maskCEP(v))}
-                  keyboardType="numeric" maxLength={9}
-                  placeholder="00000-000" />
-
-                <View style={styles.row}>
-                  <View style={styles.twoThirds}>
-                    <Input dark label="Endereço" value={form.address}
-                      onChangeText={(v) => update('address', v)}
-                      placeholder="Rua, avenida..." />
-                  </View>
-                  <View style={styles.third}>
-                    <Input dark label="Número" value={form.addressNumber}
-                      onChangeText={(v) => update('addressNumber', v)}
-                      keyboardType="numeric" placeholder="123" />
-                  </View>
-                </View>
-
-                <View style={styles.row}>
-                  <View style={styles.half}>
-                    <Input dark label="Complemento" value={form.addressComplement}
-                      onChangeText={(v) => update('addressComplement', v)}
-                      placeholder="Apto, bloco..." />
-                  </View>
-                  <View style={styles.half}>
-                    <Input dark label="Bairro" value={form.neighborhood}
-                      onChangeText={(v) => update('neighborhood', v)}
-                      placeholder="Bairro" />
-                  </View>
-                </View>
-
-                <View style={styles.row}>
-                  <View style={styles.half}>
-                    <Input dark label="Cidade" value={form.city}
-                      onChangeText={(v) => update('city', v)}
-                      placeholder="Sua cidade" />
-                  </View>
-                  <View style={styles.half}>
-                    <Input dark label="Estado" value={form.state}
-                      onChangeText={(v) => update('state', v.toUpperCase())}
-                      maxLength={2} autoCapitalize="characters" placeholder="UF" />
-                  </View>
-                </View>
-              </>
-            )}
 
             <TouchableOpacity style={styles.btnPrimary} onPress={handleNext} activeOpacity={0.85}>
               <Text style={styles.btnText}>Continuar  →</Text>

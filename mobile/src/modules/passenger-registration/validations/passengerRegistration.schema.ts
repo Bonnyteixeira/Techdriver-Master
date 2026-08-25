@@ -68,6 +68,15 @@ export function validateCredentials(password: string, confirmPassword: string) {
   return errors;
 }
 
+// Endereço é opcional (BR-PASS-002) — só bloqueia se o CEP foi digitado pela
+// metade (autopreenchimento via ViaCEP exige os 8 dígitos completos).
+export function validateAddress(form: PersonalData) {
+  const errors: Partial<Record<keyof PersonalData, string>> = {};
+  const cepDigits = form.zipCode.replace(/\D/g, '');
+  if (cepDigits.length > 0 && cepDigits.length !== 8) errors.zipCode = 'CEP inválido';
+  return errors;
+}
+
 // Contato de emergência é opcional (BR-PASS-008) — só valida se algum campo
 // foi preenchido; se nenhum foi, considera "pulado" e não bloqueia.
 export function validateEmergencyContact(form: EmergencyContactData) {

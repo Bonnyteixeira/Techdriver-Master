@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Share, Linking, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -10,14 +10,21 @@ import ScreenModal from '@shared/components/Modal/Modal';
 import { DARK_MAP_STYLE } from '@shared/theme/mapStyle';
 import { Routes } from '@navigation/routes';
 import { driverLocationService } from '@modules/driver/services/driverLocation.service';
+import { useAuth } from '@core/auth/AuthContext';
 import {
-  sosService, PanicEvent, SosConfig, EmergencyContact, SecurityTip,
-} from './services/sos.service';
+  createSosService, PanicEvent, SosConfig, EmergencyContact, SecurityTip,
+} from './sos.service';
 
 export default function SOSScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+  const { user } = useAuth();
+  const isDriver = user?.role === 'driver';
+  const sosService = useMemo(() => createSosService(isDriver ? 'motoristas' : 'passengers'), [isDriver]);
+  const contactsRoute = isDriver ? Routes.DRIVER_SOS_CONTACTS : Routes.PASSENGER_SOS_CONTACTS;
+  const reportRoute = isDriver ? Routes.DRIVER_SOS_REPORT : Routes.PASSENGER_SOS_REPORT;
+  const historyRoute = isDriver ? Routes.DRIVER_SOS_HISTORY : Routes.PASSENGER_SOS_HISTORY;
 
   const [loading, setLoading] = useState(true);
   const [ativo, setAtivo] = useState<PanicEvent | null>(null);
@@ -40,7 +47,7 @@ export default function SOSScreen() {
     setContatos(c);
     setDicas(d);
     if (a) setPosicaoAtiva({ latitude: a.lat, longitude: a.lng });
-  }, []);
+  }, [sosService]);
 
   useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -200,12 +207,12 @@ export default function SOSScreen() {
           <View style={s.section}>
             <View style={s.sectionHeaderRow}>
               <Text style={s.sectionTitle}>Contatos de Emergência</Text>
-              <TouchableOpacity onPress={() => navigation.navigate(Routes.DRIVER_SOS_CONTACTS)}>
+              <TouchableOpacity onPress={() => navigation.navigate(contactsRoute)}>
                 <Text style={s.linkText}>Gerenciar</Text>
               </TouchableOpacity>
             </View>
             {contatos.length === 0 ? (
-              <TouchableOpacity style={s.card} onPress={() => navigation.navigate(Routes.DRIVER_SOS_CONTACTS)} activeOpacity={0.85}>
+              <TouchableOpacity style={s.card} onPress={() => navigation.navigate(contactsRoute)} activeOpacity={0.85}>
                 <Users size={18} color={colors.authTextSecondary} />
                 <Text style={s.cardEmptyText}>Nenhum contato cadastrado — toque para adicionar</Text>
               </TouchableOpacity>
@@ -222,7 +229,7 @@ export default function SOSScreen() {
             )}
           </View>
 
-          <TouchableOpacity style={s.reportBtn} onPress={() => navigation.navigate(Routes.DRIVER_SOS_REPORT)} activeOpacity={0.85}>
+          <TouchableOpacity style={s.reportBtn} onPress={() => navigation.navigate(reportRoute)} activeOpacity={0.85}>
             <FileWarning size={18} color={colors.text} />
             <Text style={s.reportBtnText}>Registrar Ocorrência</Text>
           </TouchableOpacity>
@@ -230,11 +237,11 @@ export default function SOSScreen() {
           <View style={s.section}>
             <View style={s.sectionHeaderRow}>
               <Text style={s.sectionTitle}>Histórico SOS</Text>
-              <TouchableOpacity onPress={() => navigation.navigate(Routes.DRIVER_SOS_HISTORY)}>
+              <TouchableOpacity onPress={() => navigation.navigate(historyRoute)}>
                 <Text style={s.linkText}>Ver tudo</Text>
               </TouchableOpacity>
             </View>
-            <TouchableOpacity style={s.card} onPress={() => navigation.navigate(Routes.DRIVER_SOS_HISTORY)} activeOpacity={0.85}>
+            <TouchableOpacity style={s.card} onPress={() => navigation.navigate(historyRoute)} activeOpacity={0.85}>
               <Clock size={16} color={colors.authTextSecondary} />
               <Text style={s.cardEmptyText}>Ver acionamentos e ocorrências anteriores</Text>
             </TouchableOpacity>

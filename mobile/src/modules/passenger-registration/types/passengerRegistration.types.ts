@@ -6,6 +6,7 @@ export type PersonalData = {
   cpf: string;
   birthDate: string; // dd/mm/aaaa na tela, convertido pra ISO no service
   zipCode: string;
+  country: string;
   address: string;
   addressNumber: string;
   addressComplement: string;

@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Image, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Heart, ThumbsUp, ThumbsDown, PlayCircle, Paperclip } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
-import { helpService, HelpArticle } from './services/help.service';
+import { useAuth } from '@core/auth/AuthContext';
+import { createHelpService, HelpArticle } from './help.service';
 
 export default function ArticleDetailScreen() {
   const navigation = useNavigation<any>();
@@ -13,6 +14,8 @@ export default function ArticleDetailScreen() {
   const { colors } = useTheme();
   const s = createStyles(colors);
   const id: string = route.params?.id;
+  const { user } = useAuth();
+  const helpService = useMemo(() => createHelpService(user?.role === 'driver' ? 'motoristas' : 'passengers'), [user?.role]);
 
   const [artigo, setArtigo] = useState<HelpArticle | null>(null);
   const [loading, setLoading] = useState(true);
@@ -26,7 +29,7 @@ export default function ArticleDetailScreen() {
       .then((a) => { setArtigo(a); setFavorito(!!a.favorito); })
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, helpService]);
 
   const alternarFavorito = async () => {
     if (enviandoFavorito) return;

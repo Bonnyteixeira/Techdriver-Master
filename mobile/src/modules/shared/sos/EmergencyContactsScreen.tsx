@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Pencil, Trash2, Plus, X } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
-import { sosService, EmergencyContact, SosConfig } from './services/sos.service';
+import { useAuth } from '@core/auth/AuthContext';
+import { createSosService, EmergencyContact, SosConfig } from './sos.service';
 
 const FORM_VAZIO = { nome: '', parentesco: '', telefone: '' };
 
@@ -13,6 +14,8 @@ export default function EmergencyContactsScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+  const { user } = useAuth();
+  const sosService = useMemo(() => createSosService(user?.role === 'driver' ? 'motoristas' : 'passengers'), [user?.role]);
 
   const [contatos, setContatos] = useState<EmergencyContact[]>([]);
   const [config, setConfig] = useState<SosConfig | null>(null);
@@ -26,7 +29,7 @@ export default function EmergencyContactsScreen() {
     const [c, cfg] = await Promise.all([sosService.listContacts(), sosService.config()]);
     setContatos(c);
     setConfig(cfg);
-  }, []);
+  }, [sosService]);
 
   useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
 

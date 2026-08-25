@@ -1,10 +1,11 @@
-export const TOTAL_REGISTRATION_STEPS = 6; // Etapa 07 (Conclusão) não conta no StepHeader
+export const TOTAL_REGISTRATION_STEPS = 7; // Etapa 08 (Conclusão) não conta no StepHeader
 
 export const STEP = {
   SELFIE: 1,
   PERSONAL: 2,
-  CREDENTIALS: 3,
-  EMERGENCY_CONTACT: 4,
-  PAYMENT: 5,
-  TERMS: 6,
+  ADDRESS: 3,
+  CREDENTIALS: 4,
+  EMERGENCY_CONTACT: 5,
+  PAYMENT: 6,
+  TERMS: 7,
 } as const;

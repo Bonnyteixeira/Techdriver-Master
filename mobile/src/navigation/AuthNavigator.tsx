@@ -21,17 +21,19 @@ export default function AuthNavigator() {
       <Stack.Screen name={Routes.LOGIN} component={LoginScreen} />
       <Stack.Screen name={Routes.FORGOT_PASSWORD} getComponent={() => require('@modules/auth/forgot-password/ForgotPasswordScreen').default} />
 
-      {/* Passenger register — wizard dinâmico (6 etapas + conclusão) */}
+      {/* Passenger register — wizard dinâmico (7 etapas + conclusão) */}
       <Stack.Screen name={Routes.PASSENGER_REG_SELFIE} component={PassengerRegSelfieScreen} />
       <Stack.Screen name={Routes.PASSENGER_REG_PERSONAL} getComponent={() => require('@modules/passenger-registration/screens/PersonalDataScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_REG_ADDRESS} getComponent={() => require('@modules/passenger-registration/screens/AddressScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REG_CREDENTIALS} getComponent={() => require('@modules/passenger-registration/screens/CredentialsScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REG_EMERGENCY_CONTACT} getComponent={() => require('@modules/passenger-registration/screens/EmergencyContactScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REG_PAYMENT} getComponent={() => require('@modules/passenger-registration/screens/PaymentMethodsScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REG_TERMS} getComponent={() => require('@modules/passenger-registration/screens/TermsScreen').default} />
 
-      {/* Driver register — wizard dinâmico (9 etapas) */}
+      {/* Driver register — wizard dinâmico (10 etapas) */}
       <Stack.Screen name={Routes.DRIVER_REG_PHOTO} component={ProfilePhotoScreen} />
       <Stack.Screen name={Routes.DRIVER_REG_PERSONAL} getComponent={() => require('@modules/driver-registration/screens/PersonalDataScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_ADDRESS} getComponent={() => require('@modules/driver-registration/screens/AddressScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_VEHICLE} getComponent={() => require('@modules/driver-registration/screens/VehicleScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_DOCUMENTS} getComponent={() => require('@modules/driver-registration/screens/DocumentsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_SERVICES} getComponent={() => require('@modules/driver-registration/screens/ServicesScreen').default} />

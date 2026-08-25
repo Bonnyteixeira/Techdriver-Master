@@ -5,7 +5,7 @@ import {
 
 const emptyPersonal: PersonalData = {
   name: '', lastName: '', email: '', phone: '', cpf: '', birthDate: '',
-  zipCode: '', address: '', addressNumber: '', addressComplement: '', neighborhood: '', city: '', state: '',
+  zipCode: '', country: '', address: '', addressNumber: '', addressComplement: '', neighborhood: '', city: '', state: '',
 };
 
 const emptyEmergencyContact: EmergencyContactData = { nome: '', parentesco: '', telefone: '' };

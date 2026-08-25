@@ -7,7 +7,8 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
-import { helpService, HelpArticle, HelpCategory, HelpFaqItem } from './services/help.service';
+import { useAuth } from '@core/auth/AuthContext';
+import { createHelpService, HelpArticle, HelpCategory, HelpFaqItem } from './help.service';
 import ArticleCard from './components/ArticleCard';
 
 // Central de Ajuda do Motorista — 100% dirigida por conteúdo do Painel
@@ -17,6 +18,12 @@ export default function FAQScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
+  const { user } = useAuth();
+  const isDriver = user?.role === 'driver';
+  const helpService = useMemo(() => createHelpService(isDriver ? 'motoristas' : 'passengers'), [isDriver]);
+  const articleRoute = isDriver ? Routes.DRIVER_FAQ_ARTICLE : Routes.PASSENGER_FAQ_ARTICLE;
+  const favoritesRoute = isDriver ? Routes.DRIVER_FAQ_FAVORITES : Routes.PASSENGER_FAQ_FAVORITES;
+  const complaintsRoute = isDriver ? Routes.DRIVER_COMPLAINTS : Routes.PASSENGER_COMPLAINTS;
 
   const [categories, setCategories] = useState<HelpCategory[]>([]);
   const [articles, setArticles] = useState<HelpArticle[]>([]);
@@ -49,7 +56,7 @@ export default function FAQScreen() {
     } catch {
       setFailed(true);
     }
-  }, []);
+  }, [helpService]);
 
   useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
 
@@ -75,7 +82,7 @@ export default function FAQScreen() {
         .finally(() => setSearching(false));
     }, 350);
     return () => { if (searchDebounce.current) clearTimeout(searchDebounce.current); };
-  }, [search]);
+  }, [search, helpService]);
 
   const isSearchMode = search.trim().length >= 2;
 
@@ -90,7 +97,7 @@ export default function FAQScreen() {
   );
   const categoriaNome = useCallback((id: string | null) => categories.find((c) => c.id === id)?.nome, [categories]);
 
-  const abrirArtigo = (id: string) => navigation.navigate(Routes.DRIVER_FAQ_ARTICLE, { id });
+  const abrirArtigo = (id: string) => navigation.navigate(articleRoute, { id });
 
   return (
     <ScreenBackground>
@@ -106,7 +113,7 @@ export default function FAQScreen() {
             subtitle="Encontre respostas rápidas para suas dúvidas."
             onBack={() => navigation.goBack()}
             right={
-              <TouchableOpacity onPress={() => navigation.navigate(Routes.DRIVER_FAQ_FAVORITES)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <TouchableOpacity onPress={() => navigation.navigate(favoritesRoute)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                 <Text style={s.favIcon}>♥</Text>
               </TouchableOpacity>
             }
@@ -235,7 +242,7 @@ export default function FAQScreen() {
           <View style={s.contactBox}>
             <Text style={s.contactTitle}>Não encontrou sua resposta?</Text>
             <Text style={s.contactSub}>Entre em contato pelo suporte ou abra uma reclamação.</Text>
-            <TouchableOpacity style={s.contactBtn} onPress={() => navigation.navigate(Routes.DRIVER_COMPLAINTS)} activeOpacity={0.85}>
+            <TouchableOpacity style={s.contactBtn} onPress={() => navigation.navigate(complaintsRoute)} activeOpacity={0.85}>
               <Text style={s.contactBtnText}>Entrar em Contato</Text>
             </TouchableOpacity>
           </View>
