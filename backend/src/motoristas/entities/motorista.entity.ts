@@ -137,6 +137,15 @@ export class Motorista {
   @Column({ name: 'zip_code', nullable: true })
   zipCode: string;
 
+  // Etapa de Endereço do wizard (app mobile) — sempre 'Brasil' na prática
+  // (ViaCEP, chamado pelo app, só resolve CEP brasileiro; ver
+  // driver-registration/screens/AddressScreen.tsx no app), mas mapeado como
+  // coluna própria pra não travar o cadastro caso o motorista edite
+  // manualmente sem passar pelo autopreenchimento. Mesmo raciocínio de
+  // Passageiro.country (migration 1700000093000).
+  @Column({ nullable: true })
+  country: string;
+
   // "Editar Perfil" (app motorista) — coletados na Etapa 02 do wizard
   // (sexo) ou só a partir de Editar Perfil (os demais, nunca fizeram parte
   // do autocadastro). Ver migration 1700000084000.

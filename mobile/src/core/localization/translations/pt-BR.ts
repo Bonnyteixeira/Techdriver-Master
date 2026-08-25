@@ -21,6 +21,7 @@ export default {
   'menu.notificationSound': 'Som de notificação',
   'menu.paymentMethods': 'Formas de recebimento',
   'menu.complaint': 'Fazer uma reclamação',
+  'menu.lostFound': 'Objetos perdidos',
   'menu.about': 'Sobre',
   'menu.deleteAccount': 'Excluir conta',
   'menu.logout': 'Sair',

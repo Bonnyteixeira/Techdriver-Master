@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, DeleteDateColumn } from 'typeorm';
+import { PagamentoMetodo } from '../../corridas/entities/corrida.entity';
 
 export enum PassageiroStatus {
   ATIVO = 'ATIVO',
@@ -84,6 +85,14 @@ export class Passageiro {
   @Column({ name: 'zip_code', nullable: true })
   zipCode: string;
 
+  // Etapa de Endereço do wizard (app mobile) — sempre 'Brasil' na prática
+  // (ViaCEP, chamado pelo app, só resolve CEP brasileiro; ver
+  // passenger-registration/screens/AddressScreen.tsx no app), mas mapeado
+  // como coluna própria (não fixo no código) pra não travar o cadastro caso
+  // o passageiro edite manualmente sem passar pelo autopreenchimento.
+  @Column({ nullable: true })
+  country: string;
+
   @Column({ name: 'referral_code', nullable: true, unique: true })
   referralCode: string;
 
@@ -104,6 +113,25 @@ export class Passageiro {
   // PassengerCardToken/PassengerPixKey (backend/src/security/entities/).
   @Column({ name: 'aceita_dinheiro', default: true })
   aceitaDinheiro: boolean;
+
+  // Carteira — "usar saldo automaticamente" (só a preferência; o motor de
+  // pagamento da corrida ainda usa 1 método só, sem split entre carteira e
+  // cartão — ver migration AddUsarCarteiraAutomaticamenteToPassageiro).
+  @Column({ name: 'usar_carteira_automaticamente', default: false })
+  usarCarteiraAutomaticamente: boolean;
+
+  // Tela Forma de Pagamento — método usado por padrão sempre que uma
+  // corrida é solicitada (RideRequestScreen pré-seleciona a partir daqui,
+  // caindo pro heurístico antigo — dinheiro > cartão > pix — quando null ou
+  // quando o método escolhido deixou de estar disponível, ex.: CARTAO_* sem
+  // nenhum cartão salvo). Reaproveita o mesmo enum de Corrida.pagamentoMetodo
+  // (nunca duplica a lista de valores). Independente de
+  // usarCarteiraAutomaticamente: a Carteira automática continua vencendo
+  // ESTE campo quando ligada e o saldo cobrir a corrida (resolução no
+  // cliente, RideRequestScreen — mesmo lugar que já combina saldo/cartões/
+  // dinheiro hoje).
+  @Column({ name: 'metodo_pagamento_padrao', type: 'enum', enum: PagamentoMetodo, nullable: true })
+  metodoPagamentoPadrao: PagamentoMetodo | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

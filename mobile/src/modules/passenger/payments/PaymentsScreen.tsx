@@ -1,236 +1,513 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Switch } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import {
+  CreditCard, QrCode, Wallet, ShieldCheck, Fingerprint, Plus, Star, Trash2, Pencil, ChevronRight,
+} from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
+import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
+import { Routes } from '@navigation/routes';
+import { paymentMethodsService } from './payment-methods.service';
+import { walletService } from '../wallet/wallet.service';
+import { biometrics } from '@core/security/biometrics';
+import { secureStorage } from '@core/storage/secureStore';
+import { WalletBalanceDto } from '../wallet/wallet.types';
+import { PaymentMethodsOverviewDto, PassengerCardDto, PassengerPixKeyDto, PixKeyType, RidePaymentMethod } from './payment.types';
+import { resolveDefaultPaymentMethod } from '../services/defaultPaymentMethod';
+import AddCardSheet, { TokenizeCardInput } from './AddCardSheet';
+import AddPixKeySheet from './AddPixKeySheet';
+import ChangeDefaultMethodSheet from './ChangeDefaultMethodSheet';
 
-type Method = { id: string; type: 'card' | 'pix' | 'wallet'; label: string; sub: string; isDefault: boolean };
-
-const INITIAL_METHODS: Method[] = [
-  { id: '1', type: 'card', label: 'Visa •••• 4231', sub: 'Débito · Expira 08/27', isDefault: true },
-  { id: '2', type: 'pix', label: 'Pix — CPF', sub: '•••.•••.•••-••', isDefault: false },
-  { id: '3', type: 'wallet', label: 'Carteira TechDriver', sub: 'Saldo: R$ 127,50', isDefault: false },
-];
-
-const TYPE_LABEL: Record<Method['type'], string> = {
-  card: 'Cartão',
-  pix: 'Pix',
-  wallet: 'Saldo',
+const PIX_TYPE_LABEL: Record<PixKeyType, string> = { CPF: 'CPF', EMAIL: 'E-mail', PHONE: 'Telefone', RANDOM: 'Chave Aleatória' };
+const CARD_TIPO_LABEL: Record<'CREDITO' | 'DEBITO', string> = { CREDITO: 'Cartão de Crédito', DEBITO: 'Cartão de Débito' };
+const METHOD_LABEL: Record<RidePaymentMethod, string> = {
+  PIX: 'Pix', CARTAO_CREDITO: 'Cartão', CARTAO_DEBITO: 'Cartão', CARTEIRA_DIGITAL: 'Carteira TechDriver', DINHEIRO: 'Dinheiro',
 };
 
-function MethodCard({ method, onSetDefault, onRemove }: {
-  method: Method;
-  onSetDefault: () => void;
-  onRemove: () => void;
-}) {
-  const { colors } = useTheme();
-  const s = createStyles(colors);
-  const TYPE_COLOR: Record<Method['type'], string> = {
-    card: colors.avatarPurple,
-    pix: colors.turquoise,
-    wallet: colors.success,
-  };
-  return (
-    <View style={s.methodCard}>
-      <View style={[s.methodIcon, { backgroundColor: TYPE_COLOR[method.type] + '20', borderColor: TYPE_COLOR[method.type] + '40' }]}>
-        <View style={[s.methodIconDot, { backgroundColor: TYPE_COLOR[method.type] }]} />
-      </View>
-      <View style={s.methodBody}>
-        <View style={s.methodTitleRow}>
-          <Text style={s.methodLabel}>{method.label}</Text>
-          {method.isDefault && (
-            <View style={s.defaultBadge}>
-              <Text style={s.defaultBadgeText}>Padrão</Text>
-            </View>
-          )}
-        </View>
-        <Text style={s.methodSub}>{method.sub}</Text>
-        <View style={s.methodTypeBadge}>
-          <Text style={[s.methodTypeText, { color: TYPE_COLOR[method.type] }]}>{TYPE_LABEL[method.type]}</Text>
-        </View>
-      </View>
-      <View style={s.methodActions}>
-        {!method.isDefault && (
-          <TouchableOpacity style={s.setDefaultBtn} onPress={onSetDefault} activeOpacity={0.7}>
-            <Text style={s.setDefaultText}>Tornar padrão</Text>
-          </TouchableOpacity>
-        )}
-        {method.type !== 'wallet' && (
-          <TouchableOpacity style={s.removeBtn} onPress={onRemove} activeOpacity={0.7}>
-            <View style={s.removeDot} />
-            <View style={s.removeDot} />
-            <View style={s.removeLine} />
-          </TouchableOpacity>
-        )}
-      </View>
-    </View>
-  );
+const fmtMoeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function maskPixValue(type: PixKeyType, value: string): string {
+  if (type === 'EMAIL') {
+    const [user, domain] = value.split('@');
+    if (!domain) return value;
+    return `${user.slice(0, Math.min(4, user.length))}****@${domain}`;
+  }
+  if (type === 'CPF') {
+    const digits = value.replace(/\D/g, '');
+    return digits.length >= 11 ? `***.***.**${digits.slice(9, 11)}` : value;
+  }
+  if (type === 'PHONE') {
+    const digits = value.replace(/\D/g, '');
+    return digits.length >= 4 ? `(**) *****-${digits.slice(-4)}` : value;
+  }
+  return value.length > 8 ? `${value.slice(0, 8)}****` : value;
 }
 
 export default function PaymentsScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const s = createStyles(colors);
-  const [methods, setMethods] = useState(INITIAL_METHODS);
 
-  const setDefault = (id: string) => {
-    setMethods((prev) => prev.map((m) => ({ ...m, isDefault: m.id === id })));
+  const [overview, setOverview] = useState<PaymentMethodsOverviewDto | null>(null);
+  const [wallet, setWallet] = useState<WalletBalanceDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  const [cardSheetVisible, setCardSheetVisible] = useState(false);
+  const [pixSheetVisible, setPixSheetVisible] = useState(false);
+  const [editingPix, setEditingPix] = useState<PassengerPixKeyDto | null>(null);
+  const [defaultSheetVisible, setDefaultSheetVisible] = useState(false);
+  const [savingAutoUse, setSavingAutoUse] = useState(false);
+
+  const [biometricsAvailable, setBiometricsAvailable] = useState(false);
+  const [confirmWithBiometrics, setConfirmWithBiometrics] = useState(false);
+  const [savingBiometrics, setSavingBiometrics] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [ov, w] = await Promise.all([paymentMethodsService.getOverview(), walletService.getWallet()]);
+      setOverview(ov);
+      setWallet(w);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+
+  useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
+
+  // "Confirmar pagamento com biometria" — mesmo mecanismo local já usado
+  // pelo Login com Biometria (core/security/biometrics.ts), mas como
+  // preferência independente: o aparelho pode ter Face ID/Touch ID/Digital
+  // configurado mesmo sem o login biométrico estar ativado.
+  useEffect(() => {
+    biometrics.isAvailable().then(setBiometricsAvailable).catch(() => setBiometricsAvailable(false));
+    secureStorage.getConfirmPaymentWithBiometrics().then(setConfirmWithBiometrics).catch(() => {});
+  }, []);
+
+  const handleToggleConfirmBiometrics = async (next: boolean) => {
+    if (savingBiometrics) return;
+    if (next && !biometricsAvailable) {
+      Alert.alert('Biometria não disponível', 'Nenhuma biometria foi encontrada neste aparelho. Configure Face ID/Touch ID/Digital nas configurações do sistema antes de ativar.');
+      return;
+    }
+    setSavingBiometrics(true);
+    setConfirmWithBiometrics(next);
+    try {
+      await secureStorage.setConfirmPaymentWithBiometrics(next);
+    } finally {
+      setSavingBiometrics(false);
+    }
   };
 
-  const remove = (id: string) => {
-    setMethods((prev) => prev.filter((m) => m.id !== id));
+  const reload = useCallback(async () => { await load(); }, [load]);
+
+  // Regra de negócio central: qual método a corrida vai usar por padrão
+  // agora — mesma função que o RideRequestScreen usa pra pré-selecionar de
+  // verdade (ver services/defaultPaymentMethod.ts), nunca duas heurísticas
+  // diferentes.
+  const efetivo = useMemo(() => {
+    if (!overview || !wallet) return null;
+    return resolveDefaultPaymentMethod({
+      metodoPagamentoPadrao: overview.metodoPagamentoPadrao,
+      cards: overview.cards,
+      aceitaDinheiro: overview.aceitaDinheiro,
+      usarCarteiraAutomaticamente: wallet.usarCarteiraAutomaticamente,
+      walletBalance: Number(wallet.wallet.balance),
+    });
+  }, [overview, wallet]);
+
+  const efetivoLabel = useMemo(() => {
+    if (!efetivo) return '—';
+    if (efetivo.metodo === 'CARTAO_CREDITO' || efetivo.metodo === 'CARTAO_DEBITO') {
+      const card = overview?.cards.find((c) => c.id === efetivo.cardId);
+      return card ? `${card.brand ?? 'Cartão'} final ${card.last4}` : METHOD_LABEL[efetivo.metodo];
+    }
+    return METHOD_LABEL[efetivo.metodo];
+  }, [efetivo, overview]);
+
+  const handleAddCard = async (input: TokenizeCardInput) => {
+    await paymentMethodsService.tokenizeCard(input);
+    setCardSheetVisible(false);
+    await reload();
   };
+
+  const handleDeleteCard = (card: PassengerCardDto) => {
+    Alert.alert('Excluir cartão', `Remover ${card.brand ?? 'cartão'} final ${card.last4}?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Excluir', style: 'destructive', onPress: async () => {
+          try { await paymentMethodsService.deleteCard(card.id); await reload(); }
+          catch (e: any) { Alert.alert('Não foi possível excluir', e?.response?.data?.message ?? 'Tente novamente.'); }
+        },
+      },
+    ]);
+  };
+
+  const handleSetPrincipalCard = async (id: string) => {
+    try { await paymentMethodsService.definirCartaoPrincipal(id); await reload(); }
+    catch (e: any) { Alert.alert('Não foi possível definir como padrão', e?.response?.data?.message ?? 'Tente novamente.'); }
+  };
+
+  const handleAddOrEditPix = async (input: { keyType: PixKeyType; keyValue: string }) => {
+    if (editingPix) await paymentMethodsService.updatePixKey(editingPix.id, input);
+    else await paymentMethodsService.createPixKey(input);
+    setPixSheetVisible(false);
+    setEditingPix(null);
+    await reload();
+  };
+
+  const handleDeletePix = (key: PassengerPixKeyDto) => {
+    Alert.alert('Excluir chave Pix', `Remover esta chave de ${PIX_TYPE_LABEL[key.keyType]}?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Excluir', style: 'destructive', onPress: async () => {
+          try { await paymentMethodsService.deletePixKey(key.id); await reload(); }
+          catch (e: any) { Alert.alert('Não foi possível excluir', e?.response?.data?.message ?? 'Tente novamente.'); }
+        },
+      },
+    ]);
+  };
+
+  const handleSetPrincipalPix = async (id: string) => {
+    try { await paymentMethodsService.definirPixPrincipal(id); await reload(); }
+    catch (e: any) { Alert.alert('Não foi possível definir como principal', e?.response?.data?.message ?? 'Tente novamente.'); }
+  };
+
+  const handleSelectDefault = async (metodo: RidePaymentMethod, cardId?: string) => {
+    if (cardId) await paymentMethodsService.definirCartaoPrincipal(cardId);
+    await paymentMethodsService.setMetodoPadrao(metodo);
+    await reload();
+  };
+
+  const handleToggleAutoUse = async (ativo: boolean) => {
+    if (!wallet) return;
+    setSavingAutoUse(true);
+    setWallet({ ...wallet, usarCarteiraAutomaticamente: ativo });
+    try {
+      await walletService.setUsoAutomatico(ativo);
+    } catch {
+      setWallet((prev) => (prev ? { ...prev, usarCarteiraAutomaticamente: !ativo } : prev));
+      Alert.alert('Carteira', 'Não foi possível salvar essa preferência agora. Tente novamente.');
+    } finally {
+      setSavingAutoUse(false);
+    }
+  };
+
+  const semMetodos = !!overview && overview.cards.length === 0 && overview.pixKeys.length === 0;
 
   return (
-    <SafeAreaView style={s.container}>
-      <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={s.backText}>‹</Text>
-        </TouchableOpacity>
-        <Text style={s.headerTitle}>Formas de Pagamento</Text>
-        <View style={{ width: 32 }} />
+    <ScreenBackground>
+      <SafeAreaView style={s.container}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
+          <ScreenHeader title="Forma de Pagamento" subtitle="Gerencie seus métodos de pagamento." onBack={() => navigation.goBack()} />
+
+          {loading ? (
+            <View style={s.centerBox}><ActivityIndicator color={colors.turquoise} /></View>
+          ) : failed || !overview || !wallet ? (
+            <View style={s.centerBox}>
+              <Text style={s.stateTitle}>Não foi possível carregar suas formas de pagamento</Text>
+              <TouchableOpacity style={s.retryBtn} onPress={() => { setLoading(true); load().finally(() => setLoading(false)); }} activeOpacity={0.85}>
+                <Text style={s.retryBtnText}>Tentar novamente</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <>
+              {/* Seção 1 — Método Padrão */}
+              <View style={s.heroCard}>
+                <Text style={s.heroLabel}>Método Padrão</Text>
+                <Text style={s.heroValue}>{efetivoLabel}</Text>
+                <Text style={s.heroHint}>Usado primeiro sempre que você solicitar uma corrida.</Text>
+                <TouchableOpacity style={s.heroBtn} onPress={() => setDefaultSheetVisible(true)} activeOpacity={0.85}>
+                  <Text style={s.heroBtnText}>Alterar</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Estado vazio — nenhum cartão nem Pix cadastrado ainda. Só um
+                  aviso pontual: Carteira/Histórico/Biometria/Segurança
+                  continuam sempre visíveis logo abaixo, nunca escondidos. */}
+              {semMetodos && (
+                <View style={s.emptyBanner}>
+                  <Text style={s.emptyBannerText}>Nenhuma forma de pagamento cadastrada.</Text>
+                  <View style={s.emptyBannerActions}>
+                    <TouchableOpacity style={s.emptyBannerBtn} onPress={() => setCardSheetVisible(true)} activeOpacity={0.85}>
+                      <Text style={s.emptyBannerBtnText}>Adicionar Cartão</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[s.emptyBannerBtn, s.emptyBannerBtnGhost]}
+                      onPress={() => { setEditingPix(null); setPixSheetVisible(true); }}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={[s.emptyBannerBtnText, s.emptyBannerBtnTextGhost]}>Adicionar Chave Pix</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* Seção 2 — Cartões */}
+              <SectionHeader title="Cartões" onAdd={() => setCardSheetVisible(true)} addLabel="Adicionar Cartão" />
+              {overview.cards.length === 0 ? (
+                <Text style={s.emptyHint}>Nenhum cartão cadastrado.</Text>
+              ) : (
+                overview.cards.map((card) => (
+                  <CardRow
+                    key={card.id}
+                    card={card}
+                    onSetPrincipal={() => handleSetPrincipalCard(card.id)}
+                    onDelete={() => handleDeleteCard(card)}
+                    colors={colors}
+                  />
+                ))
+              )}
+
+              {/* Seção 3 — Pix */}
+              <SectionHeader title="Pix" onAdd={() => { setEditingPix(null); setPixSheetVisible(true); }} addLabel="Adicionar Chave Pix" />
+              <Text style={s.sectionSub}>Usadas só para reembolsos, estornos e cashback.</Text>
+              {overview.pixKeys.length === 0 ? (
+                <Text style={s.emptyHint}>Nenhuma chave Pix cadastrada.</Text>
+              ) : (
+                overview.pixKeys.map((key) => (
+                  <PixRow
+                    key={key.id}
+                    pixKey={key}
+                    onEdit={() => { setEditingPix(key); setPixSheetVisible(true); }}
+                    onSetPrincipal={() => handleSetPrincipalPix(key.id)}
+                    onDelete={() => handleDeletePix(key)}
+                    colors={colors}
+                  />
+                ))
+              )}
+
+              {/* Seção 4 — Carteira TechDriver */}
+              <Text style={s.sectionTitle}>Carteira TechDriver</Text>
+              <View style={s.walletCard}>
+                <Text style={s.walletLabel}>Saldo Atual</Text>
+                <Text style={s.walletValue}>{fmtMoeda(Number(wallet.wallet.balance))}</Text>
+                <View style={s.walletDivider} />
+                <View style={s.walletRow}>
+                  <View style={{ flex: 1, marginRight: 12 }}>
+                    <Text style={s.walletRowLabel}>Usar saldo automaticamente</Text>
+                    <Text style={s.walletRowHint}>Quando o saldo cobrir o valor da corrida, a Carteira é usada antes de qualquer outro método.</Text>
+                  </View>
+                  <Switch
+                    value={wallet.usarCarteiraAutomaticamente}
+                    onValueChange={handleToggleAutoUse}
+                    disabled={savingAutoUse}
+                    trackColor={{ false: colors.authBorder, true: colors.turquoise + '88' }}
+                    thumbColor={wallet.usarCarteiraAutomaticamente ? colors.turquoise : colors.authSurface}
+                  />
+                </View>
+              </View>
+
+              {/* Seção 5 — Histórico Financeiro */}
+              <TouchableOpacity style={s.historyBtn} onPress={() => navigation.navigate(Routes.PASSENGER_WALLET)} activeOpacity={0.8}>
+                <Wallet size={16} color={colors.turquoise} />
+                <Text style={s.historyBtnText}>Ver Histórico Financeiro</Text>
+                <ChevronRight size={16} color={colors.authPlaceholder} />
+              </TouchableOpacity>
+
+              {/* Biometria — reaproveita o mesmo mecanismo já usado no Login
+                  com Biometria (core/security/biometrics.ts); aqui é uma
+                  confirmação local antes de finalizar o pagamento de uma
+                  corrida (ConfirmPaymentScreen), não um novo cadastro. */}
+              <View style={s.biometryRow}>
+                <Fingerprint size={16} color={colors.authTextSecondary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.biometryText}>Confirmar pagamento com biometria</Text>
+                  {!biometricsAvailable && <Text style={s.biometryHint}>Indisponível neste aparelho</Text>}
+                </View>
+                <Switch
+                  value={confirmWithBiometrics}
+                  onValueChange={handleToggleConfirmBiometrics}
+                  disabled={savingBiometrics}
+                  trackColor={{ false: colors.authBorder, true: colors.turquoise + '88' }}
+                  thumbColor={confirmWithBiometrics ? colors.turquoise : colors.authSurface}
+                />
+              </View>
+
+              {/* Segurança */}
+              <View style={s.securityNote}>
+                <ShieldCheck size={16} color={colors.turquoise} />
+                <Text style={s.securityText}>Seus dados são protegidos e armazenados com segurança.</Text>
+              </View>
+            </>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+
+      <AddCardSheet visible={cardSheetVisible} onClose={() => setCardSheetVisible(false)} onSubmit={handleAddCard} />
+      <AddPixKeySheet
+        visible={pixSheetVisible}
+        initial={editingPix}
+        onClose={() => { setPixSheetVisible(false); setEditingPix(null); }}
+        onSubmit={handleAddOrEditPix}
+      />
+      {overview && (
+        <ChangeDefaultMethodSheet
+          visible={defaultSheetVisible}
+          cards={overview.cards}
+          aceitaDinheiro={overview.aceitaDinheiro}
+          current={overview.metodoPagamentoPadrao}
+          onClose={() => setDefaultSheetVisible(false)}
+          onSelect={handleSelectDefault}
+        />
+      )}
+    </ScreenBackground>
+  );
+}
+
+function SectionHeader({ title, onAdd, addLabel }: { title: string; onAdd: () => void; addLabel: string }) {
+  const { colors } = useTheme();
+  const s = createStyles(colors);
+  return (
+    <View style={s.sectionHeaderRow}>
+      <Text style={s.sectionTitle}>{title}</Text>
+      <TouchableOpacity style={s.addChip} onPress={onAdd} activeOpacity={0.8}>
+        <Plus size={13} color={colors.turquoise} />
+        <Text style={s.addChipText}>{addLabel}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+function CardRow({ card, onSetPrincipal, onDelete, colors }: {
+  card: PassengerCardDto; onSetPrincipal: () => void; onDelete: () => void; colors: ThemeColors;
+}) {
+  const s = createStyles(colors);
+  return (
+    <View style={s.row}>
+      <View style={s.rowIcon}><CreditCard size={17} color={colors.avatarPurple} /></View>
+      <View style={{ flex: 1 }}>
+        <View style={s.rowTop}>
+          <Text style={s.rowTitle}>{card.brand ?? 'Cartão'} •••• {card.last4}</Text>
+          {card.isPrincipal && <View style={s.defaultBadge}><Text style={s.defaultBadgeText}>Padrão</Text></View>}
+        </View>
+        <Text style={s.rowSub}>{CARD_TIPO_LABEL[card.tipo]}</Text>
+        {!!card.holderName && <Text style={s.rowSub}>{card.holderName}</Text>}
+        {(card.expMonth && card.expYear) ? (
+          <Text style={s.rowSub}>Validade {String(card.expMonth).padStart(2, '0')}/{String(card.expYear).slice(-2)}</Text>
+        ) : null}
       </View>
+      <View style={s.rowActions}>
+        {!card.isPrincipal && (
+          <TouchableOpacity onPress={onSetPrincipal} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Star size={16} color={colors.turquoise} />
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Trash2 size={16} color={colors.error} />
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
-
-        {/* Active methods */}
-        <View style={s.section}>
-          <Text style={s.sectionTitle}>Métodos cadastrados</Text>
-          <View style={s.methodsList}>
-            {methods.map((m) => (
-              <MethodCard
-                key={m.id}
-                method={m}
-                onSetDefault={() => setDefault(m.id)}
-                onRemove={() => remove(m.id)}
-              />
-            ))}
-          </View>
+function PixRow({ pixKey, onEdit, onSetPrincipal, onDelete, colors }: {
+  pixKey: PassengerPixKeyDto; onEdit: () => void; onSetPrincipal: () => void; onDelete: () => void; colors: ThemeColors;
+}) {
+  const s = createStyles(colors);
+  return (
+    <View style={s.row}>
+      <View style={s.rowIcon}><QrCode size={17} color={colors.turquoise} /></View>
+      <View style={{ flex: 1 }}>
+        <View style={s.rowTop}>
+          <Text style={s.rowTitle}>{PIX_TYPE_LABEL[pixKey.keyType]}</Text>
+          {pixKey.isPrincipal && <View style={s.defaultBadge}><Text style={s.defaultBadgeText}>Principal</Text></View>}
         </View>
-
-        {/* Add new */}
-        <View style={s.section}>
-          <Text style={s.sectionTitle}>Adicionar novo</Text>
-          <View style={s.addCard}>
-            <TouchableOpacity style={s.addRow} activeOpacity={0.8}>
-              <View style={[s.addIcon, { borderColor: colors.avatarPurple + '40' }]}>
-                <View style={[s.addIconBar, { backgroundColor: colors.avatarPurple }]} />
-                <View style={[s.addIconBar, { backgroundColor: colors.avatarPurple, width: 8 }]} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.addLabel}>Adicionar cartão</Text>
-                <Text style={s.addSub}>Crédito ou débito</Text>
-              </View>
-              <Text style={s.addChevron}>›</Text>
-            </TouchableOpacity>
-            <View style={s.addDivider} />
-            <TouchableOpacity style={s.addRow} activeOpacity={0.8}>
-              <View style={[s.addIcon, { borderColor: colors.turquoise + '40' }]}>
-                <View style={[s.addIconDot, { backgroundColor: colors.turquoise }]} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.addLabel}>Adicionar chave Pix</Text>
-                <Text style={s.addSub}>CPF, e-mail, telefone ou chave aleatória</Text>
-              </View>
-              <Text style={s.addChevron}>›</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Security note */}
-        <View style={[s.section, { marginBottom: 40 }]}>
-          <View style={s.securityNote}>
-            <View style={s.securityDot} />
-            <Text style={s.securityText}>
-              Seus dados de pagamento são criptografados e armazenados com segurança. A TechDriver não tem acesso aos números completos dos seus cartões.
-            </Text>
-          </View>
-        </View>
-
-      </ScrollView>
-    </SafeAreaView>
+        <Text style={s.rowSub}>{maskPixValue(pixKey.keyType, pixKey.keyValue)}</Text>
+      </View>
+      <View style={s.rowActions}>
+        <TouchableOpacity onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pencil size={15} color={colors.authTextSecondary} />
+        </TouchableOpacity>
+        {!pixKey.isPrincipal && (
+          <TouchableOpacity onPress={onSetPrincipal} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Star size={16} color={colors.turquoise} />
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Trash2 size={16} color={colors.error} />
+        </TouchableOpacity>
+      </View>
+    </View>
   );
 }
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.authBg },
-    scroll: { paddingBottom: 16 },
+    container: { flex: 1 },
+    scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 48, paddingBottom: 48 },
+    centerBox: { paddingVertical: 60, alignItems: 'center' },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 16, textAlign: 'center', paddingHorizontal: 20 },
+    retryBtn: { backgroundColor: c.turquoise, borderRadius: 14, paddingHorizontal: 24, paddingVertical: 14 },
+    retryBtnText: { fontSize: 14, fontWeight: '700', color: c.black },
 
-    header: {
-      flexDirection: 'row', alignItems: 'center',
-      paddingHorizontal: 20, paddingVertical: 14,
-      borderBottomWidth: 1, borderBottomColor: c.authBorder,
-      backgroundColor: c.authSurface,
+    heroCard: {
+      backgroundColor: c.authSurface + 'CC', borderRadius: 20, borderWidth: 1, borderColor: c.turquoise + '30',
+      padding: 22, marginTop: 6, marginBottom: 36, alignItems: 'center',
     },
-    backBtn: { padding: 4 },
-    backText: { fontSize: 28, color: c.text, lineHeight: 32 },
-    headerTitle: { flex: 1, fontSize: 17, fontWeight: '700', color: c.text, textAlign: 'center' },
+    heroLabel: { fontSize: 11, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
+    heroValue: { fontSize: 22, fontWeight: '800', color: c.text, marginBottom: 6, textAlign: 'center' },
+    heroHint: { fontSize: 12, color: c.authPlaceholder, textAlign: 'center', marginBottom: 16 },
+    heroBtn: { paddingHorizontal: 22, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: c.turquoise },
+    heroBtnText: { fontSize: 13, fontWeight: '700', color: c.turquoise },
 
-    section: { paddingHorizontal: 20, paddingTop: 24 },
-    sectionTitle: {
-      fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
-      textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 12,
+    emptyBanner: {
+      backgroundColor: c.authSurface + 'A8', borderRadius: 16, borderWidth: 1, borderColor: c.authBorder,
+      padding: 16, marginBottom: 32,
     },
+    emptyBannerText: { fontSize: 13, fontWeight: '600', color: c.text, marginBottom: 12 },
+    emptyBannerActions: { flexDirection: 'row', gap: 10 },
+    emptyBannerBtn: { flex: 1, backgroundColor: c.turquoise, borderRadius: 12, paddingVertical: 11, alignItems: 'center' },
+    emptyBannerBtnGhost: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: c.turquoise },
+    emptyBannerBtnText: { fontSize: 12, fontWeight: '700', color: c.black },
+    emptyBannerBtnTextGhost: { color: c.turquoise },
 
-    methodsList: { gap: 10 },
-    methodCard: {
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
-      padding: 14, flexDirection: 'row', alignItems: 'flex-start',
-    },
-    methodIcon: {
-      width: 40, height: 40, borderRadius: 12,
-      borderWidth: 1, alignItems: 'center', justifyContent: 'center',
-      marginRight: 12, flexShrink: 0,
-    },
-    methodIconDot: { width: 14, height: 14, borderRadius: 7 },
-    methodBody: { flex: 1 },
-    methodTitleRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 3 },
-    methodLabel: { fontSize: 14, fontWeight: '600', color: c.text, flex: 1 },
-    defaultBadge: {
-      backgroundColor: c.turquoise + '20',
-      borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2,
-      borderWidth: 1, borderColor: c.turquoise + '40', marginLeft: 6,
-    },
-    defaultBadgeText: { fontSize: 10, fontWeight: '700', color: c.turquoise },
-    methodSub: { fontSize: 12, color: c.authPlaceholder, marginBottom: 6 },
-    methodTypeBadge: {},
-    methodTypeText: { fontSize: 11, fontWeight: '700' },
-    methodActions: { alignItems: 'flex-end', gap: 8, marginLeft: 8 },
-    setDefaultBtn: {
-      borderWidth: 1, borderColor: c.authBorder,
-      borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4,
-    },
-    setDefaultText: { fontSize: 11, color: c.authTextSecondary },
-    removeBtn: { padding: 4, gap: 2, alignItems: 'center' },
-    removeDot: { width: 3, height: 3, borderRadius: 1.5, backgroundColor: c.error },
-    removeLine: { width: 12, height: 1.5, backgroundColor: c.error, borderRadius: 1 },
+    sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 6 },
+    sectionTitle: { fontSize: 15, fontWeight: '700', color: c.text },
+    sectionSub: { fontSize: 11.5, color: c.authPlaceholder, marginBottom: 14 },
+    addChip: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: c.turquoise + '14', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
+    addChipText: { fontSize: 11.5, fontWeight: '700', color: c.turquoise },
 
-    addCard: {
-      backgroundColor: c.authSurface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, overflow: 'hidden',
+    emptyHint: { fontSize: 12.5, color: c.authPlaceholder, marginBottom: 24, fontStyle: 'italic' },
+
+    row: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
+    rowIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: c.authSurface + 'A8', alignItems: 'center', justifyContent: 'center', marginRight: 12, flexShrink: 0 },
+    rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    rowTitle: { fontSize: 14, fontWeight: '700', color: c.text },
+    rowSub: { fontSize: 12, color: c.authTextSecondary, marginTop: 3 },
+    defaultBadge: { backgroundColor: c.turquoise + '20', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
+    defaultBadgeText: { fontSize: 9.5, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase' },
+    rowActions: { flexDirection: 'row', alignItems: 'center', gap: 14, marginLeft: 8 },
+
+    walletCard: {
+      backgroundColor: c.authSurface + 'CC', borderRadius: 18, borderWidth: 1, borderColor: c.authBorder,
+      padding: 18, marginTop: 4, marginBottom: 24,
     },
-    addRow: { flexDirection: 'row', alignItems: 'center', padding: 14 },
-    addDivider: { height: 1, backgroundColor: c.authBorder, marginHorizontal: 14 },
-    addIcon: {
-      width: 36, height: 36, borderRadius: 10,
-      borderWidth: 1, alignItems: 'center', justifyContent: 'center',
-      marginRight: 12, gap: 4, flexShrink: 0,
+    walletLabel: { fontSize: 11, color: c.authTextSecondary, marginBottom: 6 },
+    walletValue: { fontSize: 26, fontWeight: '800', color: c.text },
+    walletDivider: { height: 1, backgroundColor: c.authBorder, marginVertical: 16 },
+    walletRow: { flexDirection: 'row', alignItems: 'center' },
+    walletRowLabel: { fontSize: 13.5, fontWeight: '600', color: c.text, marginBottom: 4 },
+    walletRowHint: { fontSize: 11, color: c.authPlaceholder, lineHeight: 15 },
+
+    historyBtn: {
+      flexDirection: 'row', alignItems: 'center', gap: 10,
+      backgroundColor: c.authSurface + 'A8', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14,
+      marginBottom: 16,
     },
-    addIconBar: { width: 14, height: 2, borderRadius: 1 },
-    addIconDot: { width: 14, height: 14, borderRadius: 7 },
-    addLabel: { fontSize: 14, fontWeight: '600', color: c.text, marginBottom: 2 },
-    addSub: { fontSize: 12, color: c.authPlaceholder },
-    addChevron: { fontSize: 20, color: c.authTextSecondary, lineHeight: 24 },
+    historyBtnText: { flex: 1, fontSize: 13.5, fontWeight: '700', color: c.text },
+
+    biometryRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4, marginBottom: 20 },
+    biometryText: { fontSize: 12.5, fontWeight: '600', color: c.text },
+    biometryHint: { fontSize: 10.5, color: c.authPlaceholder, marginTop: 2 },
 
     securityNote: {
-      flexDirection: 'row', alignItems: 'flex-start',
-      backgroundColor: c.authSurface,
-      borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
+      flexDirection: 'row', alignItems: 'center', gap: 10,
+      backgroundColor: c.turquoise + '10', borderRadius: 12, borderWidth: 1, borderColor: c.turquoise + '30',
       padding: 14,
     },
-    securityDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.turquoise, marginRight: 10, marginTop: 3, flexShrink: 0 },
-    securityText: { flex: 1, fontSize: 12, color: c.authTextSecondary, lineHeight: 18 },
+    securityText: { flex: 1, fontSize: 12, color: c.authTextSecondary, lineHeight: 17 },
   });
 }

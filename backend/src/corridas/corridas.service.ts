@@ -444,7 +444,11 @@ export class CorridasService {
   private buildMinhasQueryPassageiro(passageiro: Passageiro, filtros: MinhasFiltros): SelectQueryBuilder<Corrida> {
     const query = this.corridasRepository.createQueryBuilder('c')
       .where('c.tenant_id = :tenantId', { tenantId: passageiro.tenantId })
-      .andWhere('c.passageiro_id = :passageiroId', { passageiroId: passageiro.id });
+      .andWhere('c.passageiro_id = :passageiroId', { passageiroId: passageiro.id })
+      // "Excluir do histórico" — soft-hide, nunca afeta financeiro/motorista/
+      // auditoria (ver hiddenByPassengerAt na entidade). Filtro incondicional,
+      // não é um chip de filtro escolhível: uma vez ocultada, some da lista.
+      .andWhere('c.hidden_by_passenger_at IS NULL');
 
     if (filtros.status) query.andWhere('c.status = :status', { status: filtros.status });
     if (filtros.categoriaId) query.andWhere('c.categoria_id = :categoriaId', { categoriaId: filtros.categoriaId });
@@ -536,6 +540,19 @@ export class CorridasService {
       valorGasto: Number(row?.valorGasto ?? 0),
       km: Number(row?.km ?? 0),
     };
+  }
+
+  // "Excluir do histórico" (Histórico do Passageiro) — soft-hide, nunca
+  // DELETE real. Confere posse (nunca confia em id vindo do cliente sem
+  // checar), mesmo padrão de avaliarComoMotorista/getCorridaComoPassageiro.
+  async ocultarComoPassageiro(userId: string, corridaId: string): Promise<void> {
+    const passageiro = await this.resolvePassageiroPeloUsuario(userId);
+    const corrida = await this.corridasRepository.findOne({ where: { id: corridaId } });
+    if (!corrida) throw new NotFoundException('Corrida não encontrada');
+    if (corrida.passageiroId !== passageiro.id) {
+      throw new ForbiddenException('Esta corrida não pertence ao passageiro autenticado');
+    }
+    await this.corridasRepository.update(corridaId, { hiddenByPassengerAt: new Date() });
   }
 
   // ─── Menu do Motorista — Ganhos ─────────────────────────────────────────

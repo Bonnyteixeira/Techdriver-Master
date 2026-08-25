@@ -11,8 +11,12 @@ export enum PanicStatus {
 export class SecurityPanicEvent {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Column({ name: 'tenant_id' }) tenantId: string;
-  @Column({ name: 'motorista_id' }) motoristaId: string;
+  // Exatamente um dos dois pares é preenchido — nunca os dois, nunca nenhum
+  // (ver migration AddPassageiroToSecurityPanicEvents1700000096000).
+  @Column({ name: 'motorista_id', nullable: true }) motoristaId: string | null;
   @Column({ name: 'motorista_nome', nullable: true }) motoristaNome: string;
+  @Column({ name: 'passageiro_id', nullable: true }) passageiroId: string | null;
+  @Column({ name: 'passageiro_nome', nullable: true }) passageiroNome: string | null;
   @Column({ name: 'corrida_id', nullable: true }) corridaId: string | null;
   @Column({ type: 'decimal', precision: 10, scale: 6 }) lat: number;
   @Column({ type: 'decimal', precision: 10, scale: 6 }) lng: number;

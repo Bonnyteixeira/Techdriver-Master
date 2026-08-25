@@ -427,6 +427,7 @@ function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
             <MenuItem icon="sound" label={t('menu.notificationSound')} onPress={() => nav(Routes.DRIVER_SOUND_GALLERY)} />
             <MenuItem icon="bank" label={t('menu.paymentMethods')} onPress={() => nav(Routes.DRIVER_PAYMENT_METHODS)} />
             <MenuItem icon="chat" label={t('menu.complaint')} onPress={() => nav(Routes.DRIVER_COMPLAINTS)} />
+            <MenuItem icon="doc" label={t('menu.lostFound')} onPress={() => nav(Routes.DRIVER_LOST_ITEMS)} />
             <MenuItem icon="info" label={t('menu.about')} onPress={() => nav(Routes.DRIVER_ABOUT)} />
             <View style={styles.divider} />
             <MenuItem icon="trash" label={t('menu.deleteAccount')} onPress={() => nav(Routes.DRIVER_DELETE_ACCOUNT)} />

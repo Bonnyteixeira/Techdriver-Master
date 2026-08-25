@@ -4,6 +4,7 @@ import { NotFoundException } from '@nestjs/common';
 import { NotificationsService } from './notifications.service';
 import { Notification, NotificationChannel } from './entities/notification.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { FcmService } from './fcm.service';
 import { EventsGateway } from '../events/events.gateway';
 
@@ -26,6 +27,7 @@ const mockRepo = {
   createQueryBuilder: jest.fn(),
 };
 const mockMotoristaRepo = { update: jest.fn() };
+const mockPassageiroRepo = { update: jest.fn() };
 const mockFcm = { sendToToken: jest.fn(), sendToMultiple: jest.fn() };
 const mockEventsGateway = { notifyUser: jest.fn() };
 
@@ -38,6 +40,7 @@ describe('NotificationsService', () => {
         NotificationsService,
         { provide: getRepositoryToken(Notification), useValue: mockRepo },
         { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(Passageiro), useValue: mockPassageiroRepo },
         { provide: FcmService, useValue: mockFcm },
         { provide: EventsGateway, useValue: mockEventsGateway },
       ],
@@ -148,8 +151,18 @@ describe('NotificationsService', () => {
       expect(mockMotoristaRepo.update).toHaveBeenCalledWith({ userId: 'user-1' }, { fcmToken: 'device-token-abc' });
     });
 
-    it('lança NotFoundException quando não existe motorista vinculado ao usuário', async () => {
+    it('cai para passageiro quando não existe motorista vinculado ao usuário', async () => {
       mockMotoristaRepo.update.mockResolvedValue({ affected: 0 });
+      mockPassageiroRepo.update.mockResolvedValue({ affected: 1 });
+
+      await service.registerPushToken('user-1', 'device-token-abc');
+
+      expect(mockPassageiroRepo.update).toHaveBeenCalledWith({ userId: 'user-1' }, { fcmToken: 'device-token-abc' });
+    });
+
+    it('lança NotFoundException quando o usuário não corresponde a motorista nem passageiro', async () => {
+      mockMotoristaRepo.update.mockResolvedValue({ affected: 0 });
+      mockPassageiroRepo.update.mockResolvedValue({ affected: 0 });
 
       await expect(service.registerPushToken('user-1', 'device-token-abc')).rejects.toThrow(NotFoundException);
     });

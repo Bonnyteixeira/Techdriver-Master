@@ -53,6 +53,8 @@ export class PassengerFavoritesService {
       address: dto.address,
       lat: dto.lat,
       lng: dto.lng,
+      categoria: dto.tipo === FavoritePlaceType.OUTRO ? (dto.categoria ?? null) : null,
+      observacoes: dto.observacoes?.trim() || null,
     }));
   }
 
@@ -65,7 +67,22 @@ export class PassengerFavoritesService {
   async update(userId: string, id: string, dto: UpdateFavoritePlaceDto): Promise<PassengerFavoritePlace> {
     const passageiro = await this.resolvePassageiro(userId);
     await this.findOwn(passageiro.id, id);
-    await this.repo.update(id, { ...dto, label: dto.label?.trim() || undefined });
+    await this.repo.update(id, {
+      ...dto,
+      label: dto.label?.trim() || undefined,
+      observacoes: dto.observacoes !== undefined ? (dto.observacoes.trim() || null) : undefined,
+    });
+    return this.findOwn(passageiro.id, id);
+  }
+
+  // "Utilizado N vezes" / "Última utilização" — chamado sempre que o
+  // favorito é escolhido como destino de uma solicitação (Favoritos ou
+  // sugestões de Solicitar Corrida), nunca só ao visualizar.
+  async registrarUso(userId: string, id: string): Promise<PassengerFavoritePlace> {
+    const passageiro = await this.resolvePassageiro(userId);
+    await this.findOwn(passageiro.id, id);
+    await this.repo.increment({ id }, 'usageCount', 1);
+    await this.repo.update(id, { lastUsedAt: new Date() });
     return this.findOwn(passageiro.id, id);
   }
 

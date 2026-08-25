@@ -21,6 +21,7 @@ const dict: Partial<Record<TranslationKey, string>> = {
   'menu.notificationSound': 'Notification sound',
   'menu.paymentMethods': 'Payout methods',
   'menu.complaint': 'File a complaint',
+  'menu.lostFound': 'Lost & found',
   'menu.about': 'About',
   'menu.deleteAccount': 'Delete account',
   'menu.logout': 'Log out',

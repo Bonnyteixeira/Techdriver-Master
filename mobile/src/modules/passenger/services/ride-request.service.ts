@@ -68,7 +68,10 @@ export const rideRequestService = {
   },
 
   // ─── Formas de pagamento (cadastradas no onboarding/Formas de Pagamento) ─
-  async getPaymentMethods(): Promise<{ aceitaDinheiro: boolean; pixKeys: unknown[]; cards: { id: string; brand: string | null; last4: string | null; isPrincipal: boolean }[] }> {
+  async getPaymentMethods(): Promise<{
+    aceitaDinheiro: boolean; metodoPagamentoPadrao: RidePaymentMethod | null;
+    pixKeys: unknown[]; cards: { id: string; brand: string | null; last4: string | null; isPrincipal: boolean }[];
+  }> {
     const { data } = await api.get(Endpoints.PASSENGER_PAYMENT_METHODS);
     return data.data;
   },

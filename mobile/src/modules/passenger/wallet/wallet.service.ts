@@ -1,6 +1,6 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
-import { WalletBalanceDto, WalletTransactionDto, WalletTopupDto } from './wallet.types';
+import { WalletBalanceDto, WalletTransactionDto, WalletTopupDto, WalletCouponDto } from './wallet.types';
 
 // Módulo Carteira — único lugar do app que sabe recarregar saldo. A tela de
 // Solicitar Corrida só lê saldo (rideRequestService.getWallet), nunca chama
@@ -20,6 +20,19 @@ export const walletService = {
   // (WebhooksService), nunca instantânea no app.
   async criarRecargaPix(amount: number): Promise<WalletTopupDto> {
     const { data } = await api.post(Endpoints.PASSENGER_WALLET_TOPUP_PIX, { amount });
+    return data.data;
+  },
+
+  async getCoupons(): Promise<WalletCouponDto[]> {
+    const { data } = await api.get(Endpoints.PASSENGER_WALLET_COUPONS);
+    return data.data;
+  },
+
+  // "Usar saldo automaticamente" — só a preferência (ver comentário em
+  // backend Passageiro.usarCarteiraAutomaticamente); não muda como a corrida
+  // é cobrada.
+  async setUsoAutomatico(ativo: boolean): Promise<{ usarCarteiraAutomaticamente: boolean }> {
+    const { data } = await api.patch(Endpoints.PASSENGER_WALLET_AUTO_USE, { ativo });
     return data.data;
   },
 };

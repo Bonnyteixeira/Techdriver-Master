@@ -1,6 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { ArrowRight, ChevronRight } from 'lucide-react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { ArrowRight, ChevronRight, Trash2 } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { RideCardData } from './history.types';
 
@@ -12,6 +12,7 @@ const fmtDataCurta = (iso: string | null) => (iso ? new Date(iso).toLocaleDateSt
 interface Props {
   ride: RideCardData;
   onPress: (id: string) => void;
+  onDelete: (id: string) => void;
 }
 
 // Linha de extrato (sem card pesado, sem borda, sem sombra) — mesma
@@ -20,15 +21,26 @@ interface Props {
 // inline), decisão combinada pra este módulo por serem menus/públicos
 // diferentes e o passageiro precisar de bem mais ações do que o extrato
 // somente-leitura do motorista.
-function RideCard({ ride, onPress }: Props) {
+function RideCard({ ride, onPress, onDelete }: Props) {
   const { colors } = useTheme();
   const s = createStyles(colors);
   const cancelada = ride.status === 'CANCELADA';
   const statusColor = cancelada ? colors.error : colors.success;
 
+  const confirmarExclusao = () => {
+    Alert.alert(
+      'Remover do histórico',
+      'Esta viagem vai sumir da sua lista. O registro continua disponível para fins financeiros e não pode ser desfeito por aqui.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Remover', style: 'destructive', onPress: () => onDelete(ride.id) },
+      ],
+    );
+  };
+
   return (
-    <TouchableOpacity activeOpacity={0.6} onPress={() => onPress(ride.id)} style={s.row}>
-      <View style={{ flex: 1 }}>
+    <View style={s.row}>
+      <TouchableOpacity activeOpacity={0.6} onPress={() => onPress(ride.id)} style={{ flex: 1 }}>
         <View style={s.topRow}>
           <Text style={s.dateText}>{fmtDataCurta(ride.dataReferencia)} · {ride.horaTexto}</Text>
           <View style={s.statusWrap}>
@@ -46,17 +58,26 @@ function RideCard({ ride, onPress }: Props) {
         <Text style={s.infoLine} numberOfLines={1}>
           {[ride.categoriaNome, ride.km].filter(Boolean).join('   ·   ')}
         </Text>
-      </View>
+      </TouchableOpacity>
 
       <View style={s.trailing}>
-        {cancelada ? (
-          <Text style={s.canceladaText}>Sem cobrança</Text>
-        ) : (
-          <Text style={s.valueText}>{fmtMoeda(ride.valorTotal)}</Text>
-        )}
-        <ChevronRight size={16} color={colors.authPlaceholder} />
+        <TouchableOpacity onPress={() => onPress(ride.id)} activeOpacity={0.6}>
+          {cancelada ? (
+            <Text style={s.canceladaText}>Sem cobrança</Text>
+          ) : (
+            <Text style={s.valueText}>{fmtMoeda(ride.valorTotal)}</Text>
+          )}
+        </TouchableOpacity>
+        <View style={s.trailingActions}>
+          <TouchableOpacity onPress={confirmarExclusao} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Trash2 size={14} color={colors.authPlaceholder} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => onPress(ride.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <ChevronRight size={16} color={colors.authPlaceholder} />
+          </TouchableOpacity>
+        </View>
       </View>
-    </TouchableOpacity>
+    </View>
   );
 }
 
@@ -76,8 +97,9 @@ function createStyles(c: ThemeColors) {
 
     infoLine: { fontSize: 11.5, color: c.authTextSecondary, marginTop: 6 },
 
-    trailing: { alignItems: 'flex-end', marginLeft: 12, gap: 4 },
+    trailing: { alignItems: 'flex-end', marginLeft: 12, gap: 6 },
     valueText: { fontSize: 15, fontWeight: '800', color: c.text, fontVariant: ['tabular-nums'] },
     canceladaText: { fontSize: 11, color: c.authPlaceholder, fontStyle: 'italic' },
+    trailingActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   });
 }

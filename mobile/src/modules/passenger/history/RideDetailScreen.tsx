@@ -95,8 +95,11 @@ export default function RideDetailScreen() {
   const handleReportarProblema = () => {
     if (!corrida) return;
     navigation.navigate(Routes.PASSENGER_COMPLAINTS, {
-      prefillAssunto: `Corrida de ${fmtDataCompleta(corrida.createdAt)}`,
-      prefillDescricao: `Referente à corrida #${rideId.slice(0, 8).toUpperCase()} (${corrida.origemEndereco} → ${corrida.destinoEndereco}): `,
+      // A reclamação agora liga de verdade à corrida (relacionadoTipo=CORRIDA
+      // no backend) em vez de só citar no texto — ver Etapa 2 (Corrida
+      // Relacionada) da tela.
+      prefillCorridaId: rideId,
+      prefillDescricao: `Referente à corrida de ${fmtDataCompleta(corrida.createdAt)} (${corrida.origemEndereco} → ${corrida.destinoEndereco}): `,
     });
   };
 

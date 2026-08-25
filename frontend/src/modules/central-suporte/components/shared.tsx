@@ -1,7 +1,7 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft, Star } from "lucide-react";
-import { IncidentStage, TicketPriority, TicketStatus } from "../../../services/support.service";
+import { IncidentStage, LostItemDeliveryMethod, LostItemDriverResponse, LostItemStage, TicketPriority, TicketStatus } from "../../../services/support.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
@@ -17,6 +17,8 @@ const TABS = [
   { label: "FAQ", to: "/central-suporte/faq" },
   { label: "Central de Ajuda do Motorista", to: "/central-suporte/central-ajuda-motorista" },
   { label: "Categorias de Reclamação", to: "/central-suporte/categorias-reclamacao" },
+  { label: "Objetos Perdidos", to: "/central-suporte/objetos-perdidos" },
+  { label: "Categorias de Objeto Perdido", to: "/central-suporte/categorias-objeto-perdido" },
   { label: "Relatórios", to: "/central-suporte/relatorios" },
   { label: "Auditoria", to: "/central-suporte/auditoria" },
 ];
@@ -146,6 +148,31 @@ const ETAPA_INCIDENTE_CFG: Record<IncidentStage, string> = {
 export const EtapaIncidenteBadge: React.FC<{ etapa: IncidentStage }> = ({ etapa }) => (
   <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${ETAPA_INCIDENTE_CFG[etapa]}`}>{ETAPA_INCIDENTE_LABEL[etapa]}</span>
 );
+
+export const ETAPA_OBJETO_PERDIDO_LABEL: Record<LostItemStage, string> = {
+  ABERTO: "Aberto", EM_ANALISE: "Em Análise", MOTORISTA_NOTIFICADO: "Motorista Notificado",
+  OBJETO_ENCONTRADO: "Objeto Encontrado", EM_DEVOLUCAO: "Em Devolução", CONCLUIDO: "Concluído", ENCERRADO: "Encerrado",
+};
+const ETAPA_OBJETO_PERDIDO_CFG: Record<LostItemStage, string> = {
+  ABERTO: "text-red-300 bg-red-500/10 border-red-800/40",
+  EM_ANALISE: "text-amber-300 bg-amber-500/10 border-amber-800/40",
+  MOTORISTA_NOTIFICADO: "text-sky-300 bg-sky-500/10 border-sky-800/40",
+  OBJETO_ENCONTRADO: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40",
+  EM_DEVOLUCAO: "text-purple-300 bg-purple-500/10 border-purple-800/40",
+  CONCLUIDO: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40",
+  ENCERRADO: "text-neutral-400 bg-neutral-800 border-neutral-700",
+};
+export const EtapaObjetoPerdidoBadge: React.FC<{ etapa: LostItemStage }> = ({ etapa }) => (
+  <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${ETAPA_OBJETO_PERDIDO_CFG[etapa]}`}>{ETAPA_OBJETO_PERDIDO_LABEL[etapa]}</span>
+);
+
+export const RESPOSTA_MOTORISTA_LABEL: Record<LostItemDriverResponse, string> = {
+  PENDENTE: "Aguardando resposta", OBJETO_ENCONTRADO: "Objeto encontrado", NAO_LOCALIZADO: "Não localizado",
+};
+
+export const METODO_ENTREGA_LABEL: Record<LostItemDeliveryMethod, string> = {
+  RETIRADA: "Retirada pessoal", ENTREGA: "Entrega",
+};
 
 /* ─── Estrelas de satisfação ─────────────────────────────────────────────── */
 

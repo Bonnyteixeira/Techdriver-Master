@@ -7,6 +7,7 @@ import { HelpFaqItem, HelpFaqStatus } from './entities/help-faq-item.entity';
 import { HelpArticleFavorite } from './entities/help-article-favorite.entity';
 import { HelpArticleFeedback } from './entities/help-article-feedback.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { CreateHelpCategoryDto, UpdateHelpCategoryDto } from './dto/help-category.dto';
 import { CreateHelpArticleDto, UpdateHelpArticleDto } from './dto/help-article.dto';
 import { CreateHelpFaqItemDto, UpdateHelpFaqItemDto } from './dto/help-faq-item.dto';
@@ -34,6 +35,7 @@ export class HelpArticlesService {
     @InjectRepository(HelpArticleFavorite) private readonly favoriteRepo: Repository<HelpArticleFavorite>,
     @InjectRepository(HelpArticleFeedback) private readonly feedbackRepo: Repository<HelpArticleFeedback>,
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
   ) {}
 
   /* ─────────────────────────── Admin — Categorias ──────────────────────── */
@@ -127,6 +129,14 @@ export class HelpArticlesService {
     return { id: motorista.id, tenantId: motorista.tenantId };
   }
 
+  // Mesma central de ajuda, agora reaproveitada pelo app passageiro
+  // (mobile/src/modules/shared/faq) — mesmo raciocínio de resolveMotorista.
+  async resolvePassageiro(userId: string): Promise<{ id: string; tenantId: string }> {
+    const passageiro = await this.passageiroRepo.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado');
+    return { id: passageiro.id, tenantId: passageiro.tenantId };
+  }
+
   private scopeArticles(tenantId: string) {
     return this.articleRepo.createQueryBuilder('a')
       .where('(a.tenant_id IS NULL OR a.tenant_id = :tenantId)', { tenantId })
@@ -218,6 +228,55 @@ export class HelpArticlesService {
 
   async listFavorites(motoristaId: string): Promise<HelpArticle[]> {
     const favoritos = await this.favoriteRepo.find({ where: { motoristaId }, order: { createdAt: 'DESC' } });
+    if (!favoritos.length) return [];
+    const ids = favoritos.map((f) => f.articleId);
+    const artigos = await this.articleRepo.find({ where: { id: In(ids) } });
+    const porId = new Map(artigos.map((a) => [a.id, a]));
+    return ids.map((id) => porId.get(id)).filter((a): a is HelpArticle => !!a && a.status === HelpArticleStatus.PUBLICADO);
+  }
+
+  /* ────────────────────── App Passageiro — interação ───────────────────── */
+  // Mesmas regras de negócio de cima (setFeedback/toggleFavorite/listFavorites/
+  // getArticleForDriver) — só troca a coluna de ator (passageiroId em vez de
+  // motoristaId). listCategoriesForDriver/listArticlesForDriver/popularForDriver/
+  // listFaqForDriver/search são puramente tenant-scoped (sem ator nenhum) e já
+  // são reaproveitadas como estão pelo controller do passageiro.
+
+  async getArticleForPassenger(id: string, tenantId: string, passageiroId: string): Promise<HelpArticle & { favorito: boolean }> {
+    const artigo = await this.scopeArticles(tenantId).andWhere('a.id = :id', { id }).getOne();
+    if (!artigo) throw new NotFoundException('Artigo não encontrado');
+    await this.articleRepo.increment({ id }, 'visualizacoesCount', 1);
+    const favorito = !!(await this.favoriteRepo.findOne({ where: { articleId: id, passageiroId } }));
+    return { ...artigo, visualizacoesCount: artigo.visualizacoesCount + 1, favorito };
+  }
+
+  async setFeedbackPassenger(articleId: string, tenantId: string, passageiroId: string, util: boolean): Promise<void> {
+    await this.assertArticleVisible(articleId, tenantId);
+    const existente = await this.feedbackRepo.findOne({ where: { articleId, passageiroId } });
+    if (existente && existente.util === util) return;
+    if (existente) {
+      await this.feedbackRepo.update(existente.id, { util });
+      await this.articleRepo.increment({ id: articleId }, util ? 'utilCount' : 'naoUtilCount', 1);
+      await this.articleRepo.decrement({ id: articleId }, util ? 'naoUtilCount' : 'utilCount', 1);
+    } else {
+      await this.feedbackRepo.save(this.feedbackRepo.create({ articleId, passageiroId, util }));
+      await this.articleRepo.increment({ id: articleId }, util ? 'utilCount' : 'naoUtilCount', 1);
+    }
+  }
+
+  async toggleFavoritePassenger(articleId: string, tenantId: string, passageiroId: string): Promise<{ favorito: boolean }> {
+    await this.assertArticleVisible(articleId, tenantId);
+    const existente = await this.favoriteRepo.findOne({ where: { articleId, passageiroId } });
+    if (existente) {
+      await this.favoriteRepo.delete(existente.id);
+      return { favorito: false };
+    }
+    await this.favoriteRepo.save(this.favoriteRepo.create({ articleId, passageiroId }));
+    return { favorito: true };
+  }
+
+  async listFavoritesPassenger(passageiroId: string): Promise<HelpArticle[]> {
+    const favoritos = await this.favoriteRepo.find({ where: { passageiroId }, order: { createdAt: 'DESC' } });
     if (!favoritos.length) return [];
     const ids = favoritos.map((f) => f.articleId);
     const artigos = await this.articleRepo.find({ where: { id: In(ids) } });

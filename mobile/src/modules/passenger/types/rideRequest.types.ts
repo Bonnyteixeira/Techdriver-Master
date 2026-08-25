@@ -88,4 +88,5 @@ export type RidePaymentMethod = 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'CA
 // '../wallet/wallet.types'.
 export interface WalletBalanceDto {
   wallet: { id: string; balance: number; balanceBlocked: number };
+  usarCarteiraAutomaticamente: boolean;
 }

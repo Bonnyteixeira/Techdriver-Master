@@ -89,4 +89,15 @@ export const secureStorage = {
   async setAutoLockMinutes(minutes: number): Promise<void> {
     await SecureStore.setItemAsync(StorageKeys.AUTO_LOCK_MINUTES, String(minutes));
   },
+
+  // "Confirmar pagamento com biometria" (Tela Forma de Pagamento) — padrão
+  // false (só passa a exigir depois que o passageiro ativa explicitamente).
+  async getConfirmPaymentWithBiometrics(): Promise<boolean> {
+    return (await SecureStore.getItemAsync(StorageKeys.CONFIRM_PAYMENT_WITH_BIOMETRICS)) === 'true';
+  },
+
+  async setConfirmPaymentWithBiometrics(enabled: boolean): Promise<void> {
+    if (enabled) await SecureStore.setItemAsync(StorageKeys.CONFIRM_PAYMENT_WITH_BIOMETRICS, 'true');
+    else await SecureStore.deleteItemAsync(StorageKeys.CONFIRM_PAYMENT_WITH_BIOMETRICS);
+  },
 };

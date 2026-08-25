@@ -1415,7 +1415,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await expect(service.findMinhasComoPassageiro('user-x', {}, 1, 20)).rejects.toThrow(ForbiddenException);
     });
 
-    it('escopa a query pelo tenant/passageiro resolvidos do JWT e enriquece o resultado', async () => {
+    it('escopa a query pelo tenant/passageiro resolvidos do JWT, exclui ocultadas e enriquece o resultado', async () => {
       mockOcupadosQB.getCount.mockResolvedValueOnce(1);
       mockOcupadosQB.getMany.mockResolvedValueOnce([makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'mot-1' })]);
       mockMotoristasRepo.find.mockResolvedValueOnce([{ id: 'mot-1', name: 'João Motorista' }]);
@@ -1424,6 +1424,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       expect(mockOcupadosQB.where).toHaveBeenCalledWith('c.tenant_id = :tenantId', { tenantId: 'tenant-A' });
       expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.passageiro_id = :passageiroId', { passageiroId: 'pass-1' });
+      expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.hidden_by_passenger_at IS NULL');
       expect(result.data[0].motoristaNome).toBe('João Motorista');
       expect(result.data[0].avaliadoPeloPassageiro).toBe(false);
       expect(result.meta.total).toBe(1);
@@ -1444,6 +1445,25 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       const resumo = await service.getResumoFiltradoComoPassageiro('user-passenger-1', {});
       expect(resumo).toEqual({ corridas: 3, valorGasto: 150, km: 42.5 });
       expect((resumo as any).tempoOnlineMinutos).toBeUndefined();
+    });
+
+    describe('ocultarComoPassageiro — "excluir do histórico" (soft-hide)', () => {
+      it('rejeita corrida inexistente', async () => {
+        mockCorridasRepo.findOne.mockResolvedValueOnce(null);
+        await expect(service.ocultarComoPassageiro('user-passenger-1', 'corrida-x')).rejects.toThrow(NotFoundException);
+      });
+
+      it('rejeita corrida que não pertence ao passageiro autenticado', async () => {
+        mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.FINALIZADA, { passageiroId: 'outro-passageiro' }));
+        await expect(service.ocultarComoPassageiro('user-passenger-1', 'corrida-1')).rejects.toThrow(ForbiddenException);
+        expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+      });
+
+      it('marca hiddenByPassengerAt sem apagar o registro real', async () => {
+        mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.FINALIZADA, { passageiroId: 'pass-1' }));
+        await service.ocultarComoPassageiro('user-passenger-1', 'corrida-1');
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', { hiddenByPassengerAt: expect.any(Date) });
+      });
     });
   });
 });

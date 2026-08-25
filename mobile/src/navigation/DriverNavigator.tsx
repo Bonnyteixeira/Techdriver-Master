@@ -40,6 +40,8 @@ export default function DriverNavigator() {
       <Stack.Screen name={Routes.DRIVER_LANGUAGE} getComponent={() => require('@modules/shared/language/LanguageScreen').default} />
       <Stack.Screen name={Routes.DRIVER_COMPLAINTS} getComponent={() => require('@modules/driver/complaints/ComplaintsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_COMPLAINT_DETAIL} getComponent={() => require('@modules/driver/complaints/ComplaintDetailScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_LOST_ITEMS} getComponent={() => require('@modules/driver/lost-found/DriverLostItemsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_LOST_ITEM_DETAIL} getComponent={() => require('@modules/driver/lost-found/DriverLostItemDetailScreen').default} />
       <Stack.Screen name={Routes.DRIVER_ABOUT} getComponent={() => require('@modules/driver/about/AboutScreen').default} />
       <Stack.Screen name={Routes.DRIVER_ABOUT_POLICY} getComponent={() => require('@modules/driver/about/LegalDocumentScreen').default} />
       {/* Informações do Veículo — Central de Consulta/Documentação real, tudo

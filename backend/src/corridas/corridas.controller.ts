@@ -418,6 +418,17 @@ export class CorridasController {
     return { success: true, message: 'Corrida finalizada', data };
   }
 
+  // "Excluir do histórico" (Histórico do Passageiro) — soft-hide, nunca
+  // apaga a corrida de verdade (continua intacta pro financeiro/motorista/
+  // auditoria, ver hiddenByPassengerAt na entidade).
+  @Patch(':id/ocultar-historico')
+  @Roles(Role.PASSENGER)
+  @ApiOperation({ summary: 'Passageiro remove a corrida da PRÓPRIA listagem de histórico (soft-hide, nunca apaga o registro real)' })
+  async ocultarHistorico(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    await this.corrService.ocultarComoPassageiro(user.sub, id);
+    return { success: true, message: 'Corrida removida do seu histórico' };
+  }
+
   @Patch(':id/cancelar')
   @ApiOperation({ summary: 'Cancelar corrida' })
   async cancelar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelarCorridaDto) {

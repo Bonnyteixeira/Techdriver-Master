@@ -3,8 +3,11 @@ import api from './api';
 export type TicketCategory = 'OPERACIONAL' | 'FINANCEIRO' | 'TECNICO' | 'JURIDICO' | 'MARKETING' | 'OUTRO';
 export type TicketPriority = 'BAIXA' | 'MEDIA' | 'ALTA' | 'URGENTE' | 'CRITICA';
 export type TicketStatus = 'ABERTO' | 'EM_ATENDIMENTO' | 'AGUARDANDO_CLIENTE' | 'RESOLVIDO' | 'FECHADO';
-export type TicketTipo = 'CHAMADO' | 'SOLICITACAO' | 'INCIDENTE';
+export type TicketTipo = 'CHAMADO' | 'SOLICITACAO' | 'INCIDENTE' | 'OBJETO_PERDIDO';
 export type IncidentStage = 'ABERTO' | 'INVESTIGANDO' | 'CORRIGINDO' | 'MONITORANDO' | 'RESOLVIDO';
+export type LostItemStage = 'ABERTO' | 'EM_ANALISE' | 'MOTORISTA_NOTIFICADO' | 'OBJETO_ENCONTRADO' | 'EM_DEVOLUCAO' | 'CONCLUIDO' | 'ENCERRADO';
+export type LostItemDriverResponse = 'PENDENTE' | 'OBJETO_ENCONTRADO' | 'NAO_LOCALIZADO';
+export type LostItemDeliveryMethod = 'RETIRADA' | 'ENTREGA';
 export type RelacionadoTipo = 'MOTORISTA' | 'PASSAGEIRO' | 'CORRIDA' | 'FRANQUIA' | 'FUNCIONARIO' | 'MODULO';
 
 export interface SupportTicket {
@@ -26,6 +29,10 @@ export interface SupportTicket {
   relacionadoTipo?: RelacionadoTipo | null;
   relacionadoId?: string;
   incidentStage?: IncidentStage | null;
+  lostItemStage?: LostItemStage | null;
+  lostItemDriverResponse?: LostItemDriverResponse | null;
+  lostItemDeliveryMethod?: LostItemDeliveryMethod | null;
+  lostItemDeliveryFeeCents?: number | null;
   satisfactionRating?: number | null;
   satisfactionComment?: string;
   createdAt: string;
@@ -144,5 +151,35 @@ export const complaintCategoriesService = {
   },
   async remove(id: string): Promise<void> {
     await api.delete(`/support/complaint-categories/${id}`);
+  },
+};
+
+/* ─── Categorias de Objeto Perdido (tela "Objetos Perdidos", app passageiro) ─ */
+
+export interface LostItemCategory {
+  id: string;
+  tenantId: string | null;
+  nome: string;
+  ativo: boolean;
+  ordem: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const lostItemCategoriesService = {
+  async list(tenantId?: string | null): Promise<LostItemCategory[]> {
+    const { data } = await api.get('/support/lost-item-categories', tenantId ? { params: { tenantId } } : undefined);
+    return data.data ?? [];
+  },
+  async create(payload: { nome: string; ordem?: number }, tenantId?: string | null): Promise<LostItemCategory> {
+    const { data } = await api.post('/support/lost-item-categories', payload, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
+  },
+  async update(id: string, payload: Partial<Pick<LostItemCategory, 'nome' | 'ativo' | 'ordem'>>): Promise<LostItemCategory> {
+    const { data } = await api.patch(`/support/lost-item-categories/${id}`, payload);
+    return data.data;
+  },
+  async remove(id: string): Promise<void> {
+    await api.delete(`/support/lost-item-categories/${id}`);
   },
 };

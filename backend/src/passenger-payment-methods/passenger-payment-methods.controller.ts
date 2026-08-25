@@ -6,6 +6,7 @@ import { CreatePassengerPixKeyDto } from './dto/create-passenger-pix-key.dto';
 import { UpdatePassengerPixKeyDto } from './dto/update-passenger-pix-key.dto';
 import { UpdateCashPreferenceDto } from './dto/update-cash-preference.dto';
 import { TokenizeCardDto } from './dto/tokenize-card.dto';
+import { UpdateDefaultPaymentMethodDto } from './dto/update-default-payment-method.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -36,6 +37,13 @@ export class PassengerPaymentMethodsController {
   @ApiOperation({ summary: 'Liga/desliga "aceito pagar em dinheiro" — PATCH /passengers/me/cash' })
   async setCashPreference(@CurrentUser() user: { sub: string }, @Body() dto: UpdateCashPreferenceDto) {
     const data = await this.svc.setCashPreference(user.sub, dto.aceitaDinheiro);
+    return { success: true, data };
+  }
+
+  @Patch('default-payment-method')
+  @ApiOperation({ summary: 'Define o método usado por padrão em toda solicitação de corrida — PATCH /passengers/me/default-payment-method' })
+  async setDefaultPaymentMethod(@CurrentUser() user: { sub: string }, @Body() dto: UpdateDefaultPaymentMethodDto) {
+    const data = await this.svc.setMetodoPagamentoPadrao(user.sub, dto.metodo);
     return { success: true, data };
   }
 

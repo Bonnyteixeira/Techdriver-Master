@@ -59,6 +59,7 @@ export const Routes = {
   PASSENGER_PAYMENTS: 'PassengerPayments',
   PASSENGER_REFERRALS: 'PassengerReferrals',
   PASSENGER_FAVORITES: 'PassengerFavorites',
+  PASSENGER_FAVORITE_DETAIL: 'PassengerFavoriteDetail',
   PASSENGER_FAQ: 'PassengerFAQ',
   PASSENGER_FAQ_ARTICLE: 'PassengerFAQArticle',
   PASSENGER_FAQ_FAVORITES: 'PassengerFAQFavorites',
@@ -68,7 +69,9 @@ export const Routes = {
   PASSENGER_SOS_HISTORY: 'PassengerSOSHistory',
   PASSENGER_LANGUAGE: 'PassengerLanguage',
   PASSENGER_COMPLAINTS: 'PassengerComplaints',
+  PASSENGER_COMPLAINT_DETAIL: 'PassengerComplaintDetail',
   PASSENGER_LOST_FOUND: 'PassengerLostFound',
+  PASSENGER_LOST_ITEM_DETAIL: 'PassengerLostItemDetail',
   PASSENGER_CITY_CENTER: 'PassengerCityCenter',
   PASSENGER_ABOUT: 'PassengerAbout',
 
@@ -100,6 +103,8 @@ export const Routes = {
   DRIVER_LANGUAGE: 'DriverLanguage',
   DRIVER_COMPLAINTS: 'DriverComplaints',
   DRIVER_COMPLAINT_DETAIL: 'DriverComplaintDetail',
+  DRIVER_LOST_ITEMS: 'DriverLostItems',
+  DRIVER_LOST_ITEM_DETAIL: 'DriverLostItemDetail',
   DRIVER_ABOUT: 'DriverAbout',
   // Leitura de um termo/política vigente aberto a partir da tela Sobre.
   DRIVER_ABOUT_POLICY: 'DriverAboutPolicy',

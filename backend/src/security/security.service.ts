@@ -10,8 +10,10 @@ import { SecurityPanicEvent, PanicStatus } from './entities/security-panic-event
 import { SecurityRiskArea } from './entities/security-risk-area.entity';
 import { SecurityRule } from './entities/security-rule.entity';
 import { DriverEmergencyContact } from './entities/driver-emergency-contact.entity';
+import { PassengerEmergencyContact } from './entities/passenger-emergency-contact.entity';
 import { SecurityTip } from './entities/security-tip.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EventsGateway } from '../events/events.gateway';
@@ -45,8 +47,10 @@ export class SecurityService {
     @InjectRepository(SecurityRiskArea) private readonly riskAreaRepo: Repository<SecurityRiskArea>,
     @InjectRepository(SecurityRule) private readonly ruleRepo: Repository<SecurityRule>,
     @InjectRepository(DriverEmergencyContact) private readonly contactRepo: Repository<DriverEmergencyContact>,
+    @InjectRepository(PassengerEmergencyContact) private readonly passengerContactRepo: Repository<PassengerEmergencyContact>,
     @InjectRepository(SecurityTip) private readonly tipRepo: Repository<SecurityTip>,
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
     @InjectRepository(Corrida) private readonly corridaRepo: Repository<Corrida>,
     private readonly auditLogsService: AuditLogsService,
     private readonly eventsGateway: EventsGateway,
@@ -196,7 +200,7 @@ export class SecurityService {
     await this.panicRepo.update(id, { status: PanicStatus.RECONHECIDO, reconhecidoPor: userId ?? null, reconhecidoEm: new Date() });
     await this.audit(atual.tenantId, userId, 'SECURITY_PANICO_RECONHECIDO', id);
     this.eventsGateway.broadcastToTenant(atual.tenantId, 'sos.updated', { ...atual, status: PanicStatus.RECONHECIDO });
-    await this.notifyMotoristaPanicStatus(atual.motoristaId, atual.tenantId, 'Central notificada', 'Um operador foi designado para o seu chamado de emergência.');
+    await this.notifyPanicActorStatus(atual, 'Central notificada', 'Um operador foi designado para o seu chamado de emergência.');
     return this.panicRepo.findOne({ where: { id } }) as Promise<SecurityPanicEvent>;
   }
 
@@ -207,14 +211,27 @@ export class SecurityService {
     await this.panicRepo.update(id, { status: PanicStatus.ENCERRADO });
     await this.audit(atual.tenantId, userId, 'SECURITY_PANICO_ENCERRADO', id);
     this.eventsGateway.broadcastToTenant(atual.tenantId, 'sos.updated', { ...atual, status: PanicStatus.ENCERRADO });
-    await this.notifyMotoristaPanicStatus(atual.motoristaId, atual.tenantId, 'Emergência finalizada', 'Seu chamado de emergência foi encerrado pela Central.');
+    await this.notifyPanicActorStatus(atual, 'Emergência finalizada', 'Seu chamado de emergência foi encerrado pela Central.');
     return this.panicRepo.findOne({ where: { id } }) as Promise<SecurityPanicEvent>;
   }
 
-  private async notifyMotoristaPanicStatus(motoristaId: string, tenantId: string, title: string, body: string): Promise<void> {
-    const motorista = await this.motoristaRepo.findOne({ where: { id: motoristaId } });
-    if (!motorista?.userId) return;
-    await this.notificationsService.sendPush(motorista.userId, tenantId, title, body, motorista.fcmToken ?? undefined, { type: 'SOS' });
+  // Evento de pânico agora pode ter sido acionado por motorista OU passageiro
+  // (ver migration AddPassageiroToSecurityPanicEvents1700000096000) — nunca os
+  // dois, então só um dos dois branches roda.
+  private async notifyPanicActorStatus(evento: SecurityPanicEvent, title: string, body: string): Promise<void> {
+    if (evento.motoristaId) {
+      const motorista = await this.motoristaRepo.findOne({ where: { id: evento.motoristaId } });
+      if (motorista?.userId) {
+        await this.notificationsService.sendPush(motorista.userId, evento.tenantId, title, body, motorista.fcmToken ?? undefined, { type: 'SOS' });
+      }
+      return;
+    }
+    if (evento.passageiroId) {
+      const passageiro = await this.passageiroRepo.findOne({ where: { id: evento.passageiroId } });
+      if (passageiro?.userId) {
+        await this.notificationsService.sendPush(passageiro.userId, evento.tenantId, title, body, passageiro.fcmToken ?? undefined, { type: 'SOS' });
+      }
+    }
   }
 
   /* ═══════════════════════ Central SOS — App Motorista ═══════════════════ */
@@ -385,6 +402,140 @@ export class SecurityService {
     const motorista = await this.resolveMotorista(userId);
     return this.tipRepo.createQueryBuilder('t')
       .where('(t.tenant_id IS NULL OR t.tenant_id = :tenantId)', { tenantId: motorista.tenantId })
+      .andWhere('t.ativo = true')
+      .orderBy('t.ordem', 'ASC')
+      .getMany();
+  }
+
+  /* ═══════════════════════ Central SOS — App Passageiro ══════════════════ */
+  // Mesmas regras de negócio de cima (BR-SOS-001/002/003/004/012/013) — a
+  // Central SOS agora é reaproveitada 1:1 pelo app passageiro
+  // (mobile/src/modules/shared/sos). Nunca confia em passageiroId/tenantId
+  // vindos do corpo da requisição, mesmo raciocínio de resolveMotorista acima.
+
+  private async resolvePassageiro(userId: string): Promise<Passageiro> {
+    const passageiro = await this.passageiroRepo.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado');
+    return passageiro;
+  }
+
+  private async findCorridaAtivaIdPassageiro(passageiroId: string, tenantId: string): Promise<string | null> {
+    const corrida = await this.corridaRepo.createQueryBuilder('c')
+      .where('c.passageiro_id = :passageiroId', { passageiroId })
+      .andWhere('c.tenant_id = :tenantId', { tenantId })
+      .andWhere('c.status IN (:...status)', { status: CORRIDA_STATUS_ATIVOS })
+      .orderBy('c.updated_at', 'DESC')
+      .getOne();
+    return corrida?.id ?? null;
+  }
+
+  async triggerPanicSelfPassenger(userId: string, lat: number, lng: number, observacoes?: string): Promise<SecurityPanicEvent> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const corridaId = await this.findCorridaAtivaIdPassageiro(passageiro.id, passageiro.tenantId);
+    const evento = await this.triggerPanic(passageiro.tenantId, {
+      passageiroId: passageiro.id,
+      passageiroNome: passageiro.name,
+      corridaId,
+      lat,
+      lng,
+      dataHora: new Date(),
+      observacoes: observacoes ?? null,
+    } as Partial<SecurityPanicEvent>);
+    await this.notificationsService.create(userId, passageiro.tenantId, 'SOS acionado', 'Sua emergência foi enviada para a Central Operacional. Aguarde contato.', undefined, evento.id, 'sos_panic', 'TechDriver Segurança');
+    return evento;
+  }
+
+  async updatePanicLocationPassenger(userId: string, panicId: string, lat: number, lng: number): Promise<{ status: PanicStatus }> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const evento = await this.panicRepo.findOne({ where: { id: panicId, passageiroId: passageiro.id } });
+    if (!evento) throw new NotFoundException('Evento SOS não encontrado');
+    if (evento.status === PanicStatus.ATIVO) {
+      await this.panicRepo.update(panicId, { lat, lng });
+      this.eventsGateway.broadcastToTenant(passageiro.tenantId, 'sos.location', { id: panicId, passageiroId: passageiro.id, lat, lng });
+    }
+    return { status: evento.status };
+  }
+
+  async myActivePanicPassenger(userId: string): Promise<SecurityPanicEvent | null> {
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.panicRepo.findOne({ where: { passageiroId: passageiro.id, status: PanicStatus.ATIVO } })
+      ?? this.panicRepo.findOne({ where: { passageiroId: passageiro.id, status: PanicStatus.RECONHECIDO } });
+  }
+
+  async myPanicHistoryPassenger(userId: string): Promise<SecurityPanicEvent[]> {
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.panicRepo.find({ where: { passageiroId: passageiro.id }, order: { dataHora: 'DESC' } });
+  }
+
+  async createOccurrenceSelfPassenger(userId: string, dto: {
+    tipo: SecurityOccurrence['tipo']; descricao: string; lat?: number; lng?: number;
+    anexos?: Partial<SecurityOccurrence['anexos']>;
+  }): Promise<SecurityOccurrence> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const corridaId = await this.findCorridaAtivaIdPassageiro(passageiro.id, passageiro.tenantId);
+    const corrida = corridaId ? await this.corridaRepo.findOne({ where: { id: corridaId } }) : null;
+    const agora = new Date();
+    return this.createOccurrence(passageiro.tenantId, {
+      tipo: dto.tipo,
+      data: agora.toISOString().slice(0, 10),
+      hora: agora.toTimeString().slice(0, 5),
+      passageiroId: passageiro.id,
+      corridaId,
+      motoristaId: corrida?.motoristaId ?? null,
+      lat: dto.lat ?? null,
+      lng: dto.lng ?? null,
+      descricao: dto.descricao,
+      anexos: { fotos: [], audios: [], documentos: [], videos: [], boletimOcorrencia: null, ...dto.anexos },
+    }, userId);
+  }
+
+  async listMyOccurrencesPassenger(userId: string): Promise<SecurityOccurrence[]> {
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.occurrenceRepo.find({ where: { passageiroId: passageiro.id }, order: { createdAt: 'DESC' } });
+  }
+
+  async listContactsPassenger(userId: string): Promise<PassengerEmergencyContact[]> {
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.passengerContactRepo.find({ where: { passageiroId: passageiro.id }, order: { createdAt: 'ASC' } });
+  }
+
+  async createContactPassenger(userId: string, dto: { nome: string; parentesco: string; telefone: string }): Promise<PassengerEmergencyContact> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const regras = await this.getRules(passageiro.tenantId);
+    const atuais = await this.passengerContactRepo.count({ where: { passageiroId: passageiro.id } });
+    if (atuais >= regras.sosMaxContatosEmergencia) {
+      throw new BadRequestException(`Limite de ${regras.sosMaxContatosEmergencia} contato(s) de emergência atingido.`);
+    }
+    return this.passengerContactRepo.save(this.passengerContactRepo.create({ ...dto, passageiroId: passageiro.id }));
+  }
+
+  async updateContactPassenger(userId: string, id: string, dto: Partial<{ nome: string; parentesco: string; telefone: string }>): Promise<PassengerEmergencyContact> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const atual = await this.passengerContactRepo.findOne({ where: { id } });
+    if (!atual) throw new NotFoundException('Contato não encontrado');
+    if (atual.passageiroId !== passageiro.id) throw new ForbiddenException('Acesso negado a contato de outro passageiro');
+    await this.passengerContactRepo.update(id, dto);
+    return this.passengerContactRepo.findOne({ where: { id } }) as Promise<PassengerEmergencyContact>;
+  }
+
+  async removeContactPassenger(userId: string, id: string): Promise<void> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const atual = await this.passengerContactRepo.findOne({ where: { id } });
+    if (!atual) throw new NotFoundException('Contato não encontrado');
+    if (atual.passageiroId !== passageiro.id) throw new ForbiddenException('Acesso negado a contato de outro passageiro');
+    await this.passengerContactRepo.delete(id);
+  }
+
+  async getSosConfigForPassenger(userId: string): Promise<{ telefoneCentral: string | null; whatsappCentral: string | null; maxContatosEmergencia: number }> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const regras = await this.getRules(passageiro.tenantId);
+    return { telefoneCentral: regras.sosTelefoneCentral, whatsappCentral: regras.sosWhatsappCentral, maxContatosEmergencia: regras.sosMaxContatosEmergencia };
+  }
+
+  async listTipsForPassenger(userId: string): Promise<SecurityTip[]> {
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.tipRepo.createQueryBuilder('t')
+      .where('(t.tenant_id IS NULL OR t.tenant_id = :tenantId)', { tenantId: passageiro.tenantId })
       .andWhere('t.ativo = true')
       .orderBy('t.ordem', 'ASC')
       .getMany();

@@ -10,6 +10,10 @@ export class CreateComplaintDto {
   @ApiProperty() @IsString() descricao: string;
   @ApiPropertyOptional({ enum: ['BAIXA', 'MEDIA', 'ALTA'] }) @IsOptional() @IsIn(['BAIXA', 'MEDIA', 'ALTA']) prioridade?: 'BAIXA' | 'MEDIA' | 'ALTA';
   @ApiPropertyOptional({ type: [String] }) @IsOptional() anexos?: string[];
+  // "Corrida Relacionada" (Fazer uma Reclamação) — opcional; quando vem,
+  // o service confere posse (nunca confia sem checar) e marca
+  // relacionadoTipo=CORRIDA em vez do fallback MOTORISTA/PASSAGEIRO.
+  @ApiPropertyOptional() @IsOptional() @IsUUID() corridaId?: string;
 }
 
 export class AddComplaintMessageDto {

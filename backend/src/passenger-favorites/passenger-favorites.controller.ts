@@ -46,4 +46,11 @@ export class PassengerFavoritesController {
     await this.svc.remove(user.sub, id);
     return { success: true };
   }
+
+  @Patch(':id/usar')
+  @ApiOperation({ summary: 'Registra o uso do favorito (incrementa contador e marca última utilização) — PATCH /passengers/me/favorite-places/:id/usar' })
+  async usar(@CurrentUser() user: { sub: string }, @Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.svc.registrarUso(user.sub, id);
+    return { success: true, data };
+  }
 }

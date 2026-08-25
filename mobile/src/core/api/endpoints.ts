@@ -43,6 +43,7 @@ export const Endpoints = {
   PASSENGER_WALLET_AUTO_USE: '/passengers/me/wallet/auto-use',
   PASSENGER_WALLET_COUPONS: '/passengers/me/wallet/coupons',
   PASSENGER_CASH_PREFERENCE: '/passengers/me/cash',
+  PASSENGER_DEFAULT_PAYMENT_METHOD: '/passengers/me/default-payment-method',
   PASSENGER_PIX_KEYS: '/passengers/me/pix-keys',
   PASSENGER_PIX_KEY_BY_ID: (id: string) => `/passengers/me/pix-keys/${id}`,
   PASSENGER_PIX_KEY_PRINCIPAL: (id: string) => `/passengers/me/pix-keys/${id}/principal`,
@@ -113,6 +114,7 @@ export const Endpoints = {
   PASSENGER_AVAILABLE_SERVICES: '/passengers/me/available-services',
   PASSENGER_FAVORITE_PLACES: '/passengers/me/favorite-places',
   PASSENGER_FAVORITE_PLACE_BY_ID: (id: string) => `/passengers/me/favorite-places/${id}`,
+  PASSENGER_FAVORITE_PLACE_USAR: (id: string) => `/passengers/me/favorite-places/${id}/usar`,
   PASSENGER_RECENT_DESTINATIONS: '/passengers/me/recent-destinations',
   CUPOM_VALIDAR: '/cupons/validar',
   TRACKING_REVERSE_GEOCODE: '/tracking/reverse-geocode',
@@ -167,6 +169,9 @@ export const Endpoints = {
   CORRIDA_INICIAR: (id: string) => `/corridas/${id}/iniciar`,
   CORRIDA_FINALIZAR: (id: string) => `/corridas/${id}/finalizar`,
   CORRIDA_CANCELAR: (id: string) => `/corridas/${id}/cancelar`,
+  // Histórico do Passageiro — "excluir" é soft-hide (some só da PRÓPRIA
+  // listagem, nunca apaga o registro real — ver corridas.service.ts).
+  CORRIDA_OCULTAR_HISTORICO: (id: string) => `/corridas/${id}/ocultar-historico`,
   CORRIDA_AVALIAR: (id: string) => `/corridas/${id}/avaliar`,
   // Dinâmica de paradas — sub-estado de EM_ANDAMENTO (ver corrida.entity.ts)
   CORRIDA_PARADA_CHEGAR: (id: string, index: number) => `/corridas/${id}/paradas/${index}/chegar`,
@@ -268,6 +273,23 @@ export const Endpoints = {
   PASSENGER_COMPLAINTS: '/passengers/me/complaints',
   PASSENGER_COMPLAINT_BY_ID: (id: string) => `/passengers/me/complaints/${id}`,
   PASSENGER_COMPLAINT_MESSAGES: (id: string) => `/passengers/me/complaints/${id}/messages`,
+
+  // Objetos Perdidos — App Passageiro (ver
+  // backend/src/support/support-passenger.controller.ts, mesmo motor de
+  // tickets, tipo=OBJETO_PERDIDO)
+  PASSENGER_LOST_ITEM_CATEGORIES: '/passengers/me/lost-item-categories',
+  PASSENGER_LOST_ITEMS: '/passengers/me/lost-items',
+  PASSENGER_LOST_ITEM_BY_ID: (id: string) => `/passengers/me/lost-items/${id}`,
+  PASSENGER_LOST_ITEM_MESSAGES: (id: string) => `/passengers/me/lost-items/${id}/messages`,
+  PASSENGER_LOST_ITEM_DELIVERY: (id: string) => `/passengers/me/lost-items/${id}/entrega`,
+
+  // Objetos Perdidos — App Motorista (notificação quando um passageiro
+  // registra um objeto esquecido numa corrida deste motorista, ver
+  // backend/src/support/support-driver.controller.ts)
+  DRIVER_LOST_ITEMS: '/motoristas/me/lost-items',
+  DRIVER_LOST_ITEM_BY_ID: (id: string) => `/motoristas/me/lost-items/${id}`,
+  DRIVER_LOST_ITEM_RESPOND: (id: string) => `/motoristas/me/lost-items/${id}/responder`,
+  DRIVER_LOST_ITEM_MESSAGES: (id: string) => `/motoristas/me/lost-items/${id}/messages`,
 
   // Avaliações (backend real — ver backend/src/ratings/ratings.controller.ts)
   RATINGS: '/ratings',

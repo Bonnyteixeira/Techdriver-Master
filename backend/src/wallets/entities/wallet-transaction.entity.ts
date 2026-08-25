@@ -13,6 +13,11 @@ export enum TransactionType {
   // Usado pelo Centro de Indicações (backend/src/referrals) para creditar
   // bonificação de indicação na Carteira do motorista.
   BONUS = 'BONUS',
+  // Motor de Cashback da Carteira do Passageiro (backend/src/marketing —
+  // MarketingService.aplicarCashbackSeElegivel, chamado por
+  // CorridasService.finalizar()). Novo valor real no enum do Postgres — ver
+  // migration AddCashbackWalletSupport1700000098000 (ALTER TYPE ADD VALUE).
+  CASHBACK = 'CASHBACK',
 }
 
 export enum TransactionStatus {

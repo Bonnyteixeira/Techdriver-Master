@@ -1,7 +1,8 @@
-import { Controller, Get, Post, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SupportService } from './support.service';
 import { CreateComplaintDto, AddComplaintMessageDto } from './dto/create-complaint.dto';
+import { RespondLostItemDto } from './dto/respond-lost-item.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -52,6 +53,36 @@ export class SupportDriverController {
   @ApiOperation({ summary: 'Complementar informações — só enquanto a reclamação não está encerrada' })
   async addMessage(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddComplaintMessageDto, @CurrentUser('sub') userId: string) {
     const data = await this.svc.addMyComplaintMessage(userId, id, dto);
+    return { success: true, data };
+  }
+
+  // ─── Objetos Perdidos (notificação quando um passageiro registra um objeto
+  // esquecido numa corrida deste motorista) ─────────────────────────────────
+  @Get('lost-items')
+  @ApiOperation({ summary: 'Protocolos de objeto perdido relacionados às próprias corridas' })
+  async lostItems(@CurrentUser('sub') userId: string) {
+    const data = await this.svc.listLostItemsForDriver(userId);
+    return { success: true, data };
+  }
+
+  @Get('lost-items/:id')
+  @ApiOperation({ summary: 'Detalhe do protocolo de objeto perdido — inclui timeline de mensagens' })
+  async lostItemDetail(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.getLostItemForDriver(userId, id);
+    return { success: true, data };
+  }
+
+  @Patch('lost-items/:id/responder')
+  @ApiOperation({ summary: 'Motorista responde se localizou o objeto perdido — só pode responder uma vez' })
+  async respondLostItem(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RespondLostItemDto, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.respondLostItem(userId, id, dto.resposta);
+    return { success: true, data };
+  }
+
+  @Post('lost-items/:id/messages')
+  @ApiOperation({ summary: 'Complementar informações sobre o objeto perdido — só enquanto o protocolo não está encerrado' })
+  async addLostItemMessage(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddComplaintMessageDto, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.addLostItemMessageForDriver(userId, id, dto);
     return { success: true, data };
   }
 }

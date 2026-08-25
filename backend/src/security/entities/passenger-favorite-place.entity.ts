@@ -6,6 +6,17 @@ export enum FavoritePlaceType {
   OUTRO = 'OUTRO',
 }
 
+// Só relevante quando tipo=OUTRO — CASA/TRABALHO já são a própria
+// categoria, não escolhem uma destas. Preparado pra virar customizável por
+// tenant no futuro (hoje é um enum fixo, ver Tela Favoritos, "Categorias").
+export enum FavoritePlaceCategoria {
+  FAMILIA = 'FAMILIA',
+  LAZER = 'LAZER',
+  COMPRAS = 'COMPRAS',
+  SAUDE = 'SAUDE',
+  OUTROS = 'OUTROS',
+}
+
 // Endereços favoritos do passageiro (tela de Solicitar Corrida — "Casa" /
 // "Trabalho" / "Favoritos") — precisa vir do backend, nunca só local (a
 // versão antiga de FavoritesScreen.tsx era 100% mock, dado se perdia ao
@@ -38,6 +49,22 @@ export class PassengerFavoritePlace {
 
   @Column({ type: 'decimal', precision: 10, scale: 7 })
   lng: number;
+
+  @Column({ type: 'enum', enum: FavoritePlaceCategoria, nullable: true })
+  categoria: FavoritePlaceCategoria | null;
+
+  @Column({ type: 'text', nullable: true })
+  observacoes: string | null;
+
+  // "Utilizado N vezes" / "Última utilização" na Tela Favoritos —
+  // incrementados por PassengerFavoritesService.registrarUso() sempre que o
+  // favorito é escolhido como destino (Favoritos ou sugestões de Solicitar
+  // Corrida), nunca só ao visualizar.
+  @Column({ name: 'usage_count', default: 0 })
+  usageCount: number;
+
+  @Column({ name: 'last_used_at', nullable: true })
+  lastUsedAt: Date | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

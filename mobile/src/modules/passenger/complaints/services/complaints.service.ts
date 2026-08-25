@@ -9,11 +9,15 @@ export interface ComplaintCategory {
 export type ComplaintPriority = 'BAIXA' | 'MEDIA' | 'ALTA' | 'URGENTE' | 'CRITICA';
 export type ComplaintStatus = 'ABERTO' | 'EM_ATENDIMENTO' | 'AGUARDANDO_CLIENTE' | 'RESOLVIDO' | 'FECHADO';
 
+// Rótulos pedidos pra Central de Reclamações do passageiro — mesmos 5
+// status reais de TicketStatus (backend/src/support/entities/
+// support-ticket.entity.ts), só o texto muda (o app motorista usa outra
+// nomenclatura pro mesmo enum, ver driver/complaints/services).
 export const STATUS_LABEL: Record<ComplaintStatus, string> = {
-  ABERTO: 'Recebida',
+  ABERTO: 'Aberta',
   EM_ATENDIMENTO: 'Em análise',
-  AGUARDANDO_CLIENTE: 'Aguardando informações',
-  RESOLVIDO: 'Resolvida',
+  AGUARDANDO_CLIENTE: 'Respondida',
+  RESOLVIDO: 'Concluída',
   FECHADO: 'Encerrada',
 };
 
@@ -33,6 +37,8 @@ export interface Complaint {
   status: ComplaintStatus;
   anexos: string[];
   resolutionNotes: string | null;
+  relacionadoTipo: 'MOTORISTA' | 'PASSAGEIRO' | 'CORRIDA' | 'FRANQUIA' | 'FUNCIONARIO' | 'MODULO' | null;
+  relacionadoId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -47,8 +53,10 @@ export interface ComplaintMessage {
   createdAt: string;
 }
 
-// Reclamação — App Passageiro (mesmo motor de tickets do App Motorista, ver
-// backend/src/support/support-passenger.controller.ts).
+// Reclamação — App Passageiro (mesmo motor de tickets do App Motorista e da
+// Central de Atendimento do Painel Master, ver
+// backend/src/support/support-passenger.controller.ts — nunca um módulo
+// paralelo, só uma nova aba do que já existe).
 export const complaintsService = {
   async listCategories(): Promise<ComplaintCategory[]> {
     const { data } = await api.get(Endpoints.PASSENGER_COMPLAINT_CATEGORIES);
@@ -62,7 +70,7 @@ export const complaintsService = {
 
   async create(payload: {
     categoriaId: string; assunto: string; descricao: string;
-    prioridade?: 'BAIXA' | 'MEDIA' | 'ALTA'; anexos?: string[];
+    prioridade?: 'BAIXA' | 'MEDIA' | 'ALTA'; anexos?: string[]; corridaId?: string;
   }): Promise<Complaint> {
     const { data } = await api.post(Endpoints.PASSENGER_COMPLAINTS, payload);
     return data.data;

@@ -5,7 +5,10 @@ export class HelpArticleFeedback {
   @PrimaryGeneratedColumn('uuid') id: string;
 
   @Column({ name: 'article_id', type: 'uuid' }) articleId: string;
-  @Column({ name: 'motorista_id', type: 'uuid' }) motoristaId: string;
+  // Exatamente um dos dois é preenchido — nunca os dois, nunca nenhum (ver
+  // migration AddPassageiroIdToHelpArticleInteractions1700000095000).
+  @Column({ name: 'motorista_id', type: 'uuid', nullable: true }) motoristaId: string | null;
+  @Column({ name: 'passageiro_id', type: 'uuid', nullable: true }) passageiroId: string | null;
   @Column() util: boolean;
 
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;

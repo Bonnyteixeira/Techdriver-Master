@@ -16,6 +16,10 @@ export class MarketingCashback {
   @Column({ name: 'valido_ate', type: 'date' }) validoAte: string;
   @Column({ name: 'valor_gerado', type: 'decimal', precision: 12, scale: 2, default: 0 }) valorGerado: number;
   @Column({ name: 'valor_utilizado', type: 'decimal', precision: 12, scale: 2, default: 0 }) valorUtilizado: number;
+  // Cap global da campanha (quantidadeMaxima acima) — incrementado a cada
+  // crédito real feito por MarketingService.aplicarCashbackSeElegivel (ver
+  // migration AddCashbackWalletSupport1700000098000).
+  @Column({ name: 'vezes_utilizado', type: 'int', default: 0 }) vezesUtilizado: number;
   @Column({ default: true }) ativo: boolean;
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
 }

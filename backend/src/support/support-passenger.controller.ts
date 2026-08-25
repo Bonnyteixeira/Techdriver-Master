@@ -1,7 +1,9 @@
-import { Controller, Get, Post, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SupportService } from './support.service';
 import { CreateComplaintDto, AddComplaintMessageDto } from './dto/create-complaint.dto';
+import { CreateLostItemDto } from './dto/create-lost-item.dto';
+import { ChooseLostItemDeliveryDto } from './dto/choose-lost-item-delivery.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -52,6 +54,49 @@ export class SupportPassengerController {
   @ApiOperation({ summary: 'Complementar informações — só enquanto a reclamação não está encerrada' })
   async addMessage(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddComplaintMessageDto, @CurrentUser('sub') userId: string) {
     const data = await this.svc.addMyComplaintMessagePassageiro(userId, id, dto);
+    return { success: true, data };
+  }
+
+  // ─── Objetos Perdidos (tela "Objetos Perdidos") ──────────────────────────
+  @Get('lost-item-categories')
+  @ApiOperation({ summary: 'Categorias de objeto perdido disponíveis (rede + próprio tenant)' })
+  async lostItemCategories(@CurrentUser('sub') userId: string) {
+    const data = await this.svc.listLostItemCategoriesForPassenger(userId);
+    return { success: true, data };
+  }
+
+  @Get('lost-items')
+  @ApiOperation({ summary: 'Meus protocolos de objeto perdido' })
+  async myLostItems(@CurrentUser('sub') userId: string) {
+    const data = await this.svc.listMyLostItems(userId);
+    return { success: true, data };
+  }
+
+  @Post('lost-items')
+  @ApiOperation({ summary: 'Registrar objeto perdido — gera protocolo, notifica o motorista da corrida automaticamente' })
+  async createLostItem(@Body() dto: CreateLostItemDto, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.createLostItemSelfPassageiro(userId, dto);
+    return { success: true, message: `Objeto perdido registrado — protocolo ${data.protocolo}`, data };
+  }
+
+  @Get('lost-items/:id')
+  @ApiOperation({ summary: 'Detalhe do protocolo de objeto perdido — inclui timeline de mensagens' })
+  async lostItemDetail(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.getMyLostItem(userId, id);
+    return { success: true, data };
+  }
+
+  @Post('lost-items/:id/messages')
+  @ApiOperation({ summary: 'Complementar informações — só enquanto o protocolo não está encerrado' })
+  async addLostItemMessage(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddComplaintMessageDto, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.addMyLostItemMessage(userId, id, dto);
+    return { success: true, data };
+  }
+
+  @Patch('lost-items/:id/entrega')
+  @ApiOperation({ summary: 'Escolhe como receber o objeto encontrado (retirada pessoal ou entrega)' })
+  async chooseLostItemDelivery(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ChooseLostItemDeliveryDto, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.chooseLostItemDelivery(userId, id, dto.metodo);
     return { success: true, data };
   }
 }

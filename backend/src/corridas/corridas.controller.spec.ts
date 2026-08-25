@@ -38,6 +38,7 @@ const mockCorridasService = {
   getCorridaAceita: jest.fn(),
   enviarMensagemRapida: jest.fn(),
   avaliarComoMotorista: jest.fn(),
+  ocultarComoPassageiro: jest.fn(),
   listarEventos: jest.fn(),
 };
 
@@ -402,6 +403,18 @@ describe('CorridasController', () => {
 
       expect(mockCorridasService.avaliarComoMotorista).toHaveBeenCalledWith('c1', 'user-1', 5, 'Ótimo passageiro');
       expect(result).toEqual({ success: true, message: 'Avaliação registrada', data: { id: 'c1', ratingPassageiro: 5 } });
+    });
+  });
+
+  describe('ocultarHistorico', () => {
+    it('resolve o passageiro pelo sub do JWT e repassa o id da corrida ao service', async () => {
+      mockCorridasService.ocultarComoPassageiro.mockResolvedValue(undefined);
+      const user = { ...passenger, sub: 'passenger-user-1' };
+
+      const result = await controller.ocultarHistorico('c1', user as any);
+
+      expect(mockCorridasService.ocultarComoPassageiro).toHaveBeenCalledWith('passenger-user-1', 'c1');
+      expect(result).toEqual({ success: true, message: 'Corrida removida do seu histórico' });
     });
   });
 

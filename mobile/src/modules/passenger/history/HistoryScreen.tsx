@@ -142,9 +142,22 @@ export default function HistoryScreen() {
     navigation.navigate(Routes.PASSENGER_RIDE_DETAIL, { id });
   }, [navigation]);
 
+  // "Excluir do histórico" — soft-hide no backend (nunca apaga o registro
+  // real); some da lista local de imediato e o resumo é recalculado sobre o
+  // que restou, sem esperar um novo GET completo.
+  const handleDeleteRide = useCallback(async (id: string) => {
+    setRides((prev) => prev.filter((r) => r.id !== id));
+    try {
+      await historyService.ocultar(id);
+      historyService.getResumo(filtros).then(setResumo).catch(() => {});
+    } catch {
+      loadPage(1, true);
+    }
+  }, [filtros, loadPage]);
+
   const renderItem = useCallback(({ item }: { item: RideCardData }) => (
-    <RideCard ride={item} onPress={handleRidePress} />
-  ), [handleRidePress]);
+    <RideCard ride={item} onPress={handleRidePress} onDelete={handleDeleteRide} />
+  ), [handleRidePress, handleDeleteRide]);
 
   const resumoTiles = [
     { key: 'corridas', label: 'Viagens realizadas', value: resumo ? String(Number(resumo.corridas ?? 0)) : '—', icon: Car, color: colors.turquoise },
@@ -323,8 +336,8 @@ function createStyles(c: ThemeColors) {
     searchInput: { flex: 1, fontSize: 14, color: c.text, padding: 0, includeFontPadding: false, textAlignVertical: 'center' },
     searchClear: { width: 22, height: 22, borderRadius: 11, backgroundColor: c.authBg + '90', alignItems: 'center', justifyContent: 'center' },
 
-    filterGroup: { marginTop: 18 },
-    filterGroupLabel: { fontSize: 11, fontWeight: '700', color: c.authPlaceholder, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
+    filterGroup: { marginTop: 30 },
+    filterGroupLabel: { fontSize: 11, fontWeight: '700', color: c.authPlaceholder, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 10 },
     chipsRow: { flexDirection: 'row', gap: 8, paddingRight: 4 },
     chip: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, backgroundColor: c.authSurface + 'A8' },
     chipText: { fontSize: 12.5, color: c.authTextSecondary, fontWeight: '600' },
@@ -332,7 +345,7 @@ function createStyles(c: ThemeColors) {
 
     customRangeLabel: { fontSize: 11.5, color: c.authPlaceholder, marginTop: 8 },
 
-    resumoWrap: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 22, marginBottom: 40, rowGap: 18, columnGap: 16 },
+    resumoWrap: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 36, marginBottom: 40, rowGap: 20, columnGap: 16 },
     resumoTile: { width: '43%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
     resumoIconBadge: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     resumoLabel: { fontSize: 10.5, color: c.authPlaceholder, marginTop: 2 },

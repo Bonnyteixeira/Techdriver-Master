@@ -21,6 +21,12 @@ export const StorageKeys = {
   // sessão/senha/MFA, que são de conta — estas duas são hábito de uso local).
   REMEMBER_ME: 'techdriver.remember_me',
   AUTO_LOCK_MINUTES: 'techdriver.auto_lock_minutes',
+  // Tela Forma de Pagamento (passageiro) — pede confirmação biométrica
+  // (Face ID/Touch ID/Digital) antes de finalizar o pagamento de uma
+  // corrida. Preferência local, mesmo espírito de REMEMBER_ME/
+  // AUTO_LOCK_MINUTES: não depende de BIOMETRICS_ENABLED (login), o
+  // aparelho pode ter Face ID/Touch ID mesmo sem login biométrico ativado.
+  CONFIRM_PAYMENT_WITH_BIOMETRICS: 'techdriver.confirm_payment_with_biometrics',
 } as const;
 
 export type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];

@@ -15,6 +15,8 @@ import { useAppStore } from '@store/app.store';
 import { usePassengerStore } from '../store/passenger.store';
 import { passengerService } from '../services/passenger.service';
 import { rideRequestService } from '../services/ride-request.service';
+import { resolveDefaultPaymentMethod } from '../services/defaultPaymentMethod';
+import { favoritesService } from '../favorites/favorites.service';
 import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto,
   FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto,
@@ -122,7 +124,10 @@ export default function RideRequestScreen() {
   const [estimating, setEstimating] = useState(false);
   const [routePolylinePoints, setRoutePolylinePoints] = useState<{ latitude: number; longitude: number }[] | null>(null);
 
-  const [paymentMethods, setPaymentMethods] = useState<{ aceitaDinheiro: boolean; cards: { id: string; brand: string | null; last4: string | null }[] } | null>(null);
+  const [paymentMethods, setPaymentMethods] = useState<{
+    aceitaDinheiro: boolean; metodoPagamentoPadrao: RidePaymentMethod | null;
+    cards: { id: string; brand: string | null; last4: string | null; isPrincipal: boolean }[];
+  } | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<RidePaymentMethod | null>(null);
   const [paymentPickerOpen, setPaymentPickerOpen] = useState(false);
 
@@ -199,29 +204,31 @@ export default function RideRequestScreen() {
       .catch(() => {});
   }, [tenantId, selectedCategoryId]);
 
-  // ── Formas de pagamento cadastradas no onboarding ──
+  // ── Formas de pagamento + Carteira — pré-seleciona pela MESMA regra da
+  // Tela Forma de Pagamento (resolveDefaultPaymentMethod, ver
+  // services/defaultPaymentMethod.ts — única fonte da prioridade
+  // Carteira automática > Método Padrão explícito > heurístico antigo).
+  // Busca as duas coisas juntas (Promise.all) pra resolver uma vez só, nunca
+  // duas chamadas independentes competindo pra decidir o selectedPayment.
   // Se a chamada falhar (rede instável, endpoint indisponível), o botão
   // "Solicitar Corrida" não pode ficar desabilitado pra sempre sem explicar
   // por quê — cai pra Dinheiro (sempre uma opção válida) em vez de deixar
   // selectedPayment nulo silenciosamente.
   useEffect(() => {
-    rideRequestService.getPaymentMethods()
-      .then((pm) => {
+    Promise.all([rideRequestService.getPaymentMethods(), rideRequestService.getWallet()])
+      .then(([pm, w]) => {
         setPaymentMethods(pm);
-        if (pm.aceitaDinheiro) setSelectedPayment('DINHEIRO');
-        else if (pm.cards.length) setSelectedPayment('CARTAO_CREDITO');
-        else setSelectedPayment('PIX');
+        setWalletBalance(Number(w.wallet.balance));
+        const resolved = resolveDefaultPaymentMethod({
+          metodoPagamentoPadrao: pm.metodoPagamentoPadrao,
+          cards: pm.cards,
+          aceitaDinheiro: pm.aceitaDinheiro,
+          usarCarteiraAutomaticamente: w.usarCarteiraAutomaticamente,
+          walletBalance: Number(w.wallet.balance),
+        });
+        setSelectedPayment(resolved.metodo);
       })
       .catch(() => setSelectedPayment('DINHEIRO'));
-  }, []);
-
-  // ── Carteira — só leitura de saldo aqui. Recarga é função do módulo
-  // Carteira (WalletScreen), não desta tela — aqui só entra na escolha de
-  // forma de pagamento se já tiver saldo.
-  useEffect(() => {
-    rideRequestService.getWallet()
-      .then((w) => setWalletBalance(Number(w.wallet.balance)))
-      .catch(() => {});
   }, []);
 
   // ── Autocomplete (Places API New) — debounced enquanto digita ──
@@ -256,6 +263,25 @@ export default function RideRequestScreen() {
     }, ESTIMATE_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [phase, origin, destination, stops, selectedCategoryId, selectedServiceIds, tenantId]);
+
+  // ── Re-checa a Carteira automática contra o valor REAL da corrida assim
+  // que a estimativa chega — a pré-seleção inicial (efeito acima) só sabia
+  // se o saldo era > 0, sem saber quanto a corrida ia custar ainda. Sem
+  // isso, o passageiro podia ver "Carteira" pré-selecionada e descobrir só
+  // na confirmação que o saldo não cobre o valor.
+  useEffect(() => {
+    if (!estimate || !paymentMethods || walletBalance == null) return;
+    if (selectedPayment !== 'CARTEIRA_DIGITAL') return;
+    if (walletBalance >= estimate.total) return;
+    const fallback = resolveDefaultPaymentMethod({
+      metodoPagamentoPadrao: paymentMethods.metodoPagamentoPadrao,
+      cards: paymentMethods.cards,
+      aceitaDinheiro: paymentMethods.aceitaDinheiro,
+      usarCarteiraAutomaticamente: false,
+      walletBalance,
+    });
+    setSelectedPayment(fallback.metodo);
+  }, [estimate, walletBalance, paymentMethods, selectedPayment]);
 
   // ── Preço-base por categoria (pra comparação na lista de categorias) —
   // cada categoria tem sua própria tarifa configurada no Painel Master
@@ -454,7 +480,12 @@ export default function RideRequestScreen() {
                   <>
                     <Text style={s.sectionLabel}>Favoritos</Text>
                     {favorites.map((f) => (
-                      <TouchableOpacity key={f.id} style={s.resultRow} onPress={() => applyPoint({ address: f.address, lat: f.lat, lng: f.lng })} activeOpacity={0.7}>
+                      <TouchableOpacity
+                        key={f.id}
+                        style={s.resultRow}
+                        onPress={() => { favoritesService.registrarUso(f.id).catch(() => {}); applyPoint({ address: f.address, lat: f.lat, lng: f.lng }); }}
+                        activeOpacity={0.7}
+                      >
                         <View style={s.resultIcon}><DotIcon color={colors.turquoise} /></View>
                         <View style={{ flex: 1 }}>
                           <Text style={s.resultTitle} numberOfLines={1}>{f.label}</Text>

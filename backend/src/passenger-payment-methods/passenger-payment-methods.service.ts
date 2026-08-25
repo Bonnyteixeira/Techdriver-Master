@@ -10,6 +10,7 @@ import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
 import { CreatePassengerPixKeyDto } from './dto/create-passenger-pix-key.dto';
 import { UpdatePassengerPixKeyDto } from './dto/update-passenger-pix-key.dto';
 import { TokenizeCardDto } from './dto/tokenize-card.dto';
+import { PagamentoMetodo } from '../corridas/entities/corrida.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { SiemService } from '../siem/siem.service';
 import { SiemAction } from '../siem/entities/siem-event.entity';
@@ -59,7 +60,10 @@ export class PassengerPaymentMethodsService {
 
   // ─── Visão geral ────────────────────────────────────────────────────────
 
-  async listAll(userId: string): Promise<{ aceitaDinheiro: boolean; pixKeys: PassengerPixKey[]; cards: Omit<PassengerCardToken, 'gatewayToken'>[] }> {
+  async listAll(userId: string): Promise<{
+    aceitaDinheiro: boolean; metodoPagamentoPadrao: PagamentoMetodo | null;
+    pixKeys: PassengerPixKey[]; cards: Omit<PassengerCardToken, 'gatewayToken'>[];
+  }> {
     const passageiro = await this.resolvePassageiro(userId);
     const [pixKeys, cards] = await Promise.all([
       this.pixRepo.find({ where: { passengerId: passageiro.id }, order: { isPrincipal: 'DESC', createdAt: 'ASC' } }),
@@ -68,7 +72,35 @@ export class PassengerPaymentMethodsService {
     // gatewayToken nunca sai do backend, nem mascarado — só o service interno
     // (cobrança) lê a coluna. Removido explicitamente de toda resposta.
     const cardsSemToken = cards.map(({ gatewayToken: _gatewayToken, ...rest }) => rest);
-    return { aceitaDinheiro: passageiro.aceitaDinheiro, pixKeys, cards: cardsSemToken };
+    return {
+      aceitaDinheiro: passageiro.aceitaDinheiro,
+      metodoPagamentoPadrao: passageiro.metodoPagamentoPadrao,
+      pixKeys,
+      cards: cardsSemToken,
+    };
+  }
+
+  // ─── Método padrão (Tela Forma de Pagamento — Seção 1) ───────────────────
+  // Só persiste um método que o passageiro REALMENTE consegue usar agora —
+  // nunca marca CARTAO_* sem cartão salvo nem DINHEIRO sem aceitar dinheiro
+  // (evita a tela mostrar "padrão: Visa final 1234" pra um cartão que já foi
+  // excluído, por exemplo). PIX e CARTEIRA_DIGITAL sempre disponíveis: Pix é
+  // sempre uma cobrança dinâmica (não depende de nenhuma chave salva) e a
+  // Carteira só precisa existir, não precisa ter saldo no momento da escolha.
+  async setMetodoPagamentoPadrao(userId: string, metodo: PagamentoMetodo): Promise<{ metodoPagamentoPadrao: PagamentoMetodo }> {
+    const passageiro = await this.resolvePassageiro(userId);
+
+    if (metodo === PagamentoMetodo.CARTAO_CREDITO || metodo === PagamentoMetodo.CARTAO_DEBITO) {
+      const temCartao = await this.cardRepo.count({ where: { passengerId: passageiro.id } });
+      if (temCartao === 0) throw new BadRequestException('Cadastre um cartão antes de defini-lo como método padrão.');
+    }
+    if (metodo === PagamentoMetodo.DINHEIRO && !passageiro.aceitaDinheiro) {
+      throw new BadRequestException('Ative "aceito pagar em dinheiro" antes de definir Dinheiro como método padrão.');
+    }
+
+    await this.passageirosRepo.update(passageiro.id, { metodoPagamentoPadrao: metodo });
+    this.registrarAlteracao(passageiro, 'PAYMENT_METHOD_DEFAULT_UPDATED', { metodo });
+    return { metodoPagamentoPadrao: metodo };
   }
 
   // ─── Dinheiro ───────────────────────────────────────────────────────────
@@ -211,6 +243,8 @@ export class PassengerPaymentMethodsService {
       gatewayToken: resultado.creditCardToken,
       brand,
       last4,
+      holderName: dto.holderName,
+      tipo: dto.tipo,
       expMonth: Number(dto.expiryMonth),
       expYear: Number(dto.expiryYear),
       isPrincipal: existentes === 0,

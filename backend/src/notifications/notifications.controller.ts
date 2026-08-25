@@ -34,13 +34,14 @@ export class NotificationsController {
     return { success: true, ...result };
   }
 
-  // Registro do token nativo do dispositivo (Notifications.getDevicePushTokenAsync
-  // no app motorista) — fcm.service.ts.sendToToken/sendToMultiple usam esse
-  // valor pra entregar push de verdade. Só DRIVER por enquanto (escopo deste
-  // trabalho é o app motorista — ver notifications.service.ts.registerPushToken).
+  // Registro do token nativo do dispositivo (Notifications.getDevicePushTokenAsync)
+  // — fcm.service.ts.sendToToken/sendToMultiple usam esse valor pra entregar
+  // push de verdade. DRIVER e PASSENGER: a tela de Notificações é compartilhada
+  // entre os dois apps (mobile/src/modules/shared/notifications) e chama esta
+  // mesma rota pros dois perfis — ver notifications.service.ts.registerPushToken.
   @Post('push-token')
-  @Roles(Role.DRIVER)
-  @ApiOperation({ summary: 'Registra/atualiza o token de push do dispositivo do motorista logado' })
+  @Roles(Role.DRIVER, Role.PASSENGER)
+  @ApiOperation({ summary: 'Registra/atualiza o token de push do dispositivo do usuário logado (motorista ou passageiro)' })
   async registerPushToken(@Body() dto: PushTokenDto, @CurrentUser('sub') userId: string) {
     await this.notificationsService.registerPushToken(userId, dto.fcmToken);
     return { success: true, message: 'Token de push registrado' };

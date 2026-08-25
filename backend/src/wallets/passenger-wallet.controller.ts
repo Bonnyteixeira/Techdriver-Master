@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiProperty } from '@nestjs/swagger';
-import { IsNumber, Min } from 'class-validator';
+import { IsBoolean, IsNumber, Min } from 'class-validator';
 import { WalletsService } from './wallets.service';
+import { CuponsService } from '../cupons/cupons.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -15,6 +16,12 @@ class CriarRecargaDto {
   amount: number;
 }
 
+class SetUsoAutomaticoDto {
+  @ApiProperty()
+  @IsBoolean()
+  ativo: boolean;
+}
+
 // Carteira do passageiro — tela Solicitar Corrida (forma de pagamento
 // "Carteira") e futura tela de gerenciamento. Recarga real só via Pix
 // (ver WalletTopup) — sem @ModuleAccessGuard/RequireModule, mesmo espírito
@@ -26,7 +33,10 @@ class CriarRecargaDto {
 @Roles(Role.PASSENGER)
 @Controller('passengers/me/wallet')
 export class PassengerWalletController {
-  constructor(private readonly walletsService: WalletsService) {}
+  constructor(
+    private readonly walletsService: WalletsService,
+    private readonly cuponsService: CuponsService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Saldo da carteira do passageiro logado' })
@@ -46,6 +56,20 @@ export class PassengerWalletController {
   @ApiOperation({ summary: 'Gera uma cobrança Pix real pra recarregar a carteira — crédito só acontece quando o webhook do gateway confirmar o pagamento' })
   async criarRecargaPix(@CurrentUser() user: { sub: string }, @Body() dto: CriarRecargaDto) {
     const data = await this.walletsService.criarRecargaPix(user.sub, dto.amount);
+    return { success: true, data };
+  }
+
+  @Patch('auto-use')
+  @ApiOperation({ summary: 'Liga/desliga "usar saldo da carteira automaticamente" — só a preferência, sem split de pagamento na corrida' })
+  async setUsoAutomatico(@CurrentUser() user: { sub: string }, @Body() dto: SetUsoAutomaticoDto) {
+    const data = await this.walletsService.setUsoAutomatico(user.sub, dto.ativo);
+    return { success: true, data };
+  }
+
+  @Get('coupons')
+  @ApiOperation({ summary: 'Cupons disponíveis pro passageiro logado (ativos, dentro da validade, do tenant dele ou de rede)' })
+  async getCuponsDisponiveis(@CurrentUser('tenantId') tenantId: string) {
+    const data = await this.cuponsService.listarDisponiveisParaPassageiro(tenantId);
     return { success: true, data };
   }
 }

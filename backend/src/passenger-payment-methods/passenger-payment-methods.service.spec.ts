@@ -2,8 +2,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PassengerPaymentMethodsService } from './passenger-payment-methods.service';
+import { PagamentoMetodo } from '../corridas/entities/corrida.entity';
 import { PassengerPixKey } from '../security/entities/passenger-pix-key.entity';
-import { PassengerCardToken } from '../security/entities/passenger-card-token.entity';
+import { PassengerCardToken, PassengerCardTipo } from '../security/entities/passenger-card-token.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { TenantPaymentProvider } from '../payment-providers/entities/tenant-payment-provider.entity';
 import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
@@ -53,7 +54,7 @@ describe('PassengerPaymentMethodsService', () => {
   });
 
   describe('tokenizeCard — resolução do gateway', () => {
-    const cardDto = { holderName: 'MARIA S', number: '4111111111111111', expiryMonth: '12', expiryYear: '2030', ccv: '123', holderDocument: '52998224725' };
+    const cardDto = { holderName: 'MARIA S', number: '4111111111111111', expiryMonth: '12', expiryYear: '2030', ccv: '123', holderDocument: '52998224725', tipo: PassengerCardTipo.CREDITO };
 
     it('lança BadRequestException quando não há gateway ASAAS configurado (nem por tenant, nem global) — nunca finge sucesso', async () => {
       mockProvidersRepo.findOne.mockResolvedValue(null);
@@ -111,6 +112,18 @@ describe('PassengerPaymentMethodsService', () => {
 
       expect(result).not.toHaveProperty('gatewayToken');
     });
+
+    it('persiste o tipo (crédito/débito) escolhido no cadastro', async () => {
+      const provider = { id: 'provider-1', tenantId: 'tenant-A', fornecedor: 'ASAAS', status: 'ATIVO', ambiente: 'Sandbox' };
+      mockProvidersRepo.findOne.mockResolvedValue(provider);
+      mockCardRepo.findOne.mockResolvedValue(null);
+      mockAsaasAdapter.tokenizeCard.mockResolvedValue({ customerId: 'cus_1', creditCardToken: 'tok_1', creditCardNumber: '**** 1111', creditCardBrand: 'VISA' });
+      mockCardRepo.save.mockResolvedValue({ id: 'card-1' });
+
+      await service.tokenizeCard('user-1', { ...cardDto, tipo: PassengerCardTipo.DEBITO });
+
+      expect(mockCardRepo.save).toHaveBeenCalledWith(expect.objectContaining({ tipo: PassengerCardTipo.DEBITO }));
+    });
   });
 
   describe('listAll', () => {
@@ -122,6 +135,45 @@ describe('PassengerPaymentMethodsService', () => {
 
       expect(result.cards[0]).not.toHaveProperty('gatewayToken');
       expect(result.aceitaDinheiro).toBe(true);
+    });
+
+    it('inclui o método padrão persistido no passageiro', async () => {
+      mockPixRepo.find.mockResolvedValue([]);
+      mockCardRepo.find.mockResolvedValue([]);
+      mockPassageirosRepo.findOne.mockResolvedValue({ ...passageiro, metodoPagamentoPadrao: PagamentoMetodo.PIX });
+
+      const result = await service.listAll('user-1');
+      expect(result.metodoPagamentoPadrao).toBe(PagamentoMetodo.PIX);
+    });
+  });
+
+  describe('setMetodoPagamentoPadrao — Tela Forma de Pagamento, Seção 1', () => {
+    it('rejeita CARTAO_CREDITO/CARTAO_DEBITO quando o passageiro não tem nenhum cartão salvo', async () => {
+      mockCardRepo.count.mockResolvedValue(0);
+      await expect(service.setMetodoPagamentoPadrao('user-1', PagamentoMetodo.CARTAO_CREDITO)).rejects.toThrow(BadRequestException);
+      expect(mockPassageirosRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('rejeita DINHEIRO quando o passageiro desativou "aceito pagar em dinheiro"', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue({ ...passageiro, aceitaDinheiro: false });
+      await expect(service.setMetodoPagamentoPadrao('user-1', PagamentoMetodo.DINHEIRO)).rejects.toThrow(BadRequestException);
+      expect(mockPassageirosRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('sempre permite PIX e CARTEIRA_DIGITAL, sem exigir nenhum cadastro prévio', async () => {
+      const resultPix = await service.setMetodoPagamentoPadrao('user-1', PagamentoMetodo.PIX);
+      expect(resultPix).toEqual({ metodoPagamentoPadrao: PagamentoMetodo.PIX });
+
+      const resultCarteira = await service.setMetodoPagamentoPadrao('user-1', PagamentoMetodo.CARTEIRA_DIGITAL);
+      expect(resultCarteira).toEqual({ metodoPagamentoPadrao: PagamentoMetodo.CARTEIRA_DIGITAL });
+
+      expect(mockPassageirosRepo.update).toHaveBeenCalledTimes(2);
+    });
+
+    it('persiste CARTAO_CREDITO quando o passageiro já tem ao menos um cartão salvo', async () => {
+      mockCardRepo.count.mockResolvedValue(1);
+      await service.setMetodoPagamentoPadrao('user-1', PagamentoMetodo.CARTAO_CREDITO);
+      expect(mockPassageirosRepo.update).toHaveBeenCalledWith('passageiro-1', { metodoPagamentoPadrao: PagamentoMetodo.CARTAO_CREDITO });
     });
   });
 });

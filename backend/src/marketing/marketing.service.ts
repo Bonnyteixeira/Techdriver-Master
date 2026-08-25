@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DeepPartial, Repository } from 'typeorm';
 import { MarketingCampaign } from './entities/campaign.entity';
-import { MarketingCashback } from './entities/cashback.entity';
+import { MarketingCashback, MarketingValueType } from './entities/cashback.entity';
 import { MarketingLoyaltyProgram } from './entities/loyalty-program.entity';
 import { MarketingReferralProgram } from './entities/referral-program.entity';
 import { MarketingAutoPromotion } from './entities/auto-promotion.entity';
@@ -10,6 +10,12 @@ import { MarketingDriverBonus } from './entities/driver-bonus.entity';
 import { MarketingSegment } from './entities/segment.entity';
 import { MarketingCalendarEvent } from './entities/calendar-event.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { WalletsService } from '../wallets/wallets.service';
+import { WalletOwnerType } from '../wallets/entities/wallet.entity';
+import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
+import { NotificationsService } from '../notifications/notifications.service';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import type { Corrida } from '../corridas/entities/corrida.entity';
 
 @Injectable()
 export class MarketingService {
@@ -22,7 +28,10 @@ export class MarketingService {
     @InjectRepository(MarketingDriverBonus) private readonly driverBonusRepo: Repository<MarketingDriverBonus>,
     @InjectRepository(MarketingSegment) private readonly segmentRepo: Repository<MarketingSegment>,
     @InjectRepository(MarketingCalendarEvent) private readonly calendarRepo: Repository<MarketingCalendarEvent>,
+    @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
     private readonly auditLogsService: AuditLogsService,
+    private readonly walletsService: WalletsService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   private audit(tenantId: string, userId: string | undefined, action: string, resourceId: string) {
@@ -95,5 +104,62 @@ export class MarketingService {
     }));
     await this.audit(original.tenantId, userId, 'MARKETING_CALENDARIO_DUPLICACAO', copia.id);
     return copia;
+  }
+
+  // Motor de Cashback da Carteira do Passageiro — até este código, Cashback
+  // era só uma campanha com contadores agregados que o admin editava na mão
+  // (valorGerado/valorUtilizado), sem nada que de fato credite a carteira de
+  // um passageiro. Chamado por CorridasService.finalizar() logo depois da
+  // captura de pagamento — best-effort (nunca desfaz a finalização da
+  // corrida). Idempotente via WalletsService.creditSettlement
+  // (referenceId=corrida.id, type=CASHBACK), então reprocessar a mesma
+  // corrida (retry manual) nunca credita duas vezes.
+  async aplicarCashbackSeElegivel(corrida: Corrida, valorFinal: number): Promise<void> {
+    if (!(valorFinal > 0)) return;
+    const hoje = new Date().toISOString().slice(0, 10);
+    const campanha = await this.cashbackRepo.createQueryBuilder('c')
+      .where('c.tenant_id = :tenantId', { tenantId: corrida.tenantId })
+      .andWhere('c.ativo = true')
+      .andWhere('c.valido_de <= :hoje', { hoje })
+      .andWhere('c.valido_ate >= :hoje', { hoje })
+      .orderBy('c.created_at', 'DESC')
+      .getOne();
+    if (!campanha) return;
+
+    // quantidadeMaxima é um cap GLOBAL da campanha (a entidade não tem coluna
+    // de passageiro) — "campanha esgotada" pra todo mundo, não por pessoa.
+    if (campanha.quantidadeMaxima !== null && campanha.vezesUtilizado >= campanha.quantidadeMaxima) return;
+
+    let valor = campanha.tipo === MarketingValueType.PERCENTUAL
+      ? valorFinal * (Number(campanha.valor) / 100)
+      : Number(campanha.valor);
+    if (campanha.valorMaximo !== null) valor = Math.min(valor, Number(campanha.valorMaximo));
+    valor = Math.round(valor * 100) / 100;
+    if (!(valor > 0)) return;
+
+    // Checagem prévia — creditSettlement é idempotente (nunca duplica o
+    // crédito em si), mas os increments de campanha abaixo NÃO são, então
+    // precisam ser pulados num reprocessamento da mesma corrida.
+    const jaCreditado = await this.walletsService.jaLiquidado(corrida.passageiroId, corrida.id, TransactionType.CASHBACK);
+    if (jaCreditado) return;
+
+    const transacao = await this.walletsService.creditSettlement({
+      ownerId: corrida.passageiroId, ownerType: WalletOwnerType.PASSENGER, tenantId: corrida.tenantId,
+      amount: valor, referenceId: corrida.id, type: TransactionType.CASHBACK,
+      description: `Cashback — ${campanha.nome}`,
+    });
+    if (!transacao) return;
+
+    await this.cashbackRepo.increment({ id: campanha.id }, 'valorGerado', valor);
+    await this.cashbackRepo.increment({ id: campanha.id }, 'vezesUtilizado', 1);
+
+    const passageiro = await this.passageiroRepo.findOne({ where: { id: corrida.passageiroId } });
+    if (passageiro?.userId) {
+      void this.notificationsService.create(
+        passageiro.userId, corrida.tenantId, 'Cashback creditado',
+        `Você recebeu ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} de cashback na corrida. O valor já está na sua Carteira.`,
+        undefined, corrida.id, 'passenger_cashback',
+      );
+    }
   }
 }

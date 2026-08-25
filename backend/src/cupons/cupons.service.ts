@@ -126,4 +126,22 @@ export class CuponsService {
   async incrementarUso(id: string): Promise<void> {
     await this.repo.increment({ id }, 'totalUsado', 1);
   }
+
+  // Carteira do Passageiro — "Cupons Disponíveis". Diferente de findAll()
+  // acima (rota admin, todos os cupons do tenant pra gestão), esta é uma
+  // leitura restrita ao que o passageiro realmente pode usar agora: ATIVO,
+  // dentro da validade e do tenant dele (ou de rede, tenant_id nulo). Não
+  // filtra por cidade/categoria — Cupom.cidadeId não corresponde a nenhuma
+  // coluna real do Passageiro hoje (achado de auditoria: são conceitos
+  // diferentes), então filtrar por isso seria fingir uma precisão que o
+  // schema não sustenta.
+  async listarDisponiveisParaPassageiro(tenantId: string): Promise<Cupom[]> {
+    return this.repo.createQueryBuilder('c')
+      .where('(c.tenant_id = :tenantId OR c.tenant_id IS NULL)', { tenantId })
+      .andWhere('c.status = :status', { status: CupomStatus.ATIVO })
+      .andWhere('(c.valido_ate IS NULL OR c.valido_ate >= now())')
+      .andWhere('(c.limite_uso_total IS NULL OR c.total_usado < c.limite_uso_total)')
+      .orderBy('c.valido_ate', 'ASC', 'NULLS LAST')
+      .getMany();
+  }
 }

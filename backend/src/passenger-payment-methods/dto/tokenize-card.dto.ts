@@ -1,5 +1,6 @@
-import { IsNotEmpty, IsString, Matches } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsString, Matches } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { PassengerCardTipo } from '../../security/entities/passenger-card-token.entity';
 
 // Dados brutos do cartão — trafegam só nesta requisição autenticada (TLS),
 // nunca são logados nem persistidos. PassengerPaymentMethodsService.tokenizeCard
@@ -11,4 +12,5 @@ export class TokenizeCardDto {
   @ApiProperty() @IsNotEmpty() @IsString() @Matches(/^\d{4}$/, { message: 'Ano de validade inválido' }) expiryYear: string;
   @ApiProperty() @IsNotEmpty() @IsString() @Matches(/^\d{3,4}$/, { message: 'CVV inválido' }) ccv: string;
   @ApiProperty() @IsNotEmpty() @IsString() holderDocument: string;
+  @ApiProperty({ enum: PassengerCardTipo }) @IsEnum(PassengerCardTipo) tipo: PassengerCardTipo;
 }

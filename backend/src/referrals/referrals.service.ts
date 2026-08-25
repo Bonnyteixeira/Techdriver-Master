@@ -2,7 +2,9 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { DriverReferral, DriverReferralRewardStatus, DriverReferralStatus } from './entities/driver-referral.entity';
+import { PassengerReferral, PassengerReferralRewardStatus, PassengerReferralStatus } from './entities/passenger-referral.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro, PassageiroStatus } from '../passageiros/entities/passageiro.entity';
 import { MarketingReferralProgram, ReferralReward, ReferralRule, ReferralType } from '../marketing/entities/referral-program.entity';
 import { WalletsService } from '../wallets/wallets.service';
 import { WalletOwnerType } from '../wallets/entities/wallet.entity';
@@ -27,7 +29,9 @@ const RULE_LABEL: Record<ReferralRule, (regraValor: number | null) => string> = 
 export class ReferralsService {
   constructor(
     @InjectRepository(DriverReferral) private readonly referralRepo: Repository<DriverReferral>,
+    @InjectRepository(PassengerReferral) private readonly passengerReferralRepo: Repository<PassengerReferral>,
     @InjectRepository(Motorista) private readonly motoristasRepo: Repository<Motorista>,
+    @InjectRepository(Passageiro) private readonly passageirosRepo: Repository<Passageiro>,
     @InjectRepository(MarketingReferralProgram) private readonly programaRepo: Repository<MarketingReferralProgram>,
     private readonly walletsService: WalletsService,
     private readonly notificationsService: NotificationsService,
@@ -76,10 +80,10 @@ export class ReferralsService {
   // "indicações pausadas" ao invés de um texto inventado. O valor/tipo exato
   // da recompensa não entra nesta frase — já vem à parte no bloco "Campanha
   // ativa" (campo `campanha` de getResumo), então aqui só descreve a regra.
-  private textoComoFunciona(programa: MarketingReferralProgram | null): string {
+  private textoComoFunciona(programa: MarketingReferralProgram | null, publico: 'motoristas' | 'passageiros' = 'motoristas'): string {
     if (!programa) return 'O programa de indicações está temporariamente pausado nesta operação.';
     const condicao = RULE_LABEL[programa.regra](programa.regraValor);
-    return `Compartilhe seu código com outros motoristas. Quando ${condicao}, você recebe a recompensa automaticamente.`;
+    return `Compartilhe seu código com outros ${publico}. Quando ${condicao}, você recebe a recompensa automaticamente.`;
   }
 
   // Chamado por DriverRegistrationService após o cadastro do novo motorista
@@ -267,6 +271,223 @@ export class ReferralsService {
       code: codigo,
       link: `https://techdriver.app/convite/${codigo}`,
       message: `Use meu código ${codigo} para se cadastrar como motorista na TechDriver e ganhe seus primeiros bônus!`,
+    };
+  }
+
+  /* ═══════════════════ Centro de Indicações — App Passageiro ═════════════ */
+  // Mesma lógica de funil/recompensa de cima, só troca o ator — reaproveitado
+  // pela mesma tela (mobile/src/modules/shared/referrals). Diferente do
+  // motorista, Passageiro.referralCode já é gerado no cadastro (autocadastro
+  // e PassageirosService.create() — nunca fica nulo), mas garantirCodigo
+  // segue existindo aqui como rede de segurança, mesmo raciocínio do lado
+  // motorista.
+
+  private async passageiroPorUserId(userId: string): Promise<Passageiro> {
+    const passageiro = await this.passageirosRepo.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Usuário autenticado não corresponde a um passageiro');
+    return passageiro;
+  }
+
+  private async garantirCodigoPassageiro(passageiro: Passageiro): Promise<string> {
+    if (passageiro.referralCode) return passageiro.referralCode;
+    for (let tentativa = 0; tentativa < 5; tentativa++) {
+      const candidato = this.gerarCodigoCandidato(passageiro.name);
+      try {
+        await this.passageirosRepo.update(passageiro.id, { referralCode: candidato });
+        return candidato;
+      } catch (err: any) {
+        if (err.code !== '23505') throw err;
+      }
+    }
+    throw new Error('Não foi possível gerar um código de indicação único');
+  }
+
+  private async programaAtivoPassageiro(tenantId: string): Promise<MarketingReferralProgram | null> {
+    return this.programaRepo.findOne({ where: { tenantId, tipo: ReferralType.PASSAGEIRO_PASSAGEIRO, ativo: true }, order: { createdAt: 'DESC' } });
+  }
+
+  // Chamado por PassengerRegistrationService após o cadastro do novo
+  // passageiro — mesmo espírito de registrarIndicacao acima (efeito colateral
+  // não-transacional, silencioso se o código não existir/for de outro
+  // tenant). Passageiro.referredBy (campo informativo simples) já é gravado
+  // direto no cadastro; esta chamada é quem liga o rastreio de status/
+  // recompensa de verdade.
+  async registrarIndicacaoPassageiro(codigo: string | undefined | null, tenantId: string, novoPassageiroId: string): Promise<void> {
+    if (!codigo) return;
+    const indicador = await this.passageirosRepo.findOne({ where: { referralCode: codigo.trim().toUpperCase(), tenantId } });
+    if (!indicador || indicador.id === novoPassageiroId) return;
+
+    const referral = await this.passengerReferralRepo.save(this.passengerReferralRepo.create({
+      tenantId, referrerPassageiroId: indicador.id, referredPassageiroId: novoPassageiroId,
+      codeUsed: indicador.referralCode!, status: PassengerReferralStatus.CADASTRADO,
+    }));
+
+    if (indicador.userId) {
+      void this.notificationsService.create(
+        indicador.userId, tenantId, 'Nova indicação cadastrada',
+        'Um passageiro se cadastrou com o seu código de indicação. Acompanhe o progresso em Indicações.',
+        undefined, referral.id, 'passenger_referral',
+      );
+    }
+
+    void this.avaliarIndicacaoPassageiro(referral.id);
+  }
+
+  private async avaliarIndicacaoPassageiro(referralId: string): Promise<PassengerReferral> {
+    const referral = await this.passengerReferralRepo.findOne({ where: { id: referralId } });
+    if (!referral || [PassengerReferralStatus.BONIFICADO, PassengerReferralStatus.REJEITADO].includes(referral.status)) return referral!;
+
+    const [indicado, programa] = await Promise.all([
+      this.passageirosRepo.findOne({ where: { id: referral.referredPassageiroId } }),
+      this.programaAtivoPassageiro(referral.tenantId),
+    ]);
+    if (!indicado) return referral;
+
+    // Passageiro não passa por aprovação de documentos (sai ATIVO direto do
+    // autocadastro) — o único jeito de "reprovar" uma indicação em andamento
+    // é o indicado ter sido bloqueado depois.
+    if (indicado.status === PassageiroStatus.BLOQUEADO) {
+      await this.passengerReferralRepo.update(referral.id, { status: PassengerReferralStatus.REJEITADO });
+      return referral;
+    }
+    if (!programa) return referral;
+
+    const cumpriu = (() => {
+      switch (programa.regra) {
+        case ReferralRule.CADASTRO: return true;
+        case ReferralRule.PRIMEIRA_CORRIDA: return indicado.totalRides >= 1;
+        case ReferralRule.QUANTIDADE_CORRIDAS: return indicado.totalRides >= (programa.regraValor ?? 0);
+        case ReferralRule.PERIODO_MINIMO: {
+          const dias = (Date.now() - new Date(indicado.createdAt).getTime()) / 86_400_000;
+          return dias >= (programa.regraValor ?? 0);
+        }
+        default: return false;
+      }
+    })();
+
+    if (!cumpriu) {
+      if (referral.status === PassengerReferralStatus.CADASTRADO) {
+        await this.passengerReferralRepo.update(referral.id, { status: PassengerReferralStatus.EM_ANALISE });
+      }
+      return referral;
+    }
+
+    const indicador = await this.passageirosRepo.findOne({ where: { id: referral.referrerPassageiroId } });
+    let walletTransactionId: string | null = null;
+    let rewardStatus = PassengerReferralRewardStatus.DISPONIVEL;
+    let novoStatus = PassengerReferralStatus.APROVADO;
+
+    if (indicador && programa.recompensaTipo === ReferralReward.BONUS_FINANCEIRO && Number(programa.recompensaValor) > 0) {
+      const tx = await this.walletsService.creditSettlement({
+        ownerId: indicador.id, ownerType: WalletOwnerType.PASSENGER, tenantId: referral.tenantId,
+        amount: Number(programa.recompensaValor), referenceId: referral.id, type: TransactionType.BONUS,
+        description: `Bonificação por indicação — ${indicado.name}`,
+      });
+      if (tx) { walletTransactionId = tx.id; rewardStatus = PassengerReferralRewardStatus.DISPONIVEL; novoStatus = PassengerReferralStatus.BONIFICADO; }
+    }
+
+    await this.passengerReferralRepo.update(referral.id, {
+      status: novoStatus, rewardType: programa.recompensaTipo, rewardAmount: programa.recompensaValor,
+      rewardStatus, walletTransactionId, approvedAt: new Date(),
+    });
+
+    if (indicador?.userId) {
+      void this.notificationsService.create(
+        indicador.userId, referral.tenantId,
+        novoStatus === PassengerReferralStatus.BONIFICADO ? 'Bonificação liberada' : `${indicado.name} foi aprovado`,
+        novoStatus === PassengerReferralStatus.BONIFICADO
+          ? `Sua indicação de ${indicado.name} foi bonificada e o valor já está na sua carteira.`
+          : `Sua indicação de ${indicado.name} cumpriu os critérios do programa.`,
+        undefined, referral.id, 'passenger_referral',
+      );
+    }
+    void this.auditLogsService.log({
+      tenantId: referral.tenantId, action: 'REFERRAL_APROVADO', resource: 'passenger_referrals', resourceId: referral.id,
+      metadata: { referrerPassageiroId: referral.referrerPassageiroId, referredPassageiroId: referral.referredPassageiroId, rewardAmount: programa.recompensaValor },
+    });
+
+    return (await this.passengerReferralRepo.findOne({ where: { id: referral.id } }))!;
+  }
+
+  async getResumoPassageiro(userId: string) {
+    const passageiro = await this.passageiroPorUserId(userId);
+    const [codigo, programa] = await Promise.all([this.garantirCodigoPassageiro(passageiro), this.programaAtivoPassageiro(passageiro.tenantId)]);
+
+    const indicacoes = await this.passengerReferralRepo.find({ where: { referrerPassageiroId: passageiro.id } });
+    await Promise.all(indicacoes.filter((r) => ![PassengerReferralStatus.BONIFICADO, PassengerReferralStatus.REJEITADO].includes(r.status)).map((r) => this.avaliarIndicacaoPassageiro(r.id)));
+    const atualizadas = await this.passengerReferralRepo.find({ where: { referrerPassageiroId: passageiro.id } });
+
+    const aprovados = atualizadas.filter((r) => r.status === PassengerReferralStatus.APROVADO || r.status === PassengerReferralStatus.BONIFICADO).length;
+    const bonificado = atualizadas.filter((r) => r.status === PassengerReferralStatus.BONIFICADO);
+    const pendentes = atualizadas.filter((r) => r.status === PassengerReferralStatus.CADASTRADO || r.status === PassengerReferralStatus.EM_ANALISE);
+
+    const ganhoTotal = bonificado.reduce((soma, r) => soma + Number(r.rewardAmount ?? 0), 0);
+    const ganhoPendente = programa ? pendentes.length * Number(programa.recompensaValor ?? 0) : 0;
+
+    return {
+      codigo,
+      link: `https://techdriver.app/convite/${codigo}`,
+      totalIndicacoes: atualizadas.length,
+      aprovados,
+      ganhos: { total: ganhoTotal, disponivel: ganhoTotal, pendente: ganhoPendente },
+      programaAtivo: !!programa,
+      comoFunciona: this.textoComoFunciona(programa, 'passageiros'),
+      campanha: programa ? {
+        nome: programa.nome,
+        recompensaTipo: programa.recompensaTipo,
+        recompensaValor: Number(programa.recompensaValor),
+      } : null,
+    };
+  }
+
+  async getHistoricoPassageiro(userId: string, filtros: MinhasIndicacoesFiltros) {
+    const passageiro = await this.passageiroPorUserId(userId);
+    const page = filtros.page && filtros.page > 0 ? filtros.page : 1;
+    const limit = filtros.limit && filtros.limit > 0 ? Math.min(filtros.limit, 50) : 20;
+
+    const qb = this.passengerReferralRepo.createQueryBuilder('r')
+      .where('r.referrer_passageiro_id = :id', { id: passageiro.id });
+    if (filtros.status) qb.andWhere('r.status = :status', { status: filtros.status });
+    qb.orderBy('r.created_at', 'DESC').skip((page - 1) * limit).take(limit);
+
+    const [linhas, total] = await qb.getManyAndCount();
+    const paraReavaliar = linhas.filter((r) => ![PassengerReferralStatus.BONIFICADO, PassengerReferralStatus.REJEITADO].includes(r.status));
+    const atualizadas = paraReavaliar.length
+      ? new Map((await Promise.all(paraReavaliar.map((r) => this.avaliarIndicacaoPassageiro(r.id)))).map((r) => [r.id, r]))
+      : new Map<string, PassengerReferral>();
+
+    const indicadosIds = linhas.map((r) => r.referredPassageiroId);
+    const indicados = indicadosIds.length ? await this.passageirosRepo.find({ where: { id: In(indicadosIds) } }) : [];
+    const porId = new Map(indicados.map((m) => [m.id, m]));
+
+    const data = linhas.map((original) => {
+      const r = atualizadas.get(original.id) ?? original;
+      const indicado = porId.get(r.referredPassageiroId);
+      return {
+        id: r.id,
+        nome: indicado?.name ?? 'Passageiro',
+        fotoUrl: indicado?.profilePhotoUrl ?? null,
+        tipo: 'PASSAGEIRO',
+        dataCadastro: indicado?.createdAt ?? r.createdAt,
+        dataAprovacao: r.approvedAt,
+        status: r.status,
+        valor: r.rewardAmount,
+        dataPagamento: r.paidAt,
+        observacoes: r.observacoes,
+      };
+    });
+
+    return { data, meta: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) } };
+  }
+
+  async registrarCompartilhamentoPassageiro(userId: string): Promise<{ code: string; link: string; message: string }> {
+    const passageiro = await this.passageiroPorUserId(userId);
+    const codigo = await this.garantirCodigoPassageiro(passageiro);
+    void this.auditLogsService.log({ tenantId: passageiro.tenantId, userId, action: 'REFERRAL_COMPARTILHADO', resource: 'passageiros', resourceId: passageiro.id });
+    return {
+      code: codigo,
+      link: `https://techdriver.app/convite/${codigo}`,
+      message: `Use meu código ${codigo} para se cadastrar na TechDriver e ganhe seus primeiros bônus!`,
     };
   }
 }

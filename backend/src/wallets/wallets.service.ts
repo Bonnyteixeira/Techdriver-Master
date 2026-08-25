@@ -175,6 +175,19 @@ export class WalletsService {
   // sozinho não devolveria a transação já existente, só rejeitaria a segunda
   // tentativa com erro). Tudo dentro de uma única transação de banco —
   // atualização de saldo e criação da transação nunca ficam dessincronizadas.
+  // Checagem prévia pra chamadores que têm um efeito colateral NÃO-idempotente
+  // pendurado depois do crédito (ex.: MarketingService.aplicarCashbackSeElegivel
+  // incrementando contadores agregados da campanha) — creditSettlement sozinho
+  // não distingue "criei agora" de "já existia" no valor de retorno, então sem
+  // isto esse efeito colateral duplicaria a cada reprocessamento da mesma
+  // referência.
+  async jaLiquidado(ownerId: string, referenceId: string, type: TransactionType): Promise<boolean> {
+    const wallet = await this.walletRepo.findOne({ where: { ownerId } });
+    if (!wallet) return false;
+    const existente = await this.txRepo.findOne({ where: { walletId: wallet.id, referenceId, type } });
+    return !!existente;
+  }
+
   async creditSettlement(params: {
     ownerId: string;
     ownerType: WalletOwnerType;
@@ -597,10 +610,41 @@ export class WalletsService {
     return passageiro;
   }
 
-  async getMinhaCarteiraPassageiro(userId: string): Promise<{ wallet: Wallet }> {
+  async getMinhaCarteiraPassageiro(userId: string): Promise<{
+    wallet: Wallet; usarCarteiraAutomaticamente: boolean;
+    cashback: { acumulado: number; disponivel: number; utilizado: number };
+  }> {
     const passageiro = await this.resolvePassageiroPeloUsuario(userId);
     const wallet = await this.findOrCreateWallet(passageiro.id, WalletOwnerType.PASSENGER, passageiro.tenantId);
-    return { wallet };
+    const cashback = await this.getCashbackResumoPassageiro(wallet.id, Number(wallet.balance));
+    return { wallet, usarCarteiraAutomaticamente: passageiro.usarCarteiraAutomaticamente, cashback };
+  }
+
+  // Carteira — "usar saldo automaticamente" (só a preferência; o motor de
+  // pagamento da corrida ainda usa 1 método só, sem split — ver comentário em
+  // Passageiro.usarCarteiraAutomaticamente). Mesmo padrão de
+  // PassengerPaymentMethodsService.setCashPreference.
+  async setUsoAutomatico(userId: string, ativo: boolean): Promise<{ usarCarteiraAutomaticamente: boolean }> {
+    const passageiro = await this.resolvePassageiroPeloUsuario(userId);
+    await this.passageirosRepo.update(passageiro.id, { usarCarteiraAutomaticamente: ativo });
+    return { usarCarteiraAutomaticamente: ativo };
+  }
+
+  // "Cashback Acumulado" é real (soma das transações CASHBACK do próprio
+  // passageiro, creditadas por MarketingService.aplicarCashbackSeElegivel).
+  // O saldo é fungível (uma vez creditado, mistura com o resto da carteira),
+  // então "Disponível"/"Utilizado" são uma aproximação honesta — não existe
+  // sub-conta carimbada rastreando fundo por fundo, documentado assim de
+  // propósito em vez de fingir uma precisão que o modelo de dados não tem.
+  private async getCashbackResumoPassageiro(walletId: string, saldoAtual: number): Promise<{ acumulado: number; disponivel: number; utilizado: number }> {
+    const { soma } = await this.txRepo.createQueryBuilder('t')
+      .select('COALESCE(SUM(t.amount), 0)', 'soma')
+      .where('t.wallet_id = :walletId', { walletId })
+      .andWhere('t.type = :type', { type: TransactionType.CASHBACK })
+      .getRawOne<{ soma: string }>();
+    const acumulado = Number(soma);
+    const disponivel = Math.min(acumulado, saldoAtual);
+    return { acumulado, disponivel, utilizado: acumulado - disponivel };
   }
 
   async getMinhasTransacoesPassageiro(userId: string, page = 1, limit = 20) {

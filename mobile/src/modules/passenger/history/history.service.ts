@@ -39,4 +39,10 @@ export const historyService = {
     const { data } = await api.get(Endpoints.CORRIDA_DETALHE(id));
     return data.data;
   },
+
+  // "Excluir do histórico" — soft-hide, some só da lista do próprio
+  // passageiro (o registro real continua intacto pro financeiro/motorista).
+  async ocultar(id: string): Promise<void> {
+    await api.patch(Endpoints.CORRIDA_OCULTAR_HISTORICO(id));
+  },
 };

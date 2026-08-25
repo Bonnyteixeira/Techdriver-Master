@@ -12,6 +12,7 @@ import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { AuthModule } from '../auth/auth.module';
 import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { CuponsModule } from '../cupons/cupons.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     AuthModule,
     PaymentProvidersModule,
     NotificationsModule,
+    CuponsModule,
   ],
   controllers: [WalletsController, PassengerWalletController],
   providers: [WalletsService],

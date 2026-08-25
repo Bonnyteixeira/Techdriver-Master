@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Notification, NotificationChannel } from './entities/notification.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { FcmService } from './fcm.service';
 import { EventsGateway } from '../events/events.gateway';
 
@@ -15,6 +16,8 @@ export class NotificationsService {
     private readonly repo: Repository<Notification>,
     @InjectRepository(Motorista)
     private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(Passageiro)
+    private readonly passageiroRepo: Repository<Passageiro>,
     private readonly fcm: FcmService,
     private readonly eventsGateway: EventsGateway,
   ) {}
@@ -128,14 +131,17 @@ export class NotificationsService {
 
   // POST /notifications/push-token — grava o token nativo do dispositivo pra
   // sendToToken/sendToMultiple (fcm.service.ts) conseguirem entregar push de
-  // verdade. Reaproveita a coluna fcmToken que Motorista já tem (mesma usada
-  // pelo dispatch de campanhas) — nenhuma tabela de device nova. Só DRIVER
-  // por enquanto (escopo deste trabalho é o app motorista); Passageiro ainda
-  // não tem conta de usuário própria pra autenticar essa rota (ver
-  // notification-campaigns.service.ts).
+  // verdade. Reaproveita a coluna fcmToken que Motorista/Passageiro já têm
+  // (mesma usada pelo dispatch de campanhas) — nenhuma tabela de device nova.
+  // Tenta motorista primeiro (ator mais comum desta rota historicamente) e
+  // cai pra passageiro — achado real: até aqui só gravava em Motorista, então
+  // nenhum passageiro jamais recebia push nativo (a tela reaproveitada do
+  // motorista chama esta mesma rota pros dois perfis).
   async registerPushToken(userId: string, fcmToken: string): Promise<void> {
-    const result = await this.motoristaRepo.update({ userId }, { fcmToken });
-    if (!result.affected) throw new NotFoundException('Motorista não encontrado para este usuário');
+    const motoristaResult = await this.motoristaRepo.update({ userId }, { fcmToken });
+    if (motoristaResult.affected) return;
+    const passageiroResult = await this.passageiroRepo.update({ userId }, { fcmToken });
+    if (!passageiroResult.affected) throw new NotFoundException('Usuário não corresponde a um motorista ou passageiro');
   }
 
   async markAsRead(id: string, userId: string): Promise<Notification> {

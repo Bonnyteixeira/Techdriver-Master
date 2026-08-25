@@ -352,6 +352,8 @@ import CentralSuporteBaseConhecimento from "../modules/central-suporte/pages/bas
 import CentralSuporteFaq from "../modules/central-suporte/pages/faq";
 import CentralSuporteAjudaMotorista from "../modules/central-suporte/pages/central-ajuda-motorista";
 import CentralSuporteCategoriasReclamacao from "../modules/central-suporte/pages/categorias-reclamacao";
+import CentralSuporteObjetosPerdidos from "../modules/central-suporte/pages/objetos-perdidos";
+import CentralSuporteCategoriasObjetoPerdido from "../modules/central-suporte/pages/categorias-objeto-perdido";
 import CentralSuporteRelatorios from "../modules/central-suporte/pages/relatorios";
 import CentralSuporteAuditoria from "../modules/central-suporte/pages/auditoria";
 
@@ -734,6 +736,8 @@ const Router: React.FC = () => {
         <Route path="central-suporte/faq" element={<CentralSuporteFaq />} />
         <Route path="central-suporte/central-ajuda-motorista" element={<CentralSuporteAjudaMotorista />} />
         <Route path="central-suporte/categorias-reclamacao" element={<CentralSuporteCategoriasReclamacao />} />
+        <Route path="central-suporte/objetos-perdidos" element={<CentralSuporteObjetosPerdidos />} />
+        <Route path="central-suporte/categorias-objeto-perdido" element={<CentralSuporteCategoriasObjetoPerdido />} />
         <Route path="central-suporte/relatorios" element={<CentralSuporteRelatorios />} />
         <Route path="central-suporte/auditoria" element={<CentralSuporteAuditoria />} />
 

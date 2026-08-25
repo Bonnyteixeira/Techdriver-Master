@@ -257,6 +257,14 @@ export class Corrida {
   @Column({ name: 'cancelado_at', nullable: true })
   canceladoAt: Date;
 
+  // Histórico do Passageiro — "excluir do histórico" é sempre soft-hide,
+  // nunca DELETE real (a corrida continua intacta pro financeiro/motorista/
+  // auditoria). Só filtra a listagem GET /corridas/minhas do PRÓPRIO
+  // passageiro (ver buildMinhasQueryPassageiro em corridas.service.ts) —
+  // nunca afeta a visão do motorista sobre a mesma corrida.
+  @Column({ name: 'hidden_by_passenger_at', nullable: true })
+  hiddenByPassengerAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

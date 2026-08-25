@@ -4,6 +4,7 @@ import { SupportService } from './support.service';
 import { CreateTicketDto } from './dto/create-ticket.dto';
 import { AddTicketMessageDto } from './dto/add-message.dto';
 import { CreateComplaintCategoryDto, UpdateComplaintCategoryDto } from './dto/complaint-category.dto';
+import { CreateLostItemCategoryDto, UpdateLostItemCategoryDto } from './dto/lost-item-category.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -172,6 +173,41 @@ export class SupportController {
   @ApiOperation({ summary: 'Remover categoria de reclamação' })
   async removeComplaintCategory(@Param('id', ParseUUIDPipe) id: string) {
     await this.svc.removeComplaintCategory(id);
+    return { success: true, message: 'Categoria removida' };
+  }
+
+  // ─── Categorias de Objeto Perdido (tela "Objetos Perdidos", app passageiro) ─
+  @Get('lost-item-categories')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiOperation({ summary: 'Listar categorias de objeto perdido' })
+  async listLostItemCategories(@Query('tenantId') tenantId?: string) {
+    const data = await this.svc.listLostItemCategoriesAdmin(tenantId);
+    return { success: true, data };
+  }
+
+  @Post('lost-item-categories')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiOperation({ summary: 'Criar categoria de objeto perdido' })
+  async createLostItemCategory(@Body() dto: CreateLostItemCategoryDto, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.createLostItemCategory(tenantId ?? null, dto);
+    return { success: true, message: 'Categoria criada', data };
+  }
+
+  @Patch('lost-item-categories/:id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Editar/ativar/desativar categoria de objeto perdido' })
+  async updateLostItemCategory(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateLostItemCategoryDto) {
+    const data = await this.svc.updateLostItemCategory(id, dto);
+    return { success: true, message: 'Categoria atualizada', data };
+  }
+
+  @Delete('lost-item-categories/:id')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Remover categoria de objeto perdido' })
+  async removeLostItemCategory(@Param('id', ParseUUIDPipe) id: string) {
+    await this.svc.removeLostItemCategory(id);
     return { success: true, message: 'Categoria removida' };
   }
 }

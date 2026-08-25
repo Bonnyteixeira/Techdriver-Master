@@ -1,6 +1,11 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
 import { encryptedColumn } from '../../common/crypto/encrypted-column.transformer';
 
+export enum PassengerCardTipo {
+  CREDITO = 'CREDITO',
+  DEBITO = 'DEBITO',
+}
+
 // Cartão de crédito/débito tokenizado do passageiro (Onboarding Etapa 05,
 // BR-PASS-011) — NUNCA guarda número/CVV/validade brutos, só o que o gateway
 // devolve depois da tokenização (PassengerPaymentMethodsService.tokenizeCard,
@@ -33,6 +38,18 @@ export class PassengerCardToken {
 
   @Column({ nullable: true })
   last4: string | null;
+
+  // Nome impresso no cartão — não é dado sensível de PCI-DSS (só PAN/CVV/
+  // trilha magnética são), guardado só pra exibir na Tela Forma de
+  // Pagamento ("Visa •••• 4589 — João Silva"), nunca usado pra cobrança.
+  @Column({ name: 'holder_name', nullable: true })
+  holderName: string | null;
+
+  // Crédito/Débito escolhido no cadastro — o gateway não distingue isso na
+  // tokenização, mas o app precisa saber pra exibir corretamente e pra
+  // "Método Padrão" apontar pro CARTAO_CREDITO/CARTAO_DEBITO certo.
+  @Column({ type: 'enum', enum: PassengerCardTipo, default: PassengerCardTipo.CREDITO })
+  tipo: PassengerCardTipo;
 
   @Column({ name: 'exp_month', type: 'smallint', nullable: true })
   expMonth: number | null;

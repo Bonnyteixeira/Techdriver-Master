@@ -7,6 +7,8 @@ import { ChevronDown } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
+import { biometrics } from '@core/security/biometrics';
+import { secureStorage } from '@core/storage/secureStore';
 import { usePassengerStore } from '../store/passenger.store';
 import { rideRequestService } from '../services/ride-request.service';
 import { RideEstimateDto, RidePaymentMethod, CustomServiceOptionDto } from '../types/rideRequest.types';
@@ -121,9 +123,23 @@ export default function ConfirmPaymentScreen() {
     }, PIX_TIMEOUT_MS);
   };
 
+  // "Confirmar pagamento com biometria" (Tela Forma de Pagamento) — mesmo
+  // mecanismo local do Login com Biometria (core/security/biometrics.ts),
+  // só que aqui é confirmação por corrida, não cadastro de dispositivo. Só
+  // pede quando o passageiro ativou a preferência; sem ela, segue direto
+  // (comportamento de sempre).
+  const confirmarBiometriaSeAtivado = async (): Promise<boolean> => {
+    const ativo = await secureStorage.getConfirmPaymentWithBiometrics().catch(() => false);
+    if (!ativo) return true;
+    const ok = await biometrics.authenticate('Confirme para finalizar o pagamento').catch(() => false);
+    if (!ok) setError('Autenticação biométrica necessária para confirmar o pagamento.');
+    return ok;
+  };
+
   const handleConfirmar = async () => {
-    setSubmitting(true);
     setError(null);
+    if (!(await confirmarBiometriaSeAtivado())) return;
+    setSubmitting(true);
     try {
       const result = await rideRequestService.createRide({
         tenantId, passageiroId,

@@ -1,15 +1,22 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { SupportTicket, TicketStatus, TicketPriority, TicketCategory, TicketTipo, IncidentStage, RelacionadoTipo } from './entities/support-ticket.entity';
+import {
+  SupportTicket, TicketStatus, TicketPriority, TicketCategory, TicketTipo, IncidentStage, RelacionadoTipo,
+  LostItemStage, LostItemDriverResponse, LostItemDeliveryMethod,
+} from './entities/support-ticket.entity';
 import { TicketMessage } from './entities/ticket-message.entity';
 import { ComplaintCategory } from './entities/complaint-category.entity';
+import { LostItemCategory } from './entities/lost-item-category.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import { Corrida } from '../corridas/entities/corrida.entity';
 import { CreateTicketDto } from './dto/create-ticket.dto';
 import { AddTicketMessageDto } from './dto/add-message.dto';
 import { CreateComplaintCategoryDto, UpdateComplaintCategoryDto } from './dto/complaint-category.dto';
 import { CreateComplaintDto } from './dto/create-complaint.dto';
+import { CreateLostItemCategoryDto, UpdateLostItemCategoryDto } from './dto/lost-item-category.dto';
+import { CreateLostItemDto } from './dto/create-lost-item.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -17,6 +24,7 @@ const PROTOCOLO_PREFIXO: Record<TicketTipo, string> = {
   [TicketTipo.CHAMADO]: 'CH',
   [TicketTipo.SOLICITACAO]: 'SO',
   [TicketTipo.INCIDENTE]: 'IN',
+  [TicketTipo.OBJETO_PERDIDO]: 'OP',
 };
 
 @Injectable()
@@ -28,10 +36,14 @@ export class SupportService {
     private readonly msgRepo: Repository<TicketMessage>,
     @InjectRepository(ComplaintCategory)
     private readonly complaintCategoryRepo: Repository<ComplaintCategory>,
+    @InjectRepository(LostItemCategory)
+    private readonly lostItemCategoryRepo: Repository<LostItemCategory>,
     @InjectRepository(Motorista)
     private readonly motoristaRepo: Repository<Motorista>,
     @InjectRepository(Passageiro)
     private readonly passageiroRepo: Repository<Passageiro>,
+    @InjectRepository(Corrida)
+    private readonly corridaRepo: Repository<Corrida>,
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
   ) {}
@@ -45,11 +57,18 @@ export class SupportService {
   // token registrado) — genérico o bastante pra beneficiar qualquer ticket
   // aberto por um usuário final, não só reclamações do app motorista.
   private async notifyTicketOpener(ticket: SupportTicket, title: string, body: string): Promise<void> {
-    const motorista = await this.motoristaRepo.findOne({ where: { userId: ticket.openedBy } });
+    await this.notifyUser(ticket.openedBy, ticket, title, body);
+  }
+
+  // Igual notifyTicketOpener, mas pra um usuário QUALQUER ligado ao ticket
+  // (Objetos Perdidos precisa notificar o MOTORISTA da corrida relacionada,
+  // não quem abriu o protocolo — sempre o passageiro).
+  private async notifyUser(userId: string, ticket: SupportTicket, title: string, body: string): Promise<void> {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
     if (motorista) {
-      await this.notificationsService.sendPush(ticket.openedBy, ticket.tenantId, title, body, motorista.fcmToken ?? undefined, { type: 'SUPPORT_TICKET', ticketId: ticket.id });
+      await this.notificationsService.sendPush(userId, ticket.tenantId, title, body, motorista.fcmToken ?? undefined, { type: 'SUPPORT_TICKET', ticketId: ticket.id });
     } else {
-      await this.notificationsService.create(ticket.openedBy, ticket.tenantId, title, body, undefined, ticket.id, 'support_ticket');
+      await this.notificationsService.create(userId, ticket.tenantId, title, body, undefined, ticket.id, 'support_ticket');
     }
   }
 
@@ -102,6 +121,7 @@ export class SupportService {
     const totalDoTipo = await this.ticketRepo.count({ where: { tipo } });
     const protocolo = `${PROTOCOLO_PREFIXO[tipo]}-${ano}-${String(totalDoTipo + 1).padStart(5, '0')}`;
 
+    const isObjetoPerdido = tipo === TicketTipo.OBJETO_PERDIDO;
     const ticket = this.ticketRepo.create({
       ...dto,
       tipo,
@@ -109,11 +129,19 @@ export class SupportService {
       openedBy,
       status: TicketStatus.ABERTO,
       incidentStage: tipo === TicketTipo.INCIDENTE ? IncidentStage.ABERTO : null,
+      lostItemStage: isObjetoPerdido ? LostItemStage.ABERTO : null,
+      lostItemDriverResponse: isObjetoPerdido ? LostItemDriverResponse.PENDENTE : null,
       slaDeadline,
     });
     const saved = await this.ticketRepo.save(ticket);
     await this.audit(saved.tenantId, openedBy, 'SUPPORT_TICKET_ABERTURA', saved.id);
-    await this.notifyTicketOpener(saved, 'Reclamação recebida', `Protocolo ${saved.protocolo} — sua reclamação foi registrada e está com a Central de Atendimento.`);
+    await this.notifyTicketOpener(
+      saved,
+      isObjetoPerdido ? 'Seu protocolo foi recebido' : 'Reclamação recebida',
+      isObjetoPerdido
+        ? `Protocolo ${saved.protocolo} — seu objeto perdido foi registrado e está com a Central de Atendimento.`
+        : `Protocolo ${saved.protocolo} — sua reclamação foi registrada e está com a Central de Atendimento.`,
+    );
     return saved;
   }
 
@@ -143,26 +171,47 @@ export class SupportService {
     });
     const ticket = await this.findOne(ticketId);
     await this.audit(ticket.tenantId, userId, 'SUPPORT_TICKET_ATRIBUICAO', ticketId);
+    await this.notifyTicketOpener(ticket, 'Sua reclamação está em análise', `Protocolo ${ticket.protocolo}: nossa equipe já está analisando sua reclamação.`);
     return ticket;
   }
 
   async resolve(ticketId: string, resolutionNotes: string, userId?: string): Promise<SupportTicket> {
+    const atual = await this.findOne(ticketId);
+    const isObjetoPerdido = atual.tipo === TicketTipo.OBJETO_PERDIDO;
     await this.ticketRepo.update(ticketId, {
       status: TicketStatus.RESOLVIDO,
       resolvedAt: new Date(),
       resolutionNotes,
+      ...(isObjetoPerdido ? { lostItemStage: LostItemStage.CONCLUIDO } : {}),
     });
     const ticket = await this.findOne(ticketId);
     await this.audit(ticket.tenantId, userId, 'SUPPORT_TICKET_RESOLUCAO', ticketId);
-    await this.notifyTicketOpener(ticket, 'Sua reclamação foi resolvida', `Protocolo ${ticket.protocolo}: sua reclamação foi marcada como resolvida.`);
+    await this.notifyTicketOpener(
+      ticket,
+      isObjetoPerdido ? 'Protocolo concluído' : 'Sua reclamação foi resolvida',
+      isObjetoPerdido
+        ? `Protocolo ${ticket.protocolo}: seu processo de objeto perdido foi concluído.`
+        : `Protocolo ${ticket.protocolo}: sua reclamação foi marcada como resolvida.`,
+    );
     return ticket;
   }
 
   async close(ticketId: string, userId?: string): Promise<SupportTicket> {
-    await this.ticketRepo.update(ticketId, { status: TicketStatus.FECHADO });
+    const atual = await this.findOne(ticketId);
+    const isObjetoPerdido = atual.tipo === TicketTipo.OBJETO_PERDIDO;
+    await this.ticketRepo.update(ticketId, {
+      status: TicketStatus.FECHADO,
+      ...(isObjetoPerdido ? { lostItemStage: LostItemStage.ENCERRADO } : {}),
+    });
     const ticket = await this.findOne(ticketId);
     await this.audit(ticket.tenantId, userId, 'SUPPORT_TICKET_FECHAMENTO', ticketId);
-    await this.notifyTicketOpener(ticket, 'Sua reclamação foi encerrada', `Protocolo ${ticket.protocolo}: sua reclamação foi encerrada.`);
+    await this.notifyTicketOpener(
+      ticket,
+      isObjetoPerdido ? 'Protocolo encerrado' : 'Sua reclamação foi encerrada',
+      isObjetoPerdido
+        ? `Protocolo ${ticket.protocolo}: seu protocolo de objeto perdido foi encerrado.`
+        : `Protocolo ${ticket.protocolo}: sua reclamação foi encerrada.`,
+    );
     return ticket;
   }
 
@@ -221,6 +270,34 @@ export class SupportService {
     const atual = await this.complaintCategoryRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Categoria não encontrada');
     await this.complaintCategoryRepo.delete(id);
+  }
+
+  /* ═══════════════ Categorias de Objeto Perdido (Painel Master) ════════════ */
+  // Espelha 1:1 as Categorias de Reclamação acima — mesmo motor
+  // (lost_item_categories em vez de complaint_categories), mesmo motivo de
+  // ser editorial (nome exibido no app vem 100% daqui).
+
+  async listLostItemCategoriesAdmin(tenantId?: string): Promise<LostItemCategory[]> {
+    const q = this.lostItemCategoryRepo.createQueryBuilder('c').orderBy('c.ordem', 'ASC');
+    if (tenantId) q.where('c.tenant_id = :tenantId', { tenantId });
+    return q.getMany();
+  }
+
+  async createLostItemCategory(tenantId: string | null, dto: CreateLostItemCategoryDto): Promise<LostItemCategory> {
+    return this.lostItemCategoryRepo.save(this.lostItemCategoryRepo.create({ ...dto, tenantId }));
+  }
+
+  async updateLostItemCategory(id: string, dto: UpdateLostItemCategoryDto): Promise<LostItemCategory> {
+    const atual = await this.lostItemCategoryRepo.findOne({ where: { id } });
+    if (!atual) throw new NotFoundException('Categoria não encontrada');
+    await this.lostItemCategoryRepo.update(id, dto);
+    return this.lostItemCategoryRepo.findOne({ where: { id } }) as Promise<LostItemCategory>;
+  }
+
+  async removeLostItemCategory(id: string): Promise<void> {
+    const atual = await this.lostItemCategoryRepo.findOne({ where: { id } });
+    if (!atual) throw new NotFoundException('Categoria não encontrada');
+    await this.lostItemCategoryRepo.delete(id);
   }
 
   /* ═══════════════════ Reclamações — App Motorista (self-service) ═══════════ */
@@ -314,10 +391,24 @@ export class SupportService {
       .getMany();
   }
 
+  // "Corrida Relacionada" (etapa 2 da Fazer uma Reclamação) — nunca confia
+  // no corridaId do cliente sem checar posse (mesmo padrão de
+  // RatingsService.resolveParticipantes/CorridasService.getCorridaComoPassageiro).
+  // Sem corridaId, cai no fallback de sempre (relacionadoTipo=PASSAGEIRO).
+  private async resolveRelacionado(passageiro: Passageiro, corridaId?: string): Promise<{ relacionadoTipo: RelacionadoTipo; relacionadoId: string }> {
+    if (!corridaId) return { relacionadoTipo: RelacionadoTipo.PASSAGEIRO, relacionadoId: passageiro.id };
+    const corrida = await this.corridaRepo.findOne({ where: { id: corridaId } });
+    if (!corrida || corrida.passageiroId !== passageiro.id) {
+      throw new BadRequestException('Corrida inválida — não pertence ao passageiro autenticado.');
+    }
+    return { relacionadoTipo: RelacionadoTipo.CORRIDA, relacionadoId: corrida.id };
+  }
+
   async createComplaintSelfPassageiro(userId: string, dto: CreateComplaintDto): Promise<SupportTicket> {
     const passageiro = await this.resolvePassageiro(userId);
     const categoria = await this.complaintCategoryRepo.findOne({ where: { id: dto.categoriaId } });
     if (!categoria || !categoria.ativo) throw new BadRequestException('Categoria de reclamação inválida.');
+    const relacionado = await this.resolveRelacionado(passageiro, dto.corridaId);
 
     return this.create({
       subject: dto.assunto,
@@ -327,8 +418,8 @@ export class SupportService {
       priority: (dto.prioridade as TicketPriority) ?? TicketPriority.MEDIA,
       tenantId: passageiro.tenantId,
       tipo: TicketTipo.CHAMADO,
-      relacionadoTipo: RelacionadoTipo.PASSAGEIRO,
-      relacionadoId: passageiro.id,
+      relacionadoTipo: relacionado.relacionadoTipo,
+      relacionadoId: relacionado.relacionadoId,
       anexos: dto.anexos ?? [],
     }, userId);
   }
@@ -344,6 +435,178 @@ export class SupportService {
     }
     const passageiro = await this.resolvePassageiro(userId);
     return this.addMessage(id, { content: dto.content, attachmentUrl: dto.attachmentUrl, isInternal: false }, userId, passageiro.name);
+  }
+
+  /* ═══════════════════ Objetos Perdidos — App Passageiro (self-service) ════ */
+  // Mesmo motor de tickets (support_tickets, tipo=OBJETO_PERDIDO) — nunca um
+  // módulo paralelo. Corrida relacionada é sempre obrigatória (diferente de
+  // reclamação, onde é opcional): reaproveita relacionadoTipo=CORRIDA/
+  // relacionadoId, já existente.
+
+  async listLostItemCategoriesForPassenger(userId: string): Promise<LostItemCategory[]> {
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.lostItemCategoryRepo.createQueryBuilder('c')
+      .where('(c.tenant_id IS NULL OR c.tenant_id = :tenantId)', { tenantId: passageiro.tenantId })
+      .andWhere('c.ativo = true')
+      .orderBy('c.ordem', 'ASC')
+      .getMany();
+  }
+
+  async createLostItemSelfPassageiro(userId: string, dto: CreateLostItemDto): Promise<SupportTicket> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const categoria = await this.lostItemCategoryRepo.findOne({ where: { id: dto.categoriaId } });
+    if (!categoria || !categoria.ativo) throw new BadRequestException('Categoria de objeto inválida.');
+
+    const corrida = await this.corridaRepo.findOne({ where: { id: dto.corridaId } });
+    if (!corrida || corrida.passageiroId !== passageiro.id) {
+      throw new BadRequestException('Corrida inválida — não pertence ao passageiro autenticado.');
+    }
+    if (!corrida.motoristaId) {
+      throw new BadRequestException('Esta corrida não tem motorista associado — não é possível notificar sobre o objeto perdido.');
+    }
+
+    const ticket = await this.create({
+      subject: categoria.nome,
+      description: dto.descricao,
+      category: TicketCategory.OPERACIONAL,
+      subcategoria: categoria.nome,
+      priority: TicketPriority.MEDIA,
+      tenantId: passageiro.tenantId,
+      tipo: TicketTipo.OBJETO_PERDIDO,
+      relacionadoTipo: RelacionadoTipo.CORRIDA,
+      relacionadoId: corrida.id,
+      anexos: dto.anexos ?? [],
+    }, userId);
+
+    // Notifica o motorista automaticamente (regra explícita do produto — ver
+    // Tela Objetos Perdidos, "Quando protocolo criado: Notificar motorista
+    // automaticamente") e já avança o sub-status, sem precisar de uma ação
+    // manual da Central de Atendimento pra isso.
+    const motorista = await this.motoristaRepo.findOne({ where: { id: corrida.motoristaId } });
+    if (motorista?.userId) {
+      await this.notifyUser(
+        motorista.userId,
+        ticket,
+        'Objeto perdido registrado',
+        `Objeto perdido registrado referente à corrida #${corrida.id.slice(0, 8).toUpperCase()}.`,
+      );
+      await this.ticketRepo.update(ticket.id, { lostItemStage: LostItemStage.MOTORISTA_NOTIFICADO, status: TicketStatus.EM_ATENDIMENTO });
+    }
+    return this.findOne(ticket.id);
+  }
+
+  async listMyLostItems(userId: string): Promise<SupportTicket[]> {
+    return this.ticketRepo.find({ where: { openedBy: userId, tipo: TicketTipo.OBJETO_PERDIDO }, order: { createdAt: 'DESC' } });
+  }
+
+  private async getOwnLostItem(userId: string, id: string): Promise<SupportTicket> {
+    const ticket = await this.findOne(id);
+    if (ticket.openedBy !== userId) throw new ForbiddenException('Acesso negado a este protocolo.');
+    if (ticket.tipo !== TicketTipo.OBJETO_PERDIDO) throw new NotFoundException('Protocolo não encontrado.');
+    return ticket;
+  }
+
+  async getMyLostItem(userId: string, id: string): Promise<{ ticket: SupportTicket; messages: TicketMessage[] }> {
+    const ticket = await this.getOwnLostItem(userId, id);
+    const messages = await this.getMessages(id, false);
+    return { ticket, messages };
+  }
+
+  async addMyLostItemMessage(userId: string, id: string, dto: { content: string; attachmentUrl?: string }): Promise<TicketMessage> {
+    const ticket = await this.getOwnLostItem(userId, id);
+    if (ticket.status === TicketStatus.FECHADO) {
+      throw new BadRequestException('Este protocolo já foi encerrado e não aceita mais complementos.');
+    }
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.addMessage(id, { content: dto.content, attachmentUrl: dto.attachmentUrl, isInternal: false }, userId, passageiro.name);
+  }
+
+  // "Objeto encontrado" — passageiro escolhe como quer receber (RN explícita
+  // do produto: retirar pessoalmente ou pedir entrega). Taxa de devolução
+  // (lostItemDeliveryFeeCents) fica preparada mas nunca é cobrada aqui —
+  // decisão explícita do prompt ("preparar estrutura... não implementar agora").
+  async chooseLostItemDelivery(userId: string, id: string, metodo: LostItemDeliveryMethod): Promise<SupportTicket> {
+    const ticket = await this.getOwnLostItem(userId, id);
+    if (ticket.lostItemStage !== LostItemStage.OBJETO_ENCONTRADO) {
+      throw new BadRequestException('Só é possível escolher a devolução depois que o objeto for localizado.');
+    }
+    await this.ticketRepo.update(id, { lostItemDeliveryMethod: metodo, lostItemStage: LostItemStage.EM_DEVOLUCAO });
+    const atualizado = await this.findOne(id);
+    await this.notifyTicketOpener(
+      atualizado,
+      'Devolução agendada',
+      `Protocolo ${atualizado.protocolo}: sua devolução foi agendada (${metodo === LostItemDeliveryMethod.RETIRADA ? 'retirada pessoal' : 'entrega'}).`,
+    );
+    return atualizado;
+  }
+
+  /* ═══════════════════ Objetos Perdidos — App Motorista (self-service) ═════ */
+
+  async listLostItemsForDriver(userId: string): Promise<SupportTicket[]> {
+    const motorista = await this.resolveMotorista(userId);
+    const corridas = await this.corridaRepo.find({ where: { motoristaId: motorista.id } });
+    const corridaIds = corridas.map((c) => c.id);
+    if (corridaIds.length === 0) return [];
+    return this.ticketRepo.createQueryBuilder('t')
+      .where('t.tipo = :tipo', { tipo: TicketTipo.OBJETO_PERDIDO })
+      .andWhere('t.relacionado_tipo = :rel', { rel: RelacionadoTipo.CORRIDA })
+      .andWhere('t.relacionado_id IN (:...ids)', { ids: corridaIds })
+      .orderBy('t.created_at', 'DESC')
+      .getMany();
+  }
+
+  private async getLostItemForDriverOwned(userId: string, id: string): Promise<{ ticket: SupportTicket; motorista: Motorista }> {
+    const motorista = await this.resolveMotorista(userId);
+    const ticket = await this.findOne(id);
+    if (ticket.tipo !== TicketTipo.OBJETO_PERDIDO || ticket.relacionadoTipo !== RelacionadoTipo.CORRIDA || !ticket.relacionadoId) {
+      throw new NotFoundException('Protocolo não encontrado.');
+    }
+    const corrida = await this.corridaRepo.findOne({ where: { id: ticket.relacionadoId } });
+    if (!corrida || corrida.motoristaId !== motorista.id) {
+      throw new ForbiddenException('Este protocolo não pertence ao motorista autenticado.');
+    }
+    return { ticket, motorista };
+  }
+
+  async getLostItemForDriver(userId: string, id: string): Promise<{ ticket: SupportTicket; messages: TicketMessage[] }> {
+    const { ticket } = await this.getLostItemForDriverOwned(userId, id);
+    const messages = await this.getMessages(id, false);
+    return { ticket, messages };
+  }
+
+  async addLostItemMessageForDriver(userId: string, id: string, dto: { content: string; attachmentUrl?: string }): Promise<TicketMessage> {
+    const { ticket, motorista } = await this.getLostItemForDriverOwned(userId, id);
+    if (ticket.status === TicketStatus.FECHADO) {
+      throw new BadRequestException('Este protocolo já foi encerrado e não aceita mais complementos.');
+    }
+    return this.addMessage(id, { content: dto.content, attachmentUrl: dto.attachmentUrl, isInternal: false }, userId, motorista.name);
+  }
+
+  async respondLostItem(
+    userId: string,
+    id: string,
+    resposta: LostItemDriverResponse.OBJETO_ENCONTRADO | LostItemDriverResponse.NAO_LOCALIZADO,
+  ): Promise<SupportTicket> {
+    const { ticket, motorista } = await this.getLostItemForDriverOwned(userId, id);
+    if (ticket.lostItemDriverResponse && ticket.lostItemDriverResponse !== LostItemDriverResponse.PENDENTE) {
+      throw new BadRequestException('Este protocolo já foi respondido.');
+    }
+    const encontrado = resposta === LostItemDriverResponse.OBJETO_ENCONTRADO;
+    await this.ticketRepo.update(id, {
+      lostItemDriverResponse: resposta,
+      lostItemStage: encontrado ? LostItemStage.OBJETO_ENCONTRADO : LostItemStage.ENCERRADO,
+      status: encontrado ? TicketStatus.EM_ATENDIMENTO : TicketStatus.FECHADO,
+    });
+    const atualizado = await this.findOne(id);
+    await this.audit(atualizado.tenantId, userId, 'SUPPORT_LOST_ITEM_RESPOSTA_MOTORISTA', id);
+    await this.notifyTicketOpener(
+      atualizado,
+      encontrado ? 'Objeto localizado!' : 'Objeto não localizado',
+      encontrado
+        ? `Protocolo ${atualizado.protocolo}: o motorista ${motorista.name} localizou seu objeto. Escolha como deseja recebê-lo.`
+        : `Protocolo ${atualizado.protocolo}: o motorista não localizou o objeto nesta corrida.`,
+    );
+    return atualizado;
   }
 
   async getStats(tenantId?: string): Promise<Record<string, number>> {

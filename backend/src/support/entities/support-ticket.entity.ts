@@ -29,6 +29,7 @@ export enum TicketTipo {
   CHAMADO = 'CHAMADO',
   SOLICITACAO = 'SOLICITACAO',
   INCIDENTE = 'INCIDENTE',
+  OBJETO_PERDIDO = 'OBJETO_PERDIDO',
 }
 
 export enum IncidentStage {
@@ -37,6 +38,30 @@ export enum IncidentStage {
   CORRIGINDO = 'CORRIGINDO',
   MONITORANDO = 'MONITORANDO',
   RESOLVIDO = 'RESOLVIDO',
+}
+
+// Objetos Perdidos (tela "Objetos Perdidos", app passageiro) — sub-status só
+// pra tipo=OBJETO_PERDIDO, mesmo espírito de IncidentStage (camada extra
+// sobre o TicketStatus genérico, sem poluir os outros tipos de ticket).
+export enum LostItemStage {
+  ABERTO = 'ABERTO',
+  EM_ANALISE = 'EM_ANALISE',
+  MOTORISTA_NOTIFICADO = 'MOTORISTA_NOTIFICADO',
+  OBJETO_ENCONTRADO = 'OBJETO_ENCONTRADO',
+  EM_DEVOLUCAO = 'EM_DEVOLUCAO',
+  CONCLUIDO = 'CONCLUIDO',
+  ENCERRADO = 'ENCERRADO',
+}
+
+export enum LostItemDriverResponse {
+  PENDENTE = 'PENDENTE',
+  OBJETO_ENCONTRADO = 'OBJETO_ENCONTRADO',
+  NAO_LOCALIZADO = 'NAO_LOCALIZADO',
+}
+
+export enum LostItemDeliveryMethod {
+  RETIRADA = 'RETIRADA',
+  ENTREGA = 'ENTREGA',
 }
 
 export enum RelacionadoTipo {
@@ -103,6 +128,23 @@ export class SupportTicket {
 
   @Column({ name: 'incident_stage', type: 'enum', enum: IncidentStage, nullable: true })
   incidentStage: IncidentStage | null;
+
+  // Objetos Perdidos — só preenchidos quando tipo=OBJETO_PERDIDO (corrida
+  // relacionada usa relacionadoTipo=CORRIDA/relacionadoId, já existente,
+  // nunca duplicado aqui). deliveryMethod/deliveryFeeCents: estrutura
+  // preparada pra cobrança de taxa de devolução futura — nunca cobrado
+  // ainda (decisão explícita do prompt: "não implementar agora").
+  @Column({ name: 'lost_item_stage', type: 'enum', enum: LostItemStage, nullable: true })
+  lostItemStage: LostItemStage | null;
+
+  @Column({ name: 'lost_item_driver_response', type: 'enum', enum: LostItemDriverResponse, nullable: true })
+  lostItemDriverResponse: LostItemDriverResponse | null;
+
+  @Column({ name: 'lost_item_delivery_method', type: 'enum', enum: LostItemDeliveryMethod, nullable: true })
+  lostItemDeliveryMethod: LostItemDeliveryMethod | null;
+
+  @Column({ name: 'lost_item_delivery_fee_cents', type: 'int', nullable: true })
+  lostItemDeliveryFeeCents: number | null;
 
   @Column({ name: 'satisfaction_rating', type: 'int', nullable: true })
   satisfactionRating: number | null;
