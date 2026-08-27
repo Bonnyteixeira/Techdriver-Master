@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { PackageSearch, ChevronRight, AlertTriangle, RotateCw } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { lostFoundService, LostItem, STAGE_LABEL } from './services/lost-found.service';
@@ -20,8 +20,8 @@ const STAGE_COLOR_KEY: Record<string, 'turquoise' | 'success' | 'authTextSeconda
 
 export default function DriverLostItemsScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
 
   const [itens, setItens] = useState<LostItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,6 +77,7 @@ export default function DriverLostItemsScreen() {
             itens.map((item) => {
               const colorKey = STAGE_COLOR_KEY[item.lostItemStage ?? 'ABERTO'];
               const stageColor = colors[colorKey];
+              const stageTextColor = theme === 'gold' && colorKey === 'turquoise' ? colors.authText : stageColor;
               const precisaResponder = item.lostItemDriverResponse === 'PENDENTE';
               return (
                 <TouchableOpacity
@@ -89,7 +90,7 @@ export default function DriverLostItemsScreen() {
                     <View style={s.cardTopRow}>
                       <Text style={s.cardProtocolo}>{item.protocolo}</Text>
                       <View style={[s.statusDot, { backgroundColor: stageColor }]} />
-                      <Text style={[s.cardStatus, { color: stageColor }]}>{item.lostItemStage ? STAGE_LABEL[item.lostItemStage] : '—'}</Text>
+                      <Text style={[s.cardStatus, { color: stageTextColor }]}>{item.lostItemStage ? STAGE_LABEL[item.lostItemStage] : '—'}</Text>
                     </View>
                     <Text style={s.cardSubject}>{item.subcategoria ?? item.subject}</Text>
                     <Text style={s.cardDate}>{new Date(item.createdAt).toLocaleDateString('pt-BR')}</Text>
@@ -108,7 +109,9 @@ export default function DriverLostItemsScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -128,11 +131,11 @@ function createStyles(c: ThemeColors) {
     },
     cardHighlight: { borderColor: c.turquoise + '60', backgroundColor: c.turquoise + '0C' },
     cardTopRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    cardProtocolo: { fontSize: 12, fontWeight: '700', color: c.turquoise, marginRight: 4 },
+    cardProtocolo: { fontSize: 12, fontWeight: '700', color: accentText, marginRight: 4 },
     statusDot: { width: 6, height: 6, borderRadius: 3 },
     cardStatus: { fontSize: 10.5, fontWeight: '700', textTransform: 'uppercase' },
-    cardSubject: { fontSize: 14, fontWeight: '600', color: c.text, marginTop: 4 },
+    cardSubject: { fontSize: 14, fontWeight: '600', color: textColor, marginTop: 4 },
     cardDate: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
-    cardAction: { fontSize: 11.5, fontWeight: '700', color: c.turquoise, marginTop: 6 },
+    cardAction: { fontSize: 11.5, fontWeight: '700', color: accentText, marginTop: 6 },
   });
 }

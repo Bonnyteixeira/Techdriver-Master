@@ -6,7 +6,7 @@ import {
   DoorOpen, UserCircle2, MapPin, History as HistoryIcon, Info,
   CheckCircle2, Smartphone, Fingerprint, ShieldCheck,
 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, SectionTitle, GradientHairline } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { authService } from '@core/auth/auth.service';
@@ -37,8 +37,9 @@ function formatDateTime(iso: string): string {
 // preferência de biometria; só o token é revogado.
 export default function LogoutScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useMemo(() => createStyles(colors), [colors]);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
   const { user, biometricEnabled, logout } = useAuth();
   const { setDevHomeRole, setPendingRole, city: appStoreCity } = useAppStore();
 
@@ -95,10 +96,10 @@ export default function LogoutScreen() {
           {/* ── Informações da Sessão ── */}
           <SectionTitle icon={UserCircle2} label="Informações da Sessão" />
           <View style={{ gap: 14 }}>
-            <SessionRow icon={UserCircle2} label="Nome" value={user?.name ?? '—'} colors={colors} />
-            <SessionRow icon={ShieldCheck} label="Perfil ativo" value="Motorista" colors={colors} />
-            <SessionRow icon={MapPin} label="Cidade atual" value={cidade ?? '—'} colors={colors} />
-            <SessionRow icon={HistoryIcon} label="Último acesso" value={lastAccessAt ? formatDateTime(lastAccessAt) : '—'} colors={colors} />
+            <SessionRow icon={UserCircle2} label="Nome" value={user?.name ?? '—'} colors={colors} textColor={textColor} />
+            <SessionRow icon={ShieldCheck} label="Perfil ativo" value="Motorista" colors={colors} textColor={textColor} />
+            <SessionRow icon={MapPin} label="Cidade atual" value={cidade ?? '—'} colors={colors} textColor={textColor} />
+            <SessionRow icon={HistoryIcon} label="Último acesso" value={lastAccessAt ? formatDateTime(lastAccessAt) : '—'} colors={colors} textColor={textColor} />
           </View>
 
           <GradientHairline />
@@ -132,7 +133,7 @@ export default function LogoutScreen() {
             icon={Smartphone}
             title="Lembrar minha conta neste dispositivo"
             description="Facilita futuros acessos utilizando biometria."
-            colors={colors}
+            colors={colors} textColor={textColor}
           >
             <Switch
               value={rememberMe}
@@ -185,8 +186,8 @@ export default function LogoutScreen() {
   );
 }
 
-function SessionRow({ icon: Icon, label, value, colors }: {
-  icon: React.ComponentType<{ size: number; color: string }>; label: string; value: string; colors: ThemeColors;
+function SessionRow({ icon: Icon, label, value, colors, textColor }: {
+  icon: React.ComponentType<{ size: number; color: string }>; label: string; value: string; colors: ThemeColors; textColor?: string;
 }) {
   const s = rowStyles;
   return (
@@ -196,14 +197,14 @@ function SessionRow({ icon: Icon, label, value, colors }: {
       </View>
       <View style={{ flex: 1, marginLeft: 13 }}>
         <Text style={[s.label, { color: colors.authTextSecondary }]}>{label}</Text>
-        <Text style={[s.value, { color: colors.text }]} numberOfLines={1}>{value}</Text>
+        <Text style={[s.value, { color: textColor ?? colors.text }]} numberOfLines={1}>{value}</Text>
       </View>
     </View>
   );
 }
 
-function SettingsRow({ icon: Icon, title, description, colors, children }: {
-  icon: React.ComponentType<{ size: number; color: string }>; title: string; description: string; colors: ThemeColors; children?: React.ReactNode;
+function SettingsRow({ icon: Icon, title, description, colors, children, textColor }: {
+  icon: React.ComponentType<{ size: number; color: string }>; title: string; description: string; colors: ThemeColors; children?: React.ReactNode; textColor?: string;
 }) {
   const s = rowStyles;
   return (
@@ -212,7 +213,7 @@ function SettingsRow({ icon: Icon, title, description, colors, children }: {
         <Icon size={17} color={colors.turquoise} />
       </View>
       <View style={{ flex: 1, marginLeft: 13, marginRight: children ? 12 : 0 }}>
-        <Text style={[s.title, { color: colors.text }]}>{title}</Text>
+        <Text style={[s.title, { color: textColor ?? colors.text }]}>{title}</Text>
         <Text style={[s.description, { color: colors.authTextSecondary }]}>{description}</Text>
       </View>
       {children}
@@ -229,7 +230,8 @@ const rowStyles = StyleSheet.create({
   description: { fontSize: 12, marginTop: 3, lineHeight: 16 },
 });
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -247,10 +249,10 @@ function createStyles(c: ThemeColors) {
 
     preservedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
     preservedBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    preservedText: { flex: 1, fontSize: 13.5, color: c.text, fontWeight: '600' },
+    preservedText: { flex: 1, fontSize: 13.5, color: textColor, fontWeight: '600' },
 
     securityRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    securityText: { fontSize: 13, color: c.text, fontWeight: '600' },
+    securityText: { fontSize: 13, color: textColor, fontWeight: '600' },
 
     actions: { marginTop: 34, gap: 12 },
     btnLogout: {
@@ -264,6 +266,6 @@ function createStyles(c: ThemeColors) {
       borderRadius: 14, paddingVertical: 16, alignItems: 'center',
       borderWidth: 1, borderColor: c.authBorder,
     },
-    btnCancelText: { color: c.text, fontSize: 15, fontWeight: '600' },
+    btnCancelText: { color: textColor, fontSize: 15, fontWeight: '600' },
   });
 }

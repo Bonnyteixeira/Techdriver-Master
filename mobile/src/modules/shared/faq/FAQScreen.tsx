@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { useAuth } from '@core/auth/AuthContext';
@@ -16,8 +16,8 @@ import ArticleCard from './components/ArticleCard';
 // pergunta/categoria é fixa aqui: tudo vem de help.service.ts (BR-FAQ-001/002).
 export default function FAQScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   const { user } = useAuth();
   const isDriver = user?.role === 'driver';
   const helpService = useMemo(() => createHelpService(isDriver ? 'motoristas' : 'passengers'), [isDriver]);
@@ -305,11 +305,13 @@ function SearchResults({ s, colors, searching, results, categoriaNome, onOpenArt
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
-    favIcon: { fontSize: 20, color: c.turquoise },
+    favIcon: { fontSize: 20, color: accentText },
 
     searchWrap: {
       flexDirection: 'row', alignItems: 'center',
@@ -319,7 +321,7 @@ function createStyles(c: ThemeColors) {
       paddingHorizontal: 14,
     },
     searchIcon: { fontSize: 18, color: c.authTextSecondary, marginRight: 8 },
-    searchInput: { flex: 1, fontSize: 15, color: c.text, paddingVertical: 12 },
+    searchInput: { flex: 1, fontSize: 15, color: textColor, paddingVertical: 12 },
     searchClear: { fontSize: 14, color: c.authTextSecondary, padding: 4 },
 
     catScroll: { marginBottom: 20 },
@@ -344,7 +346,7 @@ function createStyles(c: ThemeColors) {
     },
     itemBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
     itemHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 },
-    itemQ: { flex: 1, fontSize: 14, fontWeight: '600', color: c.text, lineHeight: 20 },
+    itemQ: { flex: 1, fontSize: 14, fontWeight: '600', color: textColor, lineHeight: 20 },
     itemChevron: { fontSize: 22, color: c.authTextSecondary, fontWeight: '300', marginLeft: 8 },
     itemChevronOpen: { transform: [{ rotate: '90deg' }] },
     itemBody: { paddingHorizontal: 16, paddingBottom: 14, borderTopWidth: 1, borderTopColor: c.authBorder + '80' },
@@ -352,7 +354,7 @@ function createStyles(c: ThemeColors) {
 
     centerBox: { paddingVertical: 60, alignItems: 'center', paddingHorizontal: 40 },
     emptyIcon: { fontSize: 40, marginBottom: 16 },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, textAlign: 'center', marginBottom: 6 },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, textAlign: 'center', marginBottom: 6 },
     stateBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center', lineHeight: 20 },
 
     contactBox: {
@@ -361,7 +363,7 @@ function createStyles(c: ThemeColors) {
       borderRadius: 16, borderWidth: 1, borderColor: c.authBorder,
       padding: 20, alignItems: 'center',
     },
-    contactTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 6 },
+    contactTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 6 },
     contactSub: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center', lineHeight: 19, marginBottom: 16 },
     contactBtn: { backgroundColor: c.turquoise, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 28 },
     contactBtnText: { fontSize: 14, fontWeight: '700', color: c.black },

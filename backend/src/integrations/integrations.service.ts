@@ -203,6 +203,29 @@ export class IntegrationsService {
     }
   }
 
+  // Clima (WEATHER_API_KEY, Plataforma & Integrações → Clima) — consumido pelo
+  // WeatherService da Central de Inteligência Urbana. Uma chamada real
+  // disposable ao Current Weather da OpenWeatherMap (coordenadas de São Paulo,
+  // mesmo padrão de testGoogleMaps acima).
+  async testWeather(apiKey: string): Promise<TestResult> {
+    const key = (apiKey ?? '').trim();
+    if (key.length < 8) return { valid: false, message: 'Chave vazia ou muito curta.' };
+    try {
+      const url = `https://api.openweathermap.org/data/2.5/weather?lat=-23.5505&lon=-46.6333&appid=${encodeURIComponent(key)}&units=metric&lang=pt_br`;
+      const res = await fetchWithTimeout(url);
+      const body: any = await res.json();
+      const valid = res.ok && typeof body.main?.temp === 'number';
+      return {
+        valid,
+        message: valid
+          ? `Chave válida — OpenWeatherMap respondeu (${body.main.temp}°C em São Paulo).`
+          : `OpenWeatherMap respondeu: ${body.message ?? `HTTP ${res.status}`}`,
+      };
+    } catch {
+      return { valid: false, message: 'Não foi possível contatar a API da OpenWeatherMap (verifique a conexão do servidor).' };
+    }
+  }
+
   async testGateway(provider: string, apiKey: string, ambiente: string): Promise<TestResult> {
     const key = (apiKey ?? '').trim();
     if (key.length < 6) return { valid: false, message: 'Informe uma chave de API para testar.' };

@@ -8,6 +8,7 @@ import { listarCidades, City } from "../../../services/cities.service";
 import { serviceCategoriesService, ServiceCategory } from "../../../services/service-categories.service";
 import {
   CercaGeografica, LatLng, RegrasOperacionais, StatusCerca, TipoCobertura, TipoDesenho,
+  CategoriaUrbana, TipoAreaOperacional,
 } from "../../../services/cercas-geograficas.service";
 import CercaMapEditor from "../components/CercaMapEditor";
 import { FullscreenMapContainer } from "../../../components/FullscreenMapContainer";
@@ -30,6 +31,13 @@ export interface CercaFormValues {
   regras: RegrasOperacionais;
   cor: string;
   transparencia: number;
+  // Usados só quando o form é aberto pela Central de Inteligência Urbana (props
+  // categoriaUrbana/onlyAreaOperacionalFields abaixo) — cercas-geograficas
+  // tradicional nunca seta/lê estes campos, ficam sempre null/undefined aqui.
+  categoriaUrbana?: CategoriaUrbana | null;
+  tipoAreaOperacional?: TipoAreaOperacional | null;
+  multiplicadorTarifa?: number | null;
+  prioridadeDistribuicao?: number | null;
 }
 
 const CITY_COORDS: Record<string, LatLng> = {
@@ -68,6 +76,10 @@ export const DEFAULT_CERCA_FORM: CercaFormValues = {
   },
   cor: "#0055FF",
   transparencia: 35,
+  categoriaUrbana: null,
+  tipoAreaOperacional: null,
+  multiplicadorTarifa: null,
+  prioridadeDistribuicao: null,
 };
 
 const CORES_PRESET = ["#0055FF", "#00C896", "#F59E0B", "#EF4444", "#A855F7", "#EC4899"];
@@ -85,13 +97,23 @@ export interface CercaFormProps {
   onSubmit: (values: CercaFormValues) => Promise<void>;
   onCancel: () => void;
   submitLabel: string;
+  // Setado pelas telas "Zonas Urbanas"/"Áreas Operacionais" da Central de
+  // Inteligência Urbana — fixa a categoria (o usuário não escolhe) e, quando
+  // AREA_OPERACIONAL, exibe a seção extra de impacto tarifário/distribuição.
+  // Omitido (undefined) = comportamento 100% igual ao form tradicional de
+  // cercas-geograficas, categoriaUrbana nunca é setado nem exibido.
+  categoriaUrbana?: CategoriaUrbana;
 }
 
-const CercaForm: React.FC<CercaFormProps> = ({ initialValue, onSubmit, onCancel, submitLabel }) => {
+const CercaForm: React.FC<CercaFormProps> = ({ initialValue, onSubmit, onCancel, submitLabel, categoriaUrbana }) => {
   const { user } = useAuth();
   const tenantId = user?.tenantId ?? undefined;
 
-  const [form, setForm] = useState<CercaFormValues>({ ...DEFAULT_CERCA_FORM, ...initialValue });
+  const [form, setForm] = useState<CercaFormValues>({
+    ...DEFAULT_CERCA_FORM,
+    ...initialValue,
+    ...(categoriaUrbana ? { categoriaUrbana } : {}),
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
 
@@ -412,6 +434,49 @@ const CercaForm: React.FC<CercaFormProps> = ({ initialValue, onSubmit, onCancel,
         </div>
       </SectionCard>
 
+      {/* SEÇÃO 05B — IMPACTO OPERACIONAL (só nas Áreas Operacionais da Central de Inteligência Urbana) */}
+      {categoriaUrbana === "AREA_OPERACIONAL" && (
+        <SectionCard title="Impacto Operacional" description="Como esta área influencia tarifa e distribuição de corridas.">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tipo de Área</label>
+              <select
+                value={form.tipoAreaOperacional ?? ""}
+                onChange={(e) => handleChange("tipoAreaOperacional", (e.target.value || null) as TipoAreaOperacional | null)}
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+              >
+                <option value="">Selecione</option>
+                <option value="PREMIUM">Premium</option>
+                <option value="RESTRITA">Restrita</option>
+                <option value="EMBARQUE">Embarque</option>
+                <option value="ALTA_DEMANDA">Alta Demanda</option>
+                <option value="CORPORATIVA">Corporativa</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Multiplicador de Tarifa</label>
+              <input
+                type="number" min={0} step={0.1}
+                value={form.multiplicadorTarifa ?? ""}
+                onChange={(e) => handleChange("multiplicadorTarifa", e.target.value === "" ? null : Number(e.target.value))}
+                placeholder="Ex.: 1.5"
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Prioridade de Distribuição</label>
+              <input
+                type="number" min={0} step={1}
+                value={form.prioridadeDistribuicao ?? ""}
+                onChange={(e) => handleChange("prioridadeDistribuicao", e.target.value === "" ? null : Number(e.target.value))}
+                placeholder="Ex.: 1"
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+              />
+            </div>
+          </div>
+        </SectionCard>
+      )}
+
       {/* SEÇÃO 06 — IDENTIDADE VISUAL */}
       <SectionCard title="Visualização no Mapa">
         <div className="grid gap-5 sm:grid-cols-2">
@@ -500,6 +565,10 @@ export function cercaToFormValues(cerca: CercaGeografica): CercaFormValues {
     regras: cerca.regras,
     cor: cerca.cor,
     transparencia: cerca.transparencia,
+    categoriaUrbana: cerca.categoriaUrbana ?? null,
+    tipoAreaOperacional: cerca.tipoAreaOperacional ?? null,
+    multiplicadorTarifa: cerca.multiplicadorTarifa ?? null,
+    prioridadeDistribuicao: cerca.prioridadeDistribuicao ?? null,
   };
 }
 

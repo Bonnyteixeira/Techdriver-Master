@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,7 +6,7 @@ import { StepHeader } from '@shared/components/StepHeader';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { Input } from '@shared/components/Input';
 import Checkbox from '@shared/components/Checkbox';
-import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { useAuth } from '@core/auth/AuthContext';
 import { authService } from '@core/auth/auth.service';
 import { device } from '@core/security/device';
@@ -39,13 +39,15 @@ Cancelamentos pré-match são gratuitos. Cancelamentos pós-match podem estar su
 6. ALTERAÇÕES
 A TechDriver reserva-se o direito de atualizar estes termos.`;
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP, paddingBottom: 40 },
-    title: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 14 },
-    titleAccent: { color: c.turquoise },
-    section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 },
+    title: { fontSize: 22, fontWeight: '700', color: textColor, marginBottom: 14 },
+    titleAccent: { color: accentText },
+    section: { fontSize: 13, fontWeight: '700', color: accentText, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 },
     termsBox: {
       borderWidth: 1, borderColor: c.authBorder, borderRadius: 12, backgroundColor: c.authSurface,
       padding: 16, maxHeight: 200, marginBottom: 20,
@@ -67,7 +69,8 @@ function createStyles(c: ThemeColors) {
 
 export default function TermsScreen() {
   const navigation = useNavigation<any>();
-  const styles = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const { tenantId, error: tenantError } = useTenantId();
   const store = usePassengerRegistrationStore();
   const { refreshUser, setBiometricEnabledLocal, confirmBiometricUnlock } = useAuth();

@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Activi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { ShieldCheck } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { authService, MfaSetupData } from '@core/auth/auth.service';
@@ -15,8 +15,9 @@ import { authService, MfaSetupData } from '@core/auth/auth.service';
 // usar, só não havia tela mobile pra isso).
 export default function TwoFactorSetupScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useMemo(() => createStyles(colors), [colors]);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
   const { refreshUser } = useAuth();
 
   const [setupData, setSetupData] = useState<MfaSetupData | null>(null);
@@ -79,7 +80,7 @@ export default function TwoFactorSetupScreen() {
                 maxLength={6}
                 placeholder="000000"
                 placeholderTextColor={colors.authPlaceholder}
-                style={[s.codeInput, { color: colors.text, borderColor: colors.authBorder, backgroundColor: colors.authBg }]}
+                style={[s.codeInput, { color: textColor, borderColor: colors.authBorder, backgroundColor: colors.authBg }]}
               />
 
               {error && <Text style={s.errorText}>{error}</Text>}
@@ -107,7 +108,8 @@ export default function TwoFactorSetupScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -120,7 +122,7 @@ function createStyles(c: ThemeColors) {
       marginTop: 12, borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
       backgroundColor: c.authSurface + 'A0', paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center',
     },
-    secretText: { fontSize: 13, fontWeight: '700', color: c.text, letterSpacing: 1.2 },
+    secretText: { fontSize: 13, fontWeight: '700', color: textColor, letterSpacing: 1.2 },
 
     label: { fontSize: 11, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
     codeInput: {

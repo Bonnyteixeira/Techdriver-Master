@@ -1,6 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@core/api/axios';
 import { Endpoints, ActorBase } from '@core/api/endpoints';
+import { createCache } from '@core/cache/withCache';
 
 export interface HelpCategory {
   id: string;
@@ -38,24 +38,10 @@ export interface HelpFaqItem {
 }
 
 // Cache local (BR-FAQ-013 — tela funciona offline com o último conteúdo já
-// buscado). Sem TTL: em vez de expirar e mostrar tela vazia sem internet, o
-// cache só é sobrescrito quando uma busca de rede tem sucesso — sempre serve
-// o último conteúdo bom conhecido enquanto não há um mais novo. Prefixo inclui
-// `base` pra motorista e passageiro nunca dividirem o mesmo cache no mesmo
-// aparelho (ex.: conta de teste alternando entre os dois perfis).
-const CACHE_PREFIX = '@techdriver/help-cache/';
-
-async function withCache<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
-  try {
-    const data = await fetcher();
-    AsyncStorage.setItem(CACHE_PREFIX + key, JSON.stringify(data)).catch(() => {});
-    return data;
-  } catch (err) {
-    const cached = await AsyncStorage.getItem(CACHE_PREFIX + key);
-    if (cached) return JSON.parse(cached) as T;
-    throw err;
-  }
-}
+// buscado). Prefixo inclui `base` pra motorista e passageiro nunca dividirem
+// o mesmo cache no mesmo aparelho (ex.: conta de teste alternando entre os
+// dois perfis). Implementação real em @core/cache/withCache.ts.
+const withCache = createCache('@techdriver/help-cache/');
 
 // Central de Ajuda — tela compartilhada entre motorista e passageiro
 // (FAQScreen/FavoritesScreen/ArticleDetailScreen). O backend tem um

@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StepHeader } from '@shared/components/StepHeader';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { Input } from '@shared/components/Input';
-import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { useOperationalModalities } from '../hooks/useOperationalModalities';
@@ -14,13 +14,15 @@ import { driverRegistrationService } from '../services/driverRegistration.servic
 import ModalityCard from '../components/ModalityCard';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP, paddingBottom: 32 },
-    title: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 14 },
-    titleAccent: { color: c.turquoise },
-    section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 },
+    title: { fontSize: 22, fontWeight: '700', color: textColor, marginBottom: 14 },
+    titleAccent: { color: accentText },
+    section: { fontSize: 13, fontWeight: '700', color: accentText, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 },
     center: { alignItems: 'center', paddingVertical: 40 },
     emptyText: { color: c.authTextSecondary, textAlign: 'center', paddingVertical: 24 },
     errorText: { color: c.error, fontSize: 13, textAlign: 'center', marginBottom: 12 },
@@ -37,7 +39,8 @@ function createStyles(c: ThemeColors) {
 
 export default function OperationalModalityScreen() {
   const navigation = useNavigation<any>();
-  const styles = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const { tenantId, error: tenantError } = useTenantId();
   const { data, loading: modalitiesLoading, error: modalitiesError } = useOperationalModalities(tenantId);
   const loading = modalitiesLoading && !tenantError;

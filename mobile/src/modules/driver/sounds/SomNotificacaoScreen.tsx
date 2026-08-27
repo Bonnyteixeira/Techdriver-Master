@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Play, Square, Check, Volume2, VolumeX, Vibrate, Info, Bell, Star, Repeat } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import ScreenModal from '@shared/components/Modal/Modal';
 import { useDriverStore } from '../store/driver.store';
@@ -30,8 +30,8 @@ const VIBRATION_LABELS: Record<VibrationMode, string> = {
 // botão "Salvar" em lugar nenhum da tela.
 export default function SomNotificacaoScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useMemo(() => createStyles(colors), [colors]);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
 
   const soundId = useDriverStore((st) => st.notificationSoundId);
   const volume = useDriverStore((st) => st.notificationVolume);
@@ -456,7 +456,9 @@ const sliderStyles = StyleSheet.create({
   },
 });
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -481,7 +483,7 @@ function createStyles(c: ThemeColors) {
       width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
       backgroundColor: c.turquoise + '22',
     },
-    currentName: { fontSize: 15, fontWeight: '700', color: c.text },
+    currentName: { fontSize: 15, fontWeight: '700', color: textColor },
     currentDescription: { fontSize: 12, color: c.authTextSecondary, marginTop: 2, lineHeight: 16 },
 
     gallery: {
@@ -495,11 +497,11 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.card, borderWidth: 1, borderColor: c.cardBorder,
     },
     playBtnActive: { backgroundColor: c.turquoise, borderColor: c.turquoise },
-    soundLabel: { fontSize: 14, fontWeight: '700', color: c.text },
-    soundLabelActive: { color: c.turquoise },
+    soundLabel: { fontSize: 14, fontWeight: '700', color: textColor },
+    soundLabelActive: { color: accentText },
     soundDescription: { fontSize: 11, color: c.authTextSecondary, marginTop: 2 },
     recommendedBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 5 },
-    recommendedBadgeText: { fontSize: 9, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.3 },
+    recommendedBadgeText: { fontSize: 9, fontWeight: '700', color: accentText, textTransform: 'uppercase', letterSpacing: 0.3 },
     radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: c.authBorder },
     selectedBadge: {
       flexDirection: 'row', alignItems: 'center', gap: 4,
@@ -529,6 +531,6 @@ function createStyles(c: ThemeColors) {
     vibrationChipTextActive: { color: c.black },
 
     volumeHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-    volumeValue: { fontSize: 14, fontWeight: '700', color: c.text },
+    volumeValue: { fontSize: 14, fontWeight: '700', color: textColor },
   });
 }

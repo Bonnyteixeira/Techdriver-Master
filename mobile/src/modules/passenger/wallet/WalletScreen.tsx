@@ -5,7 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { walletService } from './wallet.service';
 import { WalletBalanceDto, WalletTransactionDto, WalletTopupDto, WalletCouponDto, WalletTransactionType } from './wallet.types';
@@ -48,8 +48,9 @@ const PAGE_SIZE = 20;
 
 export default function WalletScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
 
   const [balanceVisible, setBalanceVisible] = useState(true);
   const [wallet, setWallet] = useState<WalletBalanceDto | null>(null);
@@ -231,7 +232,7 @@ export default function WalletScreen() {
                 </View>
                 <View style={[s.row, s.rowLast]}>
                   <Text style={s.rowLabel}>Disponível</Text>
-                  <Text style={[s.rowValue, { color: colors.turquoise }]}>{fmtBRL(wallet.cashback.disponivel)}</Text>
+                  <Text style={[s.rowValue, { color: accentText }]}>{fmtBRL(wallet.cashback.disponivel)}</Text>
                 </View>
               </View>
 
@@ -373,12 +374,14 @@ export default function WalletScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40 },
     centerBox: { paddingVertical: 60, alignItems: 'center' },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 16, textAlign: 'center' },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 16, textAlign: 'center' },
     retryBtn: { backgroundColor: c.turquoise, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 11 },
     retryBtnText: { fontSize: 13, fontWeight: '700', color: c.black },
 
@@ -387,7 +390,7 @@ function createStyles(c: ThemeColors) {
       padding: 22, marginBottom: 18, alignItems: 'center',
     },
     balanceLabel: { fontSize: 12, color: c.authTextSecondary, marginBottom: 8 },
-    balance: { fontSize: 36, fontWeight: '800', color: c.text, letterSpacing: -1, marginBottom: 4 },
+    balance: { fontSize: 36, fontWeight: '800', color: textColor, letterSpacing: -1, marginBottom: 4 },
     balanceSub: { fontSize: 11, color: c.authPlaceholder, marginBottom: 18 },
 
     addBtn: { alignSelf: 'stretch', backgroundColor: c.turquoise, borderRadius: 14, paddingVertical: 15, alignItems: 'center' },
@@ -400,7 +403,7 @@ function createStyles(c: ThemeColors) {
     },
     summaryItem: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
     summaryDivider: { width: 1, backgroundColor: c.authBorder },
-    summaryValue: { fontSize: 14, fontWeight: '800', color: c.text, marginBottom: 4, textAlign: 'center' },
+    summaryValue: { fontSize: 14, fontWeight: '800', color: textColor, marginBottom: 4, textAlign: 'center' },
     summaryLabel: { fontSize: 10, color: c.authTextSecondary, textAlign: 'center', lineHeight: 13 },
 
     sectionTitle: {
@@ -416,16 +419,16 @@ function createStyles(c: ThemeColors) {
     row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder },
     rowLast: { borderBottomWidth: 0 },
     rowLabel: { fontSize: 13.5, color: c.authTextSecondary, flexShrink: 1 },
-    rowValue: { fontSize: 14, fontWeight: '700', color: c.text },
+    rowValue: { fontSize: 14, fontWeight: '700', color: textColor },
 
     couponCard: {
       flexDirection: 'row', alignItems: 'center',
       backgroundColor: c.authSurface + 'CC', borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, padding: 14,
     },
-    couponCode: { fontSize: 14, fontWeight: '800', color: c.turquoise, letterSpacing: 1 },
-    couponDesc: { fontSize: 12, color: c.text, marginTop: 3 },
+    couponCode: { fontSize: 14, fontWeight: '800', color: accentText, letterSpacing: 1 },
+    couponDesc: { fontSize: 12, color: textColor, marginTop: 3 },
     couponValidity: { fontSize: 11, color: c.authPlaceholder, marginTop: 4 },
-    couponValue: { fontSize: 13, fontWeight: '700', color: c.text, marginLeft: 10 },
+    couponValue: { fontSize: 13, fontWeight: '700', color: textColor, marginLeft: 10 },
 
     autoUseRow: { flexDirection: 'row', alignItems: 'center' },
     autoUseHint: { fontSize: 11.5, color: c.authPlaceholder, marginTop: 4, lineHeight: 16 },
@@ -447,7 +450,7 @@ function createStyles(c: ThemeColors) {
     txBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder },
     txDot: { width: 8, height: 8, borderRadius: 4, marginRight: 12, flexShrink: 0 },
     txBody: { flex: 1, marginRight: 10 },
-    txLabel: { fontSize: 14, color: c.text, fontWeight: '500', marginBottom: 2 },
+    txLabel: { fontSize: 14, color: textColor, fontWeight: '500', marginBottom: 2 },
     txSub: { fontSize: 11, color: c.authPlaceholder },
     txAmount: { fontSize: 14, fontWeight: '700', flexShrink: 0 },
 
@@ -455,18 +458,18 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'CC', borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
       paddingVertical: 13, alignItems: 'center',
     },
-    secondaryBtnText: { fontSize: 14, fontWeight: '700', color: c.text },
+    secondaryBtnText: { fontSize: 14, fontWeight: '700', color: textColor },
 
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
     modalCard: {
       backgroundColor: c.authBg, borderTopLeftRadius: 24, borderTopRightRadius: 24,
       padding: 20, paddingBottom: 32, borderWidth: 1, borderColor: c.authBorder,
     },
-    modalTitle: { fontSize: 17, fontWeight: '800', color: c.text, textAlign: 'center', marginBottom: 6 },
+    modalTitle: { fontSize: 17, fontWeight: '800', color: textColor, textAlign: 'center', marginBottom: 6 },
     modalSub: { fontSize: 12, color: c.authTextSecondary, textAlign: 'center', marginBottom: 16, lineHeight: 18 },
     modalClose: { color: c.authTextSecondary, fontSize: 13, fontWeight: '600' },
     amountInput: {
-      marginBottom: 14, fontSize: 15, color: c.text,
+      marginBottom: 14, fontSize: 15, color: textColor,
       backgroundColor: c.authSurface, borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
       paddingHorizontal: 14, paddingVertical: 12,
     },

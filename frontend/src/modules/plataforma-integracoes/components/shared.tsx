@@ -14,6 +14,7 @@ const TABS = [
   { label: "Aplicativo Mobile", to: "/plataforma-integracoes/aplicativo-mobile" },
   { label: "Idiomas", to: "/plataforma-integracoes/idiomas" },
   { label: "Google Maps", to: "/plataforma-integracoes/google-maps" },
+  { label: "Clima", to: "/plataforma-integracoes/clima" },
   { label: "E-mail Corporativo", to: "/plataforma-integracoes/email-corporativo" },
   { label: "WhatsApp", to: "/plataforma-integracoes/whatsapp" },
   { label: "Gateways de Pagamento", to: "/plataforma-integracoes/gateways" },

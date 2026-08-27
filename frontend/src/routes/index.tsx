@@ -152,6 +152,20 @@ import EditarCerca from "../modules/cercas-geograficas/pages/editar";
 import VisualizarCerca from "../modules/cercas-geograficas/pages/visualizar";
 
 /* ======================================================
+   CENTRAL DE INTELIGÊNCIA URBANA
+====================================================== */
+import CiuDashboardUrbano from "../modules/central-inteligencia-urbana/pages/dashboard-urbano";
+import CiuZonasUrbanas from "../modules/central-inteligencia-urbana/pages/zonas-urbanas";
+import CiuZonaUrbanaForm from "../modules/central-inteligencia-urbana/pages/zonas-urbanas/Form";
+import CiuPontosEstrategicos from "../modules/central-inteligencia-urbana/pages/pontos-estrategicos";
+import CiuEventosUrbanos from "../modules/central-inteligencia-urbana/pages/eventos-urbanos";
+import CiuMobilidadeTransito from "../modules/central-inteligencia-urbana/pages/mobilidade-transito";
+import CiuAreasOperacionais from "../modules/central-inteligencia-urbana/pages/areas-operacionais";
+import CiuAreaOperacionalForm from "../modules/central-inteligencia-urbana/pages/areas-operacionais/Form";
+import CiuMapaCalor from "../modules/central-inteligencia-urbana/pages/mapa-calor";
+import CiuInsightsUrbanos from "../modules/central-inteligencia-urbana/pages/insights-urbanos";
+
+/* ======================================================
    FINANCEIRO
 ====================================================== */
 import FinanceiroDashboard from "../modules/financeiro/pages/Dashboard";
@@ -251,6 +265,7 @@ import PlataformaDashboard from "../modules/plataforma-integracoes/pages/Dashboa
 import PlataformaAplicativoMobile from "../modules/plataforma-integracoes/pages/aplicativo-mobile";
 import PlataformaIdiomas from "../modules/plataforma-integracoes/pages/idiomas";
 import PlataformaGoogleMaps from "../modules/plataforma-integracoes/pages/google-maps";
+import PlataformaClima from "../modules/plataforma-integracoes/pages/clima";
 import PlataformaEmailCorporativo from "../modules/plataforma-integracoes/pages/email-corporativo";
 import PlataformaWhatsApp from "../modules/plataforma-integracoes/pages/whatsapp";
 import PlataformaGateways from "../modules/plataforma-integracoes/pages/gateways";
@@ -559,6 +574,20 @@ const Router: React.FC = () => {
         <Route path="cercas-geograficas/:id" element={<VisualizarCerca />} />
         <Route path="cercas-geograficas/:id/editar" element={<EditarCerca />} />
 
+        {/* ===== CENTRAL DE INTELIGÊNCIA URBANA ===== */}
+        <Route path="central-inteligencia-urbana" element={<CiuDashboardUrbano />} />
+        <Route path="central-inteligencia-urbana/zonas-urbanas" element={<CiuZonasUrbanas />} />
+        <Route path="central-inteligencia-urbana/zonas-urbanas/novo" element={<CiuZonaUrbanaForm />} />
+        <Route path="central-inteligencia-urbana/zonas-urbanas/:id/editar" element={<CiuZonaUrbanaForm />} />
+        <Route path="central-inteligencia-urbana/pontos-estrategicos" element={<CiuPontosEstrategicos />} />
+        <Route path="central-inteligencia-urbana/eventos-urbanos" element={<CiuEventosUrbanos />} />
+        <Route path="central-inteligencia-urbana/mobilidade-transito" element={<CiuMobilidadeTransito />} />
+        <Route path="central-inteligencia-urbana/areas-operacionais" element={<CiuAreasOperacionais />} />
+        <Route path="central-inteligencia-urbana/areas-operacionais/novo" element={<CiuAreaOperacionalForm />} />
+        <Route path="central-inteligencia-urbana/areas-operacionais/:id/editar" element={<CiuAreaOperacionalForm />} />
+        <Route path="central-inteligencia-urbana/mapa-calor" element={<CiuMapaCalor />} />
+        <Route path="central-inteligencia-urbana/insights-urbanos" element={<CiuInsightsUrbanos />} />
+
         {/* ===== FINANCEIRO ===== */}
         <Route path="financeiro" element={<FinanceiroDashboard />} />
         <Route path="financeiro/receitas" element={<FinanceiroReceitas />} />
@@ -647,6 +676,7 @@ const Router: React.FC = () => {
         <Route path="plataforma-integracoes/aplicativo-mobile" element={<PlataformaAplicativoMobile />} />
         <Route path="plataforma-integracoes/idiomas" element={<PlataformaIdiomas />} />
         <Route path="plataforma-integracoes/google-maps" element={<PlataformaGoogleMaps />} />
+        <Route path="plataforma-integracoes/clima" element={<PlataformaClima />} />
         <Route path="plataforma-integracoes/email-corporativo" element={<PlataformaEmailCorporativo />} />
         <Route path="plataforma-integracoes/whatsapp" element={<PlataformaWhatsApp />} />
         <Route path="plataforma-integracoes/gateways" element={<PlataformaGateways />} />

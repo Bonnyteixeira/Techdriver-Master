@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import {
   CreditCard, QrCode, Wallet, ShieldCheck, Fingerprint, Plus, Star, Trash2, Pencil, ChevronRight,
 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { paymentMethodsService } from './payment-methods.service';
@@ -46,8 +46,8 @@ function maskPixValue(type: PixKeyType, value: string): string {
 
 export default function PaymentsScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
 
   const [overview, setOverview] = useState<PaymentMethodsOverviewDto | null>(null);
   const [wallet, setWallet] = useState<WalletBalanceDto | null>(null);
@@ -257,6 +257,7 @@ export default function PaymentsScreen() {
                     onSetPrincipal={() => handleSetPrincipalCard(card.id)}
                     onDelete={() => handleDeleteCard(card)}
                     colors={colors}
+                    theme={theme}
                   />
                 ))
               )}
@@ -275,6 +276,7 @@ export default function PaymentsScreen() {
                     onSetPrincipal={() => handleSetPrincipalPix(key.id)}
                     onDelete={() => handleDeletePix(key)}
                     colors={colors}
+                    theme={theme}
                   />
                 ))
               )}
@@ -358,8 +360,8 @@ export default function PaymentsScreen() {
 }
 
 function SectionHeader({ title, onAdd, addLabel }: { title: string; onAdd: () => void; addLabel: string }) {
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   return (
     <View style={s.sectionHeaderRow}>
       <Text style={s.sectionTitle}>{title}</Text>
@@ -371,10 +373,10 @@ function SectionHeader({ title, onAdd, addLabel }: { title: string; onAdd: () =>
   );
 }
 
-function CardRow({ card, onSetPrincipal, onDelete, colors }: {
-  card: PassengerCardDto; onSetPrincipal: () => void; onDelete: () => void; colors: ThemeColors;
+function CardRow({ card, onSetPrincipal, onDelete, colors, theme }: {
+  card: PassengerCardDto; onSetPrincipal: () => void; onDelete: () => void; colors: ThemeColors; theme: ThemeMode;
 }) {
-  const s = createStyles(colors);
+  const s = createStyles(colors, theme);
   return (
     <View style={s.row}>
       <View style={s.rowIcon}><CreditCard size={17} color={colors.avatarPurple} /></View>
@@ -403,10 +405,10 @@ function CardRow({ card, onSetPrincipal, onDelete, colors }: {
   );
 }
 
-function PixRow({ pixKey, onEdit, onSetPrincipal, onDelete, colors }: {
-  pixKey: PassengerPixKeyDto; onEdit: () => void; onSetPrincipal: () => void; onDelete: () => void; colors: ThemeColors;
+function PixRow({ pixKey, onEdit, onSetPrincipal, onDelete, colors, theme }: {
+  pixKey: PassengerPixKeyDto; onEdit: () => void; onSetPrincipal: () => void; onDelete: () => void; colors: ThemeColors; theme: ThemeMode;
 }) {
-  const s = createStyles(colors);
+  const s = createStyles(colors, theme);
   return (
     <View style={s.row}>
       <View style={s.rowIcon}><QrCode size={17} color={colors.turquoise} /></View>
@@ -434,12 +436,14 @@ function PixRow({ pixKey, onEdit, onSetPrincipal, onDelete, colors }: {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 48, paddingBottom: 48 },
     centerBox: { paddingVertical: 60, alignItems: 'center' },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 16, textAlign: 'center', paddingHorizontal: 20 },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 16, textAlign: 'center', paddingHorizontal: 20 },
     retryBtn: { backgroundColor: c.turquoise, borderRadius: 14, paddingHorizontal: 24, paddingVertical: 14 },
     retryBtnText: { fontSize: 14, fontWeight: '700', color: c.black },
 
@@ -448,37 +452,37 @@ function createStyles(c: ThemeColors) {
       padding: 22, marginTop: 6, marginBottom: 36, alignItems: 'center',
     },
     heroLabel: { fontSize: 11, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
-    heroValue: { fontSize: 22, fontWeight: '800', color: c.text, marginBottom: 6, textAlign: 'center' },
+    heroValue: { fontSize: 22, fontWeight: '800', color: textColor, marginBottom: 6, textAlign: 'center' },
     heroHint: { fontSize: 12, color: c.authPlaceholder, textAlign: 'center', marginBottom: 16 },
     heroBtn: { paddingHorizontal: 22, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: c.turquoise },
-    heroBtnText: { fontSize: 13, fontWeight: '700', color: c.turquoise },
+    heroBtnText: { fontSize: 13, fontWeight: '700', color: accentText },
 
     emptyBanner: {
       backgroundColor: c.authSurface + 'A8', borderRadius: 16, borderWidth: 1, borderColor: c.authBorder,
       padding: 16, marginBottom: 32,
     },
-    emptyBannerText: { fontSize: 13, fontWeight: '600', color: c.text, marginBottom: 12 },
+    emptyBannerText: { fontSize: 13, fontWeight: '600', color: textColor, marginBottom: 12 },
     emptyBannerActions: { flexDirection: 'row', gap: 10 },
     emptyBannerBtn: { flex: 1, backgroundColor: c.turquoise, borderRadius: 12, paddingVertical: 11, alignItems: 'center' },
     emptyBannerBtnGhost: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: c.turquoise },
     emptyBannerBtnText: { fontSize: 12, fontWeight: '700', color: c.black },
-    emptyBannerBtnTextGhost: { color: c.turquoise },
+    emptyBannerBtnTextGhost: { color: accentText },
 
     sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 6 },
-    sectionTitle: { fontSize: 15, fontWeight: '700', color: c.text },
+    sectionTitle: { fontSize: 15, fontWeight: '700', color: textColor },
     sectionSub: { fontSize: 11.5, color: c.authPlaceholder, marginBottom: 14 },
     addChip: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: c.turquoise + '14', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
-    addChipText: { fontSize: 11.5, fontWeight: '700', color: c.turquoise },
+    addChipText: { fontSize: 11.5, fontWeight: '700', color: accentText },
 
     emptyHint: { fontSize: 12.5, color: c.authPlaceholder, marginBottom: 24, fontStyle: 'italic' },
 
     row: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
     rowIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: c.authSurface + 'A8', alignItems: 'center', justifyContent: 'center', marginRight: 12, flexShrink: 0 },
     rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    rowTitle: { fontSize: 14, fontWeight: '700', color: c.text },
+    rowTitle: { fontSize: 14, fontWeight: '700', color: textColor },
     rowSub: { fontSize: 12, color: c.authTextSecondary, marginTop: 3 },
     defaultBadge: { backgroundColor: c.turquoise + '20', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
-    defaultBadgeText: { fontSize: 9.5, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase' },
+    defaultBadgeText: { fontSize: 9.5, fontWeight: '700', color: accentText, textTransform: 'uppercase' },
     rowActions: { flexDirection: 'row', alignItems: 'center', gap: 14, marginLeft: 8 },
 
     walletCard: {
@@ -486,10 +490,10 @@ function createStyles(c: ThemeColors) {
       padding: 18, marginTop: 4, marginBottom: 24,
     },
     walletLabel: { fontSize: 11, color: c.authTextSecondary, marginBottom: 6 },
-    walletValue: { fontSize: 26, fontWeight: '800', color: c.text },
+    walletValue: { fontSize: 26, fontWeight: '800', color: textColor },
     walletDivider: { height: 1, backgroundColor: c.authBorder, marginVertical: 16 },
     walletRow: { flexDirection: 'row', alignItems: 'center' },
-    walletRowLabel: { fontSize: 13.5, fontWeight: '600', color: c.text, marginBottom: 4 },
+    walletRowLabel: { fontSize: 13.5, fontWeight: '600', color: textColor, marginBottom: 4 },
     walletRowHint: { fontSize: 11, color: c.authPlaceholder, lineHeight: 15 },
 
     historyBtn: {
@@ -497,10 +501,10 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'A8', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14,
       marginBottom: 16,
     },
-    historyBtnText: { flex: 1, fontSize: 13.5, fontWeight: '700', color: c.text },
+    historyBtnText: { flex: 1, fontSize: 13.5, fontWeight: '700', color: textColor },
 
     biometryRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4, marginBottom: 20 },
-    biometryText: { fontSize: 12.5, fontWeight: '600', color: c.text },
+    biometryText: { fontSize: 12.5, fontWeight: '600', color: textColor },
     biometryHint: { fontSize: 10.5, color: c.authPlaceholder, marginTop: 2 },
 
     securityNote: {

@@ -87,7 +87,7 @@ function createStyles(c: ThemeColors) {
     },
     avatarFallbackText: { fontSize: typography.fontSize.md, fontWeight: typography.fontWeight.extraBold, color: c.textInverse },
     passengerName: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.bold, color: c.text },
-    passengerRating: { fontSize: typography.fontSize.xs, color: c.starGold, fontWeight: typography.fontWeight.semiBold },
+    passengerRating: { fontSize: typography.fontSize.xs, color: c.starGoldText, fontWeight: typography.fontWeight.semiBold },
     addrRow: {
       flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs,
       backgroundColor: c.card, borderRadius: radius.md, borderWidth: 1, borderColor: c.cardBorder,

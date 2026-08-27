@@ -1,6 +1,12 @@
 import { IsString, IsOptional, IsEnum, IsUUID, IsBoolean, IsArray, IsObject, IsNumber, Min, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { GeofenceStatus, GeofenceTipoCobertura, GeofenceTipoDesenho } from '../entities/geofence.entity';
+import {
+  GeofenceStatus,
+  GeofenceTipoCobertura,
+  GeofenceTipoDesenho,
+  GeofenceCategoriaUrbana,
+  GeofenceTipoAreaOperacional,
+} from '../entities/geofence.entity';
 
 export class CreateGeofenceDto {
   @ApiProperty() @IsString() @MaxLength(160) nome: string;
@@ -30,6 +36,12 @@ export class CreateGeofenceDto {
   };
   @ApiPropertyOptional() @IsOptional() @IsString() cor?: string;
   @ApiPropertyOptional() @IsOptional() @IsNumber() transparencia?: number;
+  // Usados só pelas abas "Zonas Urbanas"/"Áreas Operacionais" da Central de
+  // Inteligência Urbana — ver GeofenceCategoriaUrbana no entity.
+  @ApiPropertyOptional({ enum: GeofenceCategoriaUrbana }) @IsOptional() @IsEnum(GeofenceCategoriaUrbana) categoriaUrbana?: GeofenceCategoriaUrbana;
+  @ApiPropertyOptional({ enum: GeofenceTipoAreaOperacional }) @IsOptional() @IsEnum(GeofenceTipoAreaOperacional) tipoAreaOperacional?: GeofenceTipoAreaOperacional;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) multiplicadorTarifa?: number;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) prioridadeDistribuicao?: number;
 }
 
 export class UpdateGeofenceDto {
@@ -56,4 +68,8 @@ export class UpdateGeofenceDto {
   };
   @ApiPropertyOptional() @IsOptional() @IsString() cor?: string;
   @ApiPropertyOptional() @IsOptional() @IsNumber() transparencia?: number;
+  @ApiPropertyOptional({ enum: GeofenceCategoriaUrbana }) @IsOptional() @IsEnum(GeofenceCategoriaUrbana) categoriaUrbana?: GeofenceCategoriaUrbana;
+  @ApiPropertyOptional({ enum: GeofenceTipoAreaOperacional }) @IsOptional() @IsEnum(GeofenceTipoAreaOperacional) tipoAreaOperacional?: GeofenceTipoAreaOperacional;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) multiplicadorTarifa?: number;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) prioridadeDistribuicao?: number;
 }

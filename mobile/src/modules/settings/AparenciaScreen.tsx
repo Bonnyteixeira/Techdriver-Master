@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, Lock, Smartphone, Sparkles, Clock, Eye } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { THEME_CATALOG, UPCOMING_THEMES, ThemeCatalogEntry } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, SectionTitle, GradientHairline } from '@shared/components';
 import ScreenModal from '@shared/components/Modal/Modal';
@@ -19,7 +19,10 @@ export default function AparenciaScreen() {
   const navigation = useNavigation<any>();
   const { colors, theme, autoMode, setAutoMode, setTheme, changingTheme } = useTheme();
   const { t } = useLanguage();
-  const s = useMemo(() => createStyles(colors), [colors]);
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  // Gold: fundo real é claro/creme — texto dourado fica ilegível ali.
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoise;
+  const accentStar = theme === 'gold' ? colors.authText : colors.starGold;
 
   const [pending, setPending] = useState<ThemeCatalogEntry | null>(null);
 
@@ -52,7 +55,7 @@ export default function AparenciaScreen() {
             <Text style={s.heroEyebrow}>{t('appearance.currentTheme')}</Text>
             <Text style={s.heroName}>{currentEntry.label}</Text>
             <Text style={s.heroDescription}>{currentEntry.description}</Text>
-            {heroTags.length > 0 && <Text style={s.heroTags}>{heroTags.join('   ·   ')}</Text>}
+            {heroTags.length > 0 && <Text style={[s.heroTags, { color: accentText }]}>{heroTags.join('   ·   ')}</Text>}
           </View>
 
           <GradientHairline color={colors.authBorder} />
@@ -86,8 +89,8 @@ export default function AparenciaScreen() {
                     )}
                   </View>
                   <Text style={s.tileLabel}>{entry.label}</Text>
-                  {entry.isDefault && <Text style={s.tileTagDefault}>{t('appearance.defaultBadge')}</Text>}
-                  {entry.isPremium && <Text style={s.tileTagPremium}>{t('appearance.premiumBadge')}</Text>}
+                  {entry.isDefault && <Text style={[s.tileTagDefault, { color: accentText }]}>{t('appearance.defaultBadge')}</Text>}
+                  {entry.isPremium && <Text style={[s.tileTagPremium, { color: accentStar }]}>{t('appearance.premiumBadge')}</Text>}
                 </TouchableOpacity>
               );
             })}
@@ -266,7 +269,8 @@ const previewStyles = StyleSheet.create({
   tabLabel: { fontSize: 9, fontWeight: '600' },
 });
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -274,9 +278,9 @@ function createStyles(c: ThemeColors) {
     hero: { alignItems: 'center', paddingTop: 4 },
     heroArt: { width: 150, height: 150, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
     heroEyebrow: { fontSize: 10.5, fontWeight: '800', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 1.4 },
-    heroName: { fontSize: 28, fontWeight: '800', color: c.text, marginTop: 8, letterSpacing: -0.6 },
+    heroName: { fontSize: 28, fontWeight: '800', color: textColor, marginTop: 8, letterSpacing: -0.6 },
     heroDescription: { fontSize: 13, color: c.authTextSecondary, marginTop: 8, textAlign: 'center', lineHeight: 18, maxWidth: 280 },
-    heroTags: { fontSize: 10.5, fontWeight: '700', color: c.turquoise, marginTop: 14, letterSpacing: 0.4, textTransform: 'uppercase' },
+    heroTags: { fontSize: 10.5, fontWeight: '700', color: c.turquoiseText, marginTop: 14, letterSpacing: 0.4, textTransform: 'uppercase' },
 
     carousel: { gap: 24, paddingHorizontal: 4, paddingTop: 6, paddingBottom: 2 },
     tile: { alignItems: 'center', width: 96 },
@@ -285,9 +289,9 @@ function createStyles(c: ThemeColors) {
       position: 'absolute', top: -2, right: -2, width: 22, height: 22, borderRadius: 11,
       alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: c.background,
     },
-    tileLabel: { fontSize: 12.5, fontWeight: '700', color: c.text, marginTop: 10, textAlign: 'center' },
-    tileTagDefault: { fontSize: 9.5, fontWeight: '700', color: c.turquoise, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 },
-    tileTagPremium: { fontSize: 9.5, fontWeight: '700', color: c.starGold, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 },
+    tileLabel: { fontSize: 12.5, fontWeight: '700', color: textColor, marginTop: 10, textAlign: 'center' },
+    tileTagDefault: { fontSize: 9.5, fontWeight: '700', color: c.turquoiseText, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 },
+    tileTagPremium: { fontSize: 9.5, fontWeight: '700', color: c.starGoldText, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 },
 
     ghostTile: { alignItems: 'center', width: 96, opacity: 0.65 },
     ghostSwatch: { width: 62, height: 62, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
@@ -300,7 +304,7 @@ function createStyles(c: ThemeColors) {
 
     settingsRow: { flexDirection: 'row', alignItems: 'center' },
     settingsIconWrap: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.turquoise + '1A', alignItems: 'center', justifyContent: 'center' },
-    settingsTitle: { fontSize: 14, fontWeight: '700', color: c.text },
+    settingsTitle: { fontSize: 14, fontWeight: '700', color: textColor },
     settingsDescription: { fontSize: 12, color: c.authTextSecondary, marginTop: 4, lineHeight: 17 },
 
     modalPreviewBox: { alignItems: 'center', marginBottom: 8 },

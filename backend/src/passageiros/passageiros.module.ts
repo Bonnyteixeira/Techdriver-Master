@@ -5,8 +5,12 @@ import { PassengerDisciplinaryAction } from './entities/passenger-disciplinary-a
 import { CupomVinculado } from './entities/cupom-vinculado.entity';
 // Só o repositório de Corrida é importado aqui (TypeOrmModule.forFeature),
 // nunca CorridasModule/CorridasService — evitaria dependência circular
-// (mesmo cuidado já documentado em TrackingModule).
+// (mesmo cuidado já documentado em TrackingModule). Rating/Tenant seguem o
+// mesmo cuidado — só o repositório, pra "Minha Jornada"/"Sua Avaliação"
+// (getMyStats), nunca RatingsModule/TenantsModule inteiros.
 import { Corrida } from '../corridas/entities/corrida.entity';
+import { Rating } from '../ratings/entities/rating.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
 import { PassageirosService } from './passageiros.service';
 import { PassageirosController } from './passageiros.controller';
 import { PassengerDisciplinaryService } from './passenger-disciplinary.service';
@@ -18,7 +22,7 @@ import { TrackingModule } from '../tracking/tracking.module';
 import { PassengerProfileController } from './passenger-profile.controller';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Passageiro, PassengerDisciplinaryAction, CupomVinculado, Corrida]), CuponsModule, TrackingModule],
+  imports: [TypeOrmModule.forFeature([Passageiro, PassengerDisciplinaryAction, CupomVinculado, Corrida, Rating, Tenant]), CuponsModule, TrackingModule],
   // PassengerProfileController (rota de um segmento, passengers/me) —
   // igual ao cuidado já documentado em MotoristasModule: nenhum conflito
   // aqui porque este prefixo (passengers/me) é distinto do passageiros/

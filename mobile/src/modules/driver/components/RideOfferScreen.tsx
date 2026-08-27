@@ -570,7 +570,7 @@ function createStyles(c: ThemeColors) {
       paddingVertical: spacing.xs, paddingHorizontal: spacing.md,
     },
     paradaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 6 },
-    paradaIndex: { fontSize: 11.5, color: c.turquoise, fontWeight: typography.fontWeight.bold },
+    paradaIndex: { fontSize: 11.5, color: c.turquoiseText, fontWeight: typography.fontWeight.bold },
     paradaEndereco: { flex: 1, fontSize: typography.fontSize.sm, color: c.text },
 
     summaryRow: {
@@ -680,6 +680,6 @@ function createSwipeStyles(c: ThemeColors) {
       width: SWIPE_THUMB_SIZE, height: SWIPE_THUMB_SIZE, borderRadius: SWIPE_THUMB_SIZE / 2,
       backgroundColor: c.background, alignItems: 'center', justifyContent: 'center', ...shadows.sm,
     },
-    thumbArrow: { fontSize: 22, fontWeight: '900', color: c.turquoise, marginLeft: 2 },
+    thumbArrow: { fontSize: 22, fontWeight: '900', color: c.turquoiseText, marginLeft: 2 },
   });
 }

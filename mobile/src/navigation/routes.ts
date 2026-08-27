@@ -74,6 +74,7 @@ export const Routes = {
   PASSENGER_LOST_ITEM_DETAIL: 'PassengerLostItemDetail',
   PASSENGER_CITY_CENTER: 'PassengerCityCenter',
   PASSENGER_ABOUT: 'PassengerAbout',
+  PASSENGER_ABOUT_POLICY: 'PassengerAboutPolicy',
 
   // Passenger — Account
   PASSENGER_PROFILE: 'PassengerProfile',

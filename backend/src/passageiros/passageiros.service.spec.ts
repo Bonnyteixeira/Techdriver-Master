@@ -7,6 +7,10 @@ import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { Corrida } from '../corridas/entities/corrida.entity';
+import { Rating } from '../ratings/entities/rating.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
+import { UsersService } from '../users/users.service';
+import { EmailService } from '../email/email.service';
 import { Role } from '../roles/roles.enum';
 
 // RN-QA-010: isolamento multi-tenant em passageiros (achado real de auditoria).
@@ -16,10 +20,14 @@ const tenantB = { role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
 const master = { role: Role.MASTER_ADMIN, tenantId: undefined };
 
 const mockRepo = { findOne: jest.fn(), update: jest.fn() };
-const mockCorridasRepo = { find: jest.fn() };
-const mockLgpdService = { recordConsent: jest.fn() };
+const mockCorridasRepo = { find: jest.fn(), createQueryBuilder: jest.fn() };
+const mockRatingsRepo = { count: jest.fn() };
+const mockTenantsRepo = { findOne: jest.fn() };
+const mockLgpdService = { recordConsent: jest.fn(), createRequest: jest.fn() };
 const mockAuditLogsService = { log: jest.fn(), findAll: jest.fn() };
 const mockTrackingService = { getDriverPositions: jest.fn() };
+const mockUsersService = { update: jest.fn(), findByEmail: jest.fn() };
+const mockEmailService = { otpVerificacao: jest.fn() };
 
 describe('PassageirosService — isolamento multi-tenant (RN-QA-010)', () => {
   let service: PassageirosService;
@@ -30,9 +38,13 @@ describe('PassageirosService — isolamento multi-tenant (RN-QA-010)', () => {
         PassageirosService,
         { provide: getRepositoryToken(Passageiro), useValue: mockRepo },
         { provide: getRepositoryToken(Corrida), useValue: mockCorridasRepo },
+        { provide: getRepositoryToken(Rating), useValue: mockRatingsRepo },
+        { provide: getRepositoryToken(Tenant), useValue: mockTenantsRepo },
         { provide: LgpdService, useValue: mockLgpdService },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: TrackingService, useValue: mockTrackingService },
+        { provide: UsersService, useValue: mockUsersService },
+        { provide: EmailService, useValue: mockEmailService },
       ],
     }).compile();
 

@@ -28,6 +28,13 @@ export class IntegrationsController {
     return { success: true, data };
   }
 
+  @Post('weather/test')
+  @ApiOperation({ summary: 'Validar uma chave de Clima (OpenWeatherMap) chamando o Current Weather real' })
+  async testWeather(@Body('apiKey') apiKey: string) {
+    const data = await this.integrationsService.testWeather(apiKey);
+    return { success: true, data };
+  }
+
   @Post('gateway/test')
   @ApiOperation({ summary: 'Validar credenciais de gateway de pagamento contra a API real do provedor' })
   async testGateway(@Body() body: { provider: string; apiKey: string; ambiente?: string }) {

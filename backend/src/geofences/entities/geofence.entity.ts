@@ -15,6 +15,24 @@ export enum GeofenceTipoDesenho {
   CIRCULO = 'CIRCULO',
 }
 
+// Campos usados pelas abas "Zonas Urbanas"/"Áreas Operacionais" da Central de
+// Inteligência Urbana — a MESMA tabela/entidade das cercas de despacho, só que
+// categorizada. null = cerca de despacho tradicional (regras de embarque/
+// desembarque), como sempre funcionou; não afeta nada de cercas-geograficas.
+export enum GeofenceCategoriaUrbana {
+  ZONA_URBANA = 'ZONA_URBANA',
+  AREA_OPERACIONAL = 'AREA_OPERACIONAL',
+}
+
+// Só tem sentido quando categoriaUrbana = AREA_OPERACIONAL.
+export enum GeofenceTipoAreaOperacional {
+  PREMIUM = 'PREMIUM',
+  RESTRITA = 'RESTRITA',
+  EMBARQUE = 'EMBARQUE',
+  ALTA_DEMANDA = 'ALTA_DEMANDA',
+  CORPORATIVA = 'CORPORATIVA',
+}
+
 // tenant_id NULL = cerca de rede (criada pela Matriz, visível para todas as
 // franquias — mesmo padrão de visibilidade do protótipo local). cidade_nome NÃO é
 // coluna própria: resolvida por lookup contra CitiesService (mesmo padrão do
@@ -56,6 +74,18 @@ export class Geofence {
 
   @Column({ default: '#0055FF' }) cor: string;
   @Column({ type: 'int', default: 35 }) transparencia: number;
+
+  @Column({ name: 'categoria_urbana', type: 'enum', enum: GeofenceCategoriaUrbana, nullable: true })
+  categoriaUrbana: GeofenceCategoriaUrbana | null;
+
+  @Column({ name: 'tipo_area_operacional', type: 'enum', enum: GeofenceTipoAreaOperacional, nullable: true })
+  tipoAreaOperacional: GeofenceTipoAreaOperacional | null;
+
+  @Column({ name: 'multiplicador_tarifa', type: 'decimal', precision: 5, scale: 2, nullable: true })
+  multiplicadorTarifa: number | null;
+
+  @Column({ name: 'prioridade_distribuicao', type: 'int', nullable: true })
+  prioridadeDistribuicao: number | null;
 
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
   @UpdateDateColumn({ name: 'updated_at' }) updatedAt: Date;

@@ -1,6 +1,10 @@
-import { Controller, Get, Query, UseGuards, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Patch, Post, Delete, Body, Query, UseGuards, BadRequestException, HttpCode, HttpStatus, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { PassageirosService } from './passageiros.service';
+import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
+import { UpdateMyPhotoDto } from './dto/update-my-photo.dto';
+import { RequestPhoneChangeDto, RequestEmailChangeDto, ConfirmOtpDto } from './dto/change-contact.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -48,5 +52,82 @@ export class PassengerProfileController {
   async getRecentDestinations(@CurrentUser() user: { sub: string }) {
     const data = await this.svc.getRecentDestinations(user.sub);
     return { success: true, data };
+  }
+
+  // ─── "Meu Perfil" — Dados Pessoais / Foto (BR-PERFIL-001..003) ────────────
+
+  @Get('profile')
+  @ApiOperation({ summary: 'Perfil completo do passageiro logado — GET /passengers/me/profile' })
+  async getMyProfile(@CurrentUser() user: { sub: string }) {
+    const data = await this.svc.getMyProfile(user.sub);
+    return { success: true, data };
+  }
+
+  @Patch('profile')
+  @ApiOperation({ summary: 'Atualizar perfil do passageiro logado (nunca CPF/data de nascimento/status/telefone/e-mail)' })
+  async updateMyProfile(@Body() dto: UpdateMyProfileDto, @CurrentUser() user: { sub: string }, @Req() req: Request) {
+    const data = await this.svc.updateMyProfile(user.sub, dto, req.ip);
+    return { success: true, message: 'Perfil atualizado com sucesso.', data };
+  }
+
+  @Post('profile/photo')
+  @ApiOperation({ summary: 'Atualizar foto de perfil do passageiro logado' })
+  async updateMyPhoto(@Body() dto: UpdateMyPhotoDto, @CurrentUser() user: { sub: string }, @Req() req: Request) {
+    const data = await this.svc.updateMyPhoto(user.sub, dto.photoBase64, req.ip);
+    return { success: true, message: 'Foto de perfil atualizada com sucesso.', data };
+  }
+
+  @Delete('profile/photo')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Remover foto de perfil do passageiro logado' })
+  async deleteMyPhoto(@CurrentUser() user: { sub: string }, @Req() req: Request) {
+    await this.svc.deleteMyPhoto(user.sub, req.ip);
+    return { success: true, message: 'Foto de perfil removida com sucesso.' };
+  }
+
+  @Get('stats')
+  @ApiOperation({ summary: '"Minha Jornada"/"Sua Avaliação" — estatísticas reais do passageiro logado — GET /passengers/me/stats' })
+  async getMyStats(@CurrentUser() user: { sub: string }) {
+    const data = await this.svc.getMyStats(user.sub);
+    return { success: true, data };
+  }
+
+  // ─── "Meu Perfil" — Troca de telefone/e-mail (BR-PERFIL-004/005) ──────────
+
+  @Post('profile/phone/request-otp')
+  @ApiOperation({ summary: 'Passo 1 da troca de telefone — envia código de confirmação por e-mail' })
+  async requestPhoneChange(@Body() dto: RequestPhoneChangeDto, @CurrentUser() user: { sub: string }, @Req() req: Request) {
+    const data = await this.svc.requestPhoneChange(user.sub, dto, req.ip);
+    return { success: true, message: `Código enviado para ${data.sentTo}.`, data };
+  }
+
+  @Post('profile/phone/confirm-otp')
+  @ApiOperation({ summary: 'Passo 2 da troca de telefone — confirma o código e grava o novo telefone' })
+  async confirmPhoneChange(@Body() dto: ConfirmOtpDto, @CurrentUser() user: { sub: string }, @Req() req: Request) {
+    const data = await this.svc.confirmPhoneChange(user.sub, dto, req.ip);
+    return { success: true, message: 'Telefone atualizado com sucesso.', data };
+  }
+
+  @Post('profile/email/request-otp')
+  @ApiOperation({ summary: 'Passo 1 da troca de e-mail — envia código de confirmação ao e-mail novo' })
+  async requestEmailChange(@Body() dto: RequestEmailChangeDto, @CurrentUser() user: { sub: string }, @Req() req: Request) {
+    const data = await this.svc.requestEmailChange(user.sub, dto, req.ip);
+    return { success: true, message: `Código enviado para ${data.sentTo}.`, data };
+  }
+
+  @Post('profile/email/confirm-otp')
+  @ApiOperation({ summary: 'Passo 2 da troca de e-mail — confirma o código e grava o novo e-mail' })
+  async confirmEmailChange(@Body() dto: ConfirmOtpDto, @CurrentUser() user: { sub: string }, @Req() req: Request) {
+    const data = await this.svc.confirmEmailChange(user.sub, dto, req.ip);
+    return { success: true, message: 'E-mail atualizado com sucesso.', data };
+  }
+
+  // ─── "Meu Perfil" — Privacidade e Dados ───────────────────────────────────
+
+  @Post('lgpd/data-request')
+  @ApiOperation({ summary: 'Solicitar acesso aos próprios dados (LGPD) — GET /passengers/me/lgpd/data-request' })
+  async requestMyData(@CurrentUser() user: { sub: string }, @Req() req: Request) {
+    const data = await this.svc.requestMyData(user.sub, req.ip);
+    return { success: true, message: 'Solicitação registrada. Você será notificado quando os dados estiverem prontos.', data };
   }
 }

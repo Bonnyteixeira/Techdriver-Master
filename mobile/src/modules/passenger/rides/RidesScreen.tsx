@@ -1,10 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 
 type RecentStatus = 'completed' | 'cancelled';
@@ -42,8 +42,12 @@ const STATUS_LABEL: Record<RecentStatus, string> = {
 
 export default function RidesScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  // Gold: container é authBg (claro/creme), sem ScreenBackground — texto
+  // dourado fica ilegível ali.
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
+  const accentStar = theme === 'gold' ? colors.authText : colors.starGoldText;
   const STATUS_COLOR = getStatusColor(colors);
 
   return (
@@ -113,12 +117,12 @@ export default function RidesScreen() {
           </View>
           <View style={s.statSep} />
           <View style={s.statItem}>
-            <Text style={[s.statValue, { color: colors.turquoise }]}>R$ 287,60</Text>
+            <Text style={[s.statValue, { color: accentText }]}>R$ 287,60</Text>
             <Text style={s.statLabel}>Total gasto</Text>
           </View>
           <View style={s.statSep} />
           <View style={s.statItem}>
-            <Text style={[s.statValue, { color: colors.starGold }]}>4,8 ★</Text>
+            <Text style={[s.statValue, { color: accentStar }]}>4,8 ★</Text>
             <Text style={s.statLabel}>Avaliação</Text>
           </View>
         </View>
@@ -174,7 +178,10 @@ export default function RidesScreen() {
   );
 }
 
-function createStyles(colors: ThemeColors) {
+function createStyles(colors: ThemeColors, theme: ThemeMode) {
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
+  const accentStar = theme === 'gold' ? colors.authText : colors.starGoldText;
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.authBg },
   header: {
@@ -183,8 +190,8 @@ function createStyles(colors: ThemeColors) {
     borderBottomWidth: 1, borderBottomColor: colors.authBorder,
   },
   backBtn: { width: 40, alignItems: 'center' },
-  backArrow: { fontSize: 28, color: colors.turquoise, lineHeight: 32, fontWeight: '300' },
-  title: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700', color: colors.text },
+  backArrow: { fontSize: 28, color: accentText, lineHeight: 32, fontWeight: '300' },
+  title: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700', color: textColor },
 
   scroll: { padding: 20, paddingBottom: 40 },
 
@@ -203,7 +210,7 @@ function createStyles(colors: ThemeColors) {
     width: 8, height: 8, borderRadius: 4,
     backgroundColor: colors.turquoise, marginRight: 8,
   },
-  activeLabel: { flex: 1, fontSize: 12, fontWeight: '700', color: colors.turquoise, textTransform: 'uppercase', letterSpacing: 0.5 },
+  activeLabel: { flex: 1, fontSize: 12, fontWeight: '700', color: accentText, textTransform: 'uppercase', letterSpacing: 0.5 },
   activeEta: { fontSize: 12, color: colors.authTextSecondary, fontWeight: '600' },
 
   driverRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
@@ -212,18 +219,18 @@ function createStyles(colors: ThemeColors) {
     backgroundColor: colors.avatarPurple,
     alignItems: 'center', justifyContent: 'center', flexShrink: 0,
   },
-  driverAvatarText: { fontSize: 18, fontWeight: '700', color: colors.text },
-  driverName: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: 3 },
+  driverAvatarText: { fontSize: 18, fontWeight: '700', color: textColor },
+  driverName: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 3 },
   driverMeta: { flexDirection: 'row', alignItems: 'center' },
-  driverStar: { fontSize: 12, color: colors.starGold },
-  driverRating: { fontSize: 12, fontWeight: '600', color: colors.text, marginLeft: 3 },
+  driverStar: { fontSize: 12, color: accentStar },
+  driverRating: { fontSize: 12, fontWeight: '600', color: textColor, marginLeft: 3 },
   driverCar: { fontSize: 12, color: colors.authTextSecondary },
   categoryBadge: {
     backgroundColor: colors.turquoise + '18',
     borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4,
     borderWidth: 1, borderColor: colors.turquoise + '30',
   },
-  categoryText: { fontSize: 10, fontWeight: '700', color: colors.turquoise },
+  categoryText: { fontSize: 10, fontWeight: '700', color: accentText },
 
   routeCard: {
     backgroundColor: colors.authBg, borderRadius: 10,
@@ -234,7 +241,7 @@ function createStyles(colors: ThemeColors) {
   routeConnector: { width: 1.5, height: 12, backgroundColor: colors.authBorder, marginLeft: 4.75, marginVertical: 3 },
   dotBlue: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.pinOrigin, marginRight: 10, flexShrink: 0 },
   dotTurq: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.turquoise, marginRight: 10, flexShrink: 0 },
-  routeText: { fontSize: 13, color: colors.text, fontWeight: '500', flex: 1 },
+  routeText: { fontSize: 13, color: textColor, fontWeight: '500', flex: 1 },
 
   trackBtn: {
     backgroundColor: colors.turquoise, borderRadius: 12,
@@ -252,7 +259,7 @@ function createStyles(colors: ThemeColors) {
     padding: 16, marginBottom: 16,
   },
   statItem: { flex: 1, alignItems: 'center' },
-  statValue: { fontSize: 16, fontWeight: '700', color: colors.text, marginBottom: 4 },
+  statValue: { fontSize: 16, fontWeight: '700', color: textColor, marginBottom: 4 },
   statLabel: { fontSize: 11, color: colors.authPlaceholder },
   statSep: { width: 1, height: 32, backgroundColor: colors.authBorder },
 
@@ -262,7 +269,7 @@ function createStyles(colors: ThemeColors) {
     borderRadius: 14, borderWidth: 1.5, borderColor: colors.authBorder,
     paddingVertical: 14, alignItems: 'center', marginBottom: 24,
   },
-  newRideBtnText: { fontSize: 14, fontWeight: '700', color: colors.text },
+  newRideBtnText: { fontSize: 14, fontWeight: '700', color: textColor },
 
   // Recents
   section: {},
@@ -286,7 +293,7 @@ function createStyles(colors: ThemeColors) {
     paddingHorizontal: 7, paddingVertical: 2,
   },
   statusBadgeText: { fontSize: 10, fontWeight: '700' },
-  recentRoute: { fontSize: 13, color: colors.text, fontWeight: '500', marginBottom: 3 },
+  recentRoute: { fontSize: 13, color: textColor, fontWeight: '500', marginBottom: 3 },
   recentFare: { fontSize: 12, color: colors.authTextSecondary },
 
   historyBtn: {

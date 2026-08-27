@@ -1,33 +1,35 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput, Image, Alert, KeyboardAvoidingView, Platform,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator,
+  KeyboardAvoidingView, Platform, Alert, TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import * as ImagePicker from 'expo-image-picker';
 import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
-import { maskPhone, maskDate } from '@shared/utils/masks';
-import { Routes } from '@navigation/routes';
+import { maskCEP } from '@shared/utils/masks';
+import { profileService, PassengerProfile, UpdateProfilePayload } from './services/profile.service';
+import { useAuth } from '@core/auth/AuthContext';
+import { usePassengerStore } from '@modules/passenger/store/passenger.store';
 
-const INITIAL = {
-  name: 'Ana',
-  lastName: 'Souza',
-  phone: '(12) 99999-9999',
-  email: 'ana.souza@email.com',
-  birthDate: '15/03/1992',
+type FormState = {
+  name: string;
+  zipCode: string;
+  address: string;
+  addressNumber: string;
+  addressComplement: string;
+  neighborhood: string;
+  city: string;
+  state: string;
 };
 
-type FormKey = keyof typeof INITIAL;
-type Errors = Partial<Record<FormKey, string>>;
+type Errors = Partial<Record<keyof FormState, string>>;
 
 function Field({
   label, value, onChangeText, placeholder, keyboardType = 'default',
-  editable = true, error, autoCapitalize = 'sentences',
+  error, autoCapitalize = 'sentences', maxLength, editable = true,
 }: {
   label: string; value: string; onChangeText?: (v: string) => void;
-  placeholder?: string; keyboardType?: any; editable?: boolean;
-  error?: string; autoCapitalize?: any;
+  placeholder?: string; keyboardType?: any; error?: string; autoCapitalize?: any; maxLength?: number; editable?: boolean;
 }) {
   const { colors } = useTheme();
   const s = useThemedStyles(createStyles);
@@ -36,69 +38,83 @@ function Field({
       <Text style={s.fieldLabel}>{label}</Text>
       <TextInput
         style={[s.fieldInput, !editable && s.fieldInputDisabled, error ? s.fieldInputError : null]}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder ?? label}
-        placeholderTextColor={colors.authPlaceholder}
-        keyboardType={keyboardType}
-        editable={editable}
-        autoCapitalize={autoCapitalize}
+        value={value} onChangeText={onChangeText} placeholder={placeholder ?? label}
+        placeholderTextColor={colors.authPlaceholder} keyboardType={keyboardType}
+        autoCapitalize={autoCapitalize} maxLength={maxLength} editable={editable}
       />
       {error ? <Text style={s.errorText}>{error}</Text> : null}
     </View>
   );
 }
 
-function validate(form: typeof INITIAL): Errors {
+function validate(form: FormState): Errors {
   const errs: Errors = {};
   if (!form.name.trim()) errs.name = 'Nome obrigatório';
-  if (!form.lastName.trim()) errs.lastName = 'Sobrenome obrigatório';
-  if (!form.phone || form.phone.replace(/\D/g, '').length < 10) errs.phone = 'Telefone inválido';
-  if (!form.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errs.email = 'E-mail inválido';
-  if (!form.birthDate || form.birthDate.replace(/\D/g, '').length < 8) errs.birthDate = 'Data inválida';
   return errs;
 }
 
+// "Editar Perfil" — nome e endereço do passageiro (dados pessoais como
+// CPF/data de nascimento/telefone/e-mail vivem em ProfileScreen: os dois
+// primeiros são somente leitura, os dois últimos exigem OTP e têm fluxo
+// próprio, ver BR-PERFIL-003/004/005). Foto também fica só em ProfileScreen
+// — evita duas telas com o mesmo upload de foto.
 export default function EditProfileScreen() {
   const navigation = useNavigation<any>();
   const s = useThemedStyles(createStyles);
-  const [form, setForm] = useState(INITIAL);
+  const { refreshUser } = useAuth();
+  const setPassengerProfile = usePassengerStore((st) => st.setPassengerProfile);
+  const cachedTenantId = usePassengerStore((st) => st.passengerProfile?.tenantId);
+
+  const [profile, setProfile] = useState<PassengerProfile | null>(null);
+  const [form, setForm] = useState<FormState | null>(null);
   const [errors, setErrors] = useState<Errors>({});
-  const [avatarUri, setAvatarUri] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const set = (key: FormKey) => (val: string) => {
-    setForm((f) => ({ ...f, [key]: val }));
+  useEffect(() => {
+    profileService.getProfile().then((p) => {
+      setProfile(p);
+      setForm({
+        name: p.name, zipCode: p.zipCode ?? '', address: p.address ?? '', addressNumber: p.addressNumber ?? '',
+        addressComplement: p.addressComplement ?? '', neighborhood: p.neighborhood ?? '', city: p.city ?? '', state: p.state ?? '',
+      });
+    }).catch(() => {}).finally(() => setLoading(false));
+  }, []);
+
+  const set = (key: keyof FormState) => (val: string) => {
+    setForm((f) => (f ? { ...f, [key]: val } : f));
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
-  const handleChangePhoto = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Permissão necessária', 'Ative o acesso à galeria nas configurações.');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
-    });
-    if (!result.canceled && result.assets[0]) setAvatarUri(result.assets[0].uri);
-  };
-
-  const handleSave = () => {
-    if (saving || saved) return;
+  const handleSave = async () => {
+    if (!form || saving || saved) return;
     const errs = validate(form);
     if (Object.keys(errs).length) { setErrors(errs); return; }
+
     setSaving(true);
-    setTimeout(() => {
-      setSaving(false);
+    try {
+      const payload: UpdateProfilePayload = { ...form };
+      const updated = await profileService.updateProfile(payload);
+      setProfile(updated);
+      setPassengerProfile({ id: updated.id, tenantId: cachedTenantId ?? '', name: updated.name, profilePhotoUrl: updated.profilePhotoUrl });
+      void refreshUser();
       setSaved(true);
       setTimeout(() => navigation.goBack(), 800);
-    }, 900);
+    } catch (err: any) {
+      Alert.alert('Não foi possível salvar', err?.response?.data?.message ?? 'Tente novamente.');
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (loading || !form || !profile) {
+    return (
+      <SafeAreaView style={s.container}>
+        <View style={s.loadingBox}><ActivityIndicator size="large" color="#00E0C6" /></View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={s.container}>
@@ -113,50 +129,26 @@ export default function EditProfileScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
 
-          <View style={s.avatarSection}>
-            <TouchableOpacity onPress={handleChangePhoto} activeOpacity={0.85}>
-              {avatarUri ? (
-                <Image source={{ uri: avatarUri }} style={s.avatarImg} />
-              ) : (
-                <View style={s.avatar}>
-                  <Text style={s.avatarText}>{form.name[0]?.toUpperCase() ?? '?'}</Text>
-                </View>
-              )}
-              <View style={s.avatarBadge}>
-                <Text style={s.avatarBadgeText}>+</Text>
-              </View>
-            </TouchableOpacity>
-            <TouchableOpacity style={s.changePhotoBtn} onPress={handleChangePhoto} activeOpacity={0.8}>
-              <Text style={s.changePhotoText}>Alterar foto</Text>
-            </TouchableOpacity>
-          </View>
-
           <View style={s.formSection}>
             <Text style={s.sectionTitle}>Dados pessoais</Text>
-            <Field label="Nome" value={form.name} onChangeText={set('name')} autoCapitalize="words" error={errors.name} />
-            <Field label="Sobrenome" value={form.lastName} onChangeText={set('lastName')} autoCapitalize="words" error={errors.lastName} />
-            <Field
-              label="Telefone" value={form.phone}
-              onChangeText={(v) => set('phone')(maskPhone(v))}
-              keyboardType="phone-pad" error={errors.phone}
-            />
-            <Field
-              label="E-mail" value={form.email}
-              onChangeText={set('email')}
-              keyboardType="email-address" autoCapitalize="none" error={errors.email}
-            />
-            <Field
-              label="Data de nascimento" value={form.birthDate}
-              onChangeText={(v) => set('birthDate')(maskDate(v))}
-              keyboardType="numeric" error={errors.birthDate}
-              placeholder="dd/mm/aaaa"
-            />
+            <Field label="Nome completo" value={form.name} onChangeText={set('name')} autoCapitalize="words" error={errors.name} />
           </View>
 
           <View style={s.formSection}>
             <Text style={s.sectionTitle}>Dados protegidos</Text>
-            <Field label="CPF" value="•••.•••.•••-••" editable={false} />
-            <Text style={s.lockedNote}>Para alterar seu CPF entre em contato com o suporte.</Text>
+            <Field label="CPF" value={profile.cpf ?? '—'} editable={false} />
+            <Text style={s.lockedNote}>Para alterar seu CPF ou data de nascimento, entre em contato com o suporte.</Text>
+          </View>
+
+          <View style={s.formSection}>
+            <Text style={s.sectionTitle}>Endereço</Text>
+            <Field label="CEP" value={form.zipCode} onChangeText={(v) => set('zipCode')(maskCEP(v))} keyboardType="numeric" maxLength={9} />
+            <Field label="Endereço" value={form.address} onChangeText={set('address')} />
+            <Field label="Número" value={form.addressNumber} onChangeText={set('addressNumber')} keyboardType="numeric" />
+            <Field label="Complemento" value={form.addressComplement} onChangeText={set('addressComplement')} />
+            <Field label="Bairro" value={form.neighborhood} onChangeText={set('neighborhood')} />
+            <Field label="Cidade" value={form.city} onChangeText={set('city')} />
+            <Field label="Estado" value={form.state} onChangeText={(v) => set('state')(v.toUpperCase())} maxLength={2} autoCapitalize="characters" />
           </View>
 
           {saved && (
@@ -181,8 +173,6 @@ export default function EditProfileScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-
-
     </SafeAreaView>
   );
 }
@@ -190,6 +180,7 @@ export default function EditProfileScreen() {
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.authBg },
+  loadingBox: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
   header: {
     flexDirection: 'row', alignItems: 'center',
@@ -203,40 +194,11 @@ function createStyles(colors: ThemeColors) {
 
   scroll: { paddingBottom: 40 },
 
-  avatarSection: { alignItems: 'center', paddingVertical: 28 },
-  avatar: {
-    width: 88, height: 88, borderRadius: 44,
-    backgroundColor: colors.turquoise,
-    alignItems: 'center', justifyContent: 'center',
-    marginBottom: 12,
-    shadowColor: colors.turquoise,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4, shadowRadius: 12, elevation: 8,
-  },
-  avatarImg: {
-    width: 88, height: 88, borderRadius: 44,
-    marginBottom: 12, borderWidth: 2, borderColor: colors.turquoise,
-  },
-  avatarText: { fontSize: 36, fontWeight: '700', color: colors.black },
-  avatarBadge: {
-    position: 'absolute', bottom: 12, right: 0,
-    width: 26, height: 26, borderRadius: 13,
-    backgroundColor: colors.turquoise,
-    alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: colors.black,
-  },
-  avatarBadgeText: { fontSize: 18, color: colors.black, fontWeight: '700', lineHeight: 22 },
-  changePhotoBtn: {
-    borderWidth: 1.5, borderColor: colors.turquoise,
-    borderRadius: 20, paddingHorizontal: 20, paddingVertical: 8,
-  },
-  changePhotoText: { fontSize: 14, fontWeight: '600', color: colors.turquoise },
-
-  formSection: { paddingHorizontal: 20, marginBottom: 8 },
+  formSection: { paddingHorizontal: 20, marginTop: 20, marginBottom: 8 },
   sectionTitle: {
     fontSize: 11, fontWeight: '700', color: colors.authTextSecondary,
     textTransform: 'uppercase', letterSpacing: 0.8,
-    marginBottom: 12, marginTop: 8,
+    marginBottom: 12,
   },
 
   field: { marginBottom: 12 },
@@ -262,7 +224,7 @@ function createStyles(colors: ThemeColors) {
   successDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.success, marginRight: 10 },
   successText: { fontSize: 13, color: colors.success, fontWeight: '600' },
 
-  footer: { paddingHorizontal: 20, paddingTop: 8 },
+  footer: { paddingHorizontal: 20, paddingTop: 20 },
   saveBtn: {
     backgroundColor: colors.turquoise, borderRadius: 14,
     paddingVertical: 16, alignItems: 'center',

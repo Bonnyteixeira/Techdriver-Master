@@ -15,6 +15,11 @@ export function createPasswordStrengthStyles(c: ThemeColors) {
     dotMetDark: { backgroundColor: c.turquoise },
     reqLabel: { fontSize: typography.fontSize.xs, color: c.textDisabled },
     reqLabelMet: { color: c.primary },
+    // `dark` aqui é uma variante explícita de "este medidor está sobre uma
+    // superfície escura" (prop local do componente), independente do tema
+    // do app — nunca usar `turquoiseText` (pensado pro contrário: texto que
+    // normalmente é dourado só fica escuro no Gold). `turquoise` sempre tem
+    // bom contraste sobre uma superfície escura, em qualquer tema.
     reqLabelMetDark: { color: c.turquoise },
   });
 }

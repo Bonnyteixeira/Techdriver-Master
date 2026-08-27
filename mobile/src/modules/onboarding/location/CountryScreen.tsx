@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Routes } from '@navigation/routes';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { useAppStore } from '@store/app.store';
 import { countries as DIAL_COUNTRIES } from '@shared/constants/countries';
 import { brazilianStateName } from '@shared/constants/brazilianStates';
@@ -27,7 +27,8 @@ function PickerModal({ visible, title, options, selectedValue, onSelect, onClose
   visible: boolean; title: string; options: { value: string; label: string }[];
   selectedValue: string | null; onSelect: (v: string) => void; onClose: () => void;
 }) {
-  const mod = useThemedStyles(createModStyles);
+  const { colors, theme } = useTheme();
+  const mod = useMemo(() => createModStyles(colors, theme), [colors, theme]);
   useHideStatusBarOnVisible(visible);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -64,8 +65,10 @@ function PickerModal({ visible, title, options, selectedValue, onSelect, onClose
 export default function CountryScreen() {
   const navigation = useNavigation<any>();
   const { width, height } = useWindowDimensions();
-  const { theme, assets } = useTheme();
-  const styles = useThemedStyles(createStyles);
+  const { theme, assets, colors } = useTheme();
+  // Gold: root usa authBg (claro/creme), sem ScreenBackground — texto/link
+  // dourado ficam ilegíveis ali (mesmo raciocínio do ScreenBackground.tsx).
+  const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const setLocation = useAppStore((s) => s.setLocation);
   const setTenantId = useAppStore((s) => s.setTenantId);
 
@@ -225,7 +228,8 @@ export default function CountryScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     root: { backgroundColor: c.authBg },
     bg: { position: 'absolute', top: 0, left: 0 },
@@ -273,14 +277,14 @@ function createStyles(c: ThemeColors) {
       flex: 1,
       fontSize: 15,
       fontWeight: '500',
-      color: c.text,
+      color: c.authText,
     },
     inputTextDisabled: {
       color: c.authTextSecondary,
     },
     chevron: {
       fontSize: 16,
-      color: c.turquoise,
+      color: accentText,
       fontWeight: '600',
     },
     btn: {
@@ -309,7 +313,8 @@ function createStyles(c: ThemeColors) {
   });
 }
 
-function createModStyles(c: ThemeColors) {
+function createModStyles(c: ThemeColors, theme: ThemeMode) {
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     overlay: { flex: 1, backgroundColor: c.overlay },
     sheet: {
@@ -323,7 +328,7 @@ function createModStyles(c: ThemeColors) {
       width: 40, height: 4, borderRadius: 2,
       backgroundColor: c.authBorder, alignSelf: 'center', marginBottom: 16,
     },
-    title: { fontSize: 16, fontWeight: '700', color: c.text, paddingHorizontal: 24, marginBottom: 12 },
+    title: { fontSize: 16, fontWeight: '700', color: c.authText, paddingHorizontal: 24, marginBottom: 12 },
     list: { maxHeight: 360 },
     item: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -332,7 +337,7 @@ function createModStyles(c: ThemeColors) {
     },
     itemActive: { backgroundColor: c.turquoise + '18' },
     itemText: { fontSize: 15, color: c.authTextSecondary },
-    itemTextActive: { color: c.turquoise, fontWeight: '600' },
-    check: { color: c.turquoise, fontSize: 16, fontWeight: '700' },
+    itemTextActive: { color: accentText, fontWeight: '600' },
+    check: { color: accentText, fontSize: 16, fontWeight: '700' },
   });
 }

@@ -45,6 +45,8 @@ export const rideFlowColors: ThemeColors = {
   starGold: '#FFD700',
   pinOrigin: '#00D4E8',
   avatarPurple: '#00D4E8',
+  turquoiseText: '#00D4E8',
+  starGoldText: '#FFD700',
 
   border: '#C7C7C7',
   overlay: 'rgba(0,0,0,0.65)',

@@ -45,7 +45,7 @@ export function createDropdownStyles(c: ThemeColors) {
     triggerDisabled: { opacity: 0.5 },
     triggerText: { flex: 1, fontSize: typography.fontSize.md, color: c.text, marginRight: spacing.sm },
     triggerPlaceholder: { color: c.authPlaceholder },
-    chevron: { fontSize: typography.fontSize.lg, color: c.turquoise, fontWeight: typography.fontWeight.bold },
+    chevron: { fontSize: typography.fontSize.lg, color: c.turquoiseText, fontWeight: typography.fontWeight.bold },
     errorText: { fontSize: typography.fontSize.xs, color: c.error, marginTop: spacing.sm, fontWeight: typography.fontWeight.medium },
 
     overlay: { flex: 1, backgroundColor: c.overlay },
@@ -77,7 +77,7 @@ export function createDropdownStyles(c: ThemeColors) {
     },
     itemActive: { backgroundColor: c.turquoise + '18' },
     itemText: { fontSize: typography.fontSize.md, color: c.authTextSecondary },
-    itemTextActive: { color: c.turquoise, fontWeight: typography.fontWeight.semiBold },
-    check: { color: c.turquoise, fontSize: typography.fontSize.md, fontWeight: typography.fontWeight.bold },
+    itemTextActive: { color: c.turquoiseText, fontWeight: typography.fontWeight.semiBold },
+    check: { color: c.turquoiseText, fontSize: typography.fontSize.md, fontWeight: typography.fontWeight.bold },
   });
 }

@@ -40,6 +40,16 @@ export interface ThemeColors {
   pinOrigin: string;
   avatarPurple: string;
 
+  // ── Texto de acento ──────────────────────────────────────────────────────
+  // Mesma cor de `turquoise`/`starGold` nos 3 temas por padrão — só existem
+  // como campos separados pra o ScreenBackground poder substituí-los por um
+  // tom escuro SÓ no tema Gold (fundo real das telas é claro/creme lá, e
+  // turquoise/starGold nesse tema viraram tons de ouro claros, ilegíveis
+  // como texto sobre esse fundo — ver ScreenBackground.tsx). Nunca usar isto
+  // pra `backgroundColor`/ícone — só pra `color` de `<Text>`.
+  turquoiseText: string;
+  starGoldText: string;
+
   // ── Borders ───────────────────────────────────────────────────────────────
   border: string;
   overlay: string;

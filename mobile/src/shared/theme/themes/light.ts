@@ -33,6 +33,8 @@ export const lightTheme: ThemeDefinition = {
     starGold: '#FFD700',
     pinOrigin: '#4A9EFF',
     avatarPurple: '#7B68EE',
+    turquoiseText: '#00B8CC',
+    starGoldText: '#FFD700',
     border: '#D1D5DB',
     overlay: 'rgba(0,0,0,0.4)',
     success: '#27AE60',

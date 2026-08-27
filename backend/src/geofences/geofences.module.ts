@@ -4,9 +4,10 @@ import { GeofencesService } from './geofences.service';
 import { GeofencesController } from './geofences.controller';
 import { Geofence } from './entities/geofence.entity';
 import { CitiesModule } from '../cities/cities.module';
+import { EventsModule } from '../events/events.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Geofence]), CitiesModule],
+  imports: [TypeOrmModule.forFeature([Geofence]), CitiesModule, EventsModule],
   controllers: [GeofencesController],
   providers: [GeofencesService],
   exports: [GeofencesService],

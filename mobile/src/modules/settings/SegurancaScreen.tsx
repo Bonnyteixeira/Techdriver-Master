@@ -6,7 +6,7 @@ import {
   ShieldCheck, Fingerprint, Smartphone, Clock, KeyRound, Laptop2, History as HistoryIcon,
   ChevronRight, LogOut, RotateCcw, Lock, Share2, Settings2, FileText, Check, X,
 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, SectionTitle, GradientHairline } from '@shared/components';
 import ScreenModal from '@shared/components/Modal/Modal';
 import { useAuth } from '@core/auth/AuthContext';
@@ -15,7 +15,7 @@ import { biometrics } from '@core/security/biometrics';
 import BiometricScanScreen from '@modules/auth/biometric/BiometricScanScreen';
 import { device } from '@core/security/device';
 import { secureStorage } from '@core/storage/secureStore';
-import { aboutService, AboutPolicy } from '@modules/driver/about/services/about.service';
+import { createAboutService, AboutPolicy } from '@modules/shared/about/about.service';
 import { Routes } from '@navigation/routes';
 import { USER_ROLE } from '@core/config/constants';
 
@@ -69,8 +69,11 @@ function formatDateTime(iso: string): string {
 // linhas em gradiente, sem `Card`).
 export default function SegurancaScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useMemo(() => createStyles(colors), [colors]);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  // Gold: fundo real é claro/creme — texto dourado fica ilegível ali.
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoise;
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
   const {
     user, biometricEnabled, setBiometricEnabledLocal, refreshUser, logout,
   } = useAuth();
@@ -83,6 +86,9 @@ export default function SegurancaScreen() {
   const [devices, setDevices] = useState<ConnectedDevice[] | null>(null);
   const [history, setHistory] = useState<AccessHistoryEvent[] | null>(null);
   const [policies, setPolicies] = useState<AboutPolicy[]>([]);
+  const isDriver = user?.role === USER_ROLE.DRIVER;
+  const aboutService = useMemo(() => createAboutService(isDriver ? 'motoristas' : 'passengers'), [isDriver]);
+  const aboutPolicyRoute = isDriver ? Routes.DRIVER_ABOUT_POLICY : Routes.PASSENGER_ABOUT_POLICY;
 
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -96,18 +102,15 @@ export default function SegurancaScreen() {
     secureStorage.getAutoLockMinutes().then(setAutoLockMinutesState).catch(() => {});
     authService.getMyDevices().then(setDevices).catch(() => setDevices([]));
     authService.getMyAccessHistory(1, 15).then((r) => setHistory(r.data)).catch(() => setHistory([]));
-    // Conteúdo de políticas (LGPD/Privacidade) hoje só existe integrado pro
-    // motorista (@modules/driver/about, rota DRIVER_ABOUT_POLICY) — o app do
-    // passageiro ainda tem uma tela "Sobre" separada e estática. Evita
-    // navegar pra uma rota que não existe no PassengerNavigator.
-    if (user?.role === USER_ROLE.DRIVER) {
-      aboutService.load().then((data) => {
-        const priv = data.politicas.filter((p) => /privacidade|lgpd/i.test(p.tipo));
-        setPolicies(priv);
-      }).catch(() => {});
-    }
+    // Conteúdo de políticas (LGPD/Privacidade) — mesmo motor institucional de
+    // "Sobre o TechDriver" (@modules/shared/about), compartilhado entre
+    // motorista e passageiro.
+    aboutService.load().then((data) => {
+      const priv = data.politicas.filter((p) => /privacidade|lgpd/i.test(p.tipo));
+      setPolicies(priv);
+    }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [aboutService]);
 
   // ── Biometria (BR-SEC-001/002/003/004) — lógica idêntica à implementação
   // já existente, só realocada pra esta tela. Não recria, não altera fluxo.
@@ -256,7 +259,7 @@ export default function SegurancaScreen() {
             icon={Fingerprint}
             title="Login com Biometria"
             description="Utilize sua impressão digital ou reconhecimento facial para acessar o aplicativo."
-            colors={colors}
+            colors={colors} textColor={textColor}
           >
             <Switch
               value={biometricEnabled}
@@ -269,7 +272,7 @@ export default function SegurancaScreen() {
 
           <View style={{ height: 18 }} />
 
-          <SettingsRow icon={Smartphone} title="Permanecer Conectado" description="Manter sua sessão ativa neste dispositivo." colors={colors}>
+          <SettingsRow icon={Smartphone} title="Permanecer Conectado" description="Manter sua sessão ativa neste dispositivo." colors={colors} textColor={textColor}>
             <Switch
               value={rememberMe}
               onValueChange={handleToggleRememberMe}
@@ -280,7 +283,7 @@ export default function SegurancaScreen() {
 
           <View style={{ height: 18 }} />
 
-          <SettingsRow icon={Clock} title="Bloqueio Automático" description="Solicitar autenticação após período de inatividade." colors={colors} />
+          <SettingsRow icon={Clock} title="Bloqueio Automático" description="Solicitar autenticação após período de inatividade." colors={colors} textColor={textColor} />
           <View style={s.chipsRow}>
             {AUTO_LOCK_OPTIONS.map((opt) => {
               const active = opt.minutes === autoLockMinutes;
@@ -305,7 +308,7 @@ export default function SegurancaScreen() {
             icon={KeyRound}
             title="Alterar Senha"
             description="Exige sua senha atual e valida a nova em tempo real."
-            colors={colors}
+            colors={colors} textColor={textColor}
             onPress={() => navigation.navigate(Routes.CHANGE_PASSWORD)}
           />
 
@@ -317,7 +320,7 @@ export default function SegurancaScreen() {
             icon={ShieldCheck}
             title="Verificação em Duas Etapas"
             description="Adicione uma camada extra de proteção usando um aplicativo autenticador (TOTP)."
-            colors={colors}
+            colors={colors} textColor={textColor}
           >
             <Switch
               value={!!user?.mfaEnabled}
@@ -344,7 +347,7 @@ export default function SegurancaScreen() {
                     <Text style={s.deviceModel}>{d.deviceModel ?? 'Aparelho'}</Text>
                     <Text style={s.deviceMeta}>{[d.platform, d.isCurrentBiometricDevice ? 'Ativo agora' : `Último acesso ${relativeTime(d.lastAccessAt)}`].filter(Boolean).join(' · ')}</Text>
                   </View>
-                  {d.isCurrentBiometricDevice && <View style={s.currentBadge}><Text style={s.currentBadgeText}>Este aparelho</Text></View>}
+                  {d.isCurrentBiometricDevice && <View style={s.currentBadge}><Text style={[s.currentBadgeText, { color: accentText }]}>Este aparelho</Text></View>}
                 </View>
               ))}
             </View>
@@ -379,9 +382,9 @@ export default function SegurancaScreen() {
 
           {/* ── Central de Privacidade ──────────────────────────────────── */}
           <SectionTitle icon={Lock} label="Central de Privacidade" />
-          <NavRow icon={Share2} title="Dados Compartilhados" description="Veja o que é compartilhado com parceiros e prestadores." colors={colors} onPress={openAppSettings} />
+          <NavRow icon={Share2} title="Dados Compartilhados" description="Veja o que é compartilhado com parceiros e prestadores." colors={colors} textColor={textColor} onPress={openAppSettings} />
           <View style={{ height: 14 }} />
-          <NavRow icon={Settings2} title="Permissões do Aplicativo" description="Câmera, localização e notificações concedidas ao app." colors={colors} onPress={openAppSettings} />
+          <NavRow icon={Settings2} title="Permissões do Aplicativo" description="Câmera, localização e notificações concedidas ao app." colors={colors} textColor={textColor} onPress={openAppSettings} />
           {policies.map((p) => (
             <React.Fragment key={p.id}>
               <View style={{ height: 14 }} />
@@ -389,8 +392,8 @@ export default function SegurancaScreen() {
                 icon={FileText}
                 title={p.tipo}
                 description={p.versao ? `Versão ${p.versao}` : 'Conteúdo oficial da TechDriver'}
-                colors={colors}
-                onPress={() => navigation.navigate(Routes.DRIVER_ABOUT_POLICY, { id: p.id, titulo: p.tipo })}
+                colors={colors} textColor={textColor}
+                onPress={() => navigation.navigate(aboutPolicyRoute, { id: p.id, titulo: p.tipo })}
               />
             </React.Fragment>
           ))}
@@ -457,7 +460,7 @@ export default function SegurancaScreen() {
             onChange={setMfaDisablePassword}
             error={mfaError}
             busy={mfaBusy}
-            colors={colors}
+            colors={colors} textColor={textColor}
           />
         </ScreenModal>
       </SafeAreaView>
@@ -465,8 +468,8 @@ export default function SegurancaScreen() {
   );
 }
 
-function SettingsRow({ icon: Icon, title, description, colors, children }: {
-  icon: React.ComponentType<{ size: number; color: string }>; title: string; description: string; colors: ThemeColors; children?: React.ReactNode;
+function SettingsRow({ icon: Icon, title, description, colors, children, textColor }: {
+  icon: React.ComponentType<{ size: number; color: string }>; title: string; description: string; colors: ThemeColors; children?: React.ReactNode; textColor?: string;
 }) {
   const s = rowStyles;
   return (
@@ -475,7 +478,7 @@ function SettingsRow({ icon: Icon, title, description, colors, children }: {
         <Icon size={17} color={colors.turquoise} />
       </View>
       <View style={{ flex: 1, marginLeft: 13, marginRight: children ? 12 : 0 }}>
-        <Text style={[s.title, { color: colors.text }]}>{title}</Text>
+        <Text style={[s.title, { color: textColor ?? colors.text }]}>{title}</Text>
         <Text style={[s.description, { color: colors.authTextSecondary }]}>{description}</Text>
       </View>
       {children}
@@ -483,12 +486,12 @@ function SettingsRow({ icon: Icon, title, description, colors, children }: {
   );
 }
 
-function NavRow({ icon: Icon, title, description, colors, onPress }: {
-  icon: React.ComponentType<{ size: number; color: string }>; title: string; description: string; colors: ThemeColors; onPress: () => void;
+function NavRow({ icon: Icon, title, description, colors, onPress, textColor }: {
+  icon: React.ComponentType<{ size: number; color: string }>; title: string; description: string; colors: ThemeColors; onPress: () => void; textColor?: string;
 }) {
   return (
     <TouchableOpacity activeOpacity={0.75} onPress={onPress}>
-      <SettingsRow icon={Icon} title={title} description={description} colors={colors}>
+      <SettingsRow icon={Icon} title={title} description={description} colors={colors} textColor={textColor}>
         <ChevronRight size={18} color={colors.authTextSecondary} />
       </SettingsRow>
     </TouchableOpacity>
@@ -504,8 +507,8 @@ const rowStyles = StyleSheet.create({
 
 // Campo de senha usado dentro do modal de confirmação de desativação de MFA
 // — evita criar uma tela inteira só pra isto (BR-SEC-005: exige senha atual).
-function PasswordConfirmField({ value, onChange, error, busy, colors }: {
-  value: string; onChange: (v: string) => void; error: string | null; busy: boolean; colors: ThemeColors;
+function PasswordConfirmField({ value, onChange, error, busy, colors, textColor }: {
+  value: string; onChange: (v: string) => void; error: string | null; busy: boolean; colors: ThemeColors; textColor?: string;
 }) {
   const s = pwFieldStyles;
   return (
@@ -517,7 +520,7 @@ function PasswordConfirmField({ value, onChange, error, busy, colors }: {
         placeholderTextColor={colors.authPlaceholder}
         secureTextEntry
         editable={!busy}
-        style={[pwFieldStyles.input, { borderColor: colors.authBorder, color: colors.text, backgroundColor: colors.authBg }]}
+        style={[pwFieldStyles.input, { borderColor: colors.authBorder, color: textColor ?? colors.text, backgroundColor: colors.authBg }]}
       />
       {error && <Text style={[s.error, { color: colors.error }]}>{error}</Text>}
       {busy && <ActivityIndicator color={colors.turquoise} style={{ marginTop: 8 }} />}
@@ -530,7 +533,8 @@ const pwFieldStyles = StyleSheet.create({
   error: { fontSize: 12, marginTop: 6 },
 });
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -541,7 +545,7 @@ function createStyles(c: ThemeColors) {
     indicatorsWrap: { marginTop: 18, width: '100%', gap: 10 },
     indicatorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     indicatorIcon: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-    indicatorLabel: { fontSize: 13, fontWeight: '600', color: c.text },
+    indicatorLabel: { fontSize: 13, fontWeight: '600', color: textColor },
 
     chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
     chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, borderWidth: 1, borderColor: c.authBorder, backgroundColor: c.authSurface + 'A0' },
@@ -551,16 +555,16 @@ function createStyles(c: ThemeColors) {
 
     deviceRow: { flexDirection: 'row', alignItems: 'center' },
     deviceIconWrap: { width: 36, height: 36, borderRadius: 12, backgroundColor: c.turquoise + '1A', alignItems: 'center', justifyContent: 'center' },
-    deviceModel: { fontSize: 13.5, fontWeight: '700', color: c.text },
+    deviceModel: { fontSize: 13.5, fontWeight: '700', color: textColor },
     deviceMeta: { fontSize: 11.5, color: c.authTextSecondary, marginTop: 2 },
     currentBadge: { backgroundColor: c.turquoise + '22', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 },
-    currentBadgeText: { fontSize: 9.5, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase' },
+    currentBadgeText: { fontSize: 9.5, fontWeight: '700', color: c.turquoiseText, textTransform: 'uppercase' },
 
     timelineRow: { flexDirection: 'row' },
     timelineRail: { width: 16, alignItems: 'center' },
     timelineDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.turquoise, marginTop: 4 },
     timelineLine: { width: 1.5, flex: 1, backgroundColor: c.authBorder, marginTop: 2 },
-    timelineAction: { fontSize: 13, fontWeight: '700', color: c.text, marginLeft: 12 },
+    timelineAction: { fontSize: 13, fontWeight: '700', color: textColor, marginLeft: 12 },
     timelineMeta: { fontSize: 11, color: c.authTextSecondary, marginTop: 2, marginLeft: 12 },
 
     actionBtn: {
@@ -568,6 +572,6 @@ function createStyles(c: ThemeColors) {
       paddingVertical: 14, borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
     },
     actionBtnDanger: { borderColor: c.error + '55' },
-    actionBtnText: { fontSize: 14, fontWeight: '700', color: c.text },
+    actionBtnText: { fontSize: 14, fontWeight: '700', color: textColor },
   });
 }

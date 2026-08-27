@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import { CheckCircle2, Route, Clock, Wallet, ChevronRight } from 'lucide-react-native';
-import { spacing, radius, typography, shadows, useTheme, ThemeColors } from '@shared/theme';
+import { spacing, radius, typography, shadows, useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP, ServiceIcon as RealServiceIcon } from '@shared/components';
 import Input from '@shared/components/Input';
 import { CorridaRaw } from '../services/rideLifecycle.service';
@@ -39,8 +39,8 @@ export default function RideRatingScreen({
   onAvaliar: (score: number, comentario?: string) => void;
   onPular: () => void;
 }) {
-  const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const [score, setScore] = useState(0);
   const [comentario, setComentario] = useState('');
 
@@ -201,7 +201,10 @@ export default function RideRatingScreen({
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
+  const accentStar = theme === 'gold' ? c.authText : c.starGoldText;
   return StyleSheet.create({
     backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20 },
     safeArea: { flex: 1 },
@@ -213,7 +216,7 @@ function createStyles(c: ThemeColors) {
       width: 56, height: 56, borderRadius: 28, backgroundColor: c.success,
       alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs, ...shadows.sm,
     },
-    title: { fontSize: typography.fontSize.lg, fontWeight: typography.fontWeight.extraBold, color: c.text },
+    title: { fontSize: typography.fontSize.lg, fontWeight: typography.fontWeight.extraBold, color: textColor },
     subtitle: { fontSize: typography.fontSize.sm, color: c.textSecondary },
 
     earningsBlock: {
@@ -230,7 +233,7 @@ function createStyles(c: ThemeColors) {
     dot: { width: 10, height: 10, borderRadius: 5, marginTop: 5 },
     addressConnector: { paddingLeft: 5 },
     dottedLine: { width: 1.5, height: 14, borderLeftWidth: 1.5, borderLeftColor: c.cardBorder, borderStyle: 'dashed' },
-    addressText: { flex: 1, fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semiBold, color: c.text },
+    addressText: { flex: 1, fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semiBold, color: textColor },
     paradaLabel: { fontSize: 11, color: c.warning, fontWeight: typography.fontWeight.bold, marginBottom: 1 },
 
     summaryRow: {
@@ -240,7 +243,7 @@ function createStyles(c: ThemeColors) {
     summaryCol: { flex: 1, alignItems: 'center', gap: 4 },
     summaryColDivider: { width: 1, backgroundColor: c.cardBorder },
     summaryLabel: { fontSize: 10.5, color: c.textSecondary, textAlign: 'center' },
-    summaryValue: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.extraBold, color: c.text },
+    summaryValue: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.extraBold, color: textColor },
 
     section: { gap: spacing.xs },
     sectionTitle: { fontSize: 11.5, fontWeight: typography.fontWeight.bold, color: c.textSecondary, marginBottom: 4 },
@@ -257,27 +260,27 @@ function createStyles(c: ThemeColors) {
     },
     receiptRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
     receiptLabel: { fontSize: 12.5, color: c.textSecondary },
-    receiptValue: { fontSize: 12.5, color: c.text, fontWeight: typography.fontWeight.medium },
+    receiptValue: { fontSize: 12.5, color: textColor, fontWeight: typography.fontWeight.medium },
     receiptValueMuted: { fontSize: 12.5, color: c.textSecondary },
     receiptDivider: { height: 1, backgroundColor: c.cardBorder, marginVertical: 6 },
-    receiptLabelStrong: { fontSize: typography.fontSize.sm, color: c.text, fontWeight: typography.fontWeight.bold },
-    receiptValueStrong: { fontSize: typography.fontSize.sm, color: c.text, fontWeight: typography.fontWeight.bold },
-    receiptValueHighlight: { fontSize: typography.fontSize.lg, color: c.turquoise, fontWeight: typography.fontWeight.extraBold },
+    receiptLabelStrong: { fontSize: typography.fontSize.sm, color: textColor, fontWeight: typography.fontWeight.bold },
+    receiptValueStrong: { fontSize: typography.fontSize.sm, color: textColor, fontWeight: typography.fontWeight.bold },
+    receiptValueHighlight: { fontSize: typography.fontSize.lg, color: accentText, fontWeight: typography.fontWeight.extraBold },
     paymentRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.sm },
     paymentBadge: {
       flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: c.background,
       borderRadius: radius.full, paddingHorizontal: spacing.sm, paddingVertical: 4,
     },
-    paymentBadgeText: { fontSize: 12, fontWeight: typography.fontWeight.bold, color: c.text },
+    paymentBadgeText: { fontSize: 12, fontWeight: typography.fontWeight.bold, color: textColor },
 
     ratingCard: {
       backgroundColor: c.card, borderRadius: radius.lg, borderWidth: 1, borderColor: c.cardBorder,
       padding: spacing.md, alignItems: 'center', gap: spacing.xs,
     },
-    rateLabel: { fontSize: typography.fontSize.sm, color: c.text, fontWeight: typography.fontWeight.semiBold, textAlign: 'center' },
+    rateLabel: { fontSize: typography.fontSize.sm, color: textColor, fontWeight: typography.fontWeight.semiBold, textAlign: 'center' },
     starsRow: { flexDirection: 'row', gap: 8 },
     star: { fontSize: 34, color: c.cardBorder },
-    starFilled: { color: c.starGold },
+    starFilled: { color: accentStar },
 
     footer: {
       flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md,

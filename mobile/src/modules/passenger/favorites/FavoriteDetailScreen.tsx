@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Navigation, Pencil, Trash2, CalendarClock, History, Hash } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { favoritesService } from './favorites.service';
@@ -20,8 +20,9 @@ export default function FavoriteDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const favoriteId: string = route.params?.id;
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
 
   const [fav, setFav] = useState<PassengerFavoritePlaceDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,10 +126,10 @@ export default function FavoriteDetailScreen() {
           )}
 
           <View style={s.detailGrid}>
-            <DetailItem icon={Hash} label="Coordenadas" value={`${fav.lat.toFixed(6)}, ${fav.lng.toFixed(6)}`} colors={colors} />
-            <DetailItem icon={CalendarClock} label="Criado em" value={fmtDataCompleta(fav.createdAt)} colors={colors} />
-            <DetailItem icon={History} label="Última utilização" value={fav.lastUsedAt ? fmtDataHora(fav.lastUsedAt) : 'Nunca utilizado'} colors={colors} />
-            <DetailItem icon={Navigation} label="Utilizações" value={`${fav.usageCount}x`} colors={colors} />
+            <DetailItem icon={Hash} label="Coordenadas" value={`${fav.lat.toFixed(6)}, ${fav.lng.toFixed(6)}`} colors={colors} textColor={textColor} />
+            <DetailItem icon={CalendarClock} label="Criado em" value={fmtDataCompleta(fav.createdAt)} colors={colors} textColor={textColor} />
+            <DetailItem icon={History} label="Última utilização" value={fav.lastUsedAt ? fmtDataHora(fav.lastUsedAt) : 'Nunca utilizado'} colors={colors} textColor={textColor} />
+            <DetailItem icon={Navigation} label="Utilizações" value={`${fav.usageCount}x`} colors={colors} textColor={textColor} />
           </View>
 
           <TouchableOpacity style={s.primaryBtn} onPress={handleSolicitarCorrida} disabled={requesting} activeOpacity={0.85}>
@@ -164,30 +165,31 @@ export default function FavoriteDetailScreen() {
   );
 }
 
-function DetailItem({ icon: Icon, label, value, colors }: { icon: any; label: string; value: string; colors: ThemeColors }) {
+function DetailItem({ icon: Icon, label, value, colors, textColor }: { icon: any; label: string; value: string; colors: ThemeColors; textColor?: string }) {
   return (
     <View style={{ width: '50%', flexDirection: 'row', alignItems: 'center', marginBottom: 14, paddingRight: 8 }}>
       <Icon size={13} color={colors.authTextSecondary} style={{ marginRight: 7 }} />
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: 10, color: colors.authPlaceholder }}>{label}</Text>
-        <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }} numberOfLines={1}>{value}</Text>
+        <Text style={{ fontSize: 12.5, fontWeight: '600', color: textColor ?? colors.text }} numberOfLines={1}>{value}</Text>
       </View>
     </View>
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40 },
     centerBox: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 16, textAlign: 'center' },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 16, textAlign: 'center' },
     retryBtn: { backgroundColor: c.turquoise, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 11 },
     retryBtnText: { fontSize: 13, fontWeight: '700', color: c.black },
 
     heroRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 18 },
     heroIcon: { width: 46, height: 46, borderRadius: 16, backgroundColor: c.turquoise + '18', alignItems: 'center', justifyContent: 'center', marginRight: 14, flexShrink: 0 },
-    heroLabel: { fontSize: 17, fontWeight: '800', color: c.text, marginBottom: 3 },
+    heroLabel: { fontSize: 17, fontWeight: '800', color: textColor, marginBottom: 3 },
     heroAddress: { fontSize: 12.5, color: c.authTextSecondary },
 
     notesCard: {
@@ -195,7 +197,7 @@ function createStyles(c: ThemeColors) {
       padding: 14, marginTop: 16,
     },
     notesTitle: { fontSize: 10.5, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 },
-    notesText: { fontSize: 13, color: c.text, lineHeight: 19 },
+    notesText: { fontSize: 13, color: textColor, lineHeight: 19 },
 
     detailGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 22 },
 
@@ -212,6 +214,6 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'A8', borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
       paddingVertical: 14,
     },
-    actionCardText: { fontSize: 13, fontWeight: '700', color: c.text },
+    actionCardText: { fontSize: 13, fontWeight: '700', color: textColor },
   });
 }

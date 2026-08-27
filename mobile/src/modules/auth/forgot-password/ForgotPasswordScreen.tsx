@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platfor
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Input } from '@shared/components/Input';
-import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { authService } from '@core/auth/auth.service';
 
@@ -14,7 +14,7 @@ function createStyles(c: ThemeColors) {
     back: { marginBottom: 28 },
     backText: { fontSize: 14, color: c.authTextSecondary, fontWeight: '500' },
     title: { fontSize: 26, fontWeight: '700', color: c.text, marginBottom: 12 },
-    titleAccent: { color: c.turquoise },
+    titleAccent: { color: c.turquoiseText },
     body: { fontSize: 15, color: c.authTextSecondary, lineHeight: 23, marginBottom: 28 },
     btn: {
       backgroundColor: c.turquoise, borderRadius: 14,
@@ -50,6 +50,9 @@ function createStyles(c: ThemeColors) {
 export default function ForgotPasswordScreen() {
   const navigation = useNavigation<any>();
   const styles = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  // Gold: fundo real (authBg) é claro/creme — texto dourado fica ilegível ali.
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoise;
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -98,7 +101,7 @@ export default function ForgotPasswordScreen() {
           </TouchableOpacity>
 
           <Text style={styles.title}>
-            Esqueci <Text style={styles.titleAccent}>minha senha</Text>
+            Esqueci <Text style={[styles.titleAccent, { color: accentText }]}>minha senha</Text>
           </Text>
           <Text style={styles.body}>
             Informe o e-mail cadastrado e enviaremos um link para redefini-la.

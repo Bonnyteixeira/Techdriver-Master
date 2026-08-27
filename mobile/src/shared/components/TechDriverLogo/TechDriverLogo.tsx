@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
 
 const PIN = 68;
 const WHEEL = 40;
@@ -45,8 +45,8 @@ function createStyles(c: ThemeColors) {
       marginTop: -BW,
     },
     nameRow: { flexDirection: 'row', marginTop: 4 },
-    nameTech: { fontSize: 30, fontWeight: '800', color: c.turquoise, letterSpacing: -0.5 },
-    nameDriver: { fontSize: 30, fontWeight: '800', color: c.text, letterSpacing: -0.5 },
+    nameTech: { fontSize: 30, fontWeight: '800', color: c.turquoiseText, letterSpacing: -0.5 },
+    nameDriver: { fontSize: 30, fontWeight: '800', color: c.authText, letterSpacing: -0.5 },
     slogan: { fontSize: 10, color: c.authTextSecondary, letterSpacing: 2.5, marginTop: 4 },
   });
 }
@@ -67,6 +67,10 @@ function Spoke({ deg, spokeStyle }: { deg: number; spokeStyle: object }) {
 
 export default function TechDriverLogo({ showSlogan = true }: { showSlogan?: boolean }) {
   const s = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  // Gold: esta wordmark aparece sobre fundos claros/creme (splash/welcome/
+  // login) — "Tech" em dourado sobre creme fica ilegível.
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoise;
 
   return (
     <View style={s.wrap}>
@@ -82,7 +86,7 @@ export default function TechDriverLogo({ showSlogan = true }: { showSlogan?: boo
         <View style={s.pinTail} />
       </View>
       <View style={s.nameRow}>
-        <Text style={s.nameTech}>Tech</Text>
+        <Text style={[s.nameTech, { color: accentText }]}>Tech</Text>
         <Text style={s.nameDriver}>Driver</Text>
       </View>
       {showSlogan && <Text style={s.slogan}>MOBILIDADE E CONFIANÇA</Text>}

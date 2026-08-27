@@ -136,6 +136,22 @@ export function templateResetSenha(nome: string, resetUrl: string): string {
     </div>`);
 }
 
+/* ─── Código de confirmação (Meu Perfil — troca de telefone/e-mail) ────── */
+export function templateOtpVerificacao(nome: string, codigo: string, motivo: string): string {
+  return base(`
+    <div class="body">
+      <p class="hi">Olá, ${nome}!</p>
+      <p>Recebemos um pedido para ${motivo} na sua conta TechDriver.</p>
+      <p>Use o código abaixo para confirmar. Ele é válido por <strong>10 minutos</strong>.</p>
+      <div style="text-align:center;margin:32px 0;">
+        <span style="display:inline-block;font-size:32px;letter-spacing:8px;font-weight:700;color:#111827;background:#f3f4f6;padding:16px 24px;border-radius:12px;">${codigo}</span>
+      </div>
+      <p style="margin-top:24px;font-size:13px;color:#6b7280;">
+        Se você não pediu essa alteração, ignore este e-mail — nada será alterado sem o código.
+      </p>
+    </div>`);
+}
+
 /* ─── Saque solicitado ───────────────────────────────────── */
 export function templateSaqueSolicitado(
   nome: string,

@@ -1,31 +1,33 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, NativeSyntheticEvent, NativeScrollEvent } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StepHeader } from '@shared/components/StepHeader';
 import { Checkbox } from '@shared/components/Checkbox';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
-import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { useDriverContract } from '../hooks/useDriverContract';
 import { useTenantId } from '../hooks/useTenantId';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     wrap: { flex: 1 },
     headerWrap: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP },
-    title: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 8 },
-    titleAccent: { color: c.turquoise },
-    section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 },
+    title: { fontSize: 22, fontWeight: '700', color: textColor, marginBottom: 8 },
+    titleAccent: { color: accentText },
+    section: { fontSize: 13, fontWeight: '700', color: accentText, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 },
     contractScroll: { flex: 1, marginHorizontal: 20, borderRadius: 12, backgroundColor: c.authSurface, borderWidth: 1, borderColor: c.authBorder },
     contractContent: { padding: 14 },
     contractText: { fontSize: 13, color: c.authTextSecondary, lineHeight: 20 },
     scrollHint: { fontSize: 12, color: c.authPlaceholder, textAlign: 'center', marginTop: 6 },
     footer: { padding: 20, paddingTop: 12, gap: 12 },
-    accent: { color: c.turquoise },
+    accent: { color: accentText },
     btnPrimary: {
       backgroundColor: c.turquoise, borderRadius: 14,
       paddingVertical: 16, alignItems: 'center',
@@ -41,7 +43,8 @@ function createStyles(c: ThemeColors) {
 
 export default function ContractScreen() {
   const navigation = useNavigation<any>();
-  const styles = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const { tenantId, error: tenantError } = useTenantId();
   const { contract, loading: contractLoading, error: contractError } = useDriverContract(tenantId);
   const loading = contractLoading && !tenantError;

@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Activi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Eye, EyeOff, CheckCircle2 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { PasswordStrengthMeter } from '@shared/components/PasswordStrengthMeter';
 import { useAuth } from '@core/auth/AuthContext';
@@ -18,8 +18,9 @@ const STRONG_PASSWORD = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
 
 export default function ChangePasswordScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useMemo(() => createStyles(colors), [colors]);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
   const { setBiometricEnabledLocal, refreshUser } = useAuth();
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -83,7 +84,7 @@ export default function ChangePasswordScreen() {
               secureTextEntry={!showCurrent}
               placeholder="Digite sua senha atual"
               placeholderTextColor={colors.authPlaceholder}
-              style={[s.input, { color: colors.text }]}
+              style={[s.input, { color: textColor }]}
               editable={!busy}
             />
             <TouchableOpacity onPress={() => setShowCurrent((v) => !v)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -99,7 +100,7 @@ export default function ChangePasswordScreen() {
               secureTextEntry={!showNew}
               placeholder="Digite a nova senha"
               placeholderTextColor={colors.authPlaceholder}
-              style={[s.input, { color: colors.text }]}
+              style={[s.input, { color: textColor }]}
               editable={!busy}
             />
             <TouchableOpacity onPress={() => setShowNew((v) => !v)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -118,7 +119,7 @@ export default function ChangePasswordScreen() {
               secureTextEntry={!showNew}
               placeholder="Repita a nova senha"
               placeholderTextColor={colors.authPlaceholder}
-              style={[s.input, { color: colors.text }]}
+              style={[s.input, { color: textColor }]}
               editable={!busy}
             />
           </View>
@@ -137,7 +138,8 @@ export default function ChangePasswordScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -161,7 +163,7 @@ function createStyles(c: ThemeColors) {
 
     doneWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
     doneIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: c.turquoise + '1A', alignItems: 'center', justifyContent: 'center', marginBottom: 20 },
-    doneTitle: { fontSize: 19, fontWeight: '800', color: c.text, textAlign: 'center' },
+    doneTitle: { fontSize: 19, fontWeight: '800', color: textColor, textAlign: 'center' },
     doneSubtitle: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center', marginTop: 10, lineHeight: 19 },
     doneBtn: { marginTop: 28, backgroundColor: c.turquoise, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 28 },
     doneBtnText: { fontSize: 14, fontWeight: '700', color: c.black },

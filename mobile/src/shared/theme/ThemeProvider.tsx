@@ -15,7 +15,7 @@ import { useAuth } from '@core/auth/AuthContext';
 
 const STORAGE_KEY = '@techdriver:theme';
 const AUTO_MODE_KEY = '@techdriver:themeAutoMode';
-const DEFAULT_THEME: ThemeMode = 'dark'; // BR-THEME-007
+const DEFAULT_THEME: ThemeMode = 'light'; // primeira abertura do app (sem preferência salva/no servidor) sempre abre no Light
 
 const themeMap: Record<ThemeMode, ThemeDefinition> = {
   light: lightTheme,

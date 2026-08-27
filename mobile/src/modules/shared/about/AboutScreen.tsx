@@ -5,24 +5,32 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
+import { useAuth } from '@core/auth/AuthContext';
 import AboutIcon from './components/AboutIcon';
 import {
-  aboutService, getAppBuildInfo, AboutPayload, AboutListItem, AboutPolicy,
-} from './services/about.service';
+  createAboutService, getAppBuildInfo, AboutPayload, AboutListItem, AboutPolicy,
+} from './about.service';
 
-// "Sobre o TechDriver" — apresentação institucional da plataforma dentro do
-// app do motorista. Nada aqui é texto fixo (BR-ABOUT-001/002/005): todo o
-// conteúdo vem de company_profile / company_social_links / juridico_documentos
-// (Termos) / tenants (operação), administrados pelo Painel Master. A tela só
-// decide COMO exibir — e omite qualquer bloco que a operação ainda não
-// preencheu, em vez de mostrar seção vazia ou placeholder inventado.
+// "Sobre o TechDriver" — apresentação institucional da plataforma,
+// compartilhada entre motorista e passageiro (mesmo padrão de consolidação
+// já usado em FAQ/SOS/Notificações/Indicação/Idioma, ver
+// mobile/src/modules/shared). Nada aqui é texto fixo (BR-ABOUT-001/002/005):
+// todo o conteúdo vem de company_profile / company_social_links /
+// juridico_documentos (Termos) / tenants (operação), administrados pelo
+// Painel Master. A tela só decide COMO exibir — e omite qualquer bloco que a
+// operação ainda não preencheu, em vez de mostrar seção vazia ou placeholder
+// inventado.
 export default function AboutScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
+  const { user } = useAuth();
+  const isDriver = user?.role === 'driver';
+  const aboutService = useMemo(() => createAboutService(isDriver ? 'motoristas' : 'passengers'), [isDriver]);
+  const policyRoute = isDriver ? Routes.DRIVER_ABOUT_POLICY : Routes.PASSENGER_ABOUT_POLICY;
 
   const [data, setData] = useState<AboutPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,7 +47,7 @@ export default function AboutScreen() {
     } catch {
       setFailed(true);
     }
-  }, []);
+  }, [aboutService]);
 
   useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
 
@@ -139,7 +147,7 @@ export default function AboutScreen() {
             </Section>
           )}
 
-          {/* ─── Minha Operação (franquia do motorista) ──────────────── */}
+          {/* ─── Minha Operação (franquia do usuário) ────────────────── */}
           {data?.operacao && (
             <Section title="Minha Operação" s={s}>
               <View style={s.card}>
@@ -199,7 +207,7 @@ export default function AboutScreen() {
                   <TouchableOpacity
                     key={p.id}
                     style={[s.linkRow, i < data.politicas.length - 1 && s.rowBorder]}
-                    onPress={() => navigation.navigate(Routes.DRIVER_ABOUT_POLICY, { id: p.id, titulo: p.tipo })}
+                    onPress={() => navigation.navigate(policyRoute, { id: p.id, titulo: p.tipo })}
                     activeOpacity={0.75}
                   >
                     <AboutIcon name="doc" color={colors.turquoise} size={20} />
@@ -336,7 +344,9 @@ function formatEnv(env: string): string {
 
 /* ─── Estilos ───────────────────────────────────────────────────────────── */
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     flex: { flex: 1 },
@@ -344,7 +354,7 @@ function createStyles(c: ThemeColors) {
 
     loadingBox: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     stateBox: { paddingVertical: 40, alignItems: 'center' },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 6, textAlign: 'center' },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 6, textAlign: 'center' },
     stateBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center', lineHeight: 20 },
 
     // Card de abertura — sem borda pesada, com um filete turquesa como
@@ -356,7 +366,7 @@ function createStyles(c: ThemeColors) {
       paddingVertical: 24, paddingHorizontal: 20,
       marginBottom: 24,
     },
-    heroBrand: { fontSize: 26, fontWeight: '900', color: c.text, letterSpacing: -0.6 },
+    heroBrand: { fontSize: 26, fontWeight: '900', color: textColor, letterSpacing: -0.6 },
     heroRule: { width: 44, height: 3, borderRadius: 2, backgroundColor: c.turquoise, marginTop: 12, marginBottom: 14 },
     heroText: { fontSize: 14, color: c.authTextSecondary, lineHeight: 22 },
 
@@ -390,7 +400,7 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center', justifyContent: 'center',
       marginBottom: 10,
     },
-    gridLabel: { fontSize: 12.5, fontWeight: '600', color: c.text, lineHeight: 18 },
+    gridLabel: { fontSize: 12.5, fontWeight: '600', color: textColor, lineHeight: 18 },
 
     opHeader: { flexDirection: 'row', alignItems: 'center', padding: 16 },
     opIcon: {
@@ -399,25 +409,25 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center', justifyContent: 'center',
       marginRight: 12,
     },
-    opName: { fontSize: 16, fontWeight: '800', color: c.text },
-    opCity: { fontSize: 13, color: c.turquoise, marginTop: 2 },
+    opName: { fontSize: 16, fontWeight: '800', color: textColor },
+    opCity: { fontSize: 13, color: accentText, marginTop: 2 },
 
     infoRow: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
       paddingHorizontal: 16, paddingVertical: 13,
     },
     infoLabel: { fontSize: 13.5, color: c.authTextSecondary },
-    infoValue: { fontSize: 13.5, fontWeight: '700', color: c.text },
+    infoValue: { fontSize: 13.5, fontWeight: '700', color: textColor },
 
     certRow: { flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: 16, paddingVertical: 14 },
     certText: { flex: 1, marginLeft: 12 },
-    certTitle: { fontSize: 14, fontWeight: '700', color: c.text },
+    certTitle: { fontSize: 14, fontWeight: '700', color: textColor },
     certDesc: { fontSize: 12.5, color: c.authTextSecondary, lineHeight: 19, marginTop: 3 },
 
     linkRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 },
     linkText: { flex: 1, marginLeft: 12 },
-    linkLabel: { fontSize: 14, fontWeight: '600', color: c.text },
-    linkSub: { fontSize: 12.5, color: c.turquoise, marginTop: 2 },
+    linkLabel: { fontSize: 14, fontWeight: '600', color: textColor },
+    linkSub: { fontSize: 12.5, color: accentText, marginTop: 2 },
     chevron: { fontSize: 22, color: c.authTextSecondary, fontWeight: '300', marginLeft: 8 },
 
     socialRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
@@ -429,7 +439,7 @@ function createStyles(c: ThemeColors) {
     },
 
     footer: { alignItems: 'center', paddingTop: 10, paddingBottom: 8, gap: 4 },
-    footerBrand: { fontSize: 13, fontWeight: '700', color: c.text },
+    footerBrand: { fontSize: 13, fontWeight: '700', color: textColor },
     footerText: { fontSize: 12, color: c.authPlaceholder, textAlign: 'center' },
   });
 }

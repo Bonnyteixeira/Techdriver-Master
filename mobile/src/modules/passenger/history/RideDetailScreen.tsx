@@ -9,7 +9,7 @@ import * as Sharing from 'expo-sharing';
 import {
   Star, RotateCcw, Heart, FileDown, MessageSquareWarning, Hash, CreditCard, Tag, CalendarClock, Gauge, Clock,
 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, ServiceIcon } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { historyService } from './history.service';
@@ -36,8 +36,10 @@ export default function RideDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const rideId: string = route.params?.id;
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
 
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -241,14 +243,14 @@ export default function RideDetailScreen() {
           <View style={s.card}>
             <Text style={s.cardTitle}>Informações</Text>
             <View style={s.detailGrid}>
-              <DetailItem icon={CalendarClock} label="Data" value={fmtDataCompleta(dataReferencia)} colors={colors} />
-              <DetailItem icon={Clock} label="Hora" value={fmtHora(dataReferencia)} colors={colors} />
-              <DetailItem icon={Gauge} label="Distância" value={corrida.distanciaKm != null ? `${Number(corrida.distanciaKm).toFixed(1)} km` : '—'} colors={colors} />
-              <DetailItem icon={Clock} label="Duração" value={corrida.duracaoMinutos != null ? `${corrida.duracaoMinutos} min` : '—'} colors={colors} />
-              <DetailItem icon={Tag} label="Categoria" value={categoriaNome} colors={colors} />
-              <DetailItem icon={CreditCard} label="Pagamento" value={corrida.pagamentoMetodo ? (PAGAMENTO_LABEL[corrida.pagamentoMetodo] ?? corrida.pagamentoMetodo) : '—'} colors={colors} />
-              <DetailItem icon={Hash} label="Código" value={rideId.slice(0, 8).toUpperCase()} colors={colors} />
-              {!!corrida.cupomCodigo && <DetailItem icon={Tag} label="Cupom" value={corrida.cupomCodigo} colors={colors} />}
+              <DetailItem icon={CalendarClock} label="Data" value={fmtDataCompleta(dataReferencia)} colors={colors} textColor={textColor} />
+              <DetailItem icon={Clock} label="Hora" value={fmtHora(dataReferencia)} colors={colors} textColor={textColor} />
+              <DetailItem icon={Gauge} label="Distância" value={corrida.distanciaKm != null ? `${Number(corrida.distanciaKm).toFixed(1)} km` : '—'} colors={colors} textColor={textColor} />
+              <DetailItem icon={Clock} label="Duração" value={corrida.duracaoMinutos != null ? `${corrida.duracaoMinutos} min` : '—'} colors={colors} textColor={textColor} />
+              <DetailItem icon={Tag} label="Categoria" value={categoriaNome} colors={colors} textColor={textColor} />
+              <DetailItem icon={CreditCard} label="Pagamento" value={corrida.pagamentoMetodo ? (PAGAMENTO_LABEL[corrida.pagamentoMetodo] ?? corrida.pagamentoMetodo) : '—'} colors={colors} textColor={textColor} />
+              <DetailItem icon={Hash} label="Código" value={rideId.slice(0, 8).toUpperCase()} colors={colors} textColor={textColor} />
+              {!!corrida.cupomCodigo && <DetailItem icon={Tag} label="Cupom" value={corrida.cupomCodigo} colors={colors} textColor={textColor} />}
             </View>
 
             {servicos.length > 0 && (
@@ -373,12 +375,12 @@ export default function RideDetailScreen() {
   );
 }
 
-function DetailItem({ icon: Icon, label, value, colors }: { icon: any; label: string; value: string; colors: ThemeColors }) {
+function DetailItem({ icon: Icon, label, value, colors, textColor }: { icon: any; label: string; value: string; colors: ThemeColors; textColor?: string }) {
   return (
     <View style={{ width: '50%', flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
       <Icon size={13} color={colors.authTextSecondary} style={{ marginRight: 7 }} />
       <Text style={{ fontSize: 12, color: colors.authTextSecondary }}>{label}: </Text>
-      <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text, flex: 1 }} numberOfLines={1}>{value}</Text>
+      <Text style={{ fontSize: 12, fontWeight: '600', color: textColor ?? colors.text, flex: 1 }} numberOfLines={1}>{value}</Text>
     </View>
   );
 }
@@ -406,12 +408,14 @@ function buildReceiptHtml(corrida: any, motoristaInfo: RidePassengerViewDto | nu
   `;
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40 },
     centerBox: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 16, textAlign: 'center' },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 16, textAlign: 'center' },
     retryBtn: { backgroundColor: c.turquoise, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 11 },
     retryBtnText: { fontSize: 13, fontWeight: '700', color: c.black },
 
@@ -431,19 +435,19 @@ function createStyles(c: ThemeColors) {
     dotStop: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.authTextSecondary, flexShrink: 0, marginTop: 3 },
     dotTurq: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.turquoise, flexShrink: 0, marginTop: 3 },
     routeLabel: { fontSize: 10, color: c.authPlaceholder, marginBottom: 2 },
-    routeValue: { fontSize: 13, fontWeight: '600', color: c.text },
+    routeValue: { fontSize: 13, fontWeight: '600', color: textColor },
 
     detailGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 },
     serviceListWrap: { gap: 8, marginTop: 4, borderTopWidth: 1, borderTopColor: c.authBorder, paddingTop: 12 },
     serviceListItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    serviceListText: { fontSize: 12.5, color: c.text },
+    serviceListText: { fontSize: 12.5, color: textColor },
 
     cancelText: { fontSize: 12.5, color: c.authTextSecondary, lineHeight: 18, marginTop: 10 },
     cancelTextTitle: { fontWeight: '700', color: c.error },
 
     fareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     fareLabel: { fontSize: 14, color: c.authTextSecondary },
-    fareValue: { fontSize: 24, fontWeight: '800', color: c.turquoise },
+    fareValue: { fontSize: 24, fontWeight: '800', color: accentText },
 
     driverRow: { flexDirection: 'row', alignItems: 'center' },
     driverAvatar: {
@@ -452,18 +456,18 @@ function createStyles(c: ThemeColors) {
     },
     driverAvatarImg: { width: 48, height: 48, borderRadius: 24, marginRight: 12, flexShrink: 0, backgroundColor: c.authBg },
     driverAvatarText: { fontSize: 19, fontWeight: '700', color: c.black },
-    driverName: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 4 },
+    driverName: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 4 },
     driverRatingRow: { flexDirection: 'row', alignItems: 'center' },
     driverRating: { fontSize: 12, color: c.authTextSecondary },
     vehicleText: { fontSize: 12.5, color: c.authTextSecondary, marginTop: 12 },
 
     actionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    actionText: { fontSize: 14, fontWeight: '700', color: c.turquoise },
+    actionText: { fontSize: 14, fontWeight: '700', color: accentText },
 
     starsRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 14 },
     commentInput: {
       backgroundColor: c.authBg, borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
-      padding: 12, color: c.text, fontSize: 13, minHeight: 64, textAlignVertical: 'top', marginBottom: 14,
+      padding: 12, color: textColor, fontSize: 13, minHeight: 64, textAlignVertical: 'top', marginBottom: 14,
     },
     primaryBtn: { backgroundColor: c.turquoise, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
     btnDisabled: { opacity: 0.6 },
@@ -475,6 +479,6 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'CC', borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
       paddingVertical: 14, paddingHorizontal: 14,
     },
-    actionCardText: { fontSize: 12.5, fontWeight: '700', color: c.text, flexShrink: 1 },
+    actionCardText: { fontSize: 12.5, fontWeight: '700', color: textColor, flexShrink: 1 },
   });
 }

@@ -299,6 +299,18 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
+  /**
+   * Emite evento pra TODOS os clientes conectados, sem sala — usado para
+   * registros de rede (tenant_id NULL, ex.: Geofence/StrategicPoint/UrbanEvent
+   * criados pela Matriz), que qualquer franquia/app deve refletir.
+   */
+  broadcastGlobal(event: string, data: any) {
+    this.server.emit(event, {
+      ...data,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
   /** Emite evento para a sala de uma corrida (ex: atualização de status via REST) */
   broadcastToRide(rideId: string, event: string, data: any) {
     this.server.to(`ride:${rideId}`).emit(event, {

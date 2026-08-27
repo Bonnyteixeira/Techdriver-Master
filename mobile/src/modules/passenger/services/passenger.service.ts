@@ -85,18 +85,4 @@ export const passengerService = {
   async rateRide(rideId: string, rating: number, comment?: string): Promise<void> {
     await api.post(Endpoints.RIDE_RATE(rideId), { rating, comment });
   },
-
-  async getProfile() {
-    const { data } = await api.get('/passenger/profile');
-    return data.data;
-  },
-
-  async updateProfile(payload: Record<string, unknown>) {
-    const { data } = await api.put('/passenger/profile', payload);
-    return data.data;
-  },
-
-  async deleteAccount(): Promise<void> {
-    await api.delete('/passenger/account');
-  },
 };

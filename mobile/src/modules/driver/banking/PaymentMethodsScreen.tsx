@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Landmark, Send, Star, Pencil, Trash2, ChevronDown } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, Modal } from '@shared/components';
 import {
   paymentMethodsService, BankAccount, PixKey, BankAccountType, PixKeyType,
@@ -54,8 +54,9 @@ type ConfirmAction =
 
 export default function PaymentMethodsScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
 
   const [bankAccounts, setBankAccounts] = useState<BankAccount[] | null>(null);
   const [pixKeys, setPixKeys] = useState<PixKey[] | null>(null);
@@ -177,8 +178,8 @@ export default function PaymentMethodsScreen() {
 
             {/* Ações rápidas */}
             <View style={s.actionsRow}>
-              <QuickAction icon={Landmark} label="Adicionar Conta" onPress={() => { setEditingBank(null); setBankSheetVisible(true); }} colors={colors} />
-              <QuickAction icon={Send} label="Adicionar PIX" onPress={() => { setEditingPix(null); setPixSheetVisible(true); }} colors={colors} />
+              <QuickAction icon={Landmark} label="Adicionar Conta" onPress={() => { setEditingBank(null); setBankSheetVisible(true); }} colors={colors} theme={theme} />
+              <QuickAction icon={Send} label="Adicionar PIX" onPress={() => { setEditingPix(null); setPixSheetVisible(true); }} colors={colors} theme={theme} />
             </View>
 
             {/* Contas Bancárias */}
@@ -195,7 +196,7 @@ export default function PaymentMethodsScreen() {
                       onEdit={() => { setEditingBank(acc); setBankSheetVisible(true); }}
                       onDelete={() => setConfirmAction({ type: 'delete-bank', id: acc.id, label: `Excluir ${acc.bankName}?` })}
                       onSetPrincipal={() => setConfirmAction({ type: 'principal-bank', id: acc.id, label: `Definir ${acc.bankName} como conta principal?` })}
-                      colors={colors}
+                      colors={colors} theme={theme}
                     />
                   </View>
                 ))}
@@ -218,7 +219,7 @@ export default function PaymentMethodsScreen() {
                       onEdit={() => { setEditingPix(k); setPixSheetVisible(true); }}
                       onDelete={() => setConfirmAction({ type: 'delete-pix', id: k.id, label: 'Excluir esta chave Pix?' })}
                       onSetPrincipal={() => setConfirmAction({ type: 'principal-pix', id: k.id, label: 'Definir esta chave como Pix principal?' })}
-                      colors={colors}
+                      colors={colors} theme={theme}
                     />
                   </View>
                 ))}
@@ -259,8 +260,8 @@ export default function PaymentMethodsScreen() {
   );
 }
 
-function QuickAction({ icon: Icon, label, onPress, colors }: { icon: any; label: string; onPress: () => void; colors: ThemeColors }) {
-  const s = createStyles(colors);
+function QuickAction({ icon: Icon, label, onPress, colors, theme }: { icon: any; label: string; onPress: () => void; colors: ThemeColors; theme: ThemeMode }) {
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
   return (
     <TouchableOpacity style={s.quickAction} onPress={onPress} activeOpacity={0.75}>
       <View style={s.quickIconBadge}><Icon size={19} color={colors.turquoise} /></View>
@@ -271,10 +272,11 @@ function QuickAction({ icon: Icon, label, onPress, colors }: { icon: any; label:
 
 interface BankRowProps {
   account: BankAccount; expanded: boolean; onToggle: () => void;
-  onEdit: () => void; onDelete: () => void; onSetPrincipal: () => void; colors: ThemeColors;
+  onEdit: () => void; onDelete: () => void; onSetPrincipal: () => void; colors: ThemeColors; theme: ThemeMode;
 }
-const BankAccountRow = React.memo(function BankAccountRow({ account, expanded, onToggle, onEdit, onDelete, onSetPrincipal, colors }: BankRowProps) {
-  const s = createStyles(colors);
+const BankAccountRow = React.memo(function BankAccountRow({ account, expanded, onToggle, onEdit, onDelete, onSetPrincipal, colors, theme }: BankRowProps) {
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
   return (
     <TouchableOpacity activeOpacity={0.6} onPress={onToggle}>
       <View style={s.rowTop}>
@@ -293,9 +295,9 @@ const BankAccountRow = React.memo(function BankAccountRow({ account, expanded, o
 
       {expanded && (
         <View style={s.actionsExpanded}>
-          <RowAction icon={Pencil} label="Editar" onPress={onEdit} colors={colors} />
-          {!account.isPrincipal && <RowAction icon={Star} label="Definir Principal" onPress={onSetPrincipal} colors={colors} />}
-          <RowAction icon={Trash2} label="Excluir" onPress={onDelete} colors={colors} destructive />
+          <RowAction icon={Pencil} label="Editar" onPress={onEdit} colors={colors} textColor={accentText} />
+          {!account.isPrincipal && <RowAction icon={Star} label="Definir Principal" onPress={onSetPrincipal} colors={colors} textColor={accentText} />}
+          <RowAction icon={Trash2} label="Excluir" onPress={onDelete} colors={colors} textColor={accentText} destructive />
         </View>
       )}
     </TouchableOpacity>
@@ -304,10 +306,11 @@ const BankAccountRow = React.memo(function BankAccountRow({ account, expanded, o
 
 interface PixRowProps {
   pixKey: PixKey; expanded: boolean; onToggle: () => void;
-  onEdit: () => void; onDelete: () => void; onSetPrincipal: () => void; colors: ThemeColors;
+  onEdit: () => void; onDelete: () => void; onSetPrincipal: () => void; colors: ThemeColors; theme: ThemeMode;
 }
-const PixKeyRow = React.memo(function PixKeyRow({ pixKey, expanded, onToggle, onEdit, onDelete, onSetPrincipal, colors }: PixRowProps) {
-  const s = createStyles(colors);
+const PixKeyRow = React.memo(function PixKeyRow({ pixKey, expanded, onToggle, onEdit, onDelete, onSetPrincipal, colors, theme }: PixRowProps) {
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
   return (
     <TouchableOpacity activeOpacity={0.6} onPress={onToggle}>
       <View style={s.rowTop}>
@@ -324,26 +327,29 @@ const PixKeyRow = React.memo(function PixKeyRow({ pixKey, expanded, onToggle, on
 
       {expanded && (
         <View style={s.actionsExpanded}>
-          <RowAction icon={Pencil} label="Editar" onPress={onEdit} colors={colors} />
-          {!pixKey.isPrincipal && <RowAction icon={Star} label="Definir Principal" onPress={onSetPrincipal} colors={colors} />}
-          <RowAction icon={Trash2} label="Excluir" onPress={onDelete} colors={colors} destructive />
+          <RowAction icon={Pencil} label="Editar" onPress={onEdit} colors={colors} textColor={accentText} />
+          {!pixKey.isPrincipal && <RowAction icon={Star} label="Definir Principal" onPress={onSetPrincipal} colors={colors} textColor={accentText} />}
+          <RowAction icon={Trash2} label="Excluir" onPress={onDelete} colors={colors} textColor={accentText} destructive />
         </View>
       )}
     </TouchableOpacity>
   );
 });
 
-function RowAction({ icon: Icon, label, onPress, colors, destructive }: { icon: any; label: string; onPress: () => void; colors: ThemeColors; destructive?: boolean }) {
-  const color = destructive ? colors.error : colors.turquoise;
+function RowAction({ icon: Icon, label, onPress, colors, destructive, textColor }: { icon: any; label: string; onPress: () => void; colors: ThemeColors; destructive?: boolean; textColor?: string }) {
+  const iconColor = destructive ? colors.error : colors.turquoise;
+  const labelColor = destructive ? colors.error : (textColor ?? colors.turquoise);
   return (
     <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} onPress={onPress} activeOpacity={0.7}>
-      <Icon size={13} color={color} />
-      <Text style={{ fontSize: 12.5, fontWeight: '600', color }}>{label}</Text>
+      <Icon size={13} color={iconColor} />
+      <Text style={{ fontSize: 12.5, fontWeight: '600', color: labelColor }}>{label}</Text>
     </TouchableOpacity>
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 48 },
@@ -352,22 +358,22 @@ function createStyles(c: ThemeColors) {
     heroWrap: { marginTop: 28, marginBottom: 40 },
     heroLabel: { fontSize: 12, color: c.authTextSecondary, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: '700' },
     heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    heroValue: { fontSize: 24, fontWeight: '800', color: c.text },
+    heroValue: { fontSize: 24, fontWeight: '800', color: textColor },
     heroSub: { fontSize: 13, color: c.authTextSecondary, marginTop: 6 },
     heroEmpty: { fontSize: 13, color: c.authPlaceholder, fontStyle: 'italic' },
     principalBadge: { backgroundColor: c.turquoise + '20', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-    principalBadgeText: { fontSize: 10.5, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase' },
+    principalBadgeText: { fontSize: 10.5, fontWeight: '700', color: accentText, textTransform: 'uppercase' },
 
     actionsRow: { flexDirection: 'row', marginBottom: 44 },
     quickAction: { flex: 1, alignItems: 'center', gap: 8 },
     quickIconBadge: { width: 48, height: 48, borderRadius: 24, backgroundColor: c.turquoise + '18', alignItems: 'center', justifyContent: 'center' },
-    quickLabel: { fontSize: 11.5, fontWeight: '600', color: c.text, textAlign: 'center' },
+    quickLabel: { fontSize: 11.5, fontWeight: '600', color: textColor, textAlign: 'center' },
 
-    sectionTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 18 },
+    sectionTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 18 },
 
     rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    rowTitle: { flex: 1, fontSize: 14.5, fontWeight: '700', color: c.text, marginRight: 10 },
-    principalText: { fontSize: 11, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase' },
+    rowTitle: { flex: 1, fontSize: 14.5, fontWeight: '700', color: textColor, marginRight: 10 },
+    principalText: { fontSize: 11, fontWeight: '700', color: accentText, textTransform: 'uppercase' },
     secondaryText: { fontSize: 11, fontWeight: '600', color: c.authPlaceholder, textTransform: 'uppercase' },
     rowSub: { fontSize: 12.5, color: c.authTextSecondary, marginTop: 5 },
     rowMuted: { fontSize: 11.5, color: c.authPlaceholder, marginTop: 3 },

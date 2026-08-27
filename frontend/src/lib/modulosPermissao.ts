@@ -42,6 +42,7 @@ const MODULOS_E_ITENS: { id: string; label: string; itens: string[] }[] = [
   { id: "mapa-calor", label: "Mapa de Calor", itens: ["Visualizar", "Exportar"] },
   { id: "tarifas-dinamicas", label: "Tarifas Dinâmicas", itens: ["Configurar", "Editar", "Simular"] },
   { id: "cercas-geograficas", label: "Cercas Geográficas", itens: ["Criar", "Editar", "Excluir"] },
+  { id: "central-inteligencia-urbana", label: "Central Urbana", itens: ["Dashboard Urbano", "Zonas Urbanas", "Pontos Estratégicos", "Eventos Urbanos", "Mobilidade e Trânsito", "Áreas Operacionais", "Mapa de Calor Urbano", "Insights Urbanos"] },
   { id: "central-despacho", label: "Central de Despacho", itens: ["Regras", "Modelos Operacionais", "Categorias", "Prioridades"] },
   { id: "central-atendimento", label: "Central de Atendimento", itens: ["Chamados", "Reclamações", "Ocorrências"] },
   { id: "central-comunicacao", label: "Central de Comunicação", itens: ["Mensagens", "Áudios", "Imagens", "Grupos"] },

@@ -8,6 +8,7 @@ import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
 import { UpdateMyPhotoDto } from './dto/update-my-photo.dto';
+import { RequestPhoneChangeDto, RequestEmailChangeDto, ConfirmOtpDto } from '../passageiros/dto/change-contact.dto';
 import { SubmitDriverDocumentDto } from './dto/submit-document.dto';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -150,6 +151,41 @@ export class MotoristasController {
   async deleteMyPhoto(@CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
     await this.motoService.deleteMyPhoto(user.sub, req.ip);
     return { success: true, message: 'Foto de perfil removida.' };
+  }
+
+  // ─── "Meu Perfil" — Troca de telefone/e-mail (BR-PERFIL-004/005) ──────────
+  // Espelha 1:1 as rotas equivalentes de PassengerProfileController.
+
+  @Post('me/profile/phone/request-otp')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Passo 1 da troca de telefone — envia código de confirmação por e-mail' })
+  async requestPhoneChange(@Body() dto: RequestPhoneChangeDto, @CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
+    const data = await this.motoService.requestPhoneChange(user.sub, dto, req.ip);
+    return { success: true, message: `Código enviado para ${data.sentTo}.`, data };
+  }
+
+  @Post('me/profile/phone/confirm-otp')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Passo 2 da troca de telefone — confirma o código e grava o novo telefone' })
+  async confirmPhoneChange(@Body() dto: ConfirmOtpDto, @CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
+    const data = await this.motoService.confirmPhoneChange(user.sub, dto, req.ip);
+    return { success: true, message: 'Telefone atualizado com sucesso.', data };
+  }
+
+  @Post('me/profile/email/request-otp')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Passo 1 da troca de e-mail — envia código de confirmação ao e-mail novo' })
+  async requestEmailChange(@Body() dto: RequestEmailChangeDto, @CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
+    const data = await this.motoService.requestEmailChange(user.sub, dto, req.ip);
+    return { success: true, message: `Código enviado para ${data.sentTo}.`, data };
+  }
+
+  @Post('me/profile/email/confirm-otp')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Passo 2 da troca de e-mail — confirma o código e grava o novo e-mail' })
+  async confirmEmailChange(@Body() dto: ConfirmOtpDto, @CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
+    const data = await this.motoService.confirmEmailChange(user.sub, dto, req.ip);
+    return { success: true, message: 'E-mail atualizado com sucesso.', data };
   }
 
   @Get(':id')

@@ -37,12 +37,12 @@ function HamburgerIcon() {
 function CrosshairIcon() {
   const { colors } = useTheme();
   return (
-    <View style={{ width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={{ width: 14, height: 14, borderRadius: 7, borderWidth: 1.5, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: colors.text }} />
+    <View style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 23, height: 23, borderRadius: 11.5, borderWidth: 2.5, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.text }} />
       </View>
-      <View style={{ position: 'absolute', width: 22, height: 1.5, backgroundColor: colors.text }} />
-      <View style={{ position: 'absolute', width: 1.5, height: 22, backgroundColor: colors.text }} />
+      <View style={{ position: 'absolute', width: 36, height: 2.5, backgroundColor: colors.text }} />
+      <View style={{ position: 'absolute', width: 2.5, height: 36, backgroundColor: colors.text }} />
     </View>
   );
 }
@@ -170,12 +170,13 @@ function createStyles(c: ThemeColors) {
     availabilityDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: c.success, flexShrink: 0 },
     availabilityText: { fontSize: 11, fontWeight: '600', color: c.authTextSecondary, flexShrink: 1 },
 
-    // Centralizado verticalmente na área do mapa (não mais colado perto do
-    // input do rodapé) — meio caminho entre a top bar e o campo de busca.
+    // Mais próximo da top bar (não mais no meio do mapa) — com 7 ícones
+    // agora (Notificações/Favoritos entraram na coluna), começar mais alto
+    // evita que o SOS, o último da fila, chegue perto do campo de busca.
     fabRight: {
       position: 'absolute',
       right: 16,
-      top: '38%',
+      top: '16%',
       zIndex: 8,
     },
     fabBtn: {
@@ -336,33 +337,6 @@ export default function HomeScreen() {
           <TouchableOpacity style={styles.iconBtn} onPress={() => setMenuOpen(true)} activeOpacity={0.8}>
             <HamburgerIcon />
           </TouchableOpacity>
-
-          <View style={{ flex: 1 }} />
-
-          {/* Grupo puxado pra dentro da borda direita (mais pro centro),
-              não mais colado no canto. */}
-          <View style={{ flexDirection: 'row', marginRight: '18%' }}>
-            <TouchableOpacity
-              style={styles.iconBtn}
-              onPress={() => navigation.navigate(Routes.PASSENGER_NOTIFICATIONS)}
-              activeOpacity={0.8}
-            >
-              <Bell size={22} color={colors.text} strokeWidth={2} />
-              {unreadNotifications > 0 && (
-                <View style={styles.notifBadge}>
-                  <Text style={styles.notifBadgeText}>{unreadNotifications > 9 ? '9+' : unreadNotifications}</Text>
-                </View>
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.iconBtn, { marginLeft: 8 }]}
-              onPress={() => navigation.navigate(Routes.PASSENGER_FAVORITES)}
-              activeOpacity={0.8}
-            >
-              <HeartIcon />
-            </TouchableOpacity>
-          </View>
         </View>
 
         {/* Indicador de disponibilidade — automático, sem botão de
@@ -378,8 +352,11 @@ export default function HomeScreen() {
         )}
       </SafeAreaView>
 
-      {/* ── FAB buttons (right) — só os 4 que geram valor real pro
-          passageiro: Minha Localização, Reorientar Norte, Camadas, Trânsito. ── */}
+      {/* ── FAB buttons (right) — mesmo padrão de coluna lateral do app
+          motorista (fabRight/fabBtn): Minha Localização, Reorientar Norte,
+          Camadas, Trânsito, Notificações, Favoritos e SOS. Sino e Favoritos
+          saíram da top bar pra cá — mesma lógica visual dos demais botões
+          de atalho, em vez de ficarem soltos ao lado do menu hambúrguer. ── */}
       <View style={styles.fabRight}>
         <TouchableOpacity style={styles.fabBtn} activeOpacity={0.85} onPress={() => mapRef.current?.recenter()}>
           <CrosshairIcon />
@@ -400,6 +377,25 @@ export default function HomeScreen() {
           onPress={() => setTrafficOn((v) => !v)}
         >
           <TrafficIcon active={trafficOn} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 16 }]}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate(Routes.PASSENGER_NOTIFICATIONS)}
+        >
+          <Bell size={22} color={colors.text} strokeWidth={2} />
+          {unreadNotifications > 0 && (
+            <View style={styles.notifBadge}>
+              <Text style={styles.notifBadgeText}>{unreadNotifications > 9 ? '9+' : unreadNotifications}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fabBtn, { marginTop: 12 }]}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate(Routes.PASSENGER_FAVORITES)}
+        >
+          <HeartIcon />
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.fabBtn, styles.fabBtnSos, { marginTop: 16 }]}

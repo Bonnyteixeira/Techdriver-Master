@@ -6,12 +6,14 @@ import { ConsentRecord } from './entities/consent-record.entity';
 import { LgpdRequest, LgpdRequestType, LgpdRequestStatus } from './entities/lgpd-request.entity';
 import { AccountDeletionReason } from './entities/account-deletion-reason.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 const mockConsentRepo  = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), find: jest.fn() };
 const mockRequestRepo  = { findOne: jest.fn(), find: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn() };
 const mockDeletionReasonRepo = { findOne: jest.fn(), createQueryBuilder: jest.fn() };
 const mockMotoristaRepo = { findOne: jest.fn() };
+const mockPassageiroRepo = { findOne: jest.fn() };
 const mockDataSource   = { query: jest.fn() };
 const mockAuditLogs    = { log: jest.fn() };
 
@@ -36,6 +38,7 @@ describe('LgpdService', () => {
         { provide: getRepositoryToken(LgpdRequest), useValue: mockRequestRepo },
         { provide: getRepositoryToken(AccountDeletionReason), useValue: mockDeletionReasonRepo },
         { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(Passageiro), useValue: mockPassageiroRepo },
         { provide: DataSource, useValue: mockDataSource },
         { provide: AuditLogsService, useValue: mockAuditLogs },
       ],
@@ -128,12 +131,23 @@ describe('LgpdService', () => {
 
     it('busca motivos globais + do tenant do motorista', async () => {
       mockMotoristaRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A' });
+      mockPassageiroRepo.findOne.mockResolvedValue(null);
       mockDeletionReasonRepo.createQueryBuilder.mockReturnValue(mockQBReason);
 
       const result = await service.listDeletionReasons('user-1');
 
       expect(mockQBReason.where).toHaveBeenCalledWith(expect.stringContaining('tenant_id'), { tenantId: 'tenant-A' });
       expect(result).toHaveLength(1);
+    });
+
+    it('cai pro tenant do passageiro quando não há motorista vinculado ao userId', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue(null);
+      mockPassageiroRepo.findOne.mockResolvedValue({ tenantId: 'tenant-B' });
+      mockDeletionReasonRepo.createQueryBuilder.mockReturnValue(mockQBReason);
+
+      await service.listDeletionReasons('user-2');
+
+      expect(mockQBReason.where).toHaveBeenCalledWith(expect.stringContaining('tenant_id'), { tenantId: 'tenant-B' });
     });
   });
 

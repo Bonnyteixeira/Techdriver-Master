@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Animated, Easing } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Fingerprint, ScanFace } from 'lucide-react-native';
 import { ScreenBackground, Card, LOGO_SAFE_TOP } from '@shared/components';
-import { useThemedStyles, useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { useAuth } from '@core/auth/AuthContext';
 import { authService } from '@core/auth/auth.service';
 import { biometrics, BiometricIconType } from '@core/security/biometrics';
@@ -13,7 +13,9 @@ const MAX_ATTEMPTS = 3; // BR-BIO-008
 
 type GateStatus = 'checking' | 'authenticating' | 'error';
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     root: { flex: 1 },
     content: { flex: 1, paddingHorizontal: 24, paddingTop: LOGO_SAFE_TOP, justifyContent: 'center' },
@@ -25,10 +27,10 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center', justifyContent: 'center',
       marginBottom: 22,
     },
-    title: { fontSize: 21, fontWeight: '800', color: c.text, textAlign: 'center', marginBottom: 6, letterSpacing: -0.3 },
+    title: { fontSize: 21, fontWeight: '800', color: textColor, textAlign: 'center', marginBottom: 6, letterSpacing: -0.3 },
     subtitle: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center', marginBottom: 22 },
     statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 24 },
-    statusText: { fontSize: 13, color: c.turquoise, fontWeight: '600' },
+    statusText: { fontSize: 13, color: accentText, fontWeight: '600' },
     errorText: { fontSize: 13, color: c.error, fontWeight: '600', textAlign: 'center' },
     retryHint: { fontSize: 11.5, color: c.authTextSecondary, textAlign: 'center', marginTop: 6 },
     bottomBlock: { position: 'absolute', left: 24, right: 24, bottom: 60 },
@@ -41,8 +43,8 @@ function createStyles(c: ThemeColors) {
 }
 
 export default function BiometricGateScreen() {
-  const { colors } = useTheme();
-  const styles = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const { logout, confirmBiometricUnlock } = useAuth();
 
   const [status, setStatus] = useState<GateStatus>('checking');

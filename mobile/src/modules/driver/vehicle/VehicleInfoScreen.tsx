@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as LucideIcons from 'lucide-react-native';
 import { Sparkles, X } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useImagePicker } from '@modules/driver-registration/hooks/useImagePicker';
 import {
@@ -42,8 +42,9 @@ const MODALIDADE_LABEL: Record<ServiceType, string> = {
 const fmtData = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : null);
 const fmtDataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
-function tone(colors: ThemeColors, t: 'success' | 'info' | 'warning' | 'error' | 'neutral'): string {
-  return { success: colors.success, info: colors.turquoise, warning: colors.warning, error: colors.error, neutral: colors.authTextSecondary }[t];
+function tone(colors: ThemeColors, t: 'success' | 'info' | 'warning' | 'error' | 'neutral', theme: ThemeMode): string {
+  const infoColor = theme === 'gold' ? colors.authText : colors.turquoise;
+  return { success: colors.success, info: infoColor, warning: colors.warning, error: colors.error, neutral: colors.authTextSecondary }[t];
 }
 
 function resolveIcon(nome: string) {
@@ -52,8 +53,8 @@ function resolveIcon(nome: string) {
 
 export default function VehicleInfoScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
 
   const [motorista, setMotorista] = useState<MotoristaMeDto | null>(null);
   const [veiculo, setVeiculo] = useState<MeuVeiculo | null>(null);
@@ -162,7 +163,7 @@ export default function VehicleInfoScreen() {
               <View style={s.heroRow}>
                 <Text style={s.plateText}>{veiculo.cor} · {veiculo.placa}</Text>
                 {statusGeral && (
-                  <Text style={[s.statusBadge, { color: tone(colors, statusGeral.tone) }]}>{statusGeral.label}</Text>
+                  <Text style={[s.statusBadge, { color: tone(colors, statusGeral.tone, theme) }]}>{statusGeral.label}</Text>
                 )}
               </View>
 
@@ -236,7 +237,7 @@ export default function VehicleInfoScreen() {
                   <View key={doc.tipoDocumentoId} style={[s.docBlock, i === documentos.length - 1 && s.rowLast]}>
                     <View style={s.docLine}>
                       <Text style={s.docName}>{doc.nome}{doc.obrigatorio ? ' *' : ''}</Text>
-                      <Text style={[s.docStatus, { color: tone(colors, cfg.tone) }]}>{cfg.label}</Text>
+                      <Text style={[s.docStatus, { color: tone(colors, cfg.tone, theme) }]}>{cfg.label}</Text>
                     </View>
                     {(doc.enviadoEm || validade) && (
                       <Text style={s.docMeta}>
@@ -302,17 +303,19 @@ export default function VehicleInfoScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
 
     centerBox: { paddingVertical: 60, alignItems: 'center' },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 6, textAlign: 'center' },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 6, textAlign: 'center' },
     stateBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center' },
     sectionSpacer: { marginBottom: 4 },
 
-    vehicleName: { fontSize: 20, fontWeight: '800', color: c.text, marginBottom: 6 },
+    vehicleName: { fontSize: 20, fontWeight: '800', color: textColor, marginBottom: 6 },
     heroRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
     plateText: { fontSize: 14, color: c.authTextSecondary, letterSpacing: 0.5 },
     statusBadge: { fontSize: 12.5, fontWeight: '700' },
@@ -325,7 +328,7 @@ function createStyles(c: ThemeColors) {
     },
     rowLast: { borderBottomWidth: 0 },
     rowLabel: { fontSize: 14, color: c.authTextSecondary },
-    rowValue: { fontSize: 15, fontWeight: '700', color: c.text },
+    rowValue: { fontSize: 15, fontWeight: '700', color: textColor },
 
     sectionLabel: {
       fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
@@ -336,7 +339,7 @@ function createStyles(c: ThemeColors) {
       flexDirection: 'row', alignItems: 'center',
       paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder,
     },
-    serviceName: { fontSize: 14, fontWeight: '600', color: c.text },
+    serviceName: { fontSize: 14, fontWeight: '600', color: textColor },
 
     galleryThumb: {
       width: 84, height: 84, borderRadius: 12,
@@ -347,15 +350,15 @@ function createStyles(c: ThemeColors) {
 
     docBlock: { paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder, gap: 4 },
     docLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    docName: { flex: 1, fontSize: 14, fontWeight: '600', color: c.text, marginRight: 12 },
+    docName: { flex: 1, fontSize: 14, fontWeight: '600', color: textColor, marginRight: 12 },
     docStatus: { fontSize: 12.5, fontWeight: '700' },
     docMeta: { fontSize: 12, color: c.authTextSecondary },
     docActions: { flexDirection: 'row', gap: 18, marginTop: 4 },
     docActionText: { fontSize: 12.5, fontWeight: '700', color: c.authTextSecondary },
-    docActionAccent: { color: c.turquoise },
+    docActionAccent: { color: accentText },
 
     historyRow: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder, gap: 3 },
-    historyDesc: { fontSize: 13.5, color: c.text, lineHeight: 19 },
+    historyDesc: { fontSize: 13.5, color: textColor, lineHeight: 19 },
     historyDate: { fontSize: 11.5, color: c.authPlaceholder },
 
     viewerBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', alignItems: 'center', justifyContent: 'center', padding: 24 },

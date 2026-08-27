@@ -42,8 +42,8 @@ export default function DriverNavigator() {
       <Stack.Screen name={Routes.DRIVER_COMPLAINT_DETAIL} getComponent={() => require('@modules/driver/complaints/ComplaintDetailScreen').default} />
       <Stack.Screen name={Routes.DRIVER_LOST_ITEMS} getComponent={() => require('@modules/driver/lost-found/DriverLostItemsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_LOST_ITEM_DETAIL} getComponent={() => require('@modules/driver/lost-found/DriverLostItemDetailScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_ABOUT} getComponent={() => require('@modules/driver/about/AboutScreen').default} />
-      <Stack.Screen name={Routes.DRIVER_ABOUT_POLICY} getComponent={() => require('@modules/driver/about/LegalDocumentScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_ABOUT} getComponent={() => require('@modules/shared/about/AboutScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_ABOUT_POLICY} getComponent={() => require('@modules/shared/about/LegalDocumentScreen').default} />
       {/* Informações do Veículo — Central de Consulta/Documentação real, tudo
           numa tela só (ver VehicleInfoScreen). Editar/Fotos/Documentos como
           sub-telas separadas foram descontinuadas: essa tela nunca é um

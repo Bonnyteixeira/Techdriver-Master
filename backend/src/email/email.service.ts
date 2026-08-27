@@ -9,6 +9,7 @@ import {
   templateResetSenha,
   templateCredenciaisFuncionario,
   templateTesteConfiguracao,
+  templateOtpVerificacao,
 } from './email.templates';
 
 @Injectable()
@@ -93,6 +94,18 @@ export class EmailService {
       to,
       'Redefinição de senha — TechDriver',
       templateResetSenha(nome, resetUrl),
+    );
+  }
+
+  // "Meu Perfil" (app passageiro) — BR-PERFIL-004/005: código de confirmação
+  // pra troca de telefone (enviado ao e-mail já cadastrado) ou de e-mail
+  // (enviado ao e-mail novo, provando posse). Mesmo motor de envio de
+  // resetSenha acima, só muda o template.
+  async otpVerificacao(to: string, nome: string, codigo: string, motivo: string): Promise<void> {
+    await this.send(
+      to,
+      'Código de confirmação — TechDriver',
+      templateOtpVerificacao(nome, codigo, motivo),
     );
   }
 

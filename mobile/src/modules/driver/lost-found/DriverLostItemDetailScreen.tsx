@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Camera, Send, CheckCircle2, XCircle, AlertTriangle, RotateCw } from 'lucide-react-native';
 import { File } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { lostFoundService, LostItem, LostItemMessage, STAGE_LABEL } from './services/lost-found.service';
@@ -19,8 +19,8 @@ export default function DriverLostItemDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { user } = useAuth();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const id: string = route.params?.id;
 
   const [ticket, setTicket] = useState<LostItem | null>(null);
@@ -236,7 +236,9 @@ export default function DriverLostItemDetailScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -253,11 +255,11 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
       borderRadius: 16, padding: 16,
     },
-    subject: { fontSize: 17, fontWeight: '800', color: c.text },
+    subject: { fontSize: 17, fontWeight: '800', color: textColor },
     metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
     metaChip: { backgroundColor: c.turquoise + '18', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-    metaChipText: { fontSize: 11, fontWeight: '700', color: c.turquoise },
-    description: { fontSize: 13, color: c.text, lineHeight: 20, marginTop: 12 },
+    metaChipText: { fontSize: 11, fontWeight: '700', color: accentText },
+    description: { fontSize: 13, color: textColor, lineHeight: 20, marginTop: 12 },
     dateText: { fontSize: 11, color: c.authTextSecondary, marginTop: 12 },
 
     thumbRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
@@ -282,20 +284,20 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'A8', borderWidth: 1, borderColor: c.authBorder,
       borderRadius: 14, padding: 14, marginTop: 8,
     },
-    responseDoneText: { fontSize: 13, color: c.text, lineHeight: 19 },
+    responseDoneText: { fontSize: 13, color: textColor, lineHeight: 19 },
 
     msgCard: { borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1 },
     msgCardSelf: { backgroundColor: c.authSurface + 'CC', borderColor: c.authBorder },
     msgCardTeam: { backgroundColor: c.turquoise + '10', borderColor: c.turquoise + '40' },
-    msgAuthor: { fontSize: 11, fontWeight: '700', color: c.turquoise, marginBottom: 4 },
-    msgContent: { fontSize: 13, color: c.text, lineHeight: 19 },
+    msgAuthor: { fontSize: 11, fontWeight: '700', color: accentText, marginBottom: 4 },
+    msgContent: { fontSize: 13, color: textColor, lineHeight: 19 },
     msgDate: { fontSize: 10, color: c.authTextSecondary, marginTop: 8 },
     msgAttachment: { width: 120, height: 120, borderRadius: 10, marginTop: 10, backgroundColor: c.authSurface },
 
     replyBox: {},
     replyInput: {
       backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
-      borderRadius: 14, padding: 14, fontSize: 14, color: c.text, minHeight: 80, textAlignVertical: 'top',
+      borderRadius: 14, padding: 14, fontSize: 14, color: textColor, minHeight: 80, textAlignVertical: 'top',
     },
     replyActions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
     attachIconBtn: {

@@ -151,7 +151,7 @@ export default function AddBankAccountSheet({ visible, initial, onClose, onSubmi
                       onPress={() => { setBankId(b.id); setShowBanks(false); setErrors((e) => ({ ...e, bank: undefined })); }}
                       activeOpacity={0.8}
                     >
-                      <Text style={{ fontSize: 11, color: colors.turquoise, fontWeight: '700', width: 34 }}>{b.id}</Text>
+                      <Text style={{ fontSize: 11, color: colors.turquoiseText, fontWeight: '700', width: 34 }}>{b.id}</Text>
                       <Text style={{ flex: 1, fontSize: 13, color: colors.text }}>{b.name}</Text>
                       {bankId === b.id && <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: colors.turquoise }} />}
                     </TouchableOpacity>

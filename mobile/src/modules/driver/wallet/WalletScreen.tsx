@@ -8,7 +8,7 @@ import {
   ArrowDownToLine, Send, ReceiptText, TrendingUp, Wallet as WalletIconGanhos,
   BarChart3, Car, Clock, RefreshCw, Percent, Inbox, EyeOff, Eye,
 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, PeriodPickerModal } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { walletService, ModalidadeOperacional } from '@modules/driver/services/wallet.service';
@@ -57,8 +57,9 @@ function minutosDesde(data: Date | null): string {
 
 export default function WalletScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
   const listRef = useRef<FlatList>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
 
@@ -177,13 +178,13 @@ export default function WalletScreen() {
             <Text style={s.txLabel} numberOfLines={1}>{item.description || TX_TYPE_LABEL[item.type] || item.type}</Text>
             <Text style={s.txSub}>{fmtDataHora(item.createdAt)}  ·  {TX_STATUS_LABEL[item.status] ?? item.status}</Text>
           </View>
-          <Text style={[s.txAmount, { color: negative ? colors.text : colors.success }]}>
+          <Text style={[s.txAmount, { color: negative ? textColor : colors.success }]}>
             {negative ? '−' : '+'}{fmt(item.amount)}
           </Text>
         </View>
       </TouchableOpacity>
     );
-  }, [colors, s]);
+  }, [colors, s, textColor]);
 
   const listHeader = (
     <View onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}>
@@ -207,18 +208,18 @@ export default function WalletScreen() {
           wizard de autocadastro (Motorista.pixKey), somente leitura — o
           motorista não precisa (re)digitar a chave, só ver que está lá. */}
       <View style={s.actionsRow}>
-        <QuickAction icon={ArrowDownToLine} label="Sacar" onPress={() => navigation.navigate(Routes.DRIVER_WITHDRAW)} colors={colors} />
-        <QuickAction icon={Send} label="Pix" onPress={() => navigation.navigate(Routes.DRIVER_PAYMENT_METHODS)} colors={colors} />
-        <QuickAction icon={ReceiptText} label="Extrato" onPress={goExtrato} colors={colors} />
-        <QuickAction icon={TrendingUp} label="Ganhos" onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} colors={colors} />
+        <QuickAction icon={ArrowDownToLine} label="Sacar" onPress={() => navigation.navigate(Routes.DRIVER_WITHDRAW)} colors={colors} theme={theme} />
+        <QuickAction icon={Send} label="Pix" onPress={() => navigation.navigate(Routes.DRIVER_PAYMENT_METHODS)} colors={colors} theme={theme} />
+        <QuickAction icon={ReceiptText} label="Extrato" onPress={goExtrato} colors={colors} theme={theme} />
+        <QuickAction icon={TrendingUp} label="Ganhos" onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} colors={colors} theme={theme} />
       </View>
 
       {/* Resumo Financeiro */}
       <View style={s.resumoWrap}>
-        <ResumoTile icon={WalletIconGanhos} color={colors.turquoise} label="Ganhos Hoje" value={ganhosHoje ? fmt(ganhosHoje.ganho) : '—'} colors={colors} />
-        <ResumoTile icon={TrendingUp} color={colors.success} label="Ganhos Semana" value={ganhosSemana ? fmt(ganhosSemana.ganho) : '—'} colors={colors} />
-        <ResumoTile icon={BarChart3} color={colors.avatarPurple} label="Ganhos Mês" value={ganhosMes ? fmt(ganhosMes.ganho) : '—'} colors={colors} />
-        <ResumoTile icon={Car} color={colors.starGold} label="Corridas Realizadas" value={ganhosMes ? String(ganhosMes.corridas) : '—'} colors={colors} />
+        <ResumoTile icon={WalletIconGanhos} color={colors.turquoise} label="Ganhos Hoje" value={ganhosHoje ? fmt(ganhosHoje.ganho) : '—'} colors={colors} theme={theme} />
+        <ResumoTile icon={TrendingUp} color={colors.success} label="Ganhos Semana" value={ganhosSemana ? fmt(ganhosSemana.ganho) : '—'} colors={colors} theme={theme} />
+        <ResumoTile icon={BarChart3} color={colors.avatarPurple} label="Ganhos Mês" value={ganhosMes ? fmt(ganhosMes.ganho) : '—'} colors={colors} theme={theme} />
+        <ResumoTile icon={Car} color={colors.starGold} label="Corridas Realizadas" value={ganhosMes ? String(ganhosMes.corridas) : '—'} colors={colors} theme={theme} />
       </View>
 
       {/* Ganhos Pendentes */}
@@ -321,8 +322,8 @@ export default function WalletScreen() {
   );
 }
 
-function QuickAction({ icon: Icon, label, onPress, colors }: { icon: any; label: string; onPress: () => void; colors: ThemeColors }) {
-  const s = createStyles(colors);
+function QuickAction({ icon: Icon, label, onPress, colors, theme }: { icon: any; label: string; onPress: () => void; colors: ThemeColors; theme: ThemeMode }) {
+  const s = createStyles(colors, theme);
   return (
     <TouchableOpacity style={s.quickAction} onPress={onPress} activeOpacity={0.75}>
       <View style={s.quickIconBadge}><Icon size={19} color={colors.turquoise} /></View>
@@ -331,8 +332,8 @@ function QuickAction({ icon: Icon, label, onPress, colors }: { icon: any; label:
   );
 }
 
-function ResumoTile({ icon: Icon, color, label, value, colors }: { icon: any; color: string; label: string; value: string; colors: ThemeColors }) {
-  const s = createStyles(colors);
+function ResumoTile({ icon: Icon, color, label, value, colors, theme }: { icon: any; color: string; label: string; value: string; colors: ThemeColors; theme: ThemeMode }) {
+  const s = createStyles(colors, theme);
   return (
     <View style={s.resumoTile}>
       <View style={[s.resumoIconBadge, { backgroundColor: color + '20' }]}>
@@ -346,7 +347,8 @@ function ResumoTile({ icon: Icon, color, label, value, colors }: { icon: any; co
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     listContent: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40, flexGrow: 1 },
@@ -354,7 +356,7 @@ function createStyles(c: ThemeColors) {
     heroWrap: { marginTop: 30, marginBottom: 38 },
     heroLabel: { fontSize: 13, color: c.authTextSecondary, marginBottom: 8 },
     heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    heroValue: { fontSize: 40, fontWeight: '800', color: c.text, letterSpacing: -1 },
+    heroValue: { fontSize: 40, fontWeight: '800', color: textColor, letterSpacing: -1 },
     heroSub: { fontSize: 11.5, color: c.authPlaceholder, marginTop: 8 },
 
     actionsRow: { flexDirection: 'row', marginBottom: 42 },
@@ -363,21 +365,21 @@ function createStyles(c: ThemeColors) {
       width: 48, height: 48, borderRadius: 24,
       backgroundColor: c.turquoise + '18', alignItems: 'center', justifyContent: 'center',
     },
-    quickLabel: { fontSize: 11.5, fontWeight: '600', color: c.text },
+    quickLabel: { fontSize: 11.5, fontWeight: '600', color: textColor },
 
     resumoWrap: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 30, columnGap: 28, marginBottom: 42 },
     resumoTile: { width: '43%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
     resumoIconBadge: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     resumoLabel: { fontSize: 10.5, color: c.authPlaceholder, marginTop: 2 },
-    resumoValue: { fontSize: 14.5, fontWeight: '700', color: c.text },
+    resumoValue: { fontSize: 14.5, fontWeight: '700', color: textColor },
 
     infoBlock: { marginBottom: 38 },
     infoBlockRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     infoBlockLabel: { fontSize: 12.5, color: c.authTextSecondary, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.4 },
-    infoBlockValue: { fontSize: 17, fontWeight: '700', color: c.text, marginTop: 6 },
+    infoBlockValue: { fontSize: 17, fontWeight: '700', color: textColor, marginTop: 6 },
     infoBlockSub: { fontSize: 12, color: c.authPlaceholder, marginTop: 4, lineHeight: 17 },
 
-    sectionTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 16 },
+    sectionTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 16 },
     chipsScroll: { marginBottom: 34 },
     chipsRow: { flexDirection: 'row', gap: 8, paddingRight: 4 },
     chip: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, backgroundColor: c.authSurface + 'A8' },
@@ -385,7 +387,7 @@ function createStyles(c: ThemeColors) {
     chipTextActive: { color: c.white, fontWeight: '700' },
 
     txRow: { flexDirection: 'row', alignItems: 'center' },
-    txLabel: { fontSize: 13.5, fontWeight: '700', color: c.text, marginBottom: 4 },
+    txLabel: { fontSize: 13.5, fontWeight: '700', color: textColor, marginBottom: 4 },
     txSub: { fontSize: 11.5, color: c.authTextSecondary },
     txAmount: { fontSize: 15, fontWeight: '800' },
 
@@ -394,7 +396,7 @@ function createStyles(c: ThemeColors) {
       width: 56, height: 56, borderRadius: 28, backgroundColor: c.authSurface + 'B3',
       alignItems: 'center', justifyContent: 'center', marginBottom: 16,
     },
-    emptyTitle: { fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 6 },
+    emptyTitle: { fontSize: 16, fontWeight: '700', color: textColor, marginBottom: 6 },
     emptyBody: { fontSize: 13, color: c.authTextSecondary },
   });
 }

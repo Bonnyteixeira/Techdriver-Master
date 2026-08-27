@@ -5,7 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import {
@@ -31,8 +31,8 @@ function fmtRecompensa(tipo: ReferralRecompensaTipo, valor: number): string {
 
 export default function ReferralsScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   const { user } = useAuth();
   const isDriver = user?.role === 'driver';
 
@@ -195,13 +195,15 @@ export default function ReferralsScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
 
     centerBox: { paddingVertical: 60, alignItems: 'center' },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 6, textAlign: 'center' },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 6, textAlign: 'center' },
     stateBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center' },
     emptyListText: { paddingVertical: 8 },
 
@@ -211,10 +213,10 @@ function createStyles(c: ThemeColors) {
     },
     rowLast: { borderBottomWidth: 0 },
     rowLabel: { fontSize: 14, color: c.authTextSecondary },
-    rowValue: { fontSize: 15, fontWeight: '700', color: c.text },
-    rowValueStrong: { fontSize: 17, fontWeight: '800', color: c.turquoise },
-    codeValue: { fontSize: 15, fontWeight: '800', color: c.text, letterSpacing: 2 },
-    campaignName: { flex: 1, fontSize: 14, fontWeight: '600', color: c.text, marginRight: 12 },
+    rowValue: { fontSize: 15, fontWeight: '700', color: textColor },
+    rowValueStrong: { fontSize: 17, fontWeight: '800', color: accentText },
+    codeValue: { fontSize: 15, fontWeight: '800', color: textColor, letterSpacing: 2 },
+    campaignName: { flex: 1, fontSize: 14, fontWeight: '600', color: textColor, marginRight: 12 },
 
     divider: { height: 1, backgroundColor: c.authBorder, marginVertical: 20 },
 
@@ -222,21 +224,21 @@ function createStyles(c: ThemeColors) {
       fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
       textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 10,
     },
-    paragraph: { fontSize: 14, color: c.text, lineHeight: 21 },
+    paragraph: { fontSize: 14, color: textColor, lineHeight: 21 },
 
     actionsRow: { flexDirection: 'row', gap: 10, marginTop: 20 },
     btn: {
       flex: 1, borderRadius: 10, paddingVertical: 13, alignItems: 'center', justifyContent: 'center',
       borderWidth: 1, borderColor: c.authBorder,
     },
-    btnText: { fontSize: 14, fontWeight: '700', color: c.text },
-    btnTextAccent: { color: c.turquoise },
+    btnText: { fontSize: 14, fontWeight: '700', color: textColor },
+    btnTextAccent: { color: accentText },
 
     refRow: {
       paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.authBorder, gap: 4,
     },
     refLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    refName: { flex: 1, fontSize: 14, fontWeight: '600', color: c.text, marginRight: 12 },
+    refName: { flex: 1, fontSize: 14, fontWeight: '600', color: textColor, marginRight: 12 },
     refStatus: { fontSize: 12.5, fontWeight: '700' },
     refDate: { fontSize: 12, color: c.authTextSecondary },
     refValor: { fontSize: 12, color: c.authTextSecondary, fontWeight: '600' },

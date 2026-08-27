@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, useThemedStyles, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { getSocket, connectSocket } from '@core/api/socket';
 import { rideRequestService, RidePassengerViewDto, RideStatusDto } from '../services/ride-request.service';
@@ -78,8 +78,10 @@ function createMapStyles(colors: ThemeColors) {
 export default function RideActiveScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { colors } = useTheme();
-  const s = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  // Gold: alguns cards/pills flutuantes desta tela usam authBg (claro/creme)
+  // — texto dourado fica ilegível ali.
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const corridaId: string = route.params?.corridaId;
 
   const [view, setView] = useState<RidePassengerViewDto | null>(null);
@@ -241,7 +243,9 @@ export default function RideActiveScreen() {
 }
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
-function createStyles(colors: ThemeColors) {
+function createStyles(colors: ThemeColors, theme: ThemeMode) {
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
+  const accentStar = theme === 'gold' ? colors.authText : colors.starGoldText;
   return StyleSheet.create({
     loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.mapBg },
     floatSafe: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
@@ -254,7 +258,7 @@ function createStyles(colors: ThemeColors) {
       shadowOpacity: 0.4, shadowRadius: 8, elevation: 6,
     },
     pillDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.turquoise, marginRight: 8 },
-    pillText: { fontSize: 13, fontWeight: '600', color: colors.turquoise },
+    pillText: { fontSize: 13, fontWeight: '600', color: accentText },
 
     sheet: {
       position: 'absolute', bottom: 0, left: 0, right: 0,
@@ -281,7 +285,7 @@ function createStyles(colors: ThemeColors) {
     avatarText: { fontSize: 18, fontWeight: '700', color: colors.text },
     driverName: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: 3 },
     driverMeta: { flexDirection: 'row', alignItems: 'center' },
-    star: { fontSize: 12, color: colors.starGold },
+    star: { fontSize: 12, color: accentStar },
     rating: { fontSize: 12, fontWeight: '600', color: colors.text },
     car: { fontSize: 12, color: colors.authTextSecondary },
     catBadge: {
@@ -289,7 +293,7 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4,
       borderWidth: 1, borderColor: colors.turquoise + '30',
     },
-    catText: { fontSize: 10, fontWeight: '700', color: colors.turquoise },
+    catText: { fontSize: 10, fontWeight: '700', color: accentText },
 
     routeCard: {
       backgroundColor: colors.authBg, borderRadius: 12,

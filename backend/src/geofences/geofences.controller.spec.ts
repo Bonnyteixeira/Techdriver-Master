@@ -38,8 +38,15 @@ describe('GeofencesController', () => {
   it('list repassa o usuário atual (tenant scoping) e o tenantId da query', async () => {
     mockSvc.list.mockResolvedValue([{ id: 'g1' }]);
     const result = await controller.list(user, 't1');
-    expect(mockSvc.list).toHaveBeenCalledWith(user, 't1');
+    expect(mockSvc.list).toHaveBeenCalledWith(user, 't1', undefined);
     expect(result).toEqual({ success: true, data: [{ id: 'g1' }] });
+  });
+
+  it('list repassa o filtro categoriaUrbana (abas da Central de Inteligência Urbana)', async () => {
+    mockSvc.list.mockResolvedValue([{ id: 'g2' }]);
+    const result = await controller.list(user, 't1', 'ZONA_URBANA' as any);
+    expect(mockSvc.list).toHaveBeenCalledWith(user, 't1', 'ZONA_URBANA');
+    expect(result).toEqual({ success: true, data: [{ id: 'g2' }] });
   });
 
   it('get repassa o usuário atual (tenant scoping)', async () => {

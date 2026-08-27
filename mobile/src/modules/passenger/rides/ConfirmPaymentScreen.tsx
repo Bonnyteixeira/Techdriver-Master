@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
 import { ChevronDown } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { biometrics } from '@core/security/biometrics';
@@ -38,8 +38,8 @@ type LocalPoint = { address: string; lat: number; lng: number };
 export default function ConfirmPaymentScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   const { setDestination, setSelectedCategory, setSelectedPaymentMethod } = usePassengerStore();
 
   const {
@@ -335,7 +335,9 @@ export default function ConfirmPaymentScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 16, marginBottom: 16 },
@@ -344,8 +346,8 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface, borderWidth: 1, borderColor: c.authBorder,
       alignItems: 'center', justifyContent: 'center',
     },
-    backText: { fontSize: 26, color: c.text, lineHeight: 28 },
-    title: { fontSize: 20, fontWeight: '700', color: c.text },
+    backText: { fontSize: 26, color: textColor, lineHeight: 28 },
+    title: { fontSize: 20, fontWeight: '700', color: textColor },
     subtitle: { fontSize: 13, color: c.authTextSecondary, marginTop: 2 },
 
     card: {
@@ -355,13 +357,13 @@ function createStyles(c: ThemeColors) {
     summaryRow: { marginBottom: 12 },
     summaryRowSplit: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     summaryLabel: { fontSize: 11, color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 3 },
-    summaryValue: { fontSize: 14, color: c.text, fontWeight: '500' },
+    summaryValue: { fontSize: 14, color: textColor, fontWeight: '500' },
     totalDivider: { height: 1, backgroundColor: c.authBorder, marginVertical: 10 },
-    totalLabel: { fontSize: 13, fontWeight: '700', color: c.text, textTransform: 'uppercase', letterSpacing: 0.4 },
-    totalValue: { fontSize: 24, fontWeight: '800', color: c.turquoise },
+    totalLabel: { fontSize: 13, fontWeight: '700', color: textColor, textTransform: 'uppercase', letterSpacing: 0.4 },
+    totalValue: { fontSize: 24, fontWeight: '800', color: accentText },
 
     sectionTitle: {
-      fontSize: 12, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase',
+      fontSize: 12, fontWeight: '700', color: accentText, textTransform: 'uppercase',
       letterSpacing: 0.6, marginHorizontal: 20, marginTop: 4, marginBottom: 12,
     },
     paymentSelector: {
@@ -370,7 +372,7 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface, borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
       paddingHorizontal: 14, paddingVertical: 14,
     },
-    paymentSelectorText: { fontSize: 14, fontWeight: '600', color: c.text },
+    paymentSelectorText: { fontSize: 14, fontWeight: '600', color: textColor },
 
     pixCard: {
       marginHorizontal: 20, marginBottom: 16, padding: 16,
@@ -382,7 +384,7 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authBg, borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
       paddingVertical: 13, alignItems: 'center',
     },
-    secondaryBtnText: { fontSize: 14, fontWeight: '700', color: c.text },
+    secondaryBtnText: { fontSize: 14, fontWeight: '700', color: textColor },
     waitingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 16 },
     waitingText: { fontSize: 12.5, color: c.authTextSecondary },
 
@@ -415,8 +417,8 @@ function createStyles(c: ThemeColors) {
       borderBottomWidth: 1, borderBottomColor: c.authBorder,
     },
     pickerRowDisabled: { opacity: 0.4 },
-    pickerRowText: { fontSize: 14.5, color: c.text, fontWeight: '500' },
-    pickerRowTextSel: { color: c.turquoise, fontWeight: '700' },
-    pickerRowCheck: { color: c.turquoise, fontWeight: '700', fontSize: 15 },
+    pickerRowText: { fontSize: 14.5, color: textColor, fontWeight: '500' },
+    pickerRowTextSel: { color: accentText, fontWeight: '700' },
+    pickerRowCheck: { color: accentText, fontWeight: '700', fontSize: 15 },
   });
 }

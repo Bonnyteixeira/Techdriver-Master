@@ -7,6 +7,7 @@ import { AccountDeletionReason } from './entities/account-deletion-reason.entity
 import { CreateAccountDeletionRequestDto } from './dto/create-account-deletion-request.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 
 @Injectable()
 export class LgpdService {
@@ -22,6 +23,9 @@ export class LgpdService {
 
     @InjectRepository(Motorista)
     private readonly motoristaRepo: Repository<Motorista>,
+
+    @InjectRepository(Passageiro)
+    private readonly passageiroRepo: Repository<Passageiro>,
 
     private readonly auditLogsService: AuditLogsService,
     private readonly dataSource: DataSource,
@@ -118,16 +122,29 @@ export class LgpdService {
     return saved;
   }
 
-  // ─── "Excluir Conta" (app motorista) — BR-DEL-001..008 ─────────────────────
+  // ─── "Excluir Conta" (app motorista/passageiro) — BR-DEL-001..008 ──────────
   // Self-service sobre o motor de LGPD já existente (createRequest acima) —
-  // ver account-deletion-driver.controller.ts. Nunca aceita userId/tenantId
-  // do corpo da requisição, sempre resolvidos pelo JWT.
+  // ver account-deletion-driver.controller.ts/account-deletion-passenger.controller.ts.
+  // Nunca aceita userId/tenantId do corpo da requisição, sempre resolvidos
+  // pelo JWT.
+
+  // O `userId` (User.id) é compartilhado pelos dois perfis, mas cada um tem
+  // sua própria tabela/tenantId — tenta Motorista primeiro (perfil mais
+  // comum a chamar isto historicamente), cai pra Passageiro se não achar.
+  // Nenhum dos dois achar (conta sem perfil operacional vinculado ainda) =
+  // tenantId null, mesmo comportamento de antes desta generalização.
+  private async resolveTenantId(userId: string): Promise<string | undefined> {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
+    if (motorista) return motorista.tenantId;
+    const passageiro = await this.passageiroRepo.findOne({ where: { userId } });
+    return passageiro?.tenantId;
+  }
 
   async listDeletionReasons(userId: string): Promise<AccountDeletionReason[]> {
-    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
+    const tenantId = await this.resolveTenantId(userId);
     return this.deletionReasonRepo
       .createQueryBuilder('r')
-      .where('(r.tenant_id IS NULL OR r.tenant_id = :tenantId)', { tenantId: motorista?.tenantId ?? null })
+      .where('(r.tenant_id IS NULL OR r.tenant_id = :tenantId)', { tenantId: tenantId ?? null })
       .andWhere('r.ativo = true')
       .orderBy('r.ordem', 'ASC')
       .getMany();
@@ -139,8 +156,7 @@ export class LgpdService {
   // usuário devolve o protocolo dela em vez de abrir uma segunda — evita
   // duplicar solicitação por reenvio duplo/retry de rede.
   async createDeletionRequestSelf(userId: string, dto: CreateAccountDeletionRequestDto, ip?: string): Promise<LgpdRequest> {
-    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
-    const tenantId = motorista?.tenantId ?? undefined;
+    const tenantId = await this.resolveTenantId(userId);
 
     const existing = await this.requestRepo.findOne({
       where: [

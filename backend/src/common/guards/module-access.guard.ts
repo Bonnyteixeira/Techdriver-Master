@@ -23,11 +23,11 @@ export class ModuleAccessGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const moduleId = this.reflector.getAllAndOverride<string>(REQUIRE_MODULE_KEY, [
+    const moduleIds = this.reflector.getAllAndOverride<string[]>(REQUIRE_MODULE_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
-    if (!moduleId) return true;
+    if (!moduleIds || moduleIds.length === 0) return true;
 
     const request = context.switchToHttp().getRequest();
     const user = request.user;
@@ -46,9 +46,9 @@ export class ModuleAccessGuard implements CanActivate {
     if (tenant) {
       const enabledModules = tenant.enabledModules;
       if (enabledModules && Object.keys(enabledModules).length > 0) {
-        const config = enabledModules[moduleId];
-        if (!config?.habilitado) {
-          throw new ForbiddenException(`Módulo "${moduleId}" não está liberado para esta franquia. Solicite ativação à Matriz.`);
+        const liberado = moduleIds.some((id) => enabledModules[id]?.habilitado);
+        if (!liberado) {
+          throw new ForbiddenException(`Módulo "${moduleIds.join('/')}" não está liberado para esta franquia. Solicite ativação à Matriz.`);
         }
       }
     }
@@ -60,9 +60,9 @@ export class ModuleAccessGuard implements CanActivate {
     // permissões nunca tocada no formulário) não deve travar a conta inteira.
     const temRestricaoAtiva = !!permissoes && Object.values(permissoes).some((m) => m?.habilitado);
     if (temRestricaoAtiva && permissoes) {
-      const config = permissoes[moduleId];
-      if (!config?.habilitado) {
-        throw new ForbiddenException(`Módulo "${moduleId}" não está liberado para o seu cargo. Solicite ajuste ao administrador.`);
+      const liberado = moduleIds.some((id) => permissoes[id]?.habilitado);
+      if (!liberado) {
+        throw new ForbiddenException(`Módulo "${moduleIds.join('/')}" não está liberado para o seu cargo. Solicite ajuste ao administrador.`);
       }
     }
 

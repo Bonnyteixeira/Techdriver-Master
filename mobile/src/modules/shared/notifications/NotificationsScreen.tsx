@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Animat
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Car, Wallet, Settings, AlertTriangle, Bell, Trash2, Search, X, RotateCw } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { getSocket, connectSocket } from '@core/api/socket';
@@ -77,8 +77,8 @@ export const TYPE_LABEL: Record<NotifType, string> = {
 };
 
 function SkeletonRow({ index }: { index: number }) {
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   const pulse = useRef(new Animated.Value(0.4)).current;
 
   useEffect(() => {
@@ -105,8 +105,9 @@ function SkeletonRow({ index }: { index: number }) {
 
 export default function NotificationsScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
   const { user } = useAuth();
   const detailRoute = user?.role === 'driver' ? Routes.DRIVER_NOTIFICATION_DETAIL : Routes.PASSENGER_NOTIFICATION_DETAIL;
   const setUnreadNotifications = useAppStore((st) => st.setUnreadNotifications);
@@ -230,7 +231,7 @@ export default function NotificationsScreen() {
 
         <View style={s.countersRow}>
           <View style={s.counterCard}>
-            <Text style={[s.counterValue, { color: colors.turquoise }]}>{unreadCount}</Text>
+            <Text style={[s.counterValue, { color: accentText }]}>{unreadCount}</Text>
             <Text style={s.counterLabel}>Não Lidas</Text>
           </View>
           <View style={s.counterCard}>
@@ -317,12 +318,14 @@ export default function NotificationsScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40 },
 
-    markAllText: { fontSize: 13, color: c.turquoise, fontWeight: '600' },
+    markAllText: { fontSize: 13, color: accentText, fontWeight: '600' },
 
     searchBox: {
       flexDirection: 'row', alignItems: 'center', gap: 8,
@@ -352,7 +355,7 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'B3',
       alignItems: 'center', justifyContent: 'center', marginBottom: 16,
     },
-    emptyTitle: { fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 6, textAlign: 'center' },
+    emptyTitle: { fontSize: 16, fontWeight: '700', color: textColor, marginBottom: 6, textAlign: 'center' },
     emptyBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center' },
     retryBtn: {
       flexDirection: 'row', alignItems: 'center', gap: 8,
@@ -390,7 +393,7 @@ function createStyles(c: ThemeColors) {
     time: { fontSize: 11, color: c.authPlaceholder, flexShrink: 0 },
     text: { fontSize: 13, color: c.black, lineHeight: 18 },
     status: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4, marginTop: 5 },
-    statusUnread: { color: c.turquoise },
+    statusUnread: { color: accentText },
     statusRead: { color: c.authPlaceholder },
     unreadDot: {
       width: 6, height: 6, borderRadius: 3, backgroundColor: c.turquoise,

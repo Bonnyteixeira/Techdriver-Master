@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { KeyRound, CheckCircle2 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, Input } from '@shared/components';
 import { walletService } from '@modules/driver/services/wallet.service';
 
@@ -25,8 +25,9 @@ const fmt = (v: number) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 // não inventamos uma tela de edição só pra isso aqui.
 export default function WithdrawScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
 
   const [loading, setLoading] = useState(true);
   const [balance, setBalance] = useState(0);
@@ -127,8 +128,8 @@ export default function WithdrawScreen() {
               <Text style={[s.detailVal, { color: colors.error }]}>− {fmt(numericAmount)}</Text>
             </View>
             <View style={s.detailRow}>
-              <Text style={[s.detailKey, { fontWeight: '700', color: colors.text }]}>Saldo após</Text>
-              <Text style={[s.detailVal, { fontWeight: '700', color: colors.text }]}>{fmt(balance - numericAmount)}</Text>
+              <Text style={[s.detailKey, { fontWeight: '700', color: textColor }]}>Saldo após</Text>
+              <Text style={[s.detailVal, { fontWeight: '700', color: textColor }]}>{fmt(balance - numericAmount)}</Text>
             </View>
           </View>
 
@@ -216,7 +217,9 @@ export default function WithdrawScreen() {
   );
 }
 
-function createStyles(colors: ThemeColors) {
+function createStyles(colors: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
   return StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40 },
@@ -231,7 +234,7 @@ function createStyles(colors: ThemeColors) {
     flex: 1, paddingVertical: 9, borderRadius: 12,
     backgroundColor: colors.authSurface + 'A8', alignItems: 'center',
   },
-  quickBtnText: { fontSize: 13, color: colors.turquoise, fontWeight: '600' },
+  quickBtnText: { fontSize: 13, color: accentText, fontWeight: '600' },
 
   primaryBtn: {
     backgroundColor: colors.turquoise, borderRadius: 16,
@@ -243,7 +246,7 @@ function createStyles(colors: ThemeColors) {
 
   confirmHero: { alignItems: 'center', marginTop: 16, marginBottom: 32 },
   confirmLabel: { fontSize: 12, color: colors.authTextSecondary, fontWeight: '600', marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.6 },
-  confirmAmount: { fontSize: 36, fontWeight: '800', color: colors.text },
+  confirmAmount: { fontSize: 36, fontWeight: '800', color: textColor },
 
   destRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 28 },
   destIcon: {
@@ -252,7 +255,7 @@ function createStyles(colors: ThemeColors) {
     alignItems: 'center', justifyContent: 'center',
     marginRight: 12, flexShrink: 0,
   },
-  destLabel: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: 2 },
+  destLabel: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 2 },
   destSub: { fontSize: 12, color: colors.authPlaceholder },
 
   detailWrap: { marginBottom: 20 },
@@ -280,7 +283,7 @@ function createStyles(colors: ThemeColors) {
     shadowColor: colors.success, shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.45, shadowRadius: 18, elevation: 12,
   },
-  doneTitle: { fontSize: 22, fontWeight: '800', color: colors.text, marginBottom: 12 },
+  doneTitle: { fontSize: 22, fontWeight: '800', color: textColor, marginBottom: 12 },
   doneSub: { fontSize: 14, color: colors.authTextSecondary, textAlign: 'center', lineHeight: 22, marginBottom: 32 },
   });
 }

@@ -5,6 +5,7 @@ import { CompanyProfile } from './entities/company-profile.entity';
 import { CompanySocialLink, SocialNetwork } from './entities/company-social-link.entity';
 import { AppVersion, AppPlatform } from './entities/app-version.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
 import { JuridicoDocumento, TipoJuridicoDocumento } from '../juridico-documentos/entities/juridico-documento.entity';
 import { UpsertCompanyProfileDto } from './dto/upsert-company-profile.dto';
@@ -31,6 +32,7 @@ export class CompanyService {
     @InjectRepository(CompanySocialLink) private readonly socialRepo: Repository<CompanySocialLink>,
     @InjectRepository(AppVersion) private readonly versionRepo: Repository<AppVersion>,
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
     @InjectRepository(Tenant) private readonly tenantRepo: Repository<Tenant>,
     @InjectRepository(JuridicoDocumento) private readonly juridicoRepo: Repository<JuridicoDocumento>,
   ) {}
@@ -41,6 +43,16 @@ export class CompanyService {
     const motorista = await this.motoristaRepo.findOne({ where: { userId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
     return { id: motorista.id, tenantId: motorista.tenantId };
+  }
+
+  // Espelha resolveMotorista — tela "Sobre" do app passageiro
+  // (company-passenger.controller.ts). Rejeita com o mesmo NotFoundException
+  // (nunca cai silenciosamente pro tenant global) quando o userId não tem
+  // Passageiro vinculado.
+  async resolvePassageiro(userId: string): Promise<{ id: string; tenantId: string }> {
+    const passageiro = await this.passageiroRepo.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado');
+    return { id: passageiro.id, tenantId: passageiro.tenantId };
   }
 
   /** Perfil da franquia se existir; senão o padrão da Matriz (tenant_id NULL). */
@@ -114,6 +126,17 @@ export class CompanyService {
    */
   async getAboutForDriver(userId: string, plataforma?: AppPlatform, versao?: string, build?: string) {
     const { tenantId } = await this.resolveMotorista(userId);
+    return this.buildAboutPayload(tenantId, plataforma, versao, build);
+  }
+
+  // Mesmo payload, resolvido a partir do Passageiro dono do JWT — ver
+  // company-passenger.controller.ts.
+  async getAboutForPassenger(userId: string, plataforma?: AppPlatform, versao?: string, build?: string) {
+    const { tenantId } = await this.resolvePassageiro(userId);
+    return this.buildAboutPayload(tenantId, plataforma, versao, build);
+  }
+
+  private async buildAboutPayload(tenantId: string, plataforma?: AppPlatform, versao?: string, build?: string) {
     const [profile, social, policies, tenant] = await Promise.all([
       this.resolveProfile(tenantId),
       this.resolveSocialLinks(tenantId),

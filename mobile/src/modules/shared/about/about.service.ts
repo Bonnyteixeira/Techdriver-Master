@@ -1,9 +1,9 @@
 import { Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 import { api } from '@core/api/axios';
-import { Endpoints } from '@core/api/endpoints';
+import { Endpoints, ActorBase } from '@core/api/endpoints';
 import { Env } from '@core/config/env';
+import { createCache } from '@core/cache/withCache';
 
 export interface AboutListItem {
   titulo: string;
@@ -75,39 +75,35 @@ export function getAppBuildInfo(): AppBuildInfo {
 }
 
 // Cache local (BR-ABOUT-008/009): a tela abre offline com o último conteúdo
-// bom conhecido e só sobrescreve o cache quando a rede responde. Sem TTL, pelo
-// mesmo motivo do help.service.ts — expirar deixaria a tela vazia sem internet,
-// que é pior do que um texto institucional levemente desatualizado.
-const CACHE_PREFIX = '@techdriver/about-cache/';
+// bom conhecido e só sobrescreve o cache quando a rede responde. Sem TTL,
+// mesmo motivo do help.service.ts. Prefixo inclui `base` (via createCache)
+// pra motorista e passageiro nunca dividirem o mesmo cache no mesmo aparelho.
+const withCache = createCache('@techdriver/about-cache/');
 
-async function withCache<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
-  try {
-    const data = await fetcher();
-    AsyncStorage.setItem(CACHE_PREFIX + key, JSON.stringify(data)).catch(() => {});
-    return data;
-  } catch (err) {
-    const cached = await AsyncStorage.getItem(CACHE_PREFIX + key);
-    if (cached) return JSON.parse(cached) as T;
-    throw err;
-  }
-}
-
-export const aboutService = {
-  /** Payload completo da tela. Uma requisição só — ver CompanyService.getAboutForDriver. */
-  async load(): Promise<AboutPayload> {
-    const build = getAppBuildInfo();
-    return withCache('about', async () => {
-      const { data } = await api.get(Endpoints.ABOUT, {
-        params: { plataforma: build.plataforma, versao: build.versao, build: build.build },
+// "Sobre o TechDriver" — tela compartilhada entre motorista e passageiro
+// (AboutScreen.tsx/LegalDocumentScreen.tsx). O backend tem um controller
+// espelhado por perfil sobre o MESMO conteúdo institucional
+// (company-driver.controller.ts / company-passenger.controller.ts) — só o
+// prefixo da rota muda, por isso a factory em vez de um objeto fixo (mesmo
+// padrão de createHelpService).
+export function createAboutService(base: ActorBase) {
+  return {
+    /** Payload completo da tela. Uma requisição só — ver CompanyService.buildAboutPayload. */
+    async load(): Promise<AboutPayload> {
+      const build = getAppBuildInfo();
+      return withCache(`${base}:about`, async () => {
+        const { data } = await api.get(Endpoints.ABOUT(base), {
+          params: { plataforma: build.plataforma, versao: build.versao, build: build.build },
+        });
+        return data.data as AboutPayload;
       });
-      return data.data as AboutPayload;
-    });
-  },
+    },
 
-  async getPolicy(id: string): Promise<AboutPolicy & { arquivoBase64: string | null }> {
-    return withCache(`policy:${id}`, async () => {
-      const { data } = await api.get(Endpoints.ABOUT_POLICY(id));
-      return data.data as AboutPolicy & { arquivoBase64: string | null };
-    });
-  },
-};
+    async getPolicy(id: string): Promise<AboutPolicy & { arquivoBase64: string | null }> {
+      return withCache(`${base}:policy:${id}`, async () => {
+        const { data } = await api.get(Endpoints.ABOUT_POLICY(base, id));
+        return data.data as AboutPolicy & { arquivoBase64: string | null };
+      });
+    },
+  };
+}

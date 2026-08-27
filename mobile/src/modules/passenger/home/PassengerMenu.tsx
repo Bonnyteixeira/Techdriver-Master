@@ -66,6 +66,13 @@ function MIcon({ name, color }: { name: string; color: string }) {
           </View>
         </View>
       );
+    case 'user':
+      return (
+        <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: bw, borderColor: c, marginBottom: 1.5 }} />
+          <View style={{ width: 15, height: 8, borderTopLeftRadius: 7.5, borderTopRightRadius: 7.5, borderWidth: bw, borderBottomWidth: 0, borderColor: c }} />
+        </View>
+      );
     case 'heart':
       return (
         <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
@@ -247,21 +254,15 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center', justifyContent: 'center',
       marginRight: 12,
     },
-    avatarLetter: { fontSize: 22, fontWeight: '700', color: c.turquoise },
+    avatarLetter: { fontSize: 22, fontWeight: '700', color: c.turquoiseText },
     avatarPhoto: {
       width: 54, height: 54, borderRadius: 27,
       borderWidth: 2, borderColor: c.turquoise,
       marginRight: 12,
     },
     profileInfo: { flex: 1 },
-    profileName: { fontSize: 14, fontWeight: '700', color: c.text, marginBottom: 4 },
+    profileName: { fontSize: 14, fontWeight: '700', color: c.authText, marginBottom: 4 },
     profileDetail: { fontSize: 11, color: c.authTextSecondary, marginBottom: 2 },
-    editBtn: {
-      width: 32, height: 32, borderRadius: 8,
-      backgroundColor: c.authBorder,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    editIcon: { fontSize: 16, color: c.turquoise },
 
     list: { flex: 1 },
     item: {
@@ -273,7 +274,7 @@ function createStyles(c: ThemeColors) {
       borderBottomColor: c.authBorder + '88',
       gap: 14,
     },
-    itemLabel: { flex: 1, fontSize: 14, color: c.text, fontWeight: '500' },
+    itemLabel: { flex: 1, fontSize: 14, color: c.authText, fontWeight: '500' },
     badge: {
       backgroundColor: c.turquoise,
       borderRadius: 9,
@@ -292,7 +293,7 @@ function createStyles(c: ThemeColors) {
       paddingBottom: 28,
     },
     supportRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
-    supportTitle: { fontSize: 13, fontWeight: '600', color: c.text },
+    supportTitle: { fontSize: 13, fontWeight: '600', color: c.authText },
     supportSub: { fontSize: 11, color: c.authTextSecondary, marginTop: 1 },
     contactBtn: {
       paddingHorizontal: 14, paddingVertical: 8,
@@ -300,8 +301,8 @@ function createStyles(c: ThemeColors) {
       borderWidth: 1.5, borderColor: c.turquoise,
       alignItems: 'center', justifyContent: 'center',
     },
-    contactText: { fontSize: 13, fontWeight: '600', color: c.turquoise },
-    version: { textAlign: 'center', fontSize: 12, color: c.turquoise, marginTop: 6 },
+    contactText: { fontSize: 13, fontWeight: '600', color: c.turquoiseText },
+    version: { textAlign: 'center', fontSize: 12, color: c.turquoiseText, marginTop: 6 },
   });
 }
 
@@ -320,8 +321,14 @@ function PassengerMenu({ visible, onClose, onNavigate }: PassengerMenuProps) {
   useHideStatusBarOnVisible(visible);
   const navigation = useNavigation<any>();
   const { user } = useAuth();
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const styles = useThemedStyles(createStyles);
+  // Gold: este painel usa authBg (claro/creme) e NÃO passa por
+  // ScreenBackground (é um drawer próprio) — o patch automático de Gold não
+  // alcança aqui. Mesmo raciocínio do texto (profileName/itemLabel/
+  // supportTitle, já usando authText acima): dourado sobre fundo claro fica
+  // ilegível, então estes pontos usam authText só no Gold.
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoise;
   // Perfil do passageiro já buscado uma vez por sessão pela Home
   // (passengerService.getMe → passenger.store) — é de onde vem a foto do
   // autocadastro; o User do AuthContext não guarda imagem nenhuma.
@@ -357,8 +364,10 @@ function PassengerMenu({ visible, onClose, onNavigate }: PassengerMenuProps) {
             <Text style={styles.closeX}>✕</Text>
           </TouchableOpacity>
 
-          {/* ── Profile card ── */}
-          <View style={styles.profileCard}>
+          {/* ── Profile card — abre a Central "Meu Perfil" (BR-PERFIL-*),
+              não mais direto pra tela de edição (essa agora vive dentro
+              dela, junto com telefone/e-mail via OTP, segurança etc.) ── */}
+          <TouchableOpacity style={styles.profileCard} onPress={() => nav(Routes.PASSENGER_PROFILE)} activeOpacity={0.85}>
             {/* Foto real do passageiro (selfie do autocadastro, GET
                 /passengers/me) — a inicial só entra como fallback pra quem
                 ainda não tem foto gravada. */}
@@ -366,7 +375,7 @@ function PassengerMenu({ visible, onClose, onNavigate }: PassengerMenuProps) {
               <Image source={{ uri: fotoPerfil }} style={styles.avatarPhoto} />
             ) : (
               <View style={styles.avatarCircle}>
-                <Text style={styles.avatarLetter}>{(nomeExibido ?? 'U').charAt(0).toUpperCase()}</Text>
+                <Text style={[styles.avatarLetter, { color: accentText }]}>{(nomeExibido ?? 'U').charAt(0).toUpperCase()}</Text>
               </View>
             )}
             <View style={styles.profileInfo}>
@@ -376,13 +385,11 @@ function PassengerMenu({ visible, onClose, onNavigate }: PassengerMenuProps) {
               <Text style={styles.profileDetail} numberOfLines={1}>✉  {user?.email ?? ''}</Text>
               <Text style={styles.profileDetail}>☏  {user?.phone ?? ''}</Text>
             </View>
-            <TouchableOpacity style={styles.editBtn} onPress={() => nav(Routes.PASSENGER_EDIT_PROFILE)} activeOpacity={0.75}>
-              <Text style={styles.editIcon}>✎</Text>
-            </TouchableOpacity>
-          </View>
+          </TouchableOpacity>
 
           {/* ── Menu list ── */}
           <ScrollView style={styles.list} showsVerticalScrollIndicator={false} bounces={false}>
+            <MenuItem icon="user" label="Meu Perfil" onPress={() => nav(Routes.PASSENGER_PROFILE)} />
             <MenuItem icon="bell" label="Notificações" badge={unreadNotifications} onPress={() => nav(Routes.PASSENGER_NOTIFICATIONS)} />
             <MenuItem icon="clock" label="Histórico" onPress={() => nav(Routes.PASSENGER_HISTORY)} />
             <MenuItem icon="wallet" label="Carteira" onPress={() => nav(Routes.PASSENGER_WALLET)} />
@@ -412,10 +419,10 @@ function PassengerMenu({ visible, onClose, onNavigate }: PassengerMenuProps) {
                 <Text style={styles.supportSub}>Fale com o suporte 24h</Text>
               </View>
               <TouchableOpacity style={styles.contactBtn} activeOpacity={0.8}>
-                <Text style={styles.contactText}>Contato</Text>
+                <Text style={[styles.contactText, { color: accentText }]}>Contato</Text>
               </TouchableOpacity>
             </View>
-            <Text style={styles.version}>TechDriver v1.0.0</Text>
+            <Text style={[styles.version, { color: accentText }]}>TechDriver v1.0.0</Text>
           </View>
         </Animated.View>
       </View>

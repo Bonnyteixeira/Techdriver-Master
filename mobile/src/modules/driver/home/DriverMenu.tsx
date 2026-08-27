@@ -271,21 +271,21 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center', justifyContent: 'center',
       marginRight: 12,
     },
-    avatarLetter: { fontSize: 22, fontWeight: '700', color: c.turquoise },
+    avatarLetter: { fontSize: 22, fontWeight: '700', color: c.turquoiseText },
     avatarPhoto: {
       width: 54, height: 54, borderRadius: 27,
       borderWidth: 2, borderColor: c.turquoise,
       marginRight: 12,
     },
     profileInfo: { flex: 1 },
-    profileName: { fontSize: 14, fontWeight: '700', color: c.text, marginBottom: 4 },
+    profileName: { fontSize: 14, fontWeight: '700', color: c.authText, marginBottom: 4 },
     profileDetail: { fontSize: 11, color: c.authTextSecondary, marginBottom: 2 },
     editBtn: {
       width: 32, height: 32, borderRadius: 8,
       backgroundColor: c.authBorder,
       alignItems: 'center', justifyContent: 'center',
     },
-    editIcon: { fontSize: 16, color: c.turquoise },
+    editIcon: { fontSize: 16, color: c.turquoiseText },
 
     list: { flex: 1 },
     item: {
@@ -297,7 +297,7 @@ function createStyles(c: ThemeColors) {
       borderBottomColor: c.authBorder + '88',
       gap: 14,
     },
-    itemLabel: { flex: 1, fontSize: 14, color: c.text, fontWeight: '500' },
+    itemLabel: { flex: 1, fontSize: 14, color: c.authText, fontWeight: '500' },
     badge: {
       backgroundColor: c.turquoise,
       borderRadius: 9,
@@ -316,7 +316,7 @@ function createStyles(c: ThemeColors) {
       paddingBottom: 28,
     },
     supportRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
-    supportTitle: { fontSize: 13, fontWeight: '600', color: c.text },
+    supportTitle: { fontSize: 13, fontWeight: '600', color: c.authText },
     supportSub: { fontSize: 11, color: c.authTextSecondary, marginTop: 1 },
     contactBtn: {
       paddingHorizontal: 14, paddingVertical: 8,
@@ -324,8 +324,8 @@ function createStyles(c: ThemeColors) {
       borderWidth: 1.5, borderColor: c.turquoise,
       alignItems: 'center', justifyContent: 'center',
     },
-    contactText: { fontSize: 13, fontWeight: '600', color: c.turquoise },
-    version: { textAlign: 'center', fontSize: 12, color: c.turquoise, marginTop: 6 },
+    contactText: { fontSize: 13, fontWeight: '600', color: c.turquoiseText },
+    version: { textAlign: 'center', fontSize: 12, color: c.turquoiseText, marginTop: 6 },
   });
 }
 
@@ -346,8 +346,14 @@ function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
   const navigation = useNavigation<any>();
   const { user } = useAuth();
   const { t } = useLanguage();
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const styles = useThemedStyles(createStyles);
+  // Gold: este painel usa authBg (claro/creme) e NÃO passa por
+  // ScreenBackground (é um drawer próprio) — então o patch automático de
+  // Gold não alcança aqui. Mesmo raciocínio de PassengerMenu: texto dourado
+  // sobre fundo claro fica ilegível, então esses pontos usam authText só
+  // no Gold, preservando o acento normal nos outros 2 temas.
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoise;
   const unreadNotifications = useAppStore((s) => s.unreadNotifications);
   // Perfil do motorista já buscado uma vez por sessão pela Home
   // (motoristaService.getMe → driver.store) — é de onde vem a foto do
@@ -395,7 +401,7 @@ function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
               <Image source={{ uri: fotoPerfil }} style={styles.avatarPhoto} />
             ) : (
               <View style={styles.avatarCircle}>
-                <Text style={styles.avatarLetter}>{(nomeExibido ?? 'U').charAt(0).toUpperCase()}</Text>
+                <Text style={[styles.avatarLetter, { color: accentText }]}>{(nomeExibido ?? 'U').charAt(0).toUpperCase()}</Text>
               </View>
             )}
             <View style={styles.profileInfo}>
@@ -406,7 +412,7 @@ function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
               <Text style={styles.profileDetail}>☏  {user?.phone ?? ''}</Text>
             </View>
             <TouchableOpacity style={styles.editBtn} onPress={() => nav(Routes.DRIVER_EDIT_PROFILE)} activeOpacity={0.75}>
-              <Text style={styles.editIcon}>✎</Text>
+              <Text style={[styles.editIcon, { color: accentText }]}>✎</Text>
             </TouchableOpacity>
           </View>
 
@@ -443,10 +449,10 @@ function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
                 <Text style={styles.supportSub}>{t('menu.support24h')}</Text>
               </View>
               <TouchableOpacity style={styles.contactBtn} activeOpacity={0.8}>
-                <Text style={styles.contactText}>{t('menu.contact')}</Text>
+                <Text style={[styles.contactText, { color: accentText }]}>{t('menu.contact')}</Text>
               </TouchableOpacity>
             </View>
-            <Text style={styles.version}>TechDriver v1.0.0</Text>
+            <Text style={[styles.version, { color: accentText }]}>TechDriver v1.0.0</Text>
           </View>
         </Animated.View>
       </View>

@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Check } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import ScreenModal from '@shared/components/Modal/Modal';
 import { useLanguage } from '@core/localization/LanguageContext';
@@ -14,8 +14,8 @@ const PREVIEW_KEYS: TranslationKey[] = ['preview.home', 'preview.rides', 'previe
 
 export default function LanguageScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   const { language, availableLanguages, loadingLanguages, t, setLanguage, changing } = useLanguage();
 
   const [pendente, setPendente] = useState<AppLanguage | null>(null);
@@ -115,7 +115,9 @@ export default function LanguageScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -132,7 +134,7 @@ function createStyles(c: ThemeColors) {
       borderRadius: 16, padding: 16,
     },
     currentFlag: { fontSize: 30 },
-    currentName: { fontSize: 15, fontWeight: '700', color: c.text },
+    currentName: { fontSize: 15, fontWeight: '700', color: textColor },
     currentCode: { fontSize: 12, color: c.authTextSecondary, marginTop: 2 },
 
     errorText: { fontSize: 12, color: c.error, marginTop: 8 },
@@ -146,8 +148,8 @@ function createStyles(c: ThemeColors) {
     rowBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
     langFlag: { fontSize: 24, marginRight: 14 },
     langInfo: { flex: 1 },
-    langName: { fontSize: 14, fontWeight: '600', color: c.text },
-    langNameSelected: { color: c.turquoise },
+    langName: { fontSize: 14, fontWeight: '600', color: textColor },
+    langNameSelected: { color: accentText },
     langCode: { fontSize: 11, color: c.authTextSecondary, marginTop: 2 },
     radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: c.authBorder },
     checkWrap: { width: 20, height: 20, borderRadius: 10, backgroundColor: c.turquoise, alignItems: 'center', justifyContent: 'center' },
@@ -156,6 +158,6 @@ function createStyles(c: ThemeColors) {
     previewLabel: { fontSize: 11, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
     previewRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     previewChip: { backgroundColor: c.authBg, borderWidth: 1, borderColor: c.authBorder, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
-    previewChipText: { fontSize: 12, fontWeight: '600', color: c.text },
+    previewChipText: { fontSize: 12, fontWeight: '600', color: textColor },
   });
 }

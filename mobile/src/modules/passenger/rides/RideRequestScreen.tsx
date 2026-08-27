@@ -642,7 +642,7 @@ export default function RideRequestScreen() {
             <View style={s.estimateItem}>
               <Text style={s.estimateLabel}>Valor estimado</Text>
               {estimating ? <ActivityIndicator size="small" color={colors.turquoise} /> : (
-                <Text style={[s.estimateValue, { color: colors.turquoise }]}>{estimate ? fmtBRL(estimate.total) : '—'}</Text>
+                <Text style={[s.estimateValue, { color: colors.turquoiseText }]}>{estimate ? fmtBRL(estimate.total) : '—'}</Text>
               )}
             </View>
           </View>
@@ -856,7 +856,7 @@ function createStyles(c: ThemeColors) {
     routeConnector: { width: 1.5, height: 20, backgroundColor: c.authBorder, marginLeft: 4.25, marginRight: 5.75 },
     stopRemoveBtn: { padding: 8 },
     addStopBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, paddingVertical: 6 },
-    addStopText: { fontSize: 13, fontWeight: '600', color: c.turquoise },
+    addStopText: { fontSize: 13, fontWeight: '600', color: c.turquoiseText },
 
     mapWrap: {
       marginHorizontal: 20, marginBottom: 26, height: 200,
@@ -874,7 +874,7 @@ function createStyles(c: ThemeColors) {
     estimateValue: { fontSize: 15, fontWeight: '700', color: c.text },
 
     sectionTitle: {
-      fontSize: 12, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase',
+      fontSize: 12, fontWeight: '700', color: c.turquoiseText, textTransform: 'uppercase',
       letterSpacing: 0.6, marginHorizontal: 20, marginTop: 4, marginBottom: 12,
     },
     categoryScroll: { paddingHorizontal: 20, gap: 10, paddingBottom: 28 },
@@ -884,11 +884,11 @@ function createStyles(c: ThemeColors) {
     },
     categoryCardSel: { borderColor: c.turquoise, backgroundColor: c.turquoise + '12' },
     categoryName: { fontSize: 13, fontWeight: '700', color: c.text },
-    categoryNameSel: { color: c.turquoise },
+    categoryNameSel: { color: c.turquoiseText },
     categoryDesc: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
     categoryEta: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
     categoryPrice: { fontSize: 14, fontWeight: '700', color: c.text, marginTop: 4 },
-    categoryPriceSel: { color: c.turquoise },
+    categoryPriceSel: { color: c.turquoiseText },
 
     chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginHorizontal: 20, marginBottom: 28 },
     chip: {
@@ -897,7 +897,7 @@ function createStyles(c: ThemeColors) {
     },
     chipSel: { borderColor: c.turquoise, backgroundColor: c.turquoise + '18' },
     chipText: { fontSize: 12.5, color: c.authTextSecondary, fontWeight: '500' },
-    chipTextSel: { color: c.turquoise, fontWeight: '700' },
+    chipTextSel: { color: c.turquoiseText, fontWeight: '700' },
 
     paymentSelector: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -918,8 +918,8 @@ function createStyles(c: ThemeColors) {
     },
     pickerRowDisabled: { opacity: 0.4 },
     pickerRowText: { fontSize: 14.5, color: c.text, fontWeight: '500' },
-    pickerRowTextSel: { color: c.turquoise, fontWeight: '700' },
-    pickerRowCheck: { color: c.turquoise, fontWeight: '700', fontSize: 15 },
+    pickerRowTextSel: { color: c.turquoiseText, fontWeight: '700' },
+    pickerRowCheck: { color: c.turquoiseText, fontWeight: '700', fontSize: 15 },
 
     couponRow: { flexDirection: 'row', gap: 10, marginHorizontal: 20, marginBottom: 28 },
     couponInput: {

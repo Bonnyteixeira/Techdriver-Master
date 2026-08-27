@@ -7,6 +7,7 @@ import { CompanyProfile } from './entities/company-profile.entity';
 import { CompanySocialLink, SocialNetwork } from './entities/company-social-link.entity';
 import { AppVersion, AppPlatform } from './entities/app-version.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
 import { JuridicoDocumento, TipoJuridicoDocumento } from '../juridico-documentos/entities/juridico-documento.entity';
 
@@ -23,12 +24,13 @@ describe('CompanyService — tela Sobre o TechDriver', () => {
   let socialRepo: ReturnType<typeof repo>;
   let versionRepo: ReturnType<typeof repo>;
   let motoristaRepo: ReturnType<typeof repo>;
+  let passageiroRepo: ReturnType<typeof repo>;
   let tenantRepo: ReturnType<typeof repo>;
   let juridicoRepo: ReturnType<typeof repo>;
 
   beforeEach(async () => {
     profileRepo = repo(); socialRepo = repo(); versionRepo = repo();
-    motoristaRepo = repo(); tenantRepo = repo(); juridicoRepo = repo();
+    motoristaRepo = repo(); passageiroRepo = repo(); tenantRepo = repo(); juridicoRepo = repo();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -37,6 +39,7 @@ describe('CompanyService — tela Sobre o TechDriver', () => {
         { provide: getRepositoryToken(CompanySocialLink), useValue: socialRepo },
         { provide: getRepositoryToken(AppVersion), useValue: versionRepo },
         { provide: getRepositoryToken(Motorista), useValue: motoristaRepo },
+        { provide: getRepositoryToken(Passageiro), useValue: passageiroRepo },
         { provide: getRepositoryToken(Tenant), useValue: tenantRepo },
         { provide: getRepositoryToken(JuridicoDocumento), useValue: juridicoRepo },
       ],
@@ -144,6 +147,29 @@ describe('CompanyService — tela Sobre o TechDriver', () => {
     it('rejeita usuário que não é motorista', async () => {
       motoristaRepo.findOne.mockResolvedValue(null);
       await expect(service.getAboutForDriver('desconhecido')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('getAboutForPassenger — espelha getAboutForDriver sobre o Passageiro', () => {
+    beforeEach(() => {
+      passageiroRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 't1', userId: 'u1' });
+      profileRepo.findOne.mockResolvedValue({ tenantId: 't1', descricao: 'desc', missao: 'missao' });
+      socialRepo.find.mockResolvedValue([]);
+      juridicoRepo.find.mockResolvedValue([]);
+      tenantRepo.findOne.mockResolvedValue({
+        name: 'TechDriver Catanduva', city: 'Catanduva', state: 'SP',
+        tenantType: 'FRANQUIA', createdAt: new Date('2026-01-15'),
+      });
+    });
+
+    it('monta o mesmo payload "Minha Operação" a partir do tenant do passageiro', async () => {
+      const data = await service.getAboutForPassenger('u1');
+      expect(data.operacao).toMatchObject({ nome: 'TechDriver Catanduva', cidade: 'Catanduva', estado: 'SP' });
+    });
+
+    it('rejeita usuário que não é passageiro', async () => {
+      passageiroRepo.findOne.mockResolvedValue(null);
+      await expect(service.getAboutForPassenger('desconhecido')).rejects.toThrow(NotFoundException);
     });
   });
 

@@ -6,7 +6,7 @@ import {
   Info, Ban, FileText, BarChart3, Car, Lock, Wallet, MessageSquare,
   ChevronRight, Check, Fingerprint, ShieldCheck, CheckCircle2, KeyRound,
 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, SectionTitle, GradientHairline } from '@shared/components';
 import ScreenModal from '@shared/components/Modal/Modal';
 import { useAuth } from '@core/auth/AuthContext';
@@ -36,8 +36,10 @@ const fmtCurrency = (v: number) => v.toLocaleString('pt-BR', { style: 'currency'
 // (backend/src/lgpd — reaproveitado via accountDeletionService).
 export default function DeleteAccountScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useMemo(() => createStyles(colors), [colors]);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
   const { biometricEnabled, logout } = useAuth();
 
   const [loadingChecks, setLoadingChecks] = useState(true);
@@ -258,7 +260,7 @@ export default function DeleteAccountScreen() {
             {identityBusy ? <ActivityIndicator color={colors.turquoise} /> : identityConfirmed ? (
               <>
                 <Check size={16} color={colors.turquoise} />
-                <Text style={[s.identityBtnText, { color: colors.turquoise }]}>Identidade confirmada</Text>
+                <Text style={[s.identityBtnText, { color: accentText }]}>Identidade confirmada</Text>
               </>
             ) : biometricEnabled ? (
               <>
@@ -333,7 +335,7 @@ export default function DeleteAccountScreen() {
             placeholder="Senha"
             placeholderTextColor={colors.authPlaceholder}
             editable={!identityBusy}
-            style={[s.passwordInput, { borderColor: colors.authBorder, color: colors.text, backgroundColor: colors.authBg }]}
+            style={[s.passwordInput, { borderColor: colors.authBorder, color: textColor, backgroundColor: colors.authBg }]}
           />
           {identityError && <Text style={s.errorText}>{identityError}</Text>}
           {identityBusy && <ActivityIndicator color={colors.turquoise} style={{ marginTop: 8 }} />}
@@ -353,7 +355,9 @@ export default function DeleteAccountScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -363,21 +367,21 @@ function createStyles(c: ThemeColors) {
 
     consequenceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
     consequenceBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    consequenceText: { flex: 1, fontSize: 13.5, color: c.text, fontWeight: '600' },
+    consequenceText: { flex: 1, fontSize: 13.5, color: textColor, fontWeight: '600' },
 
     checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     checkLabel: { flex: 1, fontSize: 13, color: c.authTextSecondary },
-    checkValue: { fontSize: 13.5, fontWeight: '700', color: c.text },
+    checkValue: { fontSize: 13.5, fontWeight: '700', color: textColor },
 
     blockBanner: { marginTop: 16, borderRadius: 12, borderWidth: 1, borderColor: c.warning + '40', backgroundColor: c.warning + '12', padding: 14 },
     blockBannerText: { fontSize: 12.5, color: c.warning, lineHeight: 18 },
 
     selectRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: c.authBorder, paddingVertical: 14 },
-    selectText: { fontSize: 14.5, color: c.text, fontWeight: '600' },
+    selectText: { fontSize: 14.5, color: textColor, fontWeight: '600' },
 
     label: { fontSize: 11, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 10 },
     textarea: {
-      fontSize: 14, color: c.text, minHeight: 90, textAlignVertical: 'top',
+      fontSize: 14, color: textColor, minHeight: 90, textAlignVertical: 'top',
       borderBottomWidth: 1, borderBottomColor: c.authBorder, paddingVertical: 8,
     },
 
@@ -387,12 +391,12 @@ function createStyles(c: ThemeColors) {
       borderWidth: 1, borderColor: c.authBorder, borderRadius: 14, paddingVertical: 14,
     },
     identityBtnDone: { borderColor: c.turquoise },
-    identityBtnText: { fontSize: 14, fontWeight: '700', color: c.text },
+    identityBtnText: { fontSize: 14, fontWeight: '700', color: textColor },
     errorText: { fontSize: 12, color: c.error, marginTop: 8 },
 
     checkboxRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 6 },
     checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: c.authBorder, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-    checkboxText: { flex: 1, fontSize: 13, color: c.text, lineHeight: 19 },
+    checkboxText: { flex: 1, fontSize: 13, color: textColor, lineHeight: 19 },
 
     submitBtn: {
       marginTop: 26, backgroundColor: c.turquoise, borderRadius: 14, paddingVertical: 16, alignItems: 'center',
@@ -402,14 +406,14 @@ function createStyles(c: ThemeColors) {
     submitBtnText: { fontSize: 15, fontWeight: '700', color: c.black },
 
     reasonOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    reasonOptionText: { fontSize: 14.5, color: c.text, fontWeight: '600' },
+    reasonOptionText: { fontSize: 14.5, color: textColor, fontWeight: '600' },
 
     passwordInput: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, marginBottom: 4 },
 
     successWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
     successIcon: { width: 82, height: 82, borderRadius: 41, backgroundColor: c.turquoise + '1A', alignItems: 'center', justifyContent: 'center', marginBottom: 22 },
-    successTitle: { fontSize: 18, fontWeight: '800', color: c.text, textAlign: 'center', lineHeight: 25 },
-    protocol: { fontSize: 15, fontWeight: '700', color: c.turquoise, marginTop: 14 },
+    successTitle: { fontSize: 18, fontWeight: '800', color: textColor, textAlign: 'center', lineHeight: 25 },
+    protocol: { fontSize: 15, fontWeight: '700', color: accentText, marginTop: 14 },
     successBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center', marginTop: 14, lineHeight: 19 },
     finishBtn: { marginTop: 30, backgroundColor: c.turquoise, borderRadius: 14, paddingVertical: 15, paddingHorizontal: 32 },
     finishBtnText: { fontSize: 14.5, fontWeight: '700', color: c.black },

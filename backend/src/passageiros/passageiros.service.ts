@@ -1,15 +1,34 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { createHash, randomInt } from 'crypto';
 import { Passageiro, PassageiroStatus } from './entities/passageiro.entity';
 import { CreatePassageiroDto } from './dto/create-passageiro.dto';
 import { UpdatePassageiroDto } from './dto/update-passageiro.dto';
+import { RequestPhoneChangeDto, RequestEmailChangeDto, ConfirmOtpDto } from './dto/change-contact.dto';
 import { LgpdService } from '../lgpd/lgpd.service';
+import { LgpdRequestType } from '../lgpd/entities/lgpd-request.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { TrackingService } from '../tracking/tracking.service';
 import { haversineKm } from '../common/utils/haversine.util';
-import { Corrida } from '../corridas/entities/corrida.entity';
+import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
+import { Rating, RatingTarget } from '../ratings/entities/rating.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
+import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
+import { UsersService } from '../users/users.service';
+import { EmailService } from '../email/email.service';
+import { stripDataUriPrefix, detectImageMime } from '../common/utils/image-upload.util';
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+
+function generateOtp(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, '0');
+}
+
+function hashOtp(code: string): string {
+  return createHash('sha256').update(code).digest('hex');
+}
 
 export interface RequestingUser {
   role: Role;
@@ -28,9 +47,15 @@ export class PassageirosService {
     private readonly passageirosRepository: Repository<Passageiro>,
     @InjectRepository(Corrida)
     private readonly corridasRepository: Repository<Corrida>,
+    @InjectRepository(Rating)
+    private readonly ratingsRepository: Repository<Rating>,
+    @InjectRepository(Tenant)
+    private readonly tenantsRepository: Repository<Tenant>,
     private readonly lgpdService: LgpdService,
     private readonly auditLogsService: AuditLogsService,
     private readonly trackingService: TrackingService,
+    private readonly usersService: UsersService,
+    private readonly emailService: EmailService,
   ) {}
 
   async findAll(requester: RequestingUser, tenantIdParam?: string, status?: PassageiroStatus, page = 1, limit = 20) {
@@ -162,6 +187,90 @@ export class PassageirosService {
     };
   }
 
+  // ─── "Editar Perfil" (app passageiro) — espelha MotoristasService.getMyProfile/
+  // updateMyProfile/updateMyPhoto/deleteMyPhoto 1:1, mesmo motor. ───────────
+
+  async getMyProfile(userId: string) {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    return {
+      id: passageiro.id,
+      name: passageiro.name,
+      cpf: passageiro.cpf,
+      birthDate: passageiro.birthDate,
+      phone: passageiro.phone,
+      email: passageiro.email,
+      zipCode: passageiro.zipCode,
+      address: passageiro.address,
+      addressNumber: passageiro.addressNumber,
+      addressComplement: passageiro.addressComplement,
+      neighborhood: passageiro.neighborhood,
+      city: passageiro.city,
+      state: passageiro.state,
+      profilePhotoUrl: passageiro.profilePhotoUrl,
+      photoUpdatedAt: passageiro.photoUpdatedAt,
+      status: passageiro.status,
+      rating: passageiro.rating,
+      totalRides: passageiro.totalRides,
+      createdAt: passageiro.createdAt,
+    };
+  }
+
+  // Nunca aceita cpf/birthDate/status/telefone/e-mail (fora do
+  // UpdateMyProfileDto por design — telefone/e-mail exigem OTP, ver
+  // requestPhoneChange/requestEmailChange acima; o resto é o mesmo motivo do
+  // motorista). Sincroniza name com `users` também — mesmo motivo de sempre:
+  // é `users.name`, não `passageiros.name`, que aparece no restante do
+  // sistema autenticado por esse userId.
+  async updateMyProfile(userId: string, dto: UpdateMyProfileDto, ip?: string) {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+
+    await this.passageirosRepository.update(passageiro.id, dto);
+
+    if (dto.name) {
+      await this.usersService.update(userId, { name: dto.name });
+    }
+
+    void this.auditLogsService.log({
+      tenantId: passageiro.tenantId, userId, action: 'PERFIL_ATUALIZADO', resource: 'passageiro', resourceId: passageiro.id,
+      metadata: { descricao: `${passageiro.name} atualizou o próprio perfil`, campos: Object.keys(dto) }, ip,
+    });
+
+    return this.getMyProfile(userId);
+  }
+
+  async updateMyPhoto(userId: string, photoBase64: string, ip?: string) {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+
+    const buffer = Buffer.from(stripDataUriPrefix(photoBase64), 'base64');
+    if (buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46) {
+      throw new ConflictException('Envie uma imagem (JPEG ou PNG) — PDF não é aceito para foto de perfil.');
+    }
+    const mime = detectImageMime(buffer);
+    const photoUpdatedAt = new Date();
+    await this.passageirosRepository.update(passageiro.id, {
+      profilePhotoUrl: `data:${mime};base64,${stripDataUriPrefix(photoBase64)}`,
+      photoUpdatedAt,
+    });
+    void this.auditLogsService.log({
+      tenantId: passageiro.tenantId, userId, action: 'FOTO_PERFIL_ATUALIZADA', resource: 'passageiro', resourceId: passageiro.id,
+      metadata: { descricao: `${passageiro.name} atualizou a foto de perfil`, tamanhoBytes: buffer.length }, ip,
+    });
+    return { profilePhotoUrl: `data:${mime};base64,${stripDataUriPrefix(photoBase64)}`, photoUpdatedAt, sizeBytes: buffer.length };
+  }
+
+  async deleteMyPhoto(userId: string, ip?: string): Promise<void> {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    await this.passageirosRepository.update(passageiro.id, { profilePhotoUrl: null as any, photoUpdatedAt: null });
+    void this.auditLogsService.log({
+      tenantId: passageiro.tenantId, userId, action: 'FOTO_PERFIL_REMOVIDA', resource: 'passageiro', resourceId: passageiro.id,
+      metadata: { descricao: `${passageiro.name} removeu a foto de perfil` }, ip,
+    });
+  }
+
   // Carrinhos de motoristas próximos na Home do app (decorativo, não é
   // despacho) — reaproveita a MESMA fonte de dados que o DispatchService já
   // usa pra achar candidatos reais (TrackingService.getDriverPositions +
@@ -212,5 +321,152 @@ export class PassageirosService {
       if (recentes.length >= limit) break;
     }
     return recentes;
+  }
+
+  // ─── "Meu Perfil" — Minha Jornada / Sua Avaliação (BR-PERFIL-001) ─────────
+  // Tudo agregado ao vivo (mesma filosofia do dashboard-corporativo/liquidação
+  // — sem snapshot persistido). "Cidade" é a do próprio tenant do passageiro:
+  // Passageiro pertence a UM tenant só (isolamento total por tenant_id), então
+  // "cidades visitadas" não existe na arquitetura atual — mostramos a cidade
+  // real da operação em vez de um contador que nunca passaria de 1.
+  async getMyStats(userId: string) {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+
+    const [{ km }, ratingsCount, tenant] = await Promise.all([
+      this.corridasRepository
+        .createQueryBuilder('c')
+        .select('COALESCE(SUM(c.distancia_km), 0)', 'km')
+        .where('c.passageiro_id = :id', { id: passageiro.id })
+        .andWhere('c.status = :status', { status: CorridaStatus.FINALIZADA })
+        .getRawOne<{ km: string }>(),
+      this.ratingsRepository.count({ where: { toUserId: userId, target: RatingTarget.PASSENGER } }),
+      this.tenantsRepository.findOne({ where: { id: passageiro.tenantId } }),
+    ]);
+
+    return {
+      totalRides: passageiro.totalRides,
+      kmPercorridos: Number(km) || 0,
+      cidade: tenant?.city ?? null,
+      memberSince: passageiro.createdAt,
+      rating: Number(passageiro.rating) || 0,
+      ratingsCount,
+    };
+  }
+
+  // ─── "Meu Perfil" — troca de telefone/e-mail (BR-PERFIL-004/005) ──────────
+  // Sem infraestrutura de SMS na plataforma: o código de confirmação vai por
+  // e-mail (EmailService/Resend, mesmo motor do reset de senha). Pro
+  // telefone, o código vai ao e-mail JÁ cadastrado (prova posse da conta
+  // logada); pro e-mail, ao e-mail NOVO (prova posse do e-mail reivindicado).
+  // Nada é gravado na coluna definitiva antes da confirmação.
+
+  async requestPhoneChange(userId: string, dto: RequestPhoneChangeDto, ip?: string): Promise<{ sentTo: string }> {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    if (!passageiro.email) throw new BadRequestException('Cadastre um e-mail antes de trocar o telefone.');
+
+    const codigo = generateOtp();
+    await this.passageirosRepository.update(passageiro.id, {
+      pendingPhone: dto.newPhone,
+      phoneOtpHash: hashOtp(codigo),
+      phoneOtpExpiresAt: new Date(Date.now() + OTP_TTL_MS),
+    });
+    void this.emailService.otpVerificacao(passageiro.email, passageiro.name, codigo, 'trocar o telefone da sua conta');
+    void this.auditLogsService.log({
+      tenantId: passageiro.tenantId, userId, action: 'TELEFONE_TROCA_SOLICITADA', resource: 'passageiro', resourceId: passageiro.id,
+      metadata: { descricao: `${passageiro.name} solicitou troca de telefone` }, ip,
+    });
+    return { sentTo: passageiro.email };
+  }
+
+  async confirmPhoneChange(userId: string, dto: ConfirmOtpDto, ip?: string) {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    if (!passageiro.pendingPhone || !passageiro.phoneOtpHash || !passageiro.phoneOtpExpiresAt) {
+      throw new BadRequestException('Nenhuma troca de telefone pendente.');
+    }
+    if (passageiro.phoneOtpExpiresAt < new Date()) {
+      await this.passageirosRepository.update(passageiro.id, { pendingPhone: null, phoneOtpHash: null, phoneOtpExpiresAt: null });
+      throw new BadRequestException('Código expirado. Solicite um novo.');
+    }
+    if (hashOtp(dto.code) !== passageiro.phoneOtpHash) throw new BadRequestException('Código inválido.');
+
+    await this.passageirosRepository.update(passageiro.id, {
+      phone: passageiro.pendingPhone,
+      pendingPhone: null, phoneOtpHash: null, phoneOtpExpiresAt: null,
+    });
+    void this.auditLogsService.log({
+      tenantId: passageiro.tenantId, userId, action: 'TELEFONE_ATUALIZADO', resource: 'passageiro', resourceId: passageiro.id,
+      metadata: { descricao: `${passageiro.name} confirmou troca de telefone` }, ip,
+    });
+    return this.getMyProfile(userId);
+  }
+
+  async requestEmailChange(userId: string, dto: RequestEmailChangeDto, ip?: string): Promise<{ sentTo: string }> {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    if (dto.newEmail === passageiro.email) throw new BadRequestException('Este já é o seu e-mail atual.');
+
+    const emailEmUso = await this.passageirosRepository.findOne({ where: { email: dto.newEmail } });
+    if (emailEmUso) throw new ConflictException('E-mail já cadastrado');
+    const userEmailEmUso = await this.usersService.findByEmail(dto.newEmail);
+    if (userEmailEmUso) throw new ConflictException('E-mail já cadastrado');
+
+    const codigo = generateOtp();
+    await this.passageirosRepository.update(passageiro.id, {
+      pendingEmail: dto.newEmail,
+      emailOtpHash: hashOtp(codigo),
+      emailOtpExpiresAt: new Date(Date.now() + OTP_TTL_MS),
+    });
+    void this.emailService.otpVerificacao(dto.newEmail, passageiro.name, codigo, 'confirmar este e-mail como o novo e-mail da sua conta');
+    void this.auditLogsService.log({
+      tenantId: passageiro.tenantId, userId, action: 'EMAIL_TROCA_SOLICITADA', resource: 'passageiro', resourceId: passageiro.id,
+      metadata: { descricao: `${passageiro.name} solicitou troca de e-mail` }, ip,
+    });
+    return { sentTo: dto.newEmail };
+  }
+
+  async confirmEmailChange(userId: string, dto: ConfirmOtpDto, ip?: string) {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    if (!passageiro.pendingEmail || !passageiro.emailOtpHash || !passageiro.emailOtpExpiresAt) {
+      throw new BadRequestException('Nenhuma troca de e-mail pendente.');
+    }
+    if (passageiro.emailOtpExpiresAt < new Date()) {
+      await this.passageirosRepository.update(passageiro.id, { pendingEmail: null, emailOtpHash: null, emailOtpExpiresAt: null });
+      throw new BadRequestException('Código expirado. Solicite um novo.');
+    }
+    if (hashOtp(dto.code) !== passageiro.emailOtpHash) throw new BadRequestException('Código inválido.');
+
+    const novoEmail = passageiro.pendingEmail;
+    await this.passageirosRepository.update(passageiro.id, {
+      email: novoEmail,
+      pendingEmail: null, emailOtpHash: null, emailOtpExpiresAt: null,
+    });
+    // Sincroniza com `users` — login usa users.email, não passageiros.email
+    // (mesmo motivo já documentado em updateMyProfile acima).
+    await this.usersService.update(userId, { email: novoEmail });
+    void this.auditLogsService.log({
+      tenantId: passageiro.tenantId, userId, action: 'EMAIL_ATUALIZADO', resource: 'passageiro', resourceId: passageiro.id,
+      metadata: { descricao: `${passageiro.name} confirmou troca de e-mail` }, ip,
+    });
+    return this.getMyProfile(userId);
+  }
+
+  // ─── "Meu Perfil" — Privacidade e Dados / "Solicitar Dados" ────────────────
+  // Self-service sobre o mesmo motor de LGPD usado por "Excluir Conta" —
+  // ver LgpdService.createRequest (genérico, sem controller próprio de
+  // consulta/gestão exposto ao passageiro, só criação).
+  async requestMyData(userId: string, ip?: string) {
+    const passageiro = await this.passageirosRepository.findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    return this.lgpdService.createRequest({
+      userId,
+      tenantId: passageiro.tenantId,
+      requestType: LgpdRequestType.ACESSO,
+      description: 'Solicitação de acesso aos dados via "Meu Perfil" (app passageiro)',
+      ip,
+    });
   }
 }

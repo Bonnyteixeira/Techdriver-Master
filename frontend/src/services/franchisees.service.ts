@@ -288,6 +288,13 @@ export async function testGoogleMapsApis(apiKey: string): Promise<GoogleMapsApiC
   return data.data;
 }
 
+// Clima (OpenWeatherMap) — Plataforma & Integrações → Clima. Consumido pelo
+// WeatherService da Central de Inteligência Urbana.
+export async function testWeatherKey(apiKey: string): Promise<{ valid: boolean; message: string }> {
+  const { data } = await api.post('/master/integrations/weather/test', { apiKey });
+  return data.data;
+}
+
 export async function testGatewayKey(provider: string, apiKey: string, ambiente: string): Promise<{ valid: boolean; message: string }> {
   const { data } = await api.post('/master/integrations/gateway/test', { provider, apiKey, ambiente });
   return data.data;

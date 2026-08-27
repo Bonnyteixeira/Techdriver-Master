@@ -1,23 +1,27 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
-import { aboutService, AboutPolicy } from './services/about.service';
+import { useAuth } from '@core/auth/AuthContext';
+import { createAboutService, AboutPolicy } from './about.service';
 
 // Leitura de um termo/política vigente (Termos de Uso, Política de
-// Privacidade, Política de Segurança, LGPD...). O conteúdo vem de
+// Privacidade, Política de Segurança, LGPD...) — compartilhada entre
+// motorista e passageiro (ver AboutScreen.tsx). O conteúdo vem de
 // juridico_documentos, administrado no Painel Master em Jurídico & Contratos
 // → Termos e Políticas — nada é fixo no app (BR-ABOUT-005).
 export default function LegalDocumentScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { id, titulo } = route.params ?? {};
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
+  const { user } = useAuth();
+  const aboutService = useMemo(() => createAboutService(user?.role === 'driver' ? 'motoristas' : 'passengers'), [user?.role]);
 
   const [doc, setDoc] = useState<AboutPolicy | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,7 +35,7 @@ export default function LegalDocumentScreen() {
     } catch {
       setFailed(true);
     }
-  }, [id]);
+  }, [id, aboutService]);
 
   useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
 
@@ -95,7 +99,8 @@ function formatDate(value: string): string {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 32 },
@@ -106,7 +111,7 @@ function createStyles(c: ThemeColors) {
     },
     body: { fontSize: 14, color: c.authTextSecondary, lineHeight: 23 },
     centerBox: { paddingVertical: 60, alignItems: 'center', paddingHorizontal: 30 },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, textAlign: 'center', marginBottom: 6 },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, textAlign: 'center', marginBottom: 6 },
     stateBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center', lineHeight: 20 },
   });
 }

@@ -5,7 +5,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import Svg, { Circle } from 'react-native-svg';
 import { Fingerprint, ScanFace, Check, X as XIcon } from 'lucide-react-native';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
 import { biometrics, BiometricIconType } from '@core/security/biometrics';
 
@@ -38,8 +38,8 @@ const ARC_CIRCUMFERENCE = 2 * Math.PI * ARC_RADIUS;
 // câmera for negada, o círculo cai pro ícone estático e a autenticação real
 // continua funcionando normalmente.
 export default function BiometricScanScreen({ visible, onSuccess, onCancel }: BiometricScanScreenProps) {
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   useHideStatusBarOnVisible(visible);
 
   const [status, setStatus] = useState<ScanStatus>('scanning');
@@ -216,7 +216,8 @@ export default function BiometricScanScreen({ visible, onSuccess, onCancel }: Bi
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   const bracketSize = 26;
   const bracketThickness = 3;
   return StyleSheet.create({
@@ -241,7 +242,7 @@ function createStyles(c: ThemeColors) {
     bracketTR: { top: 0, right: 0, borderTopWidth: bracketThickness, borderRightWidth: bracketThickness, borderTopRightRadius: 10 },
     bracketBL: { bottom: 0, left: 0, borderBottomWidth: bracketThickness, borderLeftWidth: bracketThickness, borderBottomLeftRadius: 10 },
     bracketBR: { bottom: 0, right: 0, borderBottomWidth: bracketThickness, borderRightWidth: bracketThickness, borderBottomRightRadius: 10 },
-    title: { fontSize: 20, fontWeight: '800', color: c.text, textAlign: 'center', marginBottom: 8, letterSpacing: -0.2 },
+    title: { fontSize: 20, fontWeight: '800', color: textColor, textAlign: 'center', marginBottom: 8, letterSpacing: -0.2 },
     subtitle: { fontSize: 13.5, color: c.authTextSecondary, textAlign: 'center', lineHeight: 20, maxWidth: 300 },
     bottomBlock: { paddingHorizontal: 24, paddingBottom: 28, paddingTop: 12, gap: 12 },
     primaryBtn: {

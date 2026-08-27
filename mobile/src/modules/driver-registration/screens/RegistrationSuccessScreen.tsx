@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRoute } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { authService } from '@core/auth/auth.service';
@@ -15,7 +15,9 @@ const STATUS_LABEL: Record<string, string> = {
   ATIVO: 'Cadastro aprovado',
 };
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     wrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingBottom: 32, paddingTop: LOGO_SAFE_TOP },
@@ -33,13 +35,13 @@ function createStyles(c: ThemeColors) {
       shadowOpacity: 0.45, shadowRadius: 16, elevation: 10,
     },
     checkIcon: { fontSize: 38, color: c.black, fontWeight: '900', lineHeight: 44 },
-    title: { fontSize: 28, fontWeight: '700', color: c.text, marginBottom: 12, textAlign: 'center' },
+    title: { fontSize: 28, fontWeight: '700', color: textColor, marginBottom: 12, textAlign: 'center' },
     body: { fontSize: 15, color: c.authTextSecondary, textAlign: 'center', lineHeight: 23, marginBottom: 12 },
     statusPill: {
       backgroundColor: c.turquoise + '18', borderRadius: 999,
       paddingVertical: 8, paddingHorizontal: 18, marginBottom: 32,
     },
-    statusText: { color: c.turquoise, fontSize: 14, fontWeight: '700' },
+    statusText: { color: accentText, fontSize: 14, fontWeight: '700' },
     btnPrimary: {
       backgroundColor: c.turquoise, borderRadius: 14,
       paddingVertical: 11, alignItems: 'center', alignSelf: 'stretch',
@@ -52,7 +54,8 @@ function createStyles(c: ThemeColors) {
 
 export default function RegistrationSuccessScreen() {
   const route = useRoute<any>();
-  const styles = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const { refreshUser, setBiometricEnabledLocal } = useAuth();
   const [confirming, setConfirming] = useState(false);
 

@@ -29,14 +29,14 @@ function createStyles(c: ThemeColors) {
       flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center',
       borderWidth: 1, borderColor: c.turquoise,
     },
-    actionBtnText: { color: c.turquoise, fontSize: 13, fontWeight: '600' },
+    actionBtnText: { color: c.turquoiseText, fontSize: 13, fontWeight: '600' },
     removeBtn: { borderColor: c.error },
     removeBtnText: { color: c.error, fontSize: 13, fontWeight: '600' },
     statusBadge: {
       alignSelf: 'flex-start', backgroundColor: c.turquoise + '18',
       borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10, marginTop: 8,
     },
-    statusText: { fontSize: 11, color: c.turquoise, fontWeight: '700' },
+    statusText: { fontSize: 11, color: c.turquoiseText, fontWeight: '700' },
   });
 }
 

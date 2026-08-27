@@ -1,10 +1,11 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Geofence, GeofenceStatus } from './entities/geofence.entity';
+import { Geofence, GeofenceStatus, GeofenceCategoriaUrbana } from './entities/geofence.entity';
 import { CreateGeofenceDto, UpdateGeofenceDto } from './dto/geofence.dto';
 import { CitiesService } from '../cities/cities.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { EventsGateway } from '../events/events.gateway';
 import { ADMIN_ROLES } from '../roles/roles.enum';
 
 type CurrentUser = { role: string; tenantId?: string | null };
@@ -15,7 +16,18 @@ export class GeofencesService {
     @InjectRepository(Geofence) private readonly repo: Repository<Geofence>,
     private readonly citiesService: CitiesService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly eventsGateway: EventsGateway,
   ) {}
+
+  // Só cercas categorizadas pela Central de Inteligência Urbana notificam em tempo
+  // real (Zonas Urbanas/Áreas Operacionais) — cerca de despacho tradicional
+  // (categoriaUrbana null) nunca emitiu nada antes disso e continua não emitindo.
+  private notifyUrbanChange(g: Geofence) {
+    if (!g.categoriaUrbana) return;
+    const payload = { resource: 'geofence', id: g.id, categoriaUrbana: g.categoriaUrbana };
+    if (g.tenantId) this.eventsGateway.broadcastToTenant(g.tenantId, 'urban.updated', payload);
+    else this.eventsGateway.broadcastGlobal('urban.updated', payload);
+  }
 
   private audit(tenantId: string | null, userId: string | undefined, action: string, resourceId: string) {
     return this.auditLogsService.log({ tenantId: tenantId ?? undefined, userId, action, resource: 'geofence', resourceId });
@@ -55,10 +67,11 @@ export class GeofencesService {
   // Matriz filtrando por uma franquia específica) = só as próprias cercas + as de
   // rede (tenant_id NULL). Franquia nunca enxerga cercas de outra franquia mesmo
   // manipulando o query param — tenantId é sempre travado no próprio token.
-  async list(user: CurrentUser, tenantIdParam?: string): Promise<any[]> {
+  async list(user: CurrentUser, tenantIdParam?: string, categoriaUrbana?: GeofenceCategoriaUrbana): Promise<any[]> {
     const scopedTenantId = ADMIN_ROLES.includes(user.role as any) ? tenantIdParam : (user.tenantId ?? undefined);
     const q = this.repo.createQueryBuilder('g').orderBy('g.created_at', 'DESC');
     if (scopedTenantId) q.where('g.tenant_id IS NULL OR g.tenant_id = :tenantId', { tenantId: scopedTenantId });
+    if (categoriaUrbana) q.andWhere('g.categoria_urbana = :categoriaUrbana', { categoriaUrbana });
     const rows = await q.getMany();
     return this.enrich(rows);
   }
@@ -83,6 +96,7 @@ export class GeofencesService {
     const tenantId = user.tenantId ?? null;
     const novo = await this.repo.save(this.repo.create({ ...campos, tenantId, status: dto.status ?? GeofenceStatus.ATIVA }));
     await this.audit(tenantId, userId, 'GEOFENCE_CRIACAO', novo.id);
+    this.notifyUrbanChange(novo);
     const [enriched] = await this.enrich([novo]);
     return enriched;
   }
@@ -96,6 +110,7 @@ export class GeofencesService {
     const { cidadeNome: _cidadeNome, tenantId: _tenantIdIgnorado, ...campos } = dto;
     await this.repo.update(id, campos);
     await this.audit(g.tenantId, userId, 'GEOFENCE_EDICAO', id);
+    this.notifyUrbanChange({ ...g, ...campos } as Geofence);
     return this.get(id);
   }
 
@@ -117,6 +132,7 @@ export class GeofencesService {
     const status = g.status === GeofenceStatus.ATIVA ? GeofenceStatus.INATIVA : GeofenceStatus.ATIVA;
     await this.repo.update(id, { status });
     await this.audit(g.tenantId, userId, `GEOFENCE_${status === GeofenceStatus.ATIVA ? 'ATIVACAO' : 'DESATIVACAO'}`, id);
+    this.notifyUrbanChange({ ...g, status });
     return this.get(id);
   }
 
@@ -126,5 +142,6 @@ export class GeofencesService {
     this.assertCanWrite(g, user);
     await this.repo.delete(id);
     await this.audit(g.tenantId, userId, 'GEOFENCE_EXCLUSAO', id);
+    this.notifyUrbanChange(g);
   }
 }

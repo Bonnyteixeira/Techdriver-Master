@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, ActivityIndicator,
   KeyboardAvoidingView, Platform, Alert, Image, RefreshControl,
@@ -8,7 +8,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { File } from 'expo-file-system';
 import { Camera, Video as VideoIcon, X, CheckCircle2, FileWarning } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import {
@@ -24,8 +24,8 @@ const PRIORIDADES: ('BAIXA' | 'MEDIA' | 'ALTA')[] = ['BAIXA', 'MEDIA', 'ALTA'];
 
 export default function ComplaintsScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
 
   const [categorias, setCategorias] = useState<ComplaintCategory[]>([]);
   const [minhas, setMinhas] = useState<Complaint[]>([]);
@@ -237,7 +237,9 @@ export default function ComplaintsScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -247,7 +249,7 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.turquoise + '14', borderWidth: 1, borderColor: c.turquoise + '40',
       borderRadius: 14, padding: 14, marginBottom: 6,
     },
-    infoText: { fontSize: 12, color: c.text, lineHeight: 18 },
+    infoText: { fontSize: 12, color: textColor, lineHeight: 18 },
 
     sectionLabel: {
       fontSize: 11, fontWeight: '700', color: c.authTextSecondary,
@@ -265,11 +267,11 @@ function createStyles(c: ThemeColors) {
 
     input: {
       backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
-      borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: c.text,
+      borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: textColor,
     },
     textarea: {
       backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
-      borderRadius: 14, padding: 14, fontSize: 14, color: c.text, minHeight: 120, textAlignVertical: 'top',
+      borderRadius: 14, padding: 14, fontSize: 14, color: textColor, minHeight: 120, textAlignVertical: 'top',
     },
 
     attachRow: { flexDirection: 'row', gap: 10 },
@@ -278,7 +280,7 @@ function createStyles(c: ThemeColors) {
       borderWidth: 1, borderColor: c.authBorder, backgroundColor: c.authSurface + 'CC',
       borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12,
     },
-    attachBtnText: { fontSize: 13, fontWeight: '700', color: c.turquoise },
+    attachBtnText: { fontSize: 13, fontWeight: '700', color: accentText },
 
     thumbRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
     thumbWrap: { position: 'relative' },
@@ -293,7 +295,7 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
       borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10,
     },
-    videoRowText: { flex: 1, fontSize: 12, color: c.text },
+    videoRowText: { flex: 1, fontSize: 12, color: textColor },
 
     primaryBtn: { backgroundColor: c.turquoise, borderRadius: 14, paddingVertical: 15, alignItems: 'center', marginTop: 26 },
     primaryBtnDisabled: { opacity: 0.5 },
@@ -307,15 +309,15 @@ function createStyles(c: ThemeColors) {
       borderRadius: 14, padding: 14, marginBottom: 10,
     },
     cardHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    cardProtocolo: { fontSize: 12, fontWeight: '700', color: c.turquoise },
+    cardProtocolo: { fontSize: 12, fontWeight: '700', color: accentText },
     statusBadge: { backgroundColor: c.authBorder, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
-    statusBadgeText: { fontSize: 10, fontWeight: '700', color: c.text },
+    statusBadgeText: { fontSize: 10, fontWeight: '700', color: textColor },
     cardCategoria: { fontSize: 11, color: c.authTextSecondary, marginTop: 6 },
-    cardAssunto: { fontSize: 14, fontWeight: '600', color: c.text, marginTop: 2 },
+    cardAssunto: { fontSize: 14, fontWeight: '600', color: textColor, marginTop: 2 },
     cardData: { fontSize: 11, color: c.authTextSecondary, marginTop: 6 },
 
     sentWrap: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 100 },
-    sentTitle: { fontSize: 18, fontWeight: '800', color: c.text, marginTop: 18, textAlign: 'center', paddingHorizontal: 20 },
-    sentProtocolo: { fontSize: 14, fontWeight: '700', color: c.turquoise, marginTop: 10 },
+    sentTitle: { fontSize: 18, fontWeight: '800', color: textColor, marginTop: 18, textAlign: 'center', paddingHorizontal: 20 },
+    sentProtocolo: { fontSize: 14, fontWeight: '700', color: accentText, marginTop: 10 },
   });
 }

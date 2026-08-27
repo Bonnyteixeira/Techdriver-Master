@@ -11,7 +11,7 @@ import { File } from 'expo-file-system';
 import {
   Camera, Image as ImageIcon, FileText, X, CheckCircle2, Inbox, User, Phone, Mail, ChevronRight, ArrowRight,
 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { Routes } from '@navigation/routes';
@@ -37,8 +37,11 @@ export default function ComplaintsScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { user } = useAuth();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
+  // Gold: fundo real (ScreenBackground) é claro/creme — "turquoise" usado
+  // como cor de TEXTO (status do ticket) fica ilegível ali sem isto.
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
 
   const [phase, setPhase] = useState<Phase>('form');
   const [categorias, setCategorias] = useState<ComplaintCategory[]>([]);
@@ -323,7 +326,7 @@ export default function ComplaintsScreen() {
                 ) : (
                   minhas.map((c) => {
                     const colorKey = STATUS_COLOR_KEY[c.status];
-                    const statusColor = colors[colorKey];
+                    const statusColor = colorKey === 'turquoise' ? accentText : colors[colorKey];
                     return (
                       <TouchableOpacity
                         key={c.id}
@@ -356,7 +359,9 @@ export default function ComplaintsScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -375,7 +380,7 @@ function createStyles(c: ThemeColors) {
     },
     catCardSelected: { borderColor: c.turquoise, backgroundColor: c.turquoise + '10' },
     catLabel: { fontSize: 12, fontWeight: '600', color: c.authTextSecondary, textAlign: 'center' },
-    catLabelSelected: { color: c.turquoise },
+    catLabelSelected: { color: accentText },
 
     rideOption: {
       backgroundColor: c.authSurface + 'CC', borderRadius: 12, borderWidth: 1.5, borderColor: c.authBorder,
@@ -383,7 +388,7 @@ function createStyles(c: ThemeColors) {
     },
     rideOptionSelected: { borderColor: c.turquoise, backgroundColor: c.turquoise + '10' },
     rideOptionText: { fontSize: 12.5, fontWeight: '600', color: c.authTextSecondary },
-    rideOptionTextSelected: { color: c.turquoise },
+    rideOptionTextSelected: { color: accentText },
 
     rideCard: {
       backgroundColor: c.authSurface + 'CC', borderRadius: 14, borderWidth: 1.5, borderColor: c.authBorder,
@@ -391,14 +396,14 @@ function createStyles(c: ThemeColors) {
     },
     rideDate: { fontSize: 10.5, color: c.authPlaceholder, marginBottom: 6, fontWeight: '600' },
     rideRouteRow: { flexDirection: 'row', alignItems: 'center' },
-    rideRoute: { fontSize: 12.5, color: c.text, fontWeight: '600', flexShrink: 1 },
-    rideValue: { fontSize: 13, fontWeight: '700', color: c.text, marginTop: 6 },
+    rideRoute: { fontSize: 12.5, color: textColor, fontWeight: '600', flexShrink: 1 },
+    rideValue: { fontSize: 13, fontWeight: '700', color: textColor, marginTop: 6 },
 
     textarea: {
       backgroundColor: c.authSurface + 'CC',
       borderWidth: 1, borderColor: c.authBorder,
       borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14,
-      fontSize: 14, color: c.text, minHeight: 130, lineHeight: 21,
+      fontSize: 14, color: textColor, minHeight: 130, lineHeight: 21,
     },
     textareaError: { borderColor: c.error },
     charRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
@@ -411,7 +416,7 @@ function createStyles(c: ThemeColors) {
       borderWidth: 1, borderColor: c.authBorder, backgroundColor: c.authSurface + 'CC',
       borderRadius: 12, paddingVertical: 12,
     },
-    attachBtnText: { fontSize: 12.5, fontWeight: '700', color: c.turquoise },
+    attachBtnText: { fontSize: 12.5, fontWeight: '700', color: accentText },
 
     anexosWrap: { gap: 8, marginTop: 12 },
     anexoChip: {
@@ -420,14 +425,14 @@ function createStyles(c: ThemeColors) {
       borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8,
     },
     anexoThumb: { width: 28, height: 28, borderRadius: 6, backgroundColor: c.authBg },
-    anexoNome: { flex: 1, fontSize: 12, color: c.text },
+    anexoNome: { flex: 1, fontSize: 12, color: textColor },
 
     contactCard: {
       backgroundColor: c.authSurface + 'A8', borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
       padding: 14, gap: 10,
     },
     contactRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    contactText: { fontSize: 13, color: c.text, fontWeight: '500' },
+    contactText: { fontSize: 13, color: textColor, fontWeight: '500' },
 
     submitBtn: {
       backgroundColor: c.turquoise, borderRadius: 14,
@@ -447,10 +452,10 @@ function createStyles(c: ThemeColors) {
       borderRadius: 14, padding: 14, marginBottom: 10,
     },
     ticketTopRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    ticketProtocolo: { fontSize: 12, fontWeight: '700', color: c.turquoise, marginRight: 4 },
+    ticketProtocolo: { fontSize: 12, fontWeight: '700', color: accentText, marginRight: 4 },
     statusDot: { width: 6, height: 6, borderRadius: 3 },
     ticketStatus: { fontSize: 10.5, fontWeight: '700', textTransform: 'uppercase' },
-    ticketSubject: { fontSize: 14, fontWeight: '600', color: c.text, marginTop: 4 },
+    ticketSubject: { fontSize: 14, fontWeight: '600', color: textColor, marginTop: 4 },
     ticketDate: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
 
     doneWrap: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 60 },
@@ -459,10 +464,10 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.success + '20', borderWidth: 2, borderColor: c.success + '40',
       alignItems: 'center', justifyContent: 'center', marginBottom: 22,
     },
-    doneTitle: { fontSize: 19, fontWeight: '800', color: c.text, marginBottom: 12, textAlign: 'center' },
+    doneTitle: { fontSize: 19, fontWeight: '800', color: textColor, marginBottom: 12, textAlign: 'center' },
     doneSub: { fontSize: 13.5, color: c.authTextSecondary, textAlign: 'center', lineHeight: 20, marginBottom: 18, paddingHorizontal: 8 },
     doneProtocol: {
-      fontSize: 14, color: c.turquoise, fontWeight: '700',
+      fontSize: 14, color: accentText, fontWeight: '700',
       backgroundColor: c.turquoise + '14',
       paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12, marginBottom: 32,
     },
@@ -475,7 +480,7 @@ function createStyles(c: ThemeColors) {
       alignSelf: 'stretch', borderRadius: 14, borderWidth: 1.5, borderColor: c.authBorder,
       paddingVertical: 15, alignItems: 'center',
     },
-    secondaryBtnText: { fontSize: 14, fontWeight: '700', color: c.text },
+    secondaryBtnText: { fontSize: 14, fontWeight: '700', color: textColor },
     newComplaintLink: { fontSize: 13, color: c.authTextSecondary, textDecorationLine: 'underline' },
   });
 }

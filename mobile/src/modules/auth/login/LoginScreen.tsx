@@ -64,7 +64,7 @@ function createStyles(c: ThemeColors) {
     // fazia o "Esqueci minha senha" sumir por completo. Largura fixa em
     // pixel elimina a ambiguidade — sem flex nenhum disputando espaço.
     checkboxShrink: { width: 168 },
-    forgot: { color: c.turquoise, fontWeight: '600', fontSize: 11.5, flexShrink: 0, flexGrow: 0 },
+    forgot: { color: c.turquoiseText, fontWeight: '600', fontSize: 11.5, flexShrink: 0, flexGrow: 0 },
 
     // Botão + rodapé — posição fixa, desacoplada do bloco de cima.
     bottomBlock: { position: 'absolute', left: 20, right: 20, bottom: 60 },
@@ -96,6 +96,9 @@ export default function LoginScreen() {
   const { width, height } = useWindowDimensions();
   const { theme, assets, colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+  // Gold: fundo real (assets.login) é claro/creme — link dourado fica
+  // ilegível ali (mesmo raciocínio do ScreenBackground.tsx).
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoise;
 
   const [form, setForm] = useState<LoginForm>({ email: '', password: '' });
   const [errors, setErrors] = useState<Partial<LoginForm>>({});
@@ -179,7 +182,7 @@ export default function LoginScreen() {
                 </Checkbox>
               </View>
               <TouchableOpacity onPress={() => navigation.navigate(Routes.FORGOT_PASSWORD)}>
-                <Text style={styles.forgot}>Esqueci minha senha</Text>
+                <Text style={[styles.forgot, { color: accentText }]}>Esqueci minha senha</Text>
               </TouchableOpacity>
             </View>
           </View>

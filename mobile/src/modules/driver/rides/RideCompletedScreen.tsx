@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 
 // ─── Ride data (mirrors DriverRideActiveScreen mock) ─────────────────────────
@@ -31,8 +31,11 @@ const TODAY = { trips: 4, km: '16,8', earned: fmt(NET + 38.24) };
 // ─── Screen ──────────────────────────────────────────────────────────────────
 export default function DriverRideCompletedScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  // Gold: container é authBg (claro/creme), sem ScreenBackground — texto
+  // dourado fica ilegível ali.
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
 
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
@@ -150,7 +153,7 @@ export default function DriverRideCompletedScreen() {
             </View>
             <View style={s.statSep} />
             <View style={s.statItem}>
-              <Text style={[s.statValue, { color: colors.turquoise }]}>{fmt(NET)}</Text>
+              <Text style={[s.statValue, { color: accentText }]}>{fmt(NET)}</Text>
               <Text style={s.statLabel}>Ganho</Text>
             </View>
           </View>
@@ -197,7 +200,7 @@ export default function DriverRideCompletedScreen() {
             </View>
             <View style={s.todaySep} />
             <View style={s.todayItem}>
-              <Text style={[s.todayValue, { color: colors.turquoise }]}>{TODAY.earned}</Text>
+              <Text style={[s.todayValue, { color: accentText }]}>{TODAY.earned}</Text>
               <Text style={s.todayLabel}>Ganhos</Text>
             </View>
           </View>
@@ -220,7 +223,10 @@ export default function DriverRideCompletedScreen() {
 }
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
-function createStyles(colors: ThemeColors) {
+function createStyles(colors: ThemeColors, theme: ThemeMode) {
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
+  const accentStar = theme === 'gold' ? colors.authText : colors.starGoldText;
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.authBg },
   scroll: { padding: 20, paddingBottom: 40 },
@@ -234,8 +240,8 @@ function createStyles(colors: ThemeColors) {
     shadowColor: colors.success, shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.5, shadowRadius: 16, elevation: 12,
   },
-  heroCheck: { fontSize: 36, color: colors.text, fontWeight: '900' },
-  heroTitle: { fontSize: 24, fontWeight: '800', color: colors.text, marginBottom: 6 },
+  heroCheck: { fontSize: 36, color: textColor, fontWeight: '900' },
+  heroTitle: { fontSize: 24, fontWeight: '800', color: textColor, marginBottom: 6 },
   heroSub: { fontSize: 14, color: colors.authTextSecondary },
 
   card: {
@@ -251,11 +257,11 @@ function createStyles(colors: ThemeColors) {
   // Earnings
   earningsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   earningsLabel: { fontSize: 14, color: colors.authTextSecondary },
-  earningsValue: { fontSize: 14, fontWeight: '600', color: colors.text },
+  earningsValue: { fontSize: 14, fontWeight: '600', color: textColor },
   earningsDivider: { height: 1, backgroundColor: colors.authBorder, marginVertical: 10 },
   netRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  netLabel: { fontSize: 16, fontWeight: '700', color: colors.text },
-  netValue: { fontSize: 28, fontWeight: '800', color: colors.turquoise },
+  netLabel: { fontSize: 16, fontWeight: '700', color: textColor },
+  netValue: { fontSize: 28, fontWeight: '800', color: accentText },
   creditRow: { flexDirection: 'row', alignItems: 'center' },
   creditDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success, marginRight: 8, flexShrink: 0 },
   creditText: { fontSize: 12, color: colors.authTextSecondary, flex: 1 },
@@ -268,17 +274,17 @@ function createStyles(colors: ThemeColors) {
     alignItems: 'center', justifyContent: 'center',
     marginRight: 12, flexShrink: 0,
   },
-  passengerAvatarText: { fontSize: 18, fontWeight: '700', color: colors.text },
-  passengerName: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: 3 },
+  passengerAvatarText: { fontSize: 18, fontWeight: '700', color: textColor },
+  passengerName: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 3 },
   passengerMeta: { flexDirection: 'row', alignItems: 'center' },
-  pStar: { fontSize: 12, color: colors.starGold },
+  pStar: { fontSize: 12, color: accentStar },
   pRating: { fontSize: 12, color: colors.authTextSecondary },
   catBadge: {
     backgroundColor: colors.turquoise + '18',
     borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4,
     borderWidth: 1, borderColor: colors.turquoise + '30',
   },
-  catText: { fontSize: 10, fontWeight: '700', color: colors.turquoise },
+  catText: { fontSize: 10, fontWeight: '700', color: accentText },
 
   divider: { height: 1, backgroundColor: colors.authBorder, marginBottom: 12 },
 
@@ -292,24 +298,24 @@ function createStyles(colors: ThemeColors) {
   dotBlue: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.pinOrigin, flexShrink: 0, marginTop: 3 },
   dotTurq: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.turquoise, flexShrink: 0, marginTop: 3 },
   routeLabel: { fontSize: 10, color: colors.authPlaceholder, marginBottom: 2 },
-  routeAddr: { fontSize: 13, fontWeight: '600', color: colors.text },
+  routeAddr: { fontSize: 13, fontWeight: '600', color: textColor },
 
   statsRow: { flexDirection: 'row', alignItems: 'center' },
   statItem: { flex: 1, alignItems: 'center' },
-  statValue: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: 3 },
+  statValue: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 3 },
   statLabel: { fontSize: 10, color: colors.authPlaceholder },
   statSep: { width: 1, height: 28, backgroundColor: colors.authBorder },
 
   // Rate passenger
-  ratingQuestion: { fontSize: 14, color: colors.text, marginBottom: 14 },
+  ratingQuestion: { fontSize: 14, color: textColor, marginBottom: 14 },
   starsRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 10 },
   starIcon: { fontSize: 36, color: colors.authBorder },
-  starIconFilled: { color: colors.starGold },
-  ratingDesc: { textAlign: 'center', fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 14 },
+  starIconFilled: { color: accentStar },
+  ratingDesc: { textAlign: 'center', fontSize: 14, fontWeight: '600', color: textColor, marginBottom: 14 },
   commentInput: {
     backgroundColor: colors.authBg, borderRadius: 12,
     borderWidth: 1, borderColor: colors.authBorder,
-    padding: 12, color: colors.text, fontSize: 14,
+    padding: 12, color: textColor, fontSize: 14,
     minHeight: 64,
   },
 
@@ -325,7 +331,7 @@ function createStyles(colors: ThemeColors) {
   },
   todayRow: { flexDirection: 'row', alignItems: 'center' },
   todayItem: { flex: 1, alignItems: 'center' },
-  todayValue: { fontSize: 16, fontWeight: '800', color: colors.text, marginBottom: 4 },
+  todayValue: { fontSize: 16, fontWeight: '800', color: textColor, marginBottom: 4 },
   todayLabel: { fontSize: 11, color: colors.authPlaceholder },
   todaySep: { width: 1, height: 32, backgroundColor: colors.authBorder },
 
@@ -353,7 +359,7 @@ function createStyles(colors: ThemeColors) {
     shadowOpacity: 0.5, shadowRadius: 16, elevation: 12,
   },
   submittedCheck: { fontSize: 40, color: colors.black, fontWeight: '900' },
-  submittedTitle: { fontSize: 22, fontWeight: '800', color: colors.text, marginBottom: 8 },
+  submittedTitle: { fontSize: 22, fontWeight: '800', color: textColor, marginBottom: 8 },
   submittedSub: { fontSize: 14, color: colors.authTextSecondary },
   });
 }

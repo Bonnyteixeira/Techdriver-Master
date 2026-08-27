@@ -34,6 +34,7 @@ import { MarketingModule } from './marketing/marketing.module';
 import { SecurityModule } from './security/security.module';
 import { DispatchModule } from './dispatch/dispatch.module';
 import { GeofencesModule } from './geofences/geofences.module';
+import { UrbanIntelligenceModule } from './urban-intelligence/urban-intelligence.module';
 import { HrModule } from './hr/hr.module';
 import { AccountingModule } from './accounting/accounting.module';
 import { ControladoriaModule } from './controladoria/controladoria.module';
@@ -189,6 +190,10 @@ import { QueueModule } from './queue/queue.module';
 
     // Cercas Geográficas — geofencing (polígono/círculo) configurável por formulário
     GeofencesModule,
+
+    // Central de Inteligência Urbana — dashboard urbano, pontos estratégicos, eventos
+    // urbanos, mobilidade/trânsito, clima; reusa Geofences/CorridasHeatmap/AiInsights
+    UrbanIntelligenceModule,
 
     // Recursos Humanos — departamentos, funções/cargos, funcionários (com provisionamento real de login)
     HrModule,

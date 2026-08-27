@@ -21,8 +21,8 @@ const LEVELS = [
   { min: 1, label: 'Muito fraca', color: 'error' as const },
   { min: 2, label: 'Fraca', color: 'error' as const },
   { min: 3, label: 'Razoável', color: 'warning' as const },
-  { min: 4, label: 'Forte', color: 'turquoise' as const },
-  { min: 5, label: 'Muito forte', color: 'turquoise' as const },
+  { min: 4, label: 'Forte', color: 'turquoiseText' as const },
+  { min: 5, label: 'Muito forte', color: 'turquoiseText' as const },
 ];
 
 // Etapa 06 do wizard de motorista — "Mostrar indicador visual de força da

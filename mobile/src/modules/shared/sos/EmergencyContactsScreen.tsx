@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Activi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Pencil, Trash2, Plus, X } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { createSosService, EmergencyContact, SosConfig } from './sos.service';
@@ -12,8 +12,8 @@ const FORM_VAZIO = { nome: '', parentesco: '', telefone: '' };
 
 export default function EmergencyContactsScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   const { user } = useAuth();
   const sosService = useMemo(() => createSosService(user?.role === 'driver' ? 'motoristas' : 'passengers'), [user?.role]);
 
@@ -141,7 +141,9 @@ export default function EmergencyContactsScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -153,7 +155,7 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
       borderRadius: 14, padding: 14, marginBottom: 10,
     },
-    nome: { fontSize: 14, fontWeight: '700', color: c.text },
+    nome: { fontSize: 14, fontWeight: '700', color: textColor },
     detalhe: { fontSize: 12, color: c.authTextSecondary, marginTop: 2 },
     iconBtn: { padding: 4 },
 
@@ -164,17 +166,17 @@ function createStyles(c: ThemeColors) {
       borderWidth: 1, borderColor: c.turquoise, borderStyle: 'dashed', borderRadius: 14,
       paddingVertical: 14, marginTop: 8,
     },
-    addBtnText: { fontSize: 14, fontWeight: '700', color: c.turquoise },
+    addBtnText: { fontSize: 14, fontWeight: '700', color: accentText },
 
     formCard: {
       backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
       borderRadius: 16, padding: 16, marginTop: 8, gap: 10,
     },
     formHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-    formTitle: { fontSize: 14, fontWeight: '700', color: c.text },
+    formTitle: { fontSize: 14, fontWeight: '700', color: textColor },
     input: {
       borderWidth: 1, borderColor: c.authBorder, borderRadius: 10,
-      paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: c.text,
+      paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: textColor,
     },
     saveBtn: { backgroundColor: c.turquoise, borderRadius: 12, paddingVertical: 12, alignItems: 'center', marginTop: 4 },
     saveBtnDisabled: { opacity: 0.5 },

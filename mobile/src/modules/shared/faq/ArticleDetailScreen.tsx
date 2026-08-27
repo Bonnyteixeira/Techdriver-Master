@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Heart, ThumbsUp, ThumbsDown, PlayCircle, Paperclip } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { createHelpService, HelpArticle } from './help.service';
@@ -11,8 +11,8 @@ import { createHelpService, HelpArticle } from './help.service';
 export default function ArticleDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   const id: string = route.params?.id;
   const { user } = useAuth();
   const helpService = useMemo(() => createHelpService(user?.role === 'driver' ? 'motoristas' : 'passengers'), [user?.role]);
@@ -141,14 +141,16 @@ export default function ArticleDetailScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
     centerBox: { paddingVertical: 60, alignItems: 'center' },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, textAlign: 'center' },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, textAlign: 'center' },
 
-    title: { fontSize: 20, fontWeight: '800', color: c.text, lineHeight: 27, marginBottom: 6 },
+    title: { fontSize: 20, fontWeight: '800', color: textColor, lineHeight: 27, marginBottom: 6 },
     date: { fontSize: 12, color: c.authTextSecondary, marginBottom: 18 },
 
     image: { width: '100%', height: 190, borderRadius: 14, marginBottom: 14, backgroundColor: c.authSurface },
@@ -158,9 +160,9 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface + 'CC', borderWidth: 1, borderColor: c.authBorder,
       borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 10,
     },
-    mediaLabel: { fontSize: 13, fontWeight: '600', color: c.turquoise },
+    mediaLabel: { fontSize: 13, fontWeight: '600', color: accentText },
 
-    content: { fontSize: 14, color: c.text, lineHeight: 22, marginTop: 4 },
+    content: { fontSize: 14, color: textColor, lineHeight: 22, marginTop: 4 },
 
     tagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 16 },
     tag: {
@@ -174,7 +176,7 @@ function createStyles(c: ThemeColors) {
       marginTop: 26, backgroundColor: c.authSurface + 'CC', borderRadius: 16,
       borderWidth: 1, borderColor: c.authBorder, padding: 18, alignItems: 'center',
     },
-    feedbackTitle: { fontSize: 14, fontWeight: '700', color: c.text, marginBottom: 12 },
+    feedbackTitle: { fontSize: 14, fontWeight: '700', color: textColor, marginBottom: 12 },
     feedbackRow: { flexDirection: 'row', gap: 10 },
     feedbackBtn: {
       flexDirection: 'row', alignItems: 'center', gap: 6,
@@ -182,7 +184,7 @@ function createStyles(c: ThemeColors) {
     },
     feedbackBtnActive: { backgroundColor: c.turquoise, borderColor: c.turquoise },
     feedbackBtnActiveNeg: { backgroundColor: c.error, borderColor: c.error },
-    feedbackBtnText: { fontSize: 13, fontWeight: '700', color: c.text },
+    feedbackBtnText: { fontSize: 13, fontWeight: '700', color: textColor },
     feedbackBtnTextActive: { color: c.black },
     feedbackBtnTextActiveNeg: { color: c.white },
   });

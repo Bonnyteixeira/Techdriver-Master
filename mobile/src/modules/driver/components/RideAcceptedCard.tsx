@@ -144,7 +144,7 @@ function createStyles(c: ThemeColors) {
     passengerRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, marginBottom: spacing.sm },
     passengerName: { fontSize: typography.fontSize.md, fontWeight: typography.fontWeight.extraBold, color: c.text },
     passengerMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-    ratingStar: { fontSize: 12, color: c.starGold },
+    ratingStar: { fontSize: 12, color: c.starGoldText },
     passengerMeta: { fontSize: typography.fontSize.xs, color: c.textSecondary, fontWeight: typography.fontWeight.medium },
     passengerMetaDot: { fontSize: typography.fontSize.xs, color: c.textSecondary },
 

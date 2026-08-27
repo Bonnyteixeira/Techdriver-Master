@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Search, X, MapPinOff, Plus } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { favoritesService } from './favorites.service';
@@ -33,8 +33,8 @@ function relativeTime(iso: string | null): string {
 
 export default function FavoritesScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
 
   const [favorites, setFavorites] = useState<PassengerFavoritePlaceDto[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -145,8 +145,8 @@ export default function FavoritesScreen() {
 
               {(casa || trabalho) && (
                 <View style={s.quickRow}>
-                  {casa && <QuickFavoriteCard fav={casa} onPress={() => handleOpenDetail(casa)} colors={colors} />}
-                  {trabalho && <QuickFavoriteCard fav={trabalho} onPress={() => handleOpenDetail(trabalho)} colors={colors} />}
+                  {casa && <QuickFavoriteCard fav={casa} onPress={() => handleOpenDetail(casa)} colors={colors} theme={theme} />}
+                  {trabalho && <QuickFavoriteCard fav={trabalho} onPress={() => handleOpenDetail(trabalho)} colors={colors} theme={theme} />}
                 </View>
               )}
 
@@ -175,7 +175,7 @@ export default function FavoritesScreen() {
                     <Text style={s.emptyHint}>Nenhum favorito encontrado para essa busca.</Text>
                   ) : (
                     filteredSorted.map((fav) => (
-                      <FavoriteRow key={fav.id} fav={fav} onPress={() => handleOpenDetail(fav)} colors={colors} />
+                      <FavoriteRow key={fav.id} fav={fav} onPress={() => handleOpenDetail(fav)} colors={colors} theme={theme} />
                     ))
                   )}
                 </>
@@ -205,8 +205,8 @@ export default function FavoritesScreen() {
   );
 }
 
-function QuickFavoriteCard({ fav, onPress, colors }: { fav: PassengerFavoritePlaceDto; onPress: () => void; colors: ThemeColors }) {
-  const s = createStyles(colors);
+function QuickFavoriteCard({ fav, onPress, colors, theme }: { fav: PassengerFavoritePlaceDto; onPress: () => void; colors: ThemeColors; theme: ThemeMode }) {
+  const s = createStyles(colors, theme);
   const Icon = favoriteIcon(fav.tipo, fav.categoria);
   return (
     <TouchableOpacity style={s.quickCard} onPress={onPress} activeOpacity={0.8}>
@@ -217,8 +217,8 @@ function QuickFavoriteCard({ fav, onPress, colors }: { fav: PassengerFavoritePla
   );
 }
 
-function FavoriteRow({ fav, onPress, colors }: { fav: PassengerFavoritePlaceDto; onPress: () => void; colors: ThemeColors }) {
-  const s = createStyles(colors);
+function FavoriteRow({ fav, onPress, colors, theme }: { fav: PassengerFavoritePlaceDto; onPress: () => void; colors: ThemeColors; theme: ThemeMode }) {
+  const s = createStyles(colors, theme);
   const Icon = favoriteIcon(fav.tipo, fav.categoria);
   return (
     <TouchableOpacity style={s.row} onPress={onPress} activeOpacity={0.7}>
@@ -236,13 +236,15 @@ function FavoriteRow({ fav, onPress, colors }: { fav: PassengerFavoritePlaceDto;
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 48 },
     centerBox: { paddingVertical: 60, alignItems: 'center' },
     emptyIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: c.authSurface + 'B3', alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
-    stateTitle: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 16, textAlign: 'center', paddingHorizontal: 20 },
+    stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 16, textAlign: 'center', paddingHorizontal: 20 },
     retryBtn: { backgroundColor: c.turquoise, borderRadius: 14, paddingHorizontal: 24, paddingVertical: 14 },
     retryBtnText: { fontSize: 14, fontWeight: '700', color: c.black },
 
@@ -252,7 +254,7 @@ function createStyles(c: ThemeColors) {
       paddingHorizontal: 18, paddingVertical: 14, marginTop: 6, marginBottom: 30,
       shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.12, shadowRadius: 12, elevation: 3,
     },
-    searchInput: { flex: 1, fontSize: 14, color: c.text, padding: 0, includeFontPadding: false, textAlignVertical: 'center' },
+    searchInput: { flex: 1, fontSize: 14, color: textColor, padding: 0, includeFontPadding: false, textAlignVertical: 'center' },
 
     quickRow: { flexDirection: 'row', gap: 12, marginBottom: 32 },
     quickCard: {
@@ -260,11 +262,11 @@ function createStyles(c: ThemeColors) {
       padding: 14,
     },
     quickIconBadge: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.turquoise + '18', alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
-    quickLabel: { fontSize: 13.5, fontWeight: '700', color: c.text, marginBottom: 3 },
+    quickLabel: { fontSize: 13.5, fontWeight: '700', color: textColor, marginBottom: 3 },
     quickAddress: { fontSize: 11, color: c.authTextSecondary },
 
     sectionHeaderRow: { marginBottom: 14 },
-    sectionTitle: { fontSize: 15, fontWeight: '700', color: c.text },
+    sectionTitle: { fontSize: 15, fontWeight: '700', color: textColor },
 
     chipsRow: { gap: 8, paddingRight: 4, marginBottom: 20 },
     chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: c.authSurface + 'A8' },
@@ -275,7 +277,7 @@ function createStyles(c: ThemeColors) {
 
     row: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 22 },
     rowIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: c.authSurface + 'A8', alignItems: 'center', justifyContent: 'center', marginRight: 12, flexShrink: 0 },
-    rowTitle: { fontSize: 14.5, fontWeight: '700', color: c.text },
+    rowTitle: { fontSize: 14.5, fontWeight: '700', color: textColor },
     rowSub: { fontSize: 12, color: c.authTextSecondary, marginTop: 3 },
     rowMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
     categoriaBadge: { backgroundColor: c.authSurface + 'A8', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
@@ -287,6 +289,6 @@ function createStyles(c: ThemeColors) {
       borderWidth: 1.5, borderColor: c.turquoise + '50', borderStyle: 'dashed', borderRadius: 14,
       paddingVertical: 15, marginTop: 8,
     },
-    addBtnText: { fontSize: 13.5, fontWeight: '700', color: c.turquoise },
+    addBtnText: { fontSize: 13.5, fontWeight: '700', color: accentText },
   });
 }

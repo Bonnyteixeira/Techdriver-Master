@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { usePassengerStore } from '../store/passenger.store';
 
@@ -35,8 +35,10 @@ const PAYMENT_LABELS: Record<string, string> = {
 
 export default function RideCompletedScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  // Gold: container é authBg (claro/creme), sem ScreenBackground — texto
+  // dourado fica ilegível ali.
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const { destination, selectedCategory, selectedPaymentMethod, resetRide } = usePassengerStore();
 
   const [rating, setRating] = useState(5);
@@ -225,7 +227,10 @@ export default function RideCompletedScreen() {
 }
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
-function createStyles(colors: ThemeColors) {
+function createStyles(colors: ThemeColors, theme: ThemeMode) {
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
+  const accentStar = theme === 'gold' ? colors.authText : colors.starGoldText;
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.authBg },
   scroll: { padding: 20, paddingBottom: 40 },
@@ -239,8 +244,8 @@ function createStyles(colors: ThemeColors) {
     shadowColor: colors.success, shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.5, shadowRadius: 16, elevation: 12,
   },
-  heroCheck: { fontSize: 36, color: colors.text, fontWeight: '900' },
-  heroTitle: { fontSize: 24, fontWeight: '800', color: colors.text, marginBottom: 6 },
+  heroCheck: { fontSize: 36, color: textColor, fontWeight: '900' },
+  heroTitle: { fontSize: 24, fontWeight: '800', color: textColor, marginBottom: 6 },
   heroSub: { fontSize: 14, color: colors.authTextSecondary },
 
   card: {
@@ -258,20 +263,20 @@ function createStyles(colors: ThemeColors) {
   dotBlue: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.pinOrigin, flexShrink: 0, marginTop: 3 },
   dotTurq: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.turquoise, flexShrink: 0, marginTop: 3 },
   receiptLabel: { fontSize: 10, color: colors.authPlaceholder, marginBottom: 2 },
-  receiptValue: { fontSize: 13, fontWeight: '600', color: colors.text },
+  receiptValue: { fontSize: 13, fontWeight: '600', color: textColor },
 
   divider: { height: 1, backgroundColor: colors.authBorder, marginVertical: 12 },
 
   statsRow: { flexDirection: 'row', alignItems: 'center' },
   statItem: { flex: 1, alignItems: 'center' },
-  statValue: { fontSize: 14, fontWeight: '700', color: colors.text, marginBottom: 3 },
+  statValue: { fontSize: 14, fontWeight: '700', color: textColor, marginBottom: 3 },
   statLabel: { fontSize: 10, color: colors.authPlaceholder },
   statSep: { width: 1, height: 28, backgroundColor: colors.authBorder },
 
   fareRow: { flexDirection: 'row', alignItems: 'center' },
-  fareLabel: { fontSize: 14, fontWeight: '700', color: colors.text },
+  fareLabel: { fontSize: 14, fontWeight: '700', color: textColor },
   farePayment: { fontSize: 11, color: colors.authTextSecondary, marginTop: 2 },
-  fareValue: { fontSize: 24, fontWeight: '800', color: colors.turquoise },
+  fareValue: { fontSize: 24, fontWeight: '800', color: accentText },
 
   ratingHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
   driverAvatar: {
@@ -281,14 +286,14 @@ function createStyles(colors: ThemeColors) {
     marginRight: 12, flexShrink: 0,
   },
   driverAvatarText: { fontSize: 18, fontWeight: '700', color: colors.black },
-  ratingTitle: { fontSize: 14, fontWeight: '700', color: colors.text, marginBottom: 3 },
+  ratingTitle: { fontSize: 14, fontWeight: '700', color: textColor, marginBottom: 3 },
   driverRatingRow: { flexDirection: 'row', alignItems: 'center' },
-  driverStar: { fontSize: 12, color: colors.starGold },
+  driverStar: { fontSize: 12, color: accentStar },
   driverRating: { fontSize: 12, color: colors.authTextSecondary },
   starsRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 10 },
   starIcon: { fontSize: 36, color: colors.authBorder },
-  starIconFilled: { color: colors.starGold },
-  ratingDesc: { textAlign: 'center', fontSize: 14, fontWeight: '600', color: colors.text },
+  starIconFilled: { color: accentStar },
+  ratingDesc: { textAlign: 'center', fontSize: 14, fontWeight: '600', color: textColor },
 
   tipsRow: { flexDirection: 'row', gap: 10 },
   tipBtn: {
@@ -298,13 +303,13 @@ function createStyles(colors: ThemeColors) {
   },
   tipBtnSel: { borderColor: colors.turquoise, backgroundColor: colors.turquoise + '12' },
   tipText: { fontSize: 13, fontWeight: '600', color: colors.authTextSecondary },
-  tipTextSel: { color: colors.turquoise },
-  tipNote: { fontSize: 12, color: colors.turquoise, marginTop: 10, textAlign: 'center' },
+  tipTextSel: { color: accentText },
+  tipNote: { fontSize: 12, color: accentText, marginTop: 10, textAlign: 'center' },
 
   commentInput: {
     backgroundColor: colors.authBg, borderRadius: 12,
     borderWidth: 1, borderColor: colors.authBorder,
-    padding: 12, color: colors.text, fontSize: 14,
+    padding: 12, color: textColor, fontSize: 14,
     minHeight: 80,
   },
 
@@ -329,8 +334,8 @@ function createStyles(colors: ThemeColors) {
     shadowColor: colors.success, shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.5, shadowRadius: 16, elevation: 12,
   },
-  submittedCheck: { fontSize: 40, color: colors.text, fontWeight: '900' },
-  submittedTitle: { fontSize: 22, fontWeight: '800', color: colors.text, marginBottom: 8 },
+  submittedCheck: { fontSize: 40, color: textColor, fontWeight: '900' },
+  submittedTitle: { fontSize: 22, fontWeight: '800', color: textColor, marginBottom: 8 },
   submittedSub: { fontSize: 14, color: colors.authTextSecondary },
   });
 }

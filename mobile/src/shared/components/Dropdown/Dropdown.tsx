@@ -31,8 +31,13 @@ interface DropdownProps {
 export default function Dropdown({
   label, title, value, options, onSelect, placeholder = 'Selecionar', error, dark = false, disabled = false, loading = false, searchable = false,
 }: DropdownProps) {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const s = useThemedStyles(createDropdownStyles);
+  // Gold: telas que usam este Dropdown fora de um ScreenBackground (fundo
+  // real claro/creme) teriam texto dourado ilegível — mesmo raciocínio do
+  // ScreenBackground.tsx, aplicado aqui direto por segurança (componente
+  // reutilizado em dezenas de telas).
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoise;
   const [open, setOpen] = useState(false);
   useHideStatusBarOnVisible(open);
   const [query, setQuery] = useState('');
@@ -61,7 +66,7 @@ export default function Dropdown({
         <Text style={[s.triggerText, !selected && s.triggerPlaceholder]} numberOfLines={1}>
           {selected ? selected.label : placeholder}
         </Text>
-        {loading ? <ActivityIndicator size="small" color={colors.turquoise} /> : <Text style={s.chevron}>{'⌄'}</Text>}
+        {loading ? <ActivityIndicator size="small" color={colors.turquoise} /> : <Text style={[s.chevron, { color: accentText }]}>{'⌄'}</Text>}
       </TouchableOpacity>
       {error && <Text style={s.errorText}>{error}</Text>}
 
@@ -99,8 +104,8 @@ export default function Dropdown({
                     onPress={() => { onSelect(item.id); closeModal(); }}
                     activeOpacity={0.7}
                   >
-                    <Text style={[s.itemText, active && s.itemTextActive]}>{item.label}</Text>
-                    {active && <Text style={s.check}>{'✓'}</Text>}
+                    <Text style={[s.itemText, active && s.itemTextActive, active && { color: accentText }]}>{item.label}</Text>
+                    {active && <Text style={[s.check, { color: accentText }]}>{'✓'}</Text>}
                   </TouchableOpacity>
                 );
               }}

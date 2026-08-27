@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, IsNull } from 'typeorm';
+import { createHash, randomInt } from 'crypto';
 import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
 import { DriverOnlineSession } from './entities/driver-online-session.entity';
@@ -8,6 +9,11 @@ import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
+// DTOs de troca de telefone/e-mail — genéricos por design (mesmo padrão já
+// usado pelos DTOs de SOS, que vivem num arquivo só e são importados tanto
+// pelo controller do motorista quanto do passageiro): não fazia sentido
+// duplicar o mesmo shape (newPhone/newEmail/code) num segundo arquivo.
+import { RequestPhoneChangeDto, RequestEmailChangeDto, ConfirmOtpDto } from '../passageiros/dto/change-contact.dto';
 import { EmailService } from '../email/email.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -15,19 +21,22 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { UsersService } from '../users/users.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
-
-function stripDataUriPrefix(value: string): string {
-  const match = value.match(/^data:[^;]+;base64,(.*)$/s);
-  return match ? match[1] : value;
-}
-
-function detectImageMime(buffer: Buffer): string {
-  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
-  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return 'image/png';
-  return 'image/jpeg';
-}
+import { stripDataUriPrefix, detectImageMime } from '../common/utils/image-upload.util';
 
 const DEFAULT_ENABLED_CATEGORIES: Record<string, boolean> = { moto: false, economico: true, executivo: false, suv: false, taxi: false };
+
+// Troca de telefone/e-mail (BR-PERFIL-004/005) — mesmos helpers de
+// PassageirosService, duplicados aqui de propósito (não vale extrair um
+// util só pra 3 funções de ~1 linha cada, usadas por só 2 chamadores).
+const OTP_TTL_MS = 10 * 60 * 1000;
+
+function generateOtp(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, '0');
+}
+
+function hashOtp(code: string): string {
+  return createHash('sha256').update(code).digest('hex');
+}
 
 export interface RequestingUser {
   sub?: string;
@@ -178,29 +187,20 @@ export class MotoristasService {
     };
   }
 
-  // BR-PROF-002/003/004/007/009: nunca aceita cpf/birthDate/status/etc (fora
-  // do UpdateMyProfileDto por design). Sincroniza name/email com `users`
-  // também (BR-PROF-009) — sem isso o motorista trocaria o e-mail "do
-  // perfil" mas continuaria logando com o antigo, porque o login usa
-  // users.email, não motoristas.email.
+  // BR-PROF-002/003/004/007/009: nunca aceita cpf/birthDate/status/telefone
+  // principal/e-mail (fora do UpdateMyProfileDto por design — telefone/
+  // e-mail exigem OTP, ver requestPhoneChange/requestEmailChange abaixo; o
+  // resto é o mesmo motivo de sempre). Sincroniza name com `users` também
+  // (BR-PROF-009) — é `users.name`, não `motoristas.name`, que aparece no
+  // resto do sistema autenticado por esse userId.
   async updateMyProfile(userId: string, dto: UpdateMyProfileDto, ip?: string) {
     const motorista = await this.motoristasRepository.findOne({ where: { userId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
 
-    if (dto.email && dto.email !== motorista.email) {
-      const emailEmUso = await this.motoristasRepository.findOne({ where: { email: dto.email } });
-      if (emailEmUso) throw new ConflictException('E-mail já cadastrado');
-      const userEmailEmUso = await this.usersService.findByEmail(dto.email);
-      if (userEmailEmUso) throw new ConflictException('E-mail já cadastrado');
-    }
-
     await this.motoristasRepository.update(motorista.id, dto);
 
-    if (dto.name || dto.email) {
-      await this.usersService.update(userId, {
-        ...(dto.name ? { name: dto.name } : {}),
-        ...(dto.email ? { email: dto.email } : {}),
-      });
+    if (dto.name) {
+      await this.usersService.update(userId, { name: dto.name });
     }
 
     void this.auditLogsService.log({
@@ -496,5 +496,109 @@ export class MotoristasService {
       .map((v) => porId.get(v.serviceOptionId))
       .filter((s): s is CustomService => !!s)
       .map((s) => ({ id: s.id, nome: s.nome, descricao: s.descricao, icone: s.icone, cor: s.cor }));
+  }
+
+  // ─── "Meu Perfil" — troca de telefone/e-mail (BR-PERFIL-004/005) ──────────
+  // Espelha 1:1 PassageirosService.requestPhoneChange/confirmPhoneChange/
+  // requestEmailChange/confirmEmailChange (achado de auditoria: motorista
+  // tinha telefone/e-mail editáveis direto, sem a mesma proteção que o
+  // passageiro ganhou nesta mesma leva). Sem infraestrutura de SMS na
+  // plataforma: o código de confirmação vai por e-mail (EmailService/Resend,
+  // mesmo motor do reset de senha). Pro telefone, o código vai ao e-mail JÁ
+  // cadastrado (prova posse da conta logada); pro e-mail, ao e-mail NOVO
+  // (prova posse do e-mail reivindicado). Nada é gravado na coluna
+  // definitiva antes da confirmação.
+
+  async requestPhoneChange(userId: string, dto: RequestPhoneChangeDto, ip?: string): Promise<{ sentTo: string }> {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+    if (!motorista.email) throw new BadRequestException('Cadastre um e-mail antes de trocar o telefone.');
+
+    const codigo = generateOtp();
+    await this.motoristasRepository.update(motorista.id, {
+      pendingPhone: dto.newPhone,
+      phoneOtpHash: hashOtp(codigo),
+      phoneOtpExpiresAt: new Date(Date.now() + OTP_TTL_MS),
+    });
+    void this.emailService.otpVerificacao(motorista.email, motorista.name, codigo, 'trocar o telefone da sua conta');
+    void this.auditLogsService.log({
+      tenantId: motorista.tenantId, userId, action: 'TELEFONE_TROCA_SOLICITADA', resource: 'motorista', resourceId: motorista.id,
+      metadata: { descricao: `${motorista.name} solicitou troca de telefone` }, ip,
+    });
+    return { sentTo: motorista.email };
+  }
+
+  async confirmPhoneChange(userId: string, dto: ConfirmOtpDto, ip?: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+    if (!motorista.pendingPhone || !motorista.phoneOtpHash || !motorista.phoneOtpExpiresAt) {
+      throw new BadRequestException('Nenhuma troca de telefone pendente.');
+    }
+    if (motorista.phoneOtpExpiresAt < new Date()) {
+      await this.motoristasRepository.update(motorista.id, { pendingPhone: null, phoneOtpHash: null, phoneOtpExpiresAt: null });
+      throw new BadRequestException('Código expirado. Solicite um novo.');
+    }
+    if (hashOtp(dto.code) !== motorista.phoneOtpHash) throw new BadRequestException('Código inválido.');
+
+    await this.motoristasRepository.update(motorista.id, {
+      phone: motorista.pendingPhone,
+      pendingPhone: null, phoneOtpHash: null, phoneOtpExpiresAt: null,
+    });
+    void this.auditLogsService.log({
+      tenantId: motorista.tenantId, userId, action: 'TELEFONE_ATUALIZADO', resource: 'motorista', resourceId: motorista.id,
+      metadata: { descricao: `${motorista.name} confirmou troca de telefone` }, ip,
+    });
+    return this.getMyProfile(userId);
+  }
+
+  async requestEmailChange(userId: string, dto: RequestEmailChangeDto, ip?: string): Promise<{ sentTo: string }> {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+    if (dto.newEmail === motorista.email) throw new BadRequestException('Este já é o seu e-mail atual.');
+
+    const emailEmUso = await this.motoristasRepository.findOne({ where: { email: dto.newEmail } });
+    if (emailEmUso) throw new ConflictException('E-mail já cadastrado');
+    const userEmailEmUso = await this.usersService.findByEmail(dto.newEmail);
+    if (userEmailEmUso) throw new ConflictException('E-mail já cadastrado');
+
+    const codigo = generateOtp();
+    await this.motoristasRepository.update(motorista.id, {
+      pendingEmail: dto.newEmail,
+      emailOtpHash: hashOtp(codigo),
+      emailOtpExpiresAt: new Date(Date.now() + OTP_TTL_MS),
+    });
+    void this.emailService.otpVerificacao(dto.newEmail, motorista.name, codigo, 'confirmar este e-mail como o novo e-mail da sua conta');
+    void this.auditLogsService.log({
+      tenantId: motorista.tenantId, userId, action: 'EMAIL_TROCA_SOLICITADA', resource: 'motorista', resourceId: motorista.id,
+      metadata: { descricao: `${motorista.name} solicitou troca de e-mail` }, ip,
+    });
+    return { sentTo: dto.newEmail };
+  }
+
+  async confirmEmailChange(userId: string, dto: ConfirmOtpDto, ip?: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+    if (!motorista.pendingEmail || !motorista.emailOtpHash || !motorista.emailOtpExpiresAt) {
+      throw new BadRequestException('Nenhuma troca de e-mail pendente.');
+    }
+    if (motorista.emailOtpExpiresAt < new Date()) {
+      await this.motoristasRepository.update(motorista.id, { pendingEmail: null, emailOtpHash: null, emailOtpExpiresAt: null });
+      throw new BadRequestException('Código expirado. Solicite um novo.');
+    }
+    if (hashOtp(dto.code) !== motorista.emailOtpHash) throw new BadRequestException('Código inválido.');
+
+    const novoEmail = motorista.pendingEmail;
+    await this.motoristasRepository.update(motorista.id, {
+      email: novoEmail,
+      pendingEmail: null, emailOtpHash: null, emailOtpExpiresAt: null,
+    });
+    // Sincroniza com `users` — login usa users.email, não motoristas.email
+    // (mesmo motivo já documentado em updateMyProfile acima).
+    await this.usersService.update(userId, { email: novoEmail });
+    void this.auditLogsService.log({
+      tenantId: motorista.tenantId, userId, action: 'EMAIL_ATUALIZADO', resource: 'motorista', resourceId: motorista.id,
+      metadata: { descricao: `${motorista.name} confirmou troca de e-mail` }, ip,
+    });
+    return this.getMyProfile(userId);
   }
 }

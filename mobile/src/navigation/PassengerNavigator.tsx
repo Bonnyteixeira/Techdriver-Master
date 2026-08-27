@@ -43,7 +43,8 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_LOST_FOUND} getComponent={() => require('@modules/passenger/lost-found/LostFoundScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_LOST_ITEM_DETAIL} getComponent={() => require('@modules/passenger/lost-found/LostItemDetailScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_CITY_CENTER} getComponent={() => require('@modules/passenger/city-center/CityCenterScreen').default} />
-      <Stack.Screen name={Routes.PASSENGER_ABOUT} getComponent={() => require('@modules/passenger/about/AboutScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_ABOUT} getComponent={() => require('@modules/shared/about/AboutScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_ABOUT_POLICY} getComponent={() => require('@modules/shared/about/LegalDocumentScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_PROFILE} getComponent={() => require('@modules/passenger/account/ProfileScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_EDIT_PROFILE} getComponent={() => require('@modules/passenger/account/EditProfileScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_DELETE_ACCOUNT} getComponent={() => require('@modules/passenger/account/DeleteAccountScreen').default} />

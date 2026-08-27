@@ -270,7 +270,7 @@ function createStyles(c: ThemeColors) {
     },
     statCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
     statCardLabel: { fontSize: 11, color: c.authTextSecondary, fontWeight: '500' },
-    statCardValue: { fontSize: 15, fontWeight: '700', color: c.turquoise },
+    statCardValue: { fontSize: 15, fontWeight: '700', color: c.turquoiseText },
     statCardSub: { fontSize: 10.5, color: c.authTextSecondary, marginTop: 3 },
     statArrow: { color: c.authTextSecondary, fontSize: 14 },
 

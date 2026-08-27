@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { motoristaService, DriverProfile } from '../services/motorista.service';
@@ -16,7 +16,8 @@ const DOCS_STATUS_LABEL: Record<string, string> = {
 const fmtCurrency = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 function InfoRow({ color, label, value, last }: { color: string; label: string; value: string; last?: boolean }) {
-  const s = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
   return (
     <View style={[s.infoRow, !last && s.infoRowBorder]}>
       <View style={[s.infoDot, { backgroundColor: color }]} />
@@ -29,7 +30,8 @@ function InfoRow({ color, label, value, last }: { color: string; label: string; 
 }
 
 function MenuItem({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
-  const s = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
   return (
     <TouchableOpacity style={s.menuItem} onPress={onPress} activeOpacity={0.7}>
       <Text style={[s.menuLabel, danger && s.menuDanger]}>{label}</Text>
@@ -46,8 +48,8 @@ function MenuItem({ label, onPress, danger }: { label: string; onPress: () => vo
 // reais da Central de Segurança).
 export default function ProfileScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
 
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<DriverProfile | null>(null);
@@ -215,7 +217,9 @@ export default function ProfileScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingBottom: 16 },
@@ -230,7 +234,7 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center',
     },
     backBtn: { alignSelf: 'flex-start', padding: 4, marginBottom: 16, marginTop: 8 },
-    backText: { fontSize: 30, color: c.text, lineHeight: 34 },
+    backText: { fontSize: 30, color: textColor, lineHeight: 34 },
 
     avatarWrap: { position: 'relative', marginBottom: 14 },
     avatar: {
@@ -257,17 +261,17 @@ function createStyles(c: ThemeColors) {
     },
     cameraLensInner: { width: 4, height: 4, borderRadius: 2, backgroundColor: c.turquoise },
 
-    name: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 8 },
+    name: { fontSize: 22, fontWeight: '700', color: textColor, marginBottom: 8 },
     roleBadge: {
       borderWidth: 1, borderColor: c.turquoise,
       borderRadius: 12, paddingHorizontal: 12, paddingVertical: 4,
       marginBottom: 20,
     },
-    roleBadgeText: { fontSize: 11, fontWeight: '700', color: c.turquoise, letterSpacing: 1 },
+    roleBadgeText: { fontSize: 11, fontWeight: '700', color: accentText, letterSpacing: 1 },
 
     statsRow: { flexDirection: 'row', alignItems: 'center', width: '100%' },
     statItem: { flex: 1, alignItems: 'center' },
-    statValue: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 4 },
+    statValue: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 4 },
     statLabel: { fontSize: 11, color: c.authPlaceholder },
     statSep: { width: 1, height: 32, backgroundColor: c.authBorder },
 
@@ -286,21 +290,21 @@ function createStyles(c: ThemeColors) {
     infoRowBorder: { borderBottomWidth: 1, borderBottomColor: c.authBorder },
     infoDot: { width: 8, height: 8, borderRadius: 4, marginRight: 12, flexShrink: 0 },
     infoLabel: { fontSize: 11, color: c.authPlaceholder, marginBottom: 2 },
-    infoValue: { fontSize: 14, color: c.text, fontWeight: '500' },
+    infoValue: { fontSize: 14, color: textColor, fontWeight: '500' },
 
     editBtn: {
       marginTop: 10,
       borderWidth: 1.5, borderColor: c.turquoise,
       borderRadius: 12, paddingVertical: 12, alignItems: 'center',
     },
-    editBtnText: { fontSize: 14, fontWeight: '600', color: c.turquoise },
+    editBtnText: { fontSize: 14, fontWeight: '600', color: accentText },
 
     menuItem: {
       flexDirection: 'row', alignItems: 'center',
       paddingHorizontal: 16, paddingVertical: 15,
       borderBottomWidth: 1, borderBottomColor: c.authBorder,
     },
-    menuLabel: { flex: 1, fontSize: 15, color: c.text },
+    menuLabel: { flex: 1, fontSize: 15, color: textColor },
     menuChevron: { fontSize: 20, color: c.authTextSecondary, lineHeight: 24 },
     menuDanger: { color: c.error },
   });

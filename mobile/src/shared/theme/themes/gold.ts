@@ -16,12 +16,16 @@ export const goldTheme: ThemeDefinition = {
     textSecondary: '#A89060',
     textDisabled: '#5C4A30',
     textInverse: '#0A0A0A',
-    primary: '#FFD700',
-    primaryLight: '#FFE54D',
-    primaryDark: '#CC9900',
-    turquoise: '#FFD700',
-    turquoiseLight: '#FFE54D',
-    turquoiseDark: '#CC9900',
+    // Cor de ouro real (metálico/amber), não amarelo puro — sampleada do
+    // logo/artes aprovadas do tema Gold (Background-Gold.png, Tela-Perfil-Gold.png).
+    // `starGold` abaixo continua #FFD700 de propósito (é a cor universal de
+    // estrela de avaliação nos 3 temas, papel diferente do accent principal).
+    primary: '#D4AF37',
+    primaryLight: '#E6C868',
+    primaryDark: '#A67C27',
+    turquoise: '#D4AF37',
+    turquoiseLight: '#E6C868',
+    turquoiseDark: '#A67C27',
     // Achado real em teste: o resto do tema Gold é escuro (luxo em fundo
     // preto), mas a imagem/artes de auth aprovadas pro Gold são claras
     // (creme/dourado) — usar o `authSurface` escuro padrão aqui deixava os
@@ -39,6 +43,11 @@ export const goldTheme: ThemeDefinition = {
     starGold: '#FFD700',
     pinOrigin: '#4A9EFF',
     avatarPurple: '#7B68EE',
+    // Valor "normal" (fora de telas com ScreenBackground) = mesmo dourado de
+    // `turquoise`/`starGold`; o ScreenBackground substitui por `authText`
+    // (escuro) só dentro da árvore que ele envolve — ver ScreenBackground.tsx.
+    turquoiseText: '#D4AF37',
+    starGoldText: '#FFD700',
     border: '#3D2B0A',
     overlay: 'rgba(0,0,0,0.75)',
     success: '#4CAF50',
@@ -53,19 +62,19 @@ export const goldTheme: ThemeDefinition = {
   typography: baseTypography,
   shadows: {
     sm: Platform.select({
-      ios: { shadowColor: '#FFD700', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.12, shadowRadius: 2 },
+      ios: { shadowColor: '#D4AF37', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.12, shadowRadius: 2 },
       android: { elevation: 2 },
     }),
     md: Platform.select({
-      ios: { shadowColor: '#FFD700', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.18, shadowRadius: 4 },
+      ios: { shadowColor: '#D4AF37', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.18, shadowRadius: 4 },
       android: { elevation: 4 },
     }),
     lg: Platform.select({
-      ios: { shadowColor: '#FFD700', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.24, shadowRadius: 8 },
+      ios: { shadowColor: '#D4AF37', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.24, shadowRadius: 8 },
       android: { elevation: 8 },
     }),
     xl: Platform.select({
-      ios: { shadowColor: '#FFD700', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.3, shadowRadius: 16 },
+      ios: { shadowColor: '#D4AF37', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.3, shadowRadius: 16 },
       android: { elevation: 16 },
     }),
   },

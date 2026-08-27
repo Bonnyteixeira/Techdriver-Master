@@ -17,9 +17,14 @@ export const Endpoints = {
   AUTH_MFA_DISABLE: '/auth/mfa/disable',
   AUTH_VERIFY_PASSWORD: '/auth/verify-password',
 
-  // Excluir Conta
+  // Excluir Conta — App Motorista
   ACCOUNT_DELETION_REASONS: '/motoristas/me/account-deletion/reasons',
   ACCOUNT_DELETION_CREATE: '/motoristas/me/account-deletion',
+
+  // Excluir Conta — App Passageiro (backend/src/lgpd/account-deletion-passenger.controller.ts,
+  // espelha o bloco acima 1:1 sobre o MESMO motor de LGPD)
+  PASSENGER_ACCOUNT_DELETION_REASONS: '/passengers/me/account-deletion/reasons',
+  PASSENGER_ACCOUNT_DELETION_CREATE: '/passengers/me/account-deletion',
 
   // Onboarding — Localização: única fonte de país/estado/cidade da tela,
   // já retorna o tenantId de cada cidade com franquia ATIVO (ver app.store.ts).
@@ -32,6 +37,19 @@ export const Endpoints = {
   // Passenger
   PASSENGER_REGISTER: '/passengers/register',
   PASSENGER_PROFILE: '/passengers/me',
+
+  // "Meu Perfil" (ver backend/src/passageiros/passenger-profile.controller.ts) —
+  // perfil completo/foto/estatísticas/troca de telefone e e-mail (OTP por
+  // e-mail, sem infra de SMS)/solicitação LGPD. Distinto de PASSENGER_PROFILE
+  // acima, que só devolve o perfil MÍNIMO (id/tenantId/name/profilePhotoUrl).
+  PASSENGER_ME_PROFILE: '/passengers/me/profile',
+  PASSENGER_ME_PROFILE_PHOTO: '/passengers/me/profile/photo',
+  PASSENGER_ME_STATS: '/passengers/me/stats',
+  PASSENGER_ME_PHONE_REQUEST_OTP: '/passengers/me/profile/phone/request-otp',
+  PASSENGER_ME_PHONE_CONFIRM_OTP: '/passengers/me/profile/phone/confirm-otp',
+  PASSENGER_ME_EMAIL_REQUEST_OTP: '/passengers/me/profile/email/request-otp',
+  PASSENGER_ME_EMAIL_CONFIRM_OTP: '/passengers/me/profile/email/confirm-otp',
+  PASSENGER_ME_LGPD_DATA_REQUEST: '/passengers/me/lgpd/data-request',
 
   // Formas de Pagamento do passageiro (backend real — ver
   // backend/src/passenger-payment-methods/passenger-payment-methods.controller.ts).
@@ -83,6 +101,12 @@ export const Endpoints = {
   MOTORISTA_ME_ATIVIDADES: '/motoristas/me/atividades',
   MOTORISTA_ME_PROFILE: '/motoristas/me/profile',
   MOTORISTA_ME_PROFILE_PHOTO: '/motoristas/me/profile/photo',
+  // Troca de telefone/e-mail com OTP por e-mail (BR-PERFIL-004/005, achado de
+  // auditoria — espelha PASSENGER_ME_PHONE_*/PASSENGER_ME_EMAIL_* abaixo).
+  MOTORISTA_ME_PHONE_REQUEST_OTP: '/motoristas/me/profile/phone/request-otp',
+  MOTORISTA_ME_PHONE_CONFIRM_OTP: '/motoristas/me/profile/phone/confirm-otp',
+  MOTORISTA_ME_EMAIL_REQUEST_OTP: '/motoristas/me/profile/email/request-otp',
+  MOTORISTA_ME_EMAIL_CONFIRM_OTP: '/motoristas/me/profile/email/confirm-otp',
   DOCUMENTOS_MINHAS: '/motoristas/documentos/minhas',
   DOCUMENTO_MEU_ARQUIVO: (id: string) => `/motoristas/documentos/minhas/${id}/arquivo`,
   // Toggle Online/Offline/Busy real (POST /motoristas/:id/status) — grava
@@ -188,8 +212,19 @@ export const Endpoints = {
 
   // Cercas Geográficas (backend/src/geofences/geofences.controller.ts) —
   // leitura aberta pro DRIVER (escopada ao próprio tenant no backend), usada
-  // pro overlay "Região da Franquia" na Home.
+  // pro overlay "Região da Franquia" na Home. `categoriaUrbana` filtra pra
+  // Zonas Urbanas/Áreas Operacionais (Central da Cidade, passageiro) sem
+  // trazer as cercas de despacho tradicionais junto.
   GEOFENCES_LIST: '/geofences',
+
+  // Central da Cidade (app passageiro) — backend/src/urban-intelligence.
+  // Leitura aberta a PASSENGER/DRIVER (ModuleAccessGuard libera esses papéis
+  // por padrão, ver module-access.guard.ts).
+  URBAN_WEATHER: '/urban-intelligence/weather',
+  URBAN_MOBILIDADE: '/urban-intelligence/mobilidade',
+  URBAN_STRATEGIC_POINTS: '/urban-intelligence/strategic-points',
+  URBAN_EVENTS: '/urban-intelligence/urban-events',
+  URBAN_ZONAS_MOVIMENTO: '/urban-intelligence/zonas-movimento',
 
   // Rides
   RIDES: '/rides',
@@ -232,9 +267,13 @@ export const Endpoints = {
   HELP_FAQ: (base: ActorBase) => `/${base}/me/help/faq`,
   HELP_SEARCH: (base: ActorBase) => `/${base}/me/help/search`,
 
-  // Sobre o TechDriver — conteúdo institucional do Painel Master (nada fixo no app)
-  ABOUT: '/motoristas/me/about',
-  ABOUT_POLICY: (id: string) => `/motoristas/me/about/policies/${id}`,
+  // Sobre o TechDriver — conteúdo institucional do Painel Master (nada fixo
+  // no app). Tela compartilhada entre motorista e passageiro
+  // (mobile/src/modules/shared/about) — backend tem um controller espelhado
+  // por perfil (company-driver.controller.ts / company-passenger.controller.ts),
+  // por isso o `base` aqui, mesmo padrão de HELP_*/SOS_* acima.
+  ABOUT: (base: ActorBase) => `/${base}/me/about`,
+  ABOUT_POLICY: (base: ActorBase, id: string) => `/${base}/me/about/policies/${id}`,
 
   // Central SOS — tela compartilhada entre motorista e passageiro
   // (mobile/src/modules/shared/sos). Backend tem um controller espelhado por
@@ -249,6 +288,11 @@ export const Endpoints = {
   SOS_CONTACTS: (base: ActorBase) => `/${base}/me/emergency-contacts`,
   SOS_CONTACT_BY_ID: (base: ActorBase, id: string) => `/${base}/me/emergency-contacts/${id}`,
   SOS_SECURITY_TIPS: (base: ActorBase) => `/${base}/me/security-tips`,
+
+  // Cidades — usado pela Central da Cidade (app passageiro) pra achar o
+  // nome/UF real da cidade do tenant a partir do estado (fallback de
+  // exibição quando `city` não veio junto do onboarding).
+  CITIES_BY_STATE: (uf: string) => `/cities/state/${uf}`,
 
   // Idiomas
   LANGUAGES_ACTIVE: '/languages/active',

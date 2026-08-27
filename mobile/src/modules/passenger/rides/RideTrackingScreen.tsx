@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'reac
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { MapPin, Check } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { getSocket, connectSocket } from '@core/api/socket';
@@ -34,8 +34,8 @@ function Step({ label, state, styles: s }: { label: string; state: StepState; st
 export default function RideTrackingScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   const corridaId: string = route.params?.corridaId;
 
   const [corrida, setCorrida] = useState<RideStatusDto | null>(null);
@@ -186,11 +186,13 @@ export default function RideTrackingScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1, alignItems: 'center' },
     header: { paddingHorizontal: 24, paddingTop: LOGO_SAFE_TOP + 24, alignItems: 'center', marginBottom: 8 },
-    title: { fontSize: 20, fontWeight: '700', color: c.text, textAlign: 'center' },
+    title: { fontSize: 20, fontWeight: '700', color: textColor, textAlign: 'center' },
     subtitle: { fontSize: 13, color: c.authTextSecondary, marginTop: 6, textAlign: 'center' },
 
     radarWrap: { width: 140, height: 140, alignItems: 'center', justifyContent: 'center', marginTop: 32, marginBottom: 12 },
@@ -211,7 +213,7 @@ function createStyles(c: ThemeColors) {
       borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9, marginBottom: 24,
     },
     nearbyText: { fontSize: 12.5, color: c.authTextSecondary },
-    nearbyCount: { color: c.turquoise, fontWeight: '700' },
+    nearbyCount: { color: accentText, fontWeight: '700' },
 
     stepsCard: {
       width: '86%', backgroundColor: c.authSurface, borderRadius: 16, borderWidth: 1, borderColor: c.authBorder,
@@ -227,7 +229,7 @@ function createStyles(c: ThemeColors) {
     stepDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.authBorder },
     stepDotPulse: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.turquoise },
     stepLabel: { fontSize: 13.5, color: c.authTextSecondary },
-    stepLabelActive: { color: c.text, fontWeight: '600' },
+    stepLabelActive: { color: textColor, fontWeight: '600' },
 
     warnText: { fontSize: 12.5, color: c.warning, textAlign: 'center', marginTop: 18, marginHorizontal: 30 },
 

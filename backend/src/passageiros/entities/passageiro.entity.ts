@@ -41,6 +41,10 @@ export class Passageiro {
   @Column({ name: 'profile_photo_url', nullable: true })
   profilePhotoUrl: string;
 
+  // "Editar Perfil" (app passageiro) — mesmo padrão de Motorista.photoUpdatedAt.
+  @Column({ name: 'photo_updated_at', type: 'timestamp', nullable: true })
+  photoUpdatedAt: Date | null;
+
   @Column({ type: 'enum', enum: PassageiroStatus, default: PassageiroStatus.ATIVO })
   status: PassageiroStatus;
 
@@ -132,6 +136,28 @@ export class Passageiro {
   // dinheiro hoje).
   @Column({ name: 'metodo_pagamento_padrao', type: 'enum', enum: PagamentoMetodo, nullable: true })
   metodoPagamentoPadrao: PagamentoMetodo | null;
+
+  // "Meu Perfil" (app passageiro) — BR-PERFIL-004/005: valor proposto +
+  // código (hash)/expiração enquanto a troca de telefone/e-mail aguarda
+  // confirmação (ver PassageirosService.requestPhoneChange/requestEmailChange).
+  // Nunca expostos em getMyProfile — só usados internamente pelo fluxo de OTP.
+  @Column({ name: 'pending_phone', nullable: true })
+  pendingPhone: string | null;
+
+  @Column({ name: 'phone_otp_hash', nullable: true })
+  phoneOtpHash: string | null;
+
+  @Column({ name: 'phone_otp_expires_at', type: 'timestamp', nullable: true })
+  phoneOtpExpiresAt: Date | null;
+
+  @Column({ name: 'pending_email', nullable: true })
+  pendingEmail: string | null;
+
+  @Column({ name: 'email_otp_hash', nullable: true })
+  emailOtpHash: string | null;
+
+  @Column({ name: 'email_otp_expires_at', type: 'timestamp', nullable: true })
+  emailOtpExpiresAt: Date | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

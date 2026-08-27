@@ -32,6 +32,7 @@ import {
   Gift,
   LineChart,
   Landmark,
+  Globe2,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
@@ -174,6 +175,13 @@ const Sidebar: React.FC = () => {
           <button onClick={() => navigate("/corridas-tempo-real")} className={buttonClass}>
             <Clock4 className="w-5 h-5 text-white" />
             {!isCollapsed && "Corridas"}
+          </button>
+        )}
+
+        {podeVer({ moduleId: "central-inteligencia-urbana" }) && (
+          <button onClick={() => navigate("/central-inteligencia-urbana")} className={buttonClass}>
+            <Globe2 className="w-5 h-5 text-white" />
+            {!isCollapsed && "Central Urbana"}
           </button>
         )}
 

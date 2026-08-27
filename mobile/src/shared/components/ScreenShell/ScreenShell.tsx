@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useThemedStyles } from '@shared/theme';
+import { useTheme, useThemedStyles } from '@shared/theme';
 import { ThemeColors } from '@shared/theme';
 
 interface Props {
@@ -23,10 +23,10 @@ function createStyles(c: ThemeColors) {
       borderBottomColor: c.authBorder,
     },
     backBtn: { width: 40, alignItems: 'center' },
-    backArrow: { fontSize: 28, color: c.turquoise, lineHeight: 32, fontWeight: '300' },
+    backArrow: { fontSize: 28, color: c.turquoiseText, lineHeight: 32, fontWeight: '300' },
     title: {
       flex: 1, textAlign: 'center',
-      fontSize: 17, fontWeight: '700', color: c.text,
+      fontSize: 17, fontWeight: '700', color: c.authText,
     },
     body: { flex: 1 },
     placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
@@ -37,8 +37,8 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center', justifyContent: 'center',
       marginBottom: 20,
     },
-    badgeIcon: { fontSize: 30, color: c.turquoise },
-    placeholderTitle: { fontSize: 20, fontWeight: '700', color: c.text, marginBottom: 8 },
+    badgeIcon: { fontSize: 30, color: c.turquoiseText },
+    placeholderTitle: { fontSize: 20, fontWeight: '700', color: c.authText, marginBottom: 8 },
     placeholderSub: { fontSize: 14, color: c.authTextSecondary },
   });
 }
@@ -46,12 +46,16 @@ function createStyles(c: ThemeColors) {
 export default function ScreenShell({ title, children }: Props) {
   const navigation = useNavigation<any>();
   const s = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  // Gold: container é authBg (claro/creme), sem ScreenBackground — texto
+  // dourado fica ilegível ali.
+  const accentText = theme === 'gold' ? colors.authText : colors.turquoise;
 
   return (
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
       <View style={s.header}>
         <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.7}>
-          <Text style={s.backArrow}>‹</Text>
+          <Text style={[s.backArrow, { color: accentText }]}>‹</Text>
         </TouchableOpacity>
         <Text style={s.title}>{title}</Text>
         <View style={s.backBtn} />
@@ -61,7 +65,7 @@ export default function ScreenShell({ title, children }: Props) {
         {children ?? (
           <View style={s.placeholder}>
             <View style={s.badge}>
-              <Text style={s.badgeIcon}>⚙</Text>
+              <Text style={[s.badgeIcon, { color: accentText }]}>⚙</Text>
             </View>
             <Text style={s.placeholderTitle}>{title}</Text>
             <Text style={s.placeholderSub}>Em desenvolvimento</Text>

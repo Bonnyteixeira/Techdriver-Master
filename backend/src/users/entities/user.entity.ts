@@ -99,7 +99,10 @@ export class User {
   // (mobile/src/shared/theme/themes/types.ts: 'light'|'dark'|'gold') sem
   // reencodar em um enum próprio — evita uma camada de mapeamento redundante
   // entre backend e o Theme Engine, que já é a fonte de verdade da paleta.
-  @Column({ name: 'preferred_theme', default: 'dark' })
+  // Default 'light' — usuário novo (autocadastro) sempre abre o app no
+  // Light na primeira vez, mesmo padrão do ThemeProvider (mobile). Só afeta
+  // INSERTs novos; usuários existentes mantêm o que já escolheram.
+  @Column({ name: 'preferred_theme', default: 'light' })
   preferredTheme: string;
 
   // Central de Som de Notificação (app mobile, motorista) — BR-SOUND-001:

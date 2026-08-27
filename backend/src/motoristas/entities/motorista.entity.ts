@@ -235,6 +235,28 @@ export class Motorista {
   @Column({ name: 'referred_by_driver_id', nullable: true })
   referredByDriverId: string | null;
 
+  // "Meu Perfil" (app motorista) — BR-PERFIL-004/005 (espelha Passageiro):
+  // valor proposto + código (hash)/expiração enquanto a troca de telefone/
+  // e-mail aguarda confirmação. Nunca expostos em getMyProfile — só usados
+  // internamente pelo fluxo de OTP.
+  @Column({ name: 'pending_phone', nullable: true })
+  pendingPhone: string | null;
+
+  @Column({ name: 'phone_otp_hash', nullable: true })
+  phoneOtpHash: string | null;
+
+  @Column({ name: 'phone_otp_expires_at', type: 'timestamp', nullable: true })
+  phoneOtpExpiresAt: Date | null;
+
+  @Column({ name: 'pending_email', nullable: true })
+  pendingEmail: string | null;
+
+  @Column({ name: 'email_otp_hash', nullable: true })
+  emailOtpHash: string | null;
+
+  @Column({ name: 'email_otp_expires_at', type: 'timestamp', nullable: true })
+  emailOtpExpiresAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

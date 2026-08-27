@@ -33,6 +33,8 @@ export const darkTheme: ThemeDefinition = {
     starGold: '#FFD700',
     pinOrigin: '#4A9EFF',
     avatarPurple: '#7B68EE',
+    turquoiseText: '#00D4E8',
+    starGoldText: '#FFD700',
     border: '#1B2D45',
     overlay: 'rgba(0,0,0,0.65)',
     success: '#27AE60',

@@ -4,19 +4,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import {
-  Camera, ImageIcon, Trash2, User, Phone, MapPin, Briefcase, ShieldCheck,
-  ChevronRight, Check, Fingerprint, KeyRound, CheckCircle2, Star,
+  Camera, ImageIcon, Trash2, User, Phone, MapPin, Briefcase,
+  ChevronRight, Check, CheckCircle2, Star,
 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, SectionTitle, GradientHairline } from '@shared/components';
 import ScreenModal from '@shared/components/Modal/Modal';
-import { useAuth } from '@core/auth/AuthContext';
-import { authService } from '@core/auth/auth.service';
-import { biometrics } from '@core/security/biometrics';
+import Input from '@shared/components/Input';
 import { maskPhone, maskCEP } from '@shared/utils/masks';
 import { motoristaService, DriverProfile, Sexo, UpdateDriverProfilePayload } from '../services/motorista.service';
 import { cepService } from './services/cep.service';
 import { useDriverStore } from '../store/driver.store';
+
+type OtpFlow = { kind: 'phone' | 'email'; step: 'value' | 'code'; value: string; code: string; sentTo?: string; error: string | null; busy: boolean } | null;
 
 const SEXO_OPTIONS: { value: Sexo; label: string }[] = [
   { value: 'MASCULINO', label: 'Masculino' },
@@ -51,9 +51,9 @@ function fmtBytes(bytes: number): string {
 // reais, sem caixas.
 export default function EditProfileScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = useMemo(() => createStyles(colors), [colors]);
-  const { biometricEnabled } = useAuth();
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
+  const textColor = theme === 'gold' ? colors.authText : colors.text;
   const setDriverProfile = useDriverStore((st) => st.setDriverProfile);
   const driverProfile = useDriverStore((st) => st.driverProfile);
 
@@ -68,11 +68,7 @@ export default function EditProfileScreen() {
   const [estadoCivilPickerOpen, setEstadoCivilPickerOpen] = useState(false);
   const [cepLoading, setCepLoading] = useState(false);
 
-  const [identityConfirmed, setIdentityConfirmed] = useState(false);
-  const [passwordPromptOpen, setPasswordPromptOpen] = useState(false);
-  const [password, setPassword] = useState('');
-  const [identityBusy, setIdentityBusy] = useState(false);
-  const [identityError, setIdentityError] = useState<string | null>(null);
+  const [otp, setOtp] = useState<OtpFlow>(null);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -87,18 +83,14 @@ export default function EditProfileScreen() {
 
   const set = <K extends keyof DriverProfile>(key: K) => (value: DriverProfile[K]) => {
     setProfile((p) => (p ? { ...p, [key]: value } : p));
-    if (key === 'phone' || key === 'email') setIdentityConfirmed(false);
   };
 
-  const criticalDirty = !!profile && !!original.current && (
-    profile.phone !== original.current.phone || profile.email !== original.current.email
-  );
-
+  // Telefone/e-mail saíram do form direto (BR-PERFIL-004/005, achado de
+  // auditoria) — têm fluxo próprio de OTP por e-mail (abaixo), igual ao
+  // passageiro. `isDirty` não os inclui mais.
   const isDirty = !!profile && !!original.current && (
     profile.name !== original.current.name
-    || profile.phone !== original.current.phone
     || profile.phoneSecondary !== original.current.phoneSecondary
-    || profile.email !== original.current.email
     || profile.sexo !== original.current.sexo
     || profile.estadoCivil !== original.current.estadoCivil
     || profile.nacionalidade !== original.current.nacionalidade
@@ -111,7 +103,7 @@ export default function EditProfileScreen() {
     || profile.state !== original.current.state
   );
 
-  const canSave = isDirty && !saving && (!criticalDirty || identityConfirmed);
+  const canSave = isDirty && !saving;
 
   // ── Foto — aplica na hora (BR-PROF-005), não depende do botão "Salvar" ──
   const applyNewPhoto = async (base64: string) => {
@@ -172,35 +164,36 @@ export default function EditProfileScreen() {
     ]);
   };
 
-  // ── Confirmação de Segurança (BR-PROF-006) — biometria já existente, senha como fallback ──
-  const handleConfirmIdentity = async () => {
-    setIdentityError(null);
-    if (biometricEnabled) {
-      setIdentityBusy(true);
-      try {
-        const ok = await biometrics.authenticate('Confirme sua identidade para continuar');
-        if (ok) setIdentityConfirmed(true);
-        else setIdentityError('Não foi possível confirmar sua identidade.');
-      } finally {
-        setIdentityBusy(false);
-      }
-    } else {
-      setPassword('');
-      setPasswordPromptOpen(true);
+  // ── Troca de telefone/e-mail — BR-PERFIL-004/005 (OTP por e-mail, mesmo
+  // fluxo do passageiro — sem infra de SMS na plataforma) ──
+  const openOtp = (kind: 'phone' | 'email') => setOtp({ kind, step: 'value', value: '', code: '', error: null, busy: false });
+  const closeOtp = () => setOtp(null);
+
+  const submitOtpValue = async () => {
+    if (!otp) return;
+    setOtp({ ...otp, busy: true, error: null });
+    try {
+      const res = otp.kind === 'phone'
+        ? await motoristaService.requestPhoneOtp(otp.value)
+        : await motoristaService.requestEmailOtp(otp.value);
+      setOtp({ ...otp, busy: false, step: 'code', sentTo: res.sentTo });
+    } catch (err: any) {
+      setOtp({ ...otp, busy: false, error: err?.response?.data?.message ?? 'Não foi possível enviar o código.' });
     }
   };
 
-  const handleConfirmPassword = async () => {
-    if (!password) return;
-    setIdentityBusy(true);
-    setIdentityError(null);
+  const submitOtpCode = async () => {
+    if (!otp) return;
+    setOtp({ ...otp, busy: true, error: null });
     try {
-      const ok = await authService.verifyPassword(password);
-      if (ok) { setIdentityConfirmed(true); setPasswordPromptOpen(false); } else setIdentityError('Senha incorreta.');
-    } catch {
-      setIdentityError('Não foi possível confirmar. Tente novamente.');
-    } finally {
-      setIdentityBusy(false);
+      const updated = otp.kind === 'phone'
+        ? await motoristaService.confirmPhoneOtp(otp.code)
+        : await motoristaService.confirmEmailOtp(otp.code);
+      setProfile(updated);
+      original.current = updated;
+      setOtp(null);
+    } catch (err: any) {
+      setOtp({ ...otp, busy: false, error: err?.response?.data?.message ?? 'Código inválido.' });
     }
   };
 
@@ -227,14 +220,13 @@ export default function EditProfileScreen() {
     setSaveError(null);
     const o = original.current;
     const payload: UpdateDriverProfilePayload = {};
-    (['name', 'phone', 'phoneSecondary', 'email', 'sexo', 'estadoCivil', 'nacionalidade', 'zipCode', 'address', 'addressNumber', 'addressComplement', 'neighborhood', 'city', 'state'] as const)
+    (['name', 'phoneSecondary', 'sexo', 'estadoCivil', 'nacionalidade', 'zipCode', 'address', 'addressNumber', 'addressComplement', 'neighborhood', 'city', 'state'] as const)
       .forEach((key) => { if (profile[key] !== o[key]) (payload as any)[key] = profile[key] ?? ''; });
 
     try {
       const updated = await motoristaService.updateMyProfile(payload);
       setProfile(updated);
       original.current = updated;
-      setIdentityConfirmed(false);
       if (payload.name) setDriverProfile(driverProfile ? { ...driverProfile, name: updated.name } : driverProfile);
       setSuccessVisible(true);
       setTimeout(() => setSuccessVisible(false), 3000);
@@ -296,45 +288,49 @@ export default function EditProfileScreen() {
 
           {/* ── Informações Pessoais ─────────────────────────────────────── */}
           <SectionTitle icon={User} label="Informações Pessoais" />
-          <Field label="Nome Completo" value={profile.name} onChangeText={set('name')} colors={colors} />
-          <Field label="CPF" value={profile.cpf} editable={false} colors={colors} />
-          <Field label="Data de Nascimento" value={fmtDate(profile.birthDate)} editable={false} colors={colors} />
+          <Field label="Nome Completo" value={profile.name} onChangeText={set('name')} colors={colors} textColor={textColor} />
+          <Field label="CPF" value={profile.cpf} editable={false} colors={colors} textColor={textColor} />
+          <Field label="Data de Nascimento" value={fmtDate(profile.birthDate)} editable={false} colors={colors} textColor={textColor} />
           <SelectField
             label="Sexo"
             value={SEXO_OPTIONS.find((o) => o.value === profile.sexo)?.label ?? null}
             onPress={() => setSexoPickerOpen(true)}
-            colors={colors}
+            colors={colors} textColor={textColor}
           />
           <SelectField
             label="Estado Civil"
             value={profile.estadoCivil}
             onPress={() => setEstadoCivilPickerOpen(true)}
-            colors={colors}
+            colors={colors} textColor={textColor}
           />
-          <Field label="Nacionalidade" value={profile.nacionalidade ?? ''} onChangeText={set('nacionalidade')} colors={colors} />
+          <Field label="Nacionalidade" value={profile.nacionalidade ?? ''} onChangeText={set('nacionalidade')} colors={colors} textColor={textColor} />
 
           <GradientHairline />
 
           {/* ── Informações de Contato ───────────────────────────────────── */}
           <SectionTitle icon={Phone} label="Informações de Contato" />
-          <Field label="Telefone Principal" value={profile.phone ?? ''} onChangeText={(v) => set('phone')(maskPhone(v))} keyboardType="phone-pad" colors={colors} />
-          <Field label="Telefone Secundário" value={profile.phoneSecondary ?? ''} onChangeText={(v) => set('phoneSecondary')(maskPhone(v))} keyboardType="phone-pad" colors={colors} />
-          <Field label="E-mail" value={profile.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" colors={colors} />
+          {/* Telefone principal/e-mail exigem confirmação por código
+              (BR-PERFIL-004/005) — mesmo fluxo do passageiro, sem infra de
+              SMS: o código vai por e-mail. Por isso viram um SelectField
+              (abre o fluxo de OTP) em vez de um campo editável direto. */}
+          <SelectField label="Telefone Principal" value={profile.phone} onPress={() => openOtp('phone')} colors={colors} textColor={textColor} />
+          <Field label="Telefone Secundário" value={profile.phoneSecondary ?? ''} onChangeText={(v) => set('phoneSecondary')(maskPhone(v))} keyboardType="phone-pad" colors={colors} textColor={textColor} />
+          <SelectField label="E-mail" value={profile.email} onPress={() => openOtp('email')} colors={colors} textColor={textColor} />
 
           <GradientHairline />
 
           {/* ── Endereço ─────────────────────────────────────────────────── */}
           <SectionTitle icon={MapPin} label="Endereço" />
-          <Field label="CEP" value={profile.zipCode ?? ''} onChangeText={handleCepChange} keyboardType="numeric" colors={colors} loading={cepLoading} />
-          <Field label="Logradouro" value={profile.address ?? ''} onChangeText={set('address')} colors={colors} />
+          <Field label="CEP" value={profile.zipCode ?? ''} onChangeText={handleCepChange} keyboardType="numeric" colors={colors} textColor={textColor} loading={cepLoading} />
+          <Field label="Logradouro" value={profile.address ?? ''} onChangeText={set('address')} colors={colors} textColor={textColor} />
           <View style={{ flexDirection: 'row', gap: 14 }}>
-            <View style={{ flex: 1 }}><Field label="Número" value={profile.addressNumber ?? ''} onChangeText={set('addressNumber')} keyboardType="numeric" colors={colors} /></View>
-            <View style={{ flex: 2 }}><Field label="Complemento" value={profile.addressComplement ?? ''} onChangeText={set('addressComplement')} colors={colors} /></View>
+            <View style={{ flex: 1 }}><Field label="Número" value={profile.addressNumber ?? ''} onChangeText={set('addressNumber')} keyboardType="numeric" colors={colors} textColor={textColor} /></View>
+            <View style={{ flex: 2 }}><Field label="Complemento" value={profile.addressComplement ?? ''} onChangeText={set('addressComplement')} colors={colors} textColor={textColor} /></View>
           </View>
-          <Field label="Bairro" value={profile.neighborhood ?? ''} onChangeText={set('neighborhood')} colors={colors} />
+          <Field label="Bairro" value={profile.neighborhood ?? ''} onChangeText={set('neighborhood')} colors={colors} textColor={textColor} />
           <View style={{ flexDirection: 'row', gap: 14 }}>
-            <View style={{ flex: 2 }}><Field label="Cidade" value={profile.city ?? ''} onChangeText={set('city')} colors={colors} /></View>
-            <View style={{ flex: 1 }}><Field label="Estado" value={profile.state ?? ''} onChangeText={(v) => set('state')(v.toUpperCase().slice(0, 2))} autoCapitalize="characters" colors={colors} /></View>
+            <View style={{ flex: 2 }}><Field label="Cidade" value={profile.city ?? ''} onChangeText={set('city')} colors={colors} textColor={textColor} /></View>
+            <View style={{ flex: 1 }}><Field label="Estado" value={profile.state ?? ''} onChangeText={(v) => set('state')(v.toUpperCase().slice(0, 2))} autoCapitalize="characters" colors={colors} textColor={textColor} /></View>
           </View>
 
           <GradientHairline />
@@ -342,10 +338,10 @@ export default function EditProfileScreen() {
           {/* ── Informações Profissionais (somente leitura) ──────────────── */}
           <SectionTitle icon={Briefcase} label="Informações Profissionais" />
           <View style={{ gap: 12 }}>
-            <ReadRow label="Categoria atual" value={profile.categoriasAtivas.map((c) => CATEGORIA_LABEL[c] ?? c).join(', ') || '—'} colors={colors} />
-            <ReadRow label="Modalidade" value={profile.modalidade ?? '—'} colors={colors} />
-            <ReadRow label="Data de cadastro" value={fmtDate(profile.createdAt)} colors={colors} />
-            <ReadRow label="Status da conta" value={STATUS_LABEL[profile.status] ?? profile.status} colors={colors} />
+            <ReadRow label="Categoria atual" value={profile.categoriasAtivas.map((c) => CATEGORIA_LABEL[c] ?? c).join(', ') || '—'} colors={colors} textColor={textColor} />
+            <ReadRow label="Modalidade" value={profile.modalidade ?? '—'} colors={colors} textColor={textColor} />
+            <ReadRow label="Data de cadastro" value={fmtDate(profile.createdAt)} colors={colors} textColor={textColor} />
+            <ReadRow label="Status da conta" value={STATUS_LABEL[profile.status] ?? profile.status} colors={colors} textColor={textColor} />
             <View style={s.checkRow}>
               <Text style={s.checkLabel}>Avaliação média</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -354,29 +350,6 @@ export default function EditProfileScreen() {
               </View>
             </View>
           </View>
-
-          {criticalDirty && (
-            <>
-              <GradientHairline />
-              <SectionTitle icon={ShieldCheck} label="Validação de Alterações" />
-              <Text style={s.confirmDesc}>Você alterou telefone ou e-mail. Por segurança, confirme sua identidade antes de salvar.</Text>
-              <TouchableOpacity
-                style={[s.identityBtn, identityConfirmed && s.identityBtnDone]}
-                activeOpacity={0.85}
-                onPress={handleConfirmIdentity}
-                disabled={identityBusy || identityConfirmed}
-              >
-                {identityBusy ? <ActivityIndicator color={colors.turquoise} /> : identityConfirmed ? (
-                  <><Check size={16} color={colors.turquoise} /><Text style={[s.identityBtnText, { color: colors.turquoise }]}>Identidade confirmada</Text></>
-                ) : biometricEnabled ? (
-                  <><Fingerprint size={16} color={colors.text} /><Text style={s.identityBtnText}>Confirmar com Biometria</Text></>
-                ) : (
-                  <><KeyRound size={16} color={colors.text} /><Text style={s.identityBtnText}>Confirmar com Senha</Text></>
-                )}
-              </TouchableOpacity>
-              {identityError && <Text style={s.errorText}>{identityError}</Text>}
-            </>
-          )}
 
           {successVisible && (
             <View style={s.successBanner}>
@@ -416,34 +389,49 @@ export default function EditProfileScreen() {
         </ScreenModal>
 
         <ScreenModal
-          visible={passwordPromptOpen}
-          title="Confirmação de Segurança"
-          message="Digite sua senha atual para confirmar sua identidade."
-          onClose={() => setPasswordPromptOpen(false)}
-          onConfirm={handleConfirmPassword}
-          confirmLabel="Confirmar"
-          cancelLabel="Cancelar"
+          visible={!!otp}
+          title={otp?.kind === 'phone' ? 'Trocar telefone' : 'Trocar e-mail'}
+          message={
+            otp?.step === 'value'
+              ? (otp?.kind === 'phone' ? 'Enviaremos um código de confirmação para o seu e-mail cadastrado.' : 'Enviaremos um código de confirmação para o e-mail novo, pra confirmar que ele é seu.')
+              : `Digite o código de 6 dígitos enviado para ${otp?.sentTo}.`
+          }
+          onClose={closeOtp}
+          onConfirm={otp?.busy ? undefined : (otp?.step === 'value' ? submitOtpValue : submitOtpCode)}
+          confirmLabel={otp?.busy ? 'Enviando...' : (otp?.step === 'value' ? 'Enviar código' : 'Confirmar')}
         >
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            placeholder="Senha"
-            placeholderTextColor={colors.authPlaceholder}
-            editable={!identityBusy}
-            style={[s.passwordInput, { borderColor: colors.authBorder, color: colors.text, backgroundColor: colors.authBg }]}
-          />
-          {identityError && <Text style={s.errorText}>{identityError}</Text>}
-          {identityBusy && <ActivityIndicator color={colors.turquoise} style={{ marginTop: 8 }} />}
+          {otp?.step === 'value' ? (
+            <Input
+              dark
+              label={otp.kind === 'phone' ? 'Novo telefone' : 'Novo e-mail'}
+              value={otp.value}
+              onChangeText={(v) => setOtp({ ...otp, value: otp.kind === 'phone' ? maskPhone(v) : v })}
+              keyboardType={otp.kind === 'phone' ? 'phone-pad' : 'email-address'}
+              autoCapitalize="none"
+              placeholder={otp.kind === 'phone' ? '(00) 00000-0000' : 'novo@email.com'}
+              error={otp.error ?? undefined}
+            />
+          ) : otp ? (
+            <Input
+              dark
+              label="Código de confirmação"
+              value={otp.code}
+              onChangeText={(v) => setOtp({ ...otp, code: v.replace(/\D/g, '').slice(0, 6) })}
+              keyboardType="number-pad"
+              maxLength={6}
+              placeholder="000000"
+              error={otp.error ?? undefined}
+            />
+          ) : null}
         </ScreenModal>
       </SafeAreaView>
     </ScreenBackground>
   );
 }
 
-function Field({ label, value, onChangeText, editable = true, keyboardType, autoCapitalize, colors, loading }: {
+function Field({ label, value, onChangeText, editable = true, keyboardType, autoCapitalize, colors, loading, textColor }: {
   label: string; value: string; onChangeText?: (v: string) => void; editable?: boolean;
-  keyboardType?: any; autoCapitalize?: any; colors: ThemeColors; loading?: boolean;
+  keyboardType?: any; autoCapitalize?: any; colors: ThemeColors; loading?: boolean; textColor?: string;
 }) {
   const s = fieldStyles;
   return (
@@ -458,7 +446,7 @@ function Field({ label, value, onChangeText, editable = true, keyboardType, auto
           autoCapitalize={autoCapitalize}
           style={[
             s.input,
-            { color: editable ? colors.text : colors.authTextSecondary, borderBottomColor: colors.authBorder, flex: 1 },
+            { color: editable ? (textColor ?? colors.text) : colors.authTextSecondary, borderBottomColor: colors.authBorder, flex: 1 },
           ]}
         />
         {loading && <ActivityIndicator size="small" color={colors.turquoise} />}
@@ -467,13 +455,13 @@ function Field({ label, value, onChangeText, editable = true, keyboardType, auto
   );
 }
 
-function SelectField({ label, value, onPress, colors }: { label: string; value: string | null; onPress: () => void; colors: ThemeColors }) {
+function SelectField({ label, value, onPress, colors, textColor }: { label: string; value: string | null; onPress: () => void; colors: ThemeColors; textColor?: string }) {
   const s = fieldStyles;
   return (
     <TouchableOpacity style={s.field} activeOpacity={0.75} onPress={onPress}>
       <Text style={[s.label, { color: colors.authTextSecondary }]}>{label}</Text>
       <View style={[s.selectRow, { borderBottomColor: colors.authBorder }]}>
-        <Text style={[s.input, { color: value ? colors.text : colors.authPlaceholder, flex: 1, borderBottomWidth: 0 }]}>
+        <Text style={[s.input, { color: value ? (textColor ?? colors.text) : colors.authPlaceholder, flex: 1, borderBottomWidth: 0 }]}>
           {value ?? 'Selecionar'}
         </Text>
         <ChevronRight size={16} color={colors.authTextSecondary} />
@@ -482,11 +470,11 @@ function SelectField({ label, value, onPress, colors }: { label: string; value: 
   );
 }
 
-function ReadRow({ label, value, colors }: { label: string; value: string; colors: ThemeColors }) {
+function ReadRow({ label, value, colors, textColor }: { label: string; value: string; colors: ThemeColors; textColor?: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <Text style={{ flex: 1, fontSize: 13, color: colors.authTextSecondary }}>{label}</Text>
-      <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.text }}>{value}</Text>
+      <Text style={{ fontSize: 13.5, fontWeight: '700', color: textColor ?? colors.text }}>{value}</Text>
     </View>
   );
 }
@@ -498,7 +486,9 @@ const fieldStyles = StyleSheet.create({
   selectRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, paddingVertical: 8 },
 });
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -517,19 +507,12 @@ function createStyles(c: ThemeColors) {
     photoCaption: { fontSize: 11.5, color: c.authTextSecondary, marginTop: 12 },
     photoActionsRow: { flexDirection: 'row', gap: 22, marginTop: 16 },
     photoAction: { alignItems: 'center', gap: 6 },
-    photoActionText: { fontSize: 11.5, fontWeight: '700', color: c.turquoise },
+    photoActionText: { fontSize: 11.5, fontWeight: '700', color: accentText },
 
     checkRow: { flexDirection: 'row', alignItems: 'center' },
     checkLabel: { flex: 1, fontSize: 13, color: c.authTextSecondary },
-    checkValue: { fontSize: 13.5, fontWeight: '700', color: c.text },
+    checkValue: { fontSize: 13.5, fontWeight: '700', color: textColor },
 
-    confirmDesc: { fontSize: 12.5, color: c.authTextSecondary, lineHeight: 18, marginBottom: 14 },
-    identityBtn: {
-      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
-      borderWidth: 1, borderColor: c.authBorder, borderRadius: 14, paddingVertical: 14,
-    },
-    identityBtnDone: { borderColor: c.turquoise },
-    identityBtnText: { fontSize: 14, fontWeight: '700', color: c.text },
     errorText: { fontSize: 12, color: c.error, marginTop: 8 },
 
     successBanner: {
@@ -546,8 +529,6 @@ function createStyles(c: ThemeColors) {
     saveBtnText: { fontSize: 15, fontWeight: '700', color: c.black },
 
     pickerOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: c.authBorder },
-    pickerOptionText: { fontSize: 14.5, color: c.text, fontWeight: '600' },
-
-    passwordInput: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, marginBottom: 4 },
+    pickerOptionText: { fontSize: 14.5, color: textColor, fontWeight: '600' },
   });
 }

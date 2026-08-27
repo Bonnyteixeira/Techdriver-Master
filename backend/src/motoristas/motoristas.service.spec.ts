@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { MotoristasService } from './motoristas.service';
 import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
@@ -91,7 +92,7 @@ describe('MotoristasService', () => {
         { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
         { provide: getRepositoryToken(DriverOnlineSession), useValue: mockOnlineSessionRepo },
         { provide: getRepositoryToken(DriverBillingPlan), useValue: mockBillingPlanRepo },
-        { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn() } },
+        { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn(), otpVerificacao: jest.fn() } },
         { provide: LgpdService, useValue: { recordConsent: jest.fn() } },
         { provide: AuditLogsService, useValue: { log: jest.fn(), findAll: jest.fn() } },
         { provide: NotificationsService, useValue: { create: jest.fn() } },
@@ -244,31 +245,16 @@ describe('MotoristasService', () => {
       expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', { name: 'João Atualizado' });
     });
 
-    it('sincroniza name/email com users quando alterados (BR-PROF-009)', async () => {
-      // updateMyProfile faz 3 chamadas de findOne, nesta ordem: (1) resolve
-      // o motorista pelo userId, (2) checa unicidade do novo e-mail em
-      // motoristas (precisa vir null = e-mail livre, não o próprio
-      // mockMotorista, senão o service acharia que já está em uso e lançaria
-      // ConflictException antes de chegar em usersService.update), (3) o
-      // getMyProfile() interno no final do método, pra montar o retorno.
-      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce(null).mockResolvedValueOnce(mockMotorista);
-      mockUsersService.findByEmail.mockResolvedValueOnce(null);
+    it('sincroniza name com users quando alterado (BR-PROF-009) — telefone/e-mail não fazem mais parte deste DTO (BR-PERFIL-004/005)', async () => {
+      // updateMyProfile faz 2 chamadas de findOne, nesta ordem: (1) resolve
+      // o motorista pelo userId, (2) o getMyProfile() interno no final do
+      // método, pra montar o retorno. Telefone/e-mail saíram do DTO — a
+      // checagem de unicidade de e-mail agora vive em requestEmailChange.
+      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce(mockMotorista);
 
-      await service.updateMyProfile('user-1', { name: 'Novo Nome', email: 'novo@test.com' } as any);
+      await service.updateMyProfile('user-1', { name: 'Novo Nome' } as any);
 
-      expect(mockUsersService.update).toHaveBeenCalledWith('user-1', { name: 'Novo Nome', email: 'novo@test.com' });
-    });
-
-    it('lança ConflictException quando o novo e-mail já pertence a outro motorista', async () => {
-      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce({ id: 'outro-motorista', email: 'ocupado@test.com' });
-      await expect(service.updateMyProfile('user-1', { email: 'ocupado@test.com' } as any)).rejects.toThrow(ConflictException);
-      expect(mockRepo.update).not.toHaveBeenCalled();
-    });
-
-    it('lança ConflictException quando o novo e-mail já pertence a um user de outro papel', async () => {
-      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce(null);
-      mockUsersService.findByEmail.mockResolvedValueOnce({ id: 'outro-user' });
-      await expect(service.updateMyProfile('user-1', { email: 'ocupado@test.com' } as any)).rejects.toThrow(ConflictException);
+      expect(mockUsersService.update).toHaveBeenCalledWith('user-1', { name: 'Novo Nome' });
     });
 
     it('registra auditoria com os campos alterados', async () => {
@@ -281,6 +267,63 @@ describe('MotoristasService', () => {
       expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({
         action: 'PERFIL_ATUALIZADO', resource: 'motorista', resourceId: 'motorista-uuid-1', ip: '127.0.0.1',
       }));
+    });
+  });
+
+  // BR-PERFIL-004/005 (achado de auditoria) — espelha a cobertura equivalente
+  // de PassageirosService: telefone/e-mail só mudam via código de confirmação.
+  describe('requestPhoneChange / confirmPhoneChange / requestEmailChange / confirmEmailChange', () => {
+    const otpHash = (code: string) => createHash('sha256').update(code).digest('hex');
+
+    it('requestPhoneChange grava o telefone pendente e envia o código pro e-mail já cadastrado', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(mockMotorista);
+      const result = await service.requestPhoneChange('user-1', { newPhone: '11988887777' } as any);
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', expect.objectContaining({ pendingPhone: '11988887777' }));
+      expect(result).toEqual({ sentTo: 'joao@test.com' });
+    });
+
+    it('requestPhoneChange lança BadRequestException quando o motorista não tem e-mail cadastrado', async () => {
+      mockRepo.findOne.mockResolvedValueOnce({ ...mockMotorista, email: null });
+      await expect(service.requestPhoneChange('user-1', { newPhone: '11988887777' } as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('confirmPhoneChange grava o telefone definitivo quando o código bate', async () => {
+      const pendente = { ...mockMotorista, pendingPhone: '11988887777', phoneOtpHash: otpHash('123456'), phoneOtpExpiresAt: new Date(Date.now() + 60_000) };
+      mockRepo.findOne.mockResolvedValueOnce(pendente).mockResolvedValueOnce(mockMotorista);
+      await service.confirmPhoneChange('user-1', { code: '123456' } as any);
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', expect.objectContaining({ phone: '11988887777', pendingPhone: null }));
+    });
+
+    it('confirmPhoneChange lança BadRequestException quando o código não bate', async () => {
+      const pendente = { ...mockMotorista, pendingPhone: '11988887777', phoneOtpHash: otpHash('123456'), phoneOtpExpiresAt: new Date(Date.now() + 60_000) };
+      mockRepo.findOne.mockResolvedValueOnce(pendente);
+      await expect(service.confirmPhoneChange('user-1', { code: '000000' } as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('confirmPhoneChange lança BadRequestException quando o código expirou', async () => {
+      const pendente = { ...mockMotorista, pendingPhone: '11988887777', phoneOtpHash: otpHash('123456'), phoneOtpExpiresAt: new Date(Date.now() - 1000) };
+      mockRepo.findOne.mockResolvedValueOnce(pendente);
+      await expect(service.confirmPhoneChange('user-1', { code: '123456' } as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('requestEmailChange lança ConflictException quando o novo e-mail já pertence a outro motorista', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce({ id: 'outro-motorista', email: 'ocupado@test.com' });
+      await expect(service.requestEmailChange('user-1', { newEmail: 'ocupado@test.com' } as any)).rejects.toThrow(ConflictException);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('requestEmailChange lança ConflictException quando o novo e-mail já pertence a um user de outro papel', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(mockMotorista).mockResolvedValueOnce(null);
+      mockUsersService.findByEmail.mockResolvedValueOnce({ id: 'outro-user' });
+      await expect(service.requestEmailChange('user-1', { newEmail: 'ocupado@test.com' } as any)).rejects.toThrow(ConflictException);
+    });
+
+    it('confirmEmailChange grava o e-mail definitivo e sincroniza com users quando o código bate', async () => {
+      const pendente = { ...mockMotorista, pendingEmail: 'novo@test.com', emailOtpHash: otpHash('654321'), emailOtpExpiresAt: new Date(Date.now() + 60_000) };
+      mockRepo.findOne.mockResolvedValueOnce(pendente).mockResolvedValueOnce(mockMotorista);
+      await service.confirmEmailChange('user-1', { code: '654321' } as any);
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', expect.objectContaining({ email: 'novo@test.com', pendingEmail: null }));
+      expect(mockUsersService.update).toHaveBeenCalledWith('user-1', { email: 'novo@test.com' });
     });
   });
 

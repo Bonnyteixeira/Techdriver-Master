@@ -6,7 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Search, X, Inbox, Car, Wallet, Gauge, Clock } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, PeriodPickerModal } from '@shared/components';
 import { historyService, HistoryFiltros, HistoryPeriodo, HistoryResumo } from '@modules/driver/services/history.service';
 import RideCard from './RideCard';
@@ -52,8 +52,8 @@ function fmtDataBR(iso: string): string {
 
 export default function HistoryScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -157,10 +157,10 @@ export default function HistoryScreen() {
   // reiniciado após a troca de contrato) nunca derrubar a tela com
   // "toLocaleString of undefined".
   const resumoTiles = [
-    { key: 'corridas', label: 'Corridas', value: resumo ? String(Number(resumo.corridas ?? 0)) : '—', icon: Car, color: colors.turquoise },
+    { key: 'corridas', label: 'Corridas', value: resumo ? String(Number(resumo.corridas ?? 0)) : '—', icon: Car, color: colors.turquoiseText },
     { key: 'ganhos', label: 'Ganhos', value: resumo ? fmtMoeda(Number(resumo.ganho ?? 0)) : '—', icon: Wallet, color: colors.success },
     { key: 'km', label: 'Km Rodados', value: resumo ? `${Number(resumo.km ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} km` : '—', icon: Gauge, color: colors.avatarPurple },
-    { key: 'tempo', label: 'Tempo Online', value: resumo ? fmtTempoOnline(Number(resumo.tempoOnlineMinutos ?? 0)) : '—', icon: Clock, color: colors.starGold },
+    { key: 'tempo', label: 'Tempo Online', value: resumo ? fmtTempoOnline(Number(resumo.tempoOnlineMinutos ?? 0)) : '—', icon: Clock, color: colors.starGoldText },
   ];
 
   const listHeader = (
@@ -293,7 +293,8 @@ export default function HistoryScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     listContent: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40, flexGrow: 1 },
@@ -305,7 +306,7 @@ function createStyles(c: ThemeColors) {
       shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.12, shadowRadius: 12, elevation: 3,
     },
     searchInput: {
-      flex: 1, fontSize: 14, color: c.text, padding: 0,
+      flex: 1, fontSize: 14, color: textColor, padding: 0,
       includeFontPadding: false, textAlignVertical: 'center',
     },
     searchClear: {
@@ -340,14 +341,14 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center', justifyContent: 'center', flexShrink: 0,
     },
     resumoLabel: { fontSize: 10.5, color: c.authPlaceholder, marginTop: 2 },
-    resumoValue: { fontSize: 14.5, fontWeight: '700', color: c.text },
+    resumoValue: { fontSize: 14.5, fontWeight: '700', color: textColor },
 
     empty: { alignItems: 'center', paddingTop: 40, paddingBottom: 20 },
     emptyIcon: {
       width: 56, height: 56, borderRadius: 28, backgroundColor: c.authSurface + 'B3',
       alignItems: 'center', justifyContent: 'center', marginBottom: 16,
     },
-    emptyTitle: { fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 6 },
+    emptyTitle: { fontSize: 16, fontWeight: '700', color: textColor, marginBottom: 6 },
     emptyBody: { fontSize: 13, color: c.authTextSecondary },
   });
 }

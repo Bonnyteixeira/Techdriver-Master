@@ -8,6 +8,12 @@ export type TipoCobertura = "CIDADE_INTEIRA" | "PERSONALIZADA";
 export type TipoDesenho = "POLIGONO" | "CIRCULO";
 export type StatusCerca = "Ativa" | "Inativa";
 
+// Usados só pelas abas "Zonas Urbanas"/"Áreas Operacionais" da Central de
+// Inteligência Urbana — mesma tabela/entidade das cercas de despacho
+// tradicionais (categoriaUrbana ausente/null), ver ROADMAP.md.
+export type CategoriaUrbana = "ZONA_URBANA" | "AREA_OPERACIONAL";
+export type TipoAreaOperacional = "PREMIUM" | "RESTRITA" | "EMBARQUE" | "ALTA_DEMANDA" | "CORPORATIVA";
+
 export interface LatLng {
   lat: number;
   lng: number;
@@ -40,6 +46,10 @@ export interface CercaGeografica {
   regras: RegrasOperacionais;
   cor: string;
   transparencia: number;
+  categoriaUrbana?: CategoriaUrbana | null;
+  tipoAreaOperacional?: TipoAreaOperacional | null;
+  multiplicadorTarifa?: number | null;
+  prioridadeDistribuicao?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -53,12 +63,16 @@ function normalizar(raw: any): CercaGeografica {
     tenantId: raw.tenantId ?? undefined,
     circuloRaioMetros: Number(raw.circuloRaioMetros ?? 0),
     areaKm2: Number(raw.areaKm2 ?? 0),
+    multiplicadorTarifa: raw.multiplicadorTarifa != null ? Number(raw.multiplicadorTarifa) : null,
   };
 }
 
 export const cercasGeograficasService = {
-  async list(tenantId?: string): Promise<CercaGeografica[]> {
-    const { data } = await api.get("/geofences", tenantId ? { params: { tenantId } } : undefined);
+  async list(tenantId?: string, categoriaUrbana?: CategoriaUrbana): Promise<CercaGeografica[]> {
+    const params: Record<string, string> = {};
+    if (tenantId) params.tenantId = tenantId;
+    if (categoriaUrbana) params.categoriaUrbana = categoriaUrbana;
+    const { data } = await api.get("/geofences", Object.keys(params).length ? { params } : undefined);
     return (data.data as any[]).map(normalizar);
   },
 

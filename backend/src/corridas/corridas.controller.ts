@@ -136,7 +136,7 @@ export class CorridasController {
   // requester tinha acesso àquele tenant. Mesmo princípio de isolamento
   // multi-tenant já aplicado em findAll() logo acima nesta classe.
   @Get('heatmap')
-  @RequireModule('mapa-calor')
+  @RequireModule('mapa-calor', 'central-inteligencia-urbana')
   @ApiOperation({ summary: 'Agregação real de corridas por franquia + amostra de pontos — Mapa de Calor' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'dataInicial', required: false })

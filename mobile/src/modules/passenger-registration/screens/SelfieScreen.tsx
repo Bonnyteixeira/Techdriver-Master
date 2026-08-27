@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View, Text, Image, TouchableOpacity, StyleSheet,
   Alert, ScrollView, KeyboardAvoidingView, Platform,
@@ -7,19 +7,21 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { Routes } from '@navigation/routes';
-import { useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { StepHeader } from '@shared/components/StepHeader';
 import { usePassengerRegistrationStore } from '../passengerRegistration.store';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
+  const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP, paddingBottom: 32 },
-    title: { fontSize: 22, fontWeight: '700', color: c.text, marginBottom: 14 },
-    titleAccent: { color: c.turquoise },
-    section: { fontSize: 13, fontWeight: '700', color: c.turquoise, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 },
+    title: { fontSize: 22, fontWeight: '700', color: textColor, marginBottom: 14 },
+    titleAccent: { color: accentText },
+    section: { fontSize: 13, fontWeight: '700', color: accentText, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 },
     hint: { fontSize: 14, color: c.authTextSecondary, lineHeight: 21, marginBottom: 28 },
     photoArea: { alignItems: 'center', marginBottom: 24 },
     preview: { width: 180, height: 180, borderRadius: 90, borderWidth: 3, borderColor: c.turquoise },
@@ -36,7 +38,7 @@ function createStyles(c: ThemeColors) {
       borderWidth: 1, borderColor: c.turquoise,
       paddingVertical: 15, alignItems: 'center', marginBottom: 12,
     },
-    cameraBtnText: { color: c.turquoise, fontSize: 15, fontWeight: '600' },
+    cameraBtnText: { color: accentText, fontSize: 15, fontWeight: '600' },
     galleryLink: { alignItems: 'center', paddingVertical: 8, marginBottom: 16 },
     galleryText: { color: c.authTextSecondary, fontSize: 14 },
     btnPrimary: {
@@ -48,7 +50,7 @@ function createStyles(c: ThemeColors) {
     btnDisabled: { opacity: 0.4 },
     btnText: { color: c.black, fontSize: 16, fontWeight: '700' },
     footer: { textAlign: 'center', color: c.authTextSecondary, fontSize: 14, marginTop: 20 },
-    footerLink: { color: c.turquoise, fontWeight: '600' },
+    footerLink: { color: accentText, fontWeight: '600' },
   });
 }
 
@@ -56,7 +58,8 @@ export default function SelfieScreen() {
   const navigation = useNavigation<any>();
   const { selfieUri, setSelfieUri } = usePassengerRegistrationStore();
   const [photo, setPhoto] = useState(selfieUri);
-  const styles = useThemedStyles(createStyles);
+  const { colors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
 
   const requestAndOpen = async (mode: 'camera' | 'gallery') => {
     if (mode === 'camera') {

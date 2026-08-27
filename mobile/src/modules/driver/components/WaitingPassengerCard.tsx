@@ -107,7 +107,7 @@ function createStyles(c: ThemeColors) {
     timerValue: { fontSize: 34, fontWeight: typography.fontWeight.extraBold, color: c.primary, fontVariant: ['tabular-nums'] },
     passengerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm, paddingHorizontal: 2 },
     passengerName: { flex: 1, marginRight: spacing.xs, fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semiBold, color: c.text },
-    passengerMeta: { fontSize: typography.fontSize.sm, color: c.starGold, fontWeight: typography.fontWeight.medium },
+    passengerMeta: { fontSize: typography.fontSize.sm, color: c.starGoldText, fontWeight: typography.fontWeight.medium },
     servicesRow: { marginBottom: spacing.md },
     serviceChip: {
       flexDirection: 'row', alignItems: 'center', gap: 5,

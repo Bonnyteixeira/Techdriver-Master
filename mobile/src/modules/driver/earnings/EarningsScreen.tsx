@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useTheme, useThemedStyles, ThemeColors } from '@shared/theme';
+import { useTheme, useThemedStyles, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { earningsService, EarningsPeriod, ResumoGanhos } from '@modules/driver/services/earnings.service';
 
@@ -46,8 +46,8 @@ function BarChart({ bars }: { bars: { label: string; value: number }[] }) {
 // (GET /corridas/minhas/ganhos), nada mudou na lógica.
 export default function EarningsScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const [period, setPeriod] = useState<EarningsPeriod>('week');
   const [resumo, setResumo] = useState<ResumoGanhos | null>(null);
   const [loading, setLoading] = useState(true);
@@ -186,14 +186,15 @@ function createBcStyles(c: ThemeColors) {
   return StyleSheet.create({
     container: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingTop: 8 },
     barCol: { width: 34, alignItems: 'center' },
-    barValue: { fontSize: 8, color: c.turquoise, fontWeight: '700', marginBottom: 3, textAlign: 'center' },
+    barValue: { fontSize: 8, color: c.turquoiseText, fontWeight: '700', marginBottom: 3, textAlign: 'center' },
     barTrack: { width: '100%', height: 90, justifyContent: 'flex-end', backgroundColor: c.authBg + 'A0', borderRadius: 6, overflow: 'hidden' },
     barFill: { width: '100%', backgroundColor: c.turquoise, borderRadius: 6, opacity: 0.85 },
     barLabel: { fontSize: 9, color: c.authPlaceholder, marginTop: 5, textAlign: 'center' },
   });
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 40 },
@@ -209,30 +210,30 @@ function createStyles(c: ThemeColors) {
 
     heroWrap: { marginBottom: 30 },
     heroLabel: { fontSize: 13, color: c.authTextSecondary, marginBottom: 6 },
-    heroValue: { fontSize: 38, fontWeight: '800', color: c.text, letterSpacing: -1, marginBottom: 20 },
+    heroValue: { fontSize: 38, fontWeight: '800', color: textColor, letterSpacing: -1, marginBottom: 20 },
     statsGrid: { flexDirection: 'row', alignItems: 'center' },
     statItem: { flex: 1, alignItems: 'center' },
-    statValue: { fontSize: 14, fontWeight: '700', color: c.text, marginBottom: 3 },
+    statValue: { fontSize: 14, fontWeight: '700', color: textColor, marginBottom: 3 },
     statLabel: { fontSize: 10, color: c.authPlaceholder },
 
     sectionTitle: { fontSize: 13, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 14 },
 
     compareRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
     compareLabel: { fontSize: 13, color: c.authTextSecondary },
-    compareValue: { fontSize: 16, fontWeight: '700', color: c.text },
+    compareValue: { fontSize: 16, fontWeight: '700', color: textColor },
     compareValueSecondary: { fontSize: 14, fontWeight: '600', color: c.authTextSecondary },
     variacaoText: { fontSize: 12, fontWeight: '600', marginTop: 6 },
 
-    cancelValue: { fontSize: 28, fontWeight: '800', color: c.text, marginBottom: 4 },
+    cancelValue: { fontSize: 28, fontWeight: '800', color: textColor, marginBottom: 4 },
     cancelSub: { fontSize: 12, color: c.authTextSecondary },
 
     catRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 10 },
     catDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
-    catName: { fontSize: 13, color: c.text, fontWeight: '500', width: 90 },
+    catName: { fontSize: 13, color: textColor, fontWeight: '500', width: 90 },
     catBarWrap: { flex: 1, height: 6, backgroundColor: c.authBg + 'A0', borderRadius: 3, overflow: 'hidden' },
     catBarFill: { height: '100%', borderRadius: 3 },
     catPct: { fontSize: 12, color: c.authTextSecondary, width: 32, textAlign: 'right' },
-    catAmount: { fontSize: 13, fontWeight: '700', color: c.text, width: 80, textAlign: 'right' },
+    catAmount: { fontSize: 13, fontWeight: '700', color: textColor, width: 80, textAlign: 'right' },
     svcCorridas: { flex: 1, fontSize: 12, color: c.authPlaceholder, textAlign: 'right', marginRight: 8 },
   });
 }

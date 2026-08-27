@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl }
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Siren, FileWarning, CheckCircle2 } from 'lucide-react-native';
-import { useTheme, ThemeColors } from '@shared/theme';
+import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { createSosService, PanicEvent, Occurrence, OCCURRENCE_TYPE_LABEL } from './sos.service';
@@ -28,8 +28,8 @@ const OCC_STATUS_LABEL: Record<Occurrence['status'], string> = {
 
 export default function SOSHistoryScreen() {
   const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const s = createStyles(colors);
+  const { colors, theme } = useTheme();
+  const s = createStyles(colors, theme);
   const { user } = useAuth();
   const sosService = useMemo(() => createSosService(user?.role === 'driver' ? 'motoristas' : 'passengers'), [user?.role]);
 
@@ -115,7 +115,8 @@ export default function SOSHistoryScreen() {
   );
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(c: ThemeColors, theme: ThemeMode) {
+  const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP + 28, paddingBottom: 16 },
@@ -131,7 +132,7 @@ function createStyles(c: ThemeColors) {
     iconWrapAlert: { backgroundColor: c.error + '22' },
     iconWrapDone: { backgroundColor: c.success + '22' },
     iconWrapOcc: { backgroundColor: c.warning + '22' },
-    title: { fontSize: 14, fontWeight: '700', color: c.text },
+    title: { fontSize: 14, fontWeight: '700', color: textColor },
     subtitle: { fontSize: 12, color: c.authTextSecondary, marginTop: 2 },
   });
 }

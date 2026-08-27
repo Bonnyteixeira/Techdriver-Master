@@ -6,6 +6,15 @@ export interface RouteResult {
   distanceKm: number;
   durationMinutes: number;
   polyline?: string;
+  // Só preenchido quando getRoute() é chamado com { withTraffic: true } e a
+  // Directions API retorna duration_in_traffic (aba Mobilidade e Trânsito da
+  // Central de Inteligência Urbana). undefined nos demais chamadores, que não
+  // pagam o custo/latência extra do parâmetro de trânsito.
+  durationInTrafficMinutes?: number;
+}
+
+export interface GetRouteOptions {
+  withTraffic?: boolean;
 }
 
 export interface GeocodeResult {
@@ -60,6 +69,7 @@ export class MapsService {
   async getRoute(
     originLat: number, originLng: number,
     destLat: number, destLng: number,
+    options?: GetRouteOptions,
   ): Promise<RouteResult> {
     const apiKey = await this.resolveApiKey();
     if (!apiKey) {
@@ -67,7 +77,8 @@ export class MapsService {
       return this.haversineRoute(originLat, originLng, destLat, destLng);
     }
     try {
-      const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${originLat},${originLng}&destination=${destLat},${destLng}&key=${apiKey}&language=pt-BR`;
+      let url = `https://maps.googleapis.com/maps/api/directions/json?origin=${originLat},${originLng}&destination=${destLat},${destLng}&key=${apiKey}&language=pt-BR`;
+      if (options?.withTraffic) url += `&departure_time=now&traffic_model=best_guess`;
       const res = await fetch(url);
       const data = await res.json() as any;
       if (data.status !== 'OK' || !data.routes?.length) {
@@ -79,6 +90,7 @@ export class MapsService {
         distanceKm: leg.distance.value / 1000,
         durationMinutes: Math.ceil(leg.duration.value / 60),
         polyline: data.routes[0].overview_polyline?.points,
+        durationInTrafficMinutes: leg.duration_in_traffic ? Math.ceil(leg.duration_in_traffic.value / 60) : undefined,
       };
     } catch (err) {
       this.logger.error('Google Directions error:', err.message);

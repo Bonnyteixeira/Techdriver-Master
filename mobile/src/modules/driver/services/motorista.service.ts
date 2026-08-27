@@ -47,9 +47,7 @@ export interface DriverProfile {
 
 export interface UpdateDriverProfilePayload {
   name?: string;
-  phone?: string;
   phoneSecondary?: string;
-  email?: string;
   sexo?: Sexo;
   estadoCivil?: string;
   nacionalidade?: string;
@@ -91,5 +89,30 @@ export const motoristaService = {
 
   async deleteMyPhoto(): Promise<void> {
     await api.delete(Endpoints.MOTORISTA_ME_PROFILE_PHOTO);
+  },
+
+  // "Meu Perfil" — troca de telefone/e-mail (BR-PERFIL-004/005, achado de
+  // auditoria: motorista não tinha a mesma proteção que o passageiro pro
+  // mesmo tipo de dado sensível). Sem infra de SMS: o código vai por
+  // e-mail (ao e-mail já cadastrado pra trocar telefone, ao e-mail novo
+  // pra confirmar posse na troca de e-mail).
+  async requestPhoneOtp(newPhone: string): Promise<{ sentTo: string }> {
+    const { data } = await api.post(Endpoints.MOTORISTA_ME_PHONE_REQUEST_OTP, { newPhone });
+    return data.data;
+  },
+
+  async confirmPhoneOtp(code: string): Promise<DriverProfile> {
+    const { data } = await api.post(Endpoints.MOTORISTA_ME_PHONE_CONFIRM_OTP, { code });
+    return data.data;
+  },
+
+  async requestEmailOtp(newEmail: string): Promise<{ sentTo: string }> {
+    const { data } = await api.post(Endpoints.MOTORISTA_ME_EMAIL_REQUEST_OTP, { newEmail });
+    return data.data;
+  },
+
+  async confirmEmailOtp(code: string): Promise<DriverProfile> {
+    const { data } = await api.post(Endpoints.MOTORISTA_ME_EMAIL_CONFIRM_OTP, { code });
+    return data.data;
   },
 };
