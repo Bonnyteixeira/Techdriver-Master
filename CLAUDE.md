@@ -98,6 +98,18 @@ The frontend Vite dev server proxies `/api` and `/socket.io` to `http://localhos
 ### Multi-Tenancy
 Every entity in the operational domain has a `tenantId: string` column. Queries **must** always scope by `tenantId` — never return cross-tenant data. `MASTER_ADMIN` / `SUPER_ADMIN` roles bypass tenant scoping and operate globally.
 
+### Governança Matriz × Franqueado (regra oficial)
+
+> **A Matriz controla a plataforma e governa a rede; o Franqueado administra o negócio local.** A Matriz pode acessar e configurar uma franquia quando sua autoridade administrativa permitir, mas **as decisões comerciais da unidade — preços, tarifas, tarifa dinâmica, promoções, cupons, cashback — pertencem ao Franqueado.**
+
+Três camadas independentes de controle, nunca misturadas:
+
+1. **Módulo** — `Tenant.enabledModules[id].habilitado`: "a franquia possui esse recurso?". A Matriz define (wizard de franquia / `Detalhes` aba Módulos); enforce no `ModuleAccessGuard` (backend) e na Sidebar (`useVisibilidadeModulos`). Módulo liberado ≠ configuração pronta.
+2. **Autoridade / escopo de tenant** — quem configura, e para qual tenant. Padrão em todo controller de configuração de franquia: **papéis Matriz** (`MASTER_ROLES` / `ADMIN_ROLES`) escolhem o tenant alvo via `?tenantId=` / `:tenantId` (ou omitem → escopo de rede); **papéis franquia** (`TENANT_ADMIN` / `MANAGER` / `FRANCHISEE`) são **sempre travados no `user.tenantId` do JWT** — o tenant do corpo/query é ignorado. Implementado como `resolveScope(user, tenantIdParam)` / `assertTenantAccess(resourceTenantId, user)` / `assertPortalAccess` (dispatch, dynamic-fares, pricing-rules, payment-providers, notification-campaigns, geofences, marketing, custom-services, service-categories, franchisees). Um `@Roles()` de escrita **nunca** lista `TENANT_ADMIN` sem também listar `MASTER_ADMIN` (a Matriz sempre pode o que o Franqueado pode).
+3. **Permissão de usuário** — `User.permissoes[id].itens[...]`: RBAC por usuário (Usuários / Cargos / RH). Separado de tudo acima.
+
+**Preços/tarifas são per-tenant e do Franqueado.** `pricing-rules` (`RN-MON-002` — "cada tenant configura sua própria estratégia"; `calculateFare` retorna `null` sem regra, nunca um default de rede), `service-categories` (baseFare/pricePerKm/minimumFare por categoria por tenant), `dynamic-fares`, `marketing` (cupons/cashback/campanhas). **Não existe** — e **não deve ser criada sem decisão explícita de produto** — centralização comercial de preços: nada de `tenant_policy_limits`, tabela central de tarifas, preço mínimo/máximo da Matriz ou faixa de tarifa obrigatória. Ciclo de vida da franquia: `PENDENTE` (cadastrada, painel acessível, franquia configura a própria operação — categorias/tarifas **não** entram no onboarding Master) → `EM_ANALISE` (`POST /franchisees/:id/request-homologation`) → `ATIVO` (`activate()` — Matriz homologa; checklist `getActivationReadiness`: cidade + estado + ≥1 categoria ativa; **nunca** exige que a Matriz tenha definido preço). Só em `ATIVO` a cidade entra em `GET /public/franchise-locations` e aparece no app.
+
 ### RBAC (Roles)
 Defined in `backend/src/roles/roles.enum.ts`:
 - `MASTER_ADMIN`, `SUPER_ADMIN` — global platform control

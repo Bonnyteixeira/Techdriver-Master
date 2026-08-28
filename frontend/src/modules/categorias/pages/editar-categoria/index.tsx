@@ -3,17 +3,21 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Copy, Trash2 } from 'lucide-react';
 import { CategoryForm, CategoryFormValues } from '../CategoriaForm';
 import { serviceCategoriesService, ServiceCategory } from '../../../../services/service-categories.service';
-import { useAuth } from '../../../../contexts/AuthContext';
+import { useRedeVisao } from '../../../../contexts/RedeVisaoContext';
+import RedeVisaoBar from '../../../../components/RedeVisaoBar';
+
+const errText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
 
 const EditarCategoria: React.FC = () => {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
-  const { user } = useAuth();
-  const tenantId = user?.tenantId ?? undefined;
+  const rede = useRedeVisao();
+  const tenantId = rede.tenantId;
   const [category, setCategory] = useState<ServiceCategory | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string>('');
+  const [erro, setErro] = useState<string>('');
 
   useEffect(() => {
     if (!id) return;
@@ -52,39 +56,57 @@ const EditarCategoria: React.FC = () => {
 
   const handleSubmit = async (form: CategoryFormValues) => {
     if (!category || !id) return;
+    setMessage(''); setErro('');
     setSaving(true);
-    const updated = await serviceCategoriesService.update(id, { ...form, tenantId }).catch(() => null);
-    if (updated) {
+    try {
+      const updated = await serviceCategoriesService.update(id, { ...form, tenantId });
       setCategory(updated);
       setMessage('Categoria atualizada com sucesso.');
+    } catch (e) {
+      setErro(errText(e, 'Não foi possível salvar as alterações.'));
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleDuplicate = async () => {
     if (!category) return;
+    setMessage(''); setErro('');
     setSaving(true);
-    const duplicate = await serviceCategoriesService.create({ ...category, id: undefined, name: `${category.name} • Cópia`, active: false, tenantId }).catch(() => null);
-    setSaving(false);
-    if (duplicate) {
+    try {
+      await serviceCategoriesService.create({ ...category, id: undefined, name: `${category.name} • Cópia`, active: false, tenantId });
       setMessage('Categoria duplicada com sucesso.');
+    } catch (e) {
+      setErro(errText(e, 'Não foi possível duplicar a categoria.'));
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleToggleActive = async () => {
     if (!category) return;
+    setMessage(''); setErro('');
     setSaving(true);
-    const updated = await serviceCategoriesService.toggleActive(category.id).catch(() => null);
-    if (updated) setCategory(updated);
-    setSaving(false);
+    try {
+      setCategory(await serviceCategoriesService.toggleActive(category.id));
+    } catch (e) {
+      setErro(errText(e, 'Não foi possível alterar o status.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDelete = async () => {
     if (!category || !window.confirm('Deseja excluir esta categoria?')) return;
+    setErro('');
     setSaving(true);
-    await serviceCategoriesService.remove(category.id).catch(() => null);
-    setSaving(false);
-    navigate('/categorias');
+    try {
+      await serviceCategoriesService.remove(category.id);
+      navigate('/categorias');
+    } catch (e) {
+      setErro(errText(e, 'Não foi possível excluir a categoria.'));
+      setSaving(false);
+    }
   };
 
   if (loading) {
@@ -97,6 +119,7 @@ const EditarCategoria: React.FC = () => {
 
   return (
     <div className="p-6 space-y-5 text-white max-w-4xl mx-auto">
+      <RedeVisaoBar />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold">Editar Categoria</h1>
@@ -119,6 +142,7 @@ const EditarCategoria: React.FC = () => {
       </div>
 
       {message && <div className="rounded-lg border border-emerald-700 bg-emerald-900/20 p-3.5 text-sm text-emerald-200">{message}</div>}
+      {erro && <div className="rounded-lg border border-red-800/40 bg-red-950/20 p-3.5 text-sm text-red-300">{erro}</div>}
 
       <CategoryForm
         initialValue={mapToFormValues(category)}

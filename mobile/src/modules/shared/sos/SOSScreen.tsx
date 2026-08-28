@@ -15,6 +15,23 @@ import {
   createSosService, PanicEvent, SosConfig, EmergencyContact, SecurityTip,
 } from './sos.service';
 
+type LatLng = { latitude: number; longitude: number };
+
+// PanicEvent.lat/lng vêm do backend como STRING (coluna `decimal` do Postgres
+// sem transformer numérico — ver security-panic-event.entity.ts). Passar
+// `{ latitude: "-23.5" }` direto pro <MapView>/<Marker> do react-native-maps
+// fazia o lado nativo montar um LatLngBounds com NaN e derrubar o app inteiro
+// ("southern latitude exceeds northern latitude (NaN > NaN)") — era isto que
+// impedia a tela SOS de abrir quando havia um acionamento ativo. Só devolve
+// um par quando os dois lados são números finitos de verdade.
+function toLatLng(lat: unknown, lng: unknown): LatLng | null {
+  const latitude = Number(lat);
+  const longitude = Number(lng);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude === 0 && longitude === 0) return null;
+  return { latitude, longitude };
+}
+
 export default function SOSScreen() {
   const navigation = useNavigation<any>();
   const { colors, theme } = useTheme();
@@ -27,30 +44,49 @@ export default function SOSScreen() {
   const historyRoute = isDriver ? Routes.DRIVER_SOS_HISTORY : Routes.PASSENGER_SOS_HISTORY;
 
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
   const [ativo, setAtivo] = useState<PanicEvent | null>(null);
   const [config, setConfig] = useState<SosConfig | null>(null);
   const [contatos, setContatos] = useState<EmergencyContact[]>([]);
   const [dicas, setDicas] = useState<SecurityTip[]>([]);
-  const [posicaoAtiva, setPosicaoAtiva] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [posicaoAtiva, setPosicaoAtiva] = useState<LatLng | null>(null);
 
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [acionando, setAcionando] = useState(false);
 
   const watchSub = useRef<{ remove: () => void } | null>(null);
 
+  // config() é o único dado essencial pra tela abrir (telefone/whatsapp da
+  // Central); os outros três são complementares. Um erro em qualquer um não
+  // pode deixar a tela presa no spinner nem estourar um erro não tratado —
+  // antes, sem try/catch, uma falha de rede aqui virava unhandled rejection.
   const load = useCallback(async () => {
-    const [a, cfg, c, d] = await Promise.all([
-      sosService.active(), sosService.config(), sosService.listContacts(), sosService.securityTips(),
-    ]);
-    setAtivo(a);
-    setConfig(cfg);
-    setContatos(c);
-    setDicas(d);
-    if (a) setPosicaoAtiva({ latitude: a.lat, longitude: a.lng });
+    try {
+      const [a, cfg, c, d] = await Promise.all([
+        sosService.active(), sosService.config(), sosService.listContacts(), sosService.securityTips(),
+      ]);
+      setAtivo(a);
+      setConfig(cfg);
+      setContatos(c);
+      setDicas(d);
+      const pos = a ? toLatLng(a.lat, a.lng) : null;
+      if (pos) setPosicaoAtiva(pos);
+      setErro(null);
+    } catch {
+      setErro('Não foi possível carregar a Central SOS agora. Verifique sua conexão e tente novamente.');
+    }
   }, [sosService]);
 
-  useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  // Um único ponto de carga, rodando a cada foco (volta de "Gerenciar
+  // contatos", "Registrar ocorrência" etc. reflete na hora). O callback do
+  // useFocusEffect devolve uma função de limpeza — nunca a Promise de load().
+  useFocusEffect(
+    useCallback(() => {
+      let ativa = true;
+      load().finally(() => { if (ativa) setLoading(false); });
+      return () => { ativa = false; };
+    }, [load]),
+  );
 
   // BR-SOS-012: localização contínua enquanto o SOS estiver ativo.
   useEffect(() => {
@@ -64,8 +100,11 @@ export default function SOSScreen() {
       const granted = await driverLocationService.requestPermission();
       if (!granted || cancelled) return;
       watchSub.current = await driverLocationService.watchPosition((coords) => {
-        setPosicaoAtiva({ latitude: coords.latitude, longitude: coords.longitude });
-        sosService.updateLocation(ativo.id, coords.latitude, coords.longitude).catch(() => {});
+        const pos = toLatLng(coords.latitude, coords.longitude);
+        if (pos) {
+          setPosicaoAtiva(pos);
+          sosService.updateLocation(ativo.id, pos.latitude, pos.longitude).catch(() => {});
+        }
       });
     })();
     return () => { cancelled = true; watchSub.current?.remove(); watchSub.current = null; };
@@ -87,7 +126,8 @@ export default function SOSScreen() {
       }
       const evento = await sosService.trigger(coords.latitude, coords.longitude);
       setAtivo(evento);
-      setPosicaoAtiva({ latitude: coords.latitude, longitude: coords.longitude });
+      const pos = toLatLng(coords.latitude, coords.longitude);
+      if (pos) setPosicaoAtiva(pos);
 
       // Aciona o contato de emergência principal via WhatsApp (deep link real —
       // abre o WhatsApp com a mensagem pronta; quem acionou confirma o envio,
@@ -132,6 +172,32 @@ export default function SOSScreen() {
       <ScreenBackground>
         <SafeAreaView style={s.container}>
           <View style={s.centerBox}><ActivityIndicator color={colors.turquoise} /></View>
+        </SafeAreaView>
+      </ScreenBackground>
+    );
+  }
+
+  // Só bloqueia a tela inteira quando NADA essencial carregou; com dados
+  // parciais a tela abre normalmente (SOS não pode depender de rede pra
+  // aparecer).
+  if (erro && !config && !ativo) {
+    return (
+      <ScreenBackground>
+        <SafeAreaView style={s.container}>
+          <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+            <ScreenHeader title="Central SOS" subtitle="Estamos prontos para ajudar você em situações de emergência." onBack={() => navigation.goBack()} />
+            <View style={s.card}>
+              <Siren size={18} color={colors.error} />
+              <Text style={s.cardEmptyText}>{erro}</Text>
+            </View>
+            <TouchableOpacity
+              style={s.secondaryBtn}
+              onPress={() => { setLoading(true); load().finally(() => setLoading(false)); }}
+              activeOpacity={0.85}
+            >
+              <Text style={s.secondaryBtnText}>Tentar novamente</Text>
+            </TouchableOpacity>
+          </ScrollView>
         </SafeAreaView>
       </ScreenBackground>
     );

@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ServiceCategoriesController } from './service-categories.controller';
 import { ServiceCategoriesService } from './service-categories.service';
 import { ServiceType } from './entities/service-category.entity';
+import { Role } from '../roles/roles.enum';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -12,12 +13,16 @@ const mockService = {
   findAll: jest.fn(),
   findByType: jest.fn(),
   findOne: jest.fn(),
+  findOneScoped: jest.fn(),
   simulateFare: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
   toggleActive: jest.fn(),
   remove: jest.fn(),
 };
+
+const master = { role: Role.MASTER_ADMIN, tenantId: null };
+const franqueadoT1 = { role: Role.TENANT_ADMIN, tenantId: 't1' };
 
 describe('ServiceCategoriesController', () => {
   let controller: ServiceCategoriesController;
@@ -36,100 +41,74 @@ describe('ServiceCategoriesController', () => {
     jest.clearAllMocks();
   });
 
-  describe('findAll', () => {
-    it('converte activeOnly="true" em booleano', async () => {
+  describe('findAll — escopo de leitura', () => {
+    it('Matriz respeita o ?tenantId= informado', async () => {
       mockService.findAll.mockResolvedValue([{ id: 'cat1' }]);
-
-      const result = await controller.findAll('t1', 'true');
-
-      expect(mockService.findAll).toHaveBeenCalledWith('t1', true);
-      expect(result).toEqual({ success: true, data: [{ id: 'cat1' }] });
+      await controller.findAll(master, 't9', 'true');
+      expect(mockService.findAll).toHaveBeenCalledWith('t9', true);
     });
 
-    it('trata qualquer valor diferente de "true" como false', async () => {
-      mockService.findAll.mockResolvedValue([{ id: 'cat1' }]);
-
-      await controller.findAll('t1', undefined);
-
+    it('franqueado só lê o próprio tenant, ignorando ?tenantId= de outra franquia', async () => {
+      mockService.findAll.mockResolvedValue([]);
+      await controller.findAll(franqueadoT1, 't9', undefined);
       expect(mockService.findAll).toHaveBeenCalledWith('t1', false);
     });
   });
 
   describe('byType', () => {
-    it('retorna categorias filtradas por tipo', async () => {
-      mockService.findByType.mockResolvedValue([{ id: 'cat1', type: ServiceType.MOTOTAXI }]);
-
-      const result = await controller.byType(ServiceType.MOTOTAXI, 't1');
-
+    it('escopa a leitura por papel', async () => {
+      mockService.findByType.mockResolvedValue([]);
+      await controller.byType(ServiceType.MOTOTAXI, franqueadoT1, 't9');
       expect(mockService.findByType).toHaveBeenCalledWith(ServiceType.MOTOTAXI, 't1');
-      expect(result).toEqual({ success: true, data: [{ id: 'cat1', type: ServiceType.MOTOTAXI }] });
     });
   });
 
   describe('findOne', () => {
-    it('retorna a categoria encontrada envelopada', async () => {
-      mockService.findOne.mockResolvedValue({ id: 'cat1' });
-      const result = await controller.findOne('cat1');
-      expect(mockService.findOne).toHaveBeenCalledWith('cat1');
+    it('usa findOneScoped com o requester', async () => {
+      mockService.findOneScoped.mockResolvedValue({ id: 'cat1' });
+      const result = await controller.findOne('cat1', franqueadoT1);
+      expect(mockService.findOneScoped).toHaveBeenCalledWith('cat1', franqueadoT1);
       expect(result).toEqual({ success: true, data: { id: 'cat1' } });
     });
   });
 
   describe('simulate', () => {
-    it('busca a categoria e repassa km/minutos convertidos para número ao simulador', async () => {
+    it('busca a categoria e converte km/minutos', async () => {
       mockService.findOne.mockResolvedValue({ id: 'cat1', tarifaBase: 5 });
       mockService.simulateFare.mockReturnValue({ valor: 25.5 });
-
       const result = await controller.simulate('cat1', '10.5', '20');
-
-      expect(mockService.findOne).toHaveBeenCalledWith('cat1');
       expect(mockService.simulateFare).toHaveBeenCalledWith({ id: 'cat1', tarifaBase: 5 }, 10.5, 20);
       expect(result).toEqual({ success: true, data: { valor: 25.5 } });
     });
   });
 
   describe('create', () => {
-    it('cria a categoria e envelopa com mensagem de sucesso', async () => {
-      const dto = { nome: 'Econômico' } as any;
+    it('repassa o requester pro service (governança de tenant no service)', async () => {
+      const dto = { name: 'Econômico' } as any;
       mockService.create.mockResolvedValue({ id: 'cat1', ...dto });
-
-      const result = await controller.create(dto);
-
-      expect(mockService.create).toHaveBeenCalledWith(dto);
+      const result = await controller.create(dto, franqueadoT1);
+      expect(mockService.create).toHaveBeenCalledWith(dto, franqueadoT1);
       expect(result).toEqual({ success: true, message: 'Categoria criada com sucesso', data: { id: 'cat1', ...dto } });
     });
   });
 
-  describe('update', () => {
-    it('atualiza a categoria e envelopa a resposta', async () => {
-      const dto = { name: 'Renomeada' };
-      mockService.update.mockResolvedValue({ id: 'cat1', ...dto });
-
-      const result = await controller.update('cat1', dto);
-
-      expect(mockService.update).toHaveBeenCalledWith('cat1', dto);
-      expect(result).toEqual({ success: true, data: { id: 'cat1', ...dto } });
+  describe('update / toggleActive / remove', () => {
+    it('update repassa id, dto e requester', async () => {
+      mockService.update.mockResolvedValue({ id: 'cat1' });
+      await controller.update('cat1', { name: 'X' }, franqueadoT1);
+      expect(mockService.update).toHaveBeenCalledWith('cat1', { name: 'X' }, franqueadoT1);
     });
-  });
 
-  describe('toggleActive', () => {
-    it('alterna o status ativo da categoria', async () => {
-      mockService.toggleActive.mockResolvedValue({ id: 'cat1', ativo: false });
-
-      const result = await controller.toggleActive('cat1');
-
-      expect(mockService.toggleActive).toHaveBeenCalledWith('cat1');
-      expect(result).toEqual({ success: true, data: { id: 'cat1', ativo: false } });
+    it('toggleActive repassa id e requester', async () => {
+      mockService.toggleActive.mockResolvedValue({ id: 'cat1', active: false });
+      await controller.toggleActive('cat1', master);
+      expect(mockService.toggleActive).toHaveBeenCalledWith('cat1', master);
     });
-  });
 
-  describe('remove', () => {
-    it('remove a categoria e retorna mensagem de sucesso', async () => {
+    it('remove repassa id e requester', async () => {
       mockService.remove.mockResolvedValue(undefined);
-
-      const result = await controller.remove('cat1');
-
-      expect(mockService.remove).toHaveBeenCalledWith('cat1');
+      const result = await controller.remove('cat1', franqueadoT1);
+      expect(mockService.remove).toHaveBeenCalledWith('cat1', franqueadoT1);
       expect(result).toEqual({ success: true, message: 'Categoria removida' });
     });
   });

@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
@@ -973,7 +973,54 @@ export class CorridasService {
     );
   }
 
+  // Janela de aceite da oferta (BR-CORRIDA-EXP-001/002/003) — segundos
+  // decorridos desde a criação da corrida, calculados DENTRO do próprio
+  // Postgres (now() - created_at), nunca comparando corrida.createdAt (lido
+  // via TypeORM) contra Date.now() do Node — achado ao vivo verificando esta
+  // correção: `created_at` é `timestamp without time zone` numa sessão com
+  // TIMEZONE America/Sao_Paulo, e o driver pg lê o valor de volta como se já
+  // fosse UTC, sem reaplicar o offset — todo Date lido assim fica ~3h
+  // atrasado em relação a um `new Date()` real. Comparar dois valores
+  // computados pelo mesmo Postgres cancela esse desvio. `getOfertaPendente`
+  // (exibição) e `aceitar` (reforço) usam ESTE mesmo cálculo — uma única
+  // regra, sem margem pra UI e backend discordarem no limite da janela.
+  private async segundosDesdeCriacao(corridaId: string): Promise<number | null> {
+    const rows = await this.corridasRepository.manager.query(
+      `SELECT EXTRACT(EPOCH FROM (now() - created_at)) AS elapsed FROM corridas WHERE id = $1`,
+      [corridaId],
+    );
+    if (!rows?.length) return null;
+    return Number(rows[0].elapsed);
+  }
+
+  private async janelaAceiteSeg(tenantId: string): Promise<number> {
+    const gerais = await this.dispatchService.getGerais(tenantId);
+    return Number(gerais.tempoPadraoAceiteSeg ?? 15);
+  }
+
+  // BR-CORRIDA-EXP-001/002/003 — achado real da auditoria operacional: a
+  // janela de expiração (tempoPadraoAceiteSeg, mesma configuração já usada
+  // por getOfertaPendente pra esconder a oferta da tela do motorista) só era
+  // reforçada na exibição — o backend continuava aceitando uma oferta bem
+  // depois dela ter sumido da UI.
   async aceitar(id: string, motoristaId: string, veiculoId: string, lat?: number, lng?: number): Promise<Corrida> {
+    const corridaAtual = await this.corridasRepository.findOne({ where: { id } });
+    if (!corridaAtual) throw new NotFoundException('Corrida não encontrada');
+
+    const tempoAceiteSeg = await this.janelaAceiteSeg(corridaAtual.tenantId);
+    const elapsed = await this.segundosDesdeCriacao(id);
+    if (elapsed !== null && elapsed > tempoAceiteSeg) {
+      // BR-CORRIDA-EXP-004 — não altera status/motorista/fila, só rejeita.
+      // BR-CORRIDA-EXP-005 — auditoria da tentativa fora da janela.
+      void this.rideEventsService.registrar({
+        rideId: id,
+        tenantId: corridaAtual.tenantId,
+        event: 'OFFER_EXPIRED_ACCEPT_ATTEMPT',
+        metadata: { motoristaId, elapsedSeconds: elapsed, tempoAceiteSeg, attemptedAt: new Date().toISOString() },
+      });
+      throw new ConflictException({ code: 'OFFER_EXPIRED', message: 'Esta oferta de corrida expirou.' });
+    }
+
     const result = await this.corridasRepository.update(
       { id, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
       {
@@ -1506,10 +1553,14 @@ export class CorridasService {
       .getOne();
     if (!corrida) return null;
 
-    const gerais = await this.dispatchService.getGerais(corrida.tenantId);
-    const tempoAceiteSeg = Number(gerais.tempoPadraoAceiteSeg ?? 15);
-    const expiresAt = new Date(corrida.createdAt.getTime() + tempoAceiteSeg * 1000);
-    if (expiresAt.getTime() <= Date.now()) return null;
+    // Mesma regra de janela do reforço em aceitar() — elapsed calculado no
+    // Postgres, nunca corrida.createdAt (TypeORM) vs Date.now(). expiresAt no
+    // DTO é derivado do mesmo par (now - elapsed + janela) pro app exibir o
+    // contador; some da tela exatamente quando o backend passa a recusar.
+    const tempoAceiteSeg = await this.janelaAceiteSeg(corrida.tenantId);
+    const elapsed = await this.segundosDesdeCriacao(corrida.id);
+    if (elapsed !== null && elapsed > tempoAceiteSeg) return null;
+    const expiresAt = new Date(Date.now() + (tempoAceiteSeg - (elapsed ?? 0)) * 1000);
 
     const [passageiro, veiculoAtivo, categoriasDisponiveis] = await Promise.all([
       this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } }),

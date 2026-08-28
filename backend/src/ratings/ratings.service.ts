@@ -74,7 +74,30 @@ export class RatingsService {
       score: dto.score,
       comment: dto.comment,
     });
-    return this.repo.save(rating);
+    const saved = await this.repo.save(rating);
+
+    // Achado de auditoria operacional: motoristas.rating/passageiros.rating
+    // nunca eram recalculados por este endpoint — o card de nota do motorista
+    // ficava travado no default (5.00) pra sempre, mesmo com avaliações reais
+    // do passageiro chegando. Mesmo espírito de recálculo já usado em
+    // CorridasService.avaliarComoMotorista() para o fluxo legado equivalente.
+    if (dto.target === RatingTarget.DRIVER) {
+      await this.motoristasRepo.manager.query(
+        `UPDATE motoristas SET rating = (
+           SELECT AVG(score) FROM ratings WHERE to_user_id = $1 AND target = 'DRIVER'
+         ) WHERE user_id = $1`,
+        [toUserId],
+      );
+    } else {
+      await this.passageirosRepo.manager.query(
+        `UPDATE passageiros SET rating = (
+           SELECT AVG(score) FROM ratings WHERE to_user_id = $1 AND target = 'PASSENGER'
+         ) WHERE user_id = $1`,
+        [toUserId],
+      );
+    }
+
+    return saved;
   }
 
   async findAll(tenantId?: string, target?: RatingTarget, toUserId?: string, rideId?: string, page = 1, limit = 20) {

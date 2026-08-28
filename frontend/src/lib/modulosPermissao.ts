@@ -1,10 +1,21 @@
-// Taxonomia de módulos e subpáginas do sistema — mesma lista usada na etapa
-// "Módulos & Permissões" do wizard de franquias (modules/franquias/pages/Cadastro.tsx)
-// e no mock de RH (services/recursos-humanos-mock.service.ts), agora com uma
-// fonte própria para o módulo real de Usuários Administrativos/Cargos (não
-// importa da wizard nem do mock — evita acoplar uma feature real a um
-// arquivo de protótipo, e o wizard fica intocado por decisão do usuário).
-// Se um módulo novo for adicionado ao sistema, atualizar as três listas.
+// FONTE ÚNICA da taxonomia de módulos/subpáginas do sistema.
+//
+// Consumidores: a etapa "Módulos & Permissões" do wizard de franquias
+// (modules/franquias/pages/Cadastro.tsx — importa MODULOS_E_ITENS daqui), a
+// Sidebar (layouts/Sidebar.tsx — via podeVer({ moduleId })), o
+// ModuleAccessGuard do backend (mesmos ids em @RequireModule), o módulo real
+// de Usuários Administrativos/Cargos e o RH (services/recursos-humanos-mock
+// re-exporta MODULOS_E_ITENS daqui). Módulo novo no sistema = uma linha aqui.
+//
+// IMPORTANTE — "módulo liberado" ≠ "permissão do usuário":
+//   • Tenant.enabledModules[id].habilitado  → a FRANQUIA tem acesso ao recurso
+//     (definido pela Matriz no wizard/Detalhes; enforced pelo ModuleAccessGuard)
+//   • User.permissoes[id].itens[...]         → QUAL usuário faz o quê dentro do
+//     recurso (RBAC, definido em Usuários/Cargos e RH)
+// Mesmo shape ({ habilitado, itens }), papéis diferentes — não misturar.
+//
+// Os `itens` abaixo são as subpáginas/ações de cada módulo. Só `habilitado`
+// é verificado pelo ModuleAccessGuard; os `itens` alimentam o RBAC por usuário.
 
 export interface AcaoPermissao { key: string; label: string; }
 export interface ModuloPermissao { key: string; label: string; acoes: AcaoPermissao[]; }
@@ -13,7 +24,9 @@ export interface ModuloPermissao { key: string; label: string; acoes: AcaoPermis
 // de Tenant.enabledModules e AdminCargo.permissoesPadrao/User.permissoes no backend.
 export type PermissoesState = Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
 
-function slug(texto: string): string {
+// Exportada (slugAcao) pra o RH derivar as mesmas chaves de ação a partir da
+// lista compartilhada, sem duplicar o slugify.
+export function slugAcao(texto: string): string {
   return texto
     .normalize("NFD").replace(/[̀-ͯ]/g, "")
     .toLowerCase()
@@ -21,8 +34,12 @@ function slug(texto: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 }
+const slug = slugAcao;
 
-const MODULOS_E_ITENS: { id: string; label: string; itens: string[] }[] = [
+// Exportada pra ser a lista única consumida pelo wizard de franquias e pelo RH
+// (antes cada um tinha a própria cópia — CLAUDE.md pedia "atualizar as três
+// listas" a cada módulo novo; agora é uma só).
+export const MODULOS_E_ITENS: { id: string; label: string; itens: string[] }[] = [
   { id: "dashboard-corporativo", label: "Dashboard Corporativo", itens: ["Dashboard Executivo", "Indicadores", "Mapa Operacional", "Alertas", "Ranking", "Resumo Financeiro"] },
   { id: "categorias", label: "Categorias", itens: ["Visualizar", "Criar", "Editar", "Excluir"] },
   { id: "motoristas", label: "Motoristas", itens: ["Visualizar", "Aprovar", "Bloquear", "Suspender", "Criar", "Editar", "Exportar"] },
@@ -42,7 +59,7 @@ const MODULOS_E_ITENS: { id: string; label: string; itens: string[] }[] = [
   { id: "mapa-calor", label: "Mapa de Calor", itens: ["Visualizar", "Exportar"] },
   { id: "tarifas-dinamicas", label: "Tarifas Dinâmicas", itens: ["Configurar", "Editar", "Simular"] },
   { id: "cercas-geograficas", label: "Cercas Geográficas", itens: ["Criar", "Editar", "Excluir"] },
-  { id: "central-inteligencia-urbana", label: "Central Urbana", itens: ["Dashboard Urbano", "Zonas Urbanas", "Pontos Estratégicos", "Eventos Urbanos", "Mobilidade e Trânsito", "Áreas Operacionais", "Mapa de Calor Urbano", "Insights Urbanos"] },
+  { id: "central-inteligencia-urbana", label: "Central de Inteligência Urbana", itens: ["Dashboard Urbano", "Zonas Urbanas", "Pontos Estratégicos", "Eventos Urbanos", "Mobilidade e Trânsito", "Áreas Operacionais", "Mapa de Calor Urbano", "Insights Urbanos"] },
   { id: "central-despacho", label: "Central de Despacho", itens: ["Regras", "Modelos Operacionais", "Categorias", "Prioridades"] },
   { id: "central-atendimento", label: "Central de Atendimento", itens: ["Chamados", "Reclamações", "Ocorrências"] },
   { id: "central-comunicacao", label: "Central de Comunicação", itens: ["Mensagens", "Áudios", "Imagens", "Grupos"] },
@@ -52,6 +69,10 @@ const MODULOS_E_ITENS: { id: string; label: string; itens: string[] }[] = [
   { id: "servicos-personalizados", label: "Serviços Personalizados", itens: ["Criar", "Editar", "Excluir", "Precificação", "Distribuição Financeira", "Compatibilidades"] },
   { id: "marketing-promocoes", label: "Marketing & Promoções", itens: ["Cupons", "Cashback", "Campanhas", "Promoções"] },
   { id: "juridico-contratos", label: "Jurídico & Contratos", itens: ["Contratos", "Licenças", "Documentos", "Uploads"] },
+  // Marca própria da franquia (White Label self-service) — nome do app, logo,
+  // ícone, splash, cores, fonte. Rota /minha-marca, backend GET/PUT /branding
+  // (escopo do próprio tenant). Estava fora da taxonomia e da Sidebar.
+  { id: "minha-marca", label: "Minha Marca", itens: ["Nome do App", "Logo", "Ícone", "Splash", "Cores", "Fonte"] },
   { id: "usuarios-administrativos", label: "Usuários Administrativos", itens: ["Visualizar", "Criar", "Editar", "Excluir", "Gerenciar Cargos"] },
 ];
 

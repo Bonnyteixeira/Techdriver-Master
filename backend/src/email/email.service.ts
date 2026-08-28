@@ -8,6 +8,7 @@ import {
   templateSaqueSolicitado,
   templateResetSenha,
   templateCredenciaisFuncionario,
+  templateFranquiaCriada,
   templateTesteConfiguracao,
   templateOtpVerificacao,
 } from './email.templates';
@@ -114,6 +115,27 @@ export class EmailService {
       to,
       'Bem-vindo à Plataforma TechDriver — suas credenciais de acesso',
       templateCredenciaisFuncionario(nome, login, senha, loginUrl),
+    );
+  }
+
+  // Envio real está ligado? (RESEND_API_KEY configurada). O onboarding usa isso
+  // pra dizer no Painel Master se o link do painel já saiu por e-mail pro
+  // franqueado ou se a Matriz precisa repassar manualmente.
+  get emailEnabled(): boolean {
+    return !!this.resend;
+  }
+
+  // Boas-vindas ao franqueado logo após o cadastro da franquia pela Matriz —
+  // entrega o endereço do painel + credenciais e orienta o próximo passo
+  // (configurar a operação e depois solicitar homologação).
+  async franquiaCriada(
+    to: string, nomeAdmin: string, nomeFranquia: string,
+    login: string, senha: string, painelUrl: string,
+  ): Promise<void> {
+    await this.send(
+      to,
+      `Sua franquia ${nomeFranquia} foi criada — acesse seu painel TechDriver`,
+      templateFranquiaCriada(nomeAdmin, nomeFranquia, login, senha, painelUrl),
     );
   }
 

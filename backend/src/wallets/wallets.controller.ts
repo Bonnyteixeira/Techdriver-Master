@@ -73,7 +73,7 @@ export class WalletsController {
   @Roles(...WALLET_ADMIN_ROLES)
   @ApiOperation({ summary: 'Saldo da carteira — GET /wallets/balance' })
   @ApiQuery({ name: 'ownerId', required: true })
-  async getBalance(@Query('ownerId') ownerId: string, @CurrentUser() requester: RequestingUser) {
+  async getBalance(@Query('ownerId', new ParseUUIDPipe()) ownerId: string, @CurrentUser() requester: RequestingUser) {
     const data = await this.walletsService.getBalance(ownerId, requester);
     return { success: true, data };
   }

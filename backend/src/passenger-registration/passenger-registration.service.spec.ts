@@ -10,6 +10,7 @@ import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { ReferralsService } from '../referrals/referrals.service';
+import { UsersService } from '../users/users.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
 
 // Cobre os gaps encontrados ao auditar este service antes de ligar o wizard
@@ -23,6 +24,7 @@ const mockAuthService = { issueTokensForUser: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockLgpdService = { recordConsent: jest.fn() };
 const mockReferralsService = { registrarIndicacaoPassageiro: jest.fn() };
+const mockUsersService = { findOne: jest.fn() };
 
 describe('PassengerRegistrationService', () => {
   let service: PassengerRegistrationService;
@@ -36,12 +38,14 @@ describe('PassengerRegistrationService', () => {
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: LgpdService, useValue: mockLgpdService },
         { provide: ReferralsService, useValue: mockReferralsService },
+        { provide: UsersService, useValue: mockUsersService },
       ],
     }).compile();
 
     service = module.get(PassengerRegistrationService);
     jest.clearAllMocks();
     mockAuthService.issueTokensForUser.mockResolvedValue({ access_token: 'at', refresh_token: 'rt' });
+    mockUsersService.findOne.mockResolvedValue({ id: 'user-1', email: 'maria@test.com' });
   });
 
   const baseDto = (overrides: Partial<RegisterPassengerDto> = {}): RegisterPassengerDto => ({

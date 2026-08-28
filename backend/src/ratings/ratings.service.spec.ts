@@ -53,8 +53,8 @@ const mockRepo = {
   createQueryBuilder: jest.fn().mockReturnValue(qbMock),
 };
 const mockCorridasRepo = { findOne: jest.fn() };
-const mockMotoristasRepo = { findOne: jest.fn() };
-const mockPassageirosRepo = { findOne: jest.fn() };
+const mockMotoristasRepo = { findOne: jest.fn(), manager: { query: jest.fn() } };
+const mockPassageirosRepo = { findOne: jest.fn(), manager: { query: jest.fn() } };
 
 describe('RatingsService', () => {
   let service: RatingsService;
@@ -152,6 +152,41 @@ describe('RatingsService', () => {
       const result = await service.create({ ...dto, target: RatingTarget.PASSENGER }, driverRequester);
       expect(result.fromUserId).toBe('driver-user-1');
       expect(result.toUserId).toBe('passenger-user-1');
+    });
+
+    it('recalculates motoristas.rating after a DRIVER-target rating is created', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+      mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+      mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((v) => v);
+      mockRepo.save.mockImplementation((v) => Promise.resolve(v));
+
+      await service.create(dto, requester);
+
+      expect(mockMotoristasRepo.manager.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE motoristas SET rating'),
+        ['driver-user-1'],
+      );
+      expect(mockPassageirosRepo.manager.query).not.toHaveBeenCalled();
+    });
+
+    it('recalculates passageiros.rating after a PASSENGER-target rating is created', async () => {
+      const driverRequester = { sub: 'driver-user-1', tenantId: 'tenant-1' };
+      mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+      mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+      mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((v) => v);
+      mockRepo.save.mockImplementation((v) => Promise.resolve(v));
+
+      await service.create({ ...dto, target: RatingTarget.PASSENGER }, driverRequester);
+
+      expect(mockPassageirosRepo.manager.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE passageiros SET rating'),
+        ['passenger-user-1'],
+      );
+      expect(mockMotoristasRepo.manager.query).not.toHaveBeenCalled();
     });
   });
 

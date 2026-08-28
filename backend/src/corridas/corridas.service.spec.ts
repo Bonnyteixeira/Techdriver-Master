@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CorridasService } from './corridas.service';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
@@ -44,6 +44,7 @@ const makeCorrida = (status: CorridaStatus, overrides: Partial<Corrida> = {}): P
   status,
   origemEndereco: 'Rua A, 1',
   destinoEndereco: 'Rua B, 2',
+  createdAt: new Date(), // recente por padrão — dentro da janela de aceite (BR-CORRIDA-EXP-001/2/3)
   ...overrides,
 });
 
@@ -300,6 +301,12 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   });
 
   describe('getOfertaPendente — Card de Oferta de Corrida (Split 2)', () => {
+    beforeEach(() => {
+      // elapsed é lido via Postgres (segundosDesdeCriacao) — mesma regra do
+      // reforço em aceitar(); por padrão dentro da janela.
+      mockCorridasRepo.manager.query.mockResolvedValue([{ elapsed: 3 }]);
+    });
+
     it('retorna null quando o userId não corresponde a nenhum motorista', async () => {
       mockMotoristasRepo.findOne.mockResolvedValue(null);
       expect(await service.getOfertaPendente('user-fantasma')).toBeNull();
@@ -311,13 +318,14 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(await service.getOfertaPendente('user-1')).toBeNull();
     });
 
-    it('retorna null quando o tempo de aceite já expirou (createdAt + tempoAceiteSeg no passado)', async () => {
+    it('retorna null quando o tempo de aceite já expirou (elapsed > tempoAceiteSeg)', async () => {
       mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', tenantId: 'tenant-A', userId: 'user-1' });
       mockOcupadosQB.getOne.mockResolvedValue({
         id: 'corrida-1', tenantId: 'tenant-A', passageiroId: 'pass-1',
         createdAt: new Date(Date.now() - 60_000), // criada há 60s
         status: CorridaStatus.BUSCANDO_MOTORISTA,
       });
+      mockCorridasRepo.manager.query.mockResolvedValue([{ elapsed: 60 }]); // 60s > janela de 15s
       mockDispatchService.getGerais.mockResolvedValue({ tempoPadraoAceiteSeg: 15 }); // já venceu
 
       expect(await service.getOfertaPendente('user-1')).toBeNull();
@@ -474,7 +482,13 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   });
 
   describe('aceitar — RN-10 Leilão / trava de concorrência (P3 — hardening)', () => {
+    beforeEach(() => {
+      mockDispatchService.getGerais.mockResolvedValue({ tempoPadraoAceiteSeg: 15 });
+      mockCorridasRepo.manager.query.mockResolvedValue([{ elapsed: 5 }]); // dentro da janela de 15s por padrão
+    });
+
     it('aceita corrida com status SOLICITADA → MOTORISTA_ACEITO via UPDATE condicional atômico', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.SOLICITADA)); // pre-check de expiração
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
       mockCorridasRepo.findOne.mockResolvedValueOnce({ ...makeCorrida(CorridaStatus.MOTORISTA_ACEITO) });
 
@@ -488,6 +502,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('segundo motorista a tentar aceitar a mesma corrida recebe BadRequestException (affected=0)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA)); // pre-check
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 }); // já foi aceita por outro motorista
       mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.MOTORISTA_ACEITO));
 
@@ -495,25 +510,28 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('lança NotFoundException quando a corrida não existe', async () => {
-      mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 });
-      mockCorridasRepo.findOne.mockResolvedValueOnce(null);
+      mockCorridasRepo.findOne.mockResolvedValueOnce(null); // pre-check já não encontra a corrida
 
       await expect(service.aceitar('inexistente', 'driver-1', 'veiculo-1')).rejects.toThrow(NotFoundException);
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
     });
 
     it('lança BadRequestException ao aceitar corrida já finalizada', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.FINALIZADA)); // pre-check
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 });
       mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.FINALIZADA));
       await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).rejects.toThrow(BadRequestException);
     });
 
     it('lança BadRequestException ao aceitar corrida cancelada', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.CANCELADA)); // pre-check
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 });
       mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.CANCELADA));
       await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).rejects.toThrow(BadRequestException);
     });
 
     it('Card 02 — persiste aceitoLat/aceitoLng quando o app envia a posição do motorista', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.SOLICITADA));
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
       mockCorridasRepo.findOne.mockResolvedValueOnce({ ...makeCorrida(CorridaStatus.MOTORISTA_ACEITO) });
 
@@ -526,6 +544,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('Card 02 — aceita sem posição (best-effort, nunca bloqueia o aceite)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.SOLICITADA));
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
       mockCorridasRepo.findOne.mockResolvedValueOnce({ ...makeCorrida(CorridaStatus.MOTORISTA_ACEITO) });
 
@@ -538,6 +557,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('Card 02 — emite ride.accepted via EventsGateway ao aceitar com sucesso', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.SOLICITADA));
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
       mockCorridasRepo.findOne.mockResolvedValueOnce({ ...makeCorrida(CorridaStatus.MOTORISTA_ACEITO) });
 
@@ -549,6 +569,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('Split 2 — notifica o passageiro (push) quando o motorista aceita', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.SOLICITADA));
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
       mockCorridasRepo.findOne.mockResolvedValueOnce({ ...makeCorrida(CorridaStatus.MOTORISTA_ACEITO) });
       mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', fcmToken: 'token-pass-1' });
@@ -563,11 +584,93 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('Card 02 — não emite ride.accepted quando o aceite falha (affected=0)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.MOTORISTA_ACEITO)); // pre-check
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 });
       mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.MOTORISTA_ACEITO));
 
       await expect(service.aceitar('corrida-1', 'driver-2', 'veiculo-2')).rejects.toThrow(BadRequestException);
       expect(mockEventsGateway.broadcastToRide).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('aceitar — BR-CORRIDA-EXP-001/2/3/4/5 (expiração de oferta reforçada no backend)', () => {
+    beforeEach(() => {
+      mockDispatchService.getGerais.mockResolvedValue({ tempoPadraoAceiteSeg: 15 });
+    });
+
+    // O tempo decorrido é sempre lido via manager.query (EXTRACT(EPOCH FROM
+    // (now() - created_at)) — ver comentário em corridas.service.ts sobre por
+    // que NÃO comparamos corrida.createdAt (lido via TypeORM) contra
+    // Date.now() do Node diretamente: achado ao vivo desta mesma correção —
+    // a coluna é `timestamp without time zone` numa sessão Postgres com
+    // TIMEZONE America/Sao_Paulo, e o driver pg lê o valor de volta como se
+    // já fosse UTC, sem reaplicar o offset, atrasando qualquer Date lido
+    // assim em ~3h. Computar os dois lados dentro do mesmo Postgres cancela
+    // esse desvio; os testes abaixo mockam diretamente o resultado dessa
+    // query, não createdAt.
+
+    it('aceita normalmente uma oferta dentro da janela (5s desde a criação)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA));
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: 5 }]);
+      mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.MOTORISTA_ACEITO));
+
+      const result = await service.aceitar('corrida-1', 'driver-1', 'veiculo-1');
+
+      expect(result.status).toBe(CorridaStatus.MOTORISTA_ACEITO);
+      expect(mockCorridasRepo.update).toHaveBeenCalled();
+    });
+
+    it('rejeita com 409/OFFER_EXPIRED uma oferta com 16s (passou dos 15s configurados)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA));
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: 16 }]);
+
+      await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'OFFER_EXPIRED' },
+      });
+      // BR-CORRIDA-EXP-004 — não altera status/motorista/fila.
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('rejeita com 409/OFFER_EXPIRED uma oferta muito expirada (60s)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA));
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: 60 }]);
+
+      await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'OFFER_EXPIRED' },
+      });
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('BR-CORRIDA-EXP-005 — registra a tentativa de aceite fora da janela via RideEventsService', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { tenantId: 'tenant-A' }));
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: 20 }]);
+
+      await expect(service.aceitar('corrida-1', 'driver-9', 'veiculo-9')).rejects.toThrow(ConflictException);
+
+      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+        rideId: 'corrida-1', tenantId: 'tenant-A', event: 'OFFER_EXPIRED_ACCEPT_ATTEMPT',
+        metadata: expect.objectContaining({ motoristaId: 'driver-9', elapsedSeconds: 20, tempoAceiteSeg: 15 }),
+      }));
+    });
+
+    it('respeita tempoPadraoAceiteSeg customizado do tenant em vez de um valor fixo', async () => {
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30 });
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA));
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: 20 }]); // expirada nos 15s padrão, válida nos 30s deste tenant
+      mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.MOTORISTA_ACEITO));
+
+      const result = await service.aceitar('corrida-1', 'driver-1', 'veiculo-1');
+      expect(result.status).toBe(CorridaStatus.MOTORISTA_ACEITO);
+    });
+
+    it('lança NotFoundException quando a corrida não existe, antes mesmo de checar a expiração', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(null);
+      await expect(service.aceitar('inexistente', 'driver-1', 'veiculo-1')).rejects.toThrow(NotFoundException);
+      expect(mockCorridasRepo.manager.query).not.toHaveBeenCalled();
     });
   });
 

@@ -12,6 +12,8 @@ import { PassageirosService } from '../passageiros/passageiros.service';
 import { CorridasService } from '../corridas/corridas.service';
 import { PaymentsService } from '../payments/payments.service';
 import { SettingsService } from '../settings/settings.service';
+import { BrandingService } from '../branding/branding.service';
+import { UpdateBrandingDto } from '../branding/dto/update-branding.dto';
 import { CreateTenantDto } from '../tenants/dto/create-tenant.dto';
 import { UpdateTenantDto } from '../tenants/dto/update-tenant.dto';
 import { CreateCityDto } from '../cities/dto/create-city.dto';
@@ -33,6 +35,7 @@ export class MasterController {
     private readonly corrService: CorridasService,
     private readonly paymentsService: PaymentsService,
     private readonly settingsService: SettingsService,
+    private readonly brandingService: BrandingService,
     private readonly masterService: MasterService,
   ) {}
 
@@ -108,11 +111,18 @@ export class MasterController {
     return { success: true, message: 'Operação bloqueada', data };
   }
 
+  @Get('tenants/:id/activation-readiness')
+  @ApiOperation({ summary: 'Checklist de prontidão pra ativação operacional (cidade, categoria...) — GET /master/tenants/:id/activation-readiness' })
+  async tenantActivationReadiness(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.tenantsService.getActivationReadiness(id);
+    return { success: true, data };
+  }
+
   @Patch('tenants/:id/activate')
   @Roles(Role.MASTER_ADMIN)
-  @ApiOperation({ summary: 'Ativar/reativar operação — doc/9 §Funcionalidades' })
-  async activateTenant(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.tenantsService.activate(id);
+  @ApiOperation({ summary: 'Ativação operacional — homologa e coloca a franquia no ar (cidade passa a aparecer no app)' })
+  async activateTenant(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') requesterId: string) {
+    const data = await this.tenantsService.activate(id, requesterId);
     return { success: true, message: 'Operação ativada', data };
   }
 
@@ -244,6 +254,24 @@ export class MasterController {
   async updateTenantSettings(@Param('id', ParseUUIDPipe) id: string, @Body() updates: Record<string, string>, @CurrentUser('sub') userId?: string) {
     const data = await this.settingsService.upsertMany(id, updates, userId);
     return { success: true, message: 'Configurações atualizadas', data };
+  }
+
+  // Governança: a Matriz também pode configurar a marca de uma franquia
+  // específica (o franqueado edita a própria via PATCH /branding). Mesmo
+  // serviço, mesma auditoria (RN-WL-005) — só muda o tenant alvo.
+  @Get('tenants/:id/branding')
+  @ApiOperation({ summary: 'Identidade visual de uma franquia — GET /master/tenants/:id/branding' })
+  async tenantBranding(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.brandingService.findByTenantId(id);
+    return { success: true, data };
+  }
+
+  @Patch('tenants/:id/branding')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'A Matriz atualiza a identidade visual de uma franquia — PATCH /master/tenants/:id/branding' })
+  async updateTenantBranding(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateBrandingDto, @CurrentUser('sub') userId: string) {
+    const data = await this.brandingService.update(id, userId, dto);
+    return { success: true, message: 'Marca atualizada', data };
   }
 
   // Testes reais de conectividade (Google Maps, gateways, IA, WhatsApp) e pareamento por

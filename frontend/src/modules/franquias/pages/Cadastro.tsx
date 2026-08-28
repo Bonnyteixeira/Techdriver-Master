@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Progress } from "../../../components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import GlobalHelp from "../../../components/help/GlobalHelp";
+import { MODULOS_E_ITENS } from "../../../lib/modulosPermissao";
 import {
   onboardFranchise, testGoogleMapsKey,
   testGatewayKey, testAIKey, testWhatsAppKey, gerarWhatsAppQr, statusWhatsAppQr,
@@ -284,36 +285,13 @@ interface ModuloPermissaoDef {
   itens: string[];
 }
 
-const MODULOS_PERMISSOES: ModuloPermissaoDef[] = [
-  { id: "dashboard-corporativo", label: "Dashboard Corporativo", itens: ["Dashboard Executivo", "Indicadores", "Mapa Operacional", "Alertas", "Ranking", "Resumo Financeiro"] },
-  { id: "categorias", label: "Categorias", itens: ["Visualizar", "Criar", "Editar", "Excluir"] },
-  { id: "motoristas", label: "Motoristas", itens: ["Visualizar", "Aprovar", "Bloquear", "Suspender", "Criar", "Editar", "Exportar"] },
-  { id: "passageiros", label: "Passageiros", itens: ["Visualizar", "Editar", "Bloquear", "Exportar"] },
-  { id: "veiculos", label: "Veículos", itens: ["Visualizar", "Aprovar", "Editar", "Excluir"] },
-  { id: "corridas", label: "Corridas", itens: ["Corridas em Tempo Real", "Histórico", "Reprocessamento", "Cancelamentos", "Relatórios"] },
-  { id: "financeiro", label: "Financeiro", itens: ["Contas a Receber", "Contas a Pagar", "Fluxo de Caixa", "Receitas", "Despesas"] },
-  { id: "pagamentos", label: "Pagamentos", itens: ["PIX", "Cartão", "Boleto", "Gateway", "Estornos"] },
-  { id: "controladoria", label: "Controladoria", itens: ["DRE", "Custos", "Margens", "Indicadores", "Relatórios"] },
-  { id: "contabilidade", label: "Contabilidade", itens: ["Escritório Contábil", "Documentos", "Obrigações", "Relatórios"] },
-  { id: "corporativo", label: "Corporativo", itens: ["Empresas", "Funcionários", "Centros de Custos", "Convênios"] },
-  { id: "marketplace", label: "Marketplace", itens: ["Parceiros", "Produtos", "Serviços", "Pedidos"] },
-  { id: "analytics", label: "Analytics", itens: ["Dashboard", "Gráficos", "Relatórios", "Exportações"] },
-  { id: "seguranca", label: "Segurança", itens: ["Ocorrências", "Fraudes", "Monitoramento", "Auditoria"] },
-  { id: "recursos-humanos", label: "Recursos Humanos", itens: ["Funcionários", "Cargos", "Permissões", "Acessos"] },
-  { id: "ia-insights", label: "IA & Insights", itens: ["Insights", "Alertas", "Previsões", "Recomendações"] },
-  { id: "mapa-calor", label: "Mapa de Calor", itens: ["Visualizar", "Exportar"] },
-  { id: "tarifas-dinamicas", label: "Tarifas Dinâmicas", itens: ["Configurar", "Editar", "Simular"] },
-  { id: "cercas-geograficas", label: "Cercas Geográficas", itens: ["Criar", "Editar", "Excluir"] },
-  { id: "central-despacho", label: "Central de Despacho", itens: ["Regras", "Modelos Operacionais", "Categorias", "Prioridades"] },
-  { id: "central-atendimento", label: "Central de Atendimento", itens: ["Chamados", "Reclamações", "Ocorrências"] },
-  { id: "central-comunicacao", label: "Central de Comunicação", itens: ["Mensagens", "Áudios", "Imagens", "Grupos"] },
-  { id: "central-notificacoes", label: "Central de Notificações", itens: ["Push", "Campanhas", "Agendamentos"] },
-  { id: "central-suporte", label: "Central de Suporte", itens: ["Tickets", "SLA", "Base de Conhecimento"] },
-  { id: "central-operacional-live", label: "Central Operação Live", itens: ["Monitoramento", "Corridas", "Motoristas", "Eventos"] },
-  { id: "servicos-personalizados", label: "Serviços Personalizados", itens: ["Criar", "Editar", "Excluir", "Precificação", "Distribuição Financeira", "Compatibilidades"] },
-  { id: "marketing-promocoes", label: "Marketing & Promoções", itens: ["Cupons", "Cashback", "Campanhas", "Promoções"] },
-  { id: "juridico-contratos", label: "Jurídico & Contratos", itens: ["Contratos", "Licenças", "Documentos", "Uploads"] },
-];
+// Taxonomia única do sistema (lib/modulosPermissao.ts). `usuarios-administrativos`
+// fica de fora do wizard de franquia de propósito: é um recurso de nível Matriz
+// (gestão de cargos/usuários da rede), não algo que a Matriz "libera" para a
+// franquia operar.
+const MODULOS_PERMISSOES: ModuloPermissaoDef[] = MODULOS_E_ITENS.filter(
+  (m) => m.id !== "usuarios-administrativos",
+);
 
 const PERMISSOES_ADMINISTRATIVAS = [
   "Criar Funcionários",
@@ -582,7 +560,8 @@ const CadastroFranquia: React.FC = () => {
   const [cepError, setCepError] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [erroEnvio, setErroEnvio] = useState<string | null>(null);
-  const [resultado, setResultado] = useState<{ tenantId: string; tenantName: string; adminEmail: string } | null>(null);
+  const [resultado, setResultado] = useState<{ tenantId: string; tenantName: string; adminEmail: string; painelUrl: string; welcomeEmailSent: boolean } | null>(null);
+  const [linkCopiado, setLinkCopiado] = useState(false);
 
   useEffect(() => {
     const draft = localStorage.getItem(STORAGE_KEY);
@@ -678,6 +657,30 @@ const CadastroFranquia: React.FC = () => {
     () => MODULOS_PERMISSOES.filter((m) => form.modulosPermissoes[m.id]?.habilitado).length,
     [form.modulosPermissoes]
   );
+
+  const totalSubpaginas = useMemo(() => {
+    let habilitadas = 0;
+    let total = 0;
+    MODULOS_PERMISSOES.forEach((m) => {
+      m.itens.forEach((item) => {
+        total += 1;
+        if (form.modulosPermissoes[m.id]?.itens?.[item]) habilitadas += 1;
+      });
+    });
+    return { habilitadas, total };
+  }, [form.modulosPermissoes]);
+
+  const marcarTodosModulos = (habilitado: boolean) => {
+    setForm((current) => {
+      const modulosPermissoes: FormState["modulosPermissoes"] = {};
+      MODULOS_PERMISSOES.forEach((m) => {
+        const itens: Record<string, boolean> = {};
+        m.itens.forEach((item) => { itens[item] = habilitado; });
+        modulosPermissoes[m.id] = { habilitado, itens };
+      });
+      return { ...current, presetAtivo: "PERSONALIZADO", modulosPermissoes };
+    });
+  };
 
   const updateMeioPagamento = (
     campo: "assinaturaMeios" | "hibridoMeios" | "gatewayMeiosPagamento",
@@ -1012,6 +1015,9 @@ const CadastroFranquia: React.FC = () => {
         neighborhood: form.bairro,
         city: form.cidade,
         state: form.estado,
+        // Wizard de endereço é BR-only (lista fixa de UFs); explícito no
+        // payload pra tela de Localização do app agrupar a cidade por país.
+        country: "BR",
         enabledModules: form.modulosPermissoes,
         appName: form.whiteLabelAppName || undefined,
         primaryColor: form.whiteLabelPrimaryColor,
@@ -1058,7 +1064,13 @@ const CadastroFranquia: React.FC = () => {
         }
       }
 
-      setResultado({ tenantId: tenant.id, tenantName: tenant.name, adminEmail: form.adminEmail });
+      setResultado({
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        adminEmail: onboardResult.adminEmail ?? form.adminEmail,
+        painelUrl: onboardResult.painelUrl,
+        welcomeEmailSent: onboardResult.welcomeEmailSent,
+      });
       clearDraft();
       setSubmitted(true);
     } catch (err: any) {
@@ -1155,9 +1167,39 @@ const CadastroFranquia: React.FC = () => {
           <CheckCircle size={48} className="mx-auto text-emerald-400" />
           <h1 className="mt-4 text-2xl font-bold">Franquia criada com sucesso</h1>
           <p className="mt-3 text-sm text-neutral-300 max-w-2xl mx-auto">
-            O tenant, o contrato de royalty, o plano de cobrança dos motoristas e o usuário administrador foram criados no backend. A franquia entra com status "Pendente" — ative-a na listagem quando a documentação for validada.
+            O tenant, o contrato de royalty, o plano de cobrança dos motoristas e o usuário administrador foram criados. A franquia entra com status <strong>"Pendente"</strong>: o franqueado já pode acessar o painel e configurar a operação. Depois ele solicita a homologação e a Matriz ativa.
           </p>
-          <div className="mt-10 grid gap-4 sm:grid-cols-3">
+
+          {/* Endereço do painel do franqueado + status do e-mail */}
+          <div className="mx-auto mt-8 max-w-2xl rounded-2xl border border-blue-500/30 bg-blue-500/10 p-5 text-left">
+            <p className="text-xs uppercase tracking-[0.24em] text-blue-300">Painel do Franqueado</p>
+            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <code className="flex-1 break-all rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white">
+                {resultado?.painelUrl ?? "—"}
+              </code>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  if (!resultado?.painelUrl) return;
+                  navigator.clipboard?.writeText(resultado.painelUrl);
+                  setLinkCopiado(true);
+                  window.setTimeout(() => setLinkCopiado(false), 2000);
+                }}
+              >
+                {linkCopiado ? "Copiado!" : "Copiar link"}
+              </Button>
+            </div>
+            <p className="mt-3 text-sm text-neutral-300">
+              {resultado?.welcomeEmailSent ? (
+                <>✅ Enviamos este link e as credenciais para <strong>{resultado?.adminEmail}</strong>. O franqueado já pode iniciar a configuração.</>
+              ) : (
+                <>⚠️ O envio de e-mail não está configurado nesta instalação. Copie o link acima e envie ao franqueado ({resultado?.adminEmail}) junto com a senha definida no cadastro.</>
+              )}
+            </p>
+          </div>
+
+          <div className="mt-8 grid gap-4 sm:grid-cols-3">
             {[
               { label: "Tenant ID", value: resultado?.tenantId ?? "—" },
               { label: "Franquia", value: resultado?.tenantName ?? "—" },
@@ -1165,7 +1207,7 @@ const CadastroFranquia: React.FC = () => {
             ].map((item) => (
               <div key={item.label} className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5 text-left">
                 <p className="text-xs uppercase tracking-[0.24em] text-neutral-400">{item.label}</p>
-                <p className="mt-3 text-lg font-semibold text-white">{item.value}</p>
+                <p className="mt-3 text-lg font-semibold text-white break-all">{item.value}</p>
               </div>
             ))}
           </div>
@@ -1943,8 +1985,14 @@ const CadastroFranquia: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-sm text-neutral-400">
-              <span>{totalModulosHabilitados} de {MODULOS_PERMISSOES.length} módulos habilitados para esta franquia</span>
-              <div className="flex gap-4">
+              <span>
+                Módulos <span className="font-semibold text-neutral-200">{totalModulosHabilitados}/{MODULOS_PERMISSOES.length}</span>
+                <span className="mx-2 text-neutral-700">·</span>
+                Subpáginas <span className="font-semibold text-neutral-200">{totalSubpaginas.habilitadas}/{totalSubpaginas.total}</span>
+              </span>
+              <div className="flex flex-wrap gap-4">
+                <button type="button" onClick={() => marcarTodosModulos(true)} className="text-xs font-semibold text-blue-400 hover:underline">Marcar todos</button>
+                <button type="button" onClick={() => marcarTodosModulos(false)} className="text-xs font-semibold text-blue-400 hover:underline">Desmarcar todos</button>
                 <button type="button" onClick={() => setModulosExpandidos(new Set(MODULOS_PERMISSOES.map((m) => m.id)))} className="text-xs font-semibold text-blue-400 hover:underline">Expandir todos</button>
                 <button type="button" onClick={() => setModulosExpandidos(new Set())} className="text-xs font-semibold text-blue-400 hover:underline">Recolher todos</button>
               </div>

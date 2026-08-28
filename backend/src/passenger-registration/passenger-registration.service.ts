@@ -13,6 +13,7 @@ import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { ReferralsService } from '../referrals/referrals.service';
+import { UsersService } from '../users/users.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
 
 const CURRENT_TERMS_VERSION = '1.0';
@@ -32,6 +33,7 @@ export class PassengerRegistrationService {
     private readonly auditLogsService: AuditLogsService,
     private readonly lgpdService: LgpdService,
     private readonly referralsService: ReferralsService,
+    private readonly usersService: UsersService,
   ) {}
 
   async register(dto: RegisterPassengerDto, ip?: string): Promise<PassengerRegistrationResult> {
@@ -195,7 +197,8 @@ export class PassengerRegistrationService {
       metadata: { descricao: `Passageiro ${passageiro.name} concluiu o autocadastro pelo app` },
     });
 
-    return { ...tokens, user, passageiro };
+    const safeUser = await this.usersService.findOne(user.id);
+    return { ...tokens, user: safeUser, passageiro };
   }
 }
 

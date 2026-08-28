@@ -39,7 +39,11 @@ const mockManager = {
 };
 const mockDataSource = { transaction: jest.fn((cb: any) => cb(mockManager)) };
 const mockAuditLogsService = { log: jest.fn() };
-const mockEmailService = { credenciaisFuncionario: jest.fn().mockResolvedValue(undefined) };
+const mockEmailService = {
+  credenciaisFuncionario: jest.fn().mockResolvedValue(undefined),
+  franquiaCriada: jest.fn().mockResolvedValue(undefined),
+  get emailEnabled() { return true; },
+};
 
 const dtoBase = () => ({
   tenant: { name: 'Franquia Catanduva', tenantType: TenantType.FRANQUIA, city: 'Catanduva', state: 'SP', contactEmail: 'contato@x.com' } as any,
@@ -70,6 +74,7 @@ describe('MasterService.onboardFranchise — wizard transacional (P6)', () => {
     mockQB.getOne.mockResolvedValue(null);
     mockUserRepo.findOne.mockResolvedValue(null);
     mockEmailService.credenciaisFuncionario.mockResolvedValue(undefined);
+    mockEmailService.franquiaCriada.mockResolvedValue(undefined);
   });
 
   it('cria tenant, royalty, plano, gateway, configurações e administrador numa única transação', async () => {
@@ -87,16 +92,20 @@ describe('MasterService.onboardFranchise — wizard transacional (P6)', () => {
     expect((result as any).adminPassword).toBeUndefined(); // senha em texto puro nunca sai da função
   });
 
-  it('registra auditoria FRANCHISE_ONBOARDING e envia e-mail de credenciais após o commit', async () => {
-    await service.onboardFranchise(dtoBase(), 'requester-1');
+  it('registra auditoria FRANCHISE_ONBOARDING e envia e-mail de boas-vindas ao franqueado após o commit', async () => {
+    const result = await service.onboardFranchise(dtoBase(), 'requester-1');
     await new Promise(setImmediate);
 
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({
       action: 'FRANCHISE_ONBOARDING', resourceId: 't1', userId: 'requester-1',
     }));
-    expect(mockEmailService.credenciaisFuncionario).toHaveBeenCalledWith(
-      'admin@franquia.com', 'Admin Franquia', 'admin@franquia.com', 'Senha@Forte123', expect.any(String),
+    expect(mockEmailService.franquiaCriada).toHaveBeenCalledWith(
+      'admin@franquia.com', 'Admin Franquia', expect.any(String), 'admin@franquia.com', 'Senha@Forte123', expect.stringContaining('/login'),
     );
+    // a resposta expõe o endereço do painel e se o e-mail foi despachado
+    expect(result.painelUrl).toContain('/login');
+    expect(result.adminEmail).toBe('admin@franquia.com');
+    expect(result.welcomeEmailSent).toBe(true);
   });
 
   it('rejeita com ConflictException quando o nome da franquia já existe (slug duplicado) — nada é persistido', async () => {

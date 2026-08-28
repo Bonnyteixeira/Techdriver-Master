@@ -105,6 +105,14 @@ export class CreateTenantDto {
   @IsString()
   state?: string;
 
+  // Código ISO do país (default 'BR' na entidade). Explícito no payload pra
+  // não depender só do default do banco — a tela de Localização do app
+  // agrupa as cidades disponíveis por este campo.
+  @ApiPropertyOptional({ example: 'BR', default: 'BR' })
+  @IsOptional()
+  @IsString()
+  country?: string;
+
   // ─── Módulos & Permissões (wizard etapa 8) ───
   @ApiPropertyOptional({ description: 'Mapa de módulos/itens liberados para esta franquia' })
   @IsOptional()

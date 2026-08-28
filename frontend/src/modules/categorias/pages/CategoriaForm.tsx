@@ -200,8 +200,13 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
     event.preventDefault();
     if (!validate()) return;
     setLoading(true);
-    await onSubmit(form);
-    setLoading(false);
+    try {
+      await onSubmit(form);
+    } finally {
+      // Sem isto, um erro no onSubmit deixava o botão preso em "Salvando…"
+      // pra sempre, sem feedback. O tratamento do erro em si é da tela pai.
+      setLoading(false);
+    }
   };
 
   return (

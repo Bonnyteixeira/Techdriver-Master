@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { decimalTransformer } from '../../common/utils/decimal.transformer';
 
 export enum OccurrenceType {
   ASSALTO = 'ASSALTO',
@@ -47,8 +48,8 @@ export class SecurityOccurrence {
   @Column({ name: 'motorista_id', nullable: true }) motoristaId: string | null;
   @Column({ name: 'passageiro_id', nullable: true }) passageiroId: string | null;
   @Column({ name: 'categoria_corrida', nullable: true }) categoriaCorrida: string;
-  @Column({ type: 'decimal', precision: 10, scale: 6, nullable: true }) lat: number | null;
-  @Column({ type: 'decimal', precision: 10, scale: 6, nullable: true }) lng: number | null;
+  @Column({ type: 'decimal', precision: 10, scale: 6, nullable: true, transformer: decimalTransformer }) lat: number | null;
+  @Column({ type: 'decimal', precision: 10, scale: 6, nullable: true, transformer: decimalTransformer }) lng: number | null;
   @Column({ nullable: true }) resumo: string;
   @Column({ type: 'text', nullable: true }) descricao: string;
   @Column({ type: 'text', nullable: true }) providencias: string;

@@ -33,6 +33,7 @@ import {
   LineChart,
   Landmark,
   Globe2,
+  Palette,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
@@ -140,6 +141,16 @@ const Sidebar: React.FC = () => {
           <button onClick={() => navigate("/franquias")} className={buttonClass}>
             <TrendingUp className="w-5 h-5 text-white" />
             {!isCollapsed && "Franquias"}
+          </button>
+        )}
+
+        {/* Marca própria da franquia (White Label self-service) — a franquia
+           edita nome do app/logo/cores; a Matriz também enxerga (masterOnly não
+           se aplica, é um recurso liberável via wizard). */}
+        {podeVer({ moduleId: "minha-marca" }) && (
+          <button onClick={() => navigate("/minha-marca")} className={buttonClass}>
+            <Palette className="w-5 h-5 text-white" />
+            {!isCollapsed && "Minha Marca"}
           </button>
         )}
 

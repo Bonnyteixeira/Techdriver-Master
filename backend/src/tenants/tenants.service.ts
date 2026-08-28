@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Tenant, TenantStatus, TenantType } from './entities/tenant.entity';
@@ -7,6 +7,8 @@ import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { SiemService } from '../siem/siem.service';
 import { SiemAction } from '../siem/entities/siem-event.entity';
 import { UsersService } from '../users/users.service';
+import { ServiceCategory } from '../service-categories/entities/service-category.entity';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 // Exportada (não só método privado) pra ser reaproveitada por MasterService
 // no onboarding transacional de franquia (P6) sem duplicar a lógica de slug.
@@ -24,8 +26,11 @@ export class TenantsService {
   constructor(
     @InjectRepository(Tenant)
     private readonly tenantsRepository: Repository<Tenant>,
+    @InjectRepository(ServiceCategory)
+    private readonly serviceCategoriesRepository: Repository<ServiceCategory>,
     private readonly siemService: SiemService,
     private readonly usersService: UsersService,
+    private readonly auditLogsService: AuditLogsService,
   ) {}
 
   // RN (doc/BUSINESS_RULES.md §4 — "uma cidade = uma franquia"): antes desta
@@ -134,10 +139,93 @@ export class TenantsService {
     await this.tenantsRepository.softDelete(id);
   }
 
-  async activate(id: string): Promise<Tenant> {
-    await this.findOne(id);
+  // Ciclo de vida de uma franquia na TechDriver — CADASTRO ≠ OPERAÇÃO:
+  //
+  //   PENDENTE            Matriz cadastrou (wizard). O painel da franquia já é
+  //                       acessível (o admin criado no onboarding faz login
+  //                       normalmente — auth só barra SUSPENSO/BLOQUEADO/
+  //                       ENCERRADO). O franqueado configura a PRÓPRIA operação:
+  //                       categorias, tarifas, motoristas, financeiro, marca...
+  //                       Nada disso é criado no cadastro Master de propósito.
+  //   EM_ANALISE          (opcional) franquia sinaliza pronta / Matriz analisando.
+  //   ATIVO               ativação OPERACIONAL — homologada pela Matriz. Só aqui
+  //                       a cidade entra em GET /public/franchise-locations e o
+  //                       app passa a oferecê-la a passageiros/motoristas.
+  //
+  // Checklist de prontidão pra ativação operacional de uma FRANQUIA — mesma
+  // regra usada por activate() (bloqueio) e exposta como consulta pro painel
+  // da franquia ("o que ainda falta?") e pra Matriz (pré-voo da homologação).
+  // Unidade própria / White Label não passam por isto → sempre `ready: true`.
+  async getActivationReadiness(id: string): Promise<{ ready: boolean; missing: string[]; checks: Record<string, boolean> }> {
+    const tenant = await this.findOne(id);
+    if (tenant.tenantType !== TenantType.FRANQUIA) {
+      return { ready: true, missing: [], checks: {} };
+    }
+    const temCidade = !!tenant.city?.trim() && !!tenant.state?.trim();
+    const categoriasAtivas = await this.serviceCategoriesRepository.count({ where: { tenantId: id, active: true } });
+    const temCategoria = categoriasAtivas > 0;
+
+    const missing: string[] = [];
+    if (!temCidade) missing.push('Cidade e estado da franquia');
+    if (!temCategoria) missing.push('Ao menos uma categoria de corrida ativa (configurada no painel da franquia)');
+
+    return { ready: missing.length === 0, missing, checks: { cidadeEstado: temCidade, categoriaAtiva: temCategoria } };
+  }
+
+  // ATIVAÇÃO OPERACIONAL. Para FRANQUIA exige o checklist mínimo de
+  // getActivationReadiness — antes disso dava pra "ativar" uma franquia
+  // fantasma (sem cidade → invisível no app; sem categoria → o passageiro
+  // escolhe a cidade e trava) e a Matriz não tinha como perceber.
+  async activate(id: string, requesterId?: string): Promise<Tenant> {
+    const tenant = await this.findOne(id);
+
+    if (tenant.tenantType === TenantType.FRANQUIA) {
+      const { ready, checks } = await this.getActivationReadiness(id);
+      if (!ready && !checks.cidadeEstado) {
+        throw new BadRequestException(
+          'Defina a cidade e o estado da franquia antes da ativação operacional — sem isso ela não aparece no app para os passageiros.',
+        );
+      }
+      if (!ready && !checks.categoriaAtiva) {
+        throw new BadRequestException(
+          'A franquia ainda não configurou nenhuma categoria de corrida ativa. Essa configuração é feita no painel da própria franquia — a ativação operacional fica bloqueada até existir ao menos uma, senão o passageiro seleciona a cidade mas não consegue solicitar corridas.',
+        );
+      }
+    }
+
     await this.tenantsRepository.update(id, { status: TenantStatus.ATIVO, suspensionReason: null });
+    void this.auditLogsService.log({
+      tenantId: id,
+      userId: requesterId,
+      action: 'TENANT_ACTIVATED',
+      resource: 'tenants',
+      resourceId: id,
+      metadata: { previousStatus: tenant.status, tenantType: tenant.tenantType, city: tenant.city, state: tenant.state },
+    });
     return this.findOne(id);
+  }
+
+  // Franquia sinaliza que terminou a configuração e quer homologação da
+  // Matriz — PENDENTE/EM_ANALISE → EM_ANALISE (idempotente). Não exige o
+  // checklist completo de propósito: a franquia pode pedir cedo, e a resposta
+  // devolve o que ainda falta pra Matriz decidir. Ativar de fato continua
+  // sendo ação exclusiva da Matriz (activate()).
+  async markUnderReview(id: string, requesterId?: string): Promise<{ tenant: Tenant; readiness: Awaited<ReturnType<TenantsService['getActivationReadiness']>> }> {
+    const tenant = await this.findOne(id);
+    if (tenant.tenantType !== TenantType.FRANQUIA) {
+      throw new BadRequestException('Homologação de operação só se aplica a franquias.');
+    }
+    if (![TenantStatus.PENDENTE, TenantStatus.EM_ANALISE].includes(tenant.status)) {
+      throw new BadRequestException(`Não é possível solicitar homologação de uma franquia com status ${tenant.status}.`);
+    }
+    if (tenant.status !== TenantStatus.EM_ANALISE) {
+      await this.tenantsRepository.update(id, { status: TenantStatus.EM_ANALISE });
+    }
+    void this.auditLogsService.log({
+      tenantId: id, userId: requesterId, action: 'TENANT_HOMOLOGATION_REQUESTED', resource: 'tenants', resourceId: id,
+    });
+    const readiness = await this.getActivationReadiness(id);
+    return { tenant: await this.findOne(id), readiness };
   }
 
   async suspend(id: string, reason: string): Promise<Tenant> {

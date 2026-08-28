@@ -18,6 +18,7 @@ import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
 import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ReferralsService } from '../referrals/referrals.service';
+import { UsersService } from '../users/users.service';
 import { RegisterDriverDto } from './dto/register-driver.dto';
 
 // Mapeamento de compatibilidade: ServiceCategory.vehicleType (catálogo dinâmico
@@ -72,6 +73,7 @@ export class DriverRegistrationService {
     private readonly authService: AuthService,
     private readonly auditLogsService: AuditLogsService,
     private readonly referralsService: ReferralsService,
+    private readonly usersService: UsersService,
   ) {}
 
   async getDefaultTenant(): Promise<Tenant | null> {
@@ -314,7 +316,8 @@ export class DriverRegistrationService {
       metadata: { descricao: `Motorista ${motorista.name} concluiu o autocadastro pelo app` },
     });
 
-    return { ...tokens, user, motorista };
+    const safeUser = await this.usersService.findOne(user.id);
+    return { ...tokens, user: safeUser, motorista };
   }
 }
 

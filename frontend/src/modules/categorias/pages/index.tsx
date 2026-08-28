@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Copy, Download, Edit3, Eye, MoreHorizontal, Plus, Search, Trash2, ToggleLeft, ToggleRight } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../components/ui/dropdown-menu';
 import { serviceCategoriesService, ServiceCategory } from '../../../services/service-categories.service';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useRedeVisao } from '../../../contexts/RedeVisaoContext';
+import RedeVisaoBar from '../../../components/RedeVisaoBar';
 
 const STATUS_FILTERS = ['Todas', 'Ativas', 'Inativas'] as const;
 
@@ -11,8 +12,8 @@ type StatusFilter = typeof STATUS_FILTERS[number];
 
 const Categorias: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const tenantId = user?.tenantId;
+  const rede = useRedeVisao();
+  const tenantId = rede.tenantId;
 
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -101,10 +102,17 @@ const Categorias: React.FC = () => {
 
   return (
     <div className="p-6 text-white space-y-6">
+      <RedeVisaoBar />
       <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div className="max-w-2xl space-y-1">
           <h1 className="text-2xl font-bold">Categorias</h1>
-          <p className="mt-1 text-sm text-neutral-400">Gerencie as categorias e suas configurações de operação.</p>
+          <p className="mt-1 text-sm text-neutral-400">
+            {rede.isMaster
+              ? (rede.franquiaSelecionadaNome
+                  ? `Categorias de ${rede.franquiaSelecionadaNome}. Preços e regras são definidos pela franquia.`
+                  : 'Selecione uma franquia acima para criar ou editar categorias.')
+              : 'Gerencie as categorias e a precificação da sua operação.'}
+          </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <button
@@ -115,7 +123,9 @@ const Categorias: React.FC = () => {
           </button>
           <button
             onClick={() => navigate('/categorias/novo')}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"
+            disabled={rede.isMaster && !tenantId}
+            title={rede.isMaster && !tenantId ? 'Selecione uma franquia na barra acima' : undefined}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus size={16} /> Nova Categoria
           </button>

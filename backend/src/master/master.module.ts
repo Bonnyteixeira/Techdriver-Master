@@ -8,9 +8,10 @@ import { PassageirosModule } from '../passageiros/passageiros.module';
 import { CorridasModule } from '../corridas/corridas.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { SettingsModule } from '../settings/settings.module';
+import { BrandingModule } from '../branding/branding.module';
 
 @Module({
-  imports: [TenantsModule, CitiesModule, MotoristasModule, PassageirosModule, CorridasModule, PaymentsModule, SettingsModule],
+  imports: [TenantsModule, CitiesModule, MotoristasModule, PassageirosModule, CorridasModule, PaymentsModule, SettingsModule, BrandingModule],
   controllers: [MasterController],
   providers: [MasterService],
 })

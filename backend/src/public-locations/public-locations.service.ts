@@ -35,9 +35,13 @@ export class PublicLocationsService {
     const byLocation = new Map<string, FranchiseLocation>();
     for (const t of tenants) {
       if (!t.city?.trim() || !t.state?.trim()) continue;
-      const key = `${t.country}|${t.state}|${t.city}`.toLowerCase();
+      // country tem default 'BR' na entidade, mas linhas antigas/importadas
+      // podem ter NULL — normaliza aqui pra não gerar uma chave "null|SP|..."
+      // nem um `pais: null` que quebraria o agrupamento por país no app.
+      const pais = t.country?.trim() || 'BR';
+      const key = `${pais}|${t.state}|${t.city}`.toLowerCase();
       if (!byLocation.has(key)) {
-        byLocation.set(key, { pais: t.country, estado: t.state, cidade: t.city, tenantId: t.id, tenantName: t.name });
+        byLocation.set(key, { pais, estado: t.state, cidade: t.city, tenantId: t.id, tenantName: t.name });
       }
     }
 

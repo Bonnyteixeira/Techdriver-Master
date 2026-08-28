@@ -1,4 +1,4 @@
-import { ArgumentsHost, BadRequestException, NotFoundException } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { HttpExceptionFilter } from './http-exception.filter';
 import * as sentry from '../observability/sentry';
 
@@ -39,6 +39,21 @@ describe('HttpExceptionFilter (P9 — observabilidade)', () => {
     filter.catch(erro500, host);
 
     expect(sentry.captureException).toHaveBeenCalledWith(erro500);
+  });
+
+  it('inclui o campo "code" quando a exceção o define (ex.: OFFER_EXPIRED), e omite quando ausente', () => {
+    const { host, response } = makeHost();
+    filter.catch(new ConflictException({ code: 'OFFER_EXPIRED', message: 'Esta oferta de corrida expirou.' }), host);
+
+    expect(response.status).toHaveBeenCalledWith(409);
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({
+      success: false, code: 'OFFER_EXPIRED', message: 'Esta oferta de corrida expirou.',
+    }));
+
+    jest.clearAllMocks();
+    const { host: host2, response: response2 } = makeHost();
+    filter.catch(new NotFoundException('não encontrado'), host2);
+    expect(response2.json).toHaveBeenCalledWith(expect.not.objectContaining({ code: expect.anything() }));
   });
 
   it('captura e reporta uma exceção não-HTTP (erro inesperado) como 500, em vez de deixar escapar sem tratamento', () => {

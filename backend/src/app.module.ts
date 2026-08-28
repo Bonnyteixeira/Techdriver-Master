@@ -110,7 +110,19 @@ import { QueueModule } from './queue/queue.module';
       inject: [ConfigService],
     }),
 
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
+    // Achado real da auditoria operacional: sem `blockDuration` explícito,
+    // @nestjs/throttler usa o próprio `ttl` (60s) como duração do bloqueio —
+    // assim que UMA rajada legítima (ex.: tela abrindo Home+Perfil+Carteira+
+    // Notificações em paralelo) ultrapassa o limite por qualquer margem, o
+    // balde inteiro fica bloqueado por 1 minuto inteiro, não só o excedente.
+    // Limite global subiu de 100→300/min (mesmo valor já usado com segurança
+    // em `branding`) e o bloqueio caiu para 5s — rajada real de app abrindo
+    // continua muito abaixo do teto e, mesmo se ultrapassar, volta a aceitar
+    // em segundos, não em um minuto inteiro. Rotas sensíveis (login/MFA/
+    // cadastro/pagamentos) mantêm seus próprios `@Throttle()` mais restritos,
+    // inalterados — a proteção contra brute force/flood não depende deste
+    // valor global.
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 300, blockDuration: 5000 }]),
 
     // Infraestrutura global
     EmailModule,

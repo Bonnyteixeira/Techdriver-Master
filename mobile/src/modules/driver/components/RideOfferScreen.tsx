@@ -308,7 +308,17 @@ export default function RideOfferScreen({ offer, onResolved, simulated = false }
       resolvedRef.current = true;
       chime.stop();
       onResolvedRef.current('accepted');
-    } catch {
+    } catch (err) {
+      // Backend reforça a janela de aceite (409 OFFER_EXPIRED): a oferta
+      // sumiu da fila antes do aceite chegar — encerra o card em vez de
+      // sugerir "tente de novo".
+      const code = (err as { response?: { data?: { code?: string } } })?.response?.data?.code;
+      if (code === 'OFFER_EXPIRED') {
+        resolvedRef.current = true;
+        chime.stop();
+        onResolvedRef.current('expired');
+        return;
+      }
       setError('Não foi possível aceitar — talvez outro motorista já tenha aceitado.');
       setSubmitting(null);
     }

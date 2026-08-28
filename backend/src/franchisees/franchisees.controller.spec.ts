@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ForbiddenException } from '@nestjs/common';
 import { FranchiseesController } from './franchisees.controller';
 import { FranchiseesService } from './franchisees.service';
+import { TenantsService } from '../tenants/tenants.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Role } from '../roles/roles.enum';
@@ -24,13 +25,21 @@ const mockSvc = {
   getRoyaltyHistory: jest.fn(),
 };
 
+const mockTenantsSvc = {
+  getActivationReadiness: jest.fn().mockResolvedValue({ ready: false, missing: ['x'], checks: {} }),
+  markUnderReview: jest.fn().mockResolvedValue({ tenant: { id: 't1', status: 'EM_ANALISE' }, readiness: { ready: false, missing: ['x'], checks: {} } }),
+};
+
 describe('FranchiseesController', () => {
   let controller: FranchiseesController;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [FranchiseesController],
-      providers: [{ provide: FranchiseesService, useValue: mockSvc }],
+      providers: [
+        { provide: FranchiseesService, useValue: mockSvc },
+        { provide: TenantsService, useValue: mockTenantsSvc },
+      ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
       .overrideGuard(RolesGuard).useValue(allowGuard)
@@ -113,6 +122,30 @@ describe('FranchiseesController', () => {
 
     it('nega histórico de royalty de outra franquia', async () => {
       await expect(controller.getRoyaltyHistory('t1', franqueadoT2)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('activation-readiness / request-homologation (dinâmica de homologação)', () => {
+    it('a franquia consulta o que falta pra entrar em operação (próprio tenant)', async () => {
+      await expect(controller.activationReadiness('t1', tenantAdminT1)).resolves.toEqual({
+        success: true, data: { ready: false, missing: ['x'], checks: {} },
+      });
+      expect(mockTenantsSvc.getActivationReadiness).toHaveBeenCalledWith('t1');
+    });
+
+    it('nega consulta de prontidão de outra franquia', async () => {
+      await expect(controller.activationReadiness('t1', tenantAdminT2)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('solicita homologação do próprio tenant e devolve o checklist', async () => {
+      const r = await controller.requestHomologation('t1', { ...tenantAdminT1, sub: 'u1' } as any);
+      expect(r.success).toBe(true);
+      expect(mockTenantsSvc.markUnderReview).toHaveBeenCalledWith('t1', 'u1');
+    });
+
+    it('nega solicitar homologação de outra franquia', async () => {
+      await expect(controller.requestHomologation('t1', { ...franqueadoT2, sub: 'u2' } as any)).rejects.toThrow(ForbiddenException);
+      expect(mockTenantsSvc.markUnderReview).not.toHaveBeenCalled();
     });
   });
 });

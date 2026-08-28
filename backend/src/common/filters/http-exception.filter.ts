@@ -22,9 +22,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const status = isHttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
 
     let message: string | string[];
+    let code: string | undefined;
     if (isHttpException) {
       const exceptionResponse = exception.getResponse();
       message = typeof exceptionResponse === 'string' ? exceptionResponse : (exceptionResponse as any).message || 'Erro interno do servidor';
+      // Código de erro estável e legível por máquina (ex.: "OFFER_EXPIRED"),
+      // opcional — quem lança a exceção decide se o caso vale um code além da
+      // mensagem em português; a maioria das exceções não define um.
+      code = typeof exceptionResponse === 'object' ? (exceptionResponse as any).code : undefined;
     } else {
       message = 'Erro interno do servidor';
     }
@@ -46,6 +51,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     response.status(status).json({
       success: false,
       statusCode: status,
+      ...(code ? { code } : {}),
       message: Array.isArray(message) ? message[0] : message,
       errors: Array.isArray(message) ? message : undefined,
       timestamp: new Date().toISOString(),

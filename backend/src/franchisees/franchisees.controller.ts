@@ -1,6 +1,7 @@
 import { Controller, ForbiddenException, Get, Patch, Post, Param, Query, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { FranchiseesService } from './franchisees.service';
+import { TenantsService } from '../tenants/tenants.service';
 import { ConfigureRoyaltyDto } from './dto/configure-royalty.dto';
 import { CalculateRoyaltyDto } from './dto/calculate-royalty.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -19,7 +20,10 @@ interface RequestingUser {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('franchisees')
 export class FranchiseesController {
-  constructor(private readonly franchiseesService: FranchiseesService) {}
+  constructor(
+    private readonly franchiseesService: FranchiseesService,
+    private readonly tenantsService: TenantsService,
+  ) {}
 
   // Portal do franqueado: TENANT_ADMIN é o admin operacional real de uma franquia
   // (criado pelo wizard) e FRANCHISEE é o papel legado/portal restrito — nenhum dos
@@ -30,6 +34,29 @@ export class FranchiseesController {
     if (restrito && tenantId !== user.tenantId) {
       throw new ForbiddenException('Acesso negado ao portal de outra franquia');
     }
+  }
+
+  // Prontidão pra ativação operacional — a franquia consulta o que ainda
+  // falta configurar antes de pedir homologação.
+  @Get(':tenantId/activation-readiness')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.TENANT_ADMIN)
+  @ApiOperation({ summary: 'O que falta pra franquia entrar em operação — GET /franchisees/:tenantId/activation-readiness' })
+  async activationReadiness(@Param('tenantId', ParseUUIDPipe) tenantId: string, @CurrentUser() user: RequestingUser) {
+    this.assertPortalAccess(tenantId, user);
+    const data = await this.tenantsService.getActivationReadiness(tenantId);
+    return { success: true, data };
+  }
+
+  // Franquia sinaliza que terminou a configuração e solicita homologação da
+  // Matriz (PENDENTE → EM_ANALISE). Ativar de fato continua sendo exclusivo
+  // da Matriz (PATCH /master/tenants/:id/activate).
+  @Post(':tenantId/request-homologation')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.TENANT_ADMIN)
+  @ApiOperation({ summary: 'Solicitar homologação da operação à Matriz — POST /franchisees/:tenantId/request-homologation' })
+  async requestHomologation(@Param('tenantId', ParseUUIDPipe) tenantId: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    this.assertPortalAccess(tenantId, user);
+    const data = await this.tenantsService.markUnderReview(tenantId, user.sub);
+    return { success: true, message: 'Homologação solicitada — a Matriz vai analisar a operação.', data };
   }
 
   @Get('royalty/:tenantId')

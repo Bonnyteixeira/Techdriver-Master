@@ -209,6 +209,46 @@ export function templateCredenciaisFuncionario(nome: string, login: string, senh
     </div>`);
 }
 
+/* ─── Boas-vindas ao franqueado (cadastro de franquia pela Matriz) ────────── */
+export function templateFranquiaCriada(
+  nomeAdmin: string, nomeFranquia: string, login: string, senha: string, painelUrl: string,
+): string {
+  return base(`
+    <div class="body">
+      <p class="hi">Bem-vindo(a), ${nomeAdmin}!</p>
+      <p>A franquia <strong>${nomeFranquia}</strong> foi criada na plataforma TechDriver e o seu
+      painel de gestão já está liberado. É por ele que você configura toda a operação da sua unidade.</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+        <tr>
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Endereço do painel</td>
+          <td style="padding:8px 0;color:#93c5fd;font-size:13px;font-family:monospace;text-align:right;">${painelUrl}</td>
+        </tr>
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Login</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;font-family:monospace;text-align:right;">${login}</td>
+        </tr>
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Senha temporária</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;font-family:monospace;text-align:right;">${senha}</td>
+        </tr>
+      </table>
+      <div style="text-align:center;margin:32px 0;">
+        <a href="${painelUrl}" class="btn">Acessar meu painel</a>
+      </div>
+      <p style="font-size:14px;color:#d1d5db;"><strong>Próximos passos:</strong></p>
+      <p style="font-size:13px;color:#9ca3af;line-height:1.7;">
+        1. Acesse o painel e troque a senha (obrigatório no primeiro login).<br/>
+        2. Configure a operação da sua unidade — categorias de corrida, tarifas, motoristas, veículos,
+        formas de pagamento, marca e comunicação. <em>Os preços e a estratégia comercial são seus.</em><br/>
+        3. Quando estiver tudo pronto, solicite a homologação à Matriz pelo próprio painel.<br/>
+        4. Após a homologação, a Matriz ativa a operação e sua cidade passa a aparecer no aplicativo.
+      </p>
+      <p style="margin-top:24px;font-size:13px;color:#6b7280;">
+        Se você não esperava este e-mail, entre em contato com a Matriz TechDriver.
+      </p>
+    </div>`);
+}
+
 /* ─── Teste de configuração (E-mail Corporativo, Plataforma & Integrações) ── */
 export function templateTesteConfiguracao(remetente: string): string {
   return base(`

@@ -46,6 +46,9 @@ export class MasterService {
     billingPlans: DriverBillingPlan[];
     gateways: TenantPaymentProvider[];
     adminUserId: string;
+    painelUrl: string;
+    adminEmail: string;
+    welcomeEmailSent: boolean;
   }> {
     const result = await this.dataSource.transaction(async (manager: EntityManager) => {
       const tenantRepo = manager.getRepository(Tenant);
@@ -129,20 +132,24 @@ export class MasterService {
     // commit. Uma falha aqui não deveria desfazer a franquia já criada com
     // sucesso; o pior caso é o e-mail de boas-vindas não sair, não o
     // onboarding inteiro falhar.
+    // Endereço do painel do franqueado — mostrado na tela de sucesso do Painel
+    // Master e enviado por e-mail pro admin da franquia começar a configurar.
+    const painelUrl = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/login`;
+    const welcomeEmailSent = this.emailService.emailEnabled;
+
     void this.auditLogsService.log({
       tenantId: result.tenant.id,
       userId: requesterId,
       action: 'FRANCHISE_ONBOARDING',
       resource: 'tenants',
       resourceId: result.tenant.id,
-      metadata: { adminUserId: result.adminUserId },
+      metadata: { adminUserId: result.adminUserId, adminEmail: dto.admin.email, welcomeEmailSent, painelUrl },
     });
-    const loginUrl = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/login`;
     void this.emailService
-      .credenciaisFuncionario(dto.admin.email, dto.admin.name, dto.admin.email, dto.admin.password, loginUrl)
+      .franquiaCriada(dto.admin.email, dto.admin.name, result.tenant.name, dto.admin.email, dto.admin.password, painelUrl)
       .catch((err: Error) => this.logger.warn(`Falha ao enviar e-mail de boas-vindas ao admin da franquia ${result.tenant.id}: ${err.message}`));
 
     const { adminPassword: _adminPassword, ...publicResult } = result as any;
-    return publicResult;
+    return { ...publicResult, painelUrl, adminEmail: dto.admin.email, welcomeEmailSent };
   }
 }

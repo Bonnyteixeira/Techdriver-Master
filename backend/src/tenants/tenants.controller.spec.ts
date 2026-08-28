@@ -96,9 +96,9 @@ describe('TenantsController', () => {
     it('ativa o tenant e envelopa com mensagem de sucesso', async () => {
       mockTenantsService.activate.mockResolvedValue({ id: 't1', status: TenantStatus.ATIVO });
 
-      const result = await controller.activate('t1');
+      const result = await controller.activate('t1', 'user-1');
 
-      expect(mockTenantsService.activate).toHaveBeenCalledWith('t1');
+      expect(mockTenantsService.activate).toHaveBeenCalledWith('t1', 'user-1');
       expect(result).toEqual({
         success: true,
         message: 'Operação ativada',

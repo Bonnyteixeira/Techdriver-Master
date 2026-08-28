@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../components/ui
 import { Checkbox } from "../../../components/ui/checkbox";
 import { fmtBRL, fmtDateTime } from "../../../lib/utils";
 import {
-  getTenant, updateTenant, activateTenant, suspendTenant, blockTenant,
+  getTenant, updateTenant, updateTenantBranding, activateTenant, suspendTenant, blockTenant,
   listTenantUsers, createFranchiseAdmin,
 } from "../../../services/franchisees.service";
 import type { Tenant, TenantStatus, AdminUser } from "../../../services/franchisees.service";
@@ -20,6 +20,7 @@ import AuditoriaConsolidada from "../../../components/auditoria/AuditoriaConsoli
 import GlobalHelp from "../../../components/help/GlobalHelp";
 import PermissoesTree from "../../../components/PermissoesTree";
 import { permissoesVazias, PermissoesState } from "../../../lib/modulosPermissao";
+import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 
 const STATUS_VARIANT: Record<TenantStatus, "success" | "warning" | "destructive" | "outline" | "secondary"> = {
   ATIVO: "success",
@@ -59,6 +60,7 @@ const METODOS_PAGAMENTO: { value: string; label: string }[] = [
 const DetalhesFranquia: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const rede = useRedeVisao();
   const [searchParams] = useSearchParams();
   const abaInicial = searchParams.get("tab") ?? "royalty";
 
@@ -66,6 +68,15 @@ const DetalhesFranquia: React.FC = () => {
   const [carregando, setCarregando] = useState(true);
   const [naoEncontrada, setNaoEncontrada] = useState(false);
   const [processando, setProcessando] = useState(false);
+  const [erroAcao, setErroAcao] = useState<string | null>(null);
+
+  // "Configurar como esta franquia" — seleciona a franquia na barra de
+  // Visualização da Rede e abre o módulo pedido já escopado nela.
+  const configurarComoFranquia = (rota: string) => {
+    if (!franquia) return;
+    rede.setFranquiaId(franquia.id);
+    navigate(rota);
+  };
 
   const [royalty, setRoyalty] = useState<FranchiseeRoyalty | null>(null);
   const [royaltyForm, setRoyaltyForm] = useState<{ royaltyType: "PERCENTUAL" | "FIXED" | "HYBRID"; percentual: string; fixedAmount: string }>({ royaltyType: "PERCENTUAL", percentual: "", fixedAmount: "" });
@@ -142,12 +153,15 @@ const DetalhesFranquia: React.FC = () => {
       reason = input.trim();
     }
     setProcessando(true);
+    setErroAcao(null);
     try {
       const atualizada =
         acao === "ativar" ? await activateTenant(franquia.id) :
         acao === "suspender" ? await suspendTenant(franquia.id, reason) :
         await blockTenant(franquia.id, reason);
       setFranquia(atualizada);
+    } catch (err: any) {
+      setErroAcao(err?.response?.data?.message ?? `Não foi possível ${acao} a franquia.`);
     } finally {
       setProcessando(false);
     }
@@ -173,12 +187,15 @@ const DetalhesFranquia: React.FC = () => {
     if (!franquia) return;
     setSalvandoBranding(true);
     try {
-      const atualizada = await updateTenant(franquia.id, {
+      // Caminho auditado (RN-WL-005) — mesmo do painel da franquia, só com a
+      // Matriz escolhendo o tenant alvo.
+      await updateTenantBranding(franquia.id, {
         appName: brandingForm.appName,
         logoUrl: brandingForm.logoUrl,
         primaryColor: brandingForm.primaryColor,
         secondaryColor: brandingForm.secondaryColor,
       });
+      const atualizada = await getTenant(franquia.id);
       setFranquia(atualizada);
     } finally {
       setSalvandoBranding(false);
@@ -263,6 +280,26 @@ const DetalhesFranquia: React.FC = () => {
           )}
         </div>
       </div>
+
+      {erroAcao && (
+        <div className="rounded-xl border border-red-800/40 bg-red-950/20 p-4 text-sm text-red-300">
+          {erroAcao}
+        </div>
+      )}
+
+      {franquia.status !== "ATIVO" && (
+        <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4">
+          <p className="text-sm font-semibold text-white">Preparar a operação para ativação</p>
+          <p className="mt-1 text-xs text-neutral-400">
+            A franquia precisa de pelo menos uma categoria de corrida ativa (com preço) para ser ativada.
+            A franquia configura isso pelo próprio painel; a Matriz pode fazer por acesso administrativo — o
+            botão abaixo abre o módulo Categorias já escopado nesta franquia.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={() => configurarComoFranquia("/categorias")}>Configurar Categorias &amp; Tarifas</Button>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
         <Card className="border-neutral-800">

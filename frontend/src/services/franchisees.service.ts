@@ -69,6 +69,7 @@ export interface CreateTenantPayload {
   neighborhood?: string;
   city?: string;
   state?: string;
+  country?: string;
   enabledModules?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }>;
   enabledPaymentMethods?: string[];
   appName?: string;
@@ -153,6 +154,9 @@ export interface OnboardFranchiseResult {
   billingPlans: { id: string }[];
   gateways: { id: string }[];
   adminUserId: string;
+  painelUrl: string;
+  adminEmail: string;
+  welcomeEmailSent: boolean;
 }
 
 export async function onboardFranchise(payload: OnboardFranchisePayload): Promise<OnboardFranchiseResult> {
@@ -163,6 +167,17 @@ export async function onboardFranchise(payload: OnboardFranchisePayload): Promis
 export async function updateTenant(id: string, payload: Partial<CreateTenantPayload>): Promise<Tenant> {
   const { data } = await api.patch(`/master/tenants/${id}`, payload);
   return data.data as Tenant;
+}
+
+// A Matriz configura a marca de uma franquia pelo mesmo caminho auditado
+// (RN-WL-005) que o franqueado usa em PATCH /branding — só muda o alvo.
+export interface BrandingPayload {
+  appName?: string; logoUrl?: string; iconUrl?: string; splashUrl?: string;
+  primaryColor?: string; secondaryColor?: string; accentColor?: string; fontFamily?: string;
+}
+export async function updateTenantBranding(tenantId: string, payload: BrandingPayload) {
+  const { data } = await api.patch(`/master/tenants/${tenantId}/branding`, payload);
+  return data.data;
 }
 
 export async function activateTenant(id: string): Promise<Tenant> {

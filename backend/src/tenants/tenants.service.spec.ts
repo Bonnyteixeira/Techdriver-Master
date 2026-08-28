@@ -3,8 +3,10 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { TenantsService } from './tenants.service';
 import { Tenant, TenantStatus, TenantType } from './entities/tenant.entity';
+import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { SiemService } from '../siem/siem.service';
 import { UsersService } from '../users/users.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 // P5 (hardening): antes desta sessão não existia nenhum teste pra
 // TenantsService. Cobre os dois achados críticos da auditoria — regra "uma
@@ -28,6 +30,8 @@ const mockRepo: any = {
 };
 const mockSiem = { emit: jest.fn() };
 const mockUsersService = { invalidateRefreshTokensByTenant: jest.fn() };
+const mockServiceCategoriesRepo: any = { count: jest.fn().mockResolvedValue(1) };
+const mockAuditLogsService = { log: jest.fn().mockResolvedValue(undefined) };
 
 describe('TenantsService — P5 (multi-tenant real)', () => {
   let service: TenantsService;
@@ -37,8 +41,10 @@ describe('TenantsService — P5 (multi-tenant real)', () => {
       providers: [
         TenantsService,
         { provide: getRepositoryToken(Tenant), useValue: mockRepo },
+        { provide: getRepositoryToken(ServiceCategory), useValue: mockServiceCategoriesRepo },
         { provide: SiemService, useValue: mockSiem },
         { provide: UsersService, useValue: mockUsersService },
+        { provide: AuditLogsService, useValue: mockAuditLogsService },
       ],
     }).compile();
 
@@ -47,6 +53,8 @@ describe('TenantsService — P5 (multi-tenant real)', () => {
     mockRepo.createQueryBuilder.mockReturnValue(mockQB);
     mockQB.getOne.mockResolvedValue(null);
     mockUsersService.invalidateRefreshTokensByTenant.mockResolvedValue(undefined);
+    mockServiceCategoriesRepo.count.mockResolvedValue(1);
+    mockAuditLogsService.log.mockResolvedValue(undefined);
   });
 
   describe('regra "uma cidade = uma franquia" (create/update)', () => {
@@ -145,6 +153,89 @@ describe('TenantsService — P5 (multi-tenant real)', () => {
       mockRepo.findOne.mockResolvedValue(null);
       await expect(service.suspend('inexistente', 'x')).rejects.toThrow(NotFoundException);
       expect(mockUsersService.invalidateRefreshTokensByTenant).not.toHaveBeenCalled();
+    });
+  });
+
+  // Auditoria do módulo Franquias: "ativar franquia = torná-la operável no
+  // app do passageiro". Uma franquia ATIVO sem cidade some da tela de
+  // Localização; sem categoria ativa o passageiro escolhe a cidade mas não
+  // solicita corrida. activate() passou a bloquear os dois casos.
+  describe('activate() — franquia só ativa se estiver operável no app', () => {
+    it('bloqueia ativar FRANQUIA sem cidade/estado', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.FRANQUIA, status: TenantStatus.PENDENTE, city: '', state: '' });
+      await expect(service.activate('t1')).rejects.toThrow(/cidade e o estado/i);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia ativar FRANQUIA sem nenhuma categoria de corrida ativa', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.FRANQUIA, status: TenantStatus.PENDENTE, city: 'Catanduva', state: 'SP' });
+      mockServiceCategoriesRepo.count.mockResolvedValue(0);
+      await expect(service.activate('t1')).rejects.toThrow(/categoria de corrida ativa/i);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('ativa FRANQUIA com cidade + categoria e registra auditoria', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.FRANQUIA, status: TenantStatus.PENDENTE, city: 'Catanduva', state: 'SP' });
+      mockServiceCategoriesRepo.count.mockResolvedValue(2);
+
+      await service.activate('t1', 'user-master');
+
+      expect(mockRepo.update).toHaveBeenCalledWith('t1', expect.objectContaining({ status: TenantStatus.ATIVO, suspensionReason: null }));
+      expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'TENANT_ACTIVATED', resourceId: 't1', userId: 'user-master' }));
+    });
+
+    it('não aplica as checagens de operabilidade a unidade PRÓPRIA / White Label', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.PROPRIA, status: TenantStatus.SUSPENSO, city: '', state: '' });
+      mockServiceCategoriesRepo.count.mockResolvedValue(0);
+
+      await service.activate('t1');
+
+      expect(mockRepo.update).toHaveBeenCalledWith('t1', expect.objectContaining({ status: TenantStatus.ATIVO }));
+    });
+  });
+
+  describe('getActivationReadiness / markUnderReview (homologação)', () => {
+    it('readiness lista o que falta pra FRANQUIA (sem cidade, sem categoria)', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.FRANQUIA, city: '', state: '' });
+      mockServiceCategoriesRepo.count.mockResolvedValue(0);
+
+      const r = await service.getActivationReadiness('t1');
+      expect(r.ready).toBe(false);
+      expect(r.missing).toHaveLength(2);
+      expect(r.checks).toEqual({ cidadeEstado: false, categoriaAtiva: false });
+    });
+
+    it('readiness ok quando FRANQUIA tem cidade + categoria', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.FRANQUIA, city: 'Catanduva', state: 'SP' });
+      mockServiceCategoriesRepo.count.mockResolvedValue(1);
+      const r = await service.getActivationReadiness('t1');
+      expect(r).toEqual({ ready: true, missing: [], checks: { cidadeEstado: true, categoriaAtiva: true } });
+    });
+
+    it('PRÓPRIA sempre pronta (não passa pelo checklist)', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.PROPRIA, city: '', state: '' });
+      expect(await service.getActivationReadiness('t1')).toEqual({ ready: true, missing: [], checks: {} });
+    });
+
+    it('markUnderReview move PENDENTE → EM_ANALISE e audita', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.FRANQUIA, status: TenantStatus.PENDENTE, city: 'Catanduva', state: 'SP' });
+      mockServiceCategoriesRepo.count.mockResolvedValue(1);
+
+      const r = await service.markUnderReview('t1', 'user-franqueado');
+
+      expect(mockRepo.update).toHaveBeenCalledWith('t1', { status: TenantStatus.EM_ANALISE });
+      expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'TENANT_HOMOLOGATION_REQUESTED' }));
+      expect(r.readiness.ready).toBe(true);
+    });
+
+    it('markUnderReview recusa franquia já ATIVO', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.FRANQUIA, status: TenantStatus.ATIVO });
+      await expect(service.markUnderReview('t1')).rejects.toThrow(/status ATIVO/);
+    });
+
+    it('markUnderReview recusa unidade PRÓPRIA', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 't1', tenantType: TenantType.PROPRIA, status: TenantStatus.PENDENTE });
+      await expect(service.markUnderReview('t1')).rejects.toThrow(/só se aplica a franquias/i);
     });
   });
 });

@@ -7,6 +7,7 @@ import { PassageirosService } from '../passageiros/passageiros.service';
 import { CorridasService } from '../corridas/corridas.service';
 import { PaymentsService } from '../payments/payments.service';
 import { SettingsService } from '../settings/settings.service';
+import { BrandingService } from '../branding/branding.service';
 import { TenantType } from '../tenants/entities/tenant.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -21,6 +22,7 @@ const mockPass = { getStats: jest.fn() };
 const mockCorr = { getStats: jest.fn() };
 const mockPayments = { getStats: jest.fn() };
 const mockSettings = { findAll: jest.fn(), upsertMany: jest.fn() };
+const mockBranding = { findByTenantId: jest.fn(), update: jest.fn() };
 const mockMasterService = { onboardFranchise: jest.fn() };
 
 describe('MasterController', () => {
@@ -37,6 +39,7 @@ describe('MasterController', () => {
         { provide: CorridasService, useValue: mockCorr },
         { provide: PaymentsService, useValue: mockPayments },
         { provide: SettingsService, useValue: mockSettings },
+        { provide: BrandingService, useValue: mockBranding },
         { provide: MasterService, useValue: mockMasterService },
       ],
     })
@@ -102,7 +105,8 @@ describe('MasterController', () => {
     expect(mockTenants.block).toHaveBeenCalledWith('t1', 'fraude');
 
     mockTenants.activate.mockResolvedValue({ id: 't1' });
-    await expect(controller.activateTenant('t1')).resolves.toEqual({ success: true, message: 'Operação ativada', data: { id: 't1' } });
+    await expect(controller.activateTenant('t1', 'user-master')).resolves.toEqual({ success: true, message: 'Operação ativada', data: { id: 't1' } });
+    expect(mockTenants.activate).toHaveBeenCalledWith('t1', 'user-master');
 
     mockTenants.softDelete.mockResolvedValue(undefined);
     await controller.deleteTenant('t1');

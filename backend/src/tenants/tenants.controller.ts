@@ -6,6 +6,7 @@ import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { TenantStatus } from './entities/tenant.entity';
 
@@ -63,8 +64,8 @@ export class TenantsController {
   @Post(':id/activate')
   @Roles(Role.MASTER_ADMIN)
   @ApiOperation({ summary: 'Ativar operação' })
-  async activate(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.tenantsService.activate(id);
+  async activate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') requesterId: string) {
+    const data = await this.tenantsService.activate(id, requesterId);
     return { success: true, message: 'Operação ativada', data };
   }
 

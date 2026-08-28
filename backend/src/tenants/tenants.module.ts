@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { TenantsService } from './tenants.service';
 import { TenantsController } from './tenants.controller';
 import { Tenant } from './entities/tenant.entity';
+import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { SiemModule } from '../siem/siem.module';
 
 // Global: ModuleAccessGuard (usado via @UseGuards() em vários módulos de feature —
@@ -11,7 +12,7 @@ import { SiemModule } from '../siem/siem.module';
 // resolver essa dependência na hora de instanciar o guard.
 @Global()
 @Module({
-  imports: [TypeOrmModule.forFeature([Tenant]), SiemModule],
+  imports: [TypeOrmModule.forFeature([Tenant, ServiceCategory]), SiemModule],
   controllers: [TenantsController],
   providers: [TenantsService],
   exports: [TenantsService],

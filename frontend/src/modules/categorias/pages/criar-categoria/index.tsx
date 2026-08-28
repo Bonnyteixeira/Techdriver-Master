@@ -1,28 +1,64 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
 import { CategoryForm, CategoryFormValues } from '../CategoriaForm';
 import { serviceCategoriesService } from '../../../../services/service-categories.service';
-import { useAuth } from '../../../../contexts/AuthContext';
+import { useRedeVisao } from '../../../../contexts/RedeVisaoContext';
+import RedeVisaoBar from '../../../../components/RedeVisaoBar';
 
 const CriarCategoria: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const tenantId = user?.tenantId ?? undefined;
-  const [saved, setSaved] = useState(false);
+  // tenantId efetivo: franqueado = a própria franquia; Matriz = a franquia
+  // selecionada na barra "Visualização da Rede" (ou undefined = toda a rede).
+  const rede = useRedeVisao();
+  const tenantId = rede.tenantId;
+  const [saved, setSaved] = useState<{ name: string } | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  // A Matriz precisa escolher PARA QUAL franquia está criando a categoria —
+  // categoria é configuração comercial de uma unidade, não da rede.
+  const matrizSemFranquia = rede.isMaster && !tenantId;
 
   const handleSubmit = async (form: CategoryFormValues) => {
-    await serviceCategoriesService.create({ ...form, tenantId });
-    setSaved(true);
-    setTimeout(() => navigate('/categorias'), 1400);
+    setErro(null);
+    if (matrizSemFranquia) {
+      setErro('Selecione a franquia na barra "Visualização da Rede" acima antes de criar a categoria.');
+      return;
+    }
+    try {
+      const criada = await serviceCategoriesService.create({ ...form, tenantId });
+      setSaved({ name: criada?.name ?? form.name });
+    } catch (e: any) {
+      setErro(e?.response?.data?.message ?? 'Não foi possível salvar a categoria. Tente novamente.');
+    }
   };
 
   if (saved) {
     return (
-      <div className="flex flex-col items-center justify-center gap-4 py-20">
-        <CheckCircle size={52} className="text-emerald-400" />
-        <h2 className="text-2xl font-bold text-white">Categoria criada com sucesso!</h2>
-        <p className="text-neutral-400 text-sm">A nova categoria já está disponível na plataforma.</p>
+      <div className="p-6 max-w-4xl mx-auto">
+        <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 py-16 px-8 text-center">
+          <CheckCircle size={56} className="text-emerald-400" />
+          <h2 className="text-2xl font-bold text-white">Categoria &ldquo;{saved.name}&rdquo; criada com sucesso!</h2>
+          <p className="text-neutral-300 text-sm max-w-md">
+            {rede.franquiaSelecionadaNome
+              ? `Já está disponível para ${rede.franquiaSelecionadaNome} e conta para a ativação operacional da franquia.`
+              : 'A nova categoria já está disponível na sua operação.'}
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-3">
+            <button
+              onClick={() => navigate('/categorias')}
+              className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 transition"
+            >
+              Ver categorias
+            </button>
+            <button
+              onClick={() => { setSaved(null); setErro(null); }}
+              className="rounded-lg border border-neutral-700 bg-neutral-900 px-5 py-2.5 text-sm font-semibold text-neutral-200 hover:bg-neutral-800 transition"
+            >
+              Criar outra categoria
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -36,10 +72,26 @@ const CriarCategoria: React.FC = () => {
         <ArrowLeft size={16} /> Voltar
       </button>
 
+      <RedeVisaoBar />
+
       <div>
         <h1 className="text-2xl font-bold">Nova Categoria</h1>
         <p className="text-neutral-400 text-sm mt-1">Cadastre uma nova categoria com precificação, imagem e regras operacionais.</p>
       </div>
+
+      {matrizSemFranquia && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-amber-800/40 bg-amber-950/20 p-4 text-sm text-amber-300">
+          <AlertCircle size={18} className="mt-0.5 shrink-0" />
+          <span>Você está com <strong>Toda a Rede</strong> selecionado. Escolha uma franquia específica na barra acima — categorias e preços são configuração de cada unidade.</span>
+        </div>
+      )}
+
+      {erro && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-red-800/40 bg-red-950/20 p-4 text-sm text-red-300">
+          <AlertCircle size={18} className="mt-0.5 shrink-0" />
+          <span>{erro}</span>
+        </div>
+      )}
 
       <CategoryForm
         onSubmit={handleSubmit}
