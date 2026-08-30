@@ -8,6 +8,7 @@ import {
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { useVisibilidadeModulos } from "../../../hooks/useVisibilidadeModulos";
+import { useVisiblePolling } from "../../../hooks/useVisiblePolling";
 import { estatisticasMotoristas, MotoristasStats } from "../../../services/motoristas.service";
 import { estatisticasCidades, CidadesStats } from "../../../services/cities.service";
 import { estatisticasCorridas, CorridasStats } from "../../../services/corridas.service";
@@ -23,8 +24,6 @@ import {
   getAtividadesRecentes, AtividadeRecente,
   getResumoFinanceiro, ResumoFinanceiroData,
 } from "../../../services/dashboard-corporativo.service";
-import { gatewaysService, integracoesIaService, whatsappService } from "../../../services/plataforma-integracoes-mock.service";
-import { campanhasService } from "../../../services/marketing-mock.service";
 import { getDashboardFranqueado, FranchiseeStats, listarRoyalties, FranchiseeRoyalty } from "../../../services/franchisees.service";
 import { CATEGORIA_LABEL } from "../../central-operacional-live/components/types";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
@@ -63,6 +62,12 @@ const DashboardCorporativo: React.FC = () => {
   const [motStats, setMotStats] = useState<MotoristasStats | null>(null);
   const [cidStats, setCidStats] = useState<CidadesStats | null>(null);
   const [corridasStats, setCorridasStats] = useState<CorridasStats | null>(null);
+  // §10 — quais fontes falharam na ÚLTIMA tentativa de carga. Um valor exibido
+  // que veio de uma fonte com falha é dado potencialmente desatualizado — o
+  // painel sinaliza isso em vez de mostrar silenciosamente "R$ 0" ou um número
+  // velho como se fosse fresco.
+  const [fontesComFalha, setFontesComFalha] = useState<Set<string>>(new Set());
+  const runIdRef = React.useRef(0);
 
   const [crescimento, setCrescimento] = useState<CrescimentoRedeData | null>(null);
 
@@ -100,26 +105,32 @@ const DashboardCorporativo: React.FC = () => {
 
   useEffect(() => { setEvolucaoPeriodo(filtroPeriodo); }, [filtroPeriodo]);
 
-  useEffect(() => {
-    let cancelado = false;
-    const carregar = () => {
-      Promise.all([
-        getExecutivo(rede.tenantId),
-        estatisticasMotoristas(rede.tenantId),
-        estatisticasCidades(rede.tenantId),
-        estatisticasCorridas(rede.tenantId),
-      ]).then(([exec, mot, cid, cor]) => {
-        if (cancelado) return;
-        setDados(exec); setMotStats(mot); setCidStats(cid); setCorridasStats(cor);
+  // Etapa 8 — cada indicador carrega e degrada isolado (allSettled). §4 — só
+  // faz polling com a aba visível. §10 — marca a fonte como "com falha" em vez
+  // de mascarar o erro. `runId` descarta respostas lentas de uma carga anterior
+  // (ex.: usuário trocou de franquia no meio da requisição).
+  const carregarPrincipal = React.useCallback(() => {
+    const runId = ++runIdRef.current;
+    const vivo = () => runId === runIdRef.current;
+    const carregarUm = <T,>(nome: string, req: Promise<T>, set: (v: T) => void) =>
+      req.then((v) => {
+        if (!vivo()) return;
+        set(v);
+        setFontesComFalha((prev) => { if (!prev.has(nome)) return prev; const n = new Set(prev); n.delete(nome); return n; });
       }).catch((err) => {
         // eslint-disable-next-line no-console
-        console.error('[DashboardCorporativo] Falha ao carregar indicadores principais:', err);
-      }).finally(() => { if (!cancelado) setLoadingPrincipal(false); });
-    };
-    carregar();
-    const t = setInterval(carregar, 30000);
-    return () => { cancelado = true; clearInterval(t); };
+        console.error(`[DashboardCorporativo] Falha ao carregar "${nome}":`, err);
+        if (vivo()) setFontesComFalha((prev) => { const n = new Set(prev); n.add(nome); return n; });
+      });
+    Promise.allSettled([
+      carregarUm('Indicadores executivos', getExecutivo(rede.tenantId), setDados),
+      carregarUm('Motoristas', estatisticasMotoristas(rede.tenantId), setMotStats),
+      carregarUm('Cidades', estatisticasCidades(rede.tenantId), setCidStats),
+      carregarUm('Corridas', estatisticasCorridas(rede.tenantId), setCorridasStats),
+    ]).finally(() => { if (vivo()) setLoadingPrincipal(false); });
   }, [rede.tenantId, rede.isMaster]);
+
+  useVisiblePolling(carregarPrincipal, 30000, [carregarPrincipal]);
 
   useEffect(() => {
     setCrescimento(null);
@@ -153,35 +164,23 @@ const DashboardCorporativo: React.FC = () => {
     getRankingFranquias(rankingModo).then(setRanking).finally(() => setLoadingRanking(false));
   }, [rede.isMaster, rankingModo]);
 
-  // Alertas/Atividades reais vêm do backend (dashboard-corporativo.service). Os dois
-  // itens abaixo (integrações com erro / campanhas criadas) ainda dependem de módulos
-  // que continuam mock (Plataforma & Integrações, Marketing) — mesclados aqui só até
-  // esses módulos serem ligados a dados reais também.
+  // Etapa 17 — Alertas e Atividades vêm 100% do backend (dashboard-corporativo.service:
+  // getAlertas/getAtividades, cálculo real sobre o banco). Removida a mescla de
+  // status de integração / campanhas que vinha do localStorage do navegador
+  // (plataforma-integracoes-mock.service). Sem dado fictício aqui.
   useEffect(() => {
     let cancelado = false;
-    getAlertasInteligentes(rede.tenantId).then(async (reais) => {
-      if (!rede.isMaster) return reais;
-      const [gateways, integracoesIa, whatsapp] = await Promise.all([gatewaysService.list(), integracoesIaService.list(), whatsappService.get()]);
-      const comErro = gateways.filter((g) => g.status === "ERRO").length + integracoesIa.filter((i) => i.status === "ERRO").length + (whatsapp.status === "ERRO" ? 1 : 0);
-      if (comErro === 0) return reais;
-      return [...reais, { id: "integracoes-erro", tipo: "CRITICO" as const, titulo: "Integrações com Erro", descricao: `${comErro} integração(ões) reportando erro em Plataforma & Integrações.` }];
-    }).then((lista) => { if (!cancelado) setAlertas(lista); }).catch(() => { if (!cancelado) setAlertas([]); });
+    getAlertasInteligentes(rede.tenantId)
+      .then((lista) => { if (!cancelado) setAlertas(lista); })
+      .catch(() => { if (!cancelado) setAlertas([]); });
     return () => { cancelado = true; };
   }, [rede.tenantId, rede.isMaster]);
 
   useEffect(() => {
     let cancelado = false;
-    getAtividadesRecentes(rede.tenantId).then(async (reais) => {
-      const campanhas = await campanhasService.list(rede.tenantId).catch(() => []);
-      const itens = [...reais, ...campanhas.slice(0, 5).map((c) => ({ id: `camp-${c.id}`, tipo: "CAMPANHA", titulo: "Campanha Criada", descricao: c.nome, dataHora: c.createdAt }))];
-      if (rede.isMaster) {
-        const [gateways, integracoesIa] = await Promise.all([gatewaysService.list(), integracoesIaService.list()]);
-        [...gateways.map((g) => ({ id: g.id, nome: g.nome, criadoEm: g.criadoEm })), ...integracoesIa.map((i) => ({ id: i.id, nome: i.nome, criadoEm: i.criadoEm }))]
-          .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()).slice(0, 5)
-          .forEach((i) => itens.push({ id: `int-${i.id}`, tipo: "INTEGRACAO", titulo: "Integração Configurada", descricao: i.nome, dataHora: i.criadoEm }));
-      }
-      return itens.sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime()).slice(0, 15);
-    }).then((lista) => { if (!cancelado) setAtividades(lista); }).catch(() => { if (!cancelado) setAtividades([]); });
+    getAtividadesRecentes(rede.tenantId)
+      .then((lista) => { if (!cancelado) setAtividades(lista); })
+      .catch(() => { if (!cancelado) setAtividades([]); });
     return () => { cancelado = true; };
   }, [rede.tenantId, rede.isMaster]);
 
@@ -209,10 +208,11 @@ const DashboardCorporativo: React.FC = () => {
   }, [rede.tenantId, rede.isMaster]);
 
   const receitaPorFranquiaDados = dados?.receitaPorFranquia ?? [];
-  const categoriasFiltradas = useMemo(
-    () => filtroCategoria === "TODAS" ? categorias : categorias.filter((c) => c.label === CATEGORIA_LABEL[filtroCategoria]),
-    [categorias, filtroCategoria]
-  );
+  // O gráfico "Categorias Mais Utilizadas" agora reflete a categoria de SERVIÇO
+  // da corrida (service_categories — Etapa 10), que não tem correspondência 1:1
+  // com o filtro de categoria de VEÍCULO da barra de filtros; por isso o gráfico
+  // mostra sempre o ranking completo das categorias de serviço reais.
+  const categoriasFiltradas = categorias;
 
   const cidadesOpcoes = useMemo(
     () => Array.from(new Set(rede.tenants.map((t) => t.city).filter((c): c is string => !!c))).sort(),
@@ -301,6 +301,17 @@ const DashboardCorporativo: React.FC = () => {
 
       <RedeVisaoBar />
 
+      {fontesComFalha.size > 0 && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-amber-800/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+          <span>
+            Não foi possível atualizar: <strong>{Array.from(fontesComFalha).join(", ")}</strong>.
+            Os valores dessas seções podem estar desatualizados — não são zeros reais. A próxima
+            atualização automática tentará novamente.
+          </span>
+        </div>
+      )}
+
       {/* Cards Estratégicos */}
       <div className={`grid grid-cols-2 gap-2.5 ${rede.isMaster ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
         <StatCardGrande icon={<Car size={16} />} label="Motoristas Ativos" value={!dados ? "—" : dados.motoristasAtivos} sub={!dados ? undefined : `${dados.motoristasOnline} online agora`} accent="#0055FF" helpKey="dashboard_corporativo.motoristas_ativos" />
@@ -310,8 +321,8 @@ const DashboardCorporativo: React.FC = () => {
         ) : (
           <StatCardGrande
             icon={<Star size={16} />} label="Avaliação Média" accent="#FBBF24"
-            value={loadingFranquia ? "—" : franchiseeStats ? franchiseeStats.avaliacaoMedia.toFixed(1) : "—"}
-            sub="média de motoristas e passageiros"
+            value={loadingFranquia ? "—" : franchiseeStats?.avaliacaoMedia != null ? franchiseeStats.avaliacaoMedia.toFixed(1) : "Sem avaliações"}
+            sub="média das avaliações dos motoristas"
           />
         )}
         {rede.isMaster && (
@@ -443,7 +454,7 @@ const DashboardCorporativo: React.FC = () => {
                 <StatCardGrande icon={<Wallet size={18} />} label="Faturamento Hoje" value={franchiseeStats ? fmtBRL(franchiseeStats.faturamentoHoje) : "—"} accent="#3C82FF" />
                 <StatCardGrande icon={<Car size={18} />} label="Corridas Totais" value={franchiseeStats ? franchiseeStats.totalCorridas.toLocaleString("pt-BR") : "—"} accent="#0055FF" />
                 <StatCardGrande icon={<Clock size={18} />} label="Corridas Hoje" value={franchiseeStats ? franchiseeStats.corridasHoje.toLocaleString("pt-BR") : "—"} accent="#F59E0B" />
-                <StatCardGrande icon={<Percent size={18} />} label="Royalty Estimado" value={franchiseeStats ? fmtBRL(franchiseeStats.royaltyEstimado) : "—"} sub="referente ao período atual" accent="#A855F7" />
+                <StatCardGrande icon={<Percent size={18} />} label="Royalty Estimado" value={franchiseeStats ? fmtBRL(franchiseeStats.royaltyEstimado) : "—"} sub="sobre o faturamento do mês corrente" accent="#A855F7" />
               </div>
 
               <div>

@@ -14,15 +14,17 @@ const mockService = {
   findByType: jest.fn(),
   findOne: jest.fn(),
   findOneScoped: jest.fn(),
-  simulateFare: jest.fn(),
+  simularCategoria: jest.fn(),
+  simularPayload: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
   toggleActive: jest.fn(),
+  restore: jest.fn(),
   remove: jest.fn(),
 };
 
-const master = { role: Role.MASTER_ADMIN, tenantId: null };
-const franqueadoT1 = { role: Role.TENANT_ADMIN, tenantId: 't1' };
+const master = { role: Role.MASTER_ADMIN, tenantId: null, sub: 'u-master' };
+const franqueadoT1 = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u-t1' };
 
 describe('ServiceCategoriesController', () => {
   let controller: ServiceCategoriesController;
@@ -44,14 +46,20 @@ describe('ServiceCategoriesController', () => {
   describe('findAll — escopo de leitura', () => {
     it('Matriz respeita o ?tenantId= informado', async () => {
       mockService.findAll.mockResolvedValue([{ id: 'cat1' }]);
-      await controller.findAll(master, 't9', 'true');
-      expect(mockService.findAll).toHaveBeenCalledWith('t9', true);
+      await controller.findAll(master, 't9', 'true', undefined);
+      expect(mockService.findAll).toHaveBeenCalledWith('t9', true, false);
     });
 
     it('franqueado só lê o próprio tenant, ignorando ?tenantId= de outra franquia', async () => {
       mockService.findAll.mockResolvedValue([]);
-      await controller.findAll(franqueadoT1, 't9', undefined);
-      expect(mockService.findAll).toHaveBeenCalledWith('t1', false);
+      await controller.findAll(franqueadoT1, 't9', undefined, undefined);
+      expect(mockService.findAll).toHaveBeenCalledWith('t1', false, false);
+    });
+
+    it('archived=true pede só as arquivadas', async () => {
+      mockService.findAll.mockResolvedValue([]);
+      await controller.findAll(franqueadoT1, undefined, undefined, 'true');
+      expect(mockService.findAll).toHaveBeenCalledWith('t1', false, true);
     });
   });
 
@@ -72,13 +80,32 @@ describe('ServiceCategoriesController', () => {
     });
   });
 
-  describe('simulate', () => {
-    it('busca a categoria e converte km/minutos', async () => {
-      mockService.findOne.mockResolvedValue({ id: 'cat1', tarifaBase: 5 });
-      mockService.simulateFare.mockReturnValue({ valor: 25.5 });
-      const result = await controller.simulate('cat1', '10.5', '20');
-      expect(mockService.simulateFare).toHaveBeenCalledWith({ id: 'cat1', tarifaBase: 5 }, 10.5, 20);
-      expect(result).toEqual({ success: true, data: { valor: 25.5 } });
+  describe('simulate (CAT-05 — escopado)', () => {
+    it('delega pro service escopado, convertendo km/minutos e a lista de serviços', async () => {
+      mockService.simularCategoria.mockResolvedValue({ total: 25.5 });
+      const result = await controller.simulate('cat1', franqueadoT1, '10.5', '20', 'svc-a,svc-b');
+      expect(mockService.simularCategoria).toHaveBeenCalledWith('cat1', 10.5, 20, ['svc-a', 'svc-b'], franqueadoT1);
+      expect(result).toEqual({ success: true, data: { total: 25.5 } });
+    });
+
+    it('sem serviços passa undefined', async () => {
+      mockService.simularCategoria.mockResolvedValue({ total: 12 });
+      await controller.simulate('cat1', franqueadoT1, '3', '5', undefined);
+      expect(mockService.simularCategoria).toHaveBeenCalledWith('cat1', 3, 5, undefined, franqueadoT1);
+    });
+  });
+
+  describe('simulatePayload (CAT-04 — categoria não salva)', () => {
+    it('separa km/minutos/serviceOptionIds do resto do payload', async () => {
+      mockService.simularPayload.mockResolvedValue({ total: 30 });
+      await controller.simulatePayload(
+        { km: 10, minutos: 15, serviceOptionIds: ['s1'], baseFare: 5, pricePerKm: 2, pricePerMinute: 0.5, minimumFare: 8 } as any,
+        franqueadoT1,
+      );
+      expect(mockService.simularPayload).toHaveBeenCalledWith(
+        { baseFare: 5, pricePerKm: 2, pricePerMinute: 0.5, minimumFare: 8 },
+        10, 15, ['s1'], franqueadoT1,
+      );
     });
   });
 
@@ -92,7 +119,7 @@ describe('ServiceCategoriesController', () => {
     });
   });
 
-  describe('update / toggleActive / remove', () => {
+  describe('update / toggleActive / restore / remove', () => {
     it('update repassa id, dto e requester', async () => {
       mockService.update.mockResolvedValue({ id: 'cat1' });
       await controller.update('cat1', { name: 'X' }, franqueadoT1);
@@ -105,11 +132,26 @@ describe('ServiceCategoriesController', () => {
       expect(mockService.toggleActive).toHaveBeenCalledWith('cat1', master);
     });
 
-    it('remove repassa id e requester', async () => {
-      mockService.remove.mockResolvedValue(undefined);
+    it('restore repassa id e requester', async () => {
+      mockService.restore.mockResolvedValue({ id: 'cat1', active: true });
+      const result = await controller.restore('cat1', franqueadoT1);
+      expect(mockService.restore).toHaveBeenCalledWith('cat1', franqueadoT1);
+      expect(result).toEqual({ success: true, message: 'Categoria restaurada', data: { id: 'cat1', active: true } });
+    });
+
+    it('remove (soft) devolve as dependências e a mensagem certa', async () => {
+      mockService.remove.mockResolvedValue({ soft: true, dependencias: { corridas: 3, veiculos: 0, tarifasDinamicas: 0, regrasOperacionais: 0, total: 3 } });
       const result = await controller.remove('cat1', franqueadoT1);
       expect(mockService.remove).toHaveBeenCalledWith('cat1', franqueadoT1);
-      expect(result).toEqual({ success: true, message: 'Categoria removida' });
+      expect(result.success).toBe(true);
+      expect(result.dependencias.total).toBe(3);
+      expect(result.message).toContain('histórico');
+    });
+
+    it('remove sem dependências usa a mensagem curta', async () => {
+      mockService.remove.mockResolvedValue({ soft: true, dependencias: { corridas: 0, veiculos: 0, tarifasDinamicas: 0, regrasOperacionais: 0, total: 0 } });
+      const result = await controller.remove('cat1', franqueadoT1);
+      expect(result.message).toBe('Categoria arquivada.');
     });
   });
 });

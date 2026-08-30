@@ -16,7 +16,7 @@ import { CreateFiscalObligationDto, UpdateFiscalObligationDto } from './dto/fisc
 import { CreatePayrollEntryDto, UpdatePayrollEntryDto } from './dto/payroll-entry.dto';
 import { UsersService } from '../users/users.service';
 import { UserStatus } from '../users/entities/user.entity';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
@@ -29,7 +29,7 @@ export interface RequestingUser {
 // ADMIN_ROLES (Matriz) opera globalmente por design (mesmo bypass usado em resolveScope,
 // no controller) — franquia (TENANT_ADMIN/MANAGER/FRANCHISEE) só mexe no próprio tenant.
 function assertTenantAccess(resourceTenantId: string | null | undefined, requester: RequestingUser): void {
-  if (ADMIN_ROLES.includes(requester.role)) return;
+  if (MASTER_ROLES.includes(requester.role)) return;
   if ((resourceTenantId ?? null) !== (requester.tenantId ?? null)) {
     throw new ForbiddenException('Acesso negado a recurso de outro tenant');
   }

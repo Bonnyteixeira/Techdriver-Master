@@ -31,6 +31,7 @@ const EditarVeiculo: React.FC = () => {
           arCondicionado: extras.arCondicionado, portaMalasGrande: extras.portaMalasGrande, acessibilidade: extras.acessibilidade,
           motoristaId: v.motoristaId ?? "",
           categorias: { economico: cats.economico, executivo: cats.executivo, suv: cats.suv, taxi: cats.taxi, moto: cats.moto },
+          serviceCategoryId: v.serviceCategoryId ?? "",
           fotoFrontal: v.fotoUrl ?? "", fotoTraseira: extras.fotoTraseira, fotoLateralDireita: extras.fotoLateralDireita,
           fotoLateralEsquerda: extras.fotoLateralEsquerda, fotoInterna: extras.fotoInterna,
         });
@@ -43,11 +44,18 @@ const EditarVeiculo: React.FC = () => {
   const handleSubmit = async (values: VeiculoFormValues) => {
     if (!id) return;
     const categoriaChave = (["economico", "executivo", "suv", "taxi", "moto"] as const).find((k) => values.categorias[k]) ?? "economico";
-    const atualizado = await atualizarVeiculo(id, {
-      placa: values.placa, marca: values.marca, modelo: values.modelo, ano: Number(values.anoFabricacao) || veiculo?.ano,
-      cor: values.cor, renavam: values.renavam || undefined, chassi: values.chassi || undefined,
-      categoria: CATEGORIA_BACKEND[categoriaChave], fotoUrl: values.fotoFrontal || undefined,
-    }).catch(() => null);
+    let atualizado: Veiculo | null;
+    try {
+      atualizado = await atualizarVeiculo(id, {
+        placa: values.placa, marca: values.marca, modelo: values.modelo, ano: Number(values.anoFabricacao) || veiculo?.ano,
+        cor: values.cor, renavam: values.renavam || undefined, chassi: values.chassi || undefined,
+        categoria: CATEGORIA_BACKEND[categoriaChave], fotoUrl: values.fotoFrontal || undefined,
+        serviceCategoryId: values.serviceCategoryId || undefined,
+      });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Erro ao salvar", description: e?.response?.data?.message ?? "Não foi possível atualizar o veículo. Tente novamente." });
+      return;
+    }
     if (!atualizado) {
       toast({ variant: "destructive", title: "Erro ao salvar", description: "Não foi possível atualizar o veículo. Tente novamente." });
       return;
@@ -55,7 +63,15 @@ const EditarVeiculo: React.FC = () => {
     setVeiculo(atualizado);
 
     if (values.motoristaId && values.motoristaId !== veiculo?.motoristaId) {
-      await vincularMotorista(id, values.motoristaId).catch(() => null);
+      try {
+        const comMotorista = await vincularMotorista(id, values.motoristaId);
+        setVeiculo(comMotorista);
+      } catch (e: any) {
+        // V-13: nunca engolir o erro — 403 (tenant), 404 (motorista), 409 (dupla-atribuição/inapto).
+        const m = e?.response?.data?.message;
+        toast({ variant: "warning", title: "Veículo salvo, vínculo não", description: Array.isArray(m) ? m.join(" · ") : (m ?? "Não foi possível vincular o motorista.") });
+        return;
+      }
     }
 
     await categoriasPermitidasVeiculoService.update(id, values.categorias);
@@ -72,12 +88,14 @@ const EditarVeiculo: React.FC = () => {
 
   const handleAtivar = async () => {
     if (!veiculo) return;
-    const atualizado = await ativarVeiculo(veiculo.id).catch(() => null);
-    if (atualizado) {
+    try {
+      const atualizado = await ativarVeiculo(veiculo.id);
       setVeiculo(atualizado);
       toast({ variant: "success", title: "Veículo ativado", description: `${atualizado.placa} agora está ativo.` });
-    } else {
-      toast({ variant: "destructive", title: "Não foi possível ativar", description: "Tente novamente em instantes." });
+    } catch (e: any) {
+      // V-13: mostra o erro real — 403 (bloqueio da Matriz), 400 (transição inválida).
+      const m = e?.response?.data?.message;
+      toast({ variant: "destructive", title: "Não foi possível ativar", description: Array.isArray(m) ? m.join(" · ") : (m ?? "Tente novamente em instantes.") });
     }
   };
 
@@ -86,9 +104,13 @@ const EditarVeiculo: React.FC = () => {
     const alvo = veiculo;
     let ok = true;
     if (tipoAcao === "BLOQUEAR") {
-      const atualizado = await bloquearVeiculo(alvo.id, motivo).catch(() => null);
-      if (atualizado) setVeiculo(atualizado);
-      else ok = false;
+      try {
+        setVeiculo(await bloquearVeiculo(alvo.id, motivo));
+      } catch (e: any) {
+        ok = false;
+        const m = e?.response?.data?.message;
+        toast({ variant: "destructive", title: "Bloqueio não concluído", description: Array.isArray(m) ? m.join(" · ") : (m ?? "Não foi possível bloquear o veículo.") });
+      }
     }
     if (ok) {
       await disciplinaVeiculoService.create({
@@ -97,8 +119,6 @@ const EditarVeiculo: React.FC = () => {
       });
       await atividadesVeiculoService.registrar({ veiculoId: alvo.id, veiculoPlaca: alvo.placa, tipo: tipoAcao === "BLOQUEAR" ? "BLOQUEIO" : "SUSPENSAO", descricao: motivo });
       toast({ variant: "success", title: tipoAcao === "BLOQUEAR" ? "Veículo bloqueado" : "Veículo suspenso", description: `${alvo.placa} — motivo registrado.` });
-    } else {
-      toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível atualizar o status do veículo." });
     }
   };
 

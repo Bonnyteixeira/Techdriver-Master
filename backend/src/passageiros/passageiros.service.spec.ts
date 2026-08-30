@@ -19,7 +19,7 @@ const tenantA = { role: Role.TENANT_ADMIN, tenantId: 'tenant-A' };
 const tenantB = { role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
 const master = { role: Role.MASTER_ADMIN, tenantId: undefined };
 
-const mockRepo = { findOne: jest.fn(), update: jest.fn() };
+const mockRepo = { findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn(), softDelete: jest.fn(), createQueryBuilder: jest.fn() };
 const mockCorridasRepo = { find: jest.fn(), createQueryBuilder: jest.fn() };
 const mockRatingsRepo = { count: jest.fn() };
 const mockTenantsRepo = { findOne: jest.fn() };
@@ -51,6 +51,9 @@ describe('PassageirosService — isolamento multi-tenant (RN-QA-010)', () => {
     service = module.get<PassageirosService>(PassageirosService);
     jest.clearAllMocks();
     mockRepo.update.mockResolvedValue({ affected: 1 });
+    mockRepo.softDelete.mockResolvedValue({ affected: 1 });
+    mockTenantsRepo.findOne.mockResolvedValue({ id: 'tenant-A', status: 'ATIVO' });
+    mockUsersService.findByEmail.mockResolvedValue(null);
   });
 
   it('findOne sem requester não checa tenant (uso interno)', async () => {
@@ -95,9 +98,62 @@ describe('PassageirosService — isolamento multi-tenant (RN-QA-010)', () => {
   });
 
   it('suspend aplica status INATIVO com o motivo em blockReason', async () => {
-    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', name: 'Maria' });
+    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', name: 'Maria', status: 'ATIVO' });
     await service.suspend('p1', 'reincidência', tenantA);
     expect(mockRepo.update).toHaveBeenCalledWith('p1', { status: 'INATIVO', blockReason: 'reincidência' });
+  });
+
+  // ─── P-10: máquina de estados ────────────────────────────────────────────
+  it('P-10: TENANT_ADMIN não desbloqueia passageiro (BLOQUEADO só sai por Matriz)', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', name: 'Maria', status: 'BLOQUEADO' });
+    await expect(service.activate('p1', tenantA)).rejects.toThrow(ForbiddenException);
+    expect(mockRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('P-10: MASTER desbloqueia passageiro', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', name: 'Maria', status: 'BLOQUEADO' });
+    await service.activate('p1', master);
+    expect(mockRepo.update).toHaveBeenCalledWith('p1', { status: 'ATIVO', blockReason: null });
+  });
+
+  it('P-10: transição inválida é rejeitada', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', name: 'Maria', status: 'ATIVO' });
+    // ATIVO só pode ir p/ INATIVO ou BLOQUEADO — "PENDENTE" não é destino válido
+    await expect((service as any).transitionStatus('p1', 'PENDENTE', tenantA, null, 'X')).rejects.toThrow();
+  });
+
+  // ─── P-01: tenant vem do JWT ─────────────────────────────────────────────
+  it('P-01: TENANT_ADMIN ignora dto.tenantId e usa o tenant do JWT', async () => {
+    mockTenantsRepo.findOne.mockResolvedValue({ id: 'tenant-A', status: 'ATIVO' });
+    mockRepo.findOne.mockResolvedValue(null); // email/cpf/phone livres
+    mockRepo.create.mockImplementation((d) => d);
+    mockRepo.save.mockImplementation(async (d) => ({ id: 'p-novo', ...d }));
+    await service.create({ tenantId: 'tenant-OUTRO', name: 'Nova', email: 'n@x.test', cpf: '11144477735' } as any, tenantA);
+    expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-A' }));
+  });
+
+  it('P-01/P-11: rejeita CPF duplicado no cadastro admin', async () => {
+    mockTenantsRepo.findOne.mockResolvedValue({ id: 'tenant-A', status: 'ATIVO' });
+    mockRepo.findOne
+      .mockResolvedValueOnce(null)                       // email
+      .mockResolvedValueOnce({ id: 'existe', cpf: '11144477735' }); // cpf
+    await expect(service.create({ tenantId: 'tenant-A', name: 'X', email: 'x@x.test', cpf: '111.444.777-35' } as any, tenantA))
+      .rejects.toThrow();
+  });
+
+  // ─── P-02: whitelist no update ──────────────────────────────────────────
+  it('P-02: PATCH ignora tenantId/status do corpo (só campos da whitelist)', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', name: 'Maria', email: 'm@x.test', cpf: '123' });
+    await service.update('p1', { tenantId: 'tenant-OUTRO', status: 'BLOQUEADO', name: 'Maria Editada' } as any, tenantA);
+    expect(mockRepo.update).toHaveBeenCalledWith('p1', { name: 'Maria Editada' });
+  });
+
+  // ─── P-13: soft delete auditado ────────────────────────────────────────
+  it('P-13: softDelete audita quem/quando/tenant/ip', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', name: 'Maria', email: 'm@x.test' });
+    await service.softDelete('p1', { ...tenantA, sub: 'admin-1' } as any, '10.0.0.9');
+    expect(mockRepo.softDelete).toHaveBeenCalledWith('p1');
+    expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'EXCLUSAO', userId: 'admin-1', ip: '10.0.0.9' }));
   });
 
   it('listActivities mapeia audit logs pro shape de atividade', async () => {

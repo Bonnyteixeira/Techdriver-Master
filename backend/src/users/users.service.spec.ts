@@ -8,6 +8,7 @@ import { UsersService } from './users.service';
 import { User, UserStatus } from './entities/user.entity';
 import { Role } from '../roles/roles.enum';
 import { EmailService } from '../email/email.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 const PASSWORD = 'Pass@123';
 const HASH = bcrypt.hashSync(PASSWORD, 10);
@@ -48,6 +49,7 @@ const mockRepo = {
 
 const mockEmailService = { credenciaisFuncionario: jest.fn() };
 const mockConfigService = { get: jest.fn().mockReturnValue('http://localhost:3000') };
+const mockAuditLogs = { log: jest.fn().mockResolvedValue(undefined) };
 
 describe('UsersService', () => {
   let service: UsersService;
@@ -59,6 +61,7 @@ describe('UsersService', () => {
         { provide: getRepositoryToken(User), useValue: mockRepo },
         { provide: EmailService, useValue: mockEmailService },
         { provide: ConfigService, useValue: mockConfigService },
+        { provide: AuditLogsService, useValue: mockAuditLogs },
       ],
     }).compile();
 
@@ -163,15 +166,37 @@ describe('UsersService', () => {
   });
 
   describe('softDelete', () => {
-    it('executa softDelete (não deleta fisicamente)', async () => {
+    it('executa softDelete (não deleta fisicamente) e audita', async () => {
       mockRepo.findOne.mockResolvedValue(makeUser());
-      await service.softDelete('user-1');
+      await service.softDelete('user-1', { sub: 'admin-1' });
       expect(mockRepo.softDelete).toHaveBeenCalledWith('user-1');
+      expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'USER_DELETED', resourceId: 'user-1', userId: 'admin-1' }));
     });
 
     it('lança NotFoundException para usuário inexistente', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       await expect(service.softDelete('ghost')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('TD-A12 — auditoria de ações administrativas', () => {
+    it('update audita USER_ROLE_CHANGED com o antes/depois quando o papel muda', async () => {
+      mockRepo.findOne
+        .mockResolvedValueOnce(makeUser({ role: Role.TENANT_ADMIN }))
+        .mockResolvedValueOnce(makeUser({ role: Role.MASTER_ADMIN }));
+      await service.update('user-1', { role: Role.MASTER_ADMIN } as any, { sub: 'admin-1' });
+      expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'USER_ROLE_CHANGED',
+        metadata: expect.objectContaining({ diff: { role: { de: Role.TENANT_ADMIN, para: Role.MASTER_ADMIN } } }),
+      }));
+    });
+
+    it('create audita USER_CREATED', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((v: any) => v);
+      mockRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'novo-1', ...v }));
+      await service.create({ email: 'x@td.com', password: PASSWORD, name: 'X', role: Role.MANAGER, tenantId: 'tenant-A' } as any, { sub: 'admin-1' });
+      expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'USER_CREATED', userId: 'admin-1' }));
     });
   });
 

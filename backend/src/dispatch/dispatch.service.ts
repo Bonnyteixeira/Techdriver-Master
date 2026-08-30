@@ -193,6 +193,22 @@ export class DispatchService {
       if (!categoriasPorMotorista.has(v.motoristaId)) categoriasPorMotorista.set(v.motoristaId, new Set());
       categoriasPorMotorista.get(v.motoristaId)!.add(v.serviceCategoryId);
     }
+
+    // M-17: quando a exceção `exigeCnhValida` está ligada (default), motorista
+    // com CNH vencida sai da fila — antes esse flag era só declarativo, sem
+    // efeito. O porteiro de aprovação (M-07) já garante que um ATIVO tem CNH
+    // no momento da aprovação; aqui cobrimos o vencimento posterior.
+    // M-18: `matchDriverCategories` devolve true pra corrida SEM categoria — é
+    // comportamento oficial documentado ("ausência de exigência nunca filtra
+    // ninguém"); rides reais do app sempre têm categoria (a homologação exige
+    // ≥1 categoria ativa). Ver teste dedicado. NÃO é bug do módulo Categorias.
+    const exigeCnhValida = excecoes.exigeCnhValida !== false;
+    const agora = new Date();
+    const elegiveisPorCadastro = new Set(
+      candidatosRepo
+        .filter((m) => !exigeCnhValida || !m.cnhExpiry || new Date(m.cnhExpiry) >= agora)
+        .map((m) => m.id),
+    );
     const servicosPorMotorista = new Map<string, Set<string>>();
     for (const s of servicosVinculados) {
       if (!servicosPorMotorista.has(s.driverId)) servicosPorMotorista.set(s.driverId, new Set());
@@ -200,6 +216,7 @@ export class DispatchService {
     }
 
     const elegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
+      .filter((m) => elegiveisPorCadastro.has(m.id))
       .filter((m) => matchDriverCategories(categoriasPorMotorista.get(m.id) ?? new Set(), params.categoriaId))
       .filter((m) => matchDriverServices(servicosPorMotorista.get(m.id) ?? new Set(), params.serviceOptionIds))
       .map((m) => {

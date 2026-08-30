@@ -53,43 +53,58 @@ async function runSeeds() {
     console.log('⏭️  Tenant Master já existe, pulando...');
   }
 
-  // ── Usuário MASTER_ADMIN ──────────────────────────────────────────────────
-  const adminEmail    = process.env.MASTER_ADMIN_EMAIL    || 'admin@techdriver.com.br';
-  const adminPassword = process.env.MASTER_ADMIN_PASSWORD || 'TechDriver@2024';
-  const adminName     = process.env.MASTER_ADMIN_NAME     || 'TechDriver Master';
+  // ── Provisionamento de administradores (TD-C01 — Remediação Go-Live) ───────
+  // Antes: MASTER_ADMIN caía num default público (`TechDriver@2024`) e o
+  // SUPER_ADMIN era criado com senha fixa pública (`SuperAdmin@2024`) SEM
+  // nenhum override — o primeiro atacante a chegar em produção assumia a
+  // plataforma inteira. Agora:
+  //  • em produção (NODE_ENV=production) as credenciais são OBRIGATÓRIAS via
+  //    env — sem elas o admin simplesmente não é criado (nada de default);
+  //  • fora de produção, um default de DEV explícito é permitido para o
+  //    onboarding local, mas a senha NUNCA vai para o stdout/logs;
+  //  • o SUPER_ADMIN só é criado se SUPER_ADMIN_EMAIL + SUPER_ADMIN_PASSWORD
+  //    estiverem setados (em qualquer ambiente) — não há mais SUPER_ADMIN
+  //    "de exemplo".
+  const isProd = process.env.NODE_ENV === 'production';
 
-  let adminUser = await userRepo.findOne({ where: { email: adminEmail } });
-  if (!adminUser) {
-    const passwordHash = await hashPassword(adminPassword);
-    adminUser = userRepo.create({
-      name: adminName,
-      email: adminEmail,
-      passwordHash,
-      role: Role.MASTER_ADMIN,
-      tenantId: null,
-    });
-    await userRepo.save(adminUser);
-    console.log(`✅ Admin Master criado: ${adminEmail}`);
-    console.log(`   Senha: ${adminPassword}`);
-    console.log('   ⚠️  ALTERE A SENHA APÓS O PRIMEIRO LOGIN EM PRODUÇÃO!');
-  } else {
-    console.log(`⏭️  Admin Master já existe (${adminEmail}), pulando...`);
-  }
-
-  // ── Usuário SUPER_ADMIN de exemplo ────────────────────────────────────────
-  const superEmail = 'super@techdriver.com.br';
-  const superExists = await userRepo.findOne({ where: { email: superEmail } });
-  if (!superExists) {
-    const passwordHash = await hashPassword('SuperAdmin@2024');
+  async function provisionarAdmin(
+    label: string, role: Role,
+    email: string | undefined, password: string | undefined, name: string,
+    devDefaults?: { email: string; password: string },
+  ): Promise<void> {
+    if (!email || !password) {
+      if (isProd || !devDefaults) {
+        console.log(`⏭️  ${label} não provisionado — defina as variáveis de ambiente de credenciais para criá-lo.`);
+        return;
+      }
+      email = devDefaults.email;
+      password = devDefaults.password;
+      console.log(`ℹ️  ${label}: usando credenciais de DESENVOLVIMENTO (${email}). Não use este ambiente em produção.`);
+    }
+    const existente = await userRepo.findOne({ where: { email } });
+    if (existente) {
+      console.log(`⏭️  ${label} já existe (${email}), pulando...`);
+      return;
+    }
     await userRepo.save(userRepo.create({
-      name: 'Super Admin',
-      email: superEmail,
-      passwordHash,
-      role: Role.SUPER_ADMIN,
-      tenantId: null,
-    }));
-    console.log(`✅ Super Admin criado: ${superEmail} / SuperAdmin@2024`);
+      name, email, passwordHash: await hashPassword(password), role, tenantId: null,
+    } as Partial<User>));
+    console.log(`✅ ${label} criado: ${email} (senha definida via ambiente — recomenda-se trocá-la no 1º login).`);
   }
+
+  await provisionarAdmin(
+    'Admin Master', Role.MASTER_ADMIN,
+    process.env.MASTER_ADMIN_EMAIL, process.env.MASTER_ADMIN_PASSWORD,
+    process.env.MASTER_ADMIN_NAME || 'TechDriver Master',
+    { email: 'admin@techdriver.com.br', password: 'dev-Only-Change-Me-8925' },
+  );
+
+  await provisionarAdmin(
+    'Super Admin', Role.SUPER_ADMIN,
+    process.env.SUPER_ADMIN_EMAIL, process.env.SUPER_ADMIN_PASSWORD,
+    process.env.SUPER_ADMIN_NAME || 'Super Admin',
+    // sem devDefaults: fora de produção também só cria se as envs existirem.
+  );
 
   // ── TGHS — TechDriver Global Help System (conteúdo corporativo global) ────
   const helpRepo = dataSource.getRepository(HelpContent);
@@ -109,13 +124,10 @@ async function runSeeds() {
   console.log('🎉 Seeds executados com sucesso!');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log('');
-  console.log('  Credenciais de acesso:');
-  console.log(`  MASTER → ${adminEmail} / ${adminPassword}`);
-  console.log('  SUPER  → super@techdriver.com.br / SuperAdmin@2024');
-  console.log('');
-  console.log('  Painel: http://localhost:3000');
+  // TD-C01 / TD-M14: NUNCA logar senhas. As credenciais são as definidas nas
+  // variáveis de ambiente (MASTER_ADMIN_EMAIL/PASSWORD, SUPER_ADMIN_EMAIL/PASSWORD).
+  console.log('  Admins provisionados conforme as variáveis de ambiente configuradas.');
   console.log('  API:    http://localhost:3001/api/v1');
-  console.log('  Docs:   http://localhost:3000/api/docs');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
 }
 

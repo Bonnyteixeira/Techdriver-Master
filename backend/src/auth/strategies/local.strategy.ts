@@ -3,24 +3,19 @@ import { PassportStrategy } from '@nestjs/passport';
 import { Strategy } from 'passport-local';
 import type { Request } from 'express';
 import { AuthService } from '../auth.service';
-import { SiemService } from '../../siem/siem.service';
-import { SiemAction } from '../../siem/entities/siem-event.entity';
 
 @Injectable()
 export class LocalStrategy extends PassportStrategy(Strategy) {
-  constructor(
-    private authService: AuthService,
-    private siemService: SiemService,
-  ) {
+  constructor(private authService: AuthService) {
     super({ usernameField: 'email', passReqToCallback: true });
   }
 
   async validate(req: Request, email: string, password: string) {
-    const user = await this.authService.validateUser(email, password);
-    const ip = req.ip;
-    const userAgent = req.headers['user-agent'];
+    // TD-M06: validateUser agora aplica o lockout progressivo por e-mail e
+    // emite LOGIN_FAILED / SUSPICIOUS_ACTIVITY internamente (com o IP real —
+    // ver `trust proxy` em main.ts). Se a conta estiver bloqueada, lança 423.
+    const user = await this.authService.validateUser(email, password, req.ip, req.headers['user-agent']);
     if (!user) {
-      void this.siemService.emit({ action: SiemAction.LOGIN_FAILED, ip, userAgent, metadata: { email } });
       throw new UnauthorizedException('E-mail ou senha incorretos');
     }
     return user;

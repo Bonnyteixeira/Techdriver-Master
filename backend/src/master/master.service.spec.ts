@@ -92,6 +92,24 @@ describe('MasterService.onboardFranchise — wizard transacional (P6)', () => {
     expect((result as any).adminPassword).toBeUndefined(); // senha em texto puro nunca sai da função
   });
 
+  // Certificação de produção (Financeiro, 2ª passada — achado irmão de
+  // FIN-03): este endpoint já tirava `adminPassword` da resposta, mas ainda
+  // devolvia as credenciais reais do gateway (secretKey/webhookSecret/...)
+  // em texto puro — mesmo risco da tela "Gateways", só que na criação.
+  it('nunca devolve secretKey/webhookSecret/accessToken em texto puro no gateway criado (achado crítico irmão de FIN-03)', async () => {
+    const dto = {
+      ...dtoBase(),
+      gateways: [{ nome: 'Asaas Produção', fornecedor: 'ASAAS', secretKey: 'sk_live_super_secreto', webhookSecret: 'whsec_super_secreto' }],
+    };
+    const result = await service.onboardFranchise(dto, 'requester-1');
+
+    expect(result.gateways).toHaveLength(1);
+    expect(result.gateways[0].secretKey).not.toBe('sk_live_super_secreto');
+    expect(result.gateways[0].webhookSecret).not.toBe('whsec_super_secreto');
+    // sinal "configurado" continua presente (placeholder mascarado, não vazio/undefined)
+    expect(result.gateways[0].secretKey).toBeTruthy();
+  });
+
   it('registra auditoria FRANCHISE_ONBOARDING e envia e-mail de boas-vindas ao franqueado após o commit', async () => {
     const result = await service.onboardFranchise(dtoBase(), 'requester-1');
     await new Promise(setImmediate);

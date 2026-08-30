@@ -103,13 +103,41 @@ describe('IsSafeFileBase64 decorator — integração com antivírus (pendência
     expect(errors[0].constraints?.isSafeFileBase64).toMatch(/Eicar-Signature/);
   });
 
-  it('aceita o arquivo (fail-open) quando o ClamAV está indisponível', async () => {
+  // TD-M11 (Remediação Go-Live): fail-CLOSED em produção.
+  it('fora de produção: aceita o arquivo quando o ClamAV está indisponível', async () => {
     scanBufferSpy.mockResolvedValue({ status: 'unavailable' });
     const dto = Object.assign(new DocumentoDto(), { arquivoBase64: PDF_B64, arquivoNome: 'contrato.pdf' });
-
     const errors = await validate(dto);
-
     expect(errors).toHaveLength(0);
+  });
+
+  it('em produção: REJEITA o arquivo quando o ClamAV está indisponível (fail-closed)', async () => {
+    const prev = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    delete process.env.CLAMAV_FAIL_OPEN;
+    try {
+      scanBufferSpy.mockResolvedValue({ status: 'unavailable' });
+      const dto = Object.assign(new DocumentoDto(), { arquivoBase64: PDF_B64, arquivoNome: 'contrato.pdf' });
+      const errors = await validate(dto);
+      expect(errors).toHaveLength(1);
+    } finally {
+      process.env.NODE_ENV = prev;
+    }
+  });
+
+  it('em produção com CLAMAV_FAIL_OPEN=true: aceita mesmo com o antivírus fora (escape hatch)', async () => {
+    const prev = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    process.env.CLAMAV_FAIL_OPEN = 'true';
+    try {
+      scanBufferSpy.mockResolvedValue({ status: 'unavailable' });
+      const dto = Object.assign(new DocumentoDto(), { arquivoBase64: PDF_B64, arquivoNome: 'contrato.pdf' });
+      const errors = await validate(dto);
+      expect(errors).toHaveLength(0);
+    } finally {
+      process.env.NODE_ENV = prev;
+      delete process.env.CLAMAV_FAIL_OPEN;
+    }
   });
 
   it('nunca chama o antivírus se a checagem de magic bytes já falhou (falha rápido, sem round-trip de rede)', async () => {

@@ -6,7 +6,7 @@ import { Motorista, MotoristaSatus } from './entities/motorista.entity';
 import { CreateDriverDocumentDto } from './dto/create-driver-document.dto';
 import { SubmitOwnDriverDocumentDto } from './dto/submit-own-driver-document.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { MotoristasService } from './motoristas.service';
+import { MotoristasService, RequestingUser } from './motoristas.service';
 import { DriverDocumentTypesService } from './driver-document-types.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -81,17 +81,28 @@ export class DriverDocumentsService {
 
   // Envio em nome do motorista (upload feito pelo painel administrativo — o
   // app mobile do motorista, quando existir, poderá chamar a mesma rota).
-  async create(dto: CreateDriverDocumentDto, userId?: string): Promise<DriverDocument> {
-    const motorista = await this.motoristasService.findOne(dto.motoristaId);
-    await this.documentTypesService.findOne(dto.tipoDocumentoId);
+  // Hardening M-14: recebe o requester e valida acesso ao tenant do motorista
+  // (findOne com requester → 403) e que o tipo de documento pertence ao MESMO
+  // tenant — antes, um TENANT_ADMIN da franquia A criava documento pra
+  // motorista da franquia B.
+  async create(dto: CreateDriverDocumentDto, requester: RequestingUser): Promise<DriverDocument> {
+    const motorista = await this.motoristasService.findOne(dto.motoristaId, requester);
+    const tipo = await this.documentTypesService.findOne(dto.tipoDocumentoId);
+    if (tipo.tenantId !== motorista.tenantId) {
+      throw new ForbiddenException('Tipo de documento não pertence à operação do motorista');
+    }
     const doc = this.repo.create({ ...dto, tenantId: motorista.tenantId, status: DriverDocumentStatus.PENDENTE });
     const saved = await this.repo.save(doc);
-    void this.auditLogsService.log({ tenantId: motorista.tenantId, userId, action: 'UPLOAD_DOCUMENTO', resource: 'motorista', resourceId: motorista.id, metadata: { descricao: `Documento enviado para análise (${motorista.name})`, documentoId: saved.id } });
+    void this.auditLogsService.log({ tenantId: motorista.tenantId, userId: requester.sub, action: 'UPLOAD_DOCUMENTO', resource: 'motorista', resourceId: motorista.id, metadata: { descricao: `Documento enviado para análise (${motorista.name})`, documentoId: saved.id } });
     return saved;
   }
 
-  async decidir(id: string, status: 'APROVADO' | 'REPROVADO', motivoReprovacao: string | undefined, userId?: string): Promise<DriverDocument> {
+  // Hardening M-14: valida acesso ao tenant do motorista dono do documento
+  // antes de aprovar/reprovar (o que também regride o status do cadastro).
+  async decidir(id: string, status: 'APROVADO' | 'REPROVADO', motivoReprovacao: string | undefined, requester: RequestingUser): Promise<DriverDocument> {
     const doc = await this.findOne(id);
+    await this.motoristasService.findOne(doc.motoristaId, requester); // 403 cross-tenant
+    const userId = requester.sub;
     const tipo = await this.documentTypesService.findOne(doc.tipoDocumentoId);
     await this.repo.update(id, { status: status as DriverDocumentStatus, motivoReprovacao: motivoReprovacao ?? null });
     const atualizado = await this.findOne(id);
@@ -122,8 +133,8 @@ export class DriverDocumentsService {
     return atualizado;
   }
 
-  async solicitarReenvio(id: string, userId?: string): Promise<DriverDocument> {
-    return this.decidir(id, 'REPROVADO', 'Reenvio solicitado — verifique a legibilidade do arquivo.', userId);
+  async solicitarReenvio(id: string, requester: RequestingUser): Promise<DriverDocument> {
+    return this.decidir(id, 'REPROVADO', 'Reenvio solicitado — verifique a legibilidade do arquivo.', requester);
   }
 
   private async motoristaPorUserId(userId: string): Promise<Motorista> {

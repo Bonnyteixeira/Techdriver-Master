@@ -32,10 +32,18 @@ describe('OcorrenciasController', () => {
     expect(mockSvc.list).toHaveBeenCalledWith(undefined);
   });
 
-  it('updateStatus() delega ao service', async () => {
+  it('updateStatus() delega ao service com requester + ip (C-02)', async () => {
     mockSvc.updateStatus.mockResolvedValue({ id: 'oc-1', status: 'EM_ANALISE' });
-    const result = await controller.updateStatus('oc-1', { status: 'EM_ANALISE' } as any);
-    expect(mockSvc.updateStatus).toHaveBeenCalledWith('oc-1', 'EM_ANALISE');
+    const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
+    const result = await controller.updateStatus('oc-1', { status: 'EM_ANALISE' } as any, user as any, { ip: '2.2.2.2' } as any);
+    expect(mockSvc.updateStatus).toHaveBeenCalledWith('oc-1', 'EM_ANALISE', user, '2.2.2.2');
     expect(result.success).toBe(true);
+  });
+
+  it('create() repassa requester + ip', async () => {
+    mockSvc.create.mockResolvedValue({ id: 'oc-2' });
+    const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
+    await controller.create({ corridaId: 'c1', tipo: 'RECLAMACAO', descricao: 'x' } as any, user as any, { ip: '2.2.2.2' } as any);
+    expect(mockSvc.create).toHaveBeenCalledWith(expect.any(Object), user, '2.2.2.2');
   });
 });

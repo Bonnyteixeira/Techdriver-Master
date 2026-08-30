@@ -10,11 +10,12 @@ import { LgpdService } from '../lgpd/lgpd.service';
 import { LgpdRequestType } from '../lgpd/entities/lgpd-request.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { TrackingService } from '../tracking/tracking.service';
 import { haversineKm } from '../common/utils/haversine.util';
 import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { Rating, RatingTarget } from '../ratings/entities/rating.entity';
-import { Tenant } from '../tenants/entities/tenant.entity';
+import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
 import { UsersService } from '../users/users.service';
 import { EmailService } from '../email/email.service';
@@ -37,8 +38,44 @@ export interface RequestingUser {
 }
 
 function scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
-  return MASTER_ROLES.includes(requester.role) ? tenantId : (requester.tenantId ?? undefined);
+  // TD-M03: fail-CLOSED — franquia sem tenant vinculado → 403.
+  return resolveTenantScope(requester, tenantId, { adminRoles: MASTER_ROLES });
 }
+
+// Hardening P-02: campos que um PATCH /passageiros/:id administrativo pode
+// alterar. tenantId/status/balance/referralCode/userId/*OtpHash/pending* NUNCA
+// entram — transferência de franquia e escalada de estado são proibidas por
+// esta rota. cpf/email entram mas re-validam unicidade em update(). Mesma
+// filosofia de CAMPOS_MUTAVEIS_ADMIN do hardening de Motoristas.
+const CAMPOS_MUTAVEIS_ADMIN = new Set([
+  'name', 'email', 'phone', 'cpf', 'birthDate',
+  'address', 'addressNumber', 'addressComplement', 'neighborhood',
+  'city', 'state', 'zipCode', 'country',
+]);
+
+// Hardening P-09/P-15: campos internos que nunca podem trafegar numa resposta
+// de API — hash/pendências de OTP, token de push e a coluna morta `balance`
+// (a carteira real é `wallets`).
+const CAMPOS_INTERNOS_PASSAGEIRO = [
+  'phoneOtpHash', 'emailOtpHash', 'phoneOtpExpiresAt', 'emailOtpExpiresAt',
+  'pendingPhone', 'pendingEmail', 'fcmToken', 'balance',
+] as const;
+
+export function toSafePassageiro<T extends Partial<Passageiro>>(passageiro: T): T {
+  const safe = { ...passageiro } as Record<string, unknown>;
+  for (const campo of CAMPOS_INTERNOS_PASSAGEIRO) delete safe[campo];
+  return safe as T;
+}
+
+// Hardening P-10: máquina de estados do passageiro. Só transições listadas
+// aqui são válidas; o resto é rejeitado com auditoria. BLOQUEADO só sai por
+// papel Matriz (segurança — bloqueio costuma ser por fraude/abuso).
+const TRANSICOES_VALIDAS: Record<PassageiroStatus, PassageiroStatus[]> = {
+  [PassageiroStatus.PENDENTE]: [PassageiroStatus.ATIVO, PassageiroStatus.BLOQUEADO, PassageiroStatus.INATIVO],
+  [PassageiroStatus.ATIVO]: [PassageiroStatus.INATIVO, PassageiroStatus.BLOQUEADO],
+  [PassageiroStatus.INATIVO]: [PassageiroStatus.ATIVO, PassageiroStatus.BLOQUEADO],
+  [PassageiroStatus.BLOQUEADO]: [PassageiroStatus.ATIVO, PassageiroStatus.INATIVO],
+};
 
 @Injectable()
 export class PassageirosService {
@@ -68,73 +105,155 @@ export class PassageirosService {
     if (status) query.andWhere('p.status = :status', { status });
 
     const total = await query.getCount();
-    const data = await query
+    const rows = await query
       .skip((page - 1) * limit)
       .take(limit)
       .orderBy('p.created_at', 'DESC')
       .getMany();
 
-    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+    return { data: rows.map(toSafePassageiro), meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
   // requester opcional: usado internamente por update/block/activate/softDelete sem
   // requester (a checagem de tenant já é feita por eles, mesmo padrão de HrService).
+  // P-09: nunca devolve hash/pendências de OTP, fcmToken nem a coluna morta
+  // `balance` — só afeta a leitura por id/lista (Painel Master); os fluxos
+  // internos de OTP leem o repositório direto.
   async findOne(id: string, requester?: RequestingUser): Promise<Passageiro> {
     const passageiro = await this.passageirosRepository.findOne({ where: { id } });
     if (!passageiro) throw new NotFoundException('Passageiro não encontrado');
     if (requester && !MASTER_ROLES.includes(requester.role) && passageiro.tenantId !== requester.tenantId) {
       throw new ForbiddenException('Acesso negado a passageiro de outro tenant');
     }
-    return passageiro;
+    return toSafePassageiro(passageiro);
   }
 
-  async create(dto: CreatePassageiroDto): Promise<Passageiro> {
+  // Hardening P-01: o tenant do novo passageiro vem SEMPRE do JWT. Papéis Matriz
+  // podem escolher (dto.tenantId, validado — existe + ATIVO); papéis franquia
+  // ficam travados no requester.tenantId. dto.tenantId é ignorado nesse caso.
+  // Antes: TENANT_ADMIN da franquia A criava passageiro na franquia B só
+  // mandando {tenantId: B} (confirmado ao vivo).
+  async create(dto: CreatePassageiroDto, requester: RequestingUser): Promise<Passageiro> {
+    const isMatriz = MASTER_ROLES.includes(requester.role);
+    const tenantId = isMatriz ? (dto.tenantId ?? requester.tenantId ?? null) : (requester.tenantId ?? null);
+    if (!tenantId) throw new BadRequestException('Tenant de destino não pôde ser determinado para o cadastro do passageiro');
+    const tenant = await this.tenantsRepository.findOne({ where: { id: tenantId } });
+    if (!tenant) throw new BadRequestException('Operação (tenant) inválida para o cadastro do passageiro');
+    if (tenant.status !== TenantStatus.ATIVO) throw new BadRequestException('Operação (tenant) não está ativa');
+
     const existing = await this.passageirosRepository.findOne({ where: { email: dto.email } });
     if (existing) throw new ConflictException('E-mail já cadastrado');
+    // P-11: dedupe de CPF e telefone (o autocadastro já checa CPF — alinha as duas portas).
+    const cpfLimpo = dto.cpf?.replace(/\D/g, '');
+    if (cpfLimpo) {
+      const cpfEmUso = await this.passageirosRepository.findOne({ where: { cpf: cpfLimpo } });
+      if (cpfEmUso) throw new ConflictException('CPF já cadastrado');
+    }
+    if (dto.phone) {
+      const telEmUso = await this.passageirosRepository.findOne({ where: { phone: dto.phone } });
+      if (telEmUso) throw new ConflictException('Telefone já cadastrado');
+    }
 
     const referralCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const passageiro = this.passageirosRepository.create({ ...dto, referralCode });
+    const passageiro = this.passageirosRepository.create({ ...dto, tenantId, cpf: cpfLimpo ?? dto.cpf, referralCode });
     const saved = await this.passageirosRepository.save(passageiro);
     // RN-LGPD-001: registrar consentimento no momento do cadastro
     void this.lgpdService.recordConsent({ userId: saved.id, tenantId: saved.tenantId, termVersion: '1.0' });
-    void this.auditLogsService.log({ tenantId: saved.tenantId, action: 'CADASTRO', resource: 'passageiro', resourceId: saved.id, metadata: { descricao: `Passageiro ${saved.name} cadastrado` } });
-    return saved;
+    void this.auditLogsService.log({ tenantId: saved.tenantId, userId: requester.sub, action: 'CADASTRO', resource: 'passageiro', resourceId: saved.id, metadata: { descricao: `Passageiro ${saved.name} cadastrado` } });
+    return toSafePassageiro(saved);
   }
 
+  // Hardening P-02: nunca aplica o dto cru. tenantId/status/balance/referralCode
+  // são ignorados (whitelist CAMPOS_MUTAVEIS_ADMIN). cpf/email trocados
+  // re-validam unicidade (contra passageiros E users) e sincronizam users.*.
   async update(id: string, dto: UpdatePassageiroDto, requester: RequestingUser): Promise<Passageiro> {
     const atual = await this.findOne(id, requester);
-    await this.passageirosRepository.update(id, dto);
-    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'ALTERACAO_CADASTRAL', resource: 'passageiro', resourceId: id, metadata: { descricao: `Cadastro de ${atual.name} atualizado` } });
+
+    const patch: Record<string, unknown> = {};
+    for (const [chave, valor] of Object.entries(dto)) {
+      if (valor === undefined) continue;
+      if (!CAMPOS_MUTAVEIS_ADMIN.has(chave)) continue; // tenantId/status/etc. caem aqui
+      patch[chave] = valor;
+    }
+
+    if (typeof patch.email === 'string' && patch.email !== atual.email) {
+      const emailEmUso = await this.passageirosRepository.findOne({ where: { email: patch.email } });
+      if (emailEmUso && emailEmUso.id !== id) throw new ConflictException('E-mail já cadastrado');
+      const userEmailEmUso = await this.usersService.findByEmail(patch.email);
+      if (userEmailEmUso && userEmailEmUso.id !== atual.userId) throw new ConflictException('E-mail já cadastrado');
+    }
+    if (typeof patch.cpf === 'string') {
+      const cpfLimpo = patch.cpf.replace(/\D/g, '');
+      patch.cpf = cpfLimpo;
+      if (cpfLimpo !== atual.cpf) {
+        const cpfEmUso = await this.passageirosRepository.findOne({ where: { cpf: cpfLimpo } });
+        if (cpfEmUso && cpfEmUso.id !== id) throw new ConflictException('CPF já cadastrado');
+      }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      await this.passageirosRepository.update(id, patch as any);
+      if (atual.userId && (typeof patch.email === 'string' || typeof patch.name === 'string')) {
+        const sync: { email?: string; name?: string } = {};
+        if (typeof patch.email === 'string') sync.email = patch.email;
+        if (typeof patch.name === 'string') sync.name = patch.name;
+        await this.usersService.update(atual.userId, sync);
+      }
+    }
+
+    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'ALTERACAO_CADASTRAL', resource: 'passageiro', resourceId: id, metadata: { descricao: `Cadastro de ${atual.name} atualizado`, campos: Object.keys(patch) } });
     return this.findOne(id);
   }
 
-  async softDelete(id: string): Promise<void> {
-    await this.findOne(id);
+  // Hardening P-13: exclusão registrada (quem/quando/tenant/ip). Só MASTER/SUPER
+  // no controller — mas o rastro é obrigatório.
+  async softDelete(id: string, requester: RequestingUser, ip?: string): Promise<void> {
+    const atual = await this.findOne(id, requester);
     await this.passageirosRepository.softDelete(id);
+    void this.auditLogsService.log({
+      tenantId: atual.tenantId, userId: requester.sub, action: 'EXCLUSAO', resource: 'passageiro', resourceId: id,
+      metadata: { descricao: `Passageiro ${atual.name} removido (soft delete)`, email: atual.email }, ip,
+    });
+  }
+
+  // Hardening P-10: transição de status via máquina de estados única. Valida a
+  // origem/destino, exige papel Matriz pra sair de BLOQUEADO, e sempre audita.
+  private async transitionStatus(
+    id: string, alvo: PassageiroStatus, requester: RequestingUser, motivo: string | null, action: string,
+  ): Promise<Passageiro> {
+    const atual = await this.findOne(id, requester);
+    if (atual.status === alvo) return atual; // idempotente
+
+    if (atual.status === PassageiroStatus.BLOQUEADO && !MASTER_ROLES.includes(requester.role)) {
+      throw new ForbiddenException('Somente a Matriz pode remover o bloqueio de um passageiro');
+    }
+    const permitidas = TRANSICOES_VALIDAS[atual.status] ?? [];
+    if (!permitidas.includes(alvo)) {
+      throw new BadRequestException(`Transição de status inválida: ${atual.status} → ${alvo}`);
+    }
+
+    await this.passageirosRepository.update(id, {
+      status: alvo,
+      blockReason: alvo === PassageiroStatus.ATIVO ? null : (motivo ?? undefined),
+    });
+    void this.auditLogsService.log({
+      tenantId: atual.tenantId, userId: requester.sub, action, resource: 'passageiro', resourceId: id,
+      metadata: { descricao: `${atual.name}: ${atual.status} → ${alvo}${motivo ? ` (${motivo})` : ''}`, statusAnterior: atual.status, statusNovo: alvo },
+    });
+    return this.findOne(id);
   }
 
   async block(id: string, reason: string, requester: RequestingUser): Promise<Passageiro> {
-    const atual = await this.findOne(id, requester);
-    await this.passageirosRepository.update(id, { status: PassageiroStatus.BLOQUEADO, blockReason: reason });
-    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'BLOQUEIO', resource: 'passageiro', resourceId: id, metadata: { descricao: `${atual.name} bloqueado: ${reason}` } });
-    return this.findOne(id);
+    return this.transitionStatus(id, PassageiroStatus.BLOQUEADO, requester, reason, 'PASSENGER_BLOCKED');
   }
 
-  // Suspensão temporária — reaproveita PassageiroStatus.INATIVO (nunca era
-  // setado por nenhum service até agora) em vez de criar um enum novo/migration;
-  // `blockReason` guarda o motivo, mesmo campo usado por block().
+  // Suspensão temporária — reaproveita PassageiroStatus.INATIVO.
   async suspend(id: string, reason: string, requester: RequestingUser): Promise<Passageiro> {
-    const atual = await this.findOne(id, requester);
-    await this.passageirosRepository.update(id, { status: PassageiroStatus.INATIVO, blockReason: reason });
-    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'SUSPENSAO', resource: 'passageiro', resourceId: id, metadata: { descricao: `${atual.name} suspenso: ${reason}` } });
-    return this.findOne(id);
+    return this.transitionStatus(id, PassageiroStatus.INATIVO, requester, reason, 'PASSENGER_SUSPENDED');
   }
 
   async activate(id: string, requester: RequestingUser): Promise<Passageiro> {
-    const atual = await this.findOne(id, requester);
-    await this.passageirosRepository.update(id, { status: PassageiroStatus.ATIVO, blockReason: null });
-    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'APROVACAO', resource: 'passageiro', resourceId: id, metadata: { descricao: `${atual.name} aprovado/ativado` } });
-    return this.findOne(id);
+    return this.transitionStatus(id, PassageiroStatus.ATIVO, requester, null, 'PASSENGER_ACTIVATED');
   }
 
   async listActivities(tenantId: string | null, passageiroId?: string, page = 1, limit = 50) {

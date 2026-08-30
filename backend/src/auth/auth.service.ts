@@ -7,6 +7,7 @@ import { UsersService } from '../users/users.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { EmailService } from '../email/email.service';
 import { MfaService } from './mfa.service';
+import { LoginThrottleService } from './login-throttle.service';
 import { UserStatus } from '../users/entities/user.entity';
 import { TenantStatus } from '../tenants/entities/tenant.entity';
 import { hashPassword, verifyPassword, isBcryptHash } from '../common/utils/password.util';
@@ -24,13 +25,19 @@ export class AuthService {
     private readonly mfaService: MfaService,
     private readonly tenantsService: TenantsService,
     private readonly siemService: SiemService,
+    private readonly loginThrottle: LoginThrottleService,
   ) {}
 
-  async validateUser(email: string, password: string) {
+  async validateUser(email: string, password: string, ip?: string, userAgent?: string) {
+    // TD-M06: bloqueio progressivo por tentativas falhas (por e-mail).
+    await this.loginThrottle.assertNaoBloqueado(email);
+
     const user = await this.usersService.findByEmail(email);
-    if (!user) return null;
+    if (!user) { await this.registrarFalhaLogin(email, undefined, ip, userAgent); return null; }
     const isValid = await verifyPassword(user.passwordHash, password);
-    if (!isValid) return null;
+    if (!isValid) { await this.registrarFalhaLogin(email, user.tenantId, ip, userAgent); return null; }
+
+    await this.loginThrottle.registrarSucesso(email);
 
     // Migração transparente: hash antigo em bcrypt vira Argon2id no primeiro
     // login bem-sucedido, sem exigir troca de senha (doc/SECURITY_ARCHITECTURE.md §6).
@@ -40,6 +47,22 @@ export class AuthService {
     }
 
     return user;
+  }
+
+  // TD-M06: registra a falha, emite LOGIN_FAILED sempre e SUSPICIOUS_ACTIVITY
+  // quando esta falha disparou um degrau de bloqueio.
+  private async registrarFalhaLogin(email: string, tenantId?: string | null, ip?: string, userAgent?: string): Promise<void> {
+    const lockMs = await this.loginThrottle.registrarFalha(email);
+    void this.siemService.emit({
+      tenantId: tenantId ?? undefined, action: SiemAction.LOGIN_FAILED, ip, userAgent,
+      metadata: { email, ...(lockMs ? { accountLocked: true, lockMinutes: Math.round(lockMs / 60000) } : {}) },
+    });
+    if (lockMs) {
+      void this.siemService.emit({
+        tenantId: tenantId ?? undefined, action: SiemAction.SUSPICIOUS_ACTIVITY, ip, userAgent,
+        metadata: { reason: 'ACCOUNT_LOCKED_BRUTE_FORCE', email, lockMinutes: Math.round(lockMs / 60000) },
+      });
+    }
   }
 
   async login(user: any, ip?: string, userAgent?: string) {
@@ -98,11 +121,27 @@ export class AuthService {
   async loginWithMfa(tempToken: string, mfaCode: string, ip?: string, userAgent?: string) {
     const payload = await this.verifyTempToken(tempToken, 'mfa-pending');
 
+    // TD-M06: lockout progressivo também na etapa de MFA — usa uma chave
+    // separada (prefixo mfa:) para não misturar com a contagem de senha.
+    const chaveMfa = `mfa:${payload.sub}`;
+    await this.loginThrottle.assertNaoBloqueado(chaveMfa);
+
     const valid = await this.mfaService.validateCode(payload.sub, mfaCode);
     if (!valid) {
-      void this.siemService.emit({ userId: payload.sub, action: SiemAction.MFA_FAILED, ip, userAgent });
+      const lockMs = await this.loginThrottle.registrarFalha(chaveMfa);
+      void this.siemService.emit({
+        userId: payload.sub, action: SiemAction.MFA_FAILED, ip, userAgent,
+        metadata: lockMs ? { accountLocked: true, lockMinutes: Math.round(lockMs / 60000) } : undefined,
+      });
+      if (lockMs) {
+        void this.siemService.emit({
+          userId: payload.sub, action: SiemAction.SUSPICIOUS_ACTIVITY, ip, userAgent,
+          metadata: { reason: 'MFA_LOCKED_BRUTE_FORCE', lockMinutes: Math.round(lockMs / 60000) },
+        });
+      }
       throw new UnauthorizedException('Código MFA inválido');
     }
+    await this.loginThrottle.registrarSucesso(chaveMfa);
 
     const user = await this.usersService.findOne(payload.sub);
     const tokens = await this.getTokens(user.id, user.email, user.role, (user as any).tenantId);
@@ -192,6 +231,9 @@ export class AuthService {
     // BR-BIO-005: trocar a senha desativa a biometria — vale para qualquer
     // cliente que chame esta rota (Painel Master ou mobile), não só o app.
     await this.usersService.setBiometricEnabled(userId, false);
+    // TD-M05: trocar a senha revoga o refresh token — um atacante que tinha a
+    // sessão não continua renovando por 7 dias depois da vítima recuperar a conta.
+    await this.usersService.updateRefreshToken(userId, null);
     void this.siemService.emit({ tenantId: (user as any).tenantId, userId, action: SiemAction.PASSWORD_CHANGED, ip, userAgent });
     return { success: true, message: 'Senha alterada com sucesso' };
   }
@@ -268,6 +310,10 @@ export class AuthService {
     const hash = await hashPassword(newPassword);
     await this.usersService.updatePasswordHash(user.id, hash);
     await this.usersService.clearResetToken(user.id);
+    // TD-M05: reset de senha revoga sessões e desativa biometria — cenário
+    // clássico de recuperação de conta comprometida.
+    await this.usersService.updateRefreshToken(user.id, null);
+    await this.usersService.setBiometricEnabled(user.id, false);
     void this.siemService.emit({ tenantId: (user as any).tenantId, userId: user.id, action: SiemAction.PASSWORD_RESET, ip, userAgent });
     return { success: true, message: 'Senha redefinida com sucesso.' };
   }

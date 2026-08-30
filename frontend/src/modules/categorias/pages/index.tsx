@@ -1,35 +1,65 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Copy, Download, Edit3, Eye, MoreHorizontal, Plus, Search, Trash2, ToggleLeft, ToggleRight } from 'lucide-react';
+import { ArchiveRestore, Copy, Download, Edit3, Eye, MoreHorizontal, Plus, Search, Trash2, ToggleLeft, ToggleRight } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../components/ui/dropdown-menu';
 import { serviceCategoriesService, ServiceCategory } from '../../../services/service-categories.service';
 import { useRedeVisao } from '../../../contexts/RedeVisaoContext';
 import RedeVisaoBar from '../../../components/RedeVisaoBar';
+import { useToast } from '../../../components/ui/toast';
 
-const STATUS_FILTERS = ['Todas', 'Ativas', 'Inativas'] as const;
+const msgErro = (e: unknown, fallback: string): string =>
+  (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? fallback;
+
+const STATUS_FILTERS = ['Todas', 'Ativas', 'Inativas', 'Arquivadas'] as const;
 
 type StatusFilter = typeof STATUS_FILTERS[number];
 
 const Categorias: React.FC = () => {
   const navigate = useNavigate();
   const rede = useRedeVisao();
+  const { toast } = useToast();
   const tenantId = rede.tenantId;
 
-  const [categories, setCategories] = useState<ServiceCategory[]>([]);
+  // Ressalva 3 — os cards de contagem sempre refletem o MESMO universo,
+  // independente da aba: `vivas` = não-arquivadas (Total/Ativas/Inativas),
+  // `arquivadasList` = soft-deleted (card "Arquivadas"). A tabela é que troca
+  // de fonte conforme a aba. Antes os cards contavam só o que a aba carregou —
+  // na aba "Arquivadas" o "Total" virava a contagem de arquivadas.
+  const [vivas, setVivas] = useState<ServiceCategory[]>([]);
+  const [arquivadasList, setArquivadasList] = useState<ServiceCategory[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('Todas');
   const [processing, setProcessing] = useState(false);
 
+  const arquivadas = statusFilter === 'Arquivadas';
+  const categories = arquivadas ? arquivadasList : vivas;
+
   const load = async () => {
     setLoading(true);
-    const list = await serviceCategoriesService.list(tenantId).catch(() => []);
-    setCategories(list);
-    setLoading(false);
+    setLoadError(null);
+    try {
+      const [v, a] = await Promise.all([
+        serviceCategoriesService.list(tenantId, false, false),
+        serviceCategoriesService.list(tenantId, false, true),
+      ]);
+      setVivas(v);
+      setArquivadasList(a);
+    } catch (e: any) {
+      // Antes o erro era engolido (.catch(() => [])) e a tela dizia só
+      // "Nenhuma categoria encontrada" — mascarava um 403 de módulo/permissão.
+      setVivas([]);
+      setArquivadasList([]);
+      setLoadError(e?.response?.data?.message ?? 'Não foi possível carregar as categorias.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
 
   const filtered = useMemo(() => {
@@ -37,7 +67,7 @@ const Categorias: React.FC = () => {
       const normalized = `${category.name} ${category.description || ''} ${category.vehicleType || ''}`.toLowerCase();
       const matchesText = normalized.includes(search.toLowerCase());
       const matchesStatus =
-        statusFilter === 'Todas' ||
+        statusFilter === 'Todas' || statusFilter === 'Arquivadas' ||
         (statusFilter === 'Ativas' && category.active) ||
         (statusFilter === 'Inativas' && !category.active);
       return matchesText && matchesStatus;
@@ -66,38 +96,63 @@ const Categorias: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const updateCategory = (updated: ServiceCategory) => {
-    setCategories((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-  };
-
+  // CAT-08 — nunca engolir erro: feedback via toast e recarrega as DUAS fontes
+  // (vivas + arquivadas) só depois do sucesso confirmado pelo backend, pra os
+  // cards de contagem ficarem sempre coerentes.
   const handleToggleActive = async (id: string) => {
     setProcessing(true);
-    const updated = await serviceCategoriesService.toggleActive(id).catch(() => null);
-    if (updated) updateCategory(updated);
-    setProcessing(false);
+    try {
+      const updated = await serviceCategoriesService.toggleActive(id);
+      await load();
+      toast({ variant: 'success', title: updated.active ? 'Categoria ativada' : 'Categoria desativada', description: updated.name });
+    } catch (e) {
+      toast({ variant: 'destructive', title: 'Não foi possível alterar o status', description: msgErro(e, 'Tente novamente.') });
+    } finally {
+      setProcessing(false);
+    }
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Deseja confirmar a exclusão desta categoria?')) return;
+    if (!window.confirm('Arquivar esta categoria? O histórico de corridas e os vínculos são preservados; ela deixa de aparecer no app e pode ser restaurada depois.')) return;
     setProcessing(true);
-    await serviceCategoriesService.remove(id).catch(() => null);
-    setCategories((prev) => prev.filter((item) => item.id !== id));
-    setProcessing(false);
+    try {
+      await serviceCategoriesService.remove(id);
+      await load();
+      toast({ variant: 'success', title: 'Categoria arquivada' });
+    } catch (e) {
+      toast({ variant: 'destructive', title: 'Não foi possível arquivar', description: msgErro(e, 'Tente novamente.') });
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleRestore = async (id: string) => {
+    setProcessing(true);
+    try {
+      await serviceCategoriesService.restore(id);
+      await load();
+      toast({ variant: 'success', title: 'Categoria restaurada', description: 'Ela voltou para a lista (inativa até você reativá-la).' });
+    } catch (e) {
+      toast({ variant: 'destructive', title: 'Não foi possível restaurar', description: msgErro(e, 'Tente novamente.') });
+    } finally {
+      setProcessing(false);
+    }
   };
 
   const handleDuplicate = async (category: ServiceCategory) => {
-    const copy = {
-      ...category,
-      id: undefined,
-      name: `${category.name} • Cópia`,
-      active: false,
-      createdAt: undefined,
-      updatedAt: undefined,
-    } as Partial<ServiceCategory>;
+    const { id: _id, createdAt: _c, updatedAt: _u, ...campos } = category;
+    const { deletedAt: _d, ...limpo } = campos as Record<string, unknown>;
+    const copy = { ...limpo, name: `${category.name} • Cópia`, active: false } as Partial<ServiceCategory>;
     setProcessing(true);
-    const created = await serviceCategoriesService.create(copy).catch(() => null);
-    if (created) setCategories((prev) => [created, ...prev]);
-    setProcessing(false);
+    try {
+      const created = await serviceCategoriesService.create(copy);
+      await load();
+      toast({ variant: 'success', title: 'Categoria duplicada', description: created.name });
+    } catch (e) {
+      toast({ variant: 'destructive', title: 'Não foi possível duplicar', description: msgErro(e, 'Tente novamente.') });
+    } finally {
+      setProcessing(false);
+    }
   };
 
   return (
@@ -132,18 +187,29 @@ const Categorias: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      {loadError && (
+        <div className="rounded-lg border border-red-800/40 bg-red-950/20 p-3.5 text-sm text-red-300">
+          {loadError}
+        </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5 shadow-md">
           <p className="text-xs uppercase tracking-[0.2em] text-neutral-500">Total de Categorias</p>
-          <p className="mt-2 text-3xl font-bold text-white">{categories.length}</p>
+          <p className="mt-2 text-3xl font-bold text-white">{vivas.length}</p>
+          <p className="mt-1 text-[11px] text-neutral-600">não arquivadas</p>
         </div>
         <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5 shadow-md">
           <p className="text-xs uppercase tracking-[0.2em] text-neutral-500">Ativas</p>
-          <p className="mt-2 text-3xl font-bold text-emerald-300">{categories.filter((item) => item.active).length}</p>
+          <p className="mt-2 text-3xl font-bold text-emerald-300">{vivas.filter((item) => item.active).length}</p>
         </div>
         <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5 shadow-md">
           <p className="text-xs uppercase tracking-[0.2em] text-neutral-500">Inativas</p>
-          <p className="mt-2 text-3xl font-bold text-amber-300">{categories.filter((item) => !item.active).length}</p>
+          <p className="mt-2 text-3xl font-bold text-amber-300">{vivas.filter((item) => !item.active).length}</p>
+        </div>
+        <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-5 shadow-md">
+          <p className="text-xs uppercase tracking-[0.2em] text-neutral-500">Arquivadas</p>
+          <p className="mt-2 text-3xl font-bold text-neutral-400">{arquivadasList.length}</p>
         </div>
       </div>
 
@@ -207,34 +273,48 @@ const Categorias: React.FC = () => {
                       <td className="px-4 py-2.5 align-middle font-semibold text-white">{category.name}</td>
                       <td className="px-4 py-2.5 align-middle text-neutral-300">{category.vehicleType ?? 'Carro'}</td>
                       <td className="px-4 py-2.5 align-middle">
-                        <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${category.active ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-300'}`}>
-                          {category.active ? 'Ativo' : 'Inativo'}
-                        </span>
+                        {arquivadas ? (
+                          <span className="inline-flex rounded-full bg-neutral-500/10 px-2.5 py-0.5 text-xs font-semibold text-neutral-400">Arquivada</span>
+                        ) : (
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${category.active ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-300'}`}>
+                            {category.active ? 'Ativo' : 'Inativo'}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 align-middle">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white">
-                            <MoreHorizontal size={16} />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" sideOffset={8}>
-                            <DropdownMenuItem onClick={() => navigate(`/categorias/${category.id}`)}>
-                              <Eye size={16} /> Visualizar
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => navigate(`/categorias/${category.id}/editar`)}>
-                              <Edit3 size={16} /> Editar
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => void handleDuplicate(category)}>
-                              <Copy size={16} /> Duplicar
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => void handleToggleActive(category.id)}>
-                              {category.active ? <ToggleLeft size={16} /> : <ToggleRight size={16} />} {category.active ? 'Desativar' : 'Ativar'}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem className="text-rose-400" onClick={() => void handleDelete(category.id)}>
-                              <Trash2 size={16} /> Excluir
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                        {arquivadas ? (
+                          <button
+                            onClick={() => void handleRestore(category.id)}
+                            disabled={processing}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:border-[#0055FF] disabled:opacity-50"
+                          >
+                            <ArchiveRestore size={14} /> Restaurar
+                          </button>
+                        ) : (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white">
+                              <MoreHorizontal size={16} />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" sideOffset={8}>
+                              <DropdownMenuItem onClick={() => navigate(`/categorias/${category.id}`)}>
+                                <Eye size={16} /> Visualizar
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => navigate(`/categorias/${category.id}/editar`)}>
+                                <Edit3 size={16} /> Editar
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => void handleDuplicate(category)}>
+                                <Copy size={16} /> Duplicar
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onClick={() => void handleToggleActive(category.id)}>
+                                {category.active ? <ToggleLeft size={16} /> : <ToggleRight size={16} />} {category.active ? 'Desativar' : 'Ativar'}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem className="text-rose-400" onClick={() => void handleDelete(category.id)}>
+                                <Trash2 size={16} /> Arquivar
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
                       </td>
                     </tr>
                   ))

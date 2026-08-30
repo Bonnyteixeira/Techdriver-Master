@@ -1,10 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Calculator, ImagePlus, Info, X } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../../components/ui/tooltip';
 import { Switch } from '../../../components/ui/switch';
 import { cn } from '../../../lib/utils';
 import GlobalHelp from '../../../components/help/GlobalHelp';
-import { ServiceType } from '../../../services/service-categories.service';
+import { ServiceType, serviceCategoriesService, CategoryFareSimulation } from '../../../services/service-categories.service';
 
 export type VehicleType =
   | 'CARRO'
@@ -151,15 +151,42 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [simDistancia, setSimDistancia] = useState(10);
   const [simTempo, setSimTempo] = useState(15);
+  const [simResult, setSimResult] = useState<CategoryFareSimulation | null>(null);
+  const [simLoading, setSimLoading] = useState(false);
+  const [simErro, setSimErro] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const pricingReady = form.baseFare > 0 && form.pricePerKm > 0 && form.pricePerMinute > 0;
 
-  const simulation = useMemo(() => {
-    const distanciaCusto = simDistancia * form.pricePerKm;
-    const tempoCusto = simTempo * form.pricePerMinute;
-    const total = form.baseFare + distanciaCusto + tempoCusto;
-    return { distanciaCusto, tempoCusto, total };
-  }, [simDistancia, simTempo, form.baseFare, form.pricePerKm, form.pricePerMinute]);
+  // CAT-04 — o simulador chama o MESMO motor de tarifa da corrida real
+  // (PricingRule → categoria → tarifa dinâmica → serviços). Nunca mais um
+  // cálculo local que diverge do que o passageiro paga.
+  useEffect(() => {
+    if (!pricingReady) { setSimResult(null); return; }
+    let vivo = true;
+    setSimLoading(true);
+    setSimErro(null);
+    const t = setTimeout(() => {
+      serviceCategoriesService
+        .simulatePayload(
+          {
+            vehicleType: form.vehicleType,
+            baseFare: form.baseFare,
+            pricePerKm: form.pricePerKm,
+            pricePerMinute: form.pricePerMinute,
+            minimumFare: form.minimumFare,
+          },
+          simDistancia,
+          simTempo,
+        )
+        .then((r) => { if (vivo) setSimResult(r); })
+        .catch((e: unknown) => {
+          if (vivo) setSimErro((e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Não foi possível simular.');
+        })
+        .finally(() => { if (vivo) setSimLoading(false); });
+    }, 400);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [pricingReady, simDistancia, simTempo, form.vehicleType, form.baseFare, form.pricePerKm, form.pricePerMinute, form.minimumFare]);
 
   const validate = (): boolean => {
     const nextErrors: Record<string, string> = {};
@@ -180,11 +207,23 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
 
   const handleImageFile = (file?: File) => {
     if (!file) return;
+    // A imagem vai em base64 dentro do JSON do POST/PATCH. base64 infla ~33%,
+    // então 6 MB de arquivo ≈ 8 MB de corpo — bem abaixo do limite de 25 MB do
+    // backend/nginx. Barrar aqui evita um 413 sem mensagem clara lá na frente.
+    const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+    if (file.size > MAX_IMAGE_BYTES) {
+      setErrors((prev) => ({
+        ...prev,
+        imageUrl: `Imagem muito grande (${(file.size / 1024 / 1024).toFixed(1)} MB). Use uma imagem de até 6 MB.`,
+      }));
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result;
       if (typeof result === 'string') {
         setForm((prev) => ({ ...prev, imageUrl: result }));
+        setErrors((prev) => ({ ...prev, imageUrl: undefined }));
       }
     };
     reader.readAsDataURL(file);
@@ -198,7 +237,15 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!validate()) return;
+    if (!validate()) {
+      // Sem isto, se algum campo obrigatório estivesse inválido o clique em
+      // "Salvar" (no fim do formulário) não fazia nada visível — parecia bug.
+      setTimeout(() => {
+        formRef.current?.querySelector('.text-red-400')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 0);
+      return;
+    }
     setLoading(true);
     try {
       await onSubmit(form);
@@ -210,7 +257,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5 text-white">
+    <form ref={formRef} onSubmit={handleSubmit} className="space-y-5 text-white">
       {/* SEÇÃO 01 — DADOS DA CATEGORIA */}
       <section className="bg-neutral-900 border border-neutral-800 rounded-xl p-5">
         <SectionHeader
@@ -326,6 +373,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
               />
             </label>
           )}
+          {errors.imageUrl && <p className="mt-2 text-xs text-red-400">{errors.imageUrl}</p>}
         </div>
       </section>
 
@@ -355,7 +403,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
           </div>
           <div>
             <h2 className="text-lg font-semibold">Simulador de Tarifa</h2>
-            <p className="text-sm text-neutral-400 mt-1">Simule uma corrida utilizando os valores configurados nesta categoria.</p>
+            <p className="text-sm text-neutral-400 mt-1">Roda o mesmo cálculo da corrida real (regra de preço da operação, tarifa dinâmica e serviços).</p>
           </div>
         </div>
 
@@ -371,25 +419,45 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
             </div>
 
             <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center justify-between text-neutral-300">
-                  <span>Preço Base</span>
-                  <span>{formatCurrency(form.baseFare)}</span>
-                </div>
-                <div className="flex items-center justify-between text-neutral-300">
-                  <span>Distância: {simDistancia} km × {formatCurrency(form.pricePerKm)}</span>
-                  <span>{formatCurrency(simulation.distanciaCusto)}</span>
-                </div>
-                <div className="flex items-center justify-between text-neutral-300">
-                  <span>Tempo: {simTempo} min × {formatCurrency(form.pricePerMinute)}</span>
-                  <span>{formatCurrency(simulation.tempoCusto)}</span>
-                </div>
-              </div>
+              {simErro ? (
+                <p className="text-sm text-red-400">{simErro}</p>
+              ) : simLoading && !simResult ? (
+                <p className="text-sm text-neutral-500">Calculando...</p>
+              ) : simResult ? (
+                <>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex items-center justify-between text-neutral-300">
+                      <span>Tarifa base{simResult.breakdown.fonte === 'PRICING_RULE' ? ' (regra de preço da operação)' : ''}</span>
+                      <span>{formatCurrency(simResult.tarifaBase)}</span>
+                    </div>
+                    {simResult.acrescimoPercentual > 0 && (
+                      <div className="flex items-center justify-between text-amber-300">
+                        <span>Tarifa dinâmica (+{simResult.acrescimoPercentual}%)</span>
+                        <span>{formatCurrency(simResult.taxasAdicionais)}</span>
+                      </div>
+                    )}
+                    {simResult.totalServicos > 0 && (
+                      <div className="flex items-center justify-between text-neutral-300">
+                        <span>Serviços adicionais</span>
+                        <span>{formatCurrency(simResult.totalServicos)}</span>
+                      </div>
+                    )}
+                  </div>
 
-              <div className="mt-4 border-t border-neutral-800 pt-4">
-                <p className="text-xs uppercase tracking-[0.2em] text-neutral-500">Tarifa Estimada</p>
-                <p className="mt-1 text-3xl font-extrabold text-[#0055FF]">{formatCurrency(simulation.total)}</p>
-              </div>
+                  <div className="mt-4 border-t border-neutral-800 pt-4">
+                    <p className="text-xs uppercase tracking-[0.2em] text-neutral-500">Tarifa Estimada</p>
+                    <p className="mt-1 text-3xl font-extrabold text-[#0055FF]">{formatCurrency(simResult.total)}</p>
+                    {simResult.breakdown.fonte === 'PRICING_RULE' && (
+                      <p className="mt-1 text-[11px] text-amber-400">Esta operação tem uma regra de preço ativa — os valores de base/km/minuto acima não entram no cálculo da corrida.</p>
+                    )}
+                    {simResult.breakdown.minimumApplied && (
+                      <p className="mt-1 text-[11px] text-neutral-500">Valor mínimo da corrida aplicado.</p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-neutral-500">Ajuste distância e tempo para simular.</p>
+              )}
             </div>
           </div>
         )}

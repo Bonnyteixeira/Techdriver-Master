@@ -8,6 +8,7 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { resolveTenantScope, MASTER_ROLES } from '../common/utils/tenant-scope.util';
 import { Role } from '../roles/roles.enum';
 
 const DYNAMIC_FARES_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
@@ -23,8 +24,10 @@ export class DynamicFaresController {
 
   @Get()
   @ApiQuery({ name: 'tenantId', required: false })
-  async list(@Query('tenantId') tenantId?: string) {
-    const data = await this.svc.list(tenantId);
+  async list(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    // Preço/tarifa é do Franqueado: só papéis Matriz escolhem o tenant via
+    // ?tenantId=; papel de franquia é travado no próprio tenant (fail-closed).
+    const data = await this.svc.list(resolveTenantScope(user, tenantId, { adminRoles: MASTER_ROLES }));
     return { success: true, data };
   }
 

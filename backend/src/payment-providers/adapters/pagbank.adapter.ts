@@ -3,6 +3,7 @@ import { randomUUID, createHash } from 'crypto';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, ChargeResult, WebhookResult,
 } from '../interfaces/payment-provider.interface';
+import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
 
 // Adapter real do PagBank (rebranding da PagSeguro — mesma Orders API v4).
 // Autenticação simples: Bearer token (a mesma chave usada pra tudo, inclusive
@@ -147,7 +148,7 @@ export class PagBankAdapter implements IPaymentProvider {
     const [token, rawBody] = signature.split('|', 2);
     if (!token || rawBody === undefined) return false;
     const expected = createHash('sha256').update(`${credentials.secretKey}-${rawBody}`).digest('hex');
-    return token === expected;
+    return constantTimeEqual(token, expected);
   }
 
   processWebhook(payload: any): WebhookResult | null {

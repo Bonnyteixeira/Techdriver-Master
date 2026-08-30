@@ -10,12 +10,17 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScopeOrNull, MASTER_ROLES } from '../common/utils/tenant-scope.util';
 
 // RH lida com dados sensíveis (CPF, provisionamento de login, reset de senha) — restrito
 // à Matriz (ADMIN_ROLES, sem FINANCIAL_ADMIN/AUDITOR_ADMIN que não administram RH) e aos
 // papéis de gestão da própria franquia. DRIVER/PASSENGER nunca têm acesso a este módulo.
-const HR_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
+// RBAC Closure Audit (item 2 §10): SUPPORT_ADMIN REMOVIDO do RH. Administrar
+// funcionários (CPF, endereço, admissão), folha e reset de senha de TODAS as
+// franquias não é função de suporte — least privilege. Se um fluxo de ops
+// precisar de leitura pontual de RH, isso vira grant específico, não admin geral.
+const HR_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 
 @ApiTags('Recursos Humanos')
 @ApiBearerAuth('JWT')
@@ -26,12 +31,11 @@ const HR_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.
 export class HrController {
   constructor(private readonly svc: HrService) {}
 
-  // Matriz (ADMIN_ROLES) pode operar em nome de uma franquia específica passando
-  // ?tenantId= ou omitir para o escopo de rede/Matriz (tenantId null). Papel de
-  // franquia sempre travado no próprio tenant do token.
+  // RBAC Closure Audit (item 3 §10): escopo fail-CLOSED via helper compartilhado.
+  // Só MASTER/SUPER escolhem tenant (RH tem CPF/salário); franquia travada no
+  // próprio tenant; franquia SEM tenant → 403 (nunca a rede inteira).
   private resolveScope(user: RequestingUser, tenantIdParam?: string): string | null {
-    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || null;
-    return user.tenantId ?? null;
+    return resolveTenantScopeOrNull(user, tenantIdParam, { adminRoles: MASTER_ROLES });
   }
 
   /* ─── Departamentos ──────────────────────────────────────────────────── */

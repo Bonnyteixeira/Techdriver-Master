@@ -228,9 +228,13 @@ export interface FranchiseeStats {
   corridasHoje: number;
   faturamento: number;
   faturamentoHoje: number;
+  /** Royalty sobre o faturamento do mês corrente. */
   royaltyEstimado: number;
+  /** Royalty acumulado sobre todo o faturamento histórico. */
+  royaltyHistorico: number;
   motoristasAtivos: number;
-  avaliacaoMedia: number;
+  /** `null` quando ainda não há avaliações — nunca um 5.0 fabricado. */
+  avaliacaoMedia: number | null;
 }
 
 export interface FranchiseeRoyalty {

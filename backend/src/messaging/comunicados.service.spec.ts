@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException } from '@nestjs/common';
+import { NotFoundException, ForbiddenException } from '@nestjs/common';
 import { ComunicadosService } from './comunicados.service';
 import { Comunicado, CategoriaComunicado } from './entities/comunicado.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -61,15 +61,33 @@ describe('ComunicadosService (P8 — hardening)', () => {
     expect(mockRepo.find).toHaveBeenCalledTimes(1);
   });
 
-  it('remove() apaga de verdade e audita', async () => {
+  it('remove() — dono do tenant apaga o próprio comunicado e audita', async () => {
     mockRepo.findOne.mockResolvedValue({ id: 'com-1', tenantId: 'tenant-A' });
-    await service.remove('com-1', { sub: 'user-1' });
+    await service.remove('com-1', { sub: 'user-1', role: 'TENANT_ADMIN', tenantId: 'tenant-A' });
     expect(mockRepo.delete).toHaveBeenCalledWith('com-1');
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'COMUNICADO_EXCLUSAO' }));
   });
 
+  // RBAC-03: papel de franquia não remove comunicado de outra operação nem de rede.
+  it('remove() — 403 quando o comunicado é de outro tenant', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'com-b', tenantId: 'tenant-B' });
+    await expect(service.remove('com-b', { sub: 'u', role: 'TENANT_ADMIN', tenantId: 'tenant-A' })).rejects.toThrow(ForbiddenException);
+    expect(mockRepo.delete).not.toHaveBeenCalled();
+  });
+
+  it('remove() — 403 quando franquia tenta remover comunicado de rede (tenantId null)', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'com-rede', tenantId: null });
+    await expect(service.remove('com-rede', { sub: 'u', role: 'MANAGER', tenantId: 'tenant-A' })).rejects.toThrow(ForbiddenException);
+  });
+
+  it('remove() — Matriz (MASTER_ADMIN) remove qualquer comunicado', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'com-rede', tenantId: null });
+    await service.remove('com-rede', { sub: 'm', role: 'MASTER_ADMIN', tenantId: null });
+    expect(mockRepo.delete).toHaveBeenCalledWith('com-rede');
+  });
+
   it('lança NotFoundException ao remover comunicado inexistente', async () => {
     mockRepo.findOne.mockResolvedValue(null);
-    await expect(service.remove('inexistente', { sub: 'user-1' })).rejects.toThrow(NotFoundException);
+    await expect(service.remove('inexistente', { sub: 'user-1', role: 'MASTER_ADMIN' })).rejects.toThrow(NotFoundException);
   });
 });

@@ -4,15 +4,16 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsEnum, IsOptional, IsString, IsNumber, IsUUID } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, Min, Max, MaxLength } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
-import { CorridasService, RequestingUser, scopedTenantId, MinhasFiltros } from './corridas.service';
+import { CorridasService, RequestingUser, scopedTenantId, readScopeOrDeny, MinhasFiltros } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
@@ -35,11 +36,16 @@ class MensagemRapidaDto {
 }
 
 class FinalizarCorridaDto {
-  @ApiProperty() @IsNumber() distanciaKm: number;
-  @ApiProperty() @IsNumber() duracaoMinutos: number;
-  @ApiProperty() @IsNumber() valorTotal: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() pedagios?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() taxaEspera?: number;
+  // TD-A09: bounds de sanidade no DTO (o teto real é server-side, contra a
+  // linha reta do trajeto — ver CorridasService.limitarDistanciaDuracao).
+  @ApiProperty() @IsNumber() @Min(0) @Max(100_000) distanciaKm: number;
+  @ApiProperty() @IsNumber() @Min(0) @Max(100_000) duracaoMinutos: number;
+  // C-09 (hardening): `valorTotal` NÃO entra mais no DTO. O servidor sempre
+  // recalcula o valor final pelo PricingEngine (tarifa do tenant/categoria +
+  // acréscimo dinâmico + serviços + pedágio/taxa capados) — o valor do app
+  // nunca foi fonte de verdade, só ia pro rastro como `valorInformado`.
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) pedagios?: number;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) taxaEspera?: number;
 }
 
 class CancelarCorridaDto {
@@ -76,6 +82,10 @@ class EstimarCorridaDto {
   @ApiPropertyOptional({ type: [EstimarParadaDto] }) @IsOptional() paradas?: EstimarParadaDto[];
   @ApiPropertyOptional() @IsOptional() @IsUUID() categoriaId?: string;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsUUID('4', { each: true }) serviceOptionIds?: string[];
+  // Aplica o desconto na pré-visualização (Solicitar Corrida). Código
+  // inválido/expirado aqui nunca bloqueia a estimativa — só cai pro valor
+  // cheio (ver CorridasService.estimarCorrida / cupomMensagem na resposta).
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(30) cupomCodigo?: string;
 }
 
 @ApiTags('Corridas')
@@ -90,6 +100,7 @@ export class CorridasController {
   ) {}
 
   @Get()
+  @AllowAnyAuthenticated() // listagem geral: DRIVER/PASSENGER caem em trilha própria no service (scopedTenantId fail-closed)
   @ApiOperation({ summary: 'Listar corridas' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'passageiroId', required: false })
@@ -120,9 +131,13 @@ export class CorridasController {
   }
 
   @Get('stats')
+  // 3ª passada (red-team): `stats` expõe receitaTotal (SUM valor_total do
+  // tenant) — dado comercial. Sem @Roles, um PASSENGER/DRIVER lia a receita da
+  // franquia. Restrito a papéis administrativos (mesmo conjunto de PATCH /:id).
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Estatísticas de corridas' })
   async getStats(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
-    const data = await this.corrService.getStats(scopedTenantId(user, tenantId));
+    const data = await this.corrService.getStats(readScopeOrDeny(user, tenantId));
     return { success: true, data };
   }
 
@@ -136,6 +151,7 @@ export class CorridasController {
   // requester tinha acesso àquele tenant. Mesmo princípio de isolamento
   // multi-tenant já aplicado em findAll() logo acima nesta classe.
   @Get('heatmap')
+  @AllowAnyAuthenticated() // readScopeOrDeny fail-closed + só agregação, nunca posição de terceiro
   @RequireModule('mapa-calor', 'central-inteligencia-urbana')
   @ApiOperation({ summary: 'Agregação real de corridas por franquia + amostra de pontos — Mapa de Calor' })
   @ApiQuery({ name: 'tenantId', required: false })
@@ -149,7 +165,7 @@ export class CorridasController {
     @Query('dataFinal') dataFinal?: string,
     @Query('status') status?: CorridaStatus,
   ) {
-    const scopedId = scopedTenantId(user, tenantId);
+    const scopedId = readScopeOrDeny(user, tenantId);
     const data = await this.corrService.getHeatmapData({ tenantId: scopedId, dataInicial, dataFinal, status });
     return { success: true, data };
   }
@@ -160,6 +176,7 @@ export class CorridasController {
   // mesmo padrão do heatmap acima — nunca expõe posição de terceiros, só o
   // nível agregado).
   @Get('status-operacional')
+  @AllowAnyAuthenticated() // nível agregado (verde/amarelo/vermelho), nunca posições
   @ApiOperation({ summary: 'Nível agregado de movimento (verde/amarelo/vermelho) — nunca expõe posições de motoristas' })
   @ApiQuery({ name: 'tenantId', required: false })
   async getStatusOperacional(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
@@ -281,10 +298,16 @@ export class CorridasController {
   }
 
   @Get(':id')
+  @AllowAnyAuthenticated() // DRIVER/PASSENGER só a própria corrida (branch por role no service); admin travado no tenant
   @ApiOperation({ summary: 'Buscar corrida por ID' })
   async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
     if (user.role === Role.DRIVER) {
       const data = await this.corrService.findOneComoMotorista(id, user.sub);
+      return { success: true, data };
+    }
+    // P-06: PASSENGER só vê a própria corrida (antes: qualquer corrida do tenant por UUID).
+    if (user.role === Role.PASSENGER) {
+      const data = await this.corrService.findOneComoPassageiro(id, user.sub);
       return { success: true, data };
     }
     const data = await this.corrService.findOne(id, user);
@@ -311,8 +334,21 @@ export class CorridasController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)
   @Throttle({ default: { limit: 60, ttl: 60000 } })
   @ApiOperation({ summary: 'Estimar distância/tempo/valor ANTES de solicitar (BR-RIDE-024 — recalculado a cada mudança de categoria/serviços)' })
-  async estimar(@Body() dto: EstimarCorridaDto) {
-    const data = await this.corrService.estimarCorrida(dto);
+  async estimar(@Body() dto: EstimarCorridaDto, @CurrentUser() user: RequestingUser & { sub?: string }) {
+    // C-07 (hardening): papéis franquia (PASSENGER/TENANT_ADMIN/MANAGER) só
+    // estimam no PRÓPRIO tenant — o `tenantId` do corpo é ignorado. Antes, um
+    // passageiro passava qualquer tenantId e enumerava a estratégia de preço de
+    // outra franquia. Só papéis Matriz escolhem o tenant alvo.
+    const tenantId = scopedTenantId(user, dto.tenantId) ?? dto.tenantId;
+    // Cupom: nesta pré-visualização (antes de existir uma corrida) o
+    // `Passageiro.id` ainda não foi resolvido do JWT aqui no controller — o
+    // desconto geral (elegibilidade/tenant/categoria/limite total) ainda é
+    // aplicado; só o check de limiteUsoPorUsuario fica pra a validação
+    // AUTORITATIVA em create()/finalizar() (que sempre resolvem o passageiro
+    // real). Nunca superestima: se o limite por usuário for o único motivo
+    // de recusa, o pior caso aqui é mostrar um desconto que create() rejeita
+    // em seguida com uma mensagem clara — nunca o contrário.
+    const data = await this.corrService.estimarCorrida({ ...dto, tenantId });
     return { success: true, data };
   }
 
@@ -320,8 +356,8 @@ export class CorridasController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: 'Solicitar corrida' })
-  async create(@Body() dto: CreateCorridaDto) {
-    const data = await this.corrService.create(dto);
+  async create(@Body() dto: CreateCorridaDto, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.corrService.create(dto, user);
     // Pix — o app precisa do QR/payload pra mostrar a cobrança e aguardar
     // confirmação; os outros métodos não têm nada aqui (Cartão já veio
     // aprovado/recusado, Dinheiro/Carteira nunca criam Payment).
@@ -331,17 +367,26 @@ export class CorridasController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Atualizar corrida' })
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCorridaDto) {
-    const data = await this.corrService.update(id, dto);
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Corrigir metadados de exibição da corrida (distância/duração) — administrativo, escopo de tenant' })
+  async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCorridaDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.update(id, dto, user);
     return { success: true, message: 'Corrida atualizada', data };
   }
 
   @Patch(':id/aceitar')
   @Roles(Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Motorista aceita a corrida' })
-  async aceitar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AceitarCorridaDto) {
-    const data = await this.corrService.aceitar(id, dto.motoristaId, dto.veiculoId, dto.latitude, dto.longitude);
+  async aceitar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AceitarCorridaDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.aceitar(id, dto.motoristaId, dto.veiculoId, dto.latitude, dto.longitude, user);
     return { success: true, message: 'Corrida aceita', data };
   }
 
@@ -372,8 +417,8 @@ export class CorridasController {
   @Patch(':id/iniciar')
   @Roles(Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Iniciar corrida' })
-  async iniciar(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.corrService.iniciar(id);
+  async iniciar(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.corrService.iniciar(id, user);
     return { success: true, message: 'Corrida iniciada', data };
   }
 
@@ -383,7 +428,7 @@ export class CorridasController {
   async atualizarStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: AtualizarStatusDto,
-    @CurrentUser() requester: RequestingUser,
+    @CurrentUser() requester: RequestingUser & { sub: string },
   ) {
     const data = await this.corrService.atualizarStatus(id, body.status, requester, body.latitude, body.longitude);
     return { success: true, message: 'Status atualizado', data };
@@ -397,24 +442,36 @@ export class CorridasController {
   @Patch(':id/paradas/:index/chegar')
   @Roles(Role.DRIVER)
   @ApiOperation({ summary: 'Marca chegada numa parada intermediária da corrida' })
-  async chegarNaParada(@Param('id', ParseUUIDPipe) id: string, @Param('index', ParseIntPipe) index: number) {
-    const data = await this.corrService.chegarNaParada(id, index);
+  async chegarNaParada(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('index', ParseIntPipe) index: number,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.chegarNaParada(id, index, user);
     return { success: true, message: 'Chegada na parada registrada', data };
   }
 
   @Patch(':id/paradas/:index/concluir')
   @Roles(Role.DRIVER)
   @ApiOperation({ summary: 'Conclui uma parada intermediária e libera a próxima etapa da corrida' })
-  async concluirParada(@Param('id', ParseUUIDPipe) id: string, @Param('index', ParseIntPipe) index: number) {
-    const data = await this.corrService.concluirParada(id, index);
+  async concluirParada(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('index', ParseIntPipe) index: number,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.concluirParada(id, index, user);
     return { success: true, message: 'Parada concluída', data };
   }
 
   @Patch(':id/finalizar')
   @Roles(Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Finalizar corrida' })
-  async finalizar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: FinalizarCorridaDto) {
-    const data = await this.corrService.finalizar(id, dto.distanciaKm, dto.duracaoMinutos, dto.valorTotal, dto.pedagios, dto.taxaEspera);
+  async finalizar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: FinalizarCorridaDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.finalizar(id, dto.distanciaKm, dto.duracaoMinutos, 0, dto.pedagios, dto.taxaEspera, user);
     return { success: true, message: 'Corrida finalizada', data };
   }
 
@@ -430,9 +487,14 @@ export class CorridasController {
   }
 
   @Patch(':id/cancelar')
-  @ApiOperation({ summary: 'Cancelar corrida' })
-  async cancelar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelarCorridaDto) {
-    const data = await this.corrService.cancelar(id, dto.motivo, dto.descricao);
+  @Roles(Role.PASSENGER, Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Cancelar corrida — PASSENGER só a própria, DRIVER só a atribuída, admin no tenant' })
+  async cancelar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CancelarCorridaDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.cancelar(id, dto.motivo, dto.descricao, user);
     return { success: true, message: 'Corrida cancelada', data };
   }
 
@@ -451,6 +513,7 @@ export class CorridasController {
 
   // Painel Master — linha do tempo completa do ciclo operacional.
   @Get(':id/eventos')
+  @AllowAnyAuthenticated() // listarEventos(id, user): P-06 restringe DRIVER/PASSENGER à própria corrida
   @ApiOperation({ summary: 'Linha do tempo de eventos operacionais da corrida (oferta→aceite→chegada→início→andamento→finalização)' })
   async eventos(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     const data = await this.corrService.listarEventos(id, user);

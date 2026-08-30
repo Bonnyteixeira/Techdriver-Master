@@ -1,0 +1,136 @@
+import { Injectable, Logger, OnModuleDestroy, HttpException, HttpStatus } from '@nestjs/common';
+import { createHash } from 'crypto';
+import Redis from 'ioredis';
+
+// TD-M06 (Remediação Go-Live): bloqueio PROGRESSIVO de conta por tentativas de
+// login falhas. Antes, a única defesa era o @nestjs/throttler por IP — um
+// ataque distribuído (ou atrás de CGNAT) passava direto. Agora: contador por
+// e-mail (normalizado + hasheado na chave, para não gravar o e-mail em claro
+// no Redis), com janelas crescentes:
+//   • 5 falhas   → 15 min
+//   • 10 falhas  → 1 h
+//   • 15+ falhas → 24 h
+// Reaproveita a infra de Redis já existente (REDIS_HOST/PORT/PASSWORD, mesma de
+// BullMQ / socket.io-adapter / dashboard-cache). Fallback em memória se o Redis
+// estiver fora — nunca derruba o login, só perde a coordenação entre réplicas.
+// LOGIN_THROTTLE_DISABLE=1 desliga (útil para a suíte de testes).
+
+interface TentativaEstado {
+  count: number;
+  lockedUntil: number; // epoch ms; 0 = não bloqueado
+}
+
+const DEGRAUS: { falhas: number; lockMs: number }[] = [
+  { falhas: 15, lockMs: 24 * 60 * 60 * 1000 },
+  { falhas: 10, lockMs: 60 * 60 * 1000 },
+  { falhas: 5, lockMs: 15 * 60 * 1000 },
+];
+const TTL_SEGUNDOS = 24 * 60 * 60;
+
+@Injectable()
+export class LoginThrottleService implements OnModuleDestroy {
+  private readonly logger = new Logger('LoginThrottle');
+  private redis: Redis | null = null;
+  private readonly local = new Map<string, TentativaEstado>();
+  private readonly desligado = process.env.LOGIN_THROTTLE_DISABLE === '1';
+
+  constructor() {
+    // Em teste, usa só o fallback em memória — não abre conexão Redis.
+    if (this.desligado || process.env.NODE_ENV === 'test') return;
+    try {
+      this.redis = new Redis({
+        host: process.env.REDIS_HOST || 'localhost',
+        port: Number(process.env.REDIS_PORT) || 6379,
+        password: process.env.REDIS_PASSWORD || undefined,
+        connectTimeout: 3000,
+        maxRetriesPerRequest: 1,
+        enableOfflineQueue: false,
+        lazyConnect: false,
+        retryStrategy: (times) => Math.min(times * 500, 5000),
+      });
+      this.redis.on('error', (err: Error) => {
+        this.logger.warn(`Redis indisponível — lockout de login em fallback local. Causa: ${err.message}`);
+      });
+    } catch (err) {
+      this.logger.warn(`Não foi possível iniciar o Redis do lockout de login: ${(err as Error).message}. Fallback local.`);
+      this.redis = null;
+    }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    try { await this.redis?.quit(); } catch { /* já caiu */ }
+  }
+
+  private chave(email: string): string {
+    const norm = (email ?? '').trim().toLowerCase();
+    return `loginlock:${createHash('sha256').update(norm).digest('hex').slice(0, 32)}`;
+  }
+
+  private async ler(key: string): Promise<TentativaEstado> {
+    if (this.redis) {
+      try {
+        const raw = await this.redis.get(key);
+        if (raw) return JSON.parse(raw) as TentativaEstado;
+      } catch { /* cai no local */ }
+    }
+    return this.local.get(key) ?? { count: 0, lockedUntil: 0 };
+  }
+
+  private async gravar(key: string, estado: TentativaEstado): Promise<void> {
+    if (this.redis) {
+      try {
+        await this.redis.set(key, JSON.stringify(estado), 'EX', TTL_SEGUNDOS);
+        return;
+      } catch { /* cai no local */ }
+    }
+    this.local.set(key, estado);
+  }
+
+  private async limpar(key: string): Promise<void> {
+    if (this.redis) {
+      try { await this.redis.del(key); return; } catch { /* cai no local */ }
+    }
+    this.local.delete(key);
+  }
+
+  /** Lança 423 (Locked) se a conta estiver em janela de bloqueio. */
+  async assertNaoBloqueado(email: string): Promise<void> {
+    if (this.desligado) return;
+    const key = this.chave(email);
+    const estado = await this.ler(key);
+    if (estado.lockedUntil > Date.now()) {
+      const restanteMin = Math.ceil((estado.lockedUntil - Date.now()) / 60000);
+      throw new HttpException(
+        `Muitas tentativas de login. Conta temporariamente bloqueada — tente novamente em ~${restanteMin} min.`,
+        HttpStatus.LOCKED,
+      );
+    }
+  }
+
+  /**
+   * Registra uma falha. Retorna a duração do bloqueio (ms) se esta falha
+   * disparou/renovou um degrau de lockout, ou 0 caso contrário — o chamador
+   * usa isso para emitir o evento SIEM.
+   */
+  async registrarFalha(email: string): Promise<number> {
+    if (this.desligado) return 0;
+    const key = this.chave(email);
+    const estado = await this.ler(key);
+    estado.count += 1;
+    const degrau = DEGRAUS.find((d) => estado.count >= d.falhas && estado.count % d.falhas === 0)
+      ?? DEGRAUS.find((d) => estado.count === d.falhas);
+    let lockAplicado = 0;
+    if (degrau) {
+      estado.lockedUntil = Date.now() + degrau.lockMs;
+      lockAplicado = degrau.lockMs;
+    }
+    await this.gravar(key, estado);
+    return lockAplicado;
+  }
+
+  /** Login bem-sucedido — zera o contador. */
+  async registrarSucesso(email: string): Promise<void> {
+    if (this.desligado) return;
+    await this.limpar(this.chave(email));
+  }
+}

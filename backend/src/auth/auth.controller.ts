@@ -6,6 +6,7 @@ import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { EnableBiometricDto } from './dto/enable-biometric.dto';
 import { BiometricLoginDto } from './dto/biometric-login.dto';
 import { LocalAuthGuard } from './guards/local.guard';
@@ -172,7 +173,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Redefinir senha com token — POST /auth/reset-password' })
-  async resetPassword(@Body() body: { token: string; newPassword: string }, @Req() req: Request) {
+  async resetPassword(@Body() body: ResetPasswordDto, @Req() req: Request) {
     return this.authService.resetPassword(body.token, body.newPassword, req.ip, req.headers['user-agent']);
   }
 }

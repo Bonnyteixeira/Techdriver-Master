@@ -1,10 +1,12 @@
 import { Controller, Get, Post, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { TrackingService, RequestingUser } from './tracking.service';
 import { UpdateLocationDto } from './dto/update-location.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 
@@ -23,12 +25,17 @@ export class TrackingController {
   @Post('location')
   @Roles(Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Atualizar localização — POST /tracking/location' })
-  async updateLocation(@Body() dto: UpdateLocationDto) {
-    const data = await this.trackingService.updateLocation(dto);
+  async updateLocation(@Body() dto: UpdateLocationDto, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.trackingService.updateLocation(dto, user);
     return { success: true, data };
   }
 
   @Get('geocode')
+  // TD-M10: rate limit dedicado no proxy de mapas — 40 req/min por usuário
+  // (PerUserThrottlerGuard rastreia pelo sub do JWT). Abuso da chave Google
+  // (custo/quota) barrado; uso real fica muito abaixo.
+  @Throttle({ default: { limit: 40, ttl: 60000 } })
+  @AllowAnyAuthenticated() // proxy Google Maps: motorista E passageiro usam; sem dado de terceiro
   @ApiOperation({ summary: 'Geocodificar um endereço/cidade — usado pra centralizar o mapa do motorista na cidade da franquia' })
   @ApiQuery({ name: 'address', required: true })
   async geocode(@Query('address') address: string) {
@@ -40,6 +47,11 @@ export class TrackingController {
   // Autocomplete (New). `sessionToken` é gerado no app (um UUID por sessão
   // de busca) e reaproveitado na chamada de detalhes abaixo.
   @Get('reverse-geocode')
+  // TD-M10: rate limit dedicado no proxy de mapas — 40 req/min por usuário
+  // (PerUserThrottlerGuard rastreia pelo sub do JWT). Abuso da chave Google
+  // (custo/quota) barrado; uso real fica muito abaixo.
+  @Throttle({ default: { limit: 40, ttl: 60000 } })
+  @AllowAnyAuthenticated() // proxy Google Maps
   @ApiOperation({ summary: 'Endereço a partir de lat/lng — "Saindo de" na tela de Solicitar Corrida' })
   @ApiQuery({ name: 'lat', required: true })
   @ApiQuery({ name: 'lng', required: true })
@@ -49,6 +61,11 @@ export class TrackingController {
   }
 
   @Get('places/autocomplete')
+  // TD-M10: rate limit dedicado no proxy de mapas — 40 req/min por usuário
+  // (PerUserThrottlerGuard rastreia pelo sub do JWT). Abuso da chave Google
+  // (custo/quota) barrado; uso real fica muito abaixo.
+  @Throttle({ default: { limit: 40, ttl: 60000 } })
+  @AllowAnyAuthenticated() // proxy Google Maps
   @ApiOperation({ summary: 'Sugestões de endereço enquanto o passageiro digita (Places Autocomplete New)' })
   @ApiQuery({ name: 'input', required: true })
   @ApiQuery({ name: 'sessionToken', required: true })
@@ -65,6 +82,11 @@ export class TrackingController {
   }
 
   @Get('places/details')
+  // TD-M10: rate limit dedicado no proxy de mapas — 40 req/min por usuário
+  // (PerUserThrottlerGuard rastreia pelo sub do JWT). Abuso da chave Google
+  // (custo/quota) barrado; uso real fica muito abaixo.
+  @Throttle({ default: { limit: 40, ttl: 60000 } })
+  @AllowAnyAuthenticated() // proxy Google Maps
   @ApiOperation({ summary: 'Resolve uma sugestão escolhida em lat/lng+endereço formatado (Places Details New)' })
   @ApiQuery({ name: 'placeId', required: true })
   @ApiQuery({ name: 'sessionToken', required: true })
@@ -74,6 +96,11 @@ export class TrackingController {
   }
 
   @Get('speed-limit')
+  // TD-M10: rate limit dedicado no proxy de mapas — 40 req/min por usuário
+  // (PerUserThrottlerGuard rastreia pelo sub do JWT). Abuso da chave Google
+  // (custo/quota) barrado; uso real fica muito abaixo.
+  @Throttle({ default: { limit: 40, ttl: 60000 } })
+  @AllowAnyAuthenticated() // proxy Google Roads
   @ApiOperation({ summary: 'Limite de velocidade da via mais próxima (Roads API) — pode vir null se a região não tiver cobertura' })
   @ApiQuery({ name: 'lat', required: true })
   @ApiQuery({ name: 'lng', required: true })
@@ -83,6 +110,11 @@ export class TrackingController {
   }
 
   @Get('gas-stations')
+  // TD-M10: rate limit dedicado no proxy de mapas — 40 req/min por usuário
+  // (PerUserThrottlerGuard rastreia pelo sub do JWT). Abuso da chave Google
+  // (custo/quota) barrado; uso real fica muito abaixo.
+  @Throttle({ default: { limit: 40, ttl: 60000 } })
+  @AllowAnyAuthenticated() // proxy Google Places
   @ApiOperation({ summary: 'Postos de combustível próximos (Places API) — usado pelo ícone de posto na Home do motorista' })
   @ApiQuery({ name: 'lat', required: true })
   @ApiQuery({ name: 'lng', required: true })
@@ -141,6 +173,11 @@ export class TrackingController {
   }
 
   @Get('route/calculate')
+  // TD-M10: rate limit dedicado no proxy de mapas — 40 req/min por usuário
+  // (PerUserThrottlerGuard rastreia pelo sub do JWT). Abuso da chave Google
+  // (custo/quota) barrado; uso real fica muito abaixo.
+  @Throttle({ default: { limit: 40, ttl: 60000 } })
+  @AllowAnyAuthenticated() // proxy Google Routes
   @ApiOperation({ summary: 'Calcular rota entre dois pontos' })
   @ApiQuery({ name: 'originLat', required: true })
   @ApiQuery({ name: 'originLng', required: true })

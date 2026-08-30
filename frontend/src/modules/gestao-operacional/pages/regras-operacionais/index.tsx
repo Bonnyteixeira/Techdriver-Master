@@ -9,6 +9,7 @@ import {
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard } from "../../components/shared";
+import CategoriaEscopoSelect, { useCategoriasCorrida, rotuloEscopo } from "../../components/CategoriaEscopoSelect";
 
 const MODOS_SAQUE: { value: ModoSaque; label: string }[] = [
   { value: "MANUAL", label: "Manual" }, { value: "SEMIAUTOMATICO", label: "Semiautomático" }, { value: "AUTOMATICO", label: "Automático" },
@@ -19,6 +20,7 @@ const TIMINGS: { value: TimingRepasse; label: string }[] = [
 
 const RegrasOperacionaisPage: React.FC = () => {
   const rede = useRedeVisao();
+  const { categorias, carregando: catLoading, nomePorId } = useCategoriasCorrida(rede.tenantId);
   const [regras, setRegras] = useState<OperationalRule[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -78,7 +80,7 @@ const RegrasOperacionaisPage: React.FC = () => {
 
       <SectionCard title="Nova Regra" description="Categoria/cidade em branco vale pra todos.">
         <div className="grid gap-3.5 sm:grid-cols-3">
-          <Input label="Categoria (opcional)" value={categoria} onChange={(e) => setCategoria(e.target.value)} />
+          <CategoriaEscopoSelect value={categoria} onChange={setCategoria} categorias={categorias} carregando={catLoading} />
           <Input label="Cidade (opcional)" value={cidade} onChange={(e) => setCidade(e.target.value)} />
           <div>
             <label className="mb-1.5 block text-sm font-medium text-neutral-400">Modo de Saque</label>
@@ -145,7 +147,7 @@ const RegrasOperacionaisPage: React.FC = () => {
                 ].filter(Boolean).join(", ") || "Nenhum";
                 return (
                   <tr key={r.id} className="border-t border-neutral-800">
-                    <td className="px-4 py-2.5 text-white">{r.categoria || r.cidade ? `${r.categoria ?? "Todas categorias"} / ${r.cidade ?? "Todas cidades"}` : "Padrão do tenant"}</td>
+                    <td className="px-4 py-2.5 text-white">{rotuloEscopo(r.categoria, r.cidade, nomePorId)}</td>
                     <td className="px-4 py-2.5 text-neutral-400">{r.modoSaque}</td>
                     <td className="px-4 py-2.5 text-neutral-400">{r.timingRepasse}</td>
                     <td className="px-4 py-2.5 text-neutral-400">{bloqueiosAtivos}</td>

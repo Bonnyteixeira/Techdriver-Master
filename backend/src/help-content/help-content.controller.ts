@@ -6,6 +6,7 @@ import { UpdateHelpContentDto } from './dto/update-help-content.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { HelpContentStatus } from './entities/help-content.entity';
@@ -22,6 +23,7 @@ export class HelpContentController {
   constructor(private readonly svc: HelpContentService) {}
 
   @Get()
+  @AllowAnyAuthenticated() // TGHS: leitura liberada a qualquer autenticado (ver comentário da classe)
   @ApiOperation({ summary: 'Listar/pesquisar conteúdos de ajuda' })
   @ApiQuery({ name: 'modulo', required: false })
   @ApiQuery({ name: 'subpagina', required: false })
@@ -49,6 +51,7 @@ export class HelpContentController {
   }
 
   @Get(':id')
+  @AllowAnyAuthenticated()
   @ApiOperation({ summary: 'Buscar conteúdo de ajuda por ID' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.svc.findOne(id);

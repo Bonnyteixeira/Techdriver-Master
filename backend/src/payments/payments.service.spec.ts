@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { Payment, PaymentStatus } from './entities/payment.entity';
+import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { Payment, PaymentStatus, PaymentMethod } from './entities/payment.entity';
 import { PaymentsService } from './payments.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
@@ -15,6 +15,8 @@ import { WalletOwnerType } from '../wallets/entities/wallet.entity';
 import { MfaService } from '../auth/mfa.service';
 import { MetricsService } from '../observability/metrics.service';
 import { PassengerCardToken } from '../security/entities/passenger-card-token.entity';
+import { Corrida } from '../corridas/entities/corrida.entity';
+import { Role } from '../roles/roles.enum';
 
 // RN-QA-004: testes financeiros obrigatórios
 
@@ -36,6 +38,7 @@ const mockWalletsService = { creditSettlement: jest.fn(), reverseSettlement: jes
 const mockMfaService = { validateCode: jest.fn() };
 const mockMetricsService = { recordPaymentOperation: jest.fn(), recordHttpRequest: jest.fn(), recordWebsocketConnection: jest.fn() };
 const mockCardTokenRepo = { findOne: jest.fn() };
+const mockCorridasRepo = { findOne: jest.fn() };
 
 const makePayment = (status: PaymentStatus, tenantId = 'tenant-A'): Partial<Payment> => ({
   id: 'pay-1',
@@ -58,6 +61,7 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
         PaymentsService,
         { provide: getRepositoryToken(Payment), useValue: mockRepo },
         { provide: getRepositoryToken(PassengerCardToken), useValue: mockCardTokenRepo },
+        { provide: getRepositoryToken(Corrida), useValue: mockCorridasRepo },
         { provide: AuditLogsService, useValue: mockAuditLogs },
         { provide: BillingPlansService, useValue: mockBillingPlans },
         { provide: SiemService, useValue: mockSiem },
@@ -211,6 +215,90 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
     });
   });
 
+  // Certificação de produção (achado CRÍTICO real): POST /payments é
+  // acessível a TENANT_ADMIN/MANAGER (franquia), mas dto.tenantId/
+  // passengerId/driverId/rideId eram 100% controlados pelo cliente sem
+  // NENHUMA validação cruzada — uma franquia forjava Payment pra qualquer
+  // tenantId, com rideId inventado (nunca existiu como Corrida), aprovado na
+  // hora pra DINHEIRO/CARTEIRA. Agora create() recebe `requester` e valida
+  // a Corrida referenciada de verdade.
+  describe('create — validação de posse contra a Corrida real (requester)', () => {
+    const franqueadoA = { sub: 'op-1', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' };
+    const franqueadoB = { sub: 'op-2', role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
+    const master = { sub: 'm-1', role: Role.MASTER_ADMIN, tenantId: undefined };
+
+    it('rejeita quando o rideId não corresponde a nenhuma Corrida real (forjado)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(null);
+      await expect(
+        service.create({ rideId: 'rideId-forjado', tenantId: 'tenant-A', passengerId: 'pass-1', amount: 999999 } as any, franqueadoA),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('rejeita quando o tenantId do corpo diverge do tenant do requester (franquia trocando de tenant)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', passageiroId: 'pass-1', motoristaId: null });
+      await expect(
+        // franqueadoB tenta pagar em nome do tenant-A usando uma corrida real do tenant-A
+        service.create({ rideId: 'corrida-1', tenantId: 'tenant-A', passengerId: 'pass-1', amount: 100 } as any, franqueadoB),
+      ).rejects.toThrow(BadRequestException); // corrida.tenantId (A) !== requester.tenantId (B)
+      expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('rejeita quando o passengerId do corpo não é o passageiro real da corrida', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', passageiroId: 'pass-REAL', motoristaId: null });
+      await expect(
+        service.create({ rideId: 'corrida-1', tenantId: 'tenant-A', passengerId: 'pass-FORJADO', amount: 100 } as any, franqueadoA),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('driverId do corpo é sempre ignorado — usa o motoristaId real da Corrida', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', passageiroId: 'pass-1', motoristaId: 'driver-REAL' });
+      mockRepo.findOne.mockResolvedValueOnce(null);
+      mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      const captured: any = {};
+      mockRepo.create.mockImplementation((data: any) => { Object.assign(captured, data); return data; });
+      mockRepo.save.mockResolvedValue({ id: 'pay-new', ...captured });
+      mockRepo.findOne.mockResolvedValueOnce({ id: 'pay-new', ...captured, status: PaymentStatus.APROVADO });
+
+      await service.create(
+        { rideId: 'corrida-1', tenantId: 'tenant-A', passengerId: 'pass-1', driverId: 'driver-FORJADO', amount: 100 } as any,
+        franqueadoA,
+      );
+
+      expect(captured.driverId).toBe('driver-REAL');
+    });
+
+    it('franquia sem tenantId vinculado é recusada (fail-closed)', async () => {
+      await expect(
+        service.create({ rideId: 'corrida-1', tenantId: 'tenant-A', passengerId: 'pass-1', amount: 100 } as any, { sub: 'x', role: Role.FRANCHISEE, tenantId: null }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockCorridasRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it('MASTER_ADMIN ainda precisa que rideId/tenantId sejam consistentes com uma Corrida real', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', passageiroId: 'pass-1', motoristaId: null });
+      await expect(
+        // Master informa tenantId errado (B) pra uma corrida que é do tenant A
+        service.create({ rideId: 'corrida-1', tenantId: 'tenant-B', passengerId: 'pass-1', amount: 100 } as any, master),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('chamada interna (sem requester, CorridasService.create) continua funcionando sem validar contra a Corrida', async () => {
+      // Mesma cadeia dos testes de "create" acima — sem requester, o
+      // comportamento é idêntico ao anterior (compat com CorridasService).
+      mockRepo.findOne.mockResolvedValueOnce(null);
+      mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      const saved = makePayment(PaymentStatus.PROCESSANDO);
+      mockRepo.create.mockReturnValue(saved);
+      mockRepo.save.mockResolvedValue(saved);
+      mockRepo.findOne.mockResolvedValueOnce({ ...saved, status: PaymentStatus.APROVADO });
+
+      await service.create({ rideId: 'corrida-1', tenantId: 'tenant-A', passengerId: 'pass-1', amount: 100 } as any);
+
+      expect(mockCorridasRepo.findOne).not.toHaveBeenCalled();
+    });
+  });
+
   describe('refund', () => {
     it('estorna pagamento APROVADO com sucesso', async () => {
       mockRepo.findOne
@@ -219,10 +307,10 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
 
       const result = await service.refund('pay-1', 'motivo do estorno', 'user-1', '123456');
       expect(result.status).toBe(PaymentStatus.ESTORNADO);
-      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({
-        status: PaymentStatus.ESTORNADO,
-        refundReason: 'motivo do estorno',
-      }));
+      expect(mockRepo.update).toHaveBeenCalledWith(
+        { id: 'pay-1', status: PaymentStatus.APROVADO },
+        expect.objectContaining({ status: PaymentStatus.ESTORNADO, refundReason: 'motivo do estorno' }),
+      );
     });
 
     it('chama o adapter certo pra estornar quando o pagamento tem externalId', async () => {
@@ -237,12 +325,37 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
 
     it('lança BadRequestException ao tentar estornar pagamento não aprovado', async () => {
       mockRepo.findOne.mockResolvedValue(makePayment(PaymentStatus.PROCESSANDO));
+      mockRepo.update.mockResolvedValueOnce({ affected: 0 }); // UPDATE condicional não encontra linha com status=APROVADO
       await expect(service.refund('pay-1', 'motivo', 'user-1', '123456')).rejects.toThrow(BadRequestException);
     });
 
     it('lança BadRequestException ao estornar pagamento já estornado', async () => {
       mockRepo.findOne.mockResolvedValue(makePayment(PaymentStatus.ESTORNADO));
+      mockRepo.update.mockResolvedValueOnce({ affected: 0 });
       await expect(service.refund('pay-1', 'motivo', 'user-1', '123456')).rejects.toThrow(BadRequestException);
+    });
+
+    // Certificação de produção (Financeiro — fechamento Go-Live, achado real):
+    // refund() fazia findOne() → checagem em memória → chamada ao gateway →
+    // update() em passos separados — duplo clique/retry estornava DUAS VEZES
+    // no gateway externo. UPDATE condicional (claim) agora reivindica a
+    // transição atomicamente ANTES de chamar o adapter.
+    it('corrida concorrente (duplo clique): a 2ª chamada não chega a tocar no gateway (achado crítico)', async () => {
+      // Só UMA chamada a findOne() acontece neste caminho — o claim falha e
+      // a função lança antes de chegar no `return this.findOne(id)` final.
+      mockRepo.findOne.mockResolvedValueOnce({ ...makePayment(PaymentStatus.APROVADO), externalId: 'asaas-1', tenantPaymentProviderId: null });
+      mockRepo.update.mockResolvedValueOnce({ affected: 0 }); // a 1ª requisição já ganhou a corrida e mudou o status
+
+      await expect(service.refund('pay-1', 'motivo', 'user-1', '123456')).rejects.toThrow(BadRequestException);
+      expect(mockAsaasAdapter.refund).not.toHaveBeenCalled();
+    });
+
+    it('se o gateway falhar após o claim, desfaz o status pra permitir nova tentativa (não fica preso em ESTORNADO sem o dinheiro ter voltado)', async () => {
+      mockRepo.findOne.mockResolvedValueOnce({ ...makePayment(PaymentStatus.APROVADO), externalId: 'asaas-1', tenantPaymentProviderId: null });
+      mockAsaasAdapter.refund.mockRejectedValueOnce(new Error('gateway indisponível'));
+
+      await expect(service.refund('pay-1', 'motivo', 'user-1', '123456')).rejects.toThrow('gateway indisponível');
+      expect(mockRepo.update).toHaveBeenLastCalledWith('pay-1', { status: PaymentStatus.APROVADO });
     });
 
     it('registra auditLog PAYMENT_REFUNDED após estorno (RN-BD-003)', async () => {
@@ -331,17 +444,19 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
     });
 
-    // refund() é ação administrativa independente de settle() — nunca foi
-    // tocada por essa mudança, continua chamando reverseSettlement direto.
-    it('refund() continua revertendo o crédito de motorista e de franquia (RN-FIN-011)', async () => {
+    // TD-M01: refund() reverte pelo referenceId da LIQUIDAÇÃO (corrida.id =
+    // payment.rideId), não pelo payment.id — antes nunca achava o crédito e o
+    // estorno era um no-op silencioso. Também reverte o cashback do passageiro.
+    it('refund() reverte retenção da franquia, repasse do motorista E cashback, por payment.rideId (TD-M01)', async () => {
       mockRepo.findOne
         .mockResolvedValueOnce(makePayment(PaymentStatus.APROVADO))
         .mockResolvedValueOnce(makePayment(PaymentStatus.ESTORNADO));
 
       await service.refund('pay-1', 'cliente cancelou', 'user-1', '123456');
 
-      expect(mockWalletsService.reverseSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'tenant-A', amount: 20, referenceId: 'pay-1' }));
-      expect(mockWalletsService.reverseSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'driver-1', amount: 80, referenceId: 'pay-1' }));
+      expect(mockWalletsService.reverseSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'tenant-A', amount: 20, referenceId: 'corrida-1' }));
+      expect(mockWalletsService.reverseSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'driver-1', amount: 80, referenceId: 'corrida-1' }));
+      expect(mockWalletsService.reverseSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'pass-1', referenceId: 'corrida-1', creditType: 'CASHBACK' }));
     });
   });
 
@@ -350,6 +465,58 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       // findOne retorna null porque tenant-B não tem esse pagamento
       mockRepo.findOne.mockResolvedValue(null);
       await expect(service.refund('pay-tenant-A', 'fraude', 'user-1', '123456')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  // Sprint de Hardening do Dashboard — Etapa 3: reconciliação payment ↔ corrida
+  // no fechamento (todo método de pagamento, valor FINAL).
+  describe('reconcileForFinalizedRide', () => {
+    const base = {
+      rideId: 'ride-1', tenantId: 't1', passengerId: 'p1', driverId: 'd1',
+      valorTotal: 137.55, valorMotorista: 110.04, comissaoPlataforma: 27.51,
+    };
+
+    it('corrida em DINHEIRO sem payment: cria linha APROVADO com o valor final', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((x: any) => x);
+      mockRepo.save.mockResolvedValue({});
+      await service.reconcileForFinalizedRide({ ...base, metodo: 'DINHEIRO' });
+      expect(mockRepo.save).toHaveBeenCalledWith(expect.objectContaining({
+        rideId: 'ride-1', method: PaymentMethod.DINHEIRO, status: PaymentStatus.APROVADO,
+        amount: 137.55, driverAmount: 110.04, platformFee: 27.51,
+      }));
+    });
+
+    it('corrida em CARTEIRA sem payment: mapeia CARTEIRA_DIGITAL → CARTEIRA', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((x: any) => x);
+      mockRepo.save.mockResolvedValue({});
+      await service.reconcileForFinalizedRide({ ...base, metodo: 'CARTEIRA_DIGITAL' });
+      expect(mockRepo.save).toHaveBeenCalledWith(expect.objectContaining({ method: PaymentMethod.CARTEIRA }));
+    });
+
+    it('payment de cartão criado com estimativa: reconcilia amount para o valor final e APROVADO', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PENDENTE, driverId: null });
+      await service.reconcileForFinalizedRide({ ...base, metodo: 'CARTAO_CREDITO', valorTotal: 200, valorMotorista: 160, comissaoPlataforma: 40 });
+      expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({
+        amount: 200, driverAmount: 160, platformFee: 40, status: PaymentStatus.APROVADO, driverId: 'd1',
+      }));
+    });
+
+    it('não sobrescreve pagamento ESTORNADO (estado terminal de reversão)', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'pay-x', status: PaymentStatus.ESTORNADO });
+      await service.reconcileForFinalizedRide({ ...base, metodo: 'PIX' });
+      expect(mockRepo.update).not.toHaveBeenCalled();
+      expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('idempotente: reprocessar converge pro mesmo update (sem duplicar linha)', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.APROVADO, driverId: 'd1' });
+      await service.reconcileForFinalizedRide({ ...base, metodo: 'PIX' });
+      await service.reconcileForFinalizedRide({ ...base, metodo: 'PIX' });
+      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockRepo.update).toHaveBeenCalledTimes(2);
+      expect(mockRepo.update).toHaveBeenLastCalledWith('pay-1', expect.objectContaining({ status: PaymentStatus.APROVADO, amount: 137.55 }));
     });
   });
 });

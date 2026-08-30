@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Input } from '@shared/components/Input';
 import { StepHeader } from '@shared/components/StepHeader';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
@@ -101,7 +100,7 @@ export default function AddressScreen() {
 
   return (
     <ScreenBackground>
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
             <StepHeader current={STEP.ADDRESS} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
@@ -170,7 +169,7 @@ export default function AddressScreen() {
             </TouchableOpacity>
           </ScrollView>
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </View>
     </ScreenBackground>
   );
 }

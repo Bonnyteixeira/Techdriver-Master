@@ -1,9 +1,11 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Payment, PaymentMethod, PaymentStatus } from './entities/payment.entity';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PassengerCardToken } from '../security/entities/passenger-card-token.entity';
+import { Corrida } from '../corridas/entities/corrida.entity';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 import { SiemService } from '../siem/siem.service';
@@ -16,9 +18,16 @@ import { CreateChargeParams } from '../payment-providers/interfaces/payment-prov
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { WalletOwnerType } from '../wallets/entities/wallet.entity';
+import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
 import { MfaService } from '../auth/mfa.service';
 import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
 import { MetricsService } from '../observability/metrics.service';
+
+export interface RequestingUser {
+  sub?: string;
+  role: Role;
+  tenantId?: string | null;
+}
 
 @Injectable()
 export class PaymentsService {
@@ -29,6 +38,8 @@ export class PaymentsService {
     private readonly repo: Repository<Payment>,
     @InjectRepository(PassengerCardToken)
     private readonly cardTokenRepo: Repository<PassengerCardToken>,
+    @InjectRepository(Corrida)
+    private readonly corridasRepo: Repository<Corrida>,
     private readonly auditLogsService: AuditLogsService,
     private readonly billingPlansService: BillingPlansService,
     private readonly siemService: SiemService,
@@ -80,14 +91,50 @@ export class PaymentsService {
   // única em `payments.ride_id` (migration 1700000055000) fecha a janela de
   // verdade; o catch do 23505 aqui só transforma o erro de banco genérico
   // numa resposta HTTP limpa, igual ao padrão já usado em WalletsService.
-  async create(dto: CreatePaymentDto): Promise<Payment> {
+  //
+  // Certificação de produção (achado CRÍTICO real): POST /payments é
+  // acessível a TENANT_ADMIN/MANAGER (franquia), mas `dto.tenantId`,
+  // `dto.passengerId`, `dto.driverId` e `dto.rideId` eram 100% controlados
+  // pelo cliente, sem NENHUMA validação — o `create()` nunca recebia
+  // `requester` nem checava se a corrida referenciada sequer existia. Uma
+  // franquia forjava um Payment pra QUALQUER tenantId (poluindo relatórios/
+  // getStats de outra franquia), com um rideId inventado (nunca existiu como
+  // Corrida) e método DINHEIRO/CARTEIRA — aprovado na hora, sem gateway
+  // nenhum de verdade por trás. Pior: se o rideId forjado coincidisse com o
+  // de uma corrida REAL ainda não finalizada, o Payment fraudulento "reserva"
+  // a linha (ride_id é UNIQUE) e reconcileForFinalizedRide() preserva
+  // `existing.driverId` sobre o real — um driverId forjado sobrevivia à
+  // liquidação de verdade da corrida. Agora: tenantId sempre resolvido do
+  // requester (papel de franquia travado no próprio tenant); rideId validado
+  // contra uma Corrida REAL, do MESMO tenant, do MESMO passageiro; driverId
+  // sempre o da própria Corrida (nunca o do body) — nenhum campo financeiro
+  // aceito sem checagem cruzada contra a entidade que ele afirma representar.
+  async create(dto: CreatePaymentDto, requester?: RequestingUser): Promise<Payment> {
+    let tenantId = dto.tenantId;
+    if (requester) {
+      if (!MASTER_ROLES.includes(requester.role)) {
+        if (!requester.tenantId) throw new ForbiddenException('Usuário sem operação vinculada não pode processar pagamentos');
+        tenantId = requester.tenantId;
+      }
+      const corrida = await this.corridasRepo.findOne({ where: { id: dto.rideId } });
+      if (!corrida || corrida.tenantId !== tenantId) {
+        throw new BadRequestException('Corrida informada não existe ou não pertence a esta operação.');
+      }
+      if (corrida.passageiroId !== dto.passengerId) {
+        throw new BadRequestException('Passageiro informado não corresponde ao passageiro da corrida.');
+      }
+      // driverId nunca é o do corpo — sempre o já atribuído na Corrida (ou
+      // nenhum, se ainda não foi aceita por um motorista).
+      dto = { ...dto, driverId: corrida.motoristaId ?? undefined, tenantId };
+    }
+
     const existing = await this.repo.findOne({ where: { rideId: dto.rideId } });
     if (existing) throw new BadRequestException('Pagamento já registrado para esta corrida');
     // RN-MON-001/002: divisão dinâmica pelo BillingPlan do tenant
     const { comissaoPlataforma: platformFee, valorMotorista: driverAmount } =
-      await this.billingPlansService.calculateCommission(dto.tenantId, dto.amount);
+      await this.billingPlansService.calculateCommission(tenantId, dto.amount);
 
-    const payment = this.repo.create({ ...dto, platformFee, driverAmount, status: PaymentStatus.PROCESSANDO });
+    const payment = this.repo.create({ ...dto, tenantId, platformFee, driverAmount, status: PaymentStatus.PROCESSANDO });
     let saved: Payment;
     try {
       saved = await this.repo.save(payment);
@@ -109,14 +156,14 @@ export class PaymentsService {
 
     // RN-BD-003: auditoria de movimentação financeira
     void this.auditLogsService.log({
-      tenantId: dto.tenantId,
+      tenantId,
       userId: dto.passengerId,
       action: 'PAYMENT_PROCESSED',
       resource: 'payments',
       resourceId: saved.id,
     });
     void this.siemService.emit({
-      tenantId: dto.tenantId, userId: dto.passengerId, action: SiemAction.PAYMENT_PROCESSED,
+      tenantId, userId: dto.passengerId, action: SiemAction.PAYMENT_PROCESSED,
       metadata: { paymentId: saved.id, amount: dto.amount, method: dto.method },
     });
     const result = await this.findOne(saved.id);
@@ -247,6 +294,52 @@ export class PaymentsService {
     return this.repo.findOne({ where: { rideId } });
   }
 
+  // Reconciliação payment ↔ corrida no fechamento (Sprint de Hardening do
+  // Dashboard — Etapa 3). Ao finalizar(), a corrida tem o valor REAL
+  // (tarifa dinâmica + pedágio + espera); o payment de cartão/PIX nasceu com o
+  // ESTIMADO e dinheiro/carteira nunca geraram payment nenhum. Aqui garantimos
+  // uma linha em `payments` por corrida finalizada, com o valor final e status
+  // APROVADO, PRA TODO MÉTODO — assim o registro de pagamento bate exatamente
+  // com corridas.valor_total / Settlement / Royalties / Dashboard.
+  //
+  // Não mexe em pagamentos ESTORNADO/CANCELADO (estados terminais de reversão —
+  // uma corrida finalizada com pagamento revertido é anomalia pra investigar,
+  // não pra sobrescrever). É idempotente: reprocessar a mesma corrida converge
+  // pro mesmo estado.
+  private static readonly METODO_MAP: Record<string, PaymentMethod> = {
+    PIX: PaymentMethod.PIX,
+    CARTAO_CREDITO: PaymentMethod.CARTAO_CREDITO,
+    CARTAO_DEBITO: PaymentMethod.CARTAO_DEBITO,
+    CARTEIRA_DIGITAL: PaymentMethod.CARTEIRA,
+    DINHEIRO: PaymentMethod.DINHEIRO,
+  };
+
+  async reconcileForFinalizedRide(args: {
+    rideId: string; tenantId: string; passengerId: string; driverId?: string | null;
+    metodo?: string | null; valorTotal: number; valorMotorista: number; comissaoPlataforma: number;
+  }): Promise<void> {
+    const method = PaymentsService.METODO_MAP[args.metodo ?? ''] ?? PaymentMethod.DINHEIRO;
+    const amount = Number(args.valorTotal.toFixed(2));
+    const driverAmount = Number(args.valorMotorista.toFixed(2));
+    const platformFee = Number(args.comissaoPlataforma.toFixed(2));
+
+    const existing = await this.repo.findOne({ where: { rideId: args.rideId } });
+    if (existing) {
+      if (existing.status === PaymentStatus.ESTORNADO || existing.status === PaymentStatus.CANCELADO) return;
+      await this.repo.update(existing.id, {
+        amount, driverAmount, platformFee,
+        driverId: existing.driverId ?? args.driverId ?? null,
+        status: PaymentStatus.APROVADO,
+      });
+      return;
+    }
+    await this.repo.save(this.repo.create({
+      rideId: args.rideId, tenantId: args.tenantId, passengerId: args.passengerId,
+      driverId: args.driverId ?? null,
+      amount, driverAmount, platformFee, method, status: PaymentStatus.APROVADO,
+    }));
+  }
+
   async findOne(id: string): Promise<Payment> {
     const payment = await this.repo.findOne({ where: { id } });
     if (!payment) throw new NotFoundException('Pagamento não encontrado');
@@ -322,37 +415,44 @@ export class PaymentsService {
 
   // P7 (hardening): estorno é operação financeira crítica (doc/SECURITY.md
   // §19) — exige step-up de MFA além do RBAC comum já aplicado pelo guard.
+  //
+  // Certificação de produção (Financeiro — fechamento Go-Live): refund()
+  // fazia findOne() → checagem de status em memória → chamada ao gateway →
+  // update() em passos separados — o mesmo TOCTOU que WithdrawalsService já
+  // corrige com claimTransicao(), nunca replicado aqui. Duplo clique ou um
+  // retry de rede na mesma requisição de estorno passavam os DOIS pela
+  // checagem de status (ambos liam APROVADO antes de qualquer um escrever) e
+  // chamavam adapter.refund() no gateway externo DUAS VEZES — dinheiro real
+  // saindo da conta da plataforma duas vezes, mesmo a reversão da liquidação
+  // interna (reverseSettlement) já sendo idempotente por referenceId. UPDATE
+  // condicional reivindica a transição atomicamente ANTES de tocar no
+  // gateway — só a requisição que ganha a corrida chega a chamar o adapter.
   async refund(id: string, reason: string, userId?: string, mfaCode?: string, ip?: string): Promise<Payment> {
     await assertMfaStepUp(this.mfaService, userId, mfaCode);
     const payment = await this.findOne(id);
-    if (payment.status !== PaymentStatus.APROVADO) {
+
+    const claim = await this.repo.update(
+      { id, status: PaymentStatus.APROVADO } as any,
+      { status: PaymentStatus.ESTORNADO, refundReason: reason },
+    );
+    if (!claim.affected) {
       throw new BadRequestException('Apenas pagamentos aprovados podem ser estornados');
     }
+
     if (payment.externalId) {
       const { adapter, credentials } = await this.resolverGatewayDoPagamento(payment);
-      await adapter.refund(credentials, payment.externalId);
+      try {
+        await adapter.refund(credentials, payment.externalId);
+      } catch (err) {
+        // O estorno no gateway não aconteceu de fato — desfaz o claim pra
+        // permitir uma nova tentativa, em vez de deixar o pagamento preso em
+        // ESTORNADO sem o dinheiro ter realmente voltado.
+        await this.repo.update(id, { status: PaymentStatus.APROVADO });
+        throw err;
+      }
     }
-    await this.repo.update(id, { status: PaymentStatus.ESTORNADO, refundReason: reason });
 
-    // RN-FIN-011 (FINANCIAL_RULES.md §11): todo estorno gera movimento
-    // financeiro real — reverte exatamente o que a liquidação creditou (e só
-    // isso: reverseSettlement é no-op se nunca houve crédito pra este pagamento).
-    await this.walletsService.reverseSettlement({
-      ownerId: payment.tenantId,
-      tenantId: payment.tenantId,
-      amount: Number(payment.platformFee),
-      referenceId: payment.id,
-      description: `Estorno — corrida ${payment.rideId} (${reason})`,
-    });
-    if (payment.driverId) {
-      await this.walletsService.reverseSettlement({
-        ownerId: payment.driverId,
-        tenantId: payment.tenantId,
-        amount: Number(payment.driverAmount),
-        referenceId: payment.id,
-        description: `Estorno — corrida ${payment.rideId} (${reason})`,
-      });
-    }
+    await this.reverterLiquidacaoDoPagamento(payment, reason);
 
     // RN-BD-003: auditoria de estorno financeiro. P7 (hardening —
     // certificação nacional): userId agora é quem de fato executou o estorno
@@ -373,6 +473,49 @@ export class PaymentsService {
     });
     this.metricsService.recordPaymentOperation('refund', 'sucesso');
     return this.findOne(id);
+  }
+
+  // TD-M01 (Remediação Go-Live): reversão financeira da liquidação de uma
+  // corrida estornada — reverte o repasse do motorista, a retenção da franquia
+  // e o cashback do passageiro. A liquidação usa `referenceId = corrida.id`
+  // (NÃO payment.id — são UUIDs distintos); antes, `refund()` procurava por
+  // payment.id, nunca achava o crédito e o estorno era um no-op silencioso.
+  // Idempotente (reverseSettlement é no-op se já houve ESTORNO). Compartilhado
+  // por refund() (admin, com MFA) e pelo webhook de chargeback/estorno.
+  private async reverterLiquidacaoDoPagamento(payment: Payment, reason: string): Promise<void> {
+    const refRide = payment.rideId ?? payment.id;
+    await this.walletsService.reverseSettlement({
+      ownerId: payment.tenantId, tenantId: payment.tenantId,
+      amount: Number(payment.platformFee), referenceId: refRide,
+      description: `Estorno retenção — corrida ${payment.rideId} (${reason})`,
+    });
+    if (payment.driverId) {
+      await this.walletsService.reverseSettlement({
+        ownerId: payment.driverId, tenantId: payment.tenantId,
+        amount: Number(payment.driverAmount), referenceId: refRide,
+        description: `Estorno repasse — corrida ${payment.rideId} (${reason})`,
+      });
+    }
+    if (payment.passengerId && payment.rideId) {
+      await this.walletsService.reverseSettlement({
+        ownerId: payment.passengerId, tenantId: payment.tenantId,
+        referenceId: payment.rideId, creditType: TransactionType.CASHBACK,
+        description: `Estorno cashback — corrida ${payment.rideId} (${reason})`,
+      });
+    }
+  }
+
+  // Chamado pelo WebhooksService quando o gateway reporta REFUNDED/chargeback.
+  // Sem MFA (é sistema, não um admin) e sem chamar o gateway de novo (o estorno
+  // já aconteceu do lado do provedor). Idempotente.
+  async reverterLiquidacaoPorWebhook(paymentId: string, reason: string): Promise<void> {
+    const payment = await this.repo.findOne({ where: { id: paymentId } });
+    if (!payment) return;
+    await this.reverterLiquidacaoDoPagamento(payment, reason);
+    void this.auditLogsService.log({
+      tenantId: payment.tenantId, action: 'PAYMENT_REFUND_SETTLEMENT_REVERSED',
+      resource: 'payments', resourceId: paymentId, metadata: { reason, origem: 'webhook' },
+    });
   }
 
   async getStats(tenantId?: string) {

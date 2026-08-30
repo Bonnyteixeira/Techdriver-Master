@@ -10,6 +10,7 @@ const allowGuard = { canActivate: () => true };
 const mockRatingsService = {
   create: jest.fn(),
   findAll: jest.fn(),
+  findAllScoped: jest.fn(),
   getAverageForUser: jest.fn(),
 };
 
@@ -43,12 +44,15 @@ describe('RatingsController', () => {
   });
 
   describe('findAll', () => {
-    it('repassa todos os filtros (incluindo rideId) e paginação numérica', async () => {
-      mockRatingsService.findAll.mockResolvedValue({ data: [{ id: 'rt1' }], total: 1 });
+    it('repassa filtros e requester ao findAllScoped', async () => {
+      mockRatingsService.findAllScoped.mockResolvedValue({ data: [{ id: 'rt1' }], total: 1 });
+      const admin = { sub: 'u1', role: 'MASTER_ADMIN', tenantId: null } as any;
 
-      const result = await controller.findAll('t1', RatingTarget.DRIVER, 'm1', 'ride-1', 2 as any, 10 as any);
+      const result = await controller.findAll(admin, 't1', RatingTarget.DRIVER, 'm1', 'ride-1', 2 as any, 10 as any);
 
-      expect(mockRatingsService.findAll).toHaveBeenCalledWith('t1', RatingTarget.DRIVER, 'm1', 'ride-1', 2, 10);
+      expect(mockRatingsService.findAllScoped).toHaveBeenCalledWith(admin, {
+        tenantId: 't1', target: RatingTarget.DRIVER, toUserId: 'm1', rideId: 'ride-1', page: 2, limit: 10,
+      });
       expect(result).toEqual({ success: true, data: [{ id: 'rt1' }], total: 1 });
     });
   });

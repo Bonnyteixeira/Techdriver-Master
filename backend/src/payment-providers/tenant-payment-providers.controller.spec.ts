@@ -44,16 +44,18 @@ describe('TenantPaymentProvidersController', () => {
     expect(result.success).toBe(true);
   });
 
-  it('testar() delega ao service', async () => {
+  it('testar() delega ao service com o usuário autenticado', async () => {
     mockSvc.testar.mockResolvedValue({ id: 'tpp-1', status: 'ATIVO' });
-    const result = await controller.testar('tpp-1');
-    expect(mockSvc.testar).toHaveBeenCalledWith('tpp-1');
+    const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
+    const result = await controller.testar('tpp-1', user as any);
+    expect(mockSvc.testar).toHaveBeenCalledWith('tpp-1', user);
     expect(result.success).toBe(true);
   });
 
-  it('remove() delega ao service', async () => {
-    const result = await controller.remove('tpp-1', 'u1');
-    expect(mockSvc.remove).toHaveBeenCalledWith('tpp-1', 'u1');
+  it('remove() delega ao service com o usuário autenticado', async () => {
+    const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
+    const result = await controller.remove('tpp-1', user as any);
+    expect(mockSvc.remove).toHaveBeenCalledWith('tpp-1', user);
     expect(result).toEqual({ success: true, message: 'Gateway removido' });
   });
 });

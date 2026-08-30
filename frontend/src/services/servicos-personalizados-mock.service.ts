@@ -19,7 +19,10 @@ export type TipoPreco = "FIXO" | "PERCENTUAL" | "KM" | "MINUTO" | "FAIXA" | "DIN
 export type ModoDistribuicao = "PERCENTUAL" | "FIXO" | "HIBRIDO";
 export type NivelGeografico = "ESTADO" | "CIDADE" | "BAIRRO";
 export type VeiculoTipo = "SEDAN" | "SUV" | "MINIVAN" | "UTILITARIO" | "MOTO" | "COMPACTO";
-export type CategoriaCorrida = "ECONOMICA" | "EXECUTIVA" | "BLACK" | "PREMIUM" | "MOTO";
+// CAT-01: compatibilidade de serviço × categoria de corrida usa o ID real da
+// ServiceCategory do tenant (service_categories), nunca um enum fixo. O tipo
+// abaixo é um alias de `string` mantido só pra não renomear em 12 telas.
+export type CategoriaCorrida = string;
 
 export interface UploadFotosConfig { exigir: boolean; minimo: number; maximo: number; formatos: string; tamanhoMaxMb: number; }
 export interface AprovacaoConfig { exigir: boolean; responsavel: string; prazoHoras: number; notificar: boolean; }
@@ -193,7 +196,7 @@ export const TEMPLATES: TemplateServico[] = [
   { chave: "cadeirinha", nome: "Cadeirinha Infantil", descricao: "Veículo equipado com cadeirinha para crianças.", icone: "Baby", cor: "#EC4899", categoriaNome: "Conforto", precoSugerido: 7,
     aplicar: (b) => ({ ...b, nome: "Cadeirinha Infantil", icone: "Baby", cor: "#EC4899", precificacao: { ...precificacaoPadrao(), tipo: "FIXO", valor: 7 }, regras: { ...regrasPadrao(), exigirConfirmacaoMotorista: true } }) },
   { chave: "executivo", nome: "Veículo Executivo", descricao: "Experiência premium com veículo executivo.", icone: "Crown", cor: "#0055FF", categoriaNome: "Premium", precoSugerido: 15,
-    aplicar: (b) => ({ ...b, nome: "Veículo Executivo", icone: "Crown", cor: "#0055FF", precificacao: { ...precificacaoPadrao(), tipo: "PERCENTUAL", valor: 20 }, compatibilidade: { ...compatibilidadePadrao(), categoriasPermitidas: ["EXECUTIVA", "BLACK", "PREMIUM"], avaliacaoMinima: 4.8 } }) },
+    aplicar: (b) => ({ ...b, nome: "Veículo Executivo", icone: "Crown", cor: "#0055FF", precificacao: { ...precificacaoPadrao(), tipo: "PERCENTUAL", valor: 20 }, compatibilidade: { ...compatibilidadePadrao(), avaliacaoMinima: 4.8 } }) },
   { chave: "pcd", nome: "Veículo Adaptado PCD", descricao: "Veículo adaptado para pessoas com deficiência.", icone: "Accessibility", cor: "#06B6D4", categoriaNome: "Acessibilidade", precoSugerido: 0,
     aplicar: (b) => ({ ...b, nome: "Veículo Adaptado PCD", icone: "Accessibility", cor: "#06B6D4", precificacao: precificacaoPadrao(), compatibilidade: { ...compatibilidadePadrao(), veiculosPermitidos: ["MINIVAN", "UTILITARIO"], documentacaoObrigatoria: true } }) },
   { chave: "bicicleta", nome: "Transporte de Bicicletas", descricao: "Suporte para transporte de bicicletas.", icone: "Bike", cor: "#84CC16", categoriaNome: "Serviços", precoSugerido: 9,
@@ -378,6 +381,4 @@ export const LABEL_ACAO: Record<AcaoAuditoria, string> = {
   ALTERACAO_REGRAS: "Alteração de Regras", ALTERACAO_DISTRIBUICAO: "Alteração de Distribuição",
 };
 export const VEICULOS_TIPO: VeiculoTipo[] = ["SEDAN", "SUV", "MINIVAN", "UTILITARIO", "MOTO", "COMPACTO"];
-export const CATEGORIAS_CORRIDA: CategoriaCorrida[] = ["ECONOMICA", "EXECUTIVA", "BLACK", "PREMIUM", "MOTO"];
 export const LABEL_VEICULO: Record<VeiculoTipo, string> = { SEDAN: "Sedan", SUV: "SUV", MINIVAN: "Minivan", UTILITARIO: "Utilitário", MOTO: "Moto", COMPACTO: "Compacto" };
-export const LABEL_CATEGORIA_CORRIDA: Record<CategoriaCorrida, string> = { ECONOMICA: "Econômica", EXECUTIVA: "Executiva", BLACK: "Black", PREMIUM: "Premium", MOTO: "Moto" };

@@ -7,9 +7,10 @@ export class ChangePasswordDto {
   @IsNotEmpty()
   currentPassword: string;
 
-  @ApiProperty({ minLength: 8 })
+  // TD-M04: política unificada (create=12, agora change/reset=12 também).
+  @ApiProperty({ minLength: 12 })
   @IsString()
-  @MinLength(8, { message: 'Nova senha deve ter ao menos 8 caracteres' })
+  @MinLength(12, { message: 'Nova senha deve ter no mínimo 12 caracteres' })
   @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])/, {
     message: 'Nova senha deve conter maiúscula, minúscula, número e símbolo',
   })

@@ -1,11 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Location } from './entities/location.entity';
 import { UpdateLocationDto } from './dto/update-location.dto';
 import { MapsService, RouteResult } from './maps.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 import { haversineKm } from '../common/utils/haversine.util';
 import { RideEventsService } from '../ride-events/ride-events.service';
 
@@ -16,6 +18,7 @@ const ARRIVAL_ZONE_KM = 0.1; // 100m
 const READY_FOR_ARRIVAL_KM = 0.05; // 50m
 
 export interface RequestingUser {
+  sub?: string;
   role: Role;
   tenantId?: string | null;
 }
@@ -23,7 +26,9 @@ export interface RequestingUser {
 // Não-master é sempre restrito ao próprio tenant — ignora tenantId da query quando
 // vier de fora (mesmo padrão de wallets/corridas: MASTER_ADMIN/SUPER_ADMIN bypass global).
 function scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
-  return MASTER_ROLES.includes(requester.role) ? tenantId : (requester.tenantId ?? undefined);
+  // TD-M03: fail-CLOSED — franquia sem tenant vinculado → 403 (segurança
+  // física: estas leituras expõem GPS de motoristas em tempo real).
+  return resolveTenantScope(requester, tenantId, { adminRoles: MASTER_ROLES });
 }
 
 @Injectable()
@@ -33,19 +38,54 @@ export class TrackingService {
     private readonly repo: Repository<Location>,
     @InjectRepository(Corrida)
     private readonly corridasRepository: Repository<Corrida>,
+    @InjectRepository(Motorista)
+    private readonly motoristasRepository: Repository<Motorista>,
     private readonly mapsService: MapsService,
     private readonly rideEventsService: RideEventsService,
   ) {}
 
-  async updateLocation(dto: UpdateLocationDto): Promise<Location> {
-    const location = this.repo.create({ ...dto, recordedAt: new Date(dto.recordedAt) });
+  // Hardening M-08 (CRÍTICO): driverId/tenantId do corpo NUNCA são autoritativos.
+  // Pra um DRIVER, o motorista é resolvido pelo JWT — e o ping é sempre gravado
+  // com o id/tenant reais dele. Antes, um DRIVER gravava ping GPS com driverId
+  // e tenantId arbitrários (spoof de posição de concorrente + escrita
+  // cross-tenant + disparo de transições em corridas alheias), confirmado ao vivo.
+  // Pra MASTER/SUPER (uso administrativo/simulação), o driverId do corpo é
+  // aceito, mas o tenant vem sempre do cadastro real do motorista, não do corpo.
+  async updateLocation(dto: UpdateLocationDto, requester?: RequestingUser): Promise<Location> {
+    let rideId = dto.rideId;
+    let driverId: string;
+    let tenantId: string;
+
+    if (!requester || !MASTER_ROLES.includes(requester.role)) {
+      if (!requester?.sub) throw new ForbiddenException('Sessão inválida');
+      const motorista = await this.motoristasRepository.findOne({ where: { userId: requester.sub } });
+      if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+      driverId = motorista.id;
+      tenantId = motorista.tenantId;
+      // rideId só é aceito se a corrida for realmente deste motorista.
+      if (rideId) {
+        const corrida = await this.corridasRepository.findOne({ where: { id: rideId } });
+        if (!corrida || corrida.motoristaId !== driverId) rideId = undefined;
+      }
+    } else {
+      const motorista = await this.motoristasRepository.findOne({ where: { id: dto.driverId } });
+      if (!motorista) throw new NotFoundException('Motorista não encontrado');
+      driverId = motorista.id;
+      tenantId = motorista.tenantId; // tenant real, nunca o do corpo
+    }
+
+    const location = this.repo.create({
+      ...dto, driverId, tenantId, rideId, recordedAt: new Date(dto.recordedAt),
+    });
     const saved = await this.repo.save(location);
     // Aguardado (não fire-and-forget) pra ficar determinístico — mas erro
     // aqui nunca derruba o ping de localização em si (mesma filosofia de
     // "falha isolada não derruba" já usada nos pollings do app mobile).
-    await this.detectarZonaDeChegada(dto.driverId, dto.latitude, dto.longitude).catch(() => {});
-    await this.detectarZonaDeParada(dto.driverId, dto.latitude, dto.longitude).catch(() => {});
-    await this.detectarZonaDeDestino(dto.driverId, dto.latitude, dto.longitude).catch(() => {});
+    // As detecções de zona buscam a corrida por motoristaId = driverId (o id
+    // real resolvido acima) — um motorista só consegue mover a PRÓPRIA corrida.
+    await this.detectarZonaDeChegada(driverId, dto.latitude, dto.longitude).catch(() => {});
+    await this.detectarZonaDeParada(driverId, dto.latitude, dto.longitude).catch(() => {});
+    await this.detectarZonaDeDestino(driverId, dto.latitude, dto.longitude).catch(() => {});
     return saved;
   }
 
@@ -175,6 +215,10 @@ export class TrackingService {
       .addSelect('l.latitude', 'lat')
       .addSelect('l.longitude', 'lng')
       .addSelect('l.recorded_at', 'recordedAt')
+      // "Online" = motorista ATIVO com ping válido nos últimos 5 min. Sem o
+      // INNER JOIN, motorista suspenso/bloqueado com o app aberto contava como
+      // online no Dashboard (regra de negócio: online = ativo + sessão válida).
+      .innerJoin('motoristas', 'm', "m.id = l.driver_id AND m.status = 'ATIVO' AND m.deleted_at IS NULL")
       .where('l.recorded_at >= :cutoff', { cutoff })
       .orderBy('l.driver_id')
       .addOrderBy('l.recorded_at', 'DESC');

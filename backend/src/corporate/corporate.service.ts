@@ -11,6 +11,7 @@ import { CorporateRide, CorporateRideStatus } from './entities/corporate-ride.en
 import { CorporateInvoice, CorporateInvoiceStatus } from './entities/corporate-invoice.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 
 export interface RequestingUser {
   sub?: string;
@@ -25,6 +26,14 @@ function assertTenantAccess(resourceTenantId: string | null | undefined, request
   if ((resourceTenantId ?? null) !== (requester.tenantId ?? null)) {
     throw new ForbiddenException('Acesso negado a recurso de outro tenant');
   }
+}
+
+// TD-A07 (Remediação Go-Live): antes, as listagens GET recebiam tenantId cru
+// (if (tenantId) …) — um TENANT_ADMIN sem ?tenantId enxergava CPF/CNPJ/
+// contratos/faturas de TODA a rede. Agora fail-closed: franquia travada no
+// próprio tenant, Matriz escolhe via ?tenantId=.
+function scopeLeitura(requester: RequestingUser, tenantIdParam?: string): string | undefined {
+  return resolveTenantScope(requester, tenantIdParam, { adminRoles: ADMIN_ROLES });
 }
 
 // Para criação via POST /:tenantId — não-master não pode criar em tenant alheio.
@@ -53,9 +62,10 @@ export class CorporateService {
 
   // ─── Empresas ───────────────────────────────────────────────────────────
 
-  async listCompanies(tenantId?: string): Promise<CorporateCompany[]> {
+  async listCompanies(requester: RequestingUser, tenantId?: string): Promise<CorporateCompany[]> {
     const q = this.companyRepo.createQueryBuilder('c').orderBy('c.created_at', 'DESC');
-    if (tenantId) q.where('c.tenant_id = :tenantId', { tenantId });
+    const escopo = scopeLeitura(requester, tenantId);
+    if (escopo) q.where('c.tenant_id = :tenantId', { tenantId: escopo });
     return q.getMany();
   }
 
@@ -105,9 +115,10 @@ export class CorporateService {
 
   // ─── Contratos ──────────────────────────────────────────────────────────
 
-  async listContracts(tenantId?: string): Promise<(CorporateContract & { empresaNome: string })[]> {
+  async listContracts(requester: RequestingUser, tenantId?: string): Promise<(CorporateContract & { empresaNome: string })[]> {
     const q = this.contractRepo.createQueryBuilder('ct').orderBy('ct.created_at', 'DESC');
-    if (tenantId) q.where('ct.tenant_id = :tenantId', { tenantId });
+    const escopo = scopeLeitura(requester, tenantId);
+    if (escopo) q.where('ct.tenant_id = :tenantId', { tenantId: escopo });
     const rows = await q.getMany();
     const nomes = await this.companyNameMap([...new Set(rows.map((r) => r.empresaId))]);
     return rows.map((r) => ({ ...r, empresaNome: nomes.get(r.empresaId) ?? '—' }));
@@ -139,9 +150,10 @@ export class CorporateService {
 
   // ─── Centros de Custo ───────────────────────────────────────────────────
 
-  async listCostCenters(tenantId?: string): Promise<(CorporateCostCenter & { empresaNome: string })[]> {
+  async listCostCenters(requester: RequestingUser, tenantId?: string): Promise<(CorporateCostCenter & { empresaNome: string })[]> {
     const q = this.costCenterRepo.createQueryBuilder('cc').orderBy('cc.created_at', 'DESC');
-    if (tenantId) q.where('cc.tenant_id = :tenantId', { tenantId });
+    const escopo = scopeLeitura(requester, tenantId);
+    if (escopo) q.where('cc.tenant_id = :tenantId', { tenantId: escopo });
     const rows = await q.getMany();
     const nomes = await this.companyNameMap([...new Set(rows.map((r) => r.empresaId))]);
     return rows.map((r) => ({ ...r, empresaNome: nomes.get(r.empresaId) ?? '—' }));
@@ -173,9 +185,10 @@ export class CorporateService {
 
   // ─── Funcionários ───────────────────────────────────────────────────────
 
-  async listEmployees(tenantId?: string): Promise<(CorporateEmployee & { empresaNome: string; centroCustoNome: string | null })[]> {
+  async listEmployees(requester: RequestingUser, tenantId?: string): Promise<(CorporateEmployee & { empresaNome: string; centroCustoNome: string | null })[]> {
     const q = this.employeeRepo.createQueryBuilder('f').orderBy('f.created_at', 'DESC');
-    if (tenantId) q.where('f.tenant_id = :tenantId', { tenantId });
+    const escopo = scopeLeitura(requester, tenantId);
+    if (escopo) q.where('f.tenant_id = :tenantId', { tenantId: escopo });
     const rows = await q.getMany();
     const [empresas, centros] = await Promise.all([
       this.companyNameMap([...new Set(rows.map((r) => r.empresaId))]),
@@ -228,9 +241,10 @@ export class CorporateService {
 
   // ─── Solicitações ───────────────────────────────────────────────────────
 
-  async listRequests(tenantId?: string): Promise<(CorporateRideRequest & { empresaNome: string; funcionarioNome: string })[]> {
+  async listRequests(requester: RequestingUser, tenantId?: string): Promise<(CorporateRideRequest & { empresaNome: string; funcionarioNome: string })[]> {
     const q = this.requestRepo.createQueryBuilder('s').orderBy('s.created_at', 'DESC');
-    if (tenantId) q.where('s.tenant_id = :tenantId', { tenantId });
+    const escopo = scopeLeitura(requester, tenantId);
+    if (escopo) q.where('s.tenant_id = :tenantId', { tenantId: escopo });
     const rows = await q.getMany();
     const [empresas, funcs] = await Promise.all([
       this.companyNameMap([...new Set(rows.map((r) => r.empresaId))]),
@@ -257,9 +271,10 @@ export class CorporateService {
 
   // ─── Corridas Corporativas ──────────────────────────────────────────────
 
-  async listRides(tenantId?: string): Promise<(CorporateRide & { empresaNome: string; funcionarioNome: string; centroCustoNome: string | null })[]> {
+  async listRides(requester: RequestingUser, tenantId?: string): Promise<(CorporateRide & { empresaNome: string; funcionarioNome: string; centroCustoNome: string | null })[]> {
     const q = this.rideRepo.createQueryBuilder('r').orderBy('r.created_at', 'DESC');
-    if (tenantId) q.where('r.tenant_id = :tenantId', { tenantId });
+    const escopo = scopeLeitura(requester, tenantId);
+    if (escopo) q.where('r.tenant_id = :tenantId', { tenantId: escopo });
     const rows = await q.getMany();
     const [empresas, funcs, centros] = await Promise.all([
       this.companyNameMap([...new Set(rows.map((r) => r.empresaId))]),
@@ -290,9 +305,10 @@ export class CorporateService {
 
   // ─── Faturamento ────────────────────────────────────────────────────────
 
-  async listInvoices(tenantId?: string): Promise<(CorporateInvoice & { empresaNome: string })[]> {
+  async listInvoices(requester: RequestingUser, tenantId?: string): Promise<(CorporateInvoice & { empresaNome: string })[]> {
     const q = this.invoiceRepo.createQueryBuilder('inv').orderBy('inv.created_at', 'DESC');
-    if (tenantId) q.where('inv.tenant_id = :tenantId', { tenantId });
+    const escopo = scopeLeitura(requester, tenantId);
+    if (escopo) q.where('inv.tenant_id = :tenantId', { tenantId: escopo });
     const rows = await q.getMany();
     const nomes = await this.companyNameMap([...new Set(rows.map((r) => r.empresaId))]);
     return rows.map((r) => ({ ...r, empresaNome: nomes.get(r.empresaId) ?? '—' }));

@@ -124,5 +124,42 @@ describe('BrandingService — doc/8 White Label', () => {
       expect(mockRepo.update).toHaveBeenCalledWith('tenant-A', expect.any(Object));
       expect(mockRepo.update).not.toHaveBeenCalledWith('tenant-B', expect.any(Object));
     });
+
+    // Auditoria Minha Marca — MM-06: o log agora carrega o diff.
+    it('registra no AuditLog o diff (campo, de → para) dos campos que mudaram', async () => {
+      mockRepo.findOne
+        .mockResolvedValueOnce(makeTenant({ appName: 'Antigo', primaryColor: '#0055FF' }))
+        .mockResolvedValueOnce(makeTenant({ appName: 'Novo', primaryColor: '#FF0000' }));
+
+      await service.update('tenant-1', 'user-1', { appName: 'Novo', primaryColor: '#FF0000', secondaryColor: '#111111' });
+      await new Promise(setImmediate);
+
+      const call = mockAudit.log.mock.calls[0][0];
+      expect(call.metadata.camposAlterados.sort()).toEqual(['appName', 'primaryColor']); // secondaryColor não mudou
+      expect(call.metadata.diff.appName).toEqual({ de: 'Antigo', para: 'Novo' });
+      expect(call.metadata.diff.primaryColor).toEqual({ de: '#0055FF', para: '#FF0000' });
+    });
+
+    it('MM-06 — só grava as colunas de branding (whitelist do serviço), nunca campos fora do conjunto', async () => {
+      mockRepo.findOne
+        .mockResolvedValueOnce(makeTenant())
+        .mockResolvedValueOnce(makeTenant());
+
+      await service.update('tenant-1', 'user-1', { status: 'BLOQUEADO', slug: 'roubado', primaryColor: '#123456' } as any);
+
+      const patch = mockRepo.update.mock.calls[0][1];
+      expect(patch).toEqual({ primaryColor: '#123456' });
+      expect(patch).not.toHaveProperty('status');
+      expect(patch).not.toHaveProperty('slug');
+    });
+
+    it('dto vazio (nenhum campo) não dispara UPDATE no banco', async () => {
+      mockRepo.findOne
+        .mockResolvedValueOnce(makeTenant())
+        .mockResolvedValueOnce(makeTenant());
+
+      await service.update('tenant-1', 'user-1', {});
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
   });
 });

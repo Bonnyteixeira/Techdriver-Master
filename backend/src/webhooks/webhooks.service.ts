@@ -26,6 +26,29 @@ export interface AsaasWebhookPayload {
 export class WebhooksService {
   private readonly logger = new Logger(WebhooksService.name);
 
+  // Certificação de produção (Financeiro — fechamento Go-Live, FASE 19,
+  // achado real): tanto handleAsaas() quanto handleProvider() só checavam
+  // "o status do webhook é diferente do atual?" — sem validar se a transição
+  // é uma progressão pra FRENTE. Gateways reentregam webhooks fora de ordem
+  // (retry de rede, fila do próprio provedor) — um evento antigo (ex.:
+  // OVERDUE/PENDING) chegando DEPOIS de um evento mais recente já processado
+  // (ex.: REFUNDED) regredia o pagamento de volta pra PENDENTE/APROVADO.
+  // Consequência real: `iniciarDespachoSeAprovado()` disparava de novo pra
+  // uma corrida já cancelada/estornada, e o pagamento aparecia como
+  // "aprovado" em relatórios depois de já ter sido estornado. Estado
+  // terminal (ESTORNADO/CANCELADO/RECUSADO) nunca regride; APROVADO só avança
+  // pra ESTORNADO (a única transição legítima depois da aprovação).
+  private static readonly TERMINAL_STATUSES = new Set<PaymentStatus>([
+    PaymentStatus.ESTORNADO, PaymentStatus.CANCELADO, PaymentStatus.RECUSADO,
+  ]);
+
+  private isTransicaoValida(atual: PaymentStatus, novo: PaymentStatus): boolean {
+    if (atual === novo) return false;
+    if (WebhooksService.TERMINAL_STATUSES.has(atual)) return false;
+    if (atual === PaymentStatus.APROVADO) return novo === PaymentStatus.ESTORNADO;
+    return true;
+  }
+
   constructor(
     @InjectRepository(Payment)
     private readonly paymentRepo: Repository<Payment>,
@@ -83,7 +106,7 @@ export class WebhooksService {
     };
 
     const newStatus = statusMap[status];
-    if (newStatus && newStatus !== payment.status) {
+    if (newStatus && this.isTransicaoValida(payment.status, newStatus)) {
       await this.paymentRepo.update(payment.id, { status: newStatus });
       this.logger.log(`Pagamento ${payment.id} → ${newStatus}`);
       // Financial Settlement Engine: webhook é o único jeito de um PIX/boleto
@@ -98,6 +121,15 @@ export class WebhooksService {
         // No-op se não for uma corrida aguardando pagamento (idempotente).
         await this.corridasService.iniciarDespachoSeAprovado(payment.rideId);
       }
+      // TD-M01: estorno/chargeback vindo do gateway também precisa reverter a
+      // liquidação (repasse motorista/franquia + cashback do passageiro) — antes
+      // o webhook só trocava o status e o dinheiro ficava creditado.
+      if (newStatus === PaymentStatus.ESTORNADO) {
+        await this.paymentsService.reverterLiquidacaoPorWebhook(payment.id, 'Estorno/chargeback (webhook Asaas)')
+          .catch((err) => this.logger.error(`Falha ao reverter liquidação do pagamento ${payment.id} (webhook de estorno): ${err.message}`));
+      }
+    } else if (newStatus && newStatus !== payment.status) {
+      this.logger.warn(`Webhook Asaas fora de ordem ignorado: pagamento ${payment.id} está em ${payment.status}, evento pedia ${newStatus} — regressão de estado terminal/aprovado rejeitada.`);
     }
   }
 
@@ -113,11 +145,27 @@ export class WebhooksService {
     return this.tentarConciliarWalletTopupPorId(externalReference, asaasId);
   }
 
-  private async tentarConciliarWalletTopupPorId(externalReference: string | undefined, externalId: string): Promise<boolean> {
+  // Certificação de produção (achado CRÍTICO real — Fase 12, dependência
+  // cruzada com WalletsService): `expectedTenantId` (o tenant DONO do gateway
+  // que efetivamente recebeu este webhook, resolvido por
+  // tenantPaymentProviderId — nunca informado pelo payload) trava a recarga
+  // reconciliada ao MESMO tenant do gateway. Sem isso, uma franquia com seu
+  // próprio gateway configurado (credenciais e assinatura genuinamente suas)
+  // conseguia forjar um webhook com `externalReference` apontando pra uma
+  // recarga PENDENTE de OUTRO tenant e confirmá-la — creditando saldo real na
+  // carteira do passageiro de outra franquia sem nenhum dinheiro de verdade
+  // ter passado pelo gateway daquele tenant.
+  private async tentarConciliarWalletTopupPorId(
+    externalReference: string | undefined, externalId: string, expectedTenantId?: string | null,
+  ): Promise<boolean> {
     const topup = externalReference
       ? await this.walletsService.findTopupByExternalReference(externalReference)
       : await this.walletsService.findTopupByExternalId(externalId);
     if (!topup) return false;
+    if (expectedTenantId && topup.tenantId !== expectedTenantId) {
+      this.logger.warn(`Webhook tentou confirmar recarga ${topup.id} (tenant ${topup.tenantId}) via gateway de outro tenant (${expectedTenantId}) — rejeitado.`);
+      return false;
+    }
     await this.walletsService.confirmarRecargaPix(topup.id);
     this.logger.log(`Recarga de carteira ${topup.id} confirmada via webhook`);
     return true;
@@ -162,18 +210,41 @@ export class WebhooksService {
 
     if (!payment) {
       const conciliou = result.status === 'APROVADO'
-        && await this.tentarConciliarWalletTopupPorId(result.externalReference, result.externalId);
+        && await this.tentarConciliarWalletTopupPorId(result.externalReference, result.externalId, provider.tenantId);
       if (!conciliou) this.logger.warn(`Pagamento não encontrado para o callback do gateway ${provider.fornecedor} (${provider.nome}) — external id ${result.externalId}`);
       return;
     }
 
-    if (result.status !== payment.status) {
-      await this.paymentRepo.update(payment.id, { status: result.status as PaymentStatus });
-      this.logger.log(`Pagamento ${payment.id} → ${result.status} (via ${provider.fornecedor})`);
-      if (result.status === PaymentStatus.APROVADO) {
+    // Certificação de produção (achado CRÍTICO real): a assinatura só prova
+    // que o webhook veio de UM gateway configurado na plataforma — nunca que
+    // o pagamento referenciado no payload pertence AO TENANT DONO desse
+    // gateway. Sem esta checagem, uma franquia com seu próprio gateway
+    // (credenciais/assinatura genuinamente suas) forjava um webhook válido
+    // apontando `externalReference` pra um Payment PENDENTE de OUTRO tenant e
+    // o marcava APROVADO — creditava carteiras de outra franquia e
+    // despachava a corrida de outro tenant sem pagamento real algum.
+    // `provider.tenantId` null = gateway compartilhado/default da Matriz
+    // (serve vários tenants por desenho — não restringe).
+    if (provider.tenantId && payment.tenantId !== provider.tenantId) {
+      this.logger.warn(`Webhook do gateway ${provider.fornecedor} (tenant_payment_provider ${tenantPaymentProviderId}, tenant ${provider.tenantId}) tentou atualizar pagamento ${payment.id} de outro tenant (${payment.tenantId}) — rejeitado.`);
+      throw new UnauthorizedException('Pagamento não pertence a este gateway/tenant');
+    }
+
+    const novoStatus = result.status as PaymentStatus;
+    if (this.isTransicaoValida(payment.status, novoStatus)) {
+      await this.paymentRepo.update(payment.id, { status: novoStatus });
+      this.logger.log(`Pagamento ${payment.id} → ${novoStatus} (via ${provider.fornecedor})`);
+      if (novoStatus === PaymentStatus.APROVADO) {
         await this.paymentsService.settleIfApproved(payment.id);
         await this.corridasService.iniciarDespachoSeAprovado(payment.rideId);
       }
+      // TD-M01: estorno/chargeback do gateway reverte a liquidação da corrida.
+      if (novoStatus === PaymentStatus.ESTORNADO) {
+        await this.paymentsService.reverterLiquidacaoPorWebhook(payment.id, `Estorno/chargeback (webhook ${provider.fornecedor})`)
+          .catch((err) => this.logger.error(`Falha ao reverter liquidação do pagamento ${payment.id} (webhook de estorno): ${err.message}`));
+      }
+    } else if (novoStatus !== payment.status) {
+      this.logger.warn(`Webhook do gateway ${provider.fornecedor} fora de ordem ignorado: pagamento ${payment.id} está em ${payment.status}, evento pedia ${novoStatus} — regressão de estado terminal/aprovado rejeitada.`);
     }
   }
 }

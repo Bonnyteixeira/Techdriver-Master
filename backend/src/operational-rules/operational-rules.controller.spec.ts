@@ -36,17 +36,19 @@ describe('OperationalRulesController', () => {
     expect(mockSvc.resolve).toHaveBeenCalledWith('t2', 'SUV', 'São Paulo');
   });
 
-  it('upsert() repassa o dto pro escopo resolvido', async () => {
+  it('upsert() repassa o dto e o usuário pro escopo resolvido', async () => {
     mockSvc.upsert.mockResolvedValue({});
     const dto = { percentualMotorista: 80 };
-    await controller.upsert({ role: Role.MASTER_ADMIN, tenantId: undefined }, dto as any, 't2');
-    expect(mockSvc.upsert).toHaveBeenCalledWith('t2', dto);
+    const user = { sub: 'm1', role: Role.MASTER_ADMIN, tenantId: undefined };
+    await controller.upsert(user as any, dto as any, 't2');
+    expect(mockSvc.upsert).toHaveBeenCalledWith('t2', dto, user);
   });
 
-  it('remove() repassa o id', async () => {
+  it('remove() repassa o id e o usuário', async () => {
     mockSvc.remove.mockResolvedValue(undefined);
-    await controller.remove('regra-1');
-    expect(mockSvc.remove).toHaveBeenCalledWith('regra-1');
+    const user = { sub: 'm1', role: Role.MASTER_ADMIN, tenantId: undefined };
+    await controller.remove('regra-1', user as any);
+    expect(mockSvc.remove).toHaveBeenCalledWith('regra-1', user);
   });
 
   it('minhaModalidade() resolve pelo motorista logado e devolve só os campos relevantes pra Carteira', async () => {

@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { timingSafeEqual } from 'crypto';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, CreateSubscriptionParams, ChargeResult, WebhookResult,
 } from '../interfaces/payment-provider.interface';
@@ -117,20 +118,36 @@ export class PagarmeAdapter implements IPaymentProvider {
     return { status: result?.status ?? 'canceled' };
   }
 
-  // Levantamento em docs.pagar.me (referência da Orders API, visão geral de
-  // Webhooks e a página de IP Allowlist) não encontrou nenhum mecanismo de
-  // assinatura de payload documentado pra webhooks do Core API v5 — o objeto
-  // de webhook expõe só url/event/status/attempts, sem campo de secret; e
-  // "IP Allowlist" ali é sobre quem pode CHAMAR a API deles (entrada), não
-  // sobre os IPs de saída de quem envia o webhook. Sem um esquema real pra
-  // validar, a segurança de fato é a própria URL de callback por tenant
-  // (`.../webhooks/pagarme/:tenantPaymentProviderId`, um UUID nunca exposto
-  // fora do painel admin) — mesmo modelo que o resto do sistema já usa em vez
-  // de um token global único. Fingir um HMAC aqui rejeitaria 100% dos
-  // webhooks reais pra sempre (fail-closed silencioso); se a Pagar.me vier a
-  // documentar um esquema de assinatura no futuro, é só endurecer isto aqui.
-  validateWebhook(_credentials: PaymentProviderCredentials, _signature: string | undefined): boolean {
-    return true;
+  // TD-A10 (Remediação Go-Live): antes retornava `true` incondicionalmente —
+  // qualquer POST na URL `/webhooks/pagarme/<uuid>` marcava pagamento como
+  // APROVADO e podia forjar recarga de carteira. A Pagar.me v5 NÃO assina o
+  // payload, mas permite configurar Basic Auth na URL do endpoint (ela envia
+  // `Authorization: Basic base64(user:senha)`). Agora é FAIL-CLOSED: o tenant
+  // TEM que configurar um `webhookSecret`; ele é comparado, em tempo constante,
+  // com a senha do Basic Auth recebido (ou com o valor cru, se o operador
+  // preferir mandar o segredo como header/token simples). Sem `webhookSecret`
+  // configurado, ou sem credencial no request → rejeita.
+  validateWebhook(credentials: PaymentProviderCredentials, signature: string | undefined): boolean {
+    const secret = credentials.webhookSecret;
+    if (!secret || !signature) return false;
+
+    // `signature` aqui é o header Authorization (ou um token cru). Extrai a
+    // senha do Basic Auth quando aplicável.
+    let recebido = signature.trim();
+    const m = /^Basic\s+(.+)$/i.exec(recebido);
+    if (m) {
+      try {
+        const decoded = Buffer.from(m[1], 'base64').toString('utf8');
+        recebido = decoded.includes(':') ? decoded.slice(decoded.indexOf(':') + 1) : decoded;
+      } catch {
+        return false;
+      }
+    }
+
+    const a = Buffer.from(recebido, 'utf8');
+    const b = Buffer.from(secret, 'utf8');
+    if (a.length !== b.length) return false;
+    return timingSafeEqual(a, b);
   }
 
   processWebhook(payload: any): WebhookResult | null {

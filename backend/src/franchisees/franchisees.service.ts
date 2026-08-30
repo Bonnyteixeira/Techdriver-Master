@@ -11,9 +11,13 @@ export interface PortalDashboard {
   corridasHoje: number;
   faturamento: number;
   faturamentoHoje: number;
+  /** Royalty sobre o faturamento do MÊS CORRENTE (Etapa 13). */
   royaltyEstimado: number;
+  /** Royalty acumulado sobre todo o faturamento histórico da franquia (Etapa 13). */
+  royaltyHistorico: number;
   motoristasAtivos: number;
-  avaliacaoMedia: number;
+  /** Média das avaliações de motoristas ATIVO. `null` quando ainda não há avaliação (Etapa 12 — nunca um 5.0 fabricado). */
+  avaliacaoMedia: number | null;
 }
 
 export interface RoyaltyResult {
@@ -103,27 +107,42 @@ export class FranchiseesService {
   }
 
   async getPortalDashboard(tenantId: string): Promise<PortalDashboard> {
+    // TZ do processo = America/Sao_Paulo (Etapa 5).
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const mesInicio = new Date(today.getFullYear(), today.getMonth(), 1);
 
     // Use raw queries against typeorm connection to avoid circular module dependencies
     const conn = this.royaltyRepo.manager;
 
+    // Fonte oficial (Etapas 1/2): corridas.valor_total FINALIZADA, por finalizado_at.
     const [totalRow] = await conn.query(
       `SELECT COUNT(*) as count, COALESCE(SUM(valor_total),0) as faturamento FROM corridas WHERE tenant_id = $1 AND status = 'FINALIZADA'`,
       [tenantId],
     );
     const [hojeRow] = await conn.query(
-      `SELECT COUNT(*) as count, COALESCE(SUM(valor_total),0) as faturamento FROM corridas WHERE tenant_id = $1 AND status = 'FINALIZADA' AND created_at >= $2`,
+      `SELECT COUNT(*) as count, COALESCE(SUM(valor_total),0) as faturamento FROM corridas WHERE tenant_id = $1 AND status = 'FINALIZADA' AND finalizado_at >= $2`,
       [tenantId, today],
     );
+    const [mesRow] = await conn.query(
+      `SELECT COALESCE(SUM(valor_total),0) as faturamento FROM corridas WHERE tenant_id = $1 AND status = 'FINALIZADA' AND finalizado_at >= $2`,
+      [tenantId, mesInicio],
+    );
+    // Etapa 12 — sem COALESCE fabricado: rating null quando não há avaliação.
     const [motRow] = await conn.query(
-      `SELECT COUNT(*) as count, COALESCE(AVG(rating),5) as rating FROM motoristas WHERE tenant_id = $1 AND status = 'ATIVO'`,
+      `SELECT COUNT(*) as count,
+              AVG(rating) FILTER (WHERE rating IS NOT NULL AND rating > 0) as rating
+       FROM motoristas WHERE tenant_id = $1 AND status = 'ATIVO'`,
       [tenantId],
     );
 
     const faturamento = Number(totalRow?.faturamento ?? 0);
-    const royaltyCalc = await this.calculate(tenantId, faturamento);
+    const faturamentoMes = Number(mesRow?.faturamento ?? 0);
+    // Etapa 13 — royalty do MÊS CORRENTE (o card diz "período atual"); histórico à parte.
+    const [royaltyMes, royaltyTotal] = await Promise.all([
+      this.calculate(tenantId, faturamentoMes),
+      this.calculate(tenantId, faturamento),
+    ]);
 
     return {
       tenantId,
@@ -131,9 +150,10 @@ export class FranchiseesService {
       corridasHoje: Number(hojeRow?.count ?? 0),
       faturamento,
       faturamentoHoje: Number(hojeRow?.faturamento ?? 0),
-      royaltyEstimado: royaltyCalc.royaltyAmount,
+      royaltyEstimado: royaltyMes.royaltyAmount,
+      royaltyHistorico: royaltyTotal.royaltyAmount,
       motoristasAtivos: Number(motRow?.count ?? 0),
-      avaliacaoMedia: Number(Number(motRow?.rating ?? 5).toFixed(2)),
+      avaliacaoMedia: motRow?.rating != null ? Number(Number(motRow.rating).toFixed(2)) : null,
     };
   }
 
@@ -149,8 +169,9 @@ export class FranchiseesService {
               COALESCE(SUM(valor_motorista),0) as pago_motoristas
        FROM corridas
        WHERE tenant_id = $1 AND status = 'FINALIZADA'
-         AND EXTRACT(MONTH FROM created_at) = $2
-         AND EXTRACT(YEAR FROM created_at) = $3`,
+         AND finalizado_at IS NOT NULL
+         AND EXTRACT(MONTH FROM finalizado_at) = $2
+         AND EXTRACT(YEAR FROM finalizado_at) = $3`,
       [tenantId, m, y],
     );
 

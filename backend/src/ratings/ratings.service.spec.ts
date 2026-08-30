@@ -6,6 +6,7 @@ import { Rating, RatingTarget } from './entities/rating.entity';
 import { Corrida } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import { Role } from '../roles/roles.enum';
 
 const requester = { sub: 'passenger-user-1', tenantId: 'tenant-1' };
 
@@ -229,6 +230,31 @@ describe('RatingsService', () => {
       qbMock.getMany.mockResolvedValue([]);
       await service.findAll('tenant-1');
       expect(qbMock.where).toHaveBeenCalledWith('r.tenant_id = :tenantId', { tenantId: 'tenant-1' });
+    });
+  });
+
+  // M-13: escopo obrigatório por papel.
+  describe('findAllScoped', () => {
+    beforeEach(() => {
+      qbMock.getCount.mockResolvedValue(0);
+      qbMock.getMany.mockResolvedValue([]);
+    });
+
+    it('MASTER escolhe o tenant livremente', async () => {
+      await service.findAllScoped({ sub: 'u1', role: Role.MASTER_ADMIN, tenantId: null }, { tenantId: 'tenant-X' });
+      expect(qbMock.where).toHaveBeenCalledWith('r.tenant_id = :tenantId', { tenantId: 'tenant-X' });
+    });
+
+    it('TENANT_ADMIN é travado no próprio tenant, ignorando o param', async () => {
+      await service.findAllScoped({ sub: 'u1', role: Role.TENANT_ADMIN, tenantId: 'tenant-1' }, { tenantId: 'tenant-OUTRO' });
+      expect(qbMock.where).toHaveBeenCalledWith('r.tenant_id = :tenantId', { tenantId: 'tenant-1' });
+    });
+
+    it('DRIVER/PASSENGER só veem as avaliações que eles mesmos emitiram (from_user_id)', async () => {
+      await service.findAllScoped({ sub: 'user-99', role: Role.PASSENGER, tenantId: null }, { rideId: 'ride-1' });
+      expect(qbMock.andWhere).toHaveBeenCalledWith('r.from_user_id = :fromUserId', { fromUserId: 'user-99' });
+      // nunca filtra por um tenant arbitrário nesse caminho
+      expect(qbMock.where).not.toHaveBeenCalledWith('r.tenant_id = :tenantId', expect.anything());
     });
   });
 

@@ -107,7 +107,7 @@ export class WithdrawalsController {
   @Roles(...APROVACAO_ROLES)
   @ApiOperation({ summary: 'Rejeitar saque (devolve o valor bloqueado pro saldo disponível)' })
   async rejeitar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectWithdrawalDto, @CurrentUser() user: RequestingUser) {
-    const data = await this.svc.rejeitar(id, dto.motivo, user);
+    const data = await this.svc.rejeitar(id, dto.motivo, user, dto.mfaCode);
     return { success: true, message: 'Saque rejeitado', data };
   }
 

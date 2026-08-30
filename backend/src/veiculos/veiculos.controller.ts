@@ -1,8 +1,10 @@
 import {
-  Controller, Get, Post, Patch, Delete, Body, Param, Query,
+  Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
   UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { VeiculosService, RequestingUser } from './veiculos.service';
 import { CreateVeiculoDto } from './dto/create-veiculo.dto';
 import { UpdateVeiculoDto } from './dto/update-veiculo.dto';
@@ -76,9 +78,10 @@ export class VeiculosController {
 
   @Post()
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @Throttle({ default: { limit: 30, ttl: 60000 } }) // V-11 — coerente com rotas admin de cadastro
   @ApiOperation({ summary: 'Cadastrar veículo' })
-  async create(@Body() dto: CreateVeiculoDto) {
-    const data = await this.veicService.create(dto);
+  async create(@Body() dto: CreateVeiculoDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.veicService.create(dto, user);
     return { success: true, message: 'Veículo cadastrado com sucesso', data };
   }
 
@@ -116,6 +119,7 @@ export class VeiculosController {
 
   @Patch(':id/vincular/:motoristaId')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @Throttle({ default: { limit: 30, ttl: 60000 } }) // V-11
   @ApiOperation({ summary: 'Vincular veículo a motorista' })
   async vincular(
     @Param('id', ParseUUIDPipe) id: string,
@@ -130,8 +134,8 @@ export class VeiculosController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Remover veículo (soft delete)' })
-  async remove(@Param('id', ParseUUIDPipe) id: string) {
-    await this.veicService.softDelete(id);
+  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser, @Req() req: Request) {
+    await this.veicService.softDelete(id, user, req.ip);
     return { success: true, message: 'Veículo removido' };
   }
 }

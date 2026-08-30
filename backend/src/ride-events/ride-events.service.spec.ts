@@ -12,7 +12,7 @@ const mockRepo = {
 
 const mockEventsGateway = {
   broadcastToRide: jest.fn(),
-  broadcastToTenant: jest.fn(),
+  broadcastToTenantOps: jest.fn(),
 };
 
 describe('RideEventsService', () => {
@@ -35,7 +35,7 @@ describe('RideEventsService', () => {
   // nunca dá `ride.join` numa corrida específica) e dependia 100% de
   // polling. Este teste trava a regra: todo evento tem que ir pras DUAS
   // salas, sempre junto com a persistência em ride_events.
-  it('persiste o evento e emite pra sala da corrida E pra sala do tenant', async () => {
+  it('persiste o evento e emite pra sala da corrida E pra sala operacional do tenant (TD-A11)', async () => {
     mockRepo.save.mockResolvedValue({ id: 'evt-1', rideId: 'corrida-1', event: 'DRIVER_ARRIVED' });
 
     await service.registrar({
@@ -47,7 +47,7 @@ describe('RideEventsService', () => {
     expect(mockEventsGateway.broadcastToRide).toHaveBeenCalledWith(
       'corrida-1', 'DRIVER_ARRIVED', expect.objectContaining({ corridaId: 'corrida-1', tenantId: 'tenant-catanduva' }),
     );
-    expect(mockEventsGateway.broadcastToTenant).toHaveBeenCalledWith(
+    expect(mockEventsGateway.broadcastToTenantOps).toHaveBeenCalledWith(
       'tenant-catanduva', 'DRIVER_ARRIVED', expect.objectContaining({ corridaId: 'corrida-1', tenantId: 'tenant-catanduva' }),
     );
   });
@@ -55,7 +55,7 @@ describe('RideEventsService', () => {
   it('nunca emite sem persistir antes (ordem: banco → websocket)', async () => {
     const order: string[] = [];
     mockRepo.save.mockImplementation(async () => { order.push('save'); return { id: 'evt-1' }; });
-    mockEventsGateway.broadcastToTenant.mockImplementation(() => order.push('broadcast'));
+    mockEventsGateway.broadcastToTenantOps.mockImplementation(() => order.push('broadcast'));
 
     await service.registrar({ rideId: 'corrida-1', tenantId: 'tenant-A', event: 'RIDE_STARTED' });
 

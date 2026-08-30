@@ -66,12 +66,12 @@ describe('WithdrawalsController', () => {
     mockSvc.marcarPago.mockResolvedValue({ id: 's1' });
 
     await controller.aprovar('s1', user);
-    await controller.rejeitar('s1', { motivo: 'x' }, user);
+    await controller.rejeitar('s1', { motivo: 'x', mfaCode: '123456' }, user);
     await controller.processar('s1', user);
     await controller.pagar('s1', '123456', user, '203.0.113.7');
 
     expect(mockSvc.aprovar).toHaveBeenCalledWith('s1', user);
-    expect(mockSvc.rejeitar).toHaveBeenCalledWith('s1', 'x', user);
+    expect(mockSvc.rejeitar).toHaveBeenCalledWith('s1', 'x', user, '123456');
     expect(mockSvc.processar).toHaveBeenCalledWith('s1', user);
     // P7 (hardening): IP da requisição precisa chegar até o AuditLog no saque administrativo (operação crítica com step-up de MFA).
     expect(mockSvc.marcarPago).toHaveBeenCalledWith('s1', user, '123456', '203.0.113.7');

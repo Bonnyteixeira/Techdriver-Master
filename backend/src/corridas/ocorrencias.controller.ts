@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, Req, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { IsEnum } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
@@ -11,7 +12,8 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 
 const CORRIDA_MGMT_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.SUPPORT_ADMIN];
 
@@ -29,8 +31,9 @@ export class OcorrenciasController {
   constructor(private readonly svc: OcorrenciasService) {}
 
   private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | undefined {
-    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || undefined;
-    return user.tenantId ?? undefined;
+    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
+    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
+    return resolveTenantScope(user, tenantIdParam);
   }
 
   @Get()
@@ -41,14 +44,23 @@ export class OcorrenciasController {
   }
 
   @Post()
-  async create(@Body() dto: CreateOcorrenciaDto) {
-    const data = await this.svc.create(dto);
+  async create(
+    @Body() dto: CreateOcorrenciaDto,
+    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @Req() req: Request,
+  ) {
+    const data = await this.svc.create(dto, user as any, req.ip);
     return { success: true, message: 'Ocorrência registrada', data };
   }
 
   @Patch(':id/status')
-  async updateStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateStatusOcorrenciaDto) {
-    const data = await this.svc.updateStatus(id, dto.status);
+  async updateStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateStatusOcorrenciaDto,
+    @CurrentUser() user: { role: string; tenantId?: string | null; sub: string },
+    @Req() req: Request,
+  ) {
+    const data = await this.svc.updateStatus(id, dto.status, user as any, req.ip);
     return { success: true, message: 'Status atualizado', data };
   }
 }

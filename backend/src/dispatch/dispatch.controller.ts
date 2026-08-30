@@ -8,7 +8,8 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
 
 // Configuração operacional (métodos de despacho, raio, exceções, modelos) — nunca
 // exposta a DRIVER/PASSENGER, só gestão tenant-level/Matriz.
@@ -31,8 +32,9 @@ export class DispatchController {
   // para o escopo de rede inteira (tenantId null — sentinela "REDE" do mock antigo).
   // Papel de franquia fica sempre travado no próprio tenant do token.
   private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
-    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || null;
-    return user.tenantId ?? null;
+    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
+    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
+    return resolveTenantScopeOrNull(user, tenantIdParam);
   }
 
   /* ─── Métodos de Distribuição ────────────────────────────────────────── */

@@ -59,15 +59,26 @@ describe('PagarmeAdapter', () => {
     await expect(adapter.createPix({ ambiente: 'Sandbox', secretKey: 'chave-invalida' }, { externalReference: 'pay-1', value: 100, dueDate: '2026-01-01', customerName: 'João' })).rejects.toThrow(/401/);
   });
 
-  describe('validateWebhook', () => {
-    // Pagar.me v5 não documenta assinatura de payload pra webhooks (levantamento
-    // em docs.pagar.me — ver comentário no adapter). A segurança real é a URL de
-    // callback por tenant (UUID imprevisível), não um header aqui — por isso
-    // sempre aceita, em vez de fingir uma checagem criptográfica que rejeitaria
-    // todo webhook real pra sempre.
-    it('sempre aceita — Pagar.me não tem esquema de assinatura documentado, a segurança é a URL por tenant', () => {
-      expect(adapter.validateWebhook({ ambiente: 'Sandbox', webhookSecret: 'segredo' }, 'qualquer-coisa')).toBe(true);
-      expect(adapter.validateWebhook({ ambiente: 'Sandbox' }, undefined)).toBe(true);
+  describe('validateWebhook (TD-A10 — fail-closed)', () => {
+    it('rejeita quando o tenant não configurou webhookSecret', () => {
+      expect(adapter.validateWebhook({ ambiente: 'Sandbox' }, 'Basic dXNlcjpzZWdyZWRv')).toBe(false);
+    });
+
+    it('rejeita quando o request não traz credencial', () => {
+      expect(adapter.validateWebhook({ ambiente: 'Sandbox', webhookSecret: 'segredo' }, undefined)).toBe(false);
+    });
+
+    it('rejeita credencial errada', () => {
+      expect(adapter.validateWebhook({ ambiente: 'Sandbox', webhookSecret: 'segredo' }, 'errado')).toBe(false);
+      // Basic auth com senha errada
+      const errada = Buffer.from('user:naoehosegredo').toString('base64');
+      expect(adapter.validateWebhook({ ambiente: 'Sandbox', webhookSecret: 'segredo' }, `Basic ${errada}`)).toBe(false);
+    });
+
+    it('aceita o segredo cru e o Basic Auth com a senha correta', () => {
+      expect(adapter.validateWebhook({ ambiente: 'Sandbox', webhookSecret: 'segredo' }, 'segredo')).toBe(true);
+      const ok = Buffer.from('techdriver:segredo').toString('base64');
+      expect(adapter.validateWebhook({ ambiente: 'Sandbox', webhookSecret: 'segredo' }, `Basic ${ok}`)).toBe(true);
     });
   });
 

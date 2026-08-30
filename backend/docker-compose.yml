@@ -1,64 +1,17 @@
-version: '3.8'
-
-services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: techdriver_postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: techdriver
-      POSTGRES_PASSWORD: techdriver_password
-      POSTGRES_DB: techdriver_db
-    ports:
-      - '5432:5432'
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    networks:
-      - techdriver_network
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U techdriver -d techdriver_db']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  redis:
-    image: redis:7-alpine
-    container_name: techdriver_redis
-    restart: unless-stopped
-    command: redis-server --appendonly yes
-    ports:
-      - '6379:6379'
-    volumes:
-      - redis_data:/data
-    networks:
-      - techdriver_network
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 10s
-      timeout: 3s
-      retries: 5
-
-  backend:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: techdriver_backend
-    restart: unless-stopped
-    env_file: .env
-    ports:
-      - '3001:3001'
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - techdriver_network
-
-volumes:
-  postgres_data:
-  redis_data:
-
-networks:
-  techdriver_network:
-    driver: bridge
+# ─────────────────────────────────────────────────────────────────────────────
+#  TD-A13 (Remediação Go-Live) — este arquivo foi NEUTRALIZADO.
+#
+#  Ele era um compose duplicado e INSEGURO (Postgres/Redis publicados em
+#  0.0.0.0, Redis sem senha, POSTGRES_PASSWORD hardcoded) que contradizia o
+#  compose canônico da raiz do repositório.
+#
+#  👉  Use SEMPRE o compose da raiz:  `docker compose -f ../docker-compose.yml up`
+#      (ou rode `docker compose up` a partir da raiz do projeto).
+#
+#  O compose da raiz já traz: binds em 127.0.0.1, segredos obrigatórios via
+#  `${VAR:?}`, Redis com `--requirepass`, ClamAV só na rede interna, backend
+#  como usuário não-root e healthchecks.
+#
+#  Um `services:` vazio aqui faz `docker compose` deste diretório falhar de
+#  forma explícita, em vez de subir uma stack insegura por engano.
+# ─────────────────────────────────────────────────────────────────────────────

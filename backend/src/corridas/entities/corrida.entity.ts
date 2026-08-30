@@ -106,11 +106,23 @@ export class Corrida {
   @Column({ name: 'observacao_passageiro', type: 'text', nullable: true })
   observacaoPassageiro: string | null;
 
-  // Código de cupom validado (POST /cupons/validar) no momento do pedido —
-  // só registrado aqui. Ver comentário em CreateCorridaDto.cupomCodigo:
-  // ainda não aplicado ao valor final em finalizar() (gap conhecido).
+  // Cupom validado na criação (CorridasService.create → CuponsService.
+  // validarParaCorrida) — `cupomId` é o vínculo resolvido, `cupomCodigo` fica
+  // só pra exibição (o código pode ser reaproveitado por outro cupom no
+  // futuro, o id nunca muda de dono). O desconto de fato só é calculado e
+  // registrado no fechamento (finalizar() → CuponsService.registrarUsoAtomico),
+  // nunca na criação — a corrida pode ser cancelada antes de consumir o uso.
   @Column({ name: 'cupom_codigo', nullable: true })
   cupomCodigo: string | null;
+
+  @Column({ name: 'cupom_id', nullable: true })
+  cupomId: string | null;
+
+  // Valor real do desconto aplicado no fechamento — null quando não houve
+  // cupom ou quando o cupom não pôde mais ser aplicado (limite esgotado por
+  // uma corrida concorrente entre a criação e a finalização desta).
+  @Column({ name: 'desconto_cupom', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  descontoCupom: number | null;
 
   // Métricas
   @Column({ name: 'distancia_km', type: 'decimal', precision: 8, scale: 2, nullable: true, transformer: decimalTransformer })

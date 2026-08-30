@@ -1,15 +1,15 @@
-import { Controller, Get, Header } from '@nestjs/common';
+import { Controller, Get, Header, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
 import { MetricsService } from './metrics.service';
+import { MetricsAccessGuard } from './metrics-access.guard';
 
-// Sem @Roles/RolesGuard de propósito — um coletor Prometheus não carrega JWT.
-// @Public() é seguro aqui porque o endpoint só expõe contadores agregados
-// (nenhum dado de tenant/usuário individual) — em produção real, a
-// recomendação (fora do escopo deste código) é nunca expor `/metrics` num
-// ingress público, e sim só para a rede interna do coletor Prometheus.
+// TD-M08 (Remediação Go-Live): @Public() para escapar do JwtAuthGuard padrão,
+// mas o MetricsAccessGuard agora exige METRICS_TOKEN / IP allowlist / JWT de
+// papel MASTER_ADMIN·SUPER_ADMIN·AUDITOR_ADMIN. Fail-closed em produção.
 @ApiExcludeController()
 @Controller('metrics')
+@UseGuards(MetricsAccessGuard)
 export class MetricsController {
   constructor(private readonly metricsService: MetricsService) {}
 

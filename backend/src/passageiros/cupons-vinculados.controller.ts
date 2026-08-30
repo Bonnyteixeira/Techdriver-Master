@@ -8,7 +8,9 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
+import { RequestingUser } from './passageiros.service';
 
 const PASSAGEIRO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
@@ -22,34 +24,35 @@ export class CuponsVinculadosController {
   constructor(private readonly svc: CuponsVinculadosService) {}
 
   private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | undefined {
-    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || undefined;
-    return user.tenantId ?? undefined;
+    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
+    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
+    return resolveTenantScope(user, tenantIdParam);
   }
 
   @Get()
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'passageiroId', required: false })
   async list(
-    @CurrentUser() user: { role: string; tenantId?: string | null },
+    @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('passageiroId') passageiroId?: string,
   ) {
     const data = passageiroId
-      ? await this.svc.listPorPassageiro(passageiroId)
+      ? await this.svc.listPorPassageiro(passageiroId, user)
       : await this.svc.listAll(this.resolveScope(user, tenantId));
     return { success: true, data };
   }
 
   @Post()
-  async vincular(@Body() dto: CreateCupomVinculadoDto) {
-    const data = await this.svc.vincular(dto);
+  async vincular(@Body() dto: CreateCupomVinculadoDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.vincular(dto, user);
     return { success: true, message: 'Cupom vinculado', data };
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
-  async remover(@Param('id', ParseUUIDPipe) id: string) {
-    await this.svc.remover(id);
+  async remover(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    await this.svc.remover(id, user);
     return { success: true, message: 'Cupom removido' };
   }
 }

@@ -1,10 +1,9 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, SelectQueryBuilder } from 'typeorm';
+import { Repository, SelectQueryBuilder, EntityManager } from 'typeorm';
 import { Wallet, WalletOwnerType } from './entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from './entities/wallet-transaction.entity';
 import { WalletTopup, WalletTopupStatus } from './entities/wallet-topup.entity';
-import { WithdrawDto } from './dto/withdraw.dto';
 import { AdjustBalanceDto } from './dto/adjust-balance.dto';
 import { BlockBalanceDto } from './dto/block-balance.dto';
 import { ReleaseBalanceDto } from './dto/release-balance.dto';
@@ -14,6 +13,7 @@ import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { MfaService } from '../auth/mfa.service';
 import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
 import { PaymentRouterService, RoutingCandidate } from '../payment-providers/payment-router.service';
@@ -70,9 +70,9 @@ export class WalletsService {
     }
   }
 
-  /** Não-master sempre é restrito ao próprio tenant — ignora tenantId vindo da query. */
+  /** TD-M03: fail-CLOSED — franquia sem tenant vinculado → 403 (extratos financeiros). */
   private scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
-    return MASTER_ROLES.includes(requester.role) ? tenantId : requester.tenantId;
+    return resolveTenantScope(requester, tenantId, { adminRoles: MASTER_ROLES });
   }
 
   async getBalance(ownerId: string, requester: RequestingUser): Promise<Wallet> {
@@ -188,6 +188,71 @@ export class WalletsService {
     return !!existente;
   }
 
+  // Certificação de produção (Financeiro, 3ª passada — achado crítico
+  // confirmado ao vivo contra um Postgres real, não só por raciocínio): o
+  // padrão "catch (err.code === 23505) { devolve o vencedor }" usado abaixo
+  // (creditSettlement/debitSettlement/registrarRoyalty/reverseSettlement)
+  // parecia suficiente e passava na suíte de testes (mocks não simulam o
+  // Postgres real) — mas um INSERT que viola um índice único deixa a
+  // transação Postgres INTEIRA em estado "aborted" até um ROLLBACK; qualquer
+  // query depois, INCLUSIVE a busca pelo "vencedor" da corrida, também falha
+  // com "current transaction is aborted, commands ignored until end of
+  // transaction block" (25P02) em vez de devolver o resultado idempotente
+  // documentado. Provado com duas sessões `psql` reais concorrentes: a
+  // segunda sessão, ao tentar reconsultar após o erro de chave duplicada,
+  // recebeu exatamente esse erro. SAVEPOINT delimita só o trecho que precisa
+  // ser desfeito (mutação de saldo + INSERT) sem perder o resto da transação
+  // — sem isto, uma corrida genuína (dois créditos/débitos/royalties
+  // concorrentes pra mesma referência) vira um 500 não tratado no lugar de um
+  // no-op idempotente.
+  private async withSettlementSavepoint<T>(
+    manager: EntityManager,
+    attempt: () => Promise<T>,
+    onConflict: () => Promise<T | null>,
+  ): Promise<T> {
+    await manager.query('SAVEPOINT wallet_settlement');
+    try {
+      const result = await attempt();
+      await manager.query('RELEASE SAVEPOINT wallet_settlement');
+      return result;
+    } catch (err: any) {
+      if (err.code === '23505') {
+        await manager.query('ROLLBACK TO SAVEPOINT wallet_settlement');
+        const winner = await onConflict();
+        if (winner) return winner;
+      }
+      throw err;
+    }
+  }
+
+  // Lock pessimista na carteira ANTES de ler/mutar o saldo — mesmo padrão já
+  // usado em debitSettlement/ajustarSaldo/bloquearSaldo/liberarSaldo/
+  // bloquearSaldoInterno/liberarSaldoInterno, agora também em
+  // creditSettlement/registrarRoyalty (que antes liam sem lock nenhum). Sem o
+  // lock, duas liquidações concorrentes pra MESMA carteira (referências
+  // diferentes — ex.: comissão de duas corridas finalizando no mesmo
+  // instante) liam o mesmo `wallet.balance` obsoleto antes de qualquer uma
+  // commitar: o saldo real da carteira ficava certo (increment/decrement são
+  // atômicos no Postgres), mas o `balanceAfter` gravado no razão de UMA das
+  // duas transações ficava incorreto — quebra de auditabilidade financeira,
+  // não de saldo. Com o lock, a segunda requisição bloqueia até a primeira
+  // commitar e só então lê o saldo já atualizado.
+  private async findOrCreateWalletLocked(
+    manager: EntityManager,
+    walletRepo: Repository<Wallet>,
+    ownerId: string,
+    ownerType: WalletOwnerType,
+    tenantId: string,
+  ): Promise<Wallet> {
+    const existing = await walletRepo.findOne({ where: { ownerId }, lock: { mode: 'pessimistic_write' } });
+    if (existing) return existing;
+    return this.withSettlementSavepoint(
+      manager,
+      () => walletRepo.save(walletRepo.create({ ownerId, ownerType, tenantId, balance: 0, balanceBlocked: 0 })),
+      () => walletRepo.findOne({ where: { ownerId }, lock: { mode: 'pessimistic_write' } }),
+    );
+  }
+
   async creditSettlement(params: {
     ownerId: string;
     ownerType: WalletOwnerType;
@@ -205,43 +270,32 @@ export class WalletsService {
       const walletRepo = manager.getRepository(Wallet);
       const txRepo = manager.getRepository(WalletTransaction);
 
-      let wallet = await walletRepo.findOne({ where: { ownerId: params.ownerId } });
-      if (!wallet) {
-        wallet = await walletRepo.save(
-          walletRepo.create({ ownerId: params.ownerId, ownerType: params.ownerType, tenantId: params.tenantId, balance: 0, balanceBlocked: 0 }),
-        );
-      }
+      const wallet = await this.findOrCreateWalletLocked(manager, walletRepo, params.ownerId, params.ownerType, params.tenantId);
+      const walletId = wallet.id;
 
-      const already = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type } });
+      const already = await txRepo.findOne({ where: { walletId, referenceId: params.referenceId, type } });
       if (already) return already; // idempotente: este pagamento já liquidou esta carteira
 
-      await walletRepo.increment({ id: wallet.id }, 'balance', amount);
-      const balanceAfter = Number(wallet.balance) + amount;
-      try {
-        return await txRepo.save(
-          txRepo.create({
-            walletId: wallet.id,
-            tenantId: params.tenantId,
-            type,
-            amount,
-            balanceAfter,
-            status: TransactionStatus.CONCLUIDO,
-            referenceId: params.referenceId,
-            description: params.description,
-          }),
-        );
-      } catch (err: any) {
-        // 23505 = unique_violation — outra requisição concorrente já liquidou
-        // este pagamento entre a checagem acima e este INSERT. Desfaz o
-        // incremento de saldo que acabamos de aplicar (a transação de banco
-        // inteira faz rollback com o throw, então o increment também é
-        // desfeito) e devolve a transação que realmente ganhou a corrida.
-        if (err.code === '23505') {
-          const winner = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type } });
-          if (winner) return winner;
-        }
-        throw err;
-      }
+      return this.withSettlementSavepoint(
+        manager,
+        async () => {
+          await walletRepo.increment({ id: walletId }, 'balance', amount);
+          const balanceAfter = Number(wallet.balance) + amount;
+          return txRepo.save(
+            txRepo.create({
+              walletId,
+              tenantId: params.tenantId,
+              type,
+              amount,
+              balanceAfter,
+              status: TransactionStatus.CONCLUIDO,
+              referenceId: params.referenceId,
+              description: params.description,
+            }),
+          );
+        },
+        () => txRepo.findOne({ where: { walletId, referenceId: params.referenceId, type } }),
+      );
     });
   }
 
@@ -269,28 +323,31 @@ export class WalletsService {
 
       const wallet = await walletRepo.findOne({ where: { ownerId: params.ownerId }, lock: { mode: 'pessimistic_write' } });
       if (!wallet) throw new NotFoundException('Carteira não encontrada');
+      // C-03 (hardening): a carteira debitada precisa ser do mesmo tenant da
+      // liquidação — defesa em profundidade contra ownerId de outro tenant.
+      if (wallet.tenantId !== params.tenantId) {
+        throw new ForbiddenException('Carteira não pertence a esta operação');
+      }
 
       const already = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type } });
       if (already) return already; // idempotente: já debitado por este referenceId
 
       if (Number(wallet.balance) < amount) throw new BadRequestException('Saldo insuficiente na carteira');
 
-      await walletRepo.decrement({ id: wallet.id }, 'balance', amount);
-      const balanceAfter = Number(wallet.balance) - amount;
-      try {
-        return await txRepo.save(
-          txRepo.create({
-            walletId: wallet.id, tenantId: params.tenantId, type, amount, balanceAfter,
-            status: TransactionStatus.CONCLUIDO, referenceId: params.referenceId, description: params.description,
-          }),
-        );
-      } catch (err: any) {
-        if (err.code === '23505') {
-          const winner = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type } });
-          if (winner) return winner;
-        }
-        throw err;
-      }
+      return this.withSettlementSavepoint(
+        manager,
+        async () => {
+          await walletRepo.decrement({ id: wallet.id }, 'balance', amount);
+          const balanceAfter = Number(wallet.balance) - amount;
+          return txRepo.save(
+            txRepo.create({
+              walletId: wallet.id, tenantId: params.tenantId, type, amount, balanceAfter,
+              status: TransactionStatus.CONCLUIDO, referenceId: params.referenceId, description: params.description,
+            }),
+          );
+        },
+        () => txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type } }),
+      );
     });
   }
 
@@ -310,29 +367,22 @@ export class WalletsService {
       const walletRepo = manager.getRepository(Wallet);
       const txRepo = manager.getRepository(WalletTransaction);
 
-      let wallet = await walletRepo.findOne({ where: { ownerId: tenantId, ownerType: WalletOwnerType.TENANT } });
-      if (!wallet) {
-        wallet = await walletRepo.save(
-          walletRepo.create({ ownerId: tenantId, ownerType: WalletOwnerType.TENANT, tenantId, balance: 0, balanceBlocked: 0 }),
-        );
-      }
+      const wallet = await this.findOrCreateWalletLocked(manager, walletRepo, tenantId, WalletOwnerType.TENANT, tenantId);
 
       const already = await txRepo.findOne({ where: { walletId: wallet.id, referenceId, type: TransactionType.ROYALTY } });
       if (already) return already;
 
-      await walletRepo.decrement({ id: wallet.id }, 'balance', value);
-      const balanceAfter = Number(wallet.balance) - value;
-      try {
-        return await txRepo.save(
-          txRepo.create({ walletId: wallet.id, tenantId, type: TransactionType.ROYALTY, amount: value, balanceAfter, status: TransactionStatus.CONCLUIDO, referenceId, description }),
-        );
-      } catch (err: any) {
-        if (err.code === '23505') {
-          const winner = await txRepo.findOne({ where: { walletId: wallet.id, referenceId, type: TransactionType.ROYALTY } });
-          if (winner) return winner;
-        }
-        throw err;
-      }
+      return this.withSettlementSavepoint(
+        manager,
+        async () => {
+          await walletRepo.decrement({ id: wallet.id }, 'balance', value);
+          const balanceAfter = Number(wallet.balance) - value;
+          return txRepo.save(
+            txRepo.create({ walletId: wallet.id, tenantId, type: TransactionType.ROYALTY, amount: value, balanceAfter, status: TransactionStatus.CONCLUIDO, referenceId, description }),
+          );
+        },
+        () => txRepo.findOne({ where: { walletId: wallet.id, referenceId, type: TransactionType.ROYALTY } }),
+      );
     });
   }
 
@@ -344,48 +394,62 @@ export class WalletsService {
   async reverseSettlement(params: {
     ownerId: string;
     tenantId: string;
-    amount: number;
+    amount?: number;
     referenceId: string;
     description: string;
+    // TD-M01: qual crédito estamos revertendo. Liquidação de corrida credita
+    // motorista/franquia com COMISSAO e o passageiro com CASHBACK — o estorno
+    // precisa reverter os dois. Default COMISSAO (compat).
+    creditType?: TransactionType;
   }): Promise<WalletTransaction | null> {
-    const amount = Number(params.amount);
-    if (!(amount > 0)) return null;
+    const creditType = params.creditType ?? TransactionType.COMISSAO;
 
     return this.walletRepo.manager.transaction(async (manager) => {
       const walletRepo = manager.getRepository(Wallet);
       const txRepo = manager.getRepository(WalletTransaction);
 
-      const wallet = await walletRepo.findOne({ where: { ownerId: params.ownerId } });
+      const wallet = await walletRepo.findOne({ where: { ownerId: params.ownerId }, lock: { mode: 'pessimistic_write' } });
       if (!wallet) return null;
 
+      // Idempotência: cada carteira só tem um crédito (COMISSAO OU CASHBACK) por
+      // referenceId, logo só um ESTORNO por (walletId, referenceId).
       const alreadyReversed = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type: TransactionType.ESTORNO } });
       if (alreadyReversed) return alreadyReversed;
 
-      const originalCredit = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type: TransactionType.COMISSAO } });
-      if (!originalCredit) return null; // nunca foi liquidado — nada a estornar
+      const originalCredit = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type: creditType } });
+      if (!originalCredit) return null; // nunca foi liquidado/creditado — nada a estornar
 
-      await walletRepo.decrement({ id: wallet.id }, 'balance', amount);
-      const balanceAfter = Number(wallet.balance) - amount;
-      try {
-        return await txRepo.save(
-          txRepo.create({
-            walletId: wallet.id,
-            tenantId: params.tenantId,
-            type: TransactionType.ESTORNO,
-            amount,
-            balanceAfter,
-            status: TransactionStatus.CONCLUIDO,
-            referenceId: params.referenceId,
-            description: params.description,
-          }),
-        );
-      } catch (err: any) {
-        if (err.code === '23505') {
-          const winner = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type: TransactionType.ESTORNO } });
-          if (winner) return winner;
-        }
-        throw err;
-      }
+      // Se o chamador não informou valor, reverte exatamente o que foi creditado.
+      const amount = params.amount && Number(params.amount) > 0 ? Number(params.amount) : Number(originalCredit.amount);
+      if (!(amount > 0)) return null;
+
+      // Não deixa o saldo ficar negativo por um estorno (ex.: motorista já sacou
+      // parte do repasse) — reverte só até zerar; o resíduo vira dívida a
+      // acertar no fechamento, fora do razão da carteira.
+      const disponivel = Number(wallet.balance);
+      const aReverter = Math.min(amount, Math.max(0, disponivel));
+      if (aReverter <= 0) return null;
+
+      return this.withSettlementSavepoint(
+        manager,
+        async () => {
+          await walletRepo.decrement({ id: wallet.id }, 'balance', aReverter);
+          const balanceAfter = disponivel - aReverter;
+          return txRepo.save(
+            txRepo.create({
+              walletId: wallet.id,
+              tenantId: params.tenantId,
+              type: TransactionType.ESTORNO,
+              amount: aReverter,
+              balanceAfter,
+              status: TransactionStatus.CONCLUIDO,
+              referenceId: params.referenceId,
+              description: params.description,
+            }),
+          );
+        },
+        () => txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type: TransactionType.ESTORNO } }),
+      );
     });
   }
 
@@ -399,52 +463,10 @@ export class WalletsService {
   // até a primeira commitar, e então lê o saldo já atualizado — mesmo princípio do
   // UPDATE condicional atômico usado em Corrida.aceitar(), adaptado para quando é
   // preciso decidir com base em dois campos (balance/balanceBlocked) na mesma escrita.
-  async withdraw(dto: WithdrawDto, requester: RequestingUser): Promise<WalletTransaction> {
-    return this.walletRepo.manager.transaction(async (manager) => {
-      const walletRepo = manager.getRepository(Wallet);
-      const txRepo = manager.getRepository(WalletTransaction);
-
-      const wallet = await walletRepo.findOne({ where: { id: dto.walletId }, lock: { mode: 'pessimistic_write' } });
-      if (!wallet) throw new NotFoundException('Carteira não encontrada');
-      this.assertTenantAccess(wallet, requester);
-      if (Number(wallet.balance) < dto.amount) throw new BadRequestException('Saldo insuficiente');
-      const novoSaldo = Number(wallet.balance) - dto.amount;
-      await walletRepo.update(dto.walletId, { balance: novoSaldo });
-      const tx = txRepo.create({
-        walletId: dto.walletId,
-        tenantId: wallet.tenantId,
-        type: TransactionType.SAQUE,
-        amount: dto.amount,
-        balanceAfter: novoSaldo,
-        status: TransactionStatus.PENDENTE,
-        description: dto.description ?? `Saque via PIX: ${dto.pixKey}`,
-      });
-      const saved = await txRepo.save(tx);
-
-      // RN-BD-003: auditoria de movimentação financeira
-      void this.auditLogsService.log({
-        tenantId: wallet.tenantId,
-        userId: wallet.ownerId,
-        action: 'WALLET_WITHDRAW',
-        resource: 'wallet_transactions',
-        resourceId: saved.id,
-      });
-
-      if (wallet.ownerType === WalletOwnerType.DRIVER) {
-        const motorista = await this.motoristasRepo.findOne({ where: { id: wallet.ownerId } });
-        if (motorista) {
-          void this.emailService.saqueSolicitado(
-            motorista.email,
-            motorista.name,
-            dto.amount,
-            saved.id,
-          );
-        }
-      }
-
-      return saved;
-    });
-  }
+  // TD-M02 (Remediação Go-Live): WalletsService.withdraw() foi REMOVIDO — era
+  // um caminho de saque paralelo ao módulo `withdrawals`, com débito imediato
+  // de saldo, sem aprovação e sem MFA. Todo saque agora passa por
+  // WithdrawalsService.solicitar() → workflow de 6 status + MFA em marcarPago.
 
   // ─── Gestão Operacional — submódulo Carteiras ──────────────────────────
 
@@ -526,12 +548,18 @@ export class WalletsService {
   // acima, só que aqui bloqueando/liberando em vez de mover saldo disponível.
   // Confirmação bloqueia (nunca captura antes da corrida); cancelamento
   // libera; finalizar() libera + debita o valor real via debitSettlement. ──
-  async bloquearSaldoInterno(ownerId: string, amount: number, motivo: string): Promise<void> {
+  async bloquearSaldoInterno(ownerId: string, amount: number, motivo: string, expectedTenantId?: string): Promise<void> {
     if (!(amount > 0)) throw new BadRequestException('Valor de reserva inválido');
     await this.walletRepo.manager.transaction(async (manager) => {
       const walletRepo = manager.getRepository(Wallet);
       const wallet = await walletRepo.findOne({ where: { ownerId }, lock: { mode: 'pessimistic_write' } });
       if (!wallet) throw new NotFoundException('Carteira não encontrada');
+      // C-03 (hardening): defesa em profundidade — a carteira precisa ser do
+      // mesmo tenant da operação que a chamou (a corrida). Impede que um
+      // ownerId de outro tenant seja bloqueado por engano/abuso.
+      if (expectedTenantId && wallet.tenantId !== expectedTenantId) {
+        throw new ForbiddenException('Carteira não pertence a esta operação');
+      }
       if (Number(wallet.balance) < amount) throw new BadRequestException('Saldo da carteira insuficiente');
       await walletRepo.update(wallet.id, {
         balance: Number(wallet.balance) - amount,
@@ -544,12 +572,15 @@ export class WalletsService {
     });
   }
 
-  async liberarSaldoInterno(ownerId: string, amount: number, motivo: string): Promise<void> {
+  async liberarSaldoInterno(ownerId: string, amount: number, motivo: string, expectedTenantId?: string): Promise<void> {
     if (!(amount > 0)) return;
     await this.walletRepo.manager.transaction(async (manager) => {
       const walletRepo = manager.getRepository(Wallet);
       const wallet = await walletRepo.findOne({ where: { ownerId }, lock: { mode: 'pessimistic_write' } });
       if (!wallet) return;
+      if (expectedTenantId && wallet.tenantId !== expectedTenantId) {
+        throw new ForbiddenException('Carteira não pertence a esta operação');
+      }
       const liberar = Math.min(amount, Number(wallet.balanceBlocked));
       if (liberar <= 0) return;
       await walletRepo.update(wallet.id, {

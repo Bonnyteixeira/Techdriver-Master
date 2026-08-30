@@ -5,6 +5,7 @@ import { CreateLanguageDto, UpdateLanguageDto } from './dto/language.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { Role } from '../roles/roles.enum';
 
 // Catálogo de idiomas da plataforma — não é tenant-scoped (é decisão de
@@ -20,6 +21,7 @@ export class LanguagesController {
   // Qualquer usuário autenticado (qualquer papel) — é a lista de seleção
   // consumida pelo app mobile, não uma tela administrativa.
   @Get('active')
+  @AllowAnyAuthenticated() // lista de seleção consumida pelo app mobile (ver comentário acima)
   @ApiOperation({ summary: 'Idiomas ativos disponíveis para o usuário escolher' })
   async listActive() {
     const data = await this.svc.listActive();

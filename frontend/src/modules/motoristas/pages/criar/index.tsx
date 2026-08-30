@@ -24,26 +24,37 @@ const NovoMotorista: React.FC = () => {
       return;
     }
     const enderecoCompleto = [values.address, values.numero].filter(Boolean).join(", ");
-    const criado = await criarMotorista({
-      tenantId: tenantIdDestino,
-      name: values.name,
-      email: values.email,
-      phone: values.phone || undefined,
-      cpf: values.cpf,
-      birthDate: values.birthDate || undefined,
-      cnhNumber: values.cnhNumber || undefined,
-      cnhCategory: values.cnhCategory || undefined,
-      address: enderecoCompleto || undefined,
-      city: values.city || undefined,
-      state: values.state || undefined,
-      zipCode: values.zipCode || undefined,
-    });
-
-    if (values.status === "ATIVO") {
-      await ativarMotorista(criado.id).catch(() => null);
+    let criado;
+    try {
+      criado = await criarMotorista({
+        tenantId: tenantIdDestino,
+        name: values.name,
+        email: values.email,
+        phone: values.phone || undefined,
+        cpf: values.cpf,
+        birthDate: values.birthDate || undefined,
+        cnhNumber: values.cnhNumber || undefined,
+        cnhCategory: values.cnhCategory || undefined,
+        address: enderecoCompleto || undefined,
+        city: values.city || undefined,
+        state: values.state || undefined,
+        zipCode: values.zipCode || undefined,
+      });
+    } catch (e: any) {
+      // M-16: mostra o erro real do backend (409 CPF/e-mail, 400 tenant inválido) em vez de engolir.
+      const m = e?.response?.data?.message;
+      setErro(Array.isArray(m) ? m.join(" · ") : (m ?? "Não foi possível cadastrar o motorista. Tente novamente."));
+      return;
     }
 
-    await categoriasHabilitadasService.update(criado.id, values.categorias);
+    try {
+      if (values.status === "ATIVO") await ativarMotorista(criado.id);
+      await categoriasHabilitadasService.update(criado.id, values.categorias);
+    } catch (e: any) {
+      const m = e?.response?.data?.message;
+      setErro(`Motorista cadastrado, mas: ${Array.isArray(m) ? m.join(" · ") : (m ?? "não foi possível concluir ativação/categorias.")}`);
+      return;
+    }
     // CADASTRO já é registrado no histórico de atividades pelo próprio backend
     // (MotoristasService.create()).
 

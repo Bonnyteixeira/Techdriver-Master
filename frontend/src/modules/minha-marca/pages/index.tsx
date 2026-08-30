@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { Save, Palette } from "lucide-react";
+import { Save, Palette, AlertTriangle } from "lucide-react";
 import { Input } from "../../../components/ui/input";
+import { useToast } from "../../../components/ui/toast";
 import { brandingService, Branding } from "../../../services/branding.service";
 
 const FONTES_HOMOLOGADAS = ["Inter", "Roboto", "Poppins", "Nunito", "Lato"];
 
 const MinhaMarca: React.FC = () => {
+  const { toast } = useToast();
   const [branding, setBranding] = useState<Branding | null>(null);
   const [carregando, setCarregando] = useState(true);
+  const [erroCarga, setErroCarga] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
 
@@ -23,6 +26,7 @@ const MinhaMarca: React.FC = () => {
   useEffect(() => {
     brandingService.getOwn()
       .then((b) => {
+        setErroCarga(null);
         setBranding(b);
         setAppName(b.appName ?? "");
         setLogoUrl(b.logoUrl ?? "");
@@ -32,6 +36,12 @@ const MinhaMarca: React.FC = () => {
         setSecondaryColor(b.secondaryColor);
         setAccentColor(b.accentColor ?? "#FF6600");
         setFontFamily(b.fontFamily || "Inter");
+      })
+      .catch((e: any) => {
+        // MM-07 — NÃO tratar falha de carga como "marca não configurada": sem
+        // isto o form abriria com os defaults e um Salvar sobrescreveria a
+        // marca real. Bloqueia a edição até o carregamento funcionar.
+        setErroCarga(e?.response?.data?.message ?? "Não foi possível carregar a identidade visual. Recarregue a página.");
       })
       .finally(() => setCarregando(false));
   }, []);
@@ -44,7 +54,14 @@ const MinhaMarca: React.FC = () => {
       });
       setBranding(atualizada);
       setSalvo(true);
+      toast({ variant: "success", title: "Marca salva", description: "A identidade visual da sua operação foi atualizada." });
       setTimeout(() => setSalvo(false), 1800);
+    } catch (e: any) {
+      toast({
+        variant: "destructive",
+        title: "Não foi possível salvar",
+        description: e?.response?.data?.message ?? "Verifique os campos e tente novamente.",
+      });
     } finally {
       setSalvando(false);
     }
@@ -54,11 +71,32 @@ const MinhaMarca: React.FC = () => {
     return <div className="p-6 text-sm text-neutral-400">Carregando...</div>;
   }
 
+  if (erroCarga) {
+    return (
+      <div className="p-6 text-white space-y-4">
+        <h1 className="text-2xl font-bold">Minha Marca</h1>
+        <div className="flex items-start gap-2.5 rounded-lg border border-red-800/40 bg-red-950/20 p-4 text-sm text-red-300 max-w-xl">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">Não foi possível carregar sua identidade visual.</p>
+            <p className="mt-1 text-red-300/80">{erroCarga}</p>
+            <button
+              onClick={() => { setCarregando(true); setErroCarga(null); window.location.reload(); }}
+              className="mt-3 rounded-lg border border-red-800/50 bg-red-900/30 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-900/50 transition"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="p-6 text-white space-y-6">
       <div className="max-w-2xl space-y-1">
         <h1 className="text-2xl font-bold">Minha Marca</h1>
-        <p className="mt-1 text-sm text-neutral-400">Identidade visual da sua operação — aplicada ao app e ao painel desta franquia.</p>
+        <p className="mt-1 text-sm text-neutral-400">Identidade visual da sua operação — nome, logo, cores e tipografia desta franquia.</p>
         {branding?.slug && <p className="text-xs text-neutral-500">Identificador: {branding.slug}</p>}
       </div>
 

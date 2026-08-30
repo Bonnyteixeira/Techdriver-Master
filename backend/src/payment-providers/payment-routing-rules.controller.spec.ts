@@ -44,9 +44,10 @@ describe('PaymentRoutingRulesController', () => {
     expect(mockSvc.upsert).toHaveBeenCalledWith('t2', dto);
   });
 
-  it('remove() repassa o id', async () => {
+  it('remove() repassa o id e o usuário autenticado', async () => {
     mockSvc.remove.mockResolvedValue(undefined);
-    await controller.remove('rule-1');
-    expect(mockSvc.remove).toHaveBeenCalledWith('rule-1');
+    const user = { role: Role.TENANT_ADMIN, tenantId: 't1' };
+    await controller.remove('rule-1', user as any);
+    expect(mockSvc.remove).toHaveBeenCalledWith('rule-1', user);
   });
 });

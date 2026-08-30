@@ -7,8 +7,17 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Role } from '../roles/roles.enum';
+import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
+import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { CityStatus, CityType } from './entities/city.entity';
+
+// RBAC Closure Audit (item 6 §10): a LISTAGEM administrativa (GET /cities com
+// filtro de status/tipo/tenant e o GET /cities/:id) é dado de rede — nunca foi
+// rota de app. Antes sem @Roles: DRIVER/PASSENGER enumeravam a topologia toda.
+// GET /cities/state/:uf continua @AllowAnyAuthenticated: o app do passageiro
+// (Central de Inteligência Urbana → mobile city-center.service) resolve o UUID
+// da cidade escolhida no onboarding por essa rota.
+const CITIES_READ_ROLES = [...ADMIN_ROLES, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 
 @ApiTags('Cities')
 @ApiBearerAuth('JWT')
@@ -18,6 +27,7 @@ export class CitiesController {
   constructor(private readonly citiesService: CitiesService) {}
 
   @Get()
+  @Roles(...CITIES_READ_ROLES)
   @ApiOperation({ summary: 'Listar cidades (GET /cities)' })
   @ApiQuery({ name: 'state', required: false })
   @ApiQuery({ name: 'cityType', required: false, enum: CityType })
@@ -35,15 +45,25 @@ export class CitiesController {
     return { success: true, ...result };
   }
 
+  // Etapa 14 — mesmo padrão de escopo dos outros /stats: papéis Matriz
+  // (ADMIN_ROLES) escolhem o tenant via ?tenantId= ou veem a rede; qualquer
+  // outro papel fica travado no próprio tenant (query param ignorado). Antes
+  // não tinha @Roles nem escopo — qualquer autenticado (até DRIVER/PASSENGER)
+  // lia contagem de qualquer tenant ou a global.
   @Get('stats')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.SUPPORT_ADMIN, Role.AUDITOR_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE)
   @ApiOperation({ summary: 'Estatísticas de cidades' })
   @ApiQuery({ name: 'tenantId', required: false })
-  async getStats(@Query('tenantId') tenantId?: string) {
-    const data = await this.citiesService.getStats(tenantId);
+  async getStats(@CurrentUser() user: { role: Role; tenantId?: string | null }, @Query('tenantId') tenantId?: string) {
+    const scoped = MASTER_ROLES.includes(user.role) || user.role === Role.FINANCIAL_ADMIN || user.role === Role.SUPPORT_ADMIN || user.role === Role.AUDITOR_ADMIN
+      ? (tenantId || undefined)
+      : (user.tenantId ?? undefined);
+    const data = await this.citiesService.getStats(scoped);
     return { success: true, data };
   }
 
   @Get('state/:uf')
+  @AllowAnyAuthenticated() // app do passageiro resolve o UUID da cidade por aqui (mobile city-center.service)
   @ApiOperation({ summary: 'Listar cidades por estado (GET /cities/state/:uf)' })
   async findByState(@Param('uf') uf: string) {
     const data = await this.citiesService.findByState(uf);
@@ -51,6 +71,7 @@ export class CitiesController {
   }
 
   @Get(':id')
+  @Roles(...CITIES_READ_ROLES)
   @ApiOperation({ summary: 'Buscar cidade por ID (GET /cities/:id)' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.citiesService.findOne(id);

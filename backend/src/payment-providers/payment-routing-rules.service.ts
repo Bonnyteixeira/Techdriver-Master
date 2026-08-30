@@ -1,8 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { PaymentRoutingRule } from './entities/payment-routing-rule.entity';
+import { TenantPaymentProvider } from './entities/tenant-payment-provider.entity';
 import { UpsertRoutingRuleDto } from './dto/upsert-routing-rule.dto';
+import { assertTenantAccess, ScopedRequester } from '../common/utils/tenant-scope.util';
 
 // Payment Routing Engine — Fase 1: uma linha por (tenant, contexto, método),
 // com até 4 gateways em cadeia de prioridade. Herança Matriz → Franquia: uma
@@ -13,13 +15,42 @@ export class PaymentRoutingRulesService {
   constructor(
     @InjectRepository(PaymentRoutingRule)
     private readonly repo: Repository<PaymentRoutingRule>,
+    @InjectRepository(TenantPaymentProvider)
+    private readonly providersRepo: Repository<TenantPaymentProvider>,
   ) {}
 
   async list(tenantId: string | null): Promise<PaymentRoutingRule[]> {
     return this.repo.find({ where: { tenantId: tenantId ?? IsNull() }, order: { contexto: 'ASC', metodoPagamento: 'ASC' } });
   }
 
+  // Certificação de produção (achado CRÍTICO real — redirecionamento de
+  // pagamento entre tenants): nada validava que gatewayPrioridade1..4
+  // apontassem pra um TenantPaymentProvider do MESMO tenant desta regra (ou
+  // de rede, tenant_id NULL). Uma franquia que soubesse/adivinhasse o UUID do
+  // gateway de OUTRA franquia conseguia apontar a própria regra de roteamento
+  // pra ele — PaymentRouterService.resolveChain() resolvia esse provider sem
+  // checar posse, e a cobrança real (PIX/cartão/boleto) passava a cair na
+  // conta do gateway de outra operação: dinheiro pago pelo passageiro da
+  // franquia A caindo na conta Asaas/Stripe da franquia B.
+  private async assertGatewaysPertencemAoTenant(tenantId: string | null, ids: (string | null | undefined)[]): Promise<void> {
+    const providerIds = ids.filter((id): id is string => !!id);
+    if (providerIds.length === 0) return;
+    const providers = await this.providersRepo.find({ where: { id: In(providerIds) } });
+    const porId = new Map(providers.map((p) => [p.id, p]));
+    for (const id of providerIds) {
+      const provider = porId.get(id);
+      // provider.tenantId null = gateway de rede/Matriz, compartilhado por
+      // desenho — qualquer tenant pode apontar pra ele.
+      if (!provider || (provider.tenantId !== null && provider.tenantId !== tenantId)) {
+        throw new BadRequestException('Um dos gateways selecionados não existe ou não pertence a esta operação.');
+      }
+    }
+  }
+
   async upsert(tenantId: string | null, dto: UpsertRoutingRuleDto): Promise<PaymentRoutingRule> {
+    await this.assertGatewaysPertencemAoTenant(tenantId, [
+      dto.gatewayPrioridade1, dto.gatewayPrioridade2, dto.gatewayPrioridade3, dto.gatewayPrioridade4,
+    ]);
     const existente = await this.repo.findOne({ where: { tenantId: tenantId ?? IsNull(), contexto: dto.contexto, metodoPagamento: dto.metodoPagamento } });
     const payload = {
       tenantId,
@@ -38,9 +69,12 @@ export class PaymentRoutingRulesService {
     return this.repo.save(this.repo.create(payload));
   }
 
-  async remove(id: string): Promise<void> {
+  // TD-A06: verificação de posse — antes, DELETE /:id não recebia o requester
+  // e uma franquia apagava a cadeia de gateways de outra (DoS financeiro).
+  async remove(id: string, requester: ScopedRequester): Promise<void> {
     const rule = await this.repo.findOne({ where: { id } });
     if (!rule) throw new NotFoundException('Regra de roteamento não encontrada');
+    assertTenantAccess(rule.tenantId, requester);
     await this.repo.delete(id);
   }
 }

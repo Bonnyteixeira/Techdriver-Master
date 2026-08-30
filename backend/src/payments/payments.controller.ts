@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Body, Param, Query, UseGuards, ParseUUIDPipe, Ip } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { PaymentsService } from './payments.service';
+import { PaymentsService, RequestingUser } from './payments.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PaymentMethod } from './entities/payment.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -32,8 +32,8 @@ export class PaymentsController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Processar pagamento — POST /payments' })
-  async create(@Body() dto: CreatePaymentDto) {
-    const data = await this.paymentsService.create(dto);
+  async create(@Body() dto: CreatePaymentDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.paymentsService.create(dto, user);
     return { success: true, message: 'Pagamento processado com sucesso', data };
   }
 

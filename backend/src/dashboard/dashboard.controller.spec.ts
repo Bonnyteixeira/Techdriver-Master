@@ -74,6 +74,18 @@ describe('DashboardController', () => {
     expect(mockSvc.getReceitaPorGranularidade).toHaveBeenCalledWith('t-propria', 'DIARIA');
   });
 
+  it('coage granularidade/período inválidos para o default (não cai num ramo inesperado)', async () => {
+    mockSvc.getCorridasPorGranularidade.mockResolvedValue([]);
+    mockSvc.getReceitaPorGranularidade.mockResolvedValue([]);
+    mockSvc.getEvolucaoRede.mockResolvedValue([]);
+    await controller.corridas(franquia, undefined, 'DIA?tenantId=x' as any);
+    await controller.receita(franquia, undefined, 'lixo' as any);
+    await controller.evolucao(franquia, undefined, '999X' as any);
+    expect(mockSvc.getCorridasPorGranularidade).toHaveBeenCalledWith('t-propria', 'DIA');
+    expect(mockSvc.getReceitaPorGranularidade).toHaveBeenCalledWith('t-propria', 'DIARIA');
+    expect(mockSvc.getEvolucaoRede).toHaveBeenCalledWith('t-propria', false, '7D');
+  });
+
   it('categorias delega com o tenantId resolvido', async () => {
     mockSvc.getCategoriasMaisUtilizadas.mockResolvedValue([]);
     await controller.categorias(matriz, 't-alvo');

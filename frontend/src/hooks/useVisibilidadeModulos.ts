@@ -3,6 +3,12 @@ import { useAuth } from "../contexts/AuthContext";
 // Papéis "Matriz" (sem tenantId, operam a rede inteira) — mesmo ADMIN_ROLES do backend.
 export const ADMIN_ROLES = ["MASTER_ADMIN", "SUPER_ADMIN", "FINANCIAL_ADMIN", "SUPPORT_ADMIN", "AUDITOR_ADMIN"];
 
+// Módulos que toda franquia precisa para operar — não são recurso opcional do
+// wizard. Espelha MODULOS_SEMPRE_LIBERADOS do ModuleAccessGuard (backend):
+// `categorias` é pré-requisito de homologação da franquia, então o link sempre
+// aparece mesmo que o wizard/preset não o tenha marcado.
+const MODULOS_SEMPRE_VISIVEIS = ["categorias"];
+
 // moduleId bate com a mesma taxonomia de lib/modulosPermissao.ts e Tenant.enabledModules
 // (etapa "Módulos & Permissões" do wizard) — sem isso, uma franquia via botões/atalhos
 // pra módulos que o próprio wizard não habilitou, e o clique só resultaria em 403
@@ -24,6 +30,7 @@ export function useVisibilidadeModulos() {
   return (item: ItemMenu): boolean => {
     if (item.masterOnly) return isAdminRede;
     if (!item.moduleId) return true;
+    if (MODULOS_SEMPRE_VISIVEIS.includes(item.moduleId)) return true;
     if (isAdminRede || semRestricaoDeModulo) return true;
     return !!enabledModules?.[item.moduleId]?.habilitado;
   };

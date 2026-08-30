@@ -3,6 +3,7 @@ import {
   UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { MotoristasService, RequestingUser, scopedTenantId } from './motoristas.service';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
@@ -17,7 +18,8 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
 import { MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 
 const MOTORISTA_MGMT_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
@@ -68,7 +70,7 @@ export class MotoristasController {
     @Query('page') page = 1,
     @Query('limit') limit = 50,
   ) {
-    const scope = ADMIN_ROLES.includes(user.role as any) ? (tenantId || null) : (user.tenantId ?? null);
+    const scope = resolveTenantScopeOrNull(user, tenantId); // item 3 §10: fail-CLOSED
     const result = await this.motoService.listActivities(scope, motoristaId, +page, +limit);
     return { success: true, ...result };
   }
@@ -166,6 +168,9 @@ export class MotoristasController {
 
   @Post('me/profile/phone/confirm-otp')
   @Roles(Role.DRIVER)
+  // M-19: trava de força-bruta no OTP (6 dígitos). 5 tentativas / 5 min por
+  // usuário, somada ao código de uso único + expiração de 10 min já existentes.
+  @Throttle({ default: { limit: 5, ttl: 300000 } })
   @ApiOperation({ summary: 'Passo 2 da troca de telefone — confirma o código e grava o novo telefone' })
   async confirmPhoneChange(@Body() dto: ConfirmOtpDto, @CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
     const data = await this.motoService.confirmPhoneChange(user.sub, dto, req.ip);
@@ -182,6 +187,7 @@ export class MotoristasController {
 
   @Post('me/profile/email/confirm-otp')
   @Roles(Role.DRIVER)
+  @Throttle({ default: { limit: 5, ttl: 300000 } })
   @ApiOperation({ summary: 'Passo 2 da troca de e-mail — confirma o código e grava o novo e-mail' })
   async confirmEmailChange(@Body() dto: ConfirmOtpDto, @CurrentUser() user: RequestingUser & { sub: string }, @Req() req: Request) {
     const data = await this.motoService.confirmEmailChange(user.sub, dto, req.ip);
@@ -199,8 +205,8 @@ export class MotoristasController {
   @Post()
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Cadastrar motorista' })
-  async create(@Body() dto: CreateMotoristaDto) {
-    const data = await this.motoService.create(dto);
+  async create(@Body() dto: CreateMotoristaDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.create(dto, user);
     return { success: true, message: 'Motorista cadastrado com sucesso', data };
   }
 

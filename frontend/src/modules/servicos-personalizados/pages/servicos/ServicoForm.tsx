@@ -93,11 +93,12 @@ const ServicoFormPage: React.FC = () => {
             <div><label className={labelCls}>Nome Interno</label><input value={form.nomeInterno} onChange={(e) => set("nomeInterno", e.target.value)} placeholder="pet" className={inputCls} /></div>
             <div><label className={labelCls}>Código</label><input value={form.codigo} onChange={(e) => set("codigo", e.target.value.toUpperCase())} placeholder="PET" className={inputCls} /></div>
             <div>
-              <label className={labelCls}>Categoria</label>
+              <label className={labelCls}>Agrupamento</label>
               <select value={form.categoriaId ?? ""} onChange={(e) => set("categoriaId", e.target.value || null)} className={inputCls}>
                 <option value="">Selecione...</option>
                 {categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
+              <p className="mt-1 text-[11px] text-neutral-500">Só organização visual no catálogo. A compatibilidade com categorias de corrida fica na aba “Compatibilidades”.</p>
             </div>
             <div className="sm:col-span-2"><label className={labelCls}>Descrição</label><textarea value={form.descricao} onChange={(e) => set("descricao", e.target.value)} rows={2} placeholder="Descreva o serviço para passageiros e motoristas." className={`${inputCls} resize-none`} /></div>
             <div><label className={labelCls}>Ordem de Exibição</label><NumberInput value={form.ordem} onChange={(n) => set("ordem", n)} decimal={false} className={inputCls} /></div>

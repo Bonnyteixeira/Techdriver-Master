@@ -12,8 +12,14 @@ import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { getAllowedOrigins } from '../common/utils/cors-origins.util';
 import { MetricsService } from '../observability/metrics.service';
+import { Corrida } from '../corridas/entities/corrida.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
 
 interface JwtPayload {
   sub: string;
@@ -21,6 +27,16 @@ interface JwtPayload {
   role: string;
   tenantId?: string;
 }
+
+// TD-A11 (Remediação Go-Live): papéis que enxergam a operação da franquia
+// (Painel Master / portal do franqueado). Eventos de corrida com GPS vão só
+// para a sala `tenant:<id>:ops` destes papéis + a sala `ride:<id>` dos
+// participantes — nunca mais para a sala ampla `tenant:<id>` (onde TODO
+// motorista/passageiro logado entrava).
+const PAINEL_ROLES: readonly string[] = [
+  Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.SUPPORT_ADMIN, Role.AUDITOR_ADMIN,
+  Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE,
+];
 
 // P7/P9 (hardening): CORS aberto (`*`) combinado com `credentials: true` era
 // um achado de segurança real (doc/SECURITY.md §22) — agora usa a mesma
@@ -43,7 +59,38 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly metricsService: MetricsService,
+    @InjectRepository(Corrida) private readonly corridaRepo: Repository<Corrida>,
+    @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
   ) {}
+
+  // TD-M12: só entra na sala de uma corrida quem participa dela (motorista/
+  // passageiro) ou um papel de painel do MESMO tenant. Antes, `ride.join`
+  // aceitava qualquer rideId — IDOR de tempo real cross-tenant.
+  private async podeEntrarNaSalaDaCorrida(
+    client: Socket, rideId: string,
+  ): Promise<boolean> {
+    if (!rideId || typeof rideId !== 'string') return false;
+    const corrida = await this.corridaRepo.findOne({
+      where: { id: rideId },
+      select: { id: true, tenantId: true, motoristaId: true, passageiroId: true },
+    });
+    if (!corrida) return false;
+
+    const { role, tenantId, userId } = client.data ?? {};
+    if (MASTER_ROLES.includes(role)) return true;
+    if (PAINEL_ROLES.includes(role)) return corrida.tenantId === tenantId;
+    if (role === Role.DRIVER) {
+      if (!corrida.motoristaId) return false;
+      const mot = await this.motoristaRepo.findOne({ where: { userId }, select: { id: true } });
+      return !!mot && mot.id === corrida.motoristaId;
+    }
+    if (role === Role.PASSENGER) {
+      const pas = await this.passageiroRepo.findOne({ where: { userId }, select: { id: true } });
+      return !!pas && pas.id === corrida.passageiroId;
+    }
+    return false;
+  }
 
   // ─────────────────────────────────────────────────────────────────────
   // Connection lifecycle
@@ -65,9 +112,15 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     // Personal room (receives targeted notifications)
     await client.join(`user:${payload.sub}`);
 
-    // Tenant room (receives broadcast to all users in tenant)
+    // Tenant room — broadcasts de rede (geofences, notificações). Continua
+    // aberta a todos: NÃO carrega mais evento de corrida com GPS.
     if (payload.tenantId) {
       await client.join(`tenant:${payload.tenantId}`);
+      // TD-A11: sala operacional — só papéis de painel. É aqui que os eventos
+      // de corrida (com lat/long) são espelhados para o Painel Master / portal.
+      if (PAINEL_ROLES.includes(payload.role)) {
+        await client.join(`tenant:${payload.tenantId}:ops`);
+      }
     }
 
     this.logger.log(
@@ -92,6 +145,10 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: { rideId: string },
   ) {
+    // TD-M12: verificação de participação antes de entrar na sala.
+    if (!(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
+      throw new WsException('Acesso negado a esta corrida');
+    }
     await client.join(`ride:${payload.rideId}`);
     client.emit('ride.joined', { rideId: payload.rideId });
   }
@@ -111,7 +168,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   // ─────────────────────────────────────────────────────────────────────
 
   @SubscribeMessage('driver.location.update')
-  handleLocationUpdate(
+  async handleLocationUpdate(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: {
       rideId: string;
@@ -123,6 +180,11 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     const driverId = client.data?.userId;
     if (!driverId) throw new WsException('Unauthorized');
+    // TD-M13: só o motorista da corrida emite localização nela — antes qualquer
+    // socket na sala injetava um `driver.location` falso no mapa do passageiro.
+    if (client.data?.role !== Role.DRIVER || !(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
+      throw new WsException('Acesso negado a esta corrida');
+    }
 
     this.driverSockets.set(driverId, client.id);
 
@@ -161,7 +223,10 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     // Passageiro entra na sala da corrida para receber atualizações
     await client.join(`ride:${payload.rideId}`);
 
-    this.server.to(`tenant:${tenantId}`).emit('ride.requested', {
+    // TD-A11: origem/destino de uma solicitação vão só para a sala operacional
+    // (Painel Master / franqueado). Motoristas recebem a oferta pelo Dispatch
+    // Engine (notificação direcionada), nunca por um broadcast pra todo o tenant.
+    this.server.to(`tenant:${tenantId}:ops`).emit('ride.requested', {
       ...payload,
       passageiroId,
       tenantId,
@@ -184,6 +249,12 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     const driverId = client.data?.userId;
     if (!driverId) throw new WsException('Unauthorized');
+    // TD-M13: a máquina de estados real é o REST (CorridasService.aceitar →
+    // RideEventsService). Este evento só espelha para a sala e exige que o
+    // emissor seja o motorista da corrida.
+    if (client.data?.role !== Role.DRIVER || !(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
+      throw new WsException('Acesso negado a esta corrida');
+    }
 
     this.driverSockets.set(driverId, client.id);
     await client.join(`ride:${payload.rideId}`);
@@ -202,10 +273,13 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   // ─────────────────────────────────────────────────────────────────────
 
   @SubscribeMessage('ride.arrived')
-  handleDriverArrived(
+  async handleDriverArrived(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: { rideId: string },
   ) {
+    if (client.data?.role !== Role.DRIVER || !(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
+      throw new WsException('Acesso negado a esta corrida');
+    }
     this.server.to(`ride:${payload.rideId}`).emit('ride.driver_arrived', {
       rideId: payload.rideId,
       driverId: client.data?.userId,
@@ -219,21 +293,23 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   // ─────────────────────────────────────────────────────────────────────
 
   @SubscribeMessage('ride.complete')
-  handleRideComplete(
+  async handleRideComplete(
     @ConnectedSocket() client: Socket,
-    @MessageBody() payload: {
-      rideId: string;
-      distanciaKm: number;
-      duracaoMinutos: number;
-      valorTotal: number;
-    },
+    @MessageBody() payload: { rideId: string },
   ) {
+    // TD-M13: valores financeiros (distanciaKm/duracaoMinutos/valorTotal) NÃO
+    // vêm mais do cliente — o fechamento real é REST (CorridasService.finalizar,
+    // que capa a distância — TD-A09) e emite `ride.completed` com os valores
+    // corretos via RideEventsService. Aqui só notificamos que a corrida
+    // terminou; e não expulsamos ninguém da sala à força (era um DoS de
+    // tempo real: qualquer socket na sala derrubava a corrida ativa alheia).
+    if (!(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
+      throw new WsException('Acesso negado a esta corrida');
+    }
     this.server.to(`ride:${payload.rideId}`).emit('ride.completed', {
-      ...payload,
+      rideId: payload.rideId,
       timestamp: new Date().toISOString(),
     });
-    // Remove todos da sala após finalizar
-    this.server.in(`ride:${payload.rideId}`).socketsLeave(`ride:${payload.rideId}`);
   }
 
   // ─────────────────────────────────────────────────────────────────────
@@ -242,7 +318,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   // ─────────────────────────────────────────────────────────────────────
 
   @SubscribeMessage('ride.cancel')
-  handleRideCancel(
+  async handleRideCancel(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: {
       rideId: string;
@@ -250,11 +326,17 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       cancelledBy: 'DRIVER' | 'PASSENGER';
     },
   ) {
+    // TD-M13: só um participante da corrida emite; sem `socketsLeave` forçado
+    // (era o vetor de DoS de tempo real). O cancelamento efetivo é REST.
+    if (!(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
+      throw new WsException('Acesso negado a esta corrida');
+    }
     this.server.to(`ride:${payload.rideId}`).emit('ride.cancelled', {
-      ...payload,
+      rideId: payload.rideId,
+      motivo: payload.motivo,
+      cancelledBy: payload.cancelledBy,
       timestamp: new Date().toISOString(),
     });
-    this.server.in(`ride:${payload.rideId}`).socketsLeave(`ride:${payload.rideId}`);
   }
 
   // ─────────────────────────────────────────────────────────────────────
@@ -294,6 +376,18 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   /** Emite evento para todos numa tenant (ex: novo motorista aprovado) */
   broadcastToTenant(tenantId: string, event: string, data: any) {
     this.server.to(`tenant:${tenantId}`).emit(event, {
+      ...data,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  /**
+   * TD-A11: emite só para a sala operacional da tenant — papéis de painel
+   * (Matriz / franqueado), nunca motorista/passageiro. Usado para os eventos
+   * de corrida (com GPS) que antes iam para a sala ampla `tenant:<id>`.
+   */
+  broadcastToTenantOps(tenantId: string, event: string, data: any) {
+    this.server.to(`tenant:${tenantId}:ops`).emit(event, {
       ...data,
       timestamp: new Date().toISOString(),
     });

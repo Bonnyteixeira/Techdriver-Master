@@ -13,7 +13,6 @@ const mockWalletsService = {
   listTransactionsByTenant: jest.fn(),
   getStats: jest.fn(),
   getTransactions: jest.fn(),
-  withdraw: jest.fn(),
   getMinhaCarteira: jest.fn(),
   getMinhasTransacoes: jest.fn(),
   atualizarPixKeyComoMotorista: jest.fn(),
@@ -121,19 +120,9 @@ describe('WalletsController', () => {
     });
   });
 
-  describe('withdraw', () => {
-    it('solicita o saque repassando o requester autenticado', async () => {
-      const dto = { ownerId: 'owner-1', valor: 200 } as any;
-      mockWalletsService.withdraw.mockResolvedValue({ id: 'wd1', status: 'PENDENTE' });
-
-      const result = await controller.withdraw(dto, requester);
-
-      expect(mockWalletsService.withdraw).toHaveBeenCalledWith(dto, requester);
-      expect(result).toEqual({
-        success: true,
-        message: 'Saque solicitado com sucesso',
-        data: { id: 'wd1', status: 'PENDENTE' },
-      });
-    });
+  // TD-M02: a rota POST /wallets/withdraw foi removida (caminho de saque
+  // paralelo sem aprovação/MFA). Todo saque passa por POST /withdrawal-requests.
+  it('não expõe mais o método withdraw', () => {
+    expect((controller as any).withdraw).toBeUndefined();
   });
 });

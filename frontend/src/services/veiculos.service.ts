@@ -68,7 +68,11 @@ export async function criarVeiculo(payload: Partial<Veiculo> & { tenantId: strin
   return data.data as Veiculo;
 }
 
-export async function atualizarVeiculo(id: string, payload: Partial<Veiculo>): Promise<Veiculo> {
+// Hardening V-02: PATCH /veiculos/:id só edita cadastro. tenantId/status/
+// motoristaId NÃO passam por aqui — status tem activate/manutencao/block,
+// e motorista tem PATCH /veiculos/:id/vincular/:motoristaId.
+export async function atualizarVeiculo(id: string, payload: Partial<Pick<Veiculo,
+  "placa" | "renavam" | "chassi" | "marca" | "modelo" | "ano" | "cor" | "categoria" | "serviceCategoryId" | "fotoUrl" | "crlvUrl" | "vistoriaUrl">>): Promise<Veiculo> {
   const { data } = await api.patch(`/veiculos/${id}`, payload);
   return data.data as Veiculo;
 }

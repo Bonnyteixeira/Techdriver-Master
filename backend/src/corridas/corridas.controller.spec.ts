@@ -40,6 +40,7 @@ const mockCorridasService = {
   avaliarComoMotorista: jest.fn(),
   ocultarComoPassageiro: jest.fn(),
   listarEventos: jest.fn(),
+  estimarCorrida: jest.fn(),
 };
 
 const mockPaymentsService = { findByRideId: jest.fn() };
@@ -198,6 +199,13 @@ describe('CorridasController', () => {
 
       expect(mockCorridasService.getStats).toHaveBeenCalledWith('tenant-A');
     });
+
+    // 3ª passada (red-team): fail-closed — papel de franquia sem tenant é rejeitado.
+    it('RT-05: papel de franquia SEM tenantId → 403 (não recebe agregação global)', async () => {
+      const semTenant = { role: Role.TENANT_ADMIN, tenantId: undefined, sub: 'x' } as any;
+      await expect(controller.getStats(semTenant, undefined)).rejects.toThrow();
+      expect(mockCorridasService.getStats).not.toHaveBeenCalled();
+    });
   });
 
   describe('getHeatmap', () => {
@@ -252,9 +260,9 @@ describe('CorridasController', () => {
       const dto = { passageiroId: 'p1' } as any;
       mockCorridasService.create.mockResolvedValue({ id: 'c1', ...dto });
 
-      const result = await controller.create(dto);
+      const result = await controller.create(dto, passenger);
 
-      expect(mockCorridasService.create).toHaveBeenCalledWith(dto);
+      expect(mockCorridasService.create).toHaveBeenCalledWith(dto, passenger);
       expect(result).toEqual({
         success: true,
         message: 'Corrida solicitada com sucesso',
@@ -264,14 +272,30 @@ describe('CorridasController', () => {
     });
   });
 
+  describe('estimar (C-07)', () => {
+    it('PASSENGER: tenantId do corpo é ignorado, usa o do JWT', async () => {
+      mockCorridasService.estimarCorrida.mockResolvedValue({ total: 10 });
+      await controller.estimar({ tenantId: 'tenant-OUTRO', origemLat: 1, origemLng: 1, destinoLat: 2, destinoLng: 2 } as any, passenger as any);
+      expect(mockCorridasService.estimarCorrida).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-A' }));
+    });
+
+    it('MASTER_ADMIN: pode escolher o tenant pelo corpo', async () => {
+      mockCorridasService.estimarCorrida.mockResolvedValue({ total: 10 });
+      const master = { role: Role.MASTER_ADMIN, tenantId: undefined, sub: 'm1' };
+      await controller.estimar({ tenantId: 'tenant-Z', origemLat: 1, origemLng: 1, destinoLat: 2, destinoLng: 2 } as any, master as any);
+      expect(mockCorridasService.estimarCorrida).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-Z' }));
+    });
+  });
+
   describe('update', () => {
-    it('atualiza a corrida e envelopa com mensagem de sucesso', async () => {
-      const dto = { observacao: 'x' } as any;
+    it('atualiza a corrida repassando o requester (P-03: escopo de tenant)', async () => {
+      const dto = { distanciaKm: 12 } as any;
+      const user = { ...requester, sub: 'admin-1' } as any;
       mockCorridasService.update.mockResolvedValue({ id: 'c1', ...dto });
 
-      const result = await controller.update('c1', dto);
+      const result = await controller.update('c1', dto, user);
 
-      expect(mockCorridasService.update).toHaveBeenCalledWith('c1', dto);
+      expect(mockCorridasService.update).toHaveBeenCalledWith('c1', dto, user);
       expect(result).toEqual({ success: true, message: 'Corrida atualizada', data: { id: 'c1', ...dto } });
     });
   });
@@ -280,9 +304,9 @@ describe('CorridasController', () => {
     it('passa motoristaId e veiculoId separadamente ao service', async () => {
       mockCorridasService.aceitar.mockResolvedValue({ id: 'c1', status: CorridaStatus.MOTORISTA_ACEITO });
 
-      const result = await controller.aceitar('c1', { motoristaId: 'm1', veiculoId: 'v1' } as any);
+      const result = await controller.aceitar('c1', { motoristaId: 'm1', veiculoId: 'v1' } as any, { ...requester, sub: 'user-1' } as any);
 
-      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', undefined, undefined);
+      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', undefined, undefined, expect.objectContaining({ sub: 'user-1' }));
       expect(result).toEqual({
         success: true,
         message: 'Corrida aceita',
@@ -294,9 +318,9 @@ describe('CorridasController', () => {
     it('repassa latitude/longitude quando o app envia a posição do motorista', async () => {
       mockCorridasService.aceitar.mockResolvedValue({ id: 'c1', status: CorridaStatus.MOTORISTA_ACEITO });
 
-      await controller.aceitar('c1', { motoristaId: 'm1', veiculoId: 'v1', latitude: -21.14, longitude: -48.98 } as any);
+      await controller.aceitar('c1', { motoristaId: 'm1', veiculoId: 'v1', latitude: -21.14, longitude: -48.98 } as any, { ...requester, sub: 'user-1' } as any);
 
-      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', -21.14, -48.98);
+      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', -21.14, -48.98, expect.objectContaining({ sub: 'user-1' }));
     });
   });
 
@@ -338,9 +362,9 @@ describe('CorridasController', () => {
     it('inicia a corrida e envelopa com mensagem de sucesso', async () => {
       mockCorridasService.iniciar.mockResolvedValue({ id: 'c1', status: CorridaStatus.EM_ANDAMENTO });
 
-      const result = await controller.iniciar('c1');
+      const result = await controller.iniciar('c1', { ...requester, sub: 'user-1' } as any);
 
-      expect(mockCorridasService.iniciar).toHaveBeenCalledWith('c1');
+      expect(mockCorridasService.iniciar).toHaveBeenCalledWith('c1', expect.objectContaining({ sub: 'user-1' }));
       expect(result).toEqual({
         success: true,
         message: 'Corrida iniciada',
@@ -365,12 +389,12 @@ describe('CorridasController', () => {
   });
 
   describe('finalizar', () => {
-    it('repassa distância, duração e valor total separadamente', async () => {
+    it('repassa distância/duração; C-09: valor NUNCA vem do cliente (0)', async () => {
       mockCorridasService.finalizar.mockResolvedValue({ id: 'c1', status: CorridaStatus.FINALIZADA });
 
-      const result = await controller.finalizar('c1', { distanciaKm: 12.5, duracaoMinutos: 30, valorTotal: 45.9 });
+      const result = await controller.finalizar('c1', { distanciaKm: 12.5, duracaoMinutos: 30 }, { ...requester, sub: 'user-1' } as any);
 
-      expect(mockCorridasService.finalizar).toHaveBeenCalledWith('c1', 12.5, 30, 45.9, undefined, undefined);
+      expect(mockCorridasService.finalizar).toHaveBeenCalledWith('c1', 12.5, 30, 0, undefined, undefined, expect.objectContaining({ sub: 'user-1' }));
       expect(result).toEqual({
         success: true,
         message: 'Corrida finalizada',
@@ -383,9 +407,10 @@ describe('CorridasController', () => {
     it('repassa motivo e descrição opcional ao service', async () => {
       mockCorridasService.cancelar.mockResolvedValue({ id: 'c1', status: CorridaStatus.CANCELADA });
 
-      const result = await controller.cancelar('c1', { motivo: CancelamentoMotivo.PASSAGEIRO_CANCELOU, descricao: 'mudou de ideia' });
+      const user = { ...requester, role: Role.PASSENGER, sub: 'pax-1' } as any;
+      const result = await controller.cancelar('c1', { motivo: CancelamentoMotivo.PASSAGEIRO_CANCELOU, descricao: 'mudou de ideia' }, user);
 
-      expect(mockCorridasService.cancelar).toHaveBeenCalledWith('c1', CancelamentoMotivo.PASSAGEIRO_CANCELOU, 'mudou de ideia');
+      expect(mockCorridasService.cancelar).toHaveBeenCalledWith('c1', CancelamentoMotivo.PASSAGEIRO_CANCELOU, 'mudou de ideia', user);
       expect(result).toEqual({
         success: true,
         message: 'Corrida cancelada',

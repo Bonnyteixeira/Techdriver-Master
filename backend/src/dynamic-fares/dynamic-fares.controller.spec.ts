@@ -36,11 +36,24 @@ describe('DynamicFaresController', () => {
     jest.clearAllMocks();
   });
 
-  it('list retorna as regras do tenant', async () => {
+  it('list de papel de franquia é travado no próprio tenant, ignorando ?tenantId', async () => {
     mockSvc.list.mockResolvedValue([{ id: 'r1' }]);
-    const result = await controller.list('t1');
+    const result = await controller.list(user, 'outro-tenant');
     expect(mockSvc.list).toHaveBeenCalledWith('t1');
     expect(result).toEqual({ success: true, data: [{ id: 'r1' }] });
+  });
+
+  it('list de papel Matriz respeita o ?tenantId escolhido', async () => {
+    mockSvc.list.mockResolvedValue([{ id: 'r2' }]);
+    await controller.list({ sub: 'm1', role: Role.MASTER_ADMIN, tenantId: null } as any, 't9');
+    expect(mockSvc.list).toHaveBeenCalledWith('t9');
+  });
+
+  it('list de papel de franquia SEM tenant no token é negado (fail-closed)', async () => {
+    await expect(
+      controller.list({ sub: 'x', role: Role.FRANCHISEE, tenantId: null } as any, 't1'),
+    ).rejects.toThrow();
+    expect(mockSvc.list).not.toHaveBeenCalled();
   });
 
   it('findOne retorna a regra encontrada, repassando o requester', async () => {

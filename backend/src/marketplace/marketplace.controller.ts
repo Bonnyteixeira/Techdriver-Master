@@ -15,6 +15,11 @@ import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 
+// RBAC Closure Audit (item 6 §10): CRUD de parceiros do marketplace é tela de
+// Painel (não há consumidor mobile). Antes o GET não tinha @Roles — qualquer
+// autenticado (inclusive DRIVER/PASSENGER) listava a carteira de parceiros.
+const MARKETPLACE_READ_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
+
 @ApiTags('Marketplace — Parceiros')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
@@ -24,6 +29,7 @@ export class MarketplaceController {
   constructor(private readonly marketplaceService: MarketplaceService) {}
 
   @Get()
+  @Roles(...MARKETPLACE_READ_ROLES)
   @ApiOperation({ summary: 'Listar parceiros do marketplace — doc/17 §Fase 7' })
   @ApiQuery({ name: 'tenantId', required: false, description: 'Somente Matriz pode filtrar por franquia específica ou omitir para ver toda a rede' })
   @ApiQuery({ name: 'category', required: false, enum: PartnerCategory })
@@ -52,6 +58,7 @@ export class MarketplaceController {
   }
 
   @Get(':id')
+  @Roles(...MARKETPLACE_READ_ROLES)
   @ApiOperation({ summary: 'Buscar parceiro por ID' })
   async findOne(
     @Param('id', ParseUUIDPipe) id: string,

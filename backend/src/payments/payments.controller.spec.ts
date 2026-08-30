@@ -37,11 +37,12 @@ describe('PaymentsController', () => {
   describe('create', () => {
     it('processa o pagamento e envelopa com mensagem de sucesso', async () => {
       const dto = { corridaId: 'c1', valor: 45.9 } as any;
+      const user = { sub: 'admin-1', role: 'TENANT_ADMIN', tenantId: 'tenant-A' } as any;
       mockPaymentsService.create.mockResolvedValue({ id: 'pay1', ...dto });
 
-      const result = await controller.create(dto);
+      const result = await controller.create(dto, user);
 
-      expect(mockPaymentsService.create).toHaveBeenCalledWith(dto);
+      expect(mockPaymentsService.create).toHaveBeenCalledWith(dto, user);
       expect(result).toEqual({
         success: true,
         message: 'Pagamento processado com sucesso',

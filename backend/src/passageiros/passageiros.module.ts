@@ -23,11 +23,15 @@ import { PassengerProfileController } from './passenger-profile.controller';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Passageiro, PassengerDisciplinaryAction, CupomVinculado, Corrida, Rating, Tenant]), CuponsModule, TrackingModule],
-  // PassengerProfileController (rota de um segmento, passengers/me) —
-  // igual ao cuidado já documentado em MotoristasModule: nenhum conflito
-  // aqui porque este prefixo (passengers/me) é distinto do passageiros/
-  // usado pelo CRUD administrativo abaixo.
-  controllers: [PassageirosController, PassengerDisciplinaryController, CuponsVinculadosController, PassengerProfileController],
+  // Hardening P-07: os sub-controllers de path mais específico
+  // (passageiros/disciplina, passageiros/cupons-vinculados) precisam vir ANTES
+  // de PassageirosController — que tem @Get(':id') com ParseUUIDPipe. O Express
+  // casa rotas sobrepostas na ORDEM DE REGISTRO, não pela mais específica: com
+  // PassageirosController primeiro, GET /passageiros/disciplina casava
+  // 'passageiros/:id' com id="disciplina" → 400 "uuid is expected". Mesmo
+  // achado real já corrigido no MotoristasModule.
+  // PassengerProfileController usa prefixo distinto (passengers/me) — não colide.
+  controllers: [PassengerDisciplinaryController, CuponsVinculadosController, PassengerProfileController, PassageirosController],
   providers: [PassageirosService, PassengerDisciplinaryService, CuponsVinculadosService],
   exports: [PassageirosService],
 })

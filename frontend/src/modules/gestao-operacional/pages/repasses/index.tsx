@@ -9,6 +9,7 @@ import api from "../../../../services/api";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard, StatTile, fmtBRL, fmtData } from "../../components/shared";
+import CategoriaEscopoSelect, { useCategoriasCorrida, rotuloEscopo } from "../../components/CategoriaEscopoSelect";
 
 const MODELOS: { value: ModeloOperacao; label: string }[] = [
   { value: "PERCENTUAL", label: "Percentual" }, { value: "ASSINATURA", label: "Assinatura" },
@@ -19,6 +20,7 @@ interface Transacao { id: string; amount: number; type: string; description: str
 
 const RepassesPage: React.FC = () => {
   const rede = useRedeVisao();
+  const { categorias, carregando: catLoading, nomePorId } = useCategoriasCorrida(rede.tenantId);
   const [regras, setRegras] = useState<OperationalRule[]>([]);
   const [historico, setHistorico] = useState<Transacao[]>([]);
   const [loading, setLoading] = useState(true);
@@ -66,7 +68,7 @@ const RepassesPage: React.FC = () => {
 
       <SectionCard title="Nova Regra de Repasse" description="Categoria/cidade em branco vale pra todos.">
         <div className="grid gap-3.5 sm:grid-cols-3">
-          <Input label="Categoria (opcional)" value={categoria} onChange={(e) => setCategoria(e.target.value)} placeholder="Ex.: SUV" />
+          <CategoriaEscopoSelect value={categoria} onChange={setCategoria} categorias={categorias} carregando={catLoading} />
           <Input label="Cidade (opcional)" value={cidade} onChange={(e) => setCidade(e.target.value)} placeholder="Ex.: São Paulo" />
           <div>
             <label className="mb-1.5 block text-sm font-medium text-neutral-400">Modelo</label>
@@ -96,7 +98,7 @@ const RepassesPage: React.FC = () => {
                 <tr><td colSpan={5} className="px-4 py-8 text-center text-neutral-500">Nenhuma regra configurada — usando o padrão de fábrica (80/15/5).</td></tr>
               ) : regras.map((r) => (
                 <tr key={r.id} className="border-t border-neutral-800">
-                  <td className="px-4 py-2.5 text-white">{r.categoria || r.cidade ? `${r.categoria ?? "Todas categorias"} / ${r.cidade ?? "Todas cidades"}` : "Padrão do tenant"}</td>
+                  <td className="px-4 py-2.5 text-white">{rotuloEscopo(r.categoria, r.cidade, nomePorId)}</td>
                   <td className="px-4 py-2.5 text-neutral-400">{r.modeloOperacao}</td>
                   <td className="px-4 py-2.5 text-right text-neutral-300"><Percent size={11} className="mr-1 inline" />{r.percentualMotorista}%</td>
                   <td className="px-4 py-2.5 text-right text-neutral-300">{r.percentualFranquia}%</td>

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, CreateSubscriptionParams, ChargeResult, WebhookResult,
 } from '../interfaces/payment-provider.interface';
+import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
 
 // Adapter real da Asaas — substitui o antigo AsaasService fixo numa única
 // conta global: agora recebe as credenciais do tenant resolvidas pelo
@@ -187,8 +188,7 @@ export class AsaasAdapter implements IPaymentProvider {
   // Asaas assina o webhook com o header `asaas-access-token` == o token
   // configurado no próprio painel Asaas (não é HMAC) — comparação direta.
   validateWebhook(credentials: PaymentProviderCredentials, signature: string | undefined): boolean {
-    if (!credentials.webhookSecret) return false;
-    return signature === credentials.webhookSecret;
+    return constantTimeEqual(signature, credentials.webhookSecret);
   }
 
   processWebhook(payload: any): WebhookResult | null {

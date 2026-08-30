@@ -162,9 +162,12 @@ export async function buscarGanhosMotorista(motoristaId: string, period: "today"
   return data.data as ResumoGanhosMotorista;
 }
 
+// Hardening P-03: PATCH /corridas/:id é administrativo (papéis Matriz/Franquia,
+// escopo de tenant) e só corrige metadados de exibição. Dinheiro, status de
+// pagamento, motorista/veículo e avaliações têm cada um o seu fluxo guardado
+// (finalizar / dispatch / POST /ratings) — nunca por esta rota.
 export async function atualizarCorrida(id: string, payload: Partial<{
-  motoristaId: string; veiculoId: string; distanciaKm: number; duracaoMinutos: number;
-  valorTotal: number; pagamentoMetodo: PagamentoMetodo;
+  distanciaKm: number; duracaoMinutos: number;
 }>): Promise<Corrida> {
   const { data } = await api.patch(`/corridas/${id}`, payload);
   return data.data as Corrida;

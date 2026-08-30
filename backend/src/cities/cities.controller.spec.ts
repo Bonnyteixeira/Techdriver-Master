@@ -4,6 +4,7 @@ import { CitiesService } from './cities.service';
 import { CityStatus, CityType } from './entities/city.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
 
@@ -45,9 +46,17 @@ describe('CitiesController', () => {
     expect(result).toEqual({ success: true, data: [{ id: 'city1' }], total: 1 });
   });
 
-  it('getStats retorna estatísticas envelopadas', async () => {
+  it('getStats retorna estatísticas envelopadas (Matriz escolhe o tenant)', async () => {
     mockCitiesService.getStats.mockResolvedValue({ total: 40 });
-    await expect(controller.getStats('t1')).resolves.toEqual({ success: true, data: { total: 40 } });
+    await expect(controller.getStats({ role: Role.MASTER_ADMIN, tenantId: null }, 't1'))
+      .resolves.toEqual({ success: true, data: { total: 40 } });
+    expect(mockCitiesService.getStats).toHaveBeenCalledWith('t1');
+  });
+
+  it('getStats: papel de franquia fica travado no próprio tenant (query param ignorado)', async () => {
+    mockCitiesService.getStats.mockResolvedValue({ total: 3 });
+    await controller.getStats({ role: Role.TENANT_ADMIN, tenantId: 'meu-tenant' }, 'outro-tenant');
+    expect(mockCitiesService.getStats).toHaveBeenCalledWith('meu-tenant');
   });
 
   it('findByState retorna cidades do estado informado', async () => {

@@ -9,6 +9,18 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Role } from '../roles/roles.enum';
 import { EmailService } from '../email/email.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+
+// TD-A12 (Remediação Go-Live): quem disparou a ação administrativa sobre o
+// usuário — threadado do controller (@CurrentUser) até aqui para a trilha de
+// auditoria. Antes, criar/editar/remover usuário (inclusive mudança de papel)
+// não deixava NENHUM rastro em audit_logs.
+export interface AtorAdmin {
+  sub?: string;
+  role?: Role | string;
+  tenantId?: string | null;
+  ip?: string;
+}
 
 @Injectable()
 export class UsersService {
@@ -17,7 +29,20 @@ export class UsersService {
     private readonly usersRepository: Repository<User>,
     private readonly emailService: EmailService,
     private readonly configService: ConfigService,
+    private readonly auditLogs: AuditLogsService,
   ) {}
+
+  private auditar(action: string, alvo: Partial<User> & { id: string }, ator?: AtorAdmin, metadata?: Record<string, unknown>): void {
+    void this.auditLogs.log({
+      tenantId: alvo.tenantId ?? undefined,
+      userId: ator?.sub,
+      action,
+      resource: 'users',
+      resourceId: alvo.id,
+      ip: ator?.ip,
+      metadata: { alvoEmail: alvo.email, alvoRole: alvo.role, ...metadata },
+    }).catch(() => undefined);
+  }
 
   // Lookup em lote (não lança se algum id não existir) — usado por módulos que
   // resolvem dados de um User por referência sem denormalizar (ex.: Recursos
@@ -68,13 +93,14 @@ export class UsersService {
       .getOne();
   }
 
-  async create(dto: CreateUserDto): Promise<User> {
+  async create(dto: CreateUserDto, ator?: AtorAdmin): Promise<User> {
     const existing = await this.usersRepository.findOne({ where: { email: dto.email } });
     if (existing) throw new ConflictException('E-mail já cadastrado');
     const passwordHash = await hashPassword(dto.password);
     const { sendWelcomeEmail, ...campos } = dto;
     const user = this.usersRepository.create({ ...campos, passwordHash });
     const saved = await this.usersRepository.save(user);
+    this.auditar('USER_CREATED', saved, ator, { role: saved.role, status: saved.status });
 
     // Ex.: administrador de franquia recém-criado pelo wizard — credenciais nunca
     // ficam só na tela do Master, o próprio dono da franquia recebe por e-mail
@@ -88,15 +114,28 @@ export class UsersService {
     return saved;
   }
 
-  async update(id: string, dto: UpdateUserDto): Promise<User> {
-    await this.findOne(id);
+  async update(id: string, dto: UpdateUserDto, ator?: AtorAdmin): Promise<User> {
+    const antes = await this.findOne(id);
     await this.usersRepository.update(id, dto);
-    return this.findOne(id);
+    const depois = await this.findOne(id);
+
+    // TD-A12: destaca mudança de papel/status/tenant — o vetor de escalação de
+    // privilégio que o CLAUDE.md marca como endurecido, agora com trilha.
+    const diff: Record<string, { de: unknown; para: unknown }> = {};
+    for (const campo of ['role', 'status', 'tenantId'] as const) {
+      if (dto[campo] !== undefined && antes[campo] !== depois[campo]) {
+        diff[campo] = { de: antes[campo], para: depois[campo] };
+      }
+    }
+    const action = diff.role ? 'USER_ROLE_CHANGED' : diff.status ? 'USER_STATUS_CHANGED' : 'USER_UPDATED';
+    this.auditar(action, depois, ator, { camposAlterados: Object.keys(dto), diff });
+    return depois;
   }
 
-  async softDelete(id: string): Promise<void> {
-    await this.findOne(id);
+  async softDelete(id: string, ator?: AtorAdmin): Promise<void> {
+    const alvo = await this.findOne(id);
     await this.usersRepository.softDelete(id);
+    this.auditar('USER_DELETED', alvo, ator, { role: alvo.role });
   }
 
   async updateRefreshToken(id: string, refreshToken: string | null): Promise<void> {

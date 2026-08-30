@@ -72,8 +72,8 @@ describe('PassageirosController', () => {
     it('cadastra o passageiro e envelopa com mensagem de sucesso', async () => {
       const dto = { nome: 'Maria' } as any;
       mockPassageirosService.create.mockResolvedValue({ id: 'p1', ...dto });
-      const result = await controller.create(dto);
-      expect(mockPassageirosService.create).toHaveBeenCalledWith(dto);
+      const result = await controller.create(dto, user);
+      expect(mockPassageirosService.create).toHaveBeenCalledWith(dto, user);
       expect(result).toEqual({ success: true, message: 'Passageiro cadastrado com sucesso', data: { id: 'p1', ...dto } });
     });
   });
@@ -107,10 +107,10 @@ describe('PassageirosController', () => {
   });
 
   describe('remove', () => {
-    it('faz soft delete e retorna mensagem de sucesso', async () => {
+    it('faz soft delete repassando requester + ip (P-13: auditoria)', async () => {
       mockPassageirosService.softDelete.mockResolvedValue(undefined);
-      const result = await controller.remove('p1');
-      expect(mockPassageirosService.softDelete).toHaveBeenCalledWith('p1');
+      const result = await controller.remove('p1', user, { ip: '10.0.0.1' } as any);
+      expect(mockPassageirosService.softDelete).toHaveBeenCalledWith('p1', user, '10.0.0.1');
       expect(result).toEqual({ success: true, message: 'Passageiro removido' });
     });
   });

@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ForbiddenException } from '@nestjs/common';
-import { BillingPlansService } from './billing-plans.service';
+import { BillingPlansService, scopedTenantId } from './billing-plans.service';
 import { DriverBillingPlan, BillingType } from './entities/driver-billing-plan.entity';
 import { DriverSubscription, SubscriptionStatus } from './entities/driver-subscription.entity';
 import { DriverDailyPayment, DiariaStatus } from './entities/driver-daily-payment.entity';
@@ -14,7 +14,10 @@ const masterAdmin = { role: Role.MASTER_ADMIN, tenantId: null };
 
 // RN-QA-004: testes financeiros obrigatórios
 
-const mockPlanRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn() };
+const mockPlanRepo: any = {
+  findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn().mockResolvedValue({ affected: 1 }),
+  manager: { transaction: jest.fn() },
+};
 const mockSubRepo  = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), createQueryBuilder: jest.fn() };
 
 function mockUpdateQueryBuilder() {
@@ -53,6 +56,67 @@ describe('BillingPlansService — calculateCommission (RN-QA-004)', () => {
 
     service = module.get<BillingPlansService>(BillingPlansService);
     jest.clearAllMocks();
+    mockPlanRepo.update.mockResolvedValue({ affected: 1 });
+    // createPlan() roda dentro de manager.transaction() — mesmo padrão de
+    // WalletsService/PaymentsService: o "manager" fake devolve o próprio
+    // mockPlanRepo (única entidade envolvida nesta transação).
+    mockPlanRepo.manager.transaction.mockImplementation((cb: any) => cb({ getRepository: () => mockPlanRepo }));
+  });
+
+  // Certificação de produção (achado real — múltiplos planos "active"): a
+  // coluna tem default:true, então criar um 2º/3º plano sem desativar os
+  // anteriores deixava mais de um ativo pro mesmo tenant — findActivePlan()
+  // (ordem createdAt ASC) ignorava silenciosamente qualquer plano além do
+  // mais antigo, mesmo depois de o operador configurar uma comissão nova.
+  describe('createPlan — no máximo um plano "active" por tenant (achado crítico)', () => {
+    it('cria o primeiro plano do tenant — a desativação prévia roda mas não afeta nenhuma linha (idempotente)', async () => {
+      mockPlanRepo.create.mockImplementation((v: any) => v);
+      mockPlanRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'plan-1', ...v }));
+
+      await service.createPlan({ tenantId: 'tenant-A', name: 'Padrão', billingType: BillingType.COMMISSION, value: 20 });
+
+      expect(mockPlanRepo.update).toHaveBeenCalledWith({ tenantId: 'tenant-A' }, { active: false });
+      expect(mockPlanRepo.save).toHaveBeenCalledWith(expect.objectContaining({ active: true }));
+    });
+
+    it('criar um novo plano ATIVO desativa atomicamente os demais do mesmo tenant', async () => {
+      mockPlanRepo.create.mockImplementation((v: any) => v);
+      mockPlanRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'plan-2', ...v }));
+
+      await service.createPlan({ tenantId: 'tenant-A', name: 'Novo Plano', billingType: BillingType.COMMISSION, value: 15, active: true });
+
+      expect(mockPlanRepo.update).toHaveBeenCalledWith({ tenantId: 'tenant-A' }, { active: false });
+      expect(mockPlanRepo.save).toHaveBeenCalledWith(expect.objectContaining({ active: true }));
+    });
+
+    it('active omitido usa o default histórico (true) e ainda assim desativa os demais', async () => {
+      mockPlanRepo.create.mockImplementation((v: any) => v);
+      mockPlanRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'plan-3', ...v }));
+
+      await service.createPlan({ tenantId: 'tenant-A', name: 'Sem active explícito', billingType: BillingType.DAILY_FEE, value: 10 });
+
+      expect(mockPlanRepo.update).toHaveBeenCalledWith({ tenantId: 'tenant-A' }, { active: false });
+    });
+
+    it('criar um plano INATIVO nunca desativa os outros (não é o plano corrente)', async () => {
+      mockPlanRepo.create.mockImplementation((v: any) => v);
+      mockPlanRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'plan-4', ...v }));
+
+      await service.createPlan({ tenantId: 'tenant-A', name: 'Rascunho', billingType: BillingType.COMMISSION, value: 25, active: false });
+
+      expect(mockPlanRepo.update).not.toHaveBeenCalled();
+      expect(mockPlanRepo.save).toHaveBeenCalledWith(expect.objectContaining({ active: false }));
+    });
+
+    it('desativação nunca vaza pra outro tenant', async () => {
+      mockPlanRepo.create.mockImplementation((v: any) => v);
+      mockPlanRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'plan-5', ...v }));
+
+      await service.createPlan({ tenantId: 'tenant-B', name: 'Plano B', billingType: BillingType.COMMISSION, value: 18, active: true });
+
+      expect(mockPlanRepo.update).toHaveBeenCalledWith({ tenantId: 'tenant-B' }, { active: false });
+      expect(mockPlanRepo.update).not.toHaveBeenCalledWith({ tenantId: 'tenant-A' }, expect.anything());
+    });
   });
 
   describe('COMMISSION — plano percentual (RN-MON-001)', () => {
@@ -135,6 +199,34 @@ describe('BillingPlansService — calculateCommission (RN-QA-004)', () => {
     });
   });
 
+  describe('calculateCommissionForDriver — modalidade escolhida pelo motorista', () => {
+    it('usa o plano do motorista (billingPlanId), não o plano principal do tenant', async () => {
+      // motorista escolheu COMMISSION 30%; o principal do tenant é ASSINATURA
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot-1', billingPlanId: 'plan-driver' });
+      mockPlanRepo.findOne.mockImplementation(({ where }: any) => {
+        if (where.id === 'plan-driver') return Promise.resolve({ ...makePlan(BillingType.COMMISSION, 30), id: 'plan-driver' });
+        return Promise.resolve(makePlan(BillingType.MONTHLY_SUBSCRIPTION, 299)); // principal
+      });
+      const r = await service.calculateCommissionForDriver('tenant-A', 'mot-1', 100);
+      expect(r.billingType).toBe(BillingType.COMMISSION);
+      expect(r.comissaoPlataforma).toBeCloseTo(30);
+    });
+
+    it('motorista sem plano próprio → cai pro plano principal do tenant', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'mot-2', billingPlanId: null });
+      mockPlanRepo.findOne.mockResolvedValue(makePlan(BillingType.COMMISSION, 10));
+      const r = await service.calculateCommissionForDriver('tenant-A', 'mot-2', 100);
+      expect(r.comissaoPlataforma).toBeCloseTo(10);
+    });
+
+    it('sem driverId e sem plano principal → fallback 20%', async () => {
+      mockPlanRepo.findOne.mockResolvedValue(null);
+      const r = await service.calculateCommissionForDriver('tenant-x', null, 100);
+      expect(r.comissaoPlataforma).toBeCloseTo(20);
+      expect(r.billingType).toBe('DEFAULT');
+    });
+  });
+
   describe('Isolamento multi-tenant (RN-QA-006)', () => {
     it('plano do tenant-A não afeta cálculo do tenant-B', async () => {
       // tenant-A tem plano COMMISSION 15%; tenant-B não tem plano
@@ -150,6 +242,23 @@ describe('BillingPlansService — calculateCommission (RN-QA-004)', () => {
 
       expect(resultA.comissaoPlataforma).toBeCloseTo(15);   // plano do A
       expect(resultB.comissaoPlataforma).toBeCloseTo(20);   // fallback padrão
+    });
+  });
+
+  // TD-M03: o helper scopedTenantId (consumido por controladoria, liquidacao,
+  // operational-dashboard, withdrawals) agora é FAIL-CLOSED.
+  describe('scopedTenantId — fail-closed (TD-M03)', () => {
+    it('Matriz escolhe o tenant via parâmetro (ou rede toda se omitir)', () => {
+      expect(scopedTenantId(masterAdmin as any, 'tenant-X')).toBe('tenant-X');
+      expect(scopedTenantId(masterAdmin as any, undefined)).toBeUndefined();
+    });
+
+    it('franquia é travada no próprio tenant, ignorando o parâmetro', () => {
+      expect(scopedTenantId(tenantAdmin as any, 'tenant-B')).toBe('tenant-A');
+    });
+
+    it('franquia SEM tenant vinculado no token → ForbiddenException (não "rede inteira")', () => {
+      expect(() => scopedTenantId({ role: Role.FRANCHISEE, tenantId: null } as any, undefined)).toThrow(ForbiddenException);
     });
   });
 

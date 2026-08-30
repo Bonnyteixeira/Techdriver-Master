@@ -1,4 +1,4 @@
-import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, DeleteDateColumn } from 'typeorm';
 
 export enum ServiceType {
   PASSENGER = 'PASSENGER',
@@ -23,7 +23,8 @@ export class ServiceCategory {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ name: 'tenant_id', nullable: true })
+  // CAT-10 — passou a NOT NULL + FK pra tenants (migration 1700000113000).
+  @Column({ name: 'tenant_id' })
   tenantId: string;
 
   @Column()
@@ -112,4 +113,9 @@ export class ServiceCategory {
 
   @UpdateDateColumn({ name: 'updated_at' })
   updatedAt: Date;
+
+  // CAT-02 — soft delete. TypeORM exclui automaticamente linhas com
+  // deleted_at != NULL de find/findOne (salvo withDeleted: true).
+  @DeleteDateColumn({ name: 'deleted_at' })
+  deletedAt: Date | null;
 }

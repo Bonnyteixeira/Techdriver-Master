@@ -105,7 +105,7 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
     // de manager.transaction(); o "manager" fake devolve os mesmos mocks de
     // repositório de sempre (getRepository(Wallet) → mockWalletRepo, senão mockTxRepo).
     mockWalletRepo.manager.transaction.mockImplementation(async (cb: any) =>
-      cb({ getRepository: (entity: any) => (entity === Wallet ? mockWalletRepo : mockTxRepo) }),
+      cb({ getRepository: (entity: any) => (entity === Wallet ? mockWalletRepo : mockTxRepo), query: mockWalletRepo.manager.query }),
     );
     mockMfaService.validateCode.mockResolvedValue(true); // MFA válido por padrão nos testes que não são sobre MFA
     mockPixKeyRepo.findOne.mockResolvedValue(null); // sem chave principal cadastrada por padrão — cai nos fallbacks legados
@@ -130,72 +130,10 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
     });
   });
 
-  describe('withdraw', () => {
-    const dto: any = { walletId: 'wallet-1', amount: 80, pixKey: 'pix@test.com' };
+  // TD-M02: describe('withdraw') removido — a rota POST /wallets/withdraw e
+  // WalletsService.withdraw() foram eliminados (caminho de saque paralelo sem
+  // aprovação/MFA). Todo saque passa pelo módulo withdrawals.
 
-    it('subtrai valor quando saldo é suficiente', async () => {
-      mockWalletRepo.findOne.mockResolvedValue(makeWallet(200));
-      const tx = makeTx(TransactionType.SAQUE);
-      mockTxRepo.create.mockReturnValue(tx);
-      mockTxRepo.save.mockResolvedValue(tx);
-      mockMotRepo.findOne.mockResolvedValue(null);
-
-      const result = await service.withdraw(dto, tenantAdmin);
-
-      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 120 });
-      expect(result.type).toBe(TransactionType.SAQUE);
-    });
-
-    it('lança BadRequestException quando saldo é insuficiente', async () => {
-      mockWalletRepo.findOne.mockResolvedValue(makeWallet(30));
-      await expect(service.withdraw({ ...dto, amount: 100 }, tenantAdmin)).rejects.toThrow(BadRequestException);
-    });
-
-    it('lança NotFoundException quando carteira não existe', async () => {
-      mockWalletRepo.findOne.mockResolvedValue(null);
-      await expect(service.withdraw(dto, tenantAdmin)).rejects.toThrow(NotFoundException);
-    });
-
-    it('lança ForbiddenException quando a carteira pertence a outro tenant', async () => {
-      mockWalletRepo.findOne.mockResolvedValue(makeWallet(200));
-      await expect(service.withdraw(dto, otherTenantAdmin)).rejects.toThrow(ForbiddenException);
-      expect(mockWalletRepo.update).not.toHaveBeenCalled();
-    });
-
-    it('MASTER_ADMIN sem tenantId consegue sacar de qualquer carteira', async () => {
-      mockWalletRepo.findOne.mockResolvedValue(makeWallet(200));
-      mockTxRepo.create.mockReturnValue(makeTx(TransactionType.SAQUE));
-      mockTxRepo.save.mockResolvedValue(makeTx(TransactionType.SAQUE));
-      mockMotRepo.findOne.mockResolvedValue(null);
-
-      await expect(service.withdraw(dto, masterAdmin)).resolves.not.toThrow();
-    });
-
-    it('registra auditLog WALLET_WITHDRAW após saque (RN-BD-003), com o tenantId da carteira', async () => {
-      mockWalletRepo.findOne.mockResolvedValue(makeWallet(200));
-      const tx = { ...makeTx(TransactionType.SAQUE), id: 'tx-new' };
-      mockTxRepo.create.mockReturnValue(tx);
-      mockTxRepo.save.mockResolvedValue(tx);
-      mockMotRepo.findOne.mockResolvedValue(null);
-
-      await service.withdraw(dto, tenantAdmin);
-
-      await new Promise(setImmediate);
-      expect(mockAudit.log).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'WALLET_WITHDRAW', tenantId: 'tenant-A' }),
-      );
-    });
-
-    it('saldo exato (zero após saque) — não lança exceção', async () => {
-      mockWalletRepo.findOne.mockResolvedValue(makeWallet(80));
-      mockTxRepo.create.mockReturnValue(makeTx(TransactionType.SAQUE));
-      mockTxRepo.save.mockResolvedValue(makeTx(TransactionType.SAQUE));
-      mockMotRepo.findOne.mockResolvedValue(null);
-
-      await expect(service.withdraw(dto, tenantAdmin)).resolves.not.toThrow();
-      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 0 });
-    });
-  });
 
   describe('getBalance', () => {
     it('lança NotFoundException quando carteira não existe', async () => {
@@ -488,6 +426,17 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       const result = await service.creditSettlement(params);
 
       expect(result).toBe(vencedora);
+      // Certificação de produção (Financeiro, 3ª passada): sem o SAVEPOINT/
+      // ROLLBACK TO SAVEPOINT em volta do INSERT que falhou, a query de
+      // recuperação acima (2º mockTxRepo.findOne) falharia contra um Postgres
+      // real com "current transaction is aborted" — comprovado ao vivo com
+      // duas sessões psql concorrentes (ver comentário de
+      // withSettlementSavepoint). Este assert trava que o código realmente
+      // emite o SAVEPOINT antes de tentar o INSERT e o ROLLBACK TO SAVEPOINT
+      // antes de tentar a recuperação — não só "parece funcionar" com um mock
+      // que ignora a query.
+      expect(mockWalletRepo.manager.query).toHaveBeenNthCalledWith(1, 'SAVEPOINT wallet_settlement');
+      expect(mockWalletRepo.manager.query).toHaveBeenNthCalledWith(2, 'ROLLBACK TO SAVEPOINT wallet_settlement');
     });
 
     it('amount zero ou negativo não credita nada (ex.: comissão de plataforma zerada em plano DAILY_FEE)', async () => {
@@ -560,6 +509,175 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
 
       expect(mockWalletRepo.decrement).not.toHaveBeenCalled();
       expect(result).toBe(jaEstornado);
+    });
+  });
+
+  // Certificação de produção (Financeiro, 3ª passada — Seção 7 do prompt de
+  // fechamento: "teste explícito de concorrência 10/50/100"). Os mocks
+  // acima (jest.fn() sem estado) não conseguem provar concorrência real —
+  // eles não têm índice único nem lock de linha pra violar. Este bloco troca
+  // os repositórios mockados por um "Postgres de bolso" com estado real
+  // (Map de carteiras/transações, fila de lock por carteira que só libera
+  // quando a transação inteira termina — mesma semântica de SELECT ... FOR
+  // UPDATE — e checagem do índice único parcial (walletId, referenceId,
+  // type) no INSERT). Dispara N chamadas de creditSettlement() verdadeiramente
+  // concorrentes (Promise.all, sem await sequencial) com a MESMA referência
+  // contra a MESMA carteira e prova que, mesmo assim, só UMA WalletTransaction
+  // é criada e o saldo final reflete exatamente um crédito — nunca N. A prova
+  // complementar (o INSERT realmente colidindo contra um Postgres de
+  // verdade) está documentada no comentário de withSettlementSavepoint acima,
+  // feita com duas sessões `psql` concorrentes reais.
+  describe('creditSettlement — concorrência real 10/50/100 requisições simultâneas (Financeiro 3ª passada, Seção 7)', () => {
+    function buildPocketPostgres() {
+      const walletsByOwner = new Map<string, any>();
+      const walletsById = new Map<string, any>();
+      const transactions: any[] = [];
+      let walletSeq = 0;
+      let txSeq = 0;
+
+      // Mutex por carteira (equivalente a SELECT ... FOR UPDATE): `acquire`
+      // é SÍNCRONA até a linha que reserva a posição na fila — sem nenhum
+      // `await` antes dela — porque é exatamente essa reserva síncrona que
+      // garante ordem determinística mesmo com N chamadas concorrentes
+      // (uma versão anterior desta função tinha um `await` antes de
+      // registrar a posição na fila, o que reabria a mesma janela de corrida
+      // que este teste existe pra fechar). Só depois de reservar a vez é que
+      // se espera («await wait») a vez anterior liberar.
+      const mutexTail = new Map<string, Promise<void>>();
+      function acquire(ownerId: string): { wait: Promise<void>; release: () => void } {
+        const wait = mutexTail.get(ownerId) ?? Promise.resolve();
+        let release!: () => void;
+        const myTurn = new Promise<void>((resolve) => { release = resolve; });
+        mutexTail.set(ownerId, myTurn);
+        return { wait, release };
+      }
+
+      const fakeTxRepo: any = {
+        findOne: async ({ where }: any) => {
+          const found = transactions.find(
+            (t) => t.walletId === where.walletId && t.referenceId === where.referenceId && t.type === where.type,
+          );
+          return found ? { ...found } : null;
+        },
+        create: (v: any) => v,
+        save: async (v: any) => {
+          const dup = transactions.find(
+            (t) => t.walletId === v.walletId && t.referenceId === v.referenceId && t.type === v.type,
+          );
+          if (dup) throw Object.assign(new Error('duplicate key value violates unique constraint'), { code: '23505' });
+          const saved = { ...v, id: `tx-${++txSeq}` };
+          transactions.push(saved);
+          return { ...saved };
+        },
+      };
+
+      return {
+        transaction: async (cb: any) => {
+          let release: (() => void) | null = null;
+          const txWalletRepo: any = {
+            findOne: async ({ where, lock }: any) => {
+              if (lock && where?.ownerId) {
+                const held = acquire(where.ownerId);
+                release = held.release;
+                await held.wait; // bloqueia até a transação concorrente anterior liberar
+              }
+              const wallet = where.ownerId ? walletsByOwner.get(where.ownerId) : walletsById.get(where.id);
+              return wallet ? { ...wallet } : null;
+            },
+            create: (v: any) => v,
+            save: async (v: any) => {
+              if (v.id && walletsById.has(v.id)) return walletsById.get(v.id);
+              const id = v.id ?? `wallet-${++walletSeq}`;
+              const saved = { ...v, id, balance: Number(v.balance ?? 0), balanceBlocked: Number(v.balanceBlocked ?? 0) };
+              walletsByOwner.set(saved.ownerId, saved);
+              walletsById.set(saved.id, saved);
+              return { ...saved };
+            },
+            increment: async ({ id }: any, field: string, amount: number) => {
+              const w = walletsById.get(id);
+              w[field] = Number(w[field]) + amount;
+            },
+            decrement: async ({ id }: any, field: string, amount: number) => {
+              const w = walletsById.get(id);
+              w[field] = Number(w[field]) - amount;
+            },
+          };
+          const txManager = {
+            getRepository: (entity: any) => (entity === Wallet ? txWalletRepo : fakeTxRepo),
+            // SAVEPOINT/ROLLBACK TO SAVEPOINT são no-op no "bolso" — o mutex
+            // por carteira acima já serializa qualquer corrida pra MESMA
+            // carteira, então o caminho 23505 (referências diferentes
+            // colidindo, ou defesa de última linha) nunca precisa desfazer
+            // nada aqui. A prova de que o SAVEPOINT real é indispensável
+            // contra um Postgres de verdade está no teste anterior
+            // ("corrida concorrente... devolve a transação vencedora") e no
+            // comentário de withSettlementSavepoint.
+            query: async () => undefined,
+          };
+          try {
+            return await cb(txManager);
+          } finally {
+            release?.();
+          }
+        },
+        walletsByOwner,
+        transactions,
+      };
+    }
+
+    it.each([10, 50, 100])('%i chamadas concorrentes de creditSettlement com a MESMA referência creditam só UMA vez', async (n) => {
+      const pocket = buildPocketPostgres();
+      mockWalletRepo.manager.transaction.mockImplementation(pocket.transaction);
+
+      const calls = Array.from({ length: n }, () =>
+        service.creditSettlement({
+          ownerId: 'driver-concorrente', ownerType: WalletOwnerType.DRIVER, tenantId: 'tenant-A',
+          amount: 80, referenceId: 'pay-concorrente-1', description: 'Repasse corrida (teste de concorrência)',
+        }),
+      );
+      const results = await Promise.all(calls);
+
+      // todas as N chamadas devolvem sucesso (nenhuma quebra com "current
+      // transaction is aborted" nem qualquer outro erro não tratado)
+      expect(results).toHaveLength(n);
+      expect(results.every((r) => r !== null)).toBe(true);
+
+      // só existe UMA WalletTransaction real pra esta referência — as outras
+      // N-1 chamadas tiveram que enxergar a idempotência (either pela
+      // checagem "already" após esperar o lock, either pela recuperação
+      // 23505) e devolver a mesma linha, nunca criar uma segunda
+      const wallet = pocket.walletsByOwner.get('driver-concorrente');
+      expect(pocket.transactions).toHaveLength(1);
+      expect(Number(wallet.balance)).toBe(80); // creditado exatamente 1x, nunca N x 80
+      const winnerId = pocket.transactions[0].id;
+      expect(results.every((r) => r?.id === winnerId)).toBe(true);
+    });
+
+    it.each([10, 50])('%i chamadas concorrentes com referências DIFERENTES pra mesma carteira: todas creditam, saldo final é a soma exata', async (n) => {
+      const pocket = buildPocketPostgres();
+      mockWalletRepo.manager.transaction.mockImplementation(pocket.transaction);
+
+      const calls = Array.from({ length: n }, (_, i) =>
+        service.creditSettlement({
+          ownerId: 'driver-concorrente-2', ownerType: WalletOwnerType.DRIVER, tenantId: 'tenant-A',
+          amount: 10, referenceId: `pay-concorrente-${i}`, description: 'Repasse corrida (teste de concorrência)',
+        }),
+      );
+      const results = await Promise.all(calls);
+
+      // todas as N chamadas resolveram com sucesso e cada uma devolveu sua
+      // própria transação (nenhuma colidiu com outra referência)
+      expect(results.every((r) => r !== null)).toBe(true);
+      expect(new Set(results.map((r) => r?.id)).size).toBe(n);
+      expect(pocket.transactions).toHaveLength(n); // cada referência distinta gera sua própria linha
+      const wallet = pocket.walletsByOwner.get('driver-concorrente-2');
+      expect(Number(wallet.balance)).toBe(n * 10); // nenhum incremento perdido (lost update) sob concorrência
+      // balanceAfter de cada transação bate com o saldo real no momento em
+      // que ela foi a única dona do lock — nunca um valor "adivinhado" a
+      // partir de uma leitura obsoleta de outra transação concorrente
+      const balancesAfter = pocket.transactions.map((t) => Number(t.balanceAfter)).sort((a, b) => a - b);
+      const expected = Array.from({ length: n }, (_, i) => (i + 1) * 10);
+      expect(balancesAfter).toEqual(expected);
     });
   });
 });

@@ -9,7 +9,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 
 interface RequestingUser {
   role: Role;
@@ -33,9 +34,10 @@ const COMPANY_ADMIN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_AD
 export class CompanyController {
   constructor(private readonly svc: CompanyService) {}
 
-  private resolveScope(user: RequestingUser, tenantIdParam?: string): string | undefined {
-    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || undefined;
-    return user.tenantId;
+  private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | undefined {
+    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
+    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
+    return resolveTenantScope(user, tenantIdParam);
   }
 
   /* ─── Perfil institucional ────────────────────────────────────────────── */

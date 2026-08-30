@@ -1,8 +1,6 @@
 import { Controller, Get, Post, Patch, Body, Query, UseGuards, Param, ParseUUIDPipe, Ip } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
 import { WalletsService, RequestingUser } from './wallets.service';
-import { WithdrawDto } from './dto/withdraw.dto';
 import { UpdatePixKeyDto } from './dto/update-pix-key.dto';
 import { AdjustBalanceDto } from './dto/adjust-balance.dto';
 import { BlockBalanceDto } from './dto/block-balance.dto';
@@ -120,14 +118,14 @@ export class WalletsController {
     return { success: true, ...result };
   }
 
-  @Post('withdraw')
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.TENANT_ADMIN)
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
-  @ApiOperation({ summary: 'Solicitar saque — POST /wallets/withdraw (RN-024)' })
-  async withdraw(@Body() dto: WithdrawDto, @CurrentUser() requester: RequestingUser) {
-    const data = await this.walletsService.withdraw(dto, requester);
-    return { success: true, message: 'Saque solicitado com sucesso', data };
-  }
+  // TD-M02 (Remediação Go-Live): a rota POST /wallets/withdraw foi REMOVIDA.
+  // Era um caminho paralelo ao módulo `withdrawals` — debitava wallet.balance
+  // na hora, com pixKey livre do corpo, SEM etapa de aprovação e SEM MFA,
+  // quebrando a segregação de funções que o workflow de 6 status do
+  // `withdrawals` existe para garantir. Todo saque passa obrigatoriamente por
+  // POST /withdrawal-requests (bloqueia saldo → EM_ANALISE → APROVADO →
+  // PROCESSANDO → PAGO, com MFA step-up em marcarPago). Nenhum consumidor de
+  // frontend usava esta rota (grep confirmou).
 
   // ─── Gestão Operacional — submódulo Carteiras ──────────────────────────
 

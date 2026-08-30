@@ -3,6 +3,7 @@ import { createHmac } from 'crypto';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, CreateSubscriptionParams, ChargeResult, WebhookResult,
 } from '../interfaces/payment-provider.interface';
+import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
 
 // Adapter real do Mercado Pago (Payments API). Cartão de crédito/débito exige
 // um token gerado pelo SDK client-side (Mercado Pago.js) que este backend
@@ -124,7 +125,7 @@ export class MercadoPagoAdapter implements IPaymentProvider {
     if (!parts.ts || !parts.v1) return false;
     const manifest = `id:${dataId};request-id:${xRequestId};ts:${parts.ts};`;
     const expected = createHmac('sha256', credentials.webhookSecret).update(manifest).digest('hex');
-    return expected === parts.v1;
+    return constantTimeEqual(parts.v1, expected);
   }
 
   processWebhook(payload: any): WebhookResult | null {

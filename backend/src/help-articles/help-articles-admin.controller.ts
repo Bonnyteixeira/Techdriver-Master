@@ -8,7 +8,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
 
 // Administração da Central de Ajuda do Motorista (Painel Master → Central de
 // Suporte). Conteúdo editorial puro — nunca hardcoded no app (ver
@@ -24,9 +25,10 @@ const HELP_ADMIN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMI
 export class HelpArticlesAdminController {
   constructor(private readonly svc: HelpArticlesService) {}
 
-  private resolveScope(user: RequestingUser, tenantIdParam?: string): string | null {
-    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || null;
-    return user.tenantId ?? null;
+  private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
+    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
+    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
+    return resolveTenantScopeOrNull(user, tenantIdParam);
   }
 
   /* ─── Categorias ──────────────────────────────────────────────────────── */

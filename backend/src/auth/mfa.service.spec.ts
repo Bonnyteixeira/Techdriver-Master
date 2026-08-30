@@ -60,6 +60,13 @@ describe('MfaService', () => {
       expect(service.isMfaRequired(Role.TENANT_ADMIN)).toBe(false);
     });
 
+    // RBAC Closure Audit (item 2 §10): papéis funcionais com escopo global de
+    // dado sensível (LGPD/PII, trilhas financeiras/SIEM) passam a exigir MFA.
+    it('SUPPORT_ADMIN e AUDITOR_ADMIN exigem MFA', () => {
+      expect(service.isMfaRequired(Role.SUPPORT_ADMIN)).toBe(true);
+      expect(service.isMfaRequired(Role.AUDITOR_ADMIN)).toBe(true);
+    });
+
     it('retorna false para DRIVER', () => {
       expect(service.isMfaRequired(Role.DRIVER)).toBe(false);
     });

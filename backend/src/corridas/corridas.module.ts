@@ -20,6 +20,7 @@ import { Veiculo } from '../veiculos/entities/veiculo.entity';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { PricingRulesModule } from '../pricing-rules/pricing-rules.module';
+import { PricingEngineModule } from '../pricing-engine/pricing-engine.module';
 import { BillingPlansModule } from '../billing-plans/billing-plans.module';
 import { MotoristasModule } from '../motoristas/motoristas.module';
 import { PassageirosModule } from '../passageiros/passageiros.module';
@@ -34,11 +35,13 @@ import { OperationalRulesModule } from '../operational-rules/operational-rules.m
 import { SettingsModule } from '../settings/settings.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { MarketingModule } from '../marketing/marketing.module';
+import { CuponsModule } from '../cupons/cupons.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating]),
     PricingRulesModule,
+    PricingEngineModule,
     BillingPlansModule,
     MotoristasModule,
     PassageirosModule,
@@ -53,8 +56,14 @@ import { MarketingModule } from '../marketing/marketing.module';
     SettingsModule,
     PaymentsModule,
     MarketingModule,
+    CuponsModule,
   ],
-  controllers: [CorridasController, CorridasAgendadasController, OcorrenciasController],
+  // 3ª passada (red-team): os sub-controllers vêm ANTES do CorridasController —
+  // `GET /corridas/:id` (ParseUUIDPipe) sombreava `GET /corridas/agendadas` e
+  // `GET /corridas/ocorrencias` (casava "agendadas"/"ocorrencias" como :id e
+  // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
+  // Falhava fechado (sem vazamento), mas as telas não carregavam.
+  controllers: [CorridasAgendadasController, OcorrenciasController, CorridasController],
   providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService],
   exports: [CorridasService],
 })

@@ -4,13 +4,16 @@ import { ConsoleLogger, LogLevel } from '@nestjs/common';
 // ISO, nível, contexto, mensagem), pronta pra qualquer coletor de log (ELK,
 // CloudWatch, Loki, etc.) indexar por campo, em vez do texto colorido padrão
 // do Nest, que só serve pra leitura humana direta do terminal.
+
+// contextMessage chega do ConsoleLogger já colorido com códigos ANSI
+// (ESC [ ... m). Montamos o regex a partir de String.fromCharCode(27) pra
+// não deixar um byte de controle solto no fonte nem disparar no-control-regex.
+const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
 export class StructuredLogger extends ConsoleLogger {
   protected formatMessage(logLevel: LogLevel, message: unknown, pidMessage: string, formattedLogLevel: string, contextMessage: string, timestampDiff: string): string {
-    // contextMessage chega do ConsoleLogger já colorido com códigos ANSI
-    // (ex.: "\x1b[38;5;3m[MeuContexto] \x1b[39m") — removidos antes de
-    // colocar num campo JSON, senão o "estruturado" vira lixo com escape codes.
     const contextoLimpo = contextMessage
-      ?.replace(/\x1b\[[0-9;]*m/g, '')
+      ?.replace(ANSI_ESCAPE, '')
       .trim()
       .replace(/^\[|\]$/g, '');
 

@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Routes } from '@navigation/routes';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { StepHeader } from '@shared/components/StepHeader';
@@ -49,6 +48,8 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
     },
     btnDisabled: { opacity: 0.4 },
     btnText: { color: c.black, fontSize: 16, fontWeight: '700' },
+    footer: { textAlign: 'center', color: c.authTextSecondary, fontSize: 14, marginTop: 20 },
+    footerLink: { color: accentText, fontWeight: '600' },
   });
 }
 
@@ -72,7 +73,7 @@ export default function ProfilePhotoScreen() {
 
   return (
     <ScreenBackground>
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <StepHeader current={STEP.PHOTO} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
@@ -108,9 +109,16 @@ export default function ProfilePhotoScreen() {
           >
             <Text style={styles.btnText}>Continuar  →</Text>
           </TouchableOpacity>
+
+          <Text style={styles.footer}>
+            Já tem uma conta?{' '}
+            <Text style={styles.footerLink} onPress={() => navigation.navigate(Routes.LOGIN)}>
+              Entrar
+            </Text>
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
     </ScreenBackground>
   );
 }

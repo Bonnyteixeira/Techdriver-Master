@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { StepHeader } from '@shared/components/StepHeader';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
@@ -55,7 +54,7 @@ export default function ServicesScreen() {
 
   return (
     <ScreenBackground>
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <StepHeader current={STEP.SERVICES} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
 
@@ -91,7 +90,7 @@ export default function ServicesScreen() {
           <Text style={styles.btnText}>Continuar  →</Text>
         </TouchableOpacity>
       </ScrollView>
-    </SafeAreaView>
+    </View>
     </ScreenBackground>
   );
 }

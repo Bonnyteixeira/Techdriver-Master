@@ -39,9 +39,9 @@ describe('TrackingController', () => {
       const dto = { rideId: 'r1', lat: -23.5, lng: -46.6 } as any;
       mockTrackingService.updateLocation.mockResolvedValue({ id: 'loc1' });
 
-      const result = await controller.updateLocation(dto);
+      const result = await controller.updateLocation(dto, { sub: 'u1', role: 'DRIVER' } as any);
 
-      expect(mockTrackingService.updateLocation).toHaveBeenCalledWith(dto);
+      expect(mockTrackingService.updateLocation).toHaveBeenCalledWith(dto, expect.objectContaining({ sub: 'u1' }));
       expect(result).toEqual({ success: true, data: { id: 'loc1' } });
     });
   });

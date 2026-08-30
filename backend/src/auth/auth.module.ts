@@ -6,9 +6,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { MfaService } from './mfa.service';
+import { LoginThrottleService } from './login-throttle.service';
 import { MfaController } from './mfa.controller';
 import { UsersModule } from '../users/users.module';
 import { User } from '../users/entities/user.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
 import { LocalStrategy } from './strategies/local.strategy';
@@ -17,7 +19,7 @@ import { SiemModule } from '../siem/siem.module';
 @Module({
   imports: [
     UsersModule,
-    TypeOrmModule.forFeature([User]),
+    TypeOrmModule.forFeature([User, Tenant]),
     PassportModule,
     SiemModule,
     JwtModule.registerAsync({
@@ -30,7 +32,7 @@ import { SiemModule } from '../siem/siem.module';
     }),
   ],
   controllers: [AuthController, MfaController],
-  providers: [AuthService, MfaService, JwtStrategy, JwtRefreshStrategy, LocalStrategy],
+  providers: [AuthService, MfaService, LoginThrottleService, JwtStrategy, JwtRefreshStrategy, LocalStrategy],
   exports: [AuthService, MfaService],
 })
 export class AuthModule {}

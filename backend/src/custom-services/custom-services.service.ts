@@ -4,8 +4,10 @@ import { Repository } from 'typeorm';
 import { CustomService, CustomServiceStatus } from './entities/custom-service.entity';
 import { CustomServiceCategory } from './entities/custom-service-category.entity';
 import { CreateCustomServiceDto, UpdateCustomServiceDto, CreateCustomServiceCategoryDto, UpdateCustomServiceCategoryDto } from './dto/custom-service.dto';
+import { isCustomServiceCompativelComCategoria } from './custom-service-compatibility';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 
 export interface RequestingUser {
   sub?: string;
@@ -18,6 +20,14 @@ function assertTenantAccess(resourceTenantId: string | null | undefined, request
   if ((resourceTenantId ?? null) !== (requester.tenantId ?? null)) {
     throw new ForbiddenException('Acesso negado a recurso de outro tenant');
   }
+}
+
+// TD-A04 (Remediação Go-Live): leituras (list/listCategories/resumo) exigem
+// requester e resolvem escopo fail-closed — antes um FRANCHISEE sem ?tenantId
+// enxergava serviços e receita agregada (receitaTotal/Motoristas/Franquias/
+// Matriz) de TODA a rede.
+function scopeParaLeitura(requester: RequestingUser, tenantIdParam?: string | null): string | undefined {
+  return resolveTenantScope(requester, tenantIdParam, { adminRoles: ADMIN_ROLES });
 }
 
 function resolveTenantForCreate(tenantId: string, requester: RequestingUser): string {
@@ -53,9 +63,10 @@ export class CustomServicesService {
 
   // ─── Categorias ───────────────────────────────────────────────────────────
 
-  async listCategories(tenantId?: string): Promise<CustomServiceCategory[]> {
+  async listCategories(requester: RequestingUser, tenantId?: string): Promise<CustomServiceCategory[]> {
+    const scope = scopeParaLeitura(requester, tenantId);
     const q = this.categoryRepo.createQueryBuilder('c').orderBy('c.ordem', 'ASC');
-    if (tenantId) q.where('c.tenant_id = :tenantId', { tenantId });
+    if (scope) q.where('c.tenant_id = :tenantId', { tenantId: scope });
     return q.getMany();
   }
 
@@ -81,9 +92,10 @@ export class CustomServicesService {
 
   // ─── Serviços ─────────────────────────────────────────────────────────────
 
-  async list(tenantId?: string): Promise<CustomService[]> {
+  async list(requester: RequestingUser, tenantId?: string): Promise<CustomService[]> {
+    const scope = scopeParaLeitura(requester, tenantId);
     const q = this.repo.createQueryBuilder('s').orderBy('s.ordem', 'ASC');
-    if (tenantId) q.where('s.tenant_id = :tenantId', { tenantId });
+    if (scope) q.where('s.tenant_id = :tenantId', { tenantId: scope });
     return q.getMany();
   }
 
@@ -91,19 +103,21 @@ export class CustomServicesService {
   // de fato ver: ATIVO + disponibilidade PASSAGEIRO/AMBOS, escopado ao
   // tenant. Diferente de list() (admin, vê tudo inclusive INATIVO/ARQUIVADO)
   // — BR-RIDE-021/022/023: nada fixo na interface, tudo carregado daqui.
-  // `categoriaId` (opcional): quando informado, além dos serviços "para
-  // todas as categorias" (categoriaId NULL) só entram os configurados
-  // especificamente pra essa categoria — sem isso, um serviço criado pra
-  // "Executivo" apareceria também num pedido de "Moto".
+  // `categoriaId` (opcional, id de ServiceCategory): quando informado, além
+  // dos serviços sem restrição de categoria só entram os compatíveis com ela.
+  //
+  // CAT-01: a compatibilidade vem de `config.compatibilidade.categoriasPermitidas`
+  // (array de ServiceCategory.id) — NUNCA de `custom_services.categoria_id`,
+  // que é só o agrupamento visual (custom_service_categories) e não tem
+  // relação com categorias de corrida.
   async listAvailableForPassenger(tenantId: string, categoriaId?: string): Promise<CustomService[]> {
-    const q = this.repo.createQueryBuilder('s')
+    const servicos = await this.repo.createQueryBuilder('s')
       .where('s.tenant_id = :tenantId', { tenantId })
       .andWhere('s.status = :status', { status: CustomServiceStatus.ATIVO })
-      .andWhere('s.disponibilidade IN (:...disp)', { disp: ['PASSAGEIRO', 'AMBOS'] });
-    if (categoriaId) {
-      q.andWhere('(s.categoria_id IS NULL OR s.categoria_id = :categoriaId)', { categoriaId });
-    }
-    return q.orderBy('s.ordem', 'ASC').getMany();
+      .andWhere('s.disponibilidade IN (:...disp)', { disp: ['PASSAGEIRO', 'AMBOS'] })
+      .orderBy('s.ordem', 'ASC')
+      .getMany();
+    return servicos.filter((s) => isCustomServiceCompativelComCategoria(s, categoriaId ?? null));
   }
 
   // requester opcional: chamado internamente por update/setStatus/duplicate/remove sem
@@ -163,8 +177,8 @@ export class CustomServicesService {
   // ─── Resumo ───────────────────────────────────────────────────────────────
   // distribuição financeira lida do JSON config.distribuicao (mesma regra do
   // antigo mock): { modo: 'FIXO'|'PERCENTUAL'|'HIBRIDO', motorista, franquia, matriz }.
-  async resumo(tenantId?: string): Promise<ResumoServicos> {
-    const servicos = await this.list(tenantId);
+  async resumo(requester: RequestingUser, tenantId?: string): Promise<ResumoServicos> {
+    const servicos = await this.list(requester, tenantId);
     const ativos = servicos.filter((s) => s.status === CustomServiceStatus.ATIVO);
     const receitaTotal = servicos.reduce((acc, s) => acc + Number(s.receita), 0);
     const corridas = servicos.reduce((acc, s) => acc + s.utilizacao, 0);

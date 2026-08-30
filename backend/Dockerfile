@@ -23,8 +23,11 @@ ENV NODE_ENV=production
 # Evita travar em rotas IPv6 instáveis ao baixar headers nativos (argon2/node-gyp)
 ENV NODE_OPTIONS=--dns-result-order=ipv4first
 
-# postgresql-client fornece pg_isready para o entrypoint aguardar o banco
-RUN apk add --no-cache postgresql-client
+# postgresql-client: pg_isready para o entrypoint aguardar o banco.
+# tzdata: sem ele o Alpine só conhece UTC e a env TZ=America/Sao_Paulo
+# (docker-compose, Sprint de Hardening do Dashboard — Etapa 5) seria ignorada
+# silenciosamente, deixando `new Date()` do Node em UTC.
+RUN apk add --no-cache postgresql-client tzdata
 
 # apenas dependências de produção
 # python3/make/g++ são necessários temporariamente: o pacote argon2 compila um

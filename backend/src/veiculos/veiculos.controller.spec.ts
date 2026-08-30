@@ -73,8 +73,8 @@ describe('VeiculosController', () => {
     it('cadastra o veículo e envelopa com mensagem de sucesso', async () => {
       const dto = { placa: 'ABC1D23' } as any;
       mockVeiculosService.create.mockResolvedValue({ id: 'v1', ...dto });
-      const result = await controller.create(dto);
-      expect(mockVeiculosService.create).toHaveBeenCalledWith(dto);
+      const result = await controller.create(dto, user as any);
+      expect(mockVeiculosService.create).toHaveBeenCalledWith(dto, user);
       expect(result).toEqual({ success: true, message: 'Veículo cadastrado com sucesso', data: { id: 'v1', ...dto } });
     });
   });
@@ -126,10 +126,10 @@ describe('VeiculosController', () => {
   });
 
   describe('remove', () => {
-    it('faz soft delete e retorna mensagem de sucesso', async () => {
+    it('faz soft delete repassando requester + ip (V-07)', async () => {
       mockVeiculosService.softDelete.mockResolvedValue(undefined);
-      const result = await controller.remove('v1');
-      expect(mockVeiculosService.softDelete).toHaveBeenCalledWith('v1');
+      const result = await controller.remove('v1', user as any, { ip: '10.0.0.2' } as any);
+      expect(mockVeiculosService.softDelete).toHaveBeenCalledWith('v1', user, '10.0.0.2');
       expect(result).toEqual({ success: true, message: 'Veículo removido' });
     });
   });

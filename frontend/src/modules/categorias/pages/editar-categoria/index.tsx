@@ -5,13 +5,18 @@ import { CategoryForm, CategoryFormValues } from '../CategoriaForm';
 import { serviceCategoriesService, ServiceCategory } from '../../../../services/service-categories.service';
 import { useRedeVisao } from '../../../../contexts/RedeVisaoContext';
 import RedeVisaoBar from '../../../../components/RedeVisaoBar';
+import { useToast } from '../../../../components/ui/toast';
 
-const errText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
+const errText = (e: any, fallback: string) =>
+  e?.response?.status === 413
+    ? 'A imagem da categoria é muito grande. Use uma imagem de até 6 MB e tente novamente.'
+    : e?.response?.data?.message ?? fallback;
 
 const EditarCategoria: React.FC = () => {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const rede = useRedeVisao();
+  const { toast } = useToast();
   const tenantId = rede.tenantId;
   const [category, setCategory] = useState<ServiceCategory | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,8 +67,15 @@ const EditarCategoria: React.FC = () => {
       const updated = await serviceCategoriesService.update(id, { ...form, tenantId });
       setCategory(updated);
       setMessage('Categoria atualizada com sucesso.');
+      toast({ variant: 'success', title: 'Categoria atualizada', description: `“${updated?.name ?? form.name}” foi salva com sucesso.` });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
-      setErro(errText(e, 'Não foi possível salvar as alterações.'));
+      // Botão de salvar fica no fim de um formulário longo — scroll + toast pra
+      // o erro não passar despercebido.
+      const msg = errText(e, 'Não foi possível salvar as alterações.');
+      setErro(msg);
+      toast({ variant: 'destructive', title: 'Não foi possível salvar', description: msg });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setSaving(false);
     }
@@ -74,10 +86,17 @@ const EditarCategoria: React.FC = () => {
     setMessage(''); setErro('');
     setSaving(true);
     try {
-      await serviceCategoriesService.create({ ...category, id: undefined, name: `${category.name} • Cópia`, active: false, tenantId });
+      // CAT-06 — remove metadados antes do POST: com forbidNonWhitelisted no
+      // backend, deixar createdAt/updatedAt/deletedAt no corpo dava 400.
+      const { id: _id, createdAt: _c, updatedAt: _u, ...campos } = category as ServiceCategory & { deletedAt?: unknown };
+      const { deletedAt: _d, ...limpo } = campos as Record<string, unknown>;
+      await serviceCategoriesService.create({ ...limpo, name: `${category.name} • Cópia`, active: false, tenantId });
       setMessage('Categoria duplicada com sucesso.');
+      toast({ variant: 'success', title: 'Categoria duplicada', description: `Cópia de “${category.name}” criada (inativa).` });
     } catch (e) {
-      setErro(errText(e, 'Não foi possível duplicar a categoria.'));
+      const msg = errText(e, 'Não foi possível duplicar a categoria.');
+      setErro(msg);
+      toast({ variant: 'destructive', title: 'Não foi possível duplicar', description: msg });
     } finally {
       setSaving(false);
     }

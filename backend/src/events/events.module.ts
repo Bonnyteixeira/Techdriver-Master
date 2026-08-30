@@ -1,10 +1,17 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { EventsGateway } from './events.gateway';
+import { Corrida } from '../corridas/entities/corrida.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 
 @Module({
   imports: [
+    // TD-M12: só os repositórios (forFeature) — sem importar os módulos de
+    // domínio, então não há ciclo com CorridasModule/MotoristasModule.
+    TypeOrmModule.forFeature([Corrida, Motorista, Passageiro]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (cfg: ConfigService) => ({

@@ -2,8 +2,11 @@ import { IsUUID, IsNumber, IsOptional, IsDateString } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateLocationDto {
-  @ApiProperty() @IsUUID() driverId: string;
-  @ApiProperty() @IsUUID() tenantId: string;
+  // M-08: driverId/tenantId são IGNORADOS para um DRIVER (resolvidos do JWT).
+  // Mantidos opcionais só por compatibilidade com o app atual, que ainda os
+  // envia — o servidor nunca confia neles como identidade.
+  @ApiPropertyOptional() @IsOptional() @IsUUID() driverId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() tenantId?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() rideId?: string;
   @ApiProperty() @IsNumber() latitude: number;
   @ApiProperty() @IsNumber() longitude: number;

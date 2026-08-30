@@ -13,6 +13,7 @@ import { hashPassword } from '../common/utils/password.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EmailService } from '../email/email.service';
 import { CreateFranchiseOnboardingDto } from './dto/create-franchise-onboarding.dto';
+import { sanitizeProviderSecrets } from '../payment-providers/utils/sanitize-provider.util';
 
 // P6 (hardening) — achado da auditoria: o wizard de franquia (frontend,
 // `Cadastro.tsx` `ativarFranquia`) orquestrava ~6 chamadas HTTP sequenciais
@@ -92,9 +93,21 @@ export class MasterService {
 
       // ─── 3. Planos de cobrança do motorista (uma franquia pode oferecer
       // mais de um modelo — ex.: Assinatura + Diária, só um `active`) ───────
+      // Certificação de produção (achado real — múltiplos planos "active"):
+      // a coluna `active` tem default:true — enviar 2+ planos no wizard sem
+      // `active:false` explícito nos demais deixava mais de um ativo pro
+      // mesmo tenant recém-criado; BillingPlansService.calculateCommission
+      // (findActivePlan, ordem createdAt ASC) ignoraria silenciosamente
+      // qualquer plano além do primeiro. Mesma regra agora aplicada aqui:
+      // um plano marcado ativo (explícito ou por default) desativa os já
+      // criados NESTE mesmo lote antes de ser salvo — no máximo um sobrevive.
       const billingPlans: DriverBillingPlan[] = [];
       for (const plano of dto.billingPlans ?? []) {
-        billingPlans.push(await planRepo.save(planRepo.create({ tenantId: tenant.id, ...plano })));
+        const active = plano.active ?? true;
+        if (active && billingPlans.length > 0) {
+          await planRepo.update({ tenantId: tenant.id }, { active: false });
+        }
+        billingPlans.push(await planRepo.save(planRepo.create({ tenantId: tenant.id, ...plano, active })));
       }
 
       // ─── 4. Gateways de pagamento ────────────────────────────────────────
@@ -150,6 +163,15 @@ export class MasterService {
       .catch((err: Error) => this.logger.warn(`Falha ao enviar e-mail de boas-vindas ao admin da franquia ${result.tenant.id}: ${err.message}`));
 
     const { adminPassword: _adminPassword, ...publicResult } = result as any;
+    // Certificação de produção (2ª passada — achado irmão de FIN-03): este
+    // endpoint já tinha o cuidado de tirar `adminPassword` da resposta, mas
+    // ainda devolvia `gateways` com secretKey/accessToken/webhookSecret/
+    // certificado/chavePix em texto puro — mesmo risco da tela "Gateways",
+    // só que na criação em vez da listagem. Nunca confiar em "é o mesmo admin
+    // que acabou de digitar" como justificativa: a resposta HTTP pode ficar
+    // em log de acesso/APM/histórico do navegador por muito mais tempo do que
+    // a sessão de cadastro.
+    publicResult.gateways = (publicResult.gateways ?? []).map(sanitizeProviderSecrets);
     return { ...publicResult, painelUrl, adminEmail: dto.admin.email, welcomeEmailSent };
   }
 }

@@ -61,10 +61,14 @@ export default function StepHeader({ current, total, onBack }: Props) {
       {onBack && (
         <TouchableOpacity
           onPress={onBack}
-          style={styles.back}
+          activeOpacity={0.8}
+          style={[styles.back, { backgroundColor: colors.authSurface + 'CC', borderColor: colors.authBorder }]}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityRole="button"
+          accessibilityLabel="Voltar para a etapa anterior"
         >
-          <Text style={[styles.backText, { color: colors.text }]}>{'<'}</Text>
+          <Text style={[styles.backChevron, { color: colors.text }]}>‹</Text>
+          <Text style={[styles.backLabel, { color: colors.text }]}>Voltar</Text>
         </TouchableOpacity>
       )}
       <StepDots current={current} total={total} />
@@ -74,6 +78,21 @@ export default function StepHeader({ current, total, onBack }: Props) {
 
 const styles = StyleSheet.create({
   wrap: { paddingBottom: 4 },
-  back: { marginBottom: 12 },
-  backText: { fontSize: 22, fontWeight: '300' },
+  // Botão de voltar visível (pílula com seta + rótulo) — antes era só um "<"
+  // fino de 22px, fácil de não enxergar; o usuário precisa de um alvo claro
+  // pra corrigir dados de uma etapa anterior sem sair do cadastro.
+  back: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 36,
+    paddingLeft: 8,
+    paddingRight: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    marginBottom: 14,
+  },
+  backChevron: { fontSize: 22, fontWeight: '400', lineHeight: 24, marginTop: -2 },
+  backLabel: { fontSize: 13.5, fontWeight: '700' },
 });

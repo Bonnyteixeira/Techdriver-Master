@@ -7,7 +7,8 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 
 interface RequestingUser { sub?: string; role: Role; tenantId?: string | null }
 
@@ -23,9 +24,10 @@ export class MarketingController {
   // Matriz (ADMIN_ROLES) pode operar em nome de uma franquia específica passando
   // ?tenantId=/:tenantId ou omitir para o escopo de rede/Matriz (undefined). Papel de
   // franquia sempre travado no próprio tenant do token — mesmo padrão de hr/accounting.
-  private resolveScope(user: RequestingUser, tenantIdParam?: string): string | undefined {
-    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || undefined;
-    return user.tenantId ?? undefined;
+  private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | undefined {
+    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
+    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
+    return resolveTenantScope(user, tenantIdParam);
   }
 
   // ─── Campanhas ──────────────────────────────────────────────────────────

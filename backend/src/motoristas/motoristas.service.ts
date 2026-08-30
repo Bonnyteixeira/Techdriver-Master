@@ -5,7 +5,11 @@ import { createHash, randomInt } from 'crypto';
 import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
 import { DriverOnlineSession } from './entities/driver-online-session.entity';
+import { DriverDocument, DriverDocumentStatus } from './entities/driver-document.entity';
+import { DriverDocumentType } from './entities/driver-document-type.entity';
+import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan.entity';
+import { TenantsService } from '../tenants/tenants.service';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
@@ -20,6 +24,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UsersService } from '../users/users.service';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { stripDataUriPrefix, detectImageMime } from '../common/utils/image-upload.util';
 
@@ -51,6 +56,48 @@ function assertTenantAccess(resourceTenantId: string | null | undefined, request
   }
 }
 
+// Hardening M-05/M-11: quando quem chama é um DRIVER, além do tenant o recurso
+// tem que ser o PRÓPRIO motorista (motorista.userId === JWT.sub). Sem isso,
+// um motorista mexia no cadastro/status/documento de outro motorista da mesma
+// franquia (IDOR confirmado ao vivo). Papéis administrativos seguem só a
+// checagem de tenant acima.
+function assertDriverOwnership(motorista: Motorista, requester: RequestingUser): void {
+  if (requester.role !== Role.DRIVER) return;
+  if (!requester.sub || motorista.userId !== requester.sub) {
+    throw new ForbiddenException('Você só pode agir sobre o seu próprio cadastro de motorista');
+  }
+}
+
+// Hardening M-02: campos que um PATCH /motoristas/:id administrativo pode
+// alterar. tenantId NUNCA entra aqui (transferência de franquia é proibida);
+// cpf/email entram mas passam por re-validação de unicidade/identidade em
+// update(). status/balance/userId/*OtpHash já ficam de fora por não estarem
+// no DTO — a whitelist é a segunda barreira, defense-in-depth.
+const CAMPOS_MUTAVEIS_ADMIN = new Set([
+  'name', 'email', 'phone', 'cpf', 'birthDate',
+  'cnhNumber', 'cnhCategory', 'cnhExpiry',
+  'pixKey', 'pixKeyType',
+  'address', 'city', 'state', 'zipCode',
+  'profilePhotoUrl', 'cnhFrontUrl', 'cnhBackUrl', 'addressProofUrl',
+]);
+
+// Hardening M-20: campos internos de OTP/pendências que nunca devem trafegar
+// numa resposta de API (não são consumidos por nenhum cliente).
+const CAMPOS_INTERNOS = ['phoneOtpHash', 'emailOtpHash', 'phoneOtpExpiresAt', 'emailOtpExpiresAt', 'pendingPhone', 'pendingEmail'] as const;
+
+function mascararConta(valor?: string | null): string | null {
+  if (!valor) return valor ?? null;
+  const limpo = String(valor).replace(/\s/g, '');
+  return limpo.length <= 4 ? '••••' : `••••${limpo.slice(-4)}`;
+}
+
+export function toSafeMotorista<T extends Partial<Motorista>>(motorista: T): T {
+  const safe = { ...motorista } as Record<string, unknown>;
+  for (const campo of CAMPOS_INTERNOS) delete safe[campo];
+  if ('account' in safe) safe.account = mascararConta(safe.account as string | null);
+  return safe as T;
+}
+
 // P7 (hardening — certificação nacional): achado CRÍTICO real por teste de
 // isolamento multi-tenant contra a API viva — findAll/getStats não recebiam
 // requester nem escopavam por tenant, então `tenantId` na query string era
@@ -58,7 +105,9 @@ function assertTenantAccess(resourceTenantId: string | null | undefined, request
 // conseguia listar motoristas de qualquer outra franquia). findOne já usava
 // esse mesmo padrão corretamente — só faltava aplicar em findAll/getStats.
 export function scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
-  return MASTER_ROLES.includes(requester.role) ? tenantId : (requester.tenantId ?? undefined);
+  // TD-M03 (Remediação Go-Live): fail-CLOSED — papel de franquia sem tenant
+  // vinculado recebe 403 em vez de "escopo de rede".
+  return resolveTenantScope(requester, tenantId, { adminRoles: MASTER_ROLES });
 }
 
 @Injectable()
@@ -74,11 +123,18 @@ export class MotoristasService {
     private readonly onlineSessionRepository: Repository<DriverOnlineSession>,
     @InjectRepository(DriverBillingPlan)
     private readonly billingPlanRepository: Repository<DriverBillingPlan>,
+    @InjectRepository(DriverDocument)
+    private readonly driverDocumentRepository: Repository<DriverDocument>,
+    @InjectRepository(DriverDocumentType)
+    private readonly driverDocumentTypeRepository: Repository<DriverDocumentType>,
+    @InjectRepository(Veiculo)
+    private readonly veiculoRepository: Repository<Veiculo>,
     private readonly emailService: EmailService,
     private readonly lgpdService: LgpdService,
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
     private readonly usersService: UsersService,
+    private readonly tenantsService: TenantsService,
   ) {}
 
   // Motoristas cadastrados pelo admin antes do autocadastro existir não têm
@@ -103,13 +159,13 @@ export class MotoristasService {
     if (status) query.andWhere('m.status = :status', { status });
 
     const total = await query.getCount();
-    const data = await query
+    const rows = await query
       .skip((page - 1) * limit)
       .take(limit)
       .orderBy('m.created_at', 'DESC')
       .getMany();
 
-    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+    return { data: rows.map(toSafeMotorista), meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
   // requester opcional: usado internamente por update/activate/suspend/etc. sem
@@ -119,7 +175,10 @@ export class MotoristasService {
     const motorista = await this.motoristasRepository.findOne({ where: { id } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
     if (requester) assertTenantAccess(motorista.tenantId, requester);
-    return motorista;
+    // M-20: nunca devolve hash/pendências de OTP nem número de conta completo.
+    // Só afeta a leitura por id (consumida pelo Painel Master); os fluxos
+    // internos que precisam desses campos (OTP) leem o repositório direto.
+    return toSafeMotorista(motorista);
   }
 
   // Perfil mínimo do próprio motorista logado (resolvido por userId, mesmo
@@ -255,26 +314,74 @@ export class MotoristasService {
     return this.listActivities(motorista.tenantId, motorista.id, page, limit);
   }
 
-  async create(dto: CreateMotoristaDto): Promise<Motorista> {
+  // Hardening M-01: o tenant do novo motorista vem do JWT, nunca do corpo.
+  // Papéis Matriz (MASTER_ROLES) podem cadastrar para um tenant escolhido
+  // (dto.tenantId); papéis franquia (TENANT_ADMIN/MANAGER) ficam travados no
+  // próprio tenant do JWT — dto.tenantId é ignorado. O tenant resolvido é
+  // sempre validado (existe → senão 400). Antes: um TENANT_ADMIN da franquia A
+  // criava motorista na franquia B só mandando {tenantId: B} (confirmado ao vivo).
+  async create(dto: CreateMotoristaDto, requester: RequestingUser): Promise<Motorista> {
+    const isMatriz = MASTER_ROLES.includes(requester.role);
+    const tenantId = isMatriz ? (dto.tenantId ?? requester.tenantId ?? null) : (requester.tenantId ?? null);
+    if (!tenantId) {
+      throw new BadRequestException('Tenant de destino não pôde ser determinado para o cadastro do motorista');
+    }
+    const tenantAlvo = await this.tenantsService.findOne(tenantId).catch(() => null);
+    if (!tenantAlvo) throw new BadRequestException('Operação (tenant) inválida para o cadastro do motorista');
+
     const existingEmail = await this.motoristasRepository.findOne({ where: { email: dto.email } });
     if (existingEmail) throw new ConflictException('E-mail já cadastrado');
 
     const existingCpf = await this.motoristasRepository.findOne({ where: { cpf: dto.cpf } });
     if (existingCpf) throw new ConflictException('CPF já cadastrado');
 
-    const motorista = this.motoristasRepository.create(dto);
+    const motorista = this.motoristasRepository.create({ ...dto, tenantId });
     const saved = await this.motoristasRepository.save(motorista);
     // RN-LGPD-001: registrar consentimento no momento do cadastro
     void this.lgpdService.recordConsent({ userId: saved.id, tenantId: saved.tenantId, termVersion: '1.0' });
-    void this.auditLogsService.log({ tenantId: saved.tenantId, action: 'CADASTRO', resource: 'motorista', resourceId: saved.id, metadata: { descricao: `Motorista ${saved.name} cadastrado` } });
-    return saved;
+    void this.auditLogsService.log({ tenantId: saved.tenantId, userId: requester.sub, action: 'CADASTRO', resource: 'motorista', resourceId: saved.id, metadata: { descricao: `Motorista ${saved.name} cadastrado` } });
+    return toSafeMotorista(saved);
   }
 
+  // Hardening M-02: nunca aplica o dto cru. tenantId é ignorado (transferência
+  // de franquia via PATCH é proibida — antes um TENANT_ADMIN movia motorista
+  // pra outra franquia só mandando {tenantId}, confirmado ao vivo). Só campos
+  // da whitelist passam; cpf/email trocados re-validam unicidade (contra
+  // motoristas E users) antes de gravar.
   async update(id: string, dto: UpdateMotoristaDto, requester: RequestingUser): Promise<Motorista> {
     const atual = await this.findOne(id);
     assertTenantAccess(atual.tenantId, requester);
-    await this.motoristasRepository.update(id, dto);
-    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'ALTERACAO_CADASTRAL', resource: 'motorista', resourceId: id, metadata: { descricao: `Cadastro de ${atual.name} atualizado` } });
+
+    const patch: Record<string, unknown> = {};
+    for (const [chave, valor] of Object.entries(dto)) {
+      if (valor === undefined) continue;
+      if (!CAMPOS_MUTAVEIS_ADMIN.has(chave)) continue; // tenantId/status/etc. caem aqui
+      patch[chave] = valor;
+    }
+
+    if (typeof patch.email === 'string' && patch.email !== atual.email) {
+      const emailEmUso = await this.motoristasRepository.findOne({ where: { email: patch.email } });
+      if (emailEmUso && emailEmUso.id !== id) throw new ConflictException('E-mail já cadastrado');
+      const userEmailEmUso = await this.usersService.findByEmail(patch.email);
+      if (userEmailEmUso && userEmailEmUso.id !== atual.userId) throw new ConflictException('E-mail já cadastrado');
+    }
+    if (typeof patch.cpf === 'string' && patch.cpf !== atual.cpf) {
+      const cpfEmUso = await this.motoristasRepository.findOne({ where: { cpf: patch.cpf } });
+      if (cpfEmUso && cpfEmUso.id !== id) throw new ConflictException('CPF já cadastrado');
+    }
+
+    if (Object.keys(patch).length > 0) {
+      await this.motoristasRepository.update(id, patch as any);
+      // Mantém users.email/name em sincronia (login usa users.*, não motoristas.*)
+      if (atual.userId && (typeof patch.email === 'string' || typeof patch.name === 'string')) {
+        const sync: { email?: string; name?: string } = {};
+        if (typeof patch.email === 'string') sync.email = patch.email;
+        if (typeof patch.name === 'string') sync.name = patch.name;
+        await this.usersService.update(atual.userId, sync);
+      }
+    }
+
+    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'ALTERACAO_CADASTRAL', resource: 'motorista', resourceId: id, metadata: { descricao: `Cadastro de ${atual.name} atualizado`, campos: Object.keys(patch) } });
     return this.findOne(id);
   }
 
@@ -284,11 +391,82 @@ export class MotoristasService {
     await this.motoristasRepository.softDelete(id);
   }
 
-  async activate(id: string, requester: RequestingUser): Promise<Motorista> {
+  // ─── Máquina de estados de transição para ATIVO (M-06/M-07/M-10) ──────────
+  // Um único ponto por onde `approve()` e `activate()` passam. Regras:
+  //  • BLOQUEADO só sai por papel Matriz (o bloqueio é MASTER/SUPER-only —
+  //    antes um TENANT_ADMIN desfazia via activate(), confirmado ao vivo).
+  //  • REPROVADO não vai direto pra ATIVO — exige reabrir a análise primeiro
+  //    (iniciarAnalise → aprovar), nunca "des-reprovar" num clique.
+  //  • Todo caminho pra ATIVO passa pelo porteiro de elegibilidade
+  //    (assertDriverEligibility): CNH válida + documentos obrigatórios
+  //    aprovados + ≥1 veículo ATIVO. Idempotente quando já ATIVO.
+  private async transitionToAtivo(id: string, requester: RequestingUser, contexto: 'APROVACAO' | 'ATIVACAO'): Promise<Motorista> {
     const atual = await this.findOne(id);
     assertTenantAccess(atual.tenantId, requester);
+
+    if (atual.status === MotoristaSatus.ATIVO) return atual; // idempotente
+
+    if (atual.status === MotoristaSatus.BLOQUEADO && !MASTER_ROLES.includes(requester.role)) {
+      throw new ForbiddenException('Somente a Matriz pode remover o bloqueio de um motorista');
+    }
+    if (atual.status === MotoristaSatus.REPROVADO) {
+      throw new BadRequestException('Cadastro reprovado exige nova análise — reabra a análise (iniciar-analise) antes de aprovar');
+    }
+
+    await this.assertDriverEligibility(atual);
+
     await this.motoristasRepository.update(id, { status: MotoristaSatus.ATIVO, suspensionReason: null });
-    return this.findOne(id);
+    const motorista = await this.findOne(id);
+    const action = contexto === 'APROVACAO' ? 'DRIVER_APPROVED' : 'DRIVER_ACTIVATED';
+    void this.auditLogsService.log({
+      tenantId: atual.tenantId, userId: requester.sub, action, resource: 'motorista', resourceId: id,
+      metadata: { descricao: `${atual.name}: ${atual.status} → ATIVO`, statusAnterior: atual.status, statusNovo: MotoristaSatus.ATIVO },
+    });
+    return motorista;
+  }
+
+  // Porteiro de elegibilidade (M-07). Só deixa um motorista chegar em ATIVO se
+  // ele estiver legalmente apto a rodar. Tenants sem tipos de documento
+  // configurados não têm exigência documental (mesmo comportamento do
+  // autocadastro). Lançado como BadRequestException com a lista do que falta.
+  async assertDriverEligibility(motorista: Motorista): Promise<void> {
+    const pendencias: string[] = [];
+
+    if (!motorista.cnhNumber || !String(motorista.cnhNumber).trim()) {
+      pendencias.push('CNH não informada');
+    }
+    if (motorista.cnhExpiry && new Date(motorista.cnhExpiry) < new Date()) {
+      pendencias.push('CNH vencida');
+    }
+
+    const tiposObrigatorios = await this.driverDocumentTypeRepository.find({
+      where: { tenantId: motorista.tenantId, ativo: true, obrigatorio: true },
+    });
+    if (tiposObrigatorios.length > 0) {
+      const docs = await this.driverDocumentRepository.find({ where: { motoristaId: motorista.id } });
+      const aprovadosPorTipo = new Set(
+        docs.filter((d) => d.status === DriverDocumentStatus.APROVADO).map((d) => d.tipoDocumentoId),
+      );
+      const faltando = tiposObrigatorios.filter((t) => !aprovadosPorTipo.has(t.id));
+      if (faltando.length > 0) {
+        pendencias.push(`Documentos obrigatórios não aprovados: ${faltando.map((t) => t.nome).join(', ')}`);
+      }
+    }
+
+    const veiculosAtivos = await this.veiculoRepository.count({
+      where: { motoristaId: motorista.id, status: VeiculoStatus.ATIVO },
+    });
+    if (veiculosAtivos === 0) {
+      pendencias.push('Nenhum veículo ativo vinculado (o veículo do autocadastro nasce INATIVO — ative-o após conferir CRLV/seguro/vistoria em Veículos)');
+    }
+
+    if (pendencias.length > 0) {
+      throw new BadRequestException(`Motorista não está apto a ser ativado: ${pendencias.join('; ')}`);
+    }
+  }
+
+  async activate(id: string, requester: RequestingUser): Promise<Motorista> {
+    return this.transitionToAtivo(id, requester, 'ATIVACAO');
   }
 
   async suspend(id: string, reason: string, requester: RequestingUser): Promise<Motorista> {
@@ -312,13 +490,9 @@ export class MotoristasService {
   }
 
   async approve(id: string, requester: RequestingUser): Promise<Motorista> {
-    const atual = await this.findOne(id);
-    assertTenantAccess(atual.tenantId, requester);
-    await this.motoristasRepository.update(id, { status: MotoristaSatus.ATIVO, suspensionReason: null });
-    const motorista = await this.findOne(id);
+    const motorista = await this.transitionToAtivo(id, requester, 'APROVACAO');
     void this.emailService.motoristaAprovado(motorista.email, motorista.name);
     this.notify(motorista, 'Cadastro aprovado!', 'Parabéns — seu cadastro foi aprovado. Você já pode receber corridas.', 'motorista_status');
-    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'APROVACAO', resource: 'motorista', resourceId: id, metadata: { descricao: `${atual.name} aprovado` } });
     return motorista;
   }
 
@@ -392,6 +566,13 @@ export class MotoristasService {
   async setOnlineStatus(id: string, onlineStatus: MotoristaOnlineStatus, requester: RequestingUser): Promise<Motorista> {
     const atual = await this.findOne(id);
     assertTenantAccess(atual.tenantId, requester);
+    assertDriverOwnership(atual, requester); // M-11 — DRIVER só altera o próprio status
+    // M-11: motorista não-ATIVO não pode se colocar online/ocupado
+    if (requester.role === Role.DRIVER
+        && onlineStatus !== MotoristaOnlineStatus.OFFLINE
+        && atual.status !== MotoristaSatus.ATIVO) {
+      throw new ForbiddenException('Seu cadastro precisa estar ATIVO para ficar online');
+    }
     await this.syncOnlineSession(atual, onlineStatus);
     await this.motoristasRepository.update(id, { onlineStatus });
     return this.findOne(id);
@@ -420,6 +601,7 @@ export class MotoristasService {
   async addDocument(id: string, documentType: string, documentUrl: string, requester: RequestingUser): Promise<Motorista> {
     const atual = await this.findOne(id);
     assertTenantAccess(atual.tenantId, requester);
+    assertDriverOwnership(atual, requester); // M-05 — DRIVER só envia documento pro próprio cadastro
     const fieldMap: Record<string, string> = {
       cnh_front: 'cnhFrontUrl',
       cnh_back: 'cnhBackUrl',

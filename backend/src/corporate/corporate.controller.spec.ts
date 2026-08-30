@@ -43,16 +43,16 @@ describe('CorporateController', () => {
   // Empresas/Contratos/Centros de Custo/Funcionários seguem o mesmo padrão
   // list/create/update/remove com mensagens próprias — testados em tabela.
   const groups = [
-    { label: 'Empresas', list: () => controller.listCompanies('t1'), create: (d: any, u: any) => controller.createCompany('t1', d, u), update: (id: string, d: any, u: any) => controller.updateCompany(id, d, u), remove: (id: string, u: any) => controller.removeCompany(id, u), listFn: 'listCompanies', createFn: 'createCompany', updateFn: 'updateCompany', removeFn: 'removeCompany', createMsg: 'Empresa criada com sucesso', updateMsg: 'Empresa atualizada', removeMsg: 'Empresa removida' },
-    { label: 'Contratos', list: () => controller.listContracts('t1'), create: (d: any, u: any) => controller.createContract('t1', d, u), update: (id: string, d: any, u: any) => controller.updateContract(id, d, u), remove: (id: string, u: any) => controller.removeContract(id, u), listFn: 'listContracts', createFn: 'createContract', updateFn: 'updateContract', removeFn: 'removeContract', createMsg: 'Contrato criado com sucesso', updateMsg: 'Contrato atualizado', removeMsg: 'Contrato removido' },
-    { label: 'Centros de Custo', list: () => controller.listCostCenters('t1'), create: (d: any, u: any) => controller.createCostCenter('t1', d, u), update: (id: string, d: any, u: any) => controller.updateCostCenter(id, d, u), remove: (id: string, u: any) => controller.removeCostCenter(id, u), listFn: 'listCostCenters', createFn: 'createCostCenter', updateFn: 'updateCostCenter', removeFn: 'removeCostCenter', createMsg: 'Centro de custo criado com sucesso', updateMsg: 'Centro de custo atualizado', removeMsg: 'Centro de custo removido' },
-    { label: 'Funcionários', list: () => controller.listEmployees('t1'), create: (d: any, u: any) => controller.createEmployee('t1', d, u), update: (id: string, d: any, u: any) => controller.updateEmployee(id, d, u), remove: (id: string, u: any) => controller.removeEmployee(id, u), listFn: 'listEmployees', createFn: 'createEmployee', updateFn: 'updateEmployee', removeFn: 'removeEmployee', createMsg: 'Funcionário criado com sucesso', updateMsg: 'Funcionário atualizado', removeMsg: 'Funcionário removido' },
+    { label: 'Empresas', list: () => controller.listCompanies(user, 't1'), create: (d: any, u: any) => controller.createCompany('t1', d, u), update: (id: string, d: any, u: any) => controller.updateCompany(id, d, u), remove: (id: string, u: any) => controller.removeCompany(id, u), listFn: 'listCompanies', createFn: 'createCompany', updateFn: 'updateCompany', removeFn: 'removeCompany', createMsg: 'Empresa criada com sucesso', updateMsg: 'Empresa atualizada', removeMsg: 'Empresa removida' },
+    { label: 'Contratos', list: () => controller.listContracts(user, 't1'), create: (d: any, u: any) => controller.createContract('t1', d, u), update: (id: string, d: any, u: any) => controller.updateContract(id, d, u), remove: (id: string, u: any) => controller.removeContract(id, u), listFn: 'listContracts', createFn: 'createContract', updateFn: 'updateContract', removeFn: 'removeContract', createMsg: 'Contrato criado com sucesso', updateMsg: 'Contrato atualizado', removeMsg: 'Contrato removido' },
+    { label: 'Centros de Custo', list: () => controller.listCostCenters(user, 't1'), create: (d: any, u: any) => controller.createCostCenter('t1', d, u), update: (id: string, d: any, u: any) => controller.updateCostCenter(id, d, u), remove: (id: string, u: any) => controller.removeCostCenter(id, u), listFn: 'listCostCenters', createFn: 'createCostCenter', updateFn: 'updateCostCenter', removeFn: 'removeCostCenter', createMsg: 'Centro de custo criado com sucesso', updateMsg: 'Centro de custo atualizado', removeMsg: 'Centro de custo removido' },
+    { label: 'Funcionários', list: () => controller.listEmployees(user, 't1'), create: (d: any, u: any) => controller.createEmployee('t1', d, u), update: (id: string, d: any, u: any) => controller.updateEmployee(id, d, u), remove: (id: string, u: any) => controller.removeEmployee(id, u), listFn: 'listEmployees', createFn: 'createEmployee', updateFn: 'updateEmployee', removeFn: 'removeEmployee', createMsg: 'Funcionário criado com sucesso', updateMsg: 'Funcionário atualizado', removeMsg: 'Funcionário removido' },
   ] as const;
 
   it.each(groups)('$label — list/create/update/remove delegam ao service correto, repassando o requester', async (g) => {
     (mockSvc as any)[g.listFn].mockResolvedValue([{ id: 'x1' }]);
     await expect(g.list()).resolves.toEqual({ success: true, data: [{ id: 'x1' }] });
-    expect((mockSvc as any)[g.listFn]).toHaveBeenCalledWith('t1');
+    expect((mockSvc as any)[g.listFn]).toHaveBeenCalledWith(user, 't1');
 
     (mockSvc as any)[g.createFn].mockResolvedValue({ id: 'x1' });
     const created = await g.create({ nome: 'y' }, user);
@@ -93,7 +93,7 @@ describe('CorporateController', () => {
   describe('solicitações', () => {
     it('listRequests/createRequest delegam corretamente', async () => {
       mockSvc.listRequests.mockResolvedValue([{ id: 'req1' }]);
-      await expect(controller.listRequests('t1')).resolves.toEqual({ success: true, data: [{ id: 'req1' }] });
+      await expect(controller.listRequests(user, 't1')).resolves.toEqual({ success: true, data: [{ id: 'req1' }] });
 
       mockSvc.createRequest.mockResolvedValue({ id: 'req1' });
       const result = await controller.createRequest('t1', { origem: 'x' } as any, user);
@@ -112,7 +112,7 @@ describe('CorporateController', () => {
   describe('corridas corporativas', () => {
     it('listRides/createRide delegam corretamente', async () => {
       mockSvc.listRides.mockResolvedValue([{ id: 'ride1' }]);
-      await expect(controller.listRides('t1')).resolves.toEqual({ success: true, data: [{ id: 'ride1' }] });
+      await expect(controller.listRides(user, 't1')).resolves.toEqual({ success: true, data: [{ id: 'ride1' }] });
 
       mockSvc.createRide.mockResolvedValue({ id: 'ride1' });
       const result = await controller.createRide('t1', {} as any, user);
@@ -130,7 +130,7 @@ describe('CorporateController', () => {
   describe('faturamento', () => {
     it('listInvoices/createInvoice delegam corretamente', async () => {
       mockSvc.listInvoices.mockResolvedValue([{ id: 'inv1' }]);
-      await expect(controller.listInvoices('t1')).resolves.toEqual({ success: true, data: [{ id: 'inv1' }] });
+      await expect(controller.listInvoices(user, 't1')).resolves.toEqual({ success: true, data: [{ id: 'inv1' }] });
 
       mockSvc.createInvoice.mockResolvedValue({ id: 'inv1' });
       const result = await controller.createInvoice('t1', {} as any, user);

@@ -22,21 +22,36 @@ const NovoVeiculo: React.FC = () => {
     }
     const categoriaChave = (["economico", "executivo", "suv", "taxi", "moto"] as const).find((k) => values.categorias[k]) ?? "economico";
 
-    const criado = await criarVeiculo({
-      tenantId: rede.tenantId,
-      placa: values.placa,
-      marca: values.marca,
-      modelo: values.modelo,
-      ano: Number(values.anoFabricacao) || new Date().getFullYear(),
-      cor: values.cor,
-      renavam: values.renavam || undefined,
-      chassi: values.chassi || undefined,
-      categoria: CATEGORIA_BACKEND[categoriaChave],
-      fotoUrl: values.fotoFrontal || undefined,
-    });
+    let criado;
+    try {
+      criado = await criarVeiculo({
+        tenantId: rede.tenantId,
+        placa: values.placa,
+        marca: values.marca,
+        modelo: values.modelo,
+        ano: Number(values.anoFabricacao) || new Date().getFullYear(),
+        cor: values.cor,
+        renavam: values.renavam || undefined,
+        chassi: values.chassi || undefined,
+        categoria: CATEGORIA_BACKEND[categoriaChave],
+        serviceCategoryId: values.serviceCategoryId || undefined,
+        fotoUrl: values.fotoFrontal || undefined,
+      });
+    } catch (e: any) {
+      // V-13: mostra o erro real (409 placa/RENAVAM/chassi, 400 tenant/categoria).
+      const m = e?.response?.data?.message;
+      setErro(Array.isArray(m) ? m.join(" · ") : (m ?? "Não foi possível cadastrar o veículo. Tente novamente."));
+      return;
+    }
 
     if (values.motoristaId) {
-      await vincularMotorista(criado.id, values.motoristaId).catch(() => null);
+      try {
+        await vincularMotorista(criado.id, values.motoristaId);
+      } catch (e: any) {
+        const m = e?.response?.data?.message;
+        setErro(`Veículo cadastrado, mas o vínculo falhou: ${Array.isArray(m) ? m.join(" · ") : (m ?? "não foi possível vincular o motorista.")}`);
+        return;
+      }
     }
 
     await categoriasPermitidasVeiculoService.update(criado.id, values.categorias);

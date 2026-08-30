@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { StepHeader } from '@shared/components/StepHeader';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { Input } from '@shared/components/Input';
@@ -153,7 +152,7 @@ export default function TermsScreen() {
 
   return (
     <ScreenBackground>
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <StepHeader current={STEP.TERMS} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
 
@@ -208,7 +207,7 @@ export default function TermsScreen() {
             <Text style={styles.btnText}>{submitting ? 'Criando conta...' : 'Concluir cadastro'}</Text>
           </TouchableOpacity>
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </ScreenBackground>
   );
 }

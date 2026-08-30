@@ -24,9 +24,16 @@ echo "✅ PostgreSQL pronto!\n"
 echo "🔧 Executando migrations..."
 node ./node_modules/typeorm/cli.js migration:run -d dist/database/typeorm.config.js
 
-# Roda o seed (idempotente — cria dados iniciais se não existirem)
-echo "🌱 Executando seed..."
-node dist/database/seeds/run-seeds.js
+# Roda o seed apenas quando explicitamente habilitado (TD-C01 — Remediação
+# Go-Live). Antes, o seed rodava a cada start do container e, sem
+# MASTER_ADMIN_PASSWORD/SUPER_ADMIN_PASSWORD, criava admins com senha pública.
+# Agora o provisionamento inicial é uma ação deliberada: RUN_SEEDS=true.
+if [ "${RUN_SEEDS:-false}" = "true" ]; then
+  echo "🌱 Executando seed (RUN_SEEDS=true)..."
+  node dist/database/seeds/run-seeds.js
+else
+  echo "⏭️  Seed pulado (defina RUN_SEEDS=true para provisionar dados iniciais)."
+fi
 
 echo ""
 echo "🚀 Iniciando TechDriver API na porta ${PORT:-3001}..."

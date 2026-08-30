@@ -1,6 +1,7 @@
 import { Controller, Get, Patch, Post, Delete, Body, Query, UseGuards, BadRequestException, HttpCode, HttpStatus, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { PassageirosService } from './passageiros.service';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
 import { UpdateMyPhotoDto } from './dto/update-my-photo.dto';
@@ -102,6 +103,9 @@ export class PassengerProfileController {
   }
 
   @Post('profile/phone/confirm-otp')
+  // P-14: trava de força-bruta no OTP (6 dígitos). 5 tentativas / 5 min por
+  // usuário, somada ao código de uso único + expiração de 10 min já existentes.
+  @Throttle({ default: { limit: 5, ttl: 300000 } })
   @ApiOperation({ summary: 'Passo 2 da troca de telefone — confirma o código e grava o novo telefone' })
   async confirmPhoneChange(@Body() dto: ConfirmOtpDto, @CurrentUser() user: { sub: string }, @Req() req: Request) {
     const data = await this.svc.confirmPhoneChange(user.sub, dto, req.ip);
@@ -116,6 +120,7 @@ export class PassengerProfileController {
   }
 
   @Post('profile/email/confirm-otp')
+  @Throttle({ default: { limit: 5, ttl: 300000 } })
   @ApiOperation({ summary: 'Passo 2 da troca de e-mail — confirma o código e grava o novo e-mail' })
   async confirmEmailChange(@Body() dto: ConfirmOtpDto, @CurrentUser() user: { sub: string }, @Req() req: Request) {
     const data = await this.svc.confirmEmailChange(user.sub, dto, req.ip);

@@ -36,6 +36,22 @@ export interface ServiceCategory {
   updatedAt: string;
 }
 
+export interface CategoryFareSimulation {
+  tarifaBase: number;
+  acrescimoPercentual: number;
+  taxasAdicionais: number;
+  totalServicos: number;
+  total: number;
+  servicosSolicitados: Array<{ id: string; nome: string }>;
+  breakdown: {
+    fonte: 'PRICING_RULE' | 'CATEGORY' | 'NONE';
+    baseFare: number;
+    distanceCharge: number;
+    timeCharge: number;
+    minimumApplied: boolean;
+  };
+}
+
 // Colunas NUMERIC/DECIMAL do Postgres chegam como string via node-postgres — normaliza para number.
 function normalizeCategory(raw: ServiceCategory): ServiceCategory {
   return {
@@ -52,9 +68,14 @@ function normalizeCategory(raw: ServiceCategory): ServiceCategory {
 }
 
 export const serviceCategoriesService = {
-  async list(tenantId?: string, activeOnly = false): Promise<ServiceCategory[]> {
-    const { data } = await api.get('/service-categories', { params: { tenantId, activeOnly } });
+  async list(tenantId?: string, activeOnly = false, archived = false): Promise<ServiceCategory[]> {
+    const { data } = await api.get('/service-categories', { params: { tenantId, activeOnly, archived: archived || undefined } });
     return (data.data ?? []).map(normalizeCategory);
+  },
+
+  async restore(id: string): Promise<ServiceCategory> {
+    const { data } = await api.patch(`/service-categories/${id}/restore`);
+    return normalizeCategory(data.data);
   },
 
   async get(id: string): Promise<ServiceCategory> {
@@ -67,8 +88,20 @@ export const serviceCategoriesService = {
     return (data.data ?? []).map(normalizeCategory);
   },
 
-  async simulate(id: string, km: number, minutos: number) {
-    const { data } = await api.get(`/service-categories/${id}/simulate`, { params: { km, minutos } });
+  // CAT-04 — o backend agora roda o MESMO motor da corrida real (PricingRule
+  // → categoria → tarifa dinâmica → serviços). O retorno é o breakdown
+  // completo (tarifaBase, acrescimoPercentual, taxasAdicionais, totalServicos,
+  // total, breakdown.fonte).
+  async simulate(id: string, km: number, minutos: number, serviceOptionIds?: string[]): Promise<CategoryFareSimulation> {
+    const { data } = await api.get(`/service-categories/${id}/simulate`, {
+      params: { km, minutos, serviceOptionIds: serviceOptionIds?.join(',') || undefined },
+    });
+    return data.data;
+  },
+
+  // Simula uma categoria ainda não salva (tela de criação / edição antes de salvar).
+  async simulatePayload(payload: Partial<ServiceCategory>, km: number, minutos: number, serviceOptionIds?: string[]): Promise<CategoryFareSimulation> {
+    const { data } = await api.post('/service-categories/simulate', { ...payload, km, minutos, serviceOptionIds });
     return data.data;
   },
 

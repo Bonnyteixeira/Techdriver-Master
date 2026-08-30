@@ -5,6 +5,16 @@ import { UsersService } from '../../users/users.service';
 import { REQUIRE_MODULE_KEY } from '../decorators/require-module.decorator';
 import { ADMIN_ROLES, Role } from '../../roles/roles.enum';
 
+// Módulos que TODA franquia precisa ter para operar — não são recurso opcional do
+// wizard. `categorias` entra aqui porque a homologação da franquia é bloqueada
+// enquanto não existir "≥1 categoria de corrida ativa" (TenantsService
+// .getActivationReadiness) e essa configuração é feita no painel da própria
+// franquia; deixar o wizard/preset desabilitar `categorias` deixava a unidade
+// impossível de ativar (o franqueado abria o formulário, salvava e tomava 403,
+// sem nunca conseguir criar a categoria exigida). Mesma filosofia de
+// dashboard-corporativo / gestao-operacional, que também não são gated.
+const MODULOS_SEMPRE_LIBERADOS = new Set(['categorias']);
+
 // Aplica o que foi configurado no wizard de franquia (etapa "Módulos & Permissões",
 // persistido em `Tenant.enabledModules`) e, em cima disso, as permissões individuais
 // da conta (User.permissoes — carregadas de um AdminCargo no cadastro, ver
@@ -41,6 +51,10 @@ export class ModuleAccessGuard implements CanActivate {
     // acima: a restrição é para TENANT_ADMIN/MANAGER/FRANCHISEE.
     if (user.role === Role.DRIVER || user.role === Role.PASSENGER) return true;
     if (!user.tenantId) return true;
+
+    // Módulo core (ex.: `categorias`) — sempre liberado, nem `enabledModules` da
+    // franquia nem `permissoes` do cargo podem bloquear (ver constante acima).
+    if (moduleIds.some((id) => MODULOS_SEMPRE_LIBERADOS.has(id))) return true;
 
     const tenant = await this.tenantsService.findOne(user.tenantId).catch(() => null);
     if (tenant) {

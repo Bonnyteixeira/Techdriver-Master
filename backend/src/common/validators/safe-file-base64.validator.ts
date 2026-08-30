@@ -81,11 +81,26 @@ export function validateSafeFileBase64(base64: string, fileName?: string): SafeF
 // sempre chamados na mesma instância, na mesma rodada de validação.
 const ultimaDeteccao = new WeakMap<object, string>();
 
+// TD-M11 (Remediação Go-Live): fail-CLOSED em produção. Antes, se o clamd
+// estivesse fora do ar ou não configurado, o upload passava sem scan
+// (fail-open) — um PDF/JPG/PNG com payload malicioso embutido entrava. Agora:
+//  • infected  → sempre rejeita;
+//  • unavailable + NODE_ENV=production → rejeita (a menos que
+//    CLAMAV_FAIL_OPEN=true seja explicitamente setado — escape hatch para um
+//    deploy que assume o risco conscientemente);
+//  • unavailable fora de produção → passa (conveniência de dev local).
 async function scanForMalware(base64: string): Promise<{ valid: boolean; reason?: string }> {
   const buffer = Buffer.from(stripDataUriPrefix(base64), 'base64');
   const result = await scanBuffer(buffer);
   if (result.status === 'infected') {
     return { valid: false, reason: `Arquivo sinalizado como malicioso pelo antivírus (${result.signature ?? 'assinatura desconhecida'}) — envio bloqueado.` };
+  }
+  if (result.status === 'unavailable') {
+    const prod = process.env.NODE_ENV === 'production';
+    const failOpen = process.env.CLAMAV_FAIL_OPEN === 'true';
+    if (prod && !failOpen) {
+      return { valid: false, reason: 'Não foi possível verificar o arquivo com o antivírus no momento. Tente novamente em instantes.' };
+    }
   }
   return { valid: true };
 }

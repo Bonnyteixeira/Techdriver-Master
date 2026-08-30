@@ -28,7 +28,7 @@ export class CorporateController {
 
   // ─── Empresas ───────────────────────────────────────────────────────────
   @Get('companies') @ApiQuery({ name: 'tenantId', required: false })
-  async listCompanies(@Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listCompanies(tenantId) }; }
+  async listCompanies(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listCompanies(user, tenantId) }; }
 
   @Post(':tenantId/companies')
   async createCompany(@Param('tenantId') tenantId: string, @Body() dto: CompanyDto, @CurrentUser() user: RequestingUser) {
@@ -48,7 +48,7 @@ export class CorporateController {
 
   // ─── Contratos ──────────────────────────────────────────────────────────
   @Get('contracts') @ApiQuery({ name: 'tenantId', required: false })
-  async listContracts(@Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listContracts(tenantId) }; }
+  async listContracts(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listContracts(user, tenantId) }; }
 
   @Post(':tenantId/contracts')
   async createContract(@Param('tenantId') tenantId: string, @Body() dto: ContractDto, @CurrentUser() user: RequestingUser) {
@@ -68,7 +68,7 @@ export class CorporateController {
 
   // ─── Centros de Custo ───────────────────────────────────────────────────
   @Get('cost-centers') @ApiQuery({ name: 'tenantId', required: false })
-  async listCostCenters(@Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listCostCenters(tenantId) }; }
+  async listCostCenters(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listCostCenters(user, tenantId) }; }
 
   @Post(':tenantId/cost-centers')
   async createCostCenter(@Param('tenantId') tenantId: string, @Body() dto: CostCenterDto, @CurrentUser() user: RequestingUser) {
@@ -88,7 +88,7 @@ export class CorporateController {
 
   // ─── Funcionários ───────────────────────────────────────────────────────
   @Get('employees') @ApiQuery({ name: 'tenantId', required: false })
-  async listEmployees(@Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listEmployees(tenantId) }; }
+  async listEmployees(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listEmployees(user, tenantId) }; }
 
   @Post(':tenantId/employees')
   async createEmployee(@Param('tenantId') tenantId: string, @Body() dto: EmployeeDto, @CurrentUser() user: RequestingUser) {
@@ -120,7 +120,7 @@ export class CorporateController {
 
   // ─── Solicitações ───────────────────────────────────────────────────────
   @Get('ride-requests') @ApiQuery({ name: 'tenantId', required: false })
-  async listRequests(@Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listRequests(tenantId) }; }
+  async listRequests(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listRequests(user, tenantId) }; }
 
   @Post(':tenantId/ride-requests')
   async createRequest(@Param('tenantId') tenantId: string, @Body() dto: RideRequestDto, @CurrentUser() user: RequestingUser) {
@@ -134,7 +134,7 @@ export class CorporateController {
 
   // ─── Corridas Corporativas ──────────────────────────────────────────────
   @Get('rides') @ApiQuery({ name: 'tenantId', required: false })
-  async listRides(@Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listRides(tenantId) }; }
+  async listRides(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listRides(user, tenantId) }; }
 
   @Post(':tenantId/rides')
   async createRide(@Param('tenantId') tenantId: string, @Body() dto: RideDto, @CurrentUser() user: RequestingUser) {
@@ -148,7 +148,7 @@ export class CorporateController {
 
   // ─── Faturamento ────────────────────────────────────────────────────────
   @Get('invoices') @ApiQuery({ name: 'tenantId', required: false })
-  async listInvoices(@Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listInvoices(tenantId) }; }
+  async listInvoices(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) { return { success: true, data: await this.svc.listInvoices(user, tenantId) }; }
 
   @Post(':tenantId/invoices')
   async createInvoice(@Param('tenantId') tenantId: string, @Body() dto: InvoiceDto, @CurrentUser() user: RequestingUser) {

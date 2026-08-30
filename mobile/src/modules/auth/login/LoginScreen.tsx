@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Image, Text, StyleSheet, TouchableOpacity,
   KeyboardAvoidingView, Platform, useWindowDimensions,
@@ -11,6 +11,7 @@ import { useThemedStyles, useTheme, ThemeColors } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { useAuth } from '@core/auth/AuthContext';
 import { validateLogin } from '@modules/auth/auth.schema';
+import { secureStorage } from '@core/storage/secureStore';
 
 type LoginForm = { email: string; password: string };
 
@@ -106,6 +107,20 @@ export default function LoginScreen() {
   const [showPass, setShowPass] = useState(false);
   const [keepConnected, setKeepConnected] = useState(true);
 
+  useEffect(() => {
+    secureStorage.getRememberMe().then(setKeepConnected).catch(() => {});
+  }, []);
+
+  const toggleKeepConnected = () => {
+    const next = !keepConnected;
+    setKeepConnected(next);
+    // Mesma chave de "Permanecer Conectado" (Central de Segurança/Encerrar
+    // Sessão) — controla se o AuthContext restaura a sessão salva no próximo
+    // boot do app (ver AuthContext.tsx). Antes deste wire, o checkbox só
+    // mudava visualmente e "Manter conectado" nunca desligava nada de verdade.
+    secureStorage.setRememberMe(next).catch(() => {});
+  };
+
   const handleLogin = async () => {
     const errs = validateLogin(form);
     if (Object.keys(errs).length) { setErrors(errs); return; }
@@ -177,7 +192,7 @@ export default function LoginScreen() {
 
             <View style={styles.optionsRow}>
               <View style={styles.checkboxShrink}>
-                <Checkbox checked={keepConnected} onToggle={() => setKeepConnected((v) => !v)} dark>
+                <Checkbox checked={keepConnected} onToggle={toggleKeepConnected} dark>
                   Manter conectado
                 </Checkbox>
               </View>

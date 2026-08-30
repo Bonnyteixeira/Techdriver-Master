@@ -5,7 +5,7 @@ import { setStatusBarHidden } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { AppState, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { AuthProvider } from '@core/auth/AuthContext';
 import { LanguageProvider } from '@core/localization/LanguageContext';
 import { ThemeProvider } from '@shared/theme/ThemeProvider';
@@ -51,7 +51,13 @@ export default function App() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
+      {/* initialWindowMetrics: dá ao SafeAreaProvider o frame/insets corretos
+          já no primeiro render (síncrono, do lado nativo). Sem isso, no
+          Android edge-to-edge (SDK 54) o frame chega como 0/altura parcial no
+          mount e telas montadas nesse instante — os wizards de cadastro, que
+          são rota inicial do AuthNavigator — renderizavam com metade da
+          altura (resto preto). Ver react-native-safe-area-context. */}
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <AuthProvider>
           <ThemeProvider>
             <LanguageProvider>

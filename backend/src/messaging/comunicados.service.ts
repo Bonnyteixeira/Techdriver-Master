@@ -1,13 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { Comunicado } from './entities/comunicado.entity';
 import { CreateComunicadoDto } from './dto/comunicado.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { UsersService } from '../users/users.service';
+import { ADMIN_ROLES } from '../roles/roles.enum';
 
 export interface RequestingUser {
   sub?: string;
+  role?: string;
   tenantId?: string | null;
 }
 
@@ -52,6 +54,13 @@ export class ComunicadosService {
   async remove(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.repo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Comunicado não encontrado');
+    // RBAC-03 (RBAC Platform Review): papel de franquia só remove comunicado do
+    // PRÓPRIO tenant — nunca um comunicado de rede (tenantId null) nem de outra
+    // franquia. Matriz (ADMIN_ROLES) remove qualquer um.
+    const isAdmin = requester.role ? ADMIN_ROLES.includes(requester.role as any) : false;
+    if (!isAdmin && (atual.tenantId ?? null) !== (requester.tenantId ?? null)) {
+      throw new ForbiddenException('Você só pode remover comunicados da sua própria operação');
+    }
     await this.repo.delete(id);
     void this.auditLogsService.log({ tenantId: atual.tenantId ?? undefined, userId: requester.sub, action: 'COMUNICADO_EXCLUSAO', resource: 'comunicados', resourceId: id });
   }

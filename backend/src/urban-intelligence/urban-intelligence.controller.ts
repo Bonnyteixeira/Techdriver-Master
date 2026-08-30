@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { UrbanIntelligenceService } from './urban-intelligence.service';
 import { CreateStrategicPointDto, UpdateStrategicPointDto } from './dto/strategic-point.dto';
 import { CreateUrbanEventDto, UpdateUrbanEventDto } from './dto/urban-event.dto';
@@ -40,7 +41,12 @@ export class UrbanIntelligenceController {
     return { success: true, data };
   }
 
+  // Certificação de produção — cada chamada custa 1 requisição Google
+  // Directions API POR rota crítica ativa (ver comentário em
+  // UrbanIntelligenceService.getMobilidade). Throttle limita o pior caso de
+  // polling agressivo; o cache de 5min no service cobre o resto.
   @Get('mobilidade')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @ApiQuery({ name: 'cidadeId', required: true })
   @ApiQuery({ name: 'tenantId', required: false })
   async getMobilidade(@CurrentUser() user: ReqUser, @Query('cidadeId', ParseUUIDPipe) cidadeId: string, @Query('tenantId') tenantId?: string) {

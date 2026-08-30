@@ -32,18 +32,20 @@ describe('DriverDocumentsController', () => {
     expect(mockSvc.list).toHaveBeenCalledWith('tenant-1', 'PENDENTE', undefined);
   });
 
-  it('decidir() delega status e motivo ao service', async () => {
+  it('decidir() delega status, motivo e requester ao service', async () => {
     mockSvc.decidir.mockResolvedValue({ id: 'doc-1', status: 'REPROVADO' });
-    const result = await controller.decidir('doc-1', { status: 'REPROVADO', motivoReprovacao: 'ilegível' }, 'u1');
-    expect(mockSvc.decidir).toHaveBeenCalledWith('doc-1', 'REPROVADO', 'ilegível', 'u1');
+    const user = { sub: 'u1', role: Role.TENANT_ADMIN, tenantId: 'tenant-1' } as any;
+    const result = await controller.decidir('doc-1', { status: 'REPROVADO', motivoReprovacao: 'ilegível' }, user);
+    expect(mockSvc.decidir).toHaveBeenCalledWith('doc-1', 'REPROVADO', 'ilegível', user);
     expect(result.message).toBe('Documento reprovado');
   });
 
-  it('create() delega ao service', async () => {
+  it('create() delega dto e requester ao service', async () => {
     mockSvc.create.mockResolvedValue({ id: 'doc-1' });
     const dto = { motoristaId: 'm1', tipoDocumentoId: 't1' } as any;
-    const result = await controller.create(dto, 'u1');
-    expect(mockSvc.create).toHaveBeenCalledWith(dto, 'u1');
+    const user = { sub: 'u1', role: Role.TENANT_ADMIN, tenantId: 'tenant-1' } as any;
+    const result = await controller.create(dto, user);
+    expect(mockSvc.create).toHaveBeenCalledWith(dto, user);
     expect(result.success).toBe(true);
   });
 });

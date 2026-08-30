@@ -6,6 +6,7 @@ import { DriverSubscription, SubscriptionStatus, SubscriptionPaymentMethod } fro
 import { DriverDailyPayment, DiariaStatus } from './entities/driver-daily-payment.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 
 export interface RequestingUser {
   sub?: string;
@@ -22,9 +23,17 @@ export function assertTenantAccess(resourceTenantId: string | null | undefined, 
   }
 }
 
-// Não-master é sempre restrito ao próprio tenant — ignora tenantId vindo da query.
+// TD-M03 (Remediação Go-Live): FAIL-CLOSED. Antes, um papel de franquia com
+// `tenantId` nulo/ausente no JWT (usuário mal-provisionado / drift de papel)
+// recebia `undefined` aqui, e os chamadores faziam `if (scoped) q.where(...)`
+// → sem filtro → REDE INTEIRA (extratos financeiros, GPS, avaliações, listas).
+// Agora delega para `resolveTenantScope`, que lança `ForbiddenException` nesse
+// caso — mesma assinatura, chamadores inalterados. ADMIN_ROLES (Matriz +
+// funcional global) continua podendo escolher o tenant / operar em escopo de
+// rede. Consumido por controladoria, liquidacao, operational-dashboard,
+// withdrawals (list/stats).
 export function scopedTenantId(requester: RequestingUser, tenantId?: string): string | undefined {
-  return ADMIN_ROLES.includes(requester.role) ? tenantId : (requester.tenantId ?? undefined);
+  return resolveTenantScope(requester, tenantId, { adminRoles: ADMIN_ROLES });
 }
 
 export interface SubscriptionWithDetails {
@@ -84,18 +93,22 @@ export class BillingPlansService {
   ) {}
 
   async findActivePlan(tenantId: string): Promise<DriverBillingPlan | null> {
-    return this.planRepo.findOne({ where: { tenantId, active: true } });
+    // "Plano Principal" da franquia — default do cálculo de comissão quando o
+    // motorista não tem plano próprio. `active` só marca este (o wizard e
+    // PATCH /activate garantem no máximo um por tenant).
+    return this.planRepo.findOne({ where: { tenantId, active: true }, order: { createdAt: 'ASC' } });
   }
 
-  /**
-   * Calcula divisão financeira com base no plano ativo do tenant.
-   * RN-MON-001: fallback para 20% se nenhum plano ativo existir.
-   * RN-MON-002: cada tenant tem sua própria estratégia.
-   * RN-MON-007: isolamento total entre tenants.
-   */
-  async calculateCommission(tenantId: string, valorTotal: number): Promise<CommissionResult> {
-    const plan = await this.findActivePlan(tenantId);
+  // Plano da MODALIDADE escolhida pelo motorista (Etapa 09 do autocadastro,
+  // gravada em `motorista.billingPlanId`). É esta que rege a comissão das
+  // corridas dele — não o plano principal da franquia.
+  async findPlanForDriver(driverId: string): Promise<DriverBillingPlan | null> {
+    const motorista = await this.motoristaRepo.findOne({ where: { id: driverId } });
+    if (!motorista?.billingPlanId) return null;
+    return this.planRepo.findOne({ where: { id: motorista.billingPlanId } });
+  }
 
+  private applyCommission(plan: DriverBillingPlan | null, valorTotal: number): CommissionResult {
     if (!plan) {
       // RN-MON-001 fallback padrão
       const comissaoPlataforma = +(valorTotal * 0.2).toFixed(2);
@@ -144,6 +157,32 @@ export class BillingPlansService {
     }
   }
 
+  /**
+   * Divisão financeira pelo plano PRINCIPAL do tenant (fallback / simulação).
+   * RN-MON-001: fallback para 20% se nenhum plano principal existir.
+   * RN-MON-002: cada tenant tem sua própria estratégia.
+   * RN-MON-007: isolamento total entre tenants.
+   */
+  async calculateCommission(tenantId: string, valorTotal: number): Promise<CommissionResult> {
+    return this.applyCommission(await this.findActivePlan(tenantId), valorTotal);
+  }
+
+  /**
+   * Divisão financeira de uma corrida pela modalidade que o MOTORISTA escolheu
+   * (motorista.billingPlanId). Cai pro plano principal do tenant e, na
+   * ausência dele, pro padrão de 20%.
+   */
+  async calculateCommissionForDriver(
+    tenantId: string,
+    driverId: string | null | undefined,
+    valorTotal: number,
+  ): Promise<CommissionResult> {
+    let plan: DriverBillingPlan | null = null;
+    if (driverId) plan = await this.findPlanForDriver(driverId);
+    if (!plan) plan = await this.findActivePlan(tenantId);
+    return this.applyCommission(plan, valorTotal);
+  }
+
   // Tela "Assinaturas" do módulo Financeiro precisa listar todas as assinaturas
   // da rede (ou de uma franquia), não apenas por motorista — a entidade
   // DriverSubscription não tem tenantId próprio, então o filtro é feito via
@@ -173,8 +212,27 @@ export class BillingPlansService {
     return q.getRawMany();
   }
 
-  async createPlan(dto: Partial<DriverBillingPlan>): Promise<DriverBillingPlan> {
-    return this.planRepo.save(this.planRepo.create(dto));
+  // Certificação de produção (achado real — múltiplos planos "active"): a
+  // coluna tem `default: true` — criar um segundo/terceiro plano SEM
+  // desativar os anteriores deixava mais de um "active" pro mesmo tenant.
+  // findActivePlan() (ordem createdAt ASC) sempre resolvia pro mais antigo,
+  // ignorando silenciosamente o plano mais novo — um operador que acabou de
+  // configurar uma comissão diferente continuava sendo cobrado pela regra
+  // velha sem perceber. Reproduzível de verdade pelo próprio wizard de
+  // onboarding de franquia (master.service.ts) quando mais de um billingPlan
+  // é enviado. Agora: criar um plano ATIVO desativa atomicamente os demais do
+  // mesmo tenant (mesma transação) — mesma regra que activate() já aplicava
+  // pra reativar um plano existente, agora também na criação. Índice único
+  // parcial no banco (migration 1700000118000) é a última linha de defesa.
+  async createPlan(dto: Partial<DriverBillingPlan> & { tenantId: string }): Promise<DriverBillingPlan> {
+    const active = dto.active ?? true; // preserva o default histórico da coluna
+    return this.planRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(DriverBillingPlan);
+      if (active) {
+        await repo.update({ tenantId: dto.tenantId }, { active: false });
+      }
+      return repo.save(repo.create({ ...dto, active }));
+    });
   }
 
   async createSubscription(

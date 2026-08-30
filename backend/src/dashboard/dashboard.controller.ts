@@ -1,6 +1,8 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Controller, Get, Query, UseGuards, ForbiddenException } from '@nestjs/common';
+import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import {
@@ -12,23 +14,40 @@ interface AuthUser {
   tenantId: string | null;
 }
 
-// Aberto a qualquer usuário autenticado (sem RolesGuard de classe) — franquias
-// também usam o Dashboard Corporativo, só que com a visão restrita à própria
-// operação. Papéis de Matriz (ADMIN_ROLES) podem opcionalmente passar ?tenantId=
-// para inspecionar uma franquia específica, ou omitir para ver a rede inteira.
-// Qualquer outro papel tem o tenantId travado no próprio (query param ignorado)
-// para não vazar dado de outro tenant.
+// RBAC-02 (RBAC Platform Review): antes SEM @Roles — DRIVER/PASSENGER liam
+// receita/ranking de franquias/evolução da rede. Dashboard Corporativo é
+// ferramenta de gestão; franquias usam com visão da própria operação, Matriz
+// com visão da rede. Mesmo conjunto de Analytics.
+const DASHBOARD_ROLES = [
+  Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN,
+  Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE,
+];
+
 @ApiTags('Dashboard Corporativo')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(...DASHBOARD_ROLES)
 @Controller('dashboard-corporativo')
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   private scope(user: AuthUser, queryTenantId?: string): { tenantId?: string; isMaster: boolean } {
     const isAdmin = ADMIN_ROLES.includes(user.role);
+    // RBAC-06 (fail-CLOSED): papel de franquia sem tenantId → rejeitado, nunca
+    // a rede inteira via fallback.
+    if (!isAdmin && !user.tenantId) {
+      throw new ForbiddenException('Usuário sem operação vinculada não pode consultar o dashboard');
+    }
     const tenantId = isAdmin ? (queryTenantId || undefined) : (user.tenantId ?? undefined);
     return { tenantId, isMaster: isAdmin && !tenantId };
+  }
+
+  // Sprint Final de Hardening — coage um valor de granularidade fora do
+  // conjunto conhecido para o default, em vez de deixar cair silenciosamente
+  // num ramo inesperado do switch do service (o front só manda valores
+  // válidos, mas um cliente/probe pode mandar lixo).
+  private static coerce<T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T {
+    return (allowed as readonly string[]).includes(value ?? '') ? (value as T) : fallback;
   }
 
   @Get('executivo')
@@ -45,10 +64,11 @@ export class DashboardController {
   async evolucao(
     @CurrentUser() user: AuthUser,
     @Query('tenantId') queryTenantId?: string,
-    @Query('periodo') periodo: PeriodoEvolucao = '7D',
+    @Query('periodo') periodo?: string,
   ) {
     const { tenantId, isMaster } = this.scope(user, queryTenantId);
-    const data = await this.dashboardService.getEvolucaoRede(tenantId, isMaster, periodo);
+    const p = DashboardController.coerce<PeriodoEvolucao>(periodo, ['7D', '30D', '90D', '12M'] as const, '7D');
+    const data = await this.dashboardService.getEvolucaoRede(tenantId, isMaster, p);
     return { success: true, data };
   }
 
@@ -58,10 +78,11 @@ export class DashboardController {
   async corridas(
     @CurrentUser() user: AuthUser,
     @Query('tenantId') queryTenantId?: string,
-    @Query('granularidade') granularidade: GranularidadeCorridas = 'DIA',
+    @Query('granularidade') granularidade?: string,
   ) {
     const { tenantId } = this.scope(user, queryTenantId);
-    const data = await this.dashboardService.getCorridasPorGranularidade(tenantId, granularidade);
+    const g = DashboardController.coerce<GranularidadeCorridas>(granularidade, ['HORA', 'DIA', 'SEMANA', 'MES'] as const, 'DIA');
+    const data = await this.dashboardService.getCorridasPorGranularidade(tenantId, g);
     return { success: true, data };
   }
 
@@ -71,10 +92,11 @@ export class DashboardController {
   async receita(
     @CurrentUser() user: AuthUser,
     @Query('tenantId') queryTenantId?: string,
-    @Query('granularidade') granularidade: GranularidadeReceita = 'DIARIA',
+    @Query('granularidade') granularidade?: string,
   ) {
     const { tenantId } = this.scope(user, queryTenantId);
-    const data = await this.dashboardService.getReceitaPorGranularidade(tenantId, granularidade);
+    const g = DashboardController.coerce<GranularidadeReceita>(granularidade, ['DIARIA', 'SEMANAL', 'MENSAL'] as const, 'DIARIA');
+    const data = await this.dashboardService.getReceitaPorGranularidade(tenantId, g);
     return { success: true, data };
   }
 

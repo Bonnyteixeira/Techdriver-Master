@@ -12,12 +12,13 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScopeOrNull, MASTER_ROLES } from '../common/utils/tenant-scope.util';
 
 // Contabilidade lida com dados sensíveis (provisionamento de login, reset de senha,
 // folha de pagamento) — restrito à Matriz (ADMIN_ROLES) e aos papéis de gestão da
 // própria franquia, mesmo conjunto usado em HR. DRIVER/PASSENGER nunca têm acesso.
-const ACCOUNTING_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
+const ACCOUNTING_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE]; // RBAC Closure §10: SUPPORT_ADMIN removido — folha/tributos de todas as franquias não é escopo de suporte.
 
 @ApiTags('Contabilidade')
 @ApiBearerAuth('JWT')
@@ -28,12 +29,9 @@ const ACCOUNTING_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMI
 export class AccountingController {
   constructor(private readonly svc: AccountingService) {}
 
-  // Matriz (ADMIN_ROLES) pode operar em nome de uma franquia específica passando
-  // ?tenantId= ou omitir para o escopo de rede/Matriz (tenantId null). Papel de
-  // franquia sempre travado no próprio tenant do token.
+  // RBAC Closure Audit (item 3 §10): escopo fail-CLOSED via helper compartilhado.
   private resolveScope(user: RequestingUser, tenantIdParam?: string): string | null {
-    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || null;
-    return user.tenantId ?? null;
+    return resolveTenantScopeOrNull(user, tenantIdParam, { adminRoles: MASTER_ROLES });
   }
 
   /* ─── Escritórios Contábeis ──────────────────────────────────────────── */

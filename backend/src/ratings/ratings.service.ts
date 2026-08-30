@@ -6,10 +6,21 @@ import { CreateRatingDto } from './dto/create-rating.dto';
 import { Corrida } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
 
 export interface RatingRequester {
   sub: string;
+  role?: Role;
+  tenantId?: string | null;
+}
+
+export interface RatingListFilters {
   tenantId?: string;
+  target?: RatingTarget;
+  toUserId?: string;
+  rideId?: string;
+  page?: number;
+  limit?: number;
 }
 
 @Injectable()
@@ -100,9 +111,31 @@ export class RatingsService {
     return saved;
   }
 
-  async findAll(tenantId?: string, target?: RatingTarget, toUserId?: string, rideId?: string, page = 1, limit = 20) {
+  // M-13: escopo obrigatório por papel. Matriz escolhe o tenant; franquia é
+  // travada no próprio; DRIVER/PASSENGER só veem o que eles mesmos emitiram.
+  async findAllScoped(requester: RatingRequester, filtros: RatingListFilters) {
+    const isMatriz = requester.role != null && MASTER_ROLES.includes(requester.role);
+    const isAdmin = requester.role != null && (ADMIN_ROLES.includes(requester.role) || requester.role === Role.TENANT_ADMIN || requester.role === Role.MANAGER || requester.role === Role.FRANCHISEE);
+
+    let tenantId: string | undefined;
+    let fromUserId: string | undefined;
+
+    if (isMatriz) {
+      tenantId = filtros.tenantId;
+    } else if (isAdmin) {
+      tenantId = requester.tenantId ?? undefined;
+    } else {
+      // DRIVER / PASSENGER — só as avaliações que este usuário emitiu.
+      fromUserId = requester.sub;
+    }
+
+    return this.findAll(tenantId, filtros.target, filtros.toUserId, filtros.rideId, filtros.page ?? 1, filtros.limit ?? 20, fromUserId);
+  }
+
+  async findAll(tenantId?: string, target?: RatingTarget, toUserId?: string, rideId?: string, page = 1, limit = 20, fromUserId?: string) {
     const q = this.repo.createQueryBuilder('r');
     if (tenantId) q.where('r.tenant_id = :tenantId', { tenantId });
+    if (fromUserId) q.andWhere('r.from_user_id = :fromUserId', { fromUserId });
     if (target) q.andWhere('r.target = :target', { target });
     if (toUserId) q.andWhere('r.to_user_id = :toUserId', { toUserId });
     if (rideId) q.andWhere('r.ride_id = :rideId', { rideId });

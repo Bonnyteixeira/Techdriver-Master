@@ -32,10 +32,21 @@ describe('CorridasAgendadasController', () => {
     expect(mockSvc.list).toHaveBeenCalledWith('t1');
   });
 
-  it('cancel() delega ao service', async () => {
+  it('cancel() delega ao service com requester e ip', async () => {
     mockSvc.cancel.mockResolvedValue({ id: 'ag-1', status: 'CANCELADA' });
-    const result = await controller.cancel('ag-1');
-    expect(mockSvc.cancel).toHaveBeenCalledWith('ag-1');
+    const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
+    const result = await controller.cancel('ag-1', user as any, { ip: '10.0.0.9' } as any);
+    expect(mockSvc.cancel).toHaveBeenCalledWith('ag-1', user, '10.0.0.9');
     expect(result.message).toBe('Agendamento cancelado');
+  });
+
+  it('create()/update() repassam requester + ip (C-01)', async () => {
+    mockSvc.create.mockResolvedValue({ id: 'ag-2' });
+    mockSvc.update.mockResolvedValue({ id: 'ag-2' });
+    const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
+    await controller.create({ tenantId: 't2', passageiroId: 'p1', data: '2027-01-01', hora: '10:00', origem: 'a', destino: 'b' } as any, user as any, { ip: '1.1.1.1' } as any);
+    expect(mockSvc.create).toHaveBeenCalledWith(expect.any(Object), user, '1.1.1.1');
+    await controller.update('ag-2', { origem: 'x' } as any, user as any, { ip: '1.1.1.1' } as any);
+    expect(mockSvc.update).toHaveBeenCalledWith('ag-2', { origem: 'x' }, user, '1.1.1.1');
   });
 });

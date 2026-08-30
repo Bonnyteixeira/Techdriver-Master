@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ImagePlus, X } from "lucide-react";
 import { VeiculoCategoria, VeiculoStatus } from "../../../services/veiculos.service";
 import { listarMotoristas, Motorista } from "../../../services/motoristas.service";
+import { serviceCategoriesService, ServiceCategory } from "../../../services/service-categories.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import NumberInput from "../../../components/ui/number-input";
 import { SectionCard } from "../components/shared";
@@ -24,6 +25,7 @@ export interface VeiculoFormValues {
   acessibilidade: boolean;
   motoristaId: string;
   categorias: { economico: boolean; executivo: boolean; suv: boolean; taxi: boolean; moto: boolean };
+  serviceCategoryId: string;
   fotoFrontal: string;
   fotoTraseira: string;
   fotoLateralDireita: string;
@@ -38,6 +40,7 @@ export const DEFAULT_VEICULO_FORM: VeiculoFormValues = {
   quantidadePortas: 4, quantidadeLugares: 5, arCondicionado: true, portaMalasGrande: false, acessibilidade: false,
   motoristaId: "",
   categorias: { economico: true, executivo: false, suv: false, taxi: false, moto: false },
+  serviceCategoryId: "",
   fotoFrontal: "", fotoTraseira: "", fotoLateralDireita: "", fotoLateralEsquerda: "", fotoInterna: "",
   status: "ATIVO",
 };
@@ -103,10 +106,16 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
   const [loading, setLoading] = useState(false);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [buscaMotorista, setBuscaMotorista] = useState("");
+  const [categoriasCorrida, setCategoriasCorrida] = useState<ServiceCategory[]>([]);
 
   useEffect(() => {
     listarMotoristas({ tenantId: rede.tenantId, limit: 200 }).then((res) => setMotoristas(res.data)).catch(() => setMotoristas([]));
+    serviceCategoriesService.list(rede.tenantId, true).then(setCategoriasCorrida).catch(() => setCategoriasCorrida([]));
   }, [rede.tenantId]);
+
+  // Categoria de corrida em edição que não está mais na lista ativa (arquivada/inativa) —
+  // ainda mostramos a opção pra não perder o vínculo ao salvar outros campos.
+  const categoriaCorridaOrfa = form.serviceCategoryId && !categoriasCorrida.some((c) => c.id === form.serviceCategoryId);
 
   const motoristasFiltrados = useMemo(
     () => motoristas.filter((m) => m.name.toLowerCase().includes(buscaMotorista.toLowerCase())),
@@ -219,6 +228,21 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
 
       {/* CARD CATEGORIAS PERMITIDAS */}
       <SectionCard title="Categorias Permitidas" description="Categorias que este veículo está habilitado a operar." helpKey="veiculos.categorias_permitidas">
+        <div className="mb-4 max-w-md">
+          <label className={labelCls}>Categoria de Corrida (dinâmica)</label>
+          <select
+            value={form.serviceCategoryId}
+            onChange={(e) => handleChange("serviceCategoryId", e.target.value)}
+            className={inputCls}
+          >
+            <option value="">Sem categoria dinâmica</option>
+            {categoriasCorrida.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {categoriaCorridaOrfa && <option value={form.serviceCategoryId}>Categoria atual (inativa/arquivada)</option>}
+          </select>
+          <p className="mt-1 text-[11px] text-neutral-500">
+            É a categoria real da operação (configurada em Categorias) usada pelo despacho e pelo app do motorista.
+          </p>
+        </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {([
             { key: "economico", label: "Econômico" },

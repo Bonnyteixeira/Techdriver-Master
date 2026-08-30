@@ -5,12 +5,14 @@ import { CategoryForm, CategoryFormValues } from '../CategoriaForm';
 import { serviceCategoriesService } from '../../../../services/service-categories.service';
 import { useRedeVisao } from '../../../../contexts/RedeVisaoContext';
 import RedeVisaoBar from '../../../../components/RedeVisaoBar';
+import { useToast } from '../../../../components/ui/toast';
 
 const CriarCategoria: React.FC = () => {
   const navigate = useNavigate();
   // tenantId efetivo: franqueado = a própria franquia; Matriz = a franquia
   // selecionada na barra "Visualização da Rede" (ou undefined = toda a rede).
   const rede = useRedeVisao();
+  const { toast } = useToast();
   const tenantId = rede.tenantId;
   const [saved, setSaved] = useState<{ name: string } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -22,14 +24,27 @@ const CriarCategoria: React.FC = () => {
   const handleSubmit = async (form: CategoryFormValues) => {
     setErro(null);
     if (matrizSemFranquia) {
-      setErro('Selecione a franquia na barra "Visualização da Rede" acima antes de criar a categoria.');
+      const msg = 'Selecione a franquia na barra "Visualização da Rede" acima antes de criar a categoria.';
+      setErro(msg);
+      toast({ variant: 'warning', title: 'Franquia não selecionada', description: msg });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     try {
       const criada = await serviceCategoriesService.create({ ...form, tenantId });
-      setSaved({ name: criada?.name ?? form.name });
+      const nome = criada?.name ?? form.name;
+      setSaved({ name: nome });
+      toast({ variant: 'success', title: 'Categoria criada', description: `“${nome}” foi salva com sucesso.` });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     } catch (e: any) {
-      setErro(e?.response?.data?.message ?? 'Não foi possível salvar a categoria. Tente novamente.');
+      // O botão "Salvar" fica no fim de um formulário longo — sem o scroll +
+      // toast o usuário clicava, tomava 403/erro e não via nada acontecer.
+      const msg = e?.response?.status === 413
+        ? 'A imagem da categoria é muito grande. Use uma imagem de até 6 MB e tente novamente.'
+        : e?.response?.data?.message ?? 'Não foi possível salvar a categoria. Tente novamente.';
+      setErro(msg);
+      toast({ variant: 'destructive', title: 'Não foi possível salvar', description: msg });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 

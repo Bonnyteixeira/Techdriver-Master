@@ -52,6 +52,7 @@ export class WebhooksController {
     @Headers('asaas-access-token') asaasToken: string | undefined,
     @Headers('stripe-signature') stripeSignature: string | undefined,
     @Headers('x-authenticity-token') pagbankToken: string | undefined,
+    @Headers('authorization') authHeader: string | undefined,
     @Query('hmac') efiHmac: string | undefined,
   ) {
     // Cada gateway manda seu próprio header (ou query param) distintivo de
@@ -72,6 +73,10 @@ export class WebhooksController {
     else if (pagbankToken) signature = `${pagbankToken}|${rawBody}`;
     else if (efiHmac) signature = efiHmac;
     else if (xSignature) signature = `${xSignature}|${xRequestId ?? ''}|${body?.data?.id ?? ''}`;
+    // TD-A10: Pagar.me v5 não assina o payload, mas manda Basic Auth se
+    // configurado na URL do endpoint. PagarmeAdapter.validateWebhook agora
+    // exige o webhookSecret do tenant (fail-closed).
+    else if (authHeader) signature = authHeader;
 
     await this.webhooksService.handleProvider(tenantPaymentProviderId, payload, signature);
     return { received: true };

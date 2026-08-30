@@ -7,11 +7,17 @@ import { verifyPassword } from '../common/utils/password.util';
 import { User } from '../users/entities/user.entity';
 import { Role } from '../roles/roles.enum';
 
-// doc/10 §MFA — roles que exigem MFA obrigatório
+// doc/10 §MFA — roles que exigem MFA obrigatório.
+// RBAC Closure Audit (item 2 §10): SUPPORT_ADMIN e AUDITOR_ADMIN entram na lista.
+// SUPPORT_ADMIN opera exportação e anonimização de dados pessoais (LGPD) em
+// escopo de rede; AUDITOR_ADMIN lê trilhas financeiras/SIEM de toda a plataforma.
+// Ambos os papéis exigem 2º fator, igual aos demais papéis de escopo global.
 export const MFA_REQUIRED_ROLES: Role[] = [
   Role.MASTER_ADMIN,
   Role.SUPER_ADMIN,
   Role.FINANCIAL_ADMIN,
+  Role.SUPPORT_ADMIN,
+  Role.AUDITOR_ADMIN,
 ];
 
 @Injectable()
@@ -51,7 +57,9 @@ export class MfaService {
       secret: user.mfaSecret,
       encoding: 'base32',
       token: code,
-      window: 2,
+      // TD-M06: janela reduzida de 2 para 1 — aceita o código atual ± 30s
+      // (não ~5 códigos válidos simultâneos). Reduz o espaço de brute-force TOTP.
+      window: 1,
     });
     if (!valid) throw new BadRequestException('Código MFA inválido');
 
@@ -71,7 +79,9 @@ export class MfaService {
       secret: user.mfaSecret,
       encoding: 'base32',
       token: code,
-      window: 2,
+      // TD-M06: janela reduzida de 2 para 1 — aceita o código atual ± 30s
+      // (não ~5 códigos válidos simultâneos). Reduz o espaço de brute-force TOTP.
+      window: 1,
     });
   }
 

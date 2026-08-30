@@ -51,6 +51,16 @@ export class PaymentRouterService {
     for (const providerId of providerIdsEmOrdem) {
       const provider = porId.get(providerId);
       if (!provider || provider.status !== 'ATIVO') continue;
+      // Certificação de produção (defesa em profundidade — achado crítico real):
+      // upsert() já impede gravar um gatewayPrioridade de outro tenant, mas
+      // resolveChain() é o ponto que de fato decide qual conta recebe o
+      // dinheiro — nunca confia cegamente numa referência já persistida.
+      // provider.tenantId null = gateway de rede/Matriz, compartilhado por
+      // desenho; qualquer outro valor tem que bater com o tenant da regra.
+      if (provider.tenantId !== null && provider.tenantId !== tenantId) {
+        this.logger.warn(`Regra de roteamento (tenant ${tenantId}) aponta pro gateway ${provider.id}, que pertence a outro tenant (${provider.tenantId}) — ignorado.`);
+        continue;
+      }
       const adapter = this.registry.get(provider.fornecedor);
       if (!adapter) {
         this.logger.warn(`Regra de roteamento (${contexto}/${metodoPagamento}) aponta pro provedor "${provider.fornecedor}" (${provider.nome}), que ainda não tem adapter de cobrança real — pulado`);

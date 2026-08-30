@@ -26,10 +26,11 @@ describe('CuponsVinculadosController', () => {
     jest.clearAllMocks();
   });
 
-  it('list() com passageiroId busca só os vínculos daquele passageiro', async () => {
+  it('list() com passageiroId busca só os vínculos daquele passageiro, repassando o requester', async () => {
     mockSvc.listPorPassageiro.mockResolvedValue([]);
-    await controller.list({ role: Role.TENANT_ADMIN, tenantId: 't1' }, undefined, 'p1');
-    expect(mockSvc.listPorPassageiro).toHaveBeenCalledWith('p1');
+    const u = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' } as any;
+    await controller.list(u, undefined, 'p1');
+    expect(mockSvc.listPorPassageiro).toHaveBeenCalledWith('p1', u);
     expect(mockSvc.listAll).not.toHaveBeenCalled();
   });
 
@@ -39,17 +40,19 @@ describe('CuponsVinculadosController', () => {
     expect(mockSvc.listAll).toHaveBeenCalledWith('t1');
   });
 
-  it('vincular() delega ao service', async () => {
+  it('vincular() delega dto + requester ao service', async () => {
     mockSvc.vincular.mockResolvedValue({ id: 'vinc-1' });
     const dto = { passageiroId: 'p1', cupomId: 'c1' };
-    const result = await controller.vincular(dto as any);
-    expect(mockSvc.vincular).toHaveBeenCalledWith(dto);
+    const u = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' } as any;
+    const result = await controller.vincular(dto as any, u);
+    expect(mockSvc.vincular).toHaveBeenCalledWith(dto, u);
     expect(result.success).toBe(true);
   });
 
-  it('remover() delega ao service', async () => {
-    const result = await controller.remover('vinc-1');
-    expect(mockSvc.remover).toHaveBeenCalledWith('vinc-1');
+  it('remover() delega id + requester ao service', async () => {
+    const u = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' } as any;
+    const result = await controller.remover('vinc-1', u);
+    expect(mockSvc.remover).toHaveBeenCalledWith('vinc-1', u);
     expect(result).toEqual({ success: true, message: 'Cupom removido' });
   });
 });

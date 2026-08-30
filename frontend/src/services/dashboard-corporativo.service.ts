@@ -14,6 +14,7 @@ export interface ExecutivoData {
   motoristasAtivos: number;
   motoristasOnline: number;
   passageirosAtivos: number;
+  cidadesOperando: number;
   receitaBruta: number;
   receitaLiquida: number;
   receitaPorFranquia: BarDatum[];

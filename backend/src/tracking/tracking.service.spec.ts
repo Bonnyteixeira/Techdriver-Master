@@ -6,6 +6,7 @@ import { Location } from './entities/location.entity';
 import { MapsService } from './maps.service';
 import { Role } from '../roles/roles.enum';
 import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
 import { RideEventsService } from '../ride-events/ride-events.service';
 
 // RN-QA-009: localização em tempo real é dado sensível — isolamento multi-tenant
@@ -18,7 +19,11 @@ const master = { role: Role.MASTER_ADMIN, tenantId: undefined };
 const mockRepo = { findOne: jest.fn(), find: jest.fn(), create: jest.fn(), save: jest.fn(), createQueryBuilder: jest.fn() };
 const mockMapsService = { getRoute: jest.fn() };
 const mockCorridasRepo = { findOne: jest.fn(), update: jest.fn() };
+const mockMotoristasRepo = { findOne: jest.fn() };
 const mockRideEventsService = { registrar: jest.fn().mockResolvedValue(undefined), listByRide: jest.fn() };
+
+// M-08: a partir da correção, updateLocation resolve o motorista pelo JWT.
+const driverReq = { sub: 'user-driver-A', role: Role.DRIVER, tenantId: 'tenant-A' };
 
 describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
   let service: TrackingService;
@@ -29,6 +34,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         TrackingService,
         { provide: getRepositoryToken(Location), useValue: mockRepo },
         { provide: getRepositoryToken(Corrida), useValue: mockCorridasRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristasRepo },
         { provide: MapsService, useValue: mockMapsService },
         { provide: RideEventsService, useValue: mockRideEventsService },
       ],
@@ -39,6 +45,8 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
     mockRepo.create.mockImplementation((v) => v);
     mockRepo.save.mockImplementation((v) => Promise.resolve({ id: 'loc-1', ...v }));
     mockCorridasRepo.findOne.mockResolvedValue(null);
+    // M-08: por padrão o JWT resolve pro motorista dos testes de zona (motorista-1) no tenant-A.
+    mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', tenantId: 'tenant-A', userId: 'user-driver-A' });
   });
 
   describe('getLatestByRide', () => {
@@ -82,6 +90,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
       distinctOn: jest.fn().mockReturnThis(),
       select: jest.fn().mockReturnThis(),
       addSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
       orderBy: jest.fn().mockReturnThis(),
@@ -95,11 +104,20 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
       mockQ.distinctOn.mockReturnThis();
       mockQ.select.mockReturnThis();
       mockQ.addSelect.mockReturnThis();
+      mockQ.innerJoin.mockReturnThis();
       mockQ.where.mockReturnThis();
       mockQ.andWhere.mockReturnThis();
       mockQ.orderBy.mockReturnThis();
       mockQ.addOrderBy.mockReturnThis();
       mockQ.getRawMany.mockResolvedValue([]);
+    });
+
+    it('Etapa 9 — filtra só motoristas ATIVO (INNER JOIN em motoristas.status)', async () => {
+      await service.getDriversOnline(tenantA, undefined);
+      expect(mockQ.innerJoin).toHaveBeenCalledWith(
+        'motoristas', 'm',
+        expect.stringContaining("m.status = 'ATIVO'"),
+      );
     });
 
     it('não-master sempre filtra pelo próprio tenantId, ignorando o param', async () => {
@@ -120,9 +138,24 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
 
     it('sempre salva a localização mesmo sem nenhuma corrida ativa do motorista', async () => {
       mockCorridasRepo.findOne.mockResolvedValue(null);
-      const result = await service.updateLocation(baseDto as any);
+      const result = await service.updateLocation(baseDto as any, driverReq as any);
       expect(result).toEqual(expect.objectContaining({ driverId: 'motorista-1' }));
       expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+    });
+
+    // M-08 (CRÍTICO): DRIVER não grava ping com driverId/tenantId de outro.
+    it('M-08: ignora driverId/tenantId do corpo e usa a identidade do JWT', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(null);
+      const saved = await service.updateLocation(
+        { driverId: 'motorista-VITIMA', tenantId: 'tenant-OUTRO', latitude: -21.1, longitude: -48.9, recordedAt: new Date().toISOString() } as any,
+        driverReq as any,
+      );
+      expect(saved).toEqual(expect.objectContaining({ driverId: 'motorista-1', tenantId: 'tenant-A' }));
+    });
+
+    it('M-08: sem sessão de motorista → ForbiddenException', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      await expect(service.updateLocation(baseDto as any, driverReq as any)).rejects.toThrow();
     });
 
     it('não faz nada quando o motorista está longe do embarque (> 100m)', async () => {
@@ -131,7 +164,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         origemLat: -21.1400, origemLng: -48.9800, arrivalZoneEnteredAt: null, readyForArrivalAt: null,
       });
       // ~700m de distância (coordenadas propositalmente afastadas)
-      await service.updateLocation({ ...baseDto, latitude: -21.1330, longitude: -48.9720 } as any);
+      await service.updateLocation({ ...baseDto, latitude: -21.1330, longitude: -48.9720 } as any, driverReq as any);
       expect(mockCorridasRepo.update).not.toHaveBeenCalled();
       expect(mockRideEventsService.registrar).not.toHaveBeenCalled();
     });
@@ -142,7 +175,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         origemLat: -21.1376, origemLng: -48.9764, arrivalZoneEnteredAt: null, readyForArrivalAt: null,
       });
       // mesma coordenada da origem — distância ~0
-      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any, driverReq as any);
 
       expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ arrivalZoneEnteredAt: expect.any(Date) }));
       expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
@@ -156,7 +189,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.MOTORISTA_ACEITO,
         origemLat: -21.1376, origemLng: -48.9764, arrivalZoneEnteredAt: null, readyForArrivalAt: null,
       });
-      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any, driverReq as any);
 
       expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ readyForArrivalAt: expect.any(Date) }));
       expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'ready_for_arrival' }));
@@ -167,7 +200,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.MOTORISTA_ACEITO,
         origemLat: -21.1376, origemLng: -48.9764, arrivalZoneEnteredAt: new Date(), readyForArrivalAt: new Date(),
       });
-      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any, driverReq as any);
 
       expect(mockCorridasRepo.update).not.toHaveBeenCalled();
       expect(mockRideEventsService.registrar).not.toHaveBeenCalled();
@@ -175,7 +208,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
 
     it('nunca derruba o salvamento da localização se a detecção falhar', async () => {
       mockCorridasRepo.findOne.mockRejectedValue(new Error('db indisponível'));
-      const result = await service.updateLocation(baseDto as any);
+      const result = await service.updateLocation(baseDto as any, driverReq as any);
       expect(result).toEqual(expect.objectContaining({ driverId: 'motorista-1' }));
     });
   });
@@ -192,7 +225,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         ],
       });
       // mesma coordenada da 1ª parada — distância ~0
-      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any, driverReq as any);
 
       expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', {
         paradas: expect.arrayContaining([expect.objectContaining({ endereco: 'Padaria', zonaEnteradaAt: expect.any(String) })]),
@@ -211,7 +244,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         ],
       });
       // mesma coordenada da 1ª parada (já visitada, ignorada) — longe da 2ª, que é o alvo real agora
-      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any, driverReq as any);
 
       expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'driver.near_stop' }));
     });
@@ -221,7 +254,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.EM_ANDAMENTO,
         paradas: [{ endereco: 'Padaria', lat: -21.1376, lng: -48.9764, zonaEnteradaAt: new Date().toISOString() }],
       });
-      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any, driverReq as any);
 
       expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'driver.near_stop' }));
     });
@@ -231,7 +264,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.EM_ANDAMENTO,
         paradas: [{ endereco: 'Padaria', lat: -21.1376, lng: -48.9764, chegadaAt: new Date().toISOString(), concluidaAt: new Date().toISOString() }],
       });
-      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any);
+      await service.updateLocation({ ...baseDto, latitude: -21.1376, longitude: -48.9764 } as any, driverReq as any);
 
       expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'driver.near_stop' }));
     });

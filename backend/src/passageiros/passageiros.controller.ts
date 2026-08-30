@@ -1,7 +1,8 @@
 import {
-  Controller, Get, Post, Patch, Delete, Body, Param, Query,
+  Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
   UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { PassageirosService, RequestingUser } from './passageiros.service';
 import { CreatePassageiroDto } from './dto/create-passageiro.dto';
@@ -12,7 +13,8 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
 import { PassageiroStatus } from './entities/passageiro.entity';
 
 const PASSAGEIRO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
@@ -63,7 +65,7 @@ export class PassageirosController {
     @Query('page') page = 1,
     @Query('limit') limit = 50,
   ) {
-    const scope = ADMIN_ROLES.includes(user.role as any) ? (tenantId || null) : (user.tenantId ?? null);
+    const scope = resolveTenantScopeOrNull(user, tenantId); // item 3 §10: fail-CLOSED
     const result = await this.passService.listActivities(scope, passageiroId, +page, +limit);
     return { success: true, ...result };
   }
@@ -79,8 +81,8 @@ export class PassageirosController {
   @Post()
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Cadastrar passageiro' })
-  async create(@Body() dto: CreatePassageiroDto) {
-    const data = await this.passService.create(dto);
+  async create(@Body() dto: CreatePassageiroDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.passService.create(dto, user);
     return { success: true, message: 'Passageiro cadastrado com sucesso', data };
   }
 
@@ -112,8 +114,8 @@ export class PassageirosController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Remover passageiro (soft delete)' })
-  async remove(@Param('id', ParseUUIDPipe) id: string) {
-    await this.passService.softDelete(id);
+  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser, @Req() req: Request) {
+    await this.passService.softDelete(id, user, req.ip);
     return { success: true, message: 'Passageiro removido' };
   }
 }

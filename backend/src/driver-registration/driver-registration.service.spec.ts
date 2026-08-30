@@ -128,7 +128,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
 
       const repos = {
         user: { findOne: jest.fn().mockResolvedValue(null), create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue(savedUser) },
-        veiculo: { create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue({ id: 'veiculo-1' }) },
+        veiculo: { findOne: jest.fn().mockResolvedValue(null), create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue({ id: 'veiculo-1' }) },
         motorista: { findOne: jest.fn().mockResolvedValue(null), create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue(savedMotorista) },
         documento: { create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue({}) },
         tipoDocumento: { find: jest.fn().mockResolvedValue([]) },
@@ -202,6 +202,38 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
 
       await expect(service.register(baseDto({ selectedServiceOptions: ['svc-bagagem'] }))).rejects.toThrow(BadRequestException);
       expect(driverServiceOptionRepo.save).not.toHaveBeenCalled();
+    });
+
+    // O motorista pode escolher QUALQUER modalidade configurada pela franquia,
+    // não só o "Plano Principal" (active) — a busca do plano não filtra por active.
+    it('aceita uma modalidade não-principal (busca do plano só por id+tenant, sem active)', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+      await service.register(baseDto({ billingPlanId: 'plan-diaria' }));
+
+      expect(repos.plano.findOne).toHaveBeenCalledWith({ where: { id: 'plan-diaria', tenantId: 'tenant-A' } });
+      expect(repos.motorista.create).toHaveBeenCalledWith(expect.objectContaining({ billingPlanId: 'plan-1' }));
+    });
+  });
+
+  describe('listBillingModalities — todas as modalidades da franquia', () => {
+    it('não filtra por active — devolve todas e liga o flag de cada tipo presente', async () => {
+      const repo = {
+        find: jest.fn().mockResolvedValue([
+          { id: 'p1', billingType: 'MONTHLY_SUBSCRIPTION', active: true },
+          { id: 'p2', billingType: 'DAILY_FEE', active: false },
+          { id: 'p3', billingType: 'HYBRID', active: false },
+          { id: 'p4', billingType: 'COMMISSION', active: false },
+        ]),
+      };
+      (mockDataSource.getRepository as jest.Mock).mockReturnValue(repo);
+
+      const { flags, plans } = await service.listBillingModalities('tenant-A');
+
+      expect(repo.find).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: 'tenant-A' } }));
+      expect(plans).toHaveLength(4);
+      expect(flags).toEqual({ mensal: true, diaria: true, hibrido: true, porcentagem: true });
     });
   });
 });

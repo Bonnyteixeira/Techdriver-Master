@@ -4,10 +4,9 @@ import { Repository } from 'typeorm';
 import { Corrida } from '../corridas/entities/corrida.entity';
 import { MotoristasService } from '../motoristas/motoristas.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
-import { CitiesService } from '../cities/cities.service';
-import { CorridasService } from '../corridas/corridas.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { Role } from '../roles/roles.enum';
+import { DashboardCacheService } from './dashboard-cache.service';
 
 // Chamada interna server-side (não vem de um requester HTTP autenticado): o
 // `tenantId` já chega pra este service pré-resolvido/escopado pelo controller
@@ -74,19 +73,44 @@ export interface ResumoFinanceiroData {
 }
 
 export interface ExecutivoData {
+  /** Corridas FINALIZADA hoje (por finalizado_at) — volume operacional, sem canceladas/solicitadas. */
   corridasHoje: number;
+  /** Corridas FINALIZADA no mês corrente (por finalizado_at). */
   corridasMes: number;
   motoristasAtivos: number;
   motoristasOnline: number;
   passageirosAtivos: number;
+  /** Cidades distintas com franquia ATIVO. */
+  cidadesOperando: number;
+  /** Receita oficial: SUM(corridas.valor_total) FINALIZADA no mês, todos os métodos de pagamento. */
   receitaBruta: number;
+  /** Take da plataforma: SUM(corridas.comissao_plataforma) sobre as mesmas corridas. */
   receitaLiquida: number;
   receitaPorFranquia: BarDatum[];
 }
 
-const CATEGORIA_LABEL: Record<string, string> = {
-  ECONOMICO: 'Econômico', CONFORTO: 'Executivo', PREMIUM: 'Taxi', SUV: 'SUV', VAN: 'Van', MOTO: 'Moto',
-};
+// CAT-09 — o nome da categoria já vem de `service_categories.name` (texto
+// livre por tenant); não há mapa de rótulo legado.
+
+// LEDGER FINANCEIRO OFICIAL DA REDE (Sprint de Hardening — Etapas 1/2/3):
+// receita = corridas.valor_total das corridas FINALIZADA, contabilizadas pela
+// data de finalização (finalizado_at). NUNCA payments.amount — payments é só o
+// registro do gateway (cartão/PIX) e não existe pra dinheiro/carteira; além
+// disso nasce com o valor estimado. finalizar() agora reconcilia payments →
+// corridas (ver corridas.service.ts), mas a fonte de verdade do Dashboard é
+// sempre a corrida finalizada, pra que TODO método de pagamento seja
+// contabilizado igualmente e o número bata com Settlement/Royalties.
+const RECEITA_COL = 'valor_total';
+const RECEITA_STATUS = 'FINALIZADA';
+const RECEITA_DATE_COL = 'finalizado_at';
+
+// Cache do painel (Etapa 15 + Sprint Final de Hardening) — agora COMPARTILHADO
+// via Redis (DashboardCacheService), consistente entre réplicas atrás de um
+// load balancer, com fallback local seguro e proteção anti-avalanche. TTL curto
+// pra absorver o polling (bloco principal recarrega a cada 30s, várias abas) sem
+// marretar o Postgres. A chave inclui o tenant/contexto — visão Matriz e visão
+// franquia nunca se misturam.
+const CACHE_TTL_SEC = 45;
 
 // Todo agregado deste service roda como query SQL (COUNT/SUM/GROUP BY no Postgres),
 // nunca busca listas inteiras pra somar em memória — é exatamente o problema que
@@ -100,13 +124,16 @@ export class DashboardService {
     private readonly corridaRepo: Repository<Corrida>,
     private readonly motoristasService: MotoristasService,
     private readonly passageirosService: PassageirosService,
-    private readonly citiesService: CitiesService,
-    private readonly corridasService: CorridasService,
     private readonly trackingService: TrackingService,
+    private readonly cache: DashboardCacheService,
   ) {}
 
   private get db() {
     return this.corridaRepo.manager;
+  }
+
+  private ck(...parts: (string | undefined)[]): string {
+    return parts.map((p) => p ?? '~').join(':');
   }
 
   private configPeriodo(periodo: PeriodoEvolucao): { granularidade: Granularidade; quantidade: number } {
@@ -121,17 +148,31 @@ export class DashboardService {
   // filtrar arrays já carregados no navegador.
   private gerarBuckets(granularidade: Granularidade, quantidade: number): { label: string; inicio: Date; fim: Date }[] {
     const hoje = new Date();
-    return Array.from({ length: quantidade }).map((_, idx) => {
+
+    // Os pontos de corte (fim de cada bucket). O último é "agora".
+    const fins = Array.from({ length: quantidade }).map((_, idx) => {
       const i = quantidade - 1 - idx;
       const fim = new Date(hoje);
       if (granularidade === 'DIA') fim.setDate(hoje.getDate() - i);
       else if (granularidade === 'SEMANA') fim.setDate(hoje.getDate() - i * 7);
       else fim.setMonth(hoje.getMonth() - i);
+      return fim;
+    });
 
-      const inicio = new Date(fim);
-      if (granularidade === 'DIA') inicio.setDate(fim.getDate() - 1);
-      else if (granularidade === 'SEMANA') inicio.setDate(fim.getDate() - 6);
-      else inicio.setMonth(fim.getMonth() - 1);
+    return fins.map((fim, k) => {
+      // Etapa 6 — o início de um bucket é EXATAMENTE o fim do anterior: zero
+      // lacuna e zero sobreposição, independente de meses terem 28/30/31 dias
+      // (o `setMonth` sozinho estourava o dia e criava um gap de alguns dias
+      // entre buckets consecutivos quando "hoje" era dia 29-31).
+      let inicio: Date;
+      if (k > 0) {
+        inicio = new Date(fins[k - 1]);
+      } else {
+        inicio = new Date(fim);
+        if (granularidade === 'DIA') inicio.setDate(fim.getDate() - 1);
+        else if (granularidade === 'SEMANA') inicio.setDate(fim.getDate() - 7);
+        else inicio.setMonth(fim.getMonth() - 1);
+      }
 
       const label = granularidade === 'MES'
         ? fim.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' })
@@ -155,21 +196,40 @@ export class DashboardService {
     return rows.map((r: any) => Number(r.value));
   }
 
+  // Cidades distintas com franquia ATIVO, acumuladas até o fim de cada bucket
+  // (Etapa 4). Uma cidade "entra" quando o primeiro tenant ATIVO nela foi criado.
+  private async cumulativeCidadesTenants(tenantId: string | undefined, ends: Date[]): Promise<number[]> {
+    const rows = await this.db.query(
+      `SELECT idx, (
+         SELECT COUNT(DISTINCT LOWER(TRIM(t.city))) FROM tenants t
+         WHERE t.status = 'ATIVO' AND t.deleted_at IS NULL
+           AND t.city IS NOT NULL AND TRIM(t.city) <> ''
+           AND t.created_at <= b.fim
+           AND ($2::uuid IS NULL OR t.id = $2)
+       ) AS value
+       FROM UNNEST($1::timestamptz[]) WITH ORDINALITY AS b(fim, idx)
+       ORDER BY idx`,
+      [ends, tenantId ?? null],
+    );
+    return rows.map((r: any) => Number(r.value));
+  }
+
   // Agregação em janela (soma ou contagem dentro de cada bucket) — usada por
   // Corridas/Receita por granularidade. sumCol agrega SUM em vez de COUNT.
   private async windowedAgg(
     table: string,
     tenantId: string | undefined,
     buckets: { inicio: Date; fim: Date }[],
-    opts: { sumCol?: string; statusFilter?: string } = {},
+    opts: { sumCol?: string; statusFilter?: string; dateCol?: string } = {},
   ): Promise<number[]> {
     const starts = buckets.map((b) => b.inicio);
     const ends = buckets.map((b) => b.fim);
+    const dateCol = opts.dateCol ?? 'created_at';
     const selectExpr = opts.sumCol ? `COALESCE(SUM(t.${opts.sumCol}),0)` : 'COUNT(*)';
     const statusClause = opts.statusFilter ? `AND t.status = '${opts.statusFilter}'` : '';
     const rows = await this.db.query(
       `SELECT idx, (SELECT ${selectExpr} FROM ${table} t
-         WHERE t.created_at > b.inicio AND t.created_at <= b.fim
+         WHERE t.${dateCol} > b.inicio AND t.${dateCol} <= b.fim
          ${statusClause}
          AND ($3::uuid IS NULL OR t.tenant_id = $3)
        ) AS value
@@ -181,34 +241,61 @@ export class DashboardService {
   }
 
   async getExecutivo(tenantId: string | undefined, isMaster: boolean): Promise<ExecutivoData> {
+    return this.cache.wrap(this.ck('executivo', tenantId, String(isMaster)), CACHE_TTL_SEC, () =>
+      this.getExecutivoUncached(tenantId, isMaster),
+    );
+  }
+
+  private async getExecutivoUncached(tenantId: string | undefined, isMaster: boolean): Promise<ExecutivoData> {
+    // TZ do processo = America/Sao_Paulo (Etapa 5) → hoje/mesInicio já são o
+    // dia comercial da operação, e as colunas `without time zone` no banco
+    // (gravadas com o mesmo relógio) alinham sem conversão.
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
     const mesInicio = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
 
-    const [motStats, passStats, online, corridasHojeRow, corridasMesRow, receitaRow] = await Promise.all([
+    const [motStats, passStats, online, corridasHojeRow, corridasMesRow, receitaRow, cidadesRow] = await Promise.all([
       this.motoristasService.getStats(tenantId),
       this.passageirosService.getStats(INTERNAL_REQUESTER, tenantId),
       this.trackingService.getDriversOnline(INTERNAL_REQUESTER, tenantId),
+      // Volume operacional = corridas CONCLUÍDAS, contadas pela data de
+      // finalização (Etapa 11 — nunca misturar canceladas/solicitadas).
       this.db.query(
-        `SELECT COUNT(*)::int as count FROM corridas WHERE created_at >= $1 AND ($2::uuid IS NULL OR tenant_id = $2)`,
+        `SELECT COUNT(*)::int as count FROM corridas
+         WHERE status = '${RECEITA_STATUS}' AND ${RECEITA_DATE_COL} >= $1 AND ($2::uuid IS NULL OR tenant_id = $2)`,
         [hoje, tenantId ?? null],
       ),
       this.db.query(
-        `SELECT COUNT(*)::int as count FROM corridas WHERE created_at >= $1 AND ($2::uuid IS NULL OR tenant_id = $2)`,
+        `SELECT COUNT(*)::int as count FROM corridas
+         WHERE status = '${RECEITA_STATUS}' AND ${RECEITA_DATE_COL} >= $1 AND ($2::uuid IS NULL OR tenant_id = $2)`,
         [mesInicio, tenantId ?? null],
       ),
+      // Receita oficial da rede (Etapas 1/2) — corrida finalizada, todo método
+      // de pagamento. bruta = valor pago pelo passageiro; liquida = take da
+      // plataforma (comissão) sobre essas corridas.
       this.db.query(
-        `SELECT COALESCE(SUM(amount),0) as bruta, COALESCE(SUM(platform_fee),0) as liquida
-         FROM payments WHERE status = 'APROVADO' AND created_at >= $1 AND ($2::uuid IS NULL OR tenant_id = $2)`,
+        `SELECT COALESCE(SUM(${RECEITA_COL}),0) as bruta, COALESCE(SUM(comissao_plataforma),0) as liquida
+         FROM corridas
+         WHERE status = '${RECEITA_STATUS}' AND ${RECEITA_DATE_COL} >= $1 AND ($2::uuid IS NULL OR tenant_id = $2)`,
         [mesInicio, tenantId ?? null],
+      ),
+      // Cidades operando = cidades distintas de tenants ATIVO (Etapa 4 — a
+      // tabela `cities` não é populada por nenhum fluxo; `tenants.city` é a
+      // fonte real, mesma usada por public-locations).
+      this.db.query(
+        `SELECT COUNT(DISTINCT LOWER(TRIM(city)))::int as count
+         FROM tenants
+         WHERE status = 'ATIVO' AND deleted_at IS NULL AND city IS NOT NULL AND TRIM(city) <> ''
+           ${tenantId ? 'AND id = $1' : ''}`,
+        tenantId ? [tenantId] : [],
       ),
     ]);
 
     let receitaPorFranquia: BarDatum[] = [];
     if (isMaster) {
       const rows = await this.db.query(
-        `SELECT t.name as label, COALESCE(SUM(p.amount),0) as value
-         FROM payments p JOIN tenants t ON t.id = p.tenant_id
-         WHERE p.status = 'APROVADO' AND p.created_at >= $1
+        `SELECT t.name as label, COALESCE(SUM(c.${RECEITA_COL}),0) as value
+         FROM corridas c JOIN tenants t ON t.id = c.tenant_id
+         WHERE c.status = '${RECEITA_STATUS}' AND c.${RECEITA_DATE_COL} >= $1 AND t.deleted_at IS NULL
          GROUP BY t.name ORDER BY value DESC LIMIT 12`,
         [mesInicio],
       );
@@ -221,6 +308,7 @@ export class DashboardService {
       motoristasAtivos: motStats.ativos,
       motoristasOnline: online.length,
       passageirosAtivos: passStats.ativos,
+      cidadesOperando: Number(cidadesRow[0]?.count ?? 0),
       receitaBruta: Number(receitaRow[0]?.bruta ?? 0),
       receitaLiquida: Number(receitaRow[0]?.liquida ?? 0),
       receitaPorFranquia,
@@ -228,6 +316,12 @@ export class DashboardService {
   }
 
   async getEvolucaoRede(tenantId: string | undefined, isMaster: boolean, periodo: PeriodoEvolucao): Promise<EvolucaoRedeData> {
+    return this.cache.wrap(this.ck('evolucao', tenantId, String(isMaster), periodo), CACHE_TTL_SEC, () =>
+      this.getEvolucaoRedeUncached(tenantId, isMaster, periodo),
+    );
+  }
+
+  private async getEvolucaoRedeUncached(tenantId: string | undefined, isMaster: boolean, periodo: PeriodoEvolucao): Promise<EvolucaoRedeData> {
     const { granularidade, quantidade } = this.configPeriodo(periodo);
     const buckets = this.gerarBuckets(granularidade, quantidade);
     const ends = buckets.map((b) => b.fim);
@@ -235,7 +329,9 @@ export class DashboardService {
     const [motoristas, passageiros, cidades, franquias] = await Promise.all([
       this.cumulativeCounts('motoristas', tenantId, ends),
       this.cumulativeCounts('passageiros', tenantId, ends),
-      this.cumulativeCounts('cities', tenantId, ends),
+      // Etapa 4 — série de cidades vem de tenants ATIVO (cidades distintas
+      // acumuladas até o fim de cada bucket), não da tabela `cities` vazia.
+      this.cumulativeCidadesTenants(tenantId, ends),
       isMaster ? this.cumulativeCounts('tenants', undefined, ends) : Promise.resolve([]),
     ]);
 
@@ -249,44 +345,63 @@ export class DashboardService {
   }
 
   async getCorridasPorGranularidade(tenantId: string | undefined, granularidade: GranularidadeCorridas): Promise<BarDatum[]> {
-    if (granularidade === 'HORA') {
-      const rows = await this.db.query(
-        `SELECT EXTRACT(HOUR FROM created_at)::int AS hora, COUNT(*)::int AS value
-         FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1)
-         GROUP BY hora ORDER BY hora`,
-        [tenantId ?? null],
-      );
-      return rows.map((r: any) => ({ label: `${r.hora}h`, value: Number(r.value), color: '#0055FF' })).filter((d: BarDatum) => d.value > 0);
-    }
-    const { g, quantidade } = granularidade === 'DIA' ? { g: 'DIA' as const, quantidade: 14 }
-      : granularidade === 'SEMANA' ? { g: 'SEMANA' as const, quantidade: 12 }
-      : { g: 'MES' as const, quantidade: 12 };
-    const buckets = this.gerarBuckets(g, quantidade);
-    const values = await this.windowedAgg('corridas', tenantId, buckets);
-    return buckets.map((b, i) => ({ label: b.label, value: values[i] ?? 0, color: '#0055FF' }));
+    return this.cache.wrap(this.ck('corridas-gran', tenantId, granularidade), CACHE_TTL_SEC, async () => {
+      // Só corridas CONCLUÍDAS, pela data de finalização (Etapa 11).
+      if (granularidade === 'HORA') {
+        const rows = await this.db.query(
+          `SELECT EXTRACT(HOUR FROM ${RECEITA_DATE_COL})::int AS hora, COUNT(*)::int AS value
+           FROM corridas WHERE status = '${RECEITA_STATUS}' AND ${RECEITA_DATE_COL} IS NOT NULL
+             AND ($1::uuid IS NULL OR tenant_id = $1)
+           GROUP BY hora ORDER BY hora`,
+          [tenantId ?? null],
+        );
+        return rows.map((r: any) => ({ label: `${r.hora}h`, value: Number(r.value), color: '#0055FF' })).filter((d: BarDatum) => d.value > 0);
+      }
+      const { g, quantidade } = granularidade === 'DIA' ? { g: 'DIA' as const, quantidade: 14 }
+        : granularidade === 'SEMANA' ? { g: 'SEMANA' as const, quantidade: 12 }
+        : { g: 'MES' as const, quantidade: 12 };
+      const buckets = this.gerarBuckets(g, quantidade);
+      const values = await this.windowedAgg('corridas', tenantId, buckets, { statusFilter: RECEITA_STATUS, dateCol: RECEITA_DATE_COL });
+      return buckets.map((b, i) => ({ label: b.label, value: values[i] ?? 0, color: '#0055FF' }));
+    });
   }
 
   async getReceitaPorGranularidade(tenantId: string | undefined, granularidade: GranularidadeReceita): Promise<BarDatum[]> {
-    const { g, quantidade } = granularidade === 'DIARIA' ? { g: 'DIA' as const, quantidade: 14 }
-      : granularidade === 'SEMANAL' ? { g: 'SEMANA' as const, quantidade: 12 }
-      : { g: 'MES' as const, quantidade: 12 };
-    const buckets = this.gerarBuckets(g, quantidade);
-    const values = await this.windowedAgg('payments', tenantId, buckets, { sumCol: 'amount', statusFilter: 'APROVADO' });
-    return buckets.map((b, i) => ({ label: b.label, value: values[i] ?? 0, color: '#00C896' }));
+    return this.cache.wrap(this.ck('receita-gran', tenantId, granularidade), CACHE_TTL_SEC, async () => {
+      const { g, quantidade } = granularidade === 'DIARIA' ? { g: 'DIA' as const, quantidade: 14 }
+        : granularidade === 'SEMANAL' ? { g: 'SEMANA' as const, quantidade: 12 }
+        : { g: 'MES' as const, quantidade: 12 };
+      const buckets = this.gerarBuckets(g, quantidade);
+      // Ledger oficial (Etapas 1/2) — corridas.valor_total FINALIZADA por finalizado_at.
+      const values = await this.windowedAgg('corridas', tenantId, buckets, {
+        sumCol: RECEITA_COL, statusFilter: RECEITA_STATUS, dateCol: RECEITA_DATE_COL,
+      });
+      return buckets.map((b, i) => ({ label: b.label, value: values[i] ?? 0, color: '#00C896' }));
+    });
   }
 
   async getCategoriasMaisUtilizadas(tenantId?: string): Promise<BarDatum[]> {
-    const rows = await this.db.query(
-      `SELECT v.categoria as categoria, COUNT(*)::int as value
-       FROM corridas c JOIN veiculos v ON v.id = c.veiculo_id
-       WHERE c.veiculo_id IS NOT NULL AND ($1::uuid IS NULL OR c.tenant_id = $1)
-       GROUP BY v.categoria ORDER BY value DESC LIMIT 6`,
-      [tenantId ?? null],
-    );
-    return rows.map((r: any) => ({ label: CATEGORIA_LABEL[r.categoria] ?? r.categoria, value: Number(r.value), color: '#F59E0B' }));
+    return this.cache.wrap(this.ck('categorias', tenantId), CACHE_TTL_SEC, async () => {
+      // Etapa 10 — a categoria da CORRIDA (service_categories, escolhida pelo
+      // passageiro / configurada pela franquia), não a categoria do veículo
+      // atribuído. Conta corridas CONCLUÍDAS.
+      const rows = await this.db.query(
+        `SELECT sc.name as categoria, COUNT(*)::int as value
+         FROM corridas c JOIN service_categories sc ON sc.id = c.categoria_id
+         WHERE c.categoria_id IS NOT NULL AND c.status = '${RECEITA_STATUS}'
+           AND ($1::uuid IS NULL OR c.tenant_id = $1)
+         GROUP BY sc.name ORDER BY value DESC LIMIT 6`,
+        [tenantId ?? null],
+      );
+      return rows.map((r: any) => ({ label: r.categoria, value: Number(r.value), color: '#F59E0B' }));
+    });
   }
 
   async getRankingFranquias(modo: ModoRanking): Promise<FranquiaRanking[]> {
+    return this.cache.wrap(this.ck('ranking', modo), CACHE_TTL_SEC, () => this.getRankingFranquiasUncached(modo));
+  }
+
+  private async getRankingFranquiasUncached(modo: ModoRanking): Promise<FranquiaRanking[]> {
     const agora = new Date();
     const inicioMesAtual = new Date(agora.getFullYear(), agora.getMonth(), 1);
     const inicioMesAnterior = new Date(agora.getFullYear(), agora.getMonth() - 1, 1);
@@ -301,19 +416,19 @@ export class DashboardService {
          COALESCE(anterior.receita, 0) as receita_anterior
        FROM tenants t
        LEFT JOIN (
-         SELECT tenant_id, COUNT(*) as corridas, COALESCE(SUM(valor_total),0) as receita
-         FROM corridas WHERE status = 'FINALIZADA' GROUP BY tenant_id
+         SELECT tenant_id, COUNT(*) as corridas, COALESCE(SUM(${RECEITA_COL}),0) as receita
+         FROM corridas WHERE status = '${RECEITA_STATUS}' GROUP BY tenant_id
        ) corr ON corr.tenant_id = t.id
        LEFT JOIN (
          SELECT tenant_id, COUNT(*) as motoristas FROM motoristas WHERE status = 'ATIVO' GROUP BY tenant_id
        ) mot ON mot.tenant_id = t.id
        LEFT JOIN (
-         SELECT tenant_id, COALESCE(SUM(valor_total),0) as receita FROM corridas
-         WHERE status = 'FINALIZADA' AND created_at >= $1 GROUP BY tenant_id
+         SELECT tenant_id, COALESCE(SUM(${RECEITA_COL}),0) as receita FROM corridas
+         WHERE status = '${RECEITA_STATUS}' AND ${RECEITA_DATE_COL} >= $1 GROUP BY tenant_id
        ) atual ON atual.tenant_id = t.id
        LEFT JOIN (
-         SELECT tenant_id, COALESCE(SUM(valor_total),0) as receita FROM corridas
-         WHERE status = 'FINALIZADA' AND created_at >= $2 AND created_at < $1 GROUP BY tenant_id
+         SELECT tenant_id, COALESCE(SUM(${RECEITA_COL}),0) as receita FROM corridas
+         WHERE status = '${RECEITA_STATUS}' AND ${RECEITA_DATE_COL} >= $2 AND ${RECEITA_DATE_COL} < $1 GROUP BY tenant_id
        ) anterior ON anterior.tenant_id = t.id
        WHERE t.deleted_at IS NULL`,
       [inicioMesAtual, inicioMesAnterior],
@@ -336,53 +451,66 @@ export class DashboardService {
   }
 
   async getCrescimentoRede(tenantId?: string): Promise<CrescimentoRedeData> {
-    const agora = new Date();
-    const inicioMesAtual = new Date(agora.getFullYear(), agora.getMonth(), 1);
-    const inicioMesAnterior = new Date(agora.getFullYear(), agora.getMonth() - 1, 1);
+    return this.cache.wrap(this.ck('crescimento', tenantId), CACHE_TTL_SEC, async () => {
+      const agora = new Date();
+      const inicioMesAtual = new Date(agora.getFullYear(), agora.getMonth(), 1);
+      const inicioMesAnterior = new Date(agora.getFullYear(), agora.getMonth() - 1, 1);
 
-    const [row] = await this.db.query(
-      `SELECT
-         COALESCE(SUM(CASE WHEN created_at >= $1 THEN valor_total ELSE 0 END),0) as atual,
-         COALESCE(SUM(CASE WHEN created_at >= $2 AND created_at < $1 THEN valor_total ELSE 0 END),0) as anterior
-       FROM corridas
-       WHERE status = 'FINALIZADA' AND ($3::uuid IS NULL OR tenant_id = $3)`,
-      [inicioMesAtual, inicioMesAnterior, tenantId ?? null],
-    );
+      const [row] = await this.db.query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN ${RECEITA_DATE_COL} >= $1 THEN ${RECEITA_COL} ELSE 0 END),0) as atual,
+           COALESCE(SUM(CASE WHEN ${RECEITA_DATE_COL} >= $2 AND ${RECEITA_DATE_COL} < $1 THEN ${RECEITA_COL} ELSE 0 END),0) as anterior
+         FROM corridas
+         WHERE status = '${RECEITA_STATUS}' AND ($3::uuid IS NULL OR tenant_id = $3)`,
+        [inicioMesAtual, inicioMesAnterior, tenantId ?? null],
+      );
 
-    const atual = Number(row?.atual ?? 0);
-    const anterior = Number(row?.anterior ?? 0);
-    return { atual, anterior, percentual: anterior > 0 ? ((atual - anterior) / anterior) * 100 : null };
+      const atual = Number(row?.atual ?? 0);
+      const anterior = Number(row?.anterior ?? 0);
+      return { atual, anterior, percentual: anterior > 0 ? ((atual - anterior) / anterior) * 100 : null };
+    });
   }
 
   async getResumoFinanceiro(tenantId?: string): Promise<ResumoFinanceiroData> {
-    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-    const ontemInicio = new Date(hoje); ontemInicio.setDate(hoje.getDate() - 1);
-    const mesInicio = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+    return this.cache.wrap(this.ck('resumo-fin', tenantId), CACHE_TTL_SEC, async () => {
+      const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+      const ontemInicio = new Date(hoje); ontemInicio.setDate(hoje.getDate() - 1);
+      const mesInicio = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
 
-    const [[row], corridasStats] = await Promise.all([
-      this.db.query(
+      // Tudo do MESMO ledger (Etapas 1/2/8): corridas.valor_total FINALIZADA por
+      // finalizado_at. ticketMedio e receitaPorCorrida usam a MESMA janela (mês
+      // corrente) — antes divergiam (payments vs média histórica de corridas).
+      const [row] = await this.db.query(
         `SELECT
-           COALESCE(SUM(CASE WHEN created_at >= $1 THEN amount ELSE 0 END),0) as receita_mes,
-           COALESCE(SUM(CASE WHEN created_at >= $2 AND created_at < $3 THEN amount ELSE 0 END),0) as receita_ontem,
-           COALESCE(SUM(CASE WHEN created_at >= $3 THEN amount ELSE 0 END),0) as receita_hoje,
-           COALESCE(AVG(amount),0) as ticket_medio
-         FROM payments
-         WHERE status = 'APROVADO' AND ($4::uuid IS NULL OR tenant_id = $4)`,
+           COALESCE(SUM(CASE WHEN ${RECEITA_DATE_COL} >= $1 THEN ${RECEITA_COL} ELSE 0 END),0) as receita_mes,
+           COALESCE(SUM(CASE WHEN ${RECEITA_DATE_COL} >= $2 AND ${RECEITA_DATE_COL} < $3 THEN ${RECEITA_COL} ELSE 0 END),0) as receita_ontem,
+           COALESCE(SUM(CASE WHEN ${RECEITA_DATE_COL} >= $3 THEN ${RECEITA_COL} ELSE 0 END),0) as receita_hoje,
+           COUNT(*) FILTER (WHERE ${RECEITA_DATE_COL} >= $1) as corridas_mes
+         FROM corridas
+         WHERE status = '${RECEITA_STATUS}' AND ($4::uuid IS NULL OR tenant_id = $4)`,
         [mesInicio, ontemInicio, hoje, tenantId ?? null],
-      ),
-      this.corridasService.getStats(tenantId),
-    ]);
+      );
 
-    return {
-      receitaMes: Number(row?.receita_mes ?? 0),
-      receitaOntem: Number(row?.receita_ontem ?? 0),
-      receitaHoje: Number(row?.receita_hoje ?? 0),
-      ticketMedio: Number(row?.ticket_medio ?? 0),
-      receitaPorCorrida: corridasStats.finalizadas ? corridasStats.receitaTotal / corridasStats.finalizadas : 0,
-    };
+      const receitaMes = Number(row?.receita_mes ?? 0);
+      const corridasMes = Number(row?.corridas_mes ?? 0);
+      const media = corridasMes ? receitaMes / corridasMes : 0;
+      return {
+        receitaMes,
+        receitaOntem: Number(row?.receita_ontem ?? 0),
+        receitaHoje: Number(row?.receita_hoje ?? 0),
+        ticketMedio: media,
+        receitaPorCorrida: media,
+      };
+    });
   }
 
   async getAlertas(tenantId: string | undefined, isMaster: boolean, ranking?: FranquiaRanking[]): Promise<AlertaInteligente[]> {
+    return this.cache.wrap(this.ck('alertas', tenantId, String(isMaster)), CACHE_TTL_SEC, () =>
+      this.getAlertasUncached(tenantId, isMaster, ranking),
+    );
+  }
+
+  private async getAlertasUncached(tenantId: string | undefined, isMaster: boolean, ranking?: FranquiaRanking[]): Promise<AlertaInteligente[]> {
     const alertas: AlertaInteligente[] = [];
 
     const [motStats, docRow, pendRow, quedaRow] = await Promise.all([
@@ -401,8 +529,8 @@ export class DashboardService {
       ),
       this.db.query(
         `SELECT
-           (SELECT COUNT(*) FROM corridas WHERE created_at >= NOW() - INTERVAL '7 days' AND ($1::uuid IS NULL OR tenant_id = $1)) as recentes,
-           (SELECT COUNT(*) FROM corridas WHERE created_at >= NOW() - INTERVAL '14 days' AND created_at < NOW() - INTERVAL '7 days' AND ($1::uuid IS NULL OR tenant_id = $1)) as anteriores`,
+           (SELECT COUNT(*) FROM corridas WHERE status = '${RECEITA_STATUS}' AND ${RECEITA_DATE_COL} >= NOW() - INTERVAL '7 days' AND ($1::uuid IS NULL OR tenant_id = $1)) as recentes,
+           (SELECT COUNT(*) FROM corridas WHERE status = '${RECEITA_STATUS}' AND ${RECEITA_DATE_COL} >= NOW() - INTERVAL '14 days' AND ${RECEITA_DATE_COL} < NOW() - INTERVAL '7 days' AND ($1::uuid IS NULL OR tenant_id = $1)) as anteriores`,
         [tenantId ?? null],
       ),
     ]);
@@ -442,31 +570,41 @@ export class DashboardService {
   }
 
   async getAtividades(tenantId: string | undefined, isMaster: boolean): Promise<AtividadeRecente[]> {
-    const [motoristas, cidades, tenants, contratos] = await Promise.all([
-      this.db.query(
-        `SELECT id, name, updated_at FROM motoristas WHERE status = 'ATIVO' AND ($1::uuid IS NULL OR tenant_id = $1) ORDER BY updated_at DESC LIMIT 5`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT id, name, created_at FROM cities WHERE ($1::uuid IS NULL OR tenant_id = $1) ORDER BY created_at DESC LIMIT 5`,
-        [tenantId ?? null],
-      ),
-      isMaster
-        ? this.db.query(`SELECT id, name, created_at FROM tenants WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 5`)
-        : Promise.resolve([]),
-      this.db.query(
-        `SELECT id, title, signed_at FROM contracts WHERE signed_at IS NOT NULL AND status = 'ATIVO' AND ($1::uuid IS NULL OR tenant_id = $1) ORDER BY signed_at DESC LIMIT 5`,
-        [tenantId ?? null],
-      ),
-    ]);
+    return this.cache.wrap(this.ck('atividades', tenantId, String(isMaster)), CACHE_TTL_SEC, async () => {
+      const [motoristas, cidades, tenants, contratos] = await Promise.all([
+        // Ordenado por criação (evento real de cadastro) — não por updated_at,
+        // que reaparecia a cada edição de perfil / bump de lastRideAt.
+        this.db.query(
+          `SELECT id, name, created_at FROM motoristas WHERE status = 'ATIVO' AND ($1::uuid IS NULL OR tenant_id = $1) ORDER BY created_at DESC LIMIT 5`,
+          [tenantId ?? null],
+        ),
+        // "Cidade ativada" derivada de tenants (a tabela `cities` não é populada) —
+        // primeira franquia ATIVO de cada cidade.
+        this.db.query(
+          `SELECT DISTINCT ON (LOWER(TRIM(city))) LOWER(TRIM(city)) AS ckey, city AS name, created_at
+           FROM tenants
+           WHERE status = 'ATIVO' AND deleted_at IS NULL AND city IS NOT NULL AND TRIM(city) <> ''
+             AND ($1::uuid IS NULL OR id = $1)
+           ORDER BY LOWER(TRIM(city)), created_at ASC`,
+          [tenantId ?? null],
+        ),
+        isMaster
+          ? this.db.query(`SELECT id, name, created_at FROM tenants WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 5`)
+          : Promise.resolve([]),
+        this.db.query(
+          `SELECT id, title, signed_at FROM contracts WHERE signed_at IS NOT NULL AND status = 'ATIVO' AND ($1::uuid IS NULL OR tenant_id = $1) ORDER BY signed_at DESC LIMIT 5`,
+          [tenantId ?? null],
+        ),
+      ]);
 
-    const itens: AtividadeRecente[] = [
-      ...motoristas.map((m: any) => ({ id: `mot-${m.id}`, tipo: 'MOTORISTA', titulo: 'Novo Motorista Aprovado', descricao: m.name, dataHora: m.updated_at })),
-      ...cidades.map((c: any) => ({ id: `cid-${c.id}`, tipo: 'CIDADE', titulo: 'Nova Cidade Ativada', descricao: c.name, dataHora: c.created_at })),
-      ...tenants.map((t: any) => ({ id: `ten-${t.id}`, tipo: 'FRANQUIA', titulo: 'Nova Franquia Cadastrada', descricao: t.name, dataHora: t.created_at })),
-      ...contratos.map((c: any) => ({ id: `con-${c.id}`, tipo: 'CONTRATO', titulo: 'Contrato Assinado', descricao: c.title, dataHora: c.signed_at })),
-    ];
+      const itens: AtividadeRecente[] = [
+        ...motoristas.map((m: any) => ({ id: `mot-${m.id}`, tipo: 'MOTORISTA', titulo: 'Motorista Cadastrado', descricao: m.name, dataHora: m.created_at })),
+        ...cidades.map((c: any) => ({ id: `cid-${c.ckey}`, tipo: 'CIDADE', titulo: 'Nova Cidade em Operação', descricao: c.name, dataHora: c.created_at })),
+        ...tenants.map((t: any) => ({ id: `ten-${t.id}`, tipo: 'FRANQUIA', titulo: 'Nova Franquia Cadastrada', descricao: t.name, dataHora: t.created_at })),
+        ...contratos.map((c: any) => ({ id: `con-${c.id}`, tipo: 'CONTRATO', titulo: 'Contrato Assinado', descricao: c.title, dataHora: c.signed_at })),
+      ];
 
-    return itens.sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime()).slice(0, 15);
+      return itens.sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime()).slice(0, 15);
+    });
   }
 }

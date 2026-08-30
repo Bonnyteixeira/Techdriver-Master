@@ -10,6 +10,7 @@ import { DriverBankAccount } from './entities/driver-bank-account.entity';
 import { DriverPixKey } from './entities/driver-pix-key.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan.entity';
+import { Veiculo } from '../veiculos/entities/veiculo.entity';
 import { MotoristasService } from './motoristas.service';
 import { MotoristasController } from './motoristas.controller';
 import { DriverDocumentTypesService } from './driver-document-types.service';
@@ -28,6 +29,10 @@ import { SiemModule } from '../siem/siem.module';
     TypeOrmModule.forFeature([
       Motorista, DriverDocument, DriverDocumentType, DriverDisciplinaryAction, DriverServiceOption,
       DriverOnlineSession, DriverBankAccount, DriverPixKey, CustomService, DriverBillingPlan,
+      // Hardening M-07: o porteiro de elegibilidade de aprovação (assertDriverEligibility)
+      // precisa ler os veículos ATIVOS do motorista — forFeature cross-módulo, sem
+      // injetar VeiculosService (só leitura simples, mesmo padrão de PayrollEntry↔HrEmployee).
+      Veiculo,
     ]),
     NotificationsModule,
     SiemModule,

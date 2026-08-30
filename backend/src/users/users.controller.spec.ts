@@ -101,9 +101,10 @@ describe('UsersController', () => {
       const dto = { email: 'novo@b.com', name: 'Novo', role: Role.MANAGER } as any;
       mockUsersService.create.mockResolvedValue({ id: 'u2', ...dto });
 
-      const result = await controller.create(dto);
+      const ator = { sub: 'admin-1', role: Role.MASTER_ADMIN, tenantId: null };
+      const result = await controller.create(dto, ator);
 
-      expect(mockUsersService.create).toHaveBeenCalledWith(dto);
+      expect(mockUsersService.create).toHaveBeenCalledWith(dto, expect.objectContaining({ sub: 'admin-1' }));
       expect(result).toEqual({
         success: true,
         message: 'Usuário criado com sucesso',
@@ -117,9 +118,10 @@ describe('UsersController', () => {
       const dto = { name: 'Atualizado' } as any;
       mockUsersService.update.mockResolvedValue({ id: 'u1', name: 'Atualizado' });
 
-      const result = await controller.update('u1', dto);
+      const ator = { sub: 'admin-1', role: Role.MASTER_ADMIN, tenantId: null };
+      const result = await controller.update('u1', dto, ator);
 
-      expect(mockUsersService.update).toHaveBeenCalledWith('u1', dto);
+      expect(mockUsersService.update).toHaveBeenCalledWith('u1', dto, expect.objectContaining({ sub: 'admin-1' }));
       expect(result).toEqual({
         success: true,
         message: 'Usuário atualizado',
@@ -132,9 +134,10 @@ describe('UsersController', () => {
     it('faz soft delete e retorna mensagem de sucesso', async () => {
       mockUsersService.softDelete.mockResolvedValue(undefined);
 
-      const result = await controller.remove('u1');
+      const ator = { sub: 'admin-1', role: Role.MASTER_ADMIN, tenantId: null };
+      const result = await controller.remove('u1', ator);
 
-      expect(mockUsersService.softDelete).toHaveBeenCalledWith('u1');
+      expect(mockUsersService.softDelete).toHaveBeenCalledWith('u1', expect.objectContaining({ sub: 'admin-1' }));
       expect(result).toEqual({ success: true, message: 'Usuário removido com sucesso' });
     });
   });

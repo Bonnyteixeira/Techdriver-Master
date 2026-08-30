@@ -2,10 +2,27 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { User, UserStatus } from '../../users/entities/user.entity';
+import { Tenant, TenantStatus } from '../../tenants/entities/tenant.entity';
+
+// RBAC Closure Audit (item 5 §10): estados de tenant que derrubam o acesso na
+// requisição seguinte (não só no login/refresh). Mesmo conjunto que
+// auth.service.login já rejeita.
+const TENANT_STATUS_BLOQUEADORES = new Set<TenantStatus>([
+  TenantStatus.SUSPENSO,
+  TenantStatus.BLOQUEADO,
+  TenantStatus.ENCERRADO,
+]);
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
-  constructor(configService: ConfigService) {
+  constructor(
+    configService: ConfigService,
+    @InjectRepository(User) private readonly usersRepo: Repository<User>,
+    @InjectRepository(Tenant) private readonly tenantsRepo: Repository<Tenant>,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
@@ -15,11 +32,39 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
   async validate(payload: any) {
     if (!payload?.sub) throw new UnauthorizedException('Token inválido');
+
+    // RBAC-04 (RBAC Platform Review): revalidação da CONTA por request.
+    const user = await this.usersRepo.findOne({
+      where: { id: payload.sub },
+      select: { id: true, email: true, role: true, tenantId: true, status: true },
+    });
+    if (!user) throw new UnauthorizedException('Sessão inválida — conta não encontrada');
+    if (user.status !== UserStatus.ATIVO) {
+      throw new UnauthorizedException('Sua conta não está ativa. Faça login novamente.');
+    }
+    if (payload.role && user.role !== payload.role) {
+      throw new UnauthorizedException('Suas permissões mudaram. Faça login novamente.');
+    }
+
+    // RBAC Closure Audit (item 5 §10): revalidação do TENANT por request. Antes,
+    // suspender/bloquear/encerrar uma franquia só valia no próximo login —
+    // o token de 15 min continuava operando. Papéis globais da Matriz
+    // (sem tenantId) não são afetados.
+    if (user.tenantId) {
+      const tenant = await this.tenantsRepo.findOne({
+        where: { id: user.tenantId },
+        select: { id: true, status: true },
+      });
+      if (!tenant || TENANT_STATUS_BLOQUEADORES.has(tenant.status)) {
+        throw new UnauthorizedException('A operação (franquia) desta conta está suspensa ou bloqueada.');
+      }
+    }
+
     return {
-      sub: payload.sub,
-      email: payload.email,
-      role: payload.role,
-      tenantId: payload.tenantId,
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      tenantId: user.tenantId ?? payload.tenantId ?? null,
     };
   }
 }

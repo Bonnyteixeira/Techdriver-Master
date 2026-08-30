@@ -55,7 +55,11 @@ export class RideEventsService {
       ...params.metadata,
     };
     this.eventsGateway.broadcastToRide(params.rideId, params.event, payload);
-    this.eventsGateway.broadcastToTenant(params.tenantId, params.event, payload);
+    // TD-A11: o segundo broadcast (Painel Master / Central Operacional) agora
+    // vai para a sala OPERACIONAL da tenant — só papéis de painel — em vez da
+    // sala ampla `tenant:<id>`, onde todo motorista/passageiro logado recebia,
+    // em tempo real, a geolocalização de TODAS as corridas da franquia.
+    this.eventsGateway.broadcastToTenantOps(params.tenantId, params.event, payload);
 
     return saved;
   }

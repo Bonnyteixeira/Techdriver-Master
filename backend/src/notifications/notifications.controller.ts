@@ -7,12 +7,17 @@ import { PushTokenDto } from './dto/push-token.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 
 @ApiTags('Notifications')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard)
+// RBAC Closure Audit (item 4/6 §10): a caixa de notificações é 100% self-service
+// — todo método é escopado pelo @CurrentUser('sub') do próprio usuário. As três
+// rotas de configuração de FCM/push abaixo sobrepõem com @Roles próprio.
+@AllowAnyAuthenticated()
 @Controller('notifications')
 export class NotificationsController {
   constructor(

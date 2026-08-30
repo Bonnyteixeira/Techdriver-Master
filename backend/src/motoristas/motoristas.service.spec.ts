@@ -6,6 +6,9 @@ import { MotoristasService } from './motoristas.service';
 import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
 import { DriverOnlineSession } from './entities/driver-online-session.entity';
+import { DriverDocument } from './entities/driver-document.entity';
+import { DriverDocumentType } from './entities/driver-document-type.entity';
+import { Veiculo } from '../veiculos/entities/veiculo.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan.entity';
 import { EmailService } from '../email/email.service';
@@ -13,6 +16,7 @@ import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UsersService } from '../users/users.service';
+import { TenantsService } from '../tenants/tenants.service';
 import { Role } from '../roles/roles.enum';
 
 const tenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-1', sub: 'u1' };
@@ -61,6 +65,13 @@ const mockDriverServiceOptionRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockCustomServiceRepo = { findBy: jest.fn().mockResolvedValue([]) };
 const mockBillingPlanRepo = { findOne: jest.fn().mockResolvedValue(null) };
 const mockUsersService = { findByEmail: jest.fn().mockResolvedValue(null), update: jest.fn().mockResolvedValue(undefined) };
+const mockTenantsService = { findOne: jest.fn().mockResolvedValue({ id: 'tenant-1', name: 'Franquia', status: 'ATIVO' }) };
+// Porteiro de elegibilidade (M-07): por padrão sem exigência documental e com 1 veículo ATIVO.
+const mockDriverDocumentRepo = { find: jest.fn().mockResolvedValue([]) };
+const mockDriverDocumentTypeRepo = { find: jest.fn().mockResolvedValue([]) };
+const mockVeiculoRepo = { count: jest.fn().mockResolvedValue(1) };
+// Motorista "apto" pra passar no porteiro de elegibilidade nas transições p/ ATIVO.
+const motoristaApto = { cnhNumber: '12345678900', cnhExpiry: null };
 
 const onlineSessionQbMock: any = {
   where: jest.fn(),
@@ -92,11 +103,15 @@ describe('MotoristasService', () => {
         { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
         { provide: getRepositoryToken(DriverOnlineSession), useValue: mockOnlineSessionRepo },
         { provide: getRepositoryToken(DriverBillingPlan), useValue: mockBillingPlanRepo },
-        { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn(), otpVerificacao: jest.fn() } },
+        { provide: getRepositoryToken(DriverDocument), useValue: mockDriverDocumentRepo },
+        { provide: getRepositoryToken(DriverDocumentType), useValue: mockDriverDocumentTypeRepo },
+        { provide: getRepositoryToken(Veiculo), useValue: mockVeiculoRepo },
+        { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn(), otpVerificacao: jest.fn(), corridaFinalizada: jest.fn() } },
         { provide: LgpdService, useValue: { recordConsent: jest.fn() } },
         { provide: AuditLogsService, useValue: { log: jest.fn(), findAll: jest.fn() } },
         { provide: NotificationsService, useValue: { create: jest.fn() } },
         { provide: UsersService, useValue: mockUsersService },
+        { provide: TenantsService, useValue: mockTenantsService },
       ],
     }).compile();
 
@@ -113,6 +128,13 @@ describe('MotoristasService', () => {
     });
     mockOnlineSessionRepo.create.mockImplementation((data) => data);
     mockOnlineSessionRepo.save.mockResolvedValue({});
+    // Re-aplica defaults limpos pelo clearAllMocks
+    mockTenantsService.findOne.mockResolvedValue({ id: 'tenant-1', name: 'Franquia', status: 'ATIVO' });
+    mockDriverDocumentRepo.find.mockResolvedValue([]);
+    mockDriverDocumentTypeRepo.find.mockResolvedValue([]);
+    mockVeiculoRepo.count.mockResolvedValue(1);
+    mockUsersService.findByEmail.mockResolvedValue(null);
+    mockUsersService.update.mockResolvedValue(undefined);
   });
 
   // ────────────────────────────────────────────
@@ -370,23 +392,39 @@ describe('MotoristasService', () => {
 
     it('throws ConflictException when email is already registered', async () => {
       mockRepo.findOne.mockResolvedValueOnce(mockMotorista);
-      await expect(service.create(dto)).rejects.toThrow(ConflictException);
+      await expect(service.create(dto, tenantAdmin)).rejects.toThrow(ConflictException);
     });
 
     it('throws ConflictException when CPF is already registered', async () => {
       mockRepo.findOne
         .mockResolvedValueOnce(null)    // email check → not found
         .mockResolvedValueOnce(mockMotorista); // cpf check → found
-      await expect(service.create(dto)).rejects.toThrow(ConflictException);
+      await expect(service.create(dto, tenantAdmin)).rejects.toThrow(ConflictException);
     });
 
     it('creates and returns motorista when email and CPF are unique', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       mockRepo.create.mockReturnValue(mockMotorista);
       mockRepo.save.mockResolvedValue(mockMotorista);
-      const result = await service.create(dto);
+      const result = await service.create(dto, tenantAdmin);
       expect(mockRepo.save).toHaveBeenCalledTimes(1);
       expect(result).toEqual(mockMotorista);
+    });
+
+    // M-01: TENANT_ADMIN não escolhe o tenant — vem sempre do JWT.
+    it('M-01: ignora dto.tenantId de outra franquia e usa o tenant do JWT', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((d) => d);
+      mockRepo.save.mockImplementation(async (d) => ({ id: 'm-novo', ...d }));
+      await service.create({ ...dto, tenantId: 'tenant-DE-OUTRA-FRANQUIA' } as any, tenantAdmin);
+      expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-1' }));
+    });
+
+    // M-01: MASTER escolhe o tenant, mas ele precisa existir.
+    it('M-01: rejeita quando o tenant de destino não existe', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockTenantsService.findOne.mockRejectedValue(new NotFoundException('x'));
+      await expect(service.create({ ...dto, tenantId: 'tenant-inexistente' } as any, masterAdmin)).rejects.toThrow(BadRequestException);
     });
   });
 
@@ -395,7 +433,7 @@ describe('MotoristasService', () => {
   // ────────────────────────────────────────────
   describe('activate', () => {
     it('updates status to ATIVO and clears suspensionReason', async () => {
-      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.SUSPENSO });
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.SUSPENSO });
       mockRepo.update.mockResolvedValue(undefined);
       await service.activate('motorista-uuid-1', tenantAdmin);
       expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', {
@@ -416,9 +454,47 @@ describe('MotoristasService', () => {
     });
 
     it('MASTER_ADMIN consegue ativar motorista de qualquer tenant', async () => {
-      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.SUSPENSO });
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.SUSPENSO });
       mockRepo.update.mockResolvedValue(undefined);
       await expect(service.activate('motorista-uuid-1', masterAdmin)).resolves.not.toThrow();
+    });
+
+    // M-06: TENANT_ADMIN não desfaz um BLOQUEIO (que é MASTER/SUPER-only).
+    it('M-06: TENANT_ADMIN não consegue reativar motorista BLOQUEADO', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.BLOQUEADO });
+      await expect(service.activate('motorista-uuid-1', tenantAdmin)).rejects.toThrow(ForbiddenException);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('M-06: MASTER_ADMIN consegue reativar motorista BLOQUEADO', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.BLOQUEADO });
+      mockRepo.update.mockResolvedValue(undefined);
+      await expect(service.activate('motorista-uuid-1', masterAdmin)).resolves.not.toThrow();
+    });
+
+    // M-10: REPROVADO não vai direto pra ATIVO.
+    it('M-10: activate a partir de REPROVADO exige nova análise (400)', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.REPROVADO });
+      await expect(service.activate('motorista-uuid-1', tenantAdmin)).rejects.toThrow(BadRequestException);
+    });
+
+    // M-07: porteiro de elegibilidade.
+    it('M-07: bloqueia ativação sem CNH', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, cnhNumber: null, status: MotoristaSatus.SUSPENSO });
+      await expect(service.activate('motorista-uuid-1', tenantAdmin)).rejects.toThrow(BadRequestException);
+    });
+
+    it('M-07: bloqueia ativação sem veículo ATIVO', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.SUSPENSO });
+      mockVeiculoRepo.count.mockResolvedValue(0);
+      await expect(service.activate('motorista-uuid-1', tenantAdmin)).rejects.toThrow(BadRequestException);
+    });
+
+    it('M-07: bloqueia ativação com documento obrigatório não aprovado', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.SUSPENSO });
+      mockDriverDocumentTypeRepo.find.mockResolvedValue([{ id: 't-cnh', nome: 'CNH' }]);
+      mockDriverDocumentRepo.find.mockResolvedValue([{ tipoDocumentoId: 't-cnh', status: 'PENDENTE' }]);
+      await expect(service.activate('motorista-uuid-1', tenantAdmin)).rejects.toThrow(BadRequestException);
     });
   });
 
@@ -489,6 +565,26 @@ describe('MotoristasService', () => {
       mockRepo.findOne.mockResolvedValue({ ...mockMotorista, onlineStatus: MotoristaOnlineStatus.OFFLINE });
       await expect(service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.ONLINE, otherTenantAdmin)).rejects.toThrow(ForbiddenException);
     });
+
+    // M-11: DRIVER só altera o próprio status online.
+    it('M-11: DRIVER não altera o status online de outro motorista', async () => {
+      const driver = { role: Role.DRIVER, tenantId: 'tenant-1', sub: 'user-DONO' };
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.ATIVO, userId: 'user-OUTRO', onlineStatus: MotoristaOnlineStatus.OFFLINE });
+      await expect(service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.ONLINE, driver)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('M-11: DRIVER altera o próprio status online', async () => {
+      const driver = { role: Role.DRIVER, tenantId: 'tenant-1', sub: 'user-DONO' };
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.ATIVO, userId: 'user-DONO', onlineStatus: MotoristaOnlineStatus.OFFLINE });
+      mockRepo.update.mockResolvedValue(undefined);
+      await expect(service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.ONLINE, driver)).resolves.not.toThrow();
+    });
+
+    it('M-11: DRIVER não-ATIVO não consegue ficar online', async () => {
+      const driver = { role: Role.DRIVER, tenantId: 'tenant-1', sub: 'user-DONO' };
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.SUSPENSO, userId: 'user-DONO', onlineStatus: MotoristaOnlineStatus.OFFLINE });
+      await expect(service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.ONLINE, driver)).rejects.toThrow(ForbiddenException);
+    });
   });
 
   describe('somaTempoOnline', () => {
@@ -507,7 +603,7 @@ describe('MotoristasService', () => {
 
   describe('approve', () => {
     it('updates status to ATIVO', async () => {
-      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.EM_ANALISE });
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.EM_ANALISE });
       mockRepo.update.mockResolvedValue(undefined);
       await service.approve('motorista-uuid-1', tenantAdmin);
       expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', {
@@ -517,8 +613,21 @@ describe('MotoristasService', () => {
     });
 
     it('lança ForbiddenException quando o motorista pertence a outro tenant', async () => {
-      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.EM_ANALISE });
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.EM_ANALISE });
       await expect(service.approve('motorista-uuid-1', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+
+    // M-07: aprovar sem CNH nem documento é bloqueado.
+    it('M-07: não aprova motorista sem CNH', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, cnhNumber: null, status: MotoristaSatus.EM_ANALISE });
+      await expect(service.approve('motorista-uuid-1', tenantAdmin)).rejects.toThrow(BadRequestException);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    // M-04b/M-10: aprovar a partir de REPROVADO exige reabrir a análise.
+    it('M-10: approve a partir de REPROVADO → 400', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, status: MotoristaSatus.REPROVADO });
+      await expect(service.approve('motorista-uuid-1', tenantAdmin)).rejects.toThrow(BadRequestException);
     });
   });
 

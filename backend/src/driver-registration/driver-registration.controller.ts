@@ -37,7 +37,8 @@ export class DriverRegistrationController {
   }
 
   @Get('drivers/registration/vehicle-categories')
-  @ApiOperation({ summary: 'Etapa 03 — categorias de veículo do tenant' })
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @ApiOperation({ summary: 'Etapa 03 — categorias de veículo do tenant (id/nome/tipo/ícone apenas)' })
   @ApiQuery({ name: 'tenantId', required: true })
   async vehicleCategories(@Query('tenantId') tenantId: string) {
     const data = await this.svc.listVehicleCategories(tenantId);

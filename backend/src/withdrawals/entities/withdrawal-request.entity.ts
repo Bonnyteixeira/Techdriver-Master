@@ -39,6 +39,17 @@ export class WithdrawalRequest {
   @Column({ name: 'pix_key' })
   pixKey: string;
 
+  // Certificação de produção (Financeiro — fechamento Go-Live, achado real):
+  // solicitarComoMotorista() aceita um pixKey opcional informado pelo próprio
+  // motorista, que tem PRIORIDADE sobre a chave Principal cadastrada em
+  // Formas de Recebimento — uma sessão comprometida (device roubado, token
+  // vazado) podia redirecionar um saque de dinheiro real pra uma chave nunca
+  // cadastrada na plataforma, sem nenhum sinal disso pro admin que aprova.
+  // Este flag não bloqueia o saque (o motorista pode legitimamente querer
+  // sacar pra outra chave) — só torna o desvio VISÍVEL pra quem aprova.
+  @Column({ name: 'pix_key_divergente', default: false })
+  pixKeyDivergente: boolean;
+
   @Column({ type: 'varchar', default: WithdrawalStatus.SOLICITADO })
   status: WithdrawalStatus;
 

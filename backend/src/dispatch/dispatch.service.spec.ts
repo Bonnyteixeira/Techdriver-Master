@@ -141,6 +141,36 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
     expect(result.convocados).not.toContain('d-ocupado');
   });
 
+  // M-17: motorista ATIVO com CNH vencida sai da fila quando `exigeCnhValida`
+  // está ligada (default). Antes esse flag de exceção era só declarativo.
+  it('M-17: exclui motorista com CNH vencida (exigeCnhValida default)', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-cnh-ok', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd-cnh-vencida', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([
+      motorista('d-cnh-ok', { cnhExpiry: new Date(Date.now() + 86400000) as any }),
+      motorista('d-cnh-vencida', { cnhExpiry: new Date(Date.now() - 86400000) as any }),
+    ]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.convocados).toContain('d-cnh-ok');
+    expect(result.convocados).not.toContain('d-cnh-vencida');
+  });
+
+  // M-18: corrida SEM categoria não exige categoria do veículo — comportamento
+  // oficial documentado (rides reais sempre têm categoria). NÃO é bug de Categorias.
+  it('M-18: corrida sem categoria convoca motorista mesmo sem match de categoria (comportamento oficial)', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 }]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1')]);
+    mockVeiculoRepo.find.mockResolvedValue([]); // sem veículo com categoria
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 }); // sem categoriaId
+
+    expect(result.convocados).toContain('d1');
+  });
+
   it('não convoca motorista fora do raio máximo configurado', async () => {
     mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', raio: { raioMaximoKm: 5 } });
     mockTracking.getDriverPositions.mockResolvedValue([

@@ -39,12 +39,37 @@ export class BrandingService {
     return this.toPayload(tenant);
   }
 
-  // RN-WL-005: toda alteração visual deve ser versionada → registrada via AuditLog
+  // Campos de branding que podem ser alterados por este serviço — barreira
+  // extra de segurança sobre o `whitelist` do ValidationPipe: mesmo que o DTO
+  // um dia ganhe um campo a mais por engano, só estes chegam ao UPDATE.
+  private static readonly CAMPOS_BRANDING: (keyof UpdateBrandingDto & keyof Tenant)[] = [
+    'appName', 'logoUrl', 'iconUrl', 'splashUrl',
+    'primaryColor', 'secondaryColor', 'accentColor', 'fontFamily',
+  ];
+
+  // RN-WL-005: toda alteração visual deve ser versionada → registrada via
+  // AuditLog COM o diff (auditoria Minha Marca — MM-06: antes o log não
+  // registrava quais campos mudaram nem os valores).
   async update(tenantId: string, userId: string, dto: UpdateBrandingDto): Promise<BrandingPayload> {
     const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
     if (!tenant) throw new NotFoundException('Tenant não encontrado');
 
-    await this.tenantRepo.update(tenantId, dto as Partial<Tenant>);
+    const patch: Partial<Tenant> = {};
+    const diff: Record<string, { de: unknown; para: unknown }> = {};
+    const dtoRec = dto as unknown as Record<string, unknown>;
+    const tenantRec = tenant as unknown as Record<string, unknown>;
+    for (const campo of BrandingService.CAMPOS_BRANDING) {
+      const novo = dtoRec[campo];
+      if (novo === undefined) continue;
+      (patch as Record<string, unknown>)[campo] = novo;
+      if (tenantRec[campo] !== novo) {
+        diff[campo] = { de: tenantRec[campo] ?? null, para: novo };
+      }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      await this.tenantRepo.update(tenantId, patch);
+    }
 
     void this.auditLogsService.log({
       tenantId,
@@ -52,6 +77,10 @@ export class BrandingService {
       action: 'BRANDING_UPDATED',
       resource: 'tenants',
       resourceId: tenantId,
+      metadata: {
+        camposAlterados: Object.keys(diff),
+        diff,
+      },
     });
 
     const updated = await this.tenantRepo.findOne({ where: { id: tenantId } });

@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { useRoute } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRoute, useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
+import { Routes } from '@navigation/routes';
 import { useAuth } from '@core/auth/AuthContext';
 import { authService } from '@core/auth/auth.service';
 import { device } from '@core/security/device';
@@ -49,15 +49,26 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
       shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
     },
     btnText: { color: c.black, fontSize: 16, fontWeight: '700' },
+    errorText: { color: c.error, fontSize: 13, textAlign: 'center', marginBottom: 16, lineHeight: 19 },
+    btnSecondary: { paddingVertical: 12, alignItems: 'center', marginTop: 8 },
+    btnSecondaryText: { color: c.authTextSecondary, fontSize: 14, fontWeight: '600' },
   });
 }
 
 export default function RegistrationSuccessScreen() {
   const route = useRoute<any>();
+  const navigation = useNavigation<any>();
   const { colors, theme } = useTheme();
   const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const { refreshUser, setBiometricEnabledLocal } = useAuth();
   const [confirming, setConfirming] = useState(false);
+  // O cadastro (POST /drivers/register) já foi confirmado pelo backend antes
+  // desta tela sequer existir — este erro é só sobre carregar a SESSÃO local
+  // (GET /auth/me) em seguida, nunca sobre o cadastro em si não ter sido
+  // salvo. Sem isso, uma falha silenciosa aqui (rede instável logo após o
+  // cadastro) prendia o motorista nesta tela pra sempre, sem nenhum aviso —
+  // parecendo, pra quem está do lado de fora, que "o cadastro não salvou".
+  const [sessionError, setSessionError] = useState(false);
 
   const status: string = route.params?.status ?? 'PENDENTE';
   const biometricOptIn: boolean = !!route.params?.biometricOptIn;
@@ -68,7 +79,7 @@ export default function RegistrationSuccessScreen() {
   // real no AuthContext, e o AppNavigator troca sozinho pra Home do motorista
   // assim que isAuthenticated vira true (sem hack de devHomeRole).
   useEffect(() => {
-    refreshUser().catch(() => {});
+    refreshUser().then(() => setSessionError(false)).catch(() => setSessionError(true));
 
     // Motorista já confirmou a biometria no aparelho durante o wizard
     // (CredentialsScreen/BiometricEnrollCard) — só falta o PATCH de verdade,
@@ -100,14 +111,26 @@ export default function RegistrationSuccessScreen() {
     setConfirming(true);
     try {
       await refreshUser();
+      setSessionError(false);
+    } catch {
+      setSessionError(true);
     } finally {
       setConfirming(false);
     }
   };
 
+  // Tokens já estão salvos (secureStorage, gravados em
+  // driverRegistrationService.register()) — cair na tela de Login normal só
+  // pra digitar a senha de novo seria redundante quando o problema é de rede;
+  // "Tentar novamente" resolve a maioria dos casos. Esta saída de emergência
+  // existe pra quem, mesmo assim, prefere ir direto pro Login tradicional.
+  const handleGoToLogin = () => {
+    navigation.reset({ index: 0, routes: [{ name: Routes.LOGIN }] });
+  };
+
   return (
     <ScreenBackground>
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
       <View style={styles.wrap}>
         <View style={styles.ring}>
           <View style={styles.badge}>
@@ -121,11 +144,21 @@ export default function RegistrationSuccessScreen() {
         <View style={styles.statusPill}>
           <Text style={styles.statusText}>{statusLabel}</Text>
         </View>
+        {sessionError && (
+          <Text style={styles.errorText}>
+            Seu cadastro foi salvo, mas não conseguimos abrir sua sessão agora. Verifique sua conexão e tente novamente.
+          </Text>
+        )}
         <TouchableOpacity style={styles.btnPrimary} onPress={handleGoHome} activeOpacity={0.85} disabled={confirming}>
-          <Text style={styles.btnText}>{confirming ? 'Entrando...' : 'Ir para Home  →'}</Text>
+          <Text style={styles.btnText}>{confirming ? 'Entrando...' : sessionError ? 'Tentar novamente  →' : 'Ir para Home  →'}</Text>
         </TouchableOpacity>
+        {sessionError && (
+          <TouchableOpacity style={styles.btnSecondary} onPress={handleGoToLogin} activeOpacity={0.7} disabled={confirming}>
+            <Text style={styles.btnSecondaryText}>Ir para o Login</Text>
+          </TouchableOpacity>
+        )}
       </View>
-    </SafeAreaView>
+    </View>
     </ScreenBackground>
   );
 }

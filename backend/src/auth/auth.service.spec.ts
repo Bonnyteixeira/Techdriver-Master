@@ -6,6 +6,7 @@ import * as bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { MfaService } from './mfa.service';
+import { LoginThrottleService } from './login-throttle.service';
 import { EmailService } from '../email/email.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { SiemService } from '../siem/siem.service';
@@ -70,6 +71,12 @@ const mockSiemService = {
   findDevicesByUser: jest.fn(),
 };
 
+const mockLoginThrottle = {
+  assertNaoBloqueado: jest.fn().mockResolvedValue(undefined),
+  registrarFalha: jest.fn().mockResolvedValue(0),
+  registrarSucesso: jest.fn().mockResolvedValue(undefined),
+};
+
 describe('AuthService', () => {
   let service: AuthService;
 
@@ -84,6 +91,7 @@ describe('AuthService', () => {
         { provide: EmailService, useValue: mockEmailService },
         { provide: TenantsService, useValue: mockTenantsService },
         { provide: SiemService, useValue: mockSiemService },
+        { provide: LoginThrottleService, useValue: mockLoginThrottle },
       ],
     }).compile();
 
@@ -314,6 +322,8 @@ describe('AuthService', () => {
         currentPassword: PASSWORD, newPassword: 'NewPass@123', confirmPassword: 'NewPass@123',
       });
       expect(mockUsersService.setBiometricEnabled).toHaveBeenCalledWith(mockUser.id, false);
+      // TD-M05: também revoga o refresh token
+      expect(mockUsersService.updateRefreshToken).toHaveBeenCalledWith(mockUser.id, null);
     });
 
     it('não desativa biometria quando a troca de senha falha (senha atual incorreta)', async () => {
@@ -485,6 +495,9 @@ describe('AuthService', () => {
       const result = await service.resetPassword('valid-token', 'NewPass@123');
       expect(result.success).toBe(true);
       expect(mockUsersService.clearResetToken).toHaveBeenCalledWith(validUser.id);
+      // TD-M05: revoga sessões e biometria ao redefinir a senha
+      expect(mockUsersService.updateRefreshToken).toHaveBeenCalledWith(validUser.id, null);
+      expect(mockUsersService.setBiometricEnabled).toHaveBeenCalledWith(validUser.id, false);
     });
   });
 

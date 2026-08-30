@@ -8,6 +8,7 @@ import { cercasGeograficasService, CercaGeografica } from "../../../services/cer
 import { listarPosicoesMotoristas, DriverPosition } from "../../../services/tracking.service";
 import { settingsService } from "../../../services/settings.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { useVisiblePolling } from "../../../hooks/useVisiblePolling";
 import CentralLiveMap from "../../central-operacional-live/components/CentralLiveMap";
 import { CAMADAS_INICIAL, CamadasState, CATEGORIA_LABEL, MapCorrida, MapMotorista, MapPassageiro, SelecaoMapa } from "../../central-operacional-live/components/types";
 
@@ -46,22 +47,20 @@ const MapaOperacional: React.FC = () => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
   }, []);
 
-  useEffect(() => {
-    const carregar = () => {
-      Promise.all([
-        listarMotoristas({ tenantId: rede.tenantId, limit: 300 }),
-        listarVeiculos({ tenantId: rede.tenantId, limit: 300 }),
-        listarCorridas({ tenantId: rede.tenantId, limit: 300 }),
-        cercasGeograficasService.list(rede.tenantId),
-        listarPosicoesMotoristas(rede.tenantId),
-      ]).then(([m, v, c, cer, pos]) => {
-        setMotoristas(m.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer); setPosicoes(pos);
-      });
-    };
-    carregar();
-    const t = setInterval(carregar, REFRESH_MS);
-    return () => clearInterval(t);
+  // §4 — só faz polling com a aba visível; ao voltar, refresh imediato.
+  const carregar = React.useCallback(() => {
+    Promise.all([
+      listarMotoristas({ tenantId: rede.tenantId, limit: 300 }),
+      listarVeiculos({ tenantId: rede.tenantId, limit: 300 }),
+      listarCorridas({ tenantId: rede.tenantId, limit: 300 }),
+      cercasGeograficasService.list(rede.tenantId),
+      listarPosicoesMotoristas(rede.tenantId),
+    ]).then(([m, v, c, cer, pos]) => {
+      setMotoristas(m.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer); setPosicoes(pos);
+    }).catch(() => { /* mapa mantém o último estado bom */ });
   }, [rede.tenantId]);
+
+  useVisiblePolling(carregar, REFRESH_MS, [carregar]);
 
   const veiculoPorMotoristaId = useMemo(() => {
     const map = new Map<string, Veiculo>();

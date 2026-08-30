@@ -19,6 +19,13 @@ const EditarMotorista: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
 
+  // M-16: erros do backend (403 de tenant, 400 de validação, 409 de conflito)
+  // não podem mais ser engolidos — o operador precisa ver o que aconteceu.
+  const msgErro = (e: any, fallback: string): string =>
+    e?.response?.data?.message
+      ? (Array.isArray(e.response.data.message) ? e.response.data.message.join(" · ") : String(e.response.data.message))
+      : fallback;
+
   const carregar = () => {
     if (!id) return;
     setLoading(true);
@@ -33,6 +40,9 @@ const EditarMotorista: React.FC = () => {
           status: m.status,
         });
       })
+      .catch((e) => {
+        toast({ variant: "destructive", title: "Erro ao carregar", description: msgErro(e, "Não foi possível carregar o motorista.") });
+      })
       .finally(() => setLoading(false));
   };
 
@@ -41,18 +51,25 @@ const EditarMotorista: React.FC = () => {
   const handleSubmit = async (values: MotoristaFormValues) => {
     if (!id) return;
     const enderecoCompleto = [values.address, values.numero].filter(Boolean).join(", ") || values.address;
-    const atualizado = await atualizarMotorista(id, {
-      name: values.name, email: values.email, phone: values.phone || undefined, cpf: values.cpf,
-      birthDate: values.birthDate || undefined, cnhNumber: values.cnhNumber || undefined,
-      cnhCategory: values.cnhCategory || undefined, address: enderecoCompleto || undefined,
-      city: values.city || undefined, state: values.state || undefined, zipCode: values.zipCode || undefined,
-    }).catch(() => null);
-    if (!atualizado) {
-      toast({ variant: "destructive", title: "Erro ao salvar", description: "Não foi possível atualizar o motorista. Tente novamente." });
+    let atualizado: Motorista;
+    try {
+      atualizado = await atualizarMotorista(id, {
+        name: values.name, email: values.email, phone: values.phone || undefined, cpf: values.cpf,
+        birthDate: values.birthDate || undefined, cnhNumber: values.cnhNumber || undefined,
+        cnhCategory: values.cnhCategory || undefined, address: enderecoCompleto || undefined,
+        city: values.city || undefined, state: values.state || undefined, zipCode: values.zipCode || undefined,
+      });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Erro ao salvar", description: msgErro(e, "Não foi possível atualizar o motorista. Tente novamente.") });
       return;
     }
     setMotorista(atualizado);
-    await categoriasHabilitadasService.update(id, values.categorias);
+    try {
+      await categoriasHabilitadasService.update(id, values.categorias);
+    } catch (e: any) {
+      toast({ variant: "warning", title: "Cadastro salvo, categorias não", description: msgErro(e, "As categorias habilitadas não puderam ser atualizadas.") });
+      return;
+    }
     // ALTERACAO_CADASTRAL já é registrada no histórico de atividades pelo
     // próprio backend (MotoristasService.update()).
     toast({ variant: "success", title: "Motorista atualizado", description: "As alterações foram salvas com sucesso." });
@@ -60,29 +77,29 @@ const EditarMotorista: React.FC = () => {
 
   const handleAprovarAtivar = async () => {
     if (!motorista) return;
-    const atualizado = motorista.status === "PENDENTE" || motorista.status === "EM_ANALISE"
-      ? await aprovarMotorista(motorista.id).catch(() => null)
-      : await ativarMotorista(motorista.id).catch(() => null);
-    if (atualizado) {
+    try {
+      const atualizado = motorista.status === "PENDENTE" || motorista.status === "EM_ANALISE"
+        ? await aprovarMotorista(motorista.id)
+        : await ativarMotorista(motorista.id);
       setMotorista(atualizado);
       toast({ variant: "success", title: "Motorista aprovado/ativado", description: `${atualizado.name} agora está ativo.` });
-    } else {
-      toast({ variant: "destructive", title: "Não foi possível aprovar/ativar", description: "Tente novamente em instantes." });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Não foi possível aprovar/ativar", description: msgErro(e, "Verifique se o cadastro tem CNH, documentos aprovados e veículo ativo.") });
     }
   };
 
   const confirmarAcao = async (motivo: string) => {
     if (!motorista || !tipoAcao) return;
-    const atualizado = tipoAcao === "BLOQUEAR"
-      ? await bloquearMotorista(motorista.id, motivo).catch(() => null)
-      : await suspenderMotorista(motorista.id, motivo).catch(() => null);
-    if (atualizado) {
+    try {
+      const atualizado = tipoAcao === "BLOQUEAR"
+        ? await bloquearMotorista(motorista.id, motivo)
+        : await suspenderMotorista(motorista.id, motivo);
       setMotorista(atualizado);
       // BLOQUEIO/SUSPENSAO já são registrados no histórico de atividades pelo
       // próprio backend (MotoristasService.block()/suspend()).
       toast({ variant: "success", title: tipoAcao === "BLOQUEAR" ? "Motorista bloqueado" : "Motorista suspenso", description: `${atualizado.name} — motivo registrado.` });
-    } else {
-      toast({ variant: "destructive", title: "Ação não concluída", description: "Não foi possível atualizar o status do motorista." });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Ação não concluída", description: msgErro(e, "Não foi possível atualizar o status do motorista.") });
     }
   };
 
@@ -92,8 +109,8 @@ const EditarMotorista: React.FC = () => {
       await removerMotorista(motorista.id);
       toast({ variant: "success", title: "Motorista excluído", description: `${motorista.name} foi removido.` });
       navigate("/motoristas/lista");
-    } catch {
-      toast({ variant: "destructive", title: "Erro ao excluir", description: "Não foi possível excluir o motorista." });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Erro ao excluir", description: msgErro(e, "Não foi possível excluir o motorista.") });
     }
   };
 

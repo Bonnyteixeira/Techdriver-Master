@@ -95,28 +95,35 @@ export class CitiesService {
   // tenantId ausente = visão global (Matriz). O frontend (estatisticasCidades) sempre
   // manda tenantId quando disponível — antes este método o ignorava e todo tenant via
   // as mesmas contagens globais no card "Cidades Operando" do Dashboard Corporativo.
+  // Sprint de Hardening do Dashboard — Etapa 4. A tabela `cities` não é
+  // populada por nenhum fluxo do Painel Master (o wizard de franquia grava
+  // `tenants.city`), então este stat — que alimenta o card "Cidades Operando" —
+  // é derivado de `tenants`: uma "cidade operando" é uma cidade distinta com
+  // pelo menos uma franquia ATIVO. Mesma fonte usada por public-locations e
+  // pelo GET /dashboard-corporativo/executivo.
   async getStats(tenantId?: string) {
-    const base = this.repo.createQueryBuilder('city').where('city.deleted_at IS NULL');
-    if (tenantId) base.andWhere('city.tenant_id = :tenantId', { tenantId });
+    const manager = this.repo.manager;
+    const scope = tenantId ? 'AND t.id = $1' : '';
+    const params = tenantId ? [tenantId] : [];
 
-    const [total, ativas, byType] = await Promise.all([
-      base.clone().getCount(),
-      base.clone().andWhere('city.status = :status', { status: CityStatus.ATIVA }).getCount(),
-      base.clone()
-        .andWhere('city.status = :status', { status: CityStatus.ATIVA })
-        .select('city.city_type', 'type')
-        .addSelect('COUNT(*)', 'count')
-        .groupBy('city.city_type')
-        .getRawMany(),
-    ]);
+    const [row] = await manager.query(
+      `SELECT
+         COUNT(DISTINCT LOWER(TRIM(t.city))) FILTER (WHERE t.city IS NOT NULL AND TRIM(t.city) <> '') AS total,
+         COUNT(DISTINCT LOWER(TRIM(t.city))) FILTER (WHERE t.status = 'ATIVO' AND t.city IS NOT NULL AND TRIM(t.city) <> '') AS ativas,
+         COUNT(DISTINCT LOWER(TRIM(t.city))) FILTER (WHERE t.status = 'ATIVO' AND t.tenant_type = 'PROPRIA' AND t.city IS NOT NULL AND TRIM(t.city) <> '') AS proprias,
+         COUNT(DISTINCT LOWER(TRIM(t.city))) FILTER (WHERE t.status = 'ATIVO' AND t.tenant_type = 'FRANQUIA' AND t.city IS NOT NULL AND TRIM(t.city) <> '') AS franquias,
+         COUNT(DISTINCT LOWER(TRIM(t.city))) FILTER (WHERE t.status = 'ATIVO' AND t.tenant_type = 'WHITE_LABEL' AND t.city IS NOT NULL AND TRIM(t.city) <> '') AS white_labels
+       FROM tenants t
+       WHERE t.deleted_at IS NULL ${scope}`,
+      params,
+    );
 
-    const porTipo = Object.fromEntries(byType.map((r: any) => [r.type, Number(r.count)]));
     return {
-      total,
-      ativas,
-      proprias: porTipo[CityType.PROPRIA] ?? 0,
-      franquias: porTipo[CityType.FRANQUIA] ?? 0,
-      whiteLabels: porTipo[CityType.WHITE_LABEL] ?? 0,
+      total: Number(row?.total ?? 0),
+      ativas: Number(row?.ativas ?? 0),
+      proprias: Number(row?.proprias ?? 0),
+      franquias: Number(row?.franquias ?? 0),
+      whiteLabels: Number(row?.white_labels ?? 0),
     };
   }
 }

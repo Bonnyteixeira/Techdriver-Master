@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { WithdrawalRequest, WithdrawalStatus } from './entities/withdrawal-request.entity';
 import { Wallet } from '../wallets/entities/wallet.entity';
 import { WalletTransaction, TransactionType, TransactionStatus } from '../wallets/entities/wallet-transaction.entity';
@@ -69,8 +69,16 @@ export class WithdrawalsService {
       if (!wallet) throw new NotFoundException('Motorista ainda não tem carteira');
       if (Number(wallet.balance) < dto.amount) throw new BadRequestException('Saldo disponível insuficiente');
 
-      const pixKey = dto.pixKey || principalPixKey?.keyValue || wallet.pixKey || motorista.pixKey;
+      const chaveRegistrada = principalPixKey?.keyValue || wallet.pixKey || motorista.pixKey;
+      const pixKey = dto.pixKey || chaveRegistrada;
       if (!pixKey) throw new BadRequestException('Motorista não tem chave Pix cadastrada — atualize seus dados bancários no cadastro');
+
+      // Achado real: dto.pixKey (informado no momento do saque) tem prioridade
+      // sobre a chave Principal cadastrada — legítimo (o motorista pode querer
+      // sacar pra outra conta), mas precisa ficar VISÍVEL pra quem aprova, não
+      // silencioso. Só marca divergente quando de fato existe uma chave
+      // registrada E o valor pedido é diferente dela.
+      const pixKeyDivergente = !!(dto.pixKey && chaveRegistrada && dto.pixKey !== chaveRegistrada);
 
       await walletRepo.update(wallet.id, {
         balance: Number(wallet.balance) - dto.amount,
@@ -83,6 +91,7 @@ export class WithdrawalsService {
         walletId: wallet.id,
         amount: dto.amount,
         pixKey,
+        pixKeyDivergente,
         status: WithdrawalStatus.SOLICITADO,
       }));
 
@@ -128,7 +137,7 @@ export class WithdrawalsService {
       .innerJoin(Motorista, 'mot', 'mot.id = w.driver_id')
       .select('w.id', 'id').addSelect('w.tenantId', 'tenantId').addSelect('w.driverId', 'driverId')
       .addSelect('mot.name', 'motoristaNome').addSelect('mot.cpf', 'motoristaCpf')
-      .addSelect('w.amount', 'amount').addSelect('w.pixKey', 'pixKey').addSelect('w.status', 'status')
+      .addSelect('w.amount', 'amount').addSelect('w.pixKey', 'pixKey').addSelect('w.pixKeyDivergente', 'pixKeyDivergente').addSelect('w.status', 'status')
       .addSelect('w.motivoRejeicao', 'motivoRejeicao').addSelect('w.createdAt', 'createdAt')
       .addSelect('w.aprovadoEm', 'aprovadoEm').addSelect('w.processadoEm', 'processadoEm').addSelect('w.pagoEm', 'pagoEm')
       .orderBy('w.createdAt', 'DESC');
@@ -146,27 +155,50 @@ export class WithdrawalsService {
     return saque;
   }
 
+  // TD-A08 (Remediação Go-Live): trava atômica de transição de status. Antes,
+  // toda mudança de status era findOne() → checagem em memória → save() em
+  // passos separados, SEM UPDATE condicional nem @VersionColumn — duas
+  // requisições concorrentes (duplo clique, retry) passavam ambas pela
+  // checagem e executavam o efeito colateral (devolução de saldo em rejeitar,
+  // débito em marcarPago) duas vezes. Agora: UPDATE ... WHERE id = ? AND
+  // status IN (<origem>) e checagem de `affected` — o banco arbitra.
+  private async claimTransicao(
+    manager: import('typeorm').EntityManager | null,
+    id: string,
+    origens: WithdrawalStatus[],
+    alvo: WithdrawalStatus,
+    extra: Partial<WithdrawalRequest> = {},
+  ): Promise<void> {
+    const repo = manager ? manager.getRepository(WithdrawalRequest) : this.repo;
+    const res = await repo.update({ id, status: In(origens) as any }, { status: alvo, ...extra });
+    if (!res.affected) {
+      throw new BadRequestException('Saque já mudou de status — recarregue a tela (a operação foi ignorada para não duplicar efeito financeiro)');
+    }
+  }
+
   async marcarEmAnalise(id: string, requester: RequestingUser): Promise<WithdrawalRequest> {
     const saque = await this.findOne(id, requester);
-    if (saque.status !== WithdrawalStatus.SOLICITADO) throw new BadRequestException('Só um saque SOLICITADO pode entrar em análise');
-    saque.status = WithdrawalStatus.EM_ANALISE;
-    return this.repo.save(saque);
+    await this.claimTransicao(null, id, [WithdrawalStatus.SOLICITADO], WithdrawalStatus.EM_ANALISE);
+    void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_EM_ANALISE', resource: 'withdrawal_requests', resourceId: id });
+    return this.findOne(id, requester);
   }
 
   async aprovar(id: string, requester: RequestingUser): Promise<WithdrawalRequest> {
     const saque = await this.findOne(id, requester);
-    if (![WithdrawalStatus.SOLICITADO, WithdrawalStatus.EM_ANALISE].includes(saque.status)) {
-      throw new BadRequestException('Só um saque SOLICITADO ou EM_ANALISE pode ser aprovado');
-    }
-    saque.status = WithdrawalStatus.APROVADO;
-    saque.aprovadoPor = requester.sub ?? null;
-    saque.aprovadoEm = new Date();
-    const saved = await this.repo.save(saque);
+    await this.claimTransicao(
+      null, id,
+      [WithdrawalStatus.SOLICITADO, WithdrawalStatus.EM_ANALISE],
+      WithdrawalStatus.APROVADO,
+      { aprovadoPor: requester.sub ?? null, aprovadoEm: new Date() },
+    );
     void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_APROVADO', resource: 'withdrawal_requests', resourceId: id });
-    return saved;
+    return this.findOne(id, requester);
   }
 
-  async rejeitar(id: string, motivo: string, requester: RequestingUser): Promise<WithdrawalRequest> {
+  // TD-A08: rejeitar devolve dinheiro ao saldo disponível — é operação
+  // financeira e agora exige MFA step-up (como marcarPago/ajustarSaldo).
+  async rejeitar(id: string, motivo: string, requester: RequestingUser, mfaCode?: string): Promise<WithdrawalRequest> {
+    await assertMfaStepUp(this.mfaService, requester.sub, mfaCode);
     return this.repo.manager.transaction(async (manager) => {
       const walletRepo = manager.getRepository(Wallet);
       const withdrawalRepo = manager.getRepository(WithdrawalRequest);
@@ -174,9 +206,16 @@ export class WithdrawalsService {
       const saque = await withdrawalRepo.findOne({ where: { id } });
       if (!saque) throw new NotFoundException('Solicitação de saque não encontrada');
       assertTenantAccess(saque.tenantId, requester);
-      if ([WithdrawalStatus.PAGO, WithdrawalStatus.REJEITADO].includes(saque.status)) {
-        throw new BadRequestException('Saque já finalizado — não pode ser rejeitado');
-      }
+
+      // Trava atômica ANTES de mexer na carteira — se o claim não afetar linha,
+      // outra transição já rodou e a devolução de saldo NÃO acontece de novo.
+      await this.claimTransicao(
+        manager, id,
+        [WithdrawalStatus.SOLICITADO, WithdrawalStatus.EM_ANALISE, WithdrawalStatus.APROVADO, WithdrawalStatus.PROCESSANDO],
+        WithdrawalStatus.REJEITADO,
+        { motivoRejeicao: motivo },
+      );
+
       const wallet = await walletRepo.findOne({ where: { id: saque.walletId }, lock: { mode: 'pessimistic_write' } });
       if (wallet) {
         await walletRepo.update(wallet.id, {
@@ -184,20 +223,16 @@ export class WithdrawalsService {
           balanceBlocked: Number(wallet.balanceBlocked) - Number(saque.amount),
         });
       }
-      saque.status = WithdrawalStatus.REJEITADO;
-      saque.motivoRejeicao = motivo;
-      const saved = await withdrawalRepo.save(saque);
       void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_REJEITADO', resource: 'withdrawal_requests', resourceId: id, metadata: { motivo } });
-      return saved;
+      return withdrawalRepo.findOne({ where: { id } }) as Promise<WithdrawalRequest>;
     });
   }
 
   async processar(id: string, requester: RequestingUser): Promise<WithdrawalRequest> {
     const saque = await this.findOne(id, requester);
-    if (saque.status !== WithdrawalStatus.APROVADO) throw new BadRequestException('Só um saque APROVADO pode ir pra processamento');
-    saque.status = WithdrawalStatus.PROCESSANDO;
-    saque.processadoEm = new Date();
-    return this.repo.save(saque);
+    await this.claimTransicao(null, id, [WithdrawalStatus.APROVADO], WithdrawalStatus.PROCESSANDO, { processadoEm: new Date() });
+    void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_PROCESSANDO', resource: 'withdrawal_requests', resourceId: id });
+    return this.findOne(id, requester);
   }
 
   // P7 (hardening): saque administrativo (débito definitivo da carteira) é
@@ -212,9 +247,17 @@ export class WithdrawalsService {
       const saque = await withdrawalRepo.findOne({ where: { id } });
       if (!saque) throw new NotFoundException('Solicitação de saque não encontrada');
       assertTenantAccess(saque.tenantId, requester);
-      if (![WithdrawalStatus.APROVADO, WithdrawalStatus.PROCESSANDO].includes(saque.status)) {
-        throw new BadRequestException('Só um saque APROVADO ou PROCESSANDO pode ser marcado como pago');
-      }
+
+      // TD-A08: claim atômico antes do débito. A transação SAQUE já era
+      // protegida pelo índice único de idempotência, mas rejeitar() concorrente
+      // (que não cria transação) não era — agora ambos disputam o status.
+      await this.claimTransicao(
+        manager, id,
+        [WithdrawalStatus.APROVADO, WithdrawalStatus.PROCESSANDO],
+        WithdrawalStatus.PAGO,
+        { pagoEm: new Date() },
+      );
+
       const wallet = await walletRepo.findOne({ where: { id: saque.walletId }, lock: { mode: 'pessimistic_write' } });
       if (wallet) {
         await walletRepo.update(wallet.id, { balanceBlocked: Number(wallet.balanceBlocked) - Number(saque.amount) });
@@ -224,11 +267,8 @@ export class WithdrawalsService {
           status: TransactionStatus.CONCLUIDO, referenceId: saque.id, description: `Saque via Pix: ${saque.pixKey}`,
         }));
       }
-      saque.status = WithdrawalStatus.PAGO;
-      saque.pagoEm = new Date();
-      const saved = await withdrawalRepo.save(saque);
       void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_PAGO', resource: 'withdrawal_requests', resourceId: id, metadata: { amount: saque.amount }, ip });
-      return saved;
+      return withdrawalRepo.findOne({ where: { id } }) as Promise<WithdrawalRequest>;
     });
   }
 

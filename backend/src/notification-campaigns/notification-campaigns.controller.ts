@@ -12,7 +12,8 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
 
 // Disparo de campanhas push/notificação para a base de usuários — nunca DRIVER/PASSENGER
 // (vetor de abuso/spam se aberto), só quem administra a operação do tenant ou a Matriz.
@@ -27,9 +28,10 @@ const NOTIF_CAMPAIGN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_
 export class NotificationCampaignsController {
   constructor(private readonly svc: NotificationCampaignsService) {}
 
-  private resolveScope(user: RequestingUser, tenantIdParam?: string): string | null {
-    if (ADMIN_ROLES.includes(user.role)) return tenantIdParam || null;
-    return user.tenantId ?? null;
+  private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
+    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
+    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
+    return resolveTenantScopeOrNull(user, tenantIdParam);
   }
 
   /* ─── Modelos ─────────────────────────────────────────────────────────── */

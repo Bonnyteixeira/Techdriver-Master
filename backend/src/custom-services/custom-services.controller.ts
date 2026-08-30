@@ -24,8 +24,8 @@ export class CustomServicesController {
 
   @Get('categories')
   @ApiQuery({ name: 'tenantId', required: false })
-  async listCategories(@Query('tenantId') tenantId?: string) {
-    const data = await this.svc.listCategories(tenantId);
+  async listCategories(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.listCategories(user, tenantId);
     return { success: true, data };
   }
 
@@ -49,16 +49,16 @@ export class CustomServicesController {
 
   @Get()
   @ApiQuery({ name: 'tenantId', required: false })
-  async list(@Query('tenantId') tenantId?: string) {
-    const data = await this.svc.list(tenantId);
+  async list(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.list(user, tenantId);
     return { success: true, data };
   }
 
   @Get('resumo')
   @ApiOperation({ summary: 'Métricas consolidadas (Dashboard/Relatórios de Serviços Personalizados)' })
   @ApiQuery({ name: 'tenantId', required: false })
-  async resumo(@Query('tenantId') tenantId?: string) {
-    const data = await this.svc.resumo(tenantId);
+  async resumo(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.resumo(user, tenantId);
     return { success: true, data };
   }
 

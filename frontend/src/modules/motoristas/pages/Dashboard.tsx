@@ -1,14 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Bike, Car, CheckCircle2, Clock, ShieldAlert, ShieldX, Star, Users, WifiOff } from "lucide-react";
 import { estatisticasMotoristas, listarMotoristas, Motorista } from "../../../services/motoristas.service";
-import { categoriasHabilitadasService } from "../../../services/motoristas-mock.service";
 import { listarPosicoesMotoristas, DriverPosition } from "../../../services/tracking.service";
 import { listarCorridas, CorridaStatus } from "../../../services/corridas.service";
+import { serviceCategoriesService, ServiceCategory } from "../../../services/service-categories.service";
+import { listarVeiculos } from "../../../services/veiculos.service";
 import { MotoristasTopNav, MotoristasPageHeader, StatTile } from "../components/shared";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 
 const ATIVAS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
+
+// Paleta cíclica pro gráfico "Motoristas por Categoria" — as categorias são
+// dinâmicas (cada franquia cria as suas, ver backend/src/service-categories),
+// então não há como mapear cor fixa por nome de categoria como antes.
+const CATEGORIA_CORES = ["#0055FF", "#00C896", "#F59E0B", "#A855F7", "#EC4899", "#22D3EE", "#F97316", "#84CC16"];
 
 const PERIODOS = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"] as const;
 type Periodo = typeof PERIODOS[number];
@@ -95,7 +101,8 @@ const MotoristasDashboard: React.FC = () => {
   const [bloqueados, setBloqueados] = useState(0);
   const [emAnalise, setEmAnalise] = useState(0);
   const [stats, setStats] = useState({ total: 0, ativos: 0, pendentes: 0, suspensos: 0 });
-  const [categoriasCount, setCategoriasCount] = useState({ moto: 0, economico: 0, executivo: 0, suv: 0, taxi: 0 });
+  const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
+  const [categoriasCount, setCategoriasCount] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("7 Dias");
 
@@ -106,24 +113,30 @@ const MotoristasDashboard: React.FC = () => {
       listarMotoristas({ tenantId, limit: 100 }),
       listarMotoristas({ tenantId, status: "BLOQUEADO", limit: 1 }),
       listarMotoristas({ tenantId, status: "EM_ANALISE", limit: 1 }),
-      categoriasHabilitadasService.list(tenantId),
+      serviceCategoriesService.list(tenantId, true),
+      listarVeiculos({ tenantId, limit: 300 }),
       listarPosicoesMotoristas(tenantId),
       listarCorridas({ tenantId, limit: 300 }),
     ])
-      .then(([statsRes, listaRes, bloqueadosRes, emAnaliseRes, categorias, posicoesRes, corridasRes]) => {
+      .then(([statsRes, listaRes, bloqueadosRes, emAnaliseRes, categoriasRes, veiculosRes, posicoesRes, corridasRes]) => {
         setStats(statsRes);
         setAmostra(listaRes.data);
         setPosicoes(posicoesRes);
         setCorridasAtivas(corridasRes.data.filter((c) => ATIVAS_COM_MOTORISTA.includes(c.status)));
         setBloqueados(bloqueadosRes.meta.total);
         setEmAnalise(emAnaliseRes.meta.total);
-        setCategoriasCount({
-          moto: categorias.filter((c) => c.moto).length,
-          economico: categorias.filter((c) => c.economico).length,
-          executivo: categorias.filter((c) => c.executivo).length,
-          suv: categorias.filter((c) => c.suv).length,
-          taxi: categorias.filter((c) => c.taxi).length,
+        setCategorias(categoriasRes);
+        // As categorias são cadastradas por cada franquia (não existe categoria
+        // fixa) — a contagem vem de veículos com motorista vinculado cujo
+        // serviceCategoryId real bate com a categoria, nunca de um enum fixo.
+        const contagem: Record<string, number> = {};
+        categoriasRes.forEach((c) => { contagem[c.id] = 0; });
+        veiculosRes.data.forEach((v) => {
+          if (v.motoristaId && v.serviceCategoryId && contagem[v.serviceCategoryId] !== undefined) {
+            contagem[v.serviceCategoryId] += 1;
+          }
         });
+        setCategoriasCount(contagem);
       })
       .finally(() => setLoading(false));
   }, [tenantId]);
@@ -201,15 +214,26 @@ const MotoristasDashboard: React.FC = () => {
           <p className="mt-2 text-[10px] text-neutral-600">Baseado nos últimos 100 cadastros carregados.</p>
         </div>
 
-        {/* GRÁFICO 02 — MOTORISTAS POR CATEGORIA */}
+        {/* GRÁFICO 02 — MOTORISTAS POR CATEGORIA (categorias reais, criadas
+            pela própria franquia em Categorias — nunca uma lista fixa) */}
         <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
           <h2 className="text-sm font-semibold text-neutral-200 flex items-center gap-1.5"><Bike size={14} /> Motoristas por Categoria</h2>
           <div className="mt-4 space-y-3">
-            <HorizontalBar label="Moto" value={categoriasCount.moto} max={maxCategoria} color="#0055FF" />
-            <HorizontalBar label="Econômico" value={categoriasCount.economico} max={maxCategoria} color="#00C896" />
-            <HorizontalBar label="Executivo" value={categoriasCount.executivo} max={maxCategoria} color="#F59E0B" />
-            <HorizontalBar label="SUV" value={categoriasCount.suv} max={maxCategoria} color="#A855F7" />
-            <HorizontalBar label="Táxi" value={categoriasCount.taxi} max={maxCategoria} color="#EC4899" />
+            {loading ? (
+              <p className="text-xs text-neutral-500">Carregando...</p>
+            ) : categorias.length === 0 ? (
+              <p className="text-xs text-neutral-500">Nenhuma categoria de corrida cadastrada ainda para esta operação.</p>
+            ) : (
+              categorias.map((c, i) => (
+                <HorizontalBar
+                  key={c.id}
+                  label={c.name}
+                  value={categoriasCount[c.id] ?? 0}
+                  max={maxCategoria}
+                  color={CATEGORIA_CORES[i % CATEGORIA_CORES.length]}
+                />
+              ))
+            )}
           </div>
         </div>
       </div>

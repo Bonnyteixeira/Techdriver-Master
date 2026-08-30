@@ -36,7 +36,7 @@ describe('PaymentRouterService', () => {
     mockRulesRepo.findOne
       .mockResolvedValueOnce(null) // regra do tenant: nenhuma
       .mockResolvedValueOnce({ id: 'rule-1', tenantId: null, contexto: ContextoNegocio.CORRIDA, metodoPagamento: MetodoPagamento.PIX, gatewayPrioridade1: 'tpp-1', gatewayPrioridade2: null, gatewayPrioridade3: null, gatewayPrioridade4: null });
-    mockProvidersRepo.find.mockResolvedValue([{ id: 'tpp-1', fornecedor: 'ASAAS', status: 'ATIVO', ambiente: 'Sandbox' }]);
+    mockProvidersRepo.find.mockResolvedValue([{ id: 'tpp-1', tenantId: null, fornecedor: 'ASAAS', status: 'ATIVO', ambiente: 'Sandbox' }]);
     mockRegistry.get.mockReturnValue({ code: 'ASAAS' });
 
     const result = await service.resolveChain('tenant-1', ContextoNegocio.CORRIDA, MetodoPagamento.PIX);
@@ -57,9 +57,9 @@ describe('PaymentRouterService', () => {
       id: 'r1', gatewayPrioridade1: 'tpp-inativo', gatewayPrioridade2: 'tpp-sem-adapter', gatewayPrioridade3: 'tpp-ok', gatewayPrioridade4: null,
     });
     mockProvidersRepo.find.mockResolvedValue([
-      { id: 'tpp-inativo', fornecedor: 'ASAAS', status: 'INATIVO' },
-      { id: 'tpp-sem-adapter', fornecedor: 'STRIPE', status: 'ATIVO' },
-      { id: 'tpp-ok', fornecedor: 'MERCADO_PAGO', status: 'ATIVO', ambiente: 'Produção' },
+      { id: 'tpp-inativo', tenantId: 'tenant-1', fornecedor: 'ASAAS', status: 'INATIVO' },
+      { id: 'tpp-sem-adapter', tenantId: 'tenant-1', fornecedor: 'STRIPE', status: 'ATIVO' },
+      { id: 'tpp-ok', tenantId: 'tenant-1', fornecedor: 'MERCADO_PAGO', status: 'ATIVO', ambiente: 'Produção' },
     ]);
     mockRegistry.get.mockImplementation((code: string) => (code === 'MERCADO_PAGO' ? { code: 'MERCADO_PAGO' } : undefined));
 
@@ -74,10 +74,10 @@ describe('PaymentRouterService', () => {
       id: 'r1', gatewayPrioridade1: 'tpp-1', gatewayPrioridade2: 'tpp-2', gatewayPrioridade3: 'tpp-3', gatewayPrioridade4: 'tpp-4',
     });
     mockProvidersRepo.find.mockResolvedValue([
-      { id: 'tpp-4', fornecedor: 'EFI', status: 'ATIVO' },
-      { id: 'tpp-2', fornecedor: 'PAGARME', status: 'ATIVO' },
-      { id: 'tpp-1', fornecedor: 'MERCADO_PAGO', status: 'ATIVO' },
-      { id: 'tpp-3', fornecedor: 'PAGBANK', status: 'ATIVO' },
+      { id: 'tpp-4', tenantId: 'tenant-1', fornecedor: 'EFI', status: 'ATIVO' },
+      { id: 'tpp-2', tenantId: null, fornecedor: 'PAGARME', status: 'ATIVO' },
+      { id: 'tpp-1', tenantId: 'tenant-1', fornecedor: 'MERCADO_PAGO', status: 'ATIVO' },
+      { id: 'tpp-3', tenantId: 'tenant-1', fornecedor: 'PAGBANK', status: 'ATIVO' },
     ]);
     mockRegistry.get.mockImplementation((code: string) => ({ code }));
 
@@ -90,5 +90,40 @@ describe('PaymentRouterService', () => {
     mockProvidersRepo.findOne.mockResolvedValue({ id: 'tpp-1' });
     const result = await service.findProviderById('tpp-1');
     expect(result).toEqual({ id: 'tpp-1' });
+  });
+
+  // Certificação de produção (achado CRÍTICO real — redirecionamento de
+  // pagamento entre tenants): resolveChain() nunca pode montar a cadeia com
+  // um TenantPaymentProvider de OUTRO tenant, mesmo que a regra persistida já
+  // aponte pra ele (defesa em profundidade — upsert() também valida isso na
+  // escrita, ver payment-routing-rules.service.spec.ts).
+  describe('isolamento multi-tenant do gateway resolvido (achado crítico)', () => {
+    it('ignora um gatewayPrioridade que pertence a outro tenant, mesmo com status ATIVO', async () => {
+      mockRulesRepo.findOne.mockResolvedValue({
+        id: 'r1', gatewayPrioridade1: 'tpp-de-outro-tenant', gatewayPrioridade2: null, gatewayPrioridade3: null, gatewayPrioridade4: null,
+      });
+      mockProvidersRepo.find.mockResolvedValue([
+        { id: 'tpp-de-outro-tenant', tenantId: 'tenant-B', fornecedor: 'ASAAS', status: 'ATIVO' },
+      ]);
+      mockRegistry.get.mockReturnValue({ code: 'ASAAS' });
+
+      const result = await service.resolveChain('tenant-A', ContextoNegocio.CORRIDA, MetodoPagamento.PIX);
+
+      expect(result).toEqual([]);
+    });
+
+    it('gateway de rede (tenantId null) continua liberado pra qualquer tenant', async () => {
+      mockRulesRepo.findOne.mockResolvedValue({
+        id: 'r1', gatewayPrioridade1: 'tpp-rede', gatewayPrioridade2: null, gatewayPrioridade3: null, gatewayPrioridade4: null,
+      });
+      mockProvidersRepo.find.mockResolvedValue([
+        { id: 'tpp-rede', tenantId: null, fornecedor: 'ASAAS', status: 'ATIVO' },
+      ]);
+      mockRegistry.get.mockReturnValue({ code: 'ASAAS' });
+
+      const result = await service.resolveChain('tenant-A', ContextoNegocio.CORRIDA, MetodoPagamento.PIX);
+
+      expect(result).toHaveLength(1);
+    });
   });
 });

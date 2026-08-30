@@ -7,7 +7,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
 
 const GATEWAY_MGMT_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FINANCIAL_ADMIN];
 
@@ -25,8 +26,9 @@ export class TenantPaymentProvidersController {
   constructor(private readonly svc: TenantPaymentProvidersService) {}
 
   private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | null {
-    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam || null;
-    return user.tenantId ?? null;
+    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
+    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
+    return resolveTenantScopeOrNull(user, tenantIdParam);
   }
 
   @Get()
@@ -48,21 +50,21 @@ export class TenantPaymentProvidersController {
   }
 
   @Patch(':id')
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTenantPaymentProviderDto, @CurrentUser('sub') userId?: string, @Ip() ip?: string) {
-    const data = await this.svc.update(id, dto, userId, ip);
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTenantPaymentProviderDto, @CurrentUser() user: { role: string; tenantId?: string | null; sub?: string }, @Ip() ip?: string) {
+    const data = await this.svc.update(id, dto, user, ip);
     return { success: true, message: 'Gateway atualizado', data };
   }
 
   @Post(':id/testar')
-  async testar(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.svc.testar(id);
+  async testar(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { role: string; tenantId?: string | null; sub?: string }) {
+    const data = await this.svc.testar(id, user);
     return { success: true, data };
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
-  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId?: string) {
-    await this.svc.remove(id, userId);
+  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { role: string; tenantId?: string | null; sub?: string }) {
+    await this.svc.remove(id, user);
     return { success: true, message: 'Gateway removido' };
   }
 }

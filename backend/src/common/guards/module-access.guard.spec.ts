@@ -78,6 +78,21 @@ describe('ModuleAccessGuard — OR-gating de @RequireModule', () => {
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
   });
 
+  it('módulo core (categorias) passa mesmo desabilitado no enabledModules da franquia', async () => {
+    reflector.getAllAndOverride.mockReturnValue(['categorias']);
+    tenantsService.findOne.mockResolvedValue({ enabledModules: { categorias: { habilitado: false } } });
+    const ctx = makeContext(user, ['categorias']);
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+  });
+
+  it('módulo core (categorias) passa mesmo com permissoes de cargo restritas sem ele', async () => {
+    reflector.getAllAndOverride.mockReturnValue(['categorias']);
+    tenantsService.findOne.mockResolvedValue({ enabledModules: {} });
+    usersService.findOne.mockResolvedValue({ permissoes: { motoristas: { habilitado: true }, categorias: { habilitado: false } } });
+    const ctx = makeContext(user, ['categorias']);
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+  });
+
   it('DRIVER/PASSENGER sempre passam (ModuleAccessGuard não se aplica a papéis de app)', async () => {
     reflector.getAllAndOverride.mockReturnValue(['central-inteligencia-urbana']);
     const passageiro = { sub: 'p-1', role: Role.PASSENGER, tenantId: franquiaTenantId };

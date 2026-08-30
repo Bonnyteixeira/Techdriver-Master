@@ -117,7 +117,7 @@ export class TenantsService {
     }
   }
 
-  async update(id: string, dto: UpdateTenantDto): Promise<Tenant> {
+  async update(id: string, dto: UpdateTenantDto, requesterId?: string): Promise<Tenant> {
     const atual = await this.findOne(id);
     const cityFinal = dto.city ?? atual.city;
     const stateFinal = dto.state ?? atual.state;
@@ -131,7 +131,22 @@ export class TenantsService {
       }
       throw err;
     }
-    return this.findOne(id);
+    const depois = await this.findOne(id);
+    // TD-M15 (Remediação Go-Live): edição de franquia (renome, enabledModules,
+    // billing, status) agora deixa trilha em audit_logs — antes só activate()/
+    // markUnderReview() eram auditados; update/suspend/block não.
+    const camposSensiveis = ['status', 'enabledModules', 'name', 'tenantType'] as const;
+    const diff: Record<string, { de: unknown; para: unknown }> = {};
+    for (const c of camposSensiveis) {
+      if (dto[c] !== undefined && JSON.stringify((atual as any)[c]) !== JSON.stringify((depois as any)[c])) {
+        diff[c] = { de: (atual as any)[c], para: (depois as any)[c] };
+      }
+    }
+    void this.auditLogsService.log({
+      tenantId: id, userId: requesterId, action: 'TENANT_UPDATED', resource: 'tenants', resourceId: id,
+      metadata: { camposAlterados: Object.keys(dto), diff },
+    }).catch(() => undefined);
+    return depois;
   }
 
   async softDelete(id: string): Promise<void> {

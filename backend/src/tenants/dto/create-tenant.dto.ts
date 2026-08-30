@@ -1,6 +1,14 @@
-import { IsArray, IsEmail, IsEnum, IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsEmail, IsEnum, IsNotEmpty, IsObject, IsOptional, IsString, Matches, MaxLength, IsIn } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TenantType } from '../entities/tenant.entity';
+
+// Auditoria Minha Marca — MM-04: os campos de branding (cores/appName/fonte)
+// caem nas MESMAS colunas de `tenants` que `PATCH /branding` valida como hex /
+// fonte homologada. Aqui (wizard de onboarding e updateTenant) eles eram
+// `@IsString()` puro — validação inconsistente. Espelha update-branding.dto.
+const HEX_COLOR = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
+const SAFE_ASSET_URL = /^(https?:\/\/[^\s]+|data:image\/(png|jpe?g|webp|svg\+xml);base64,[A-Za-z0-9+/=]+|\/[^\s]*)$/i;
+const FONTES_HOMOLOGADAS = ['Inter', 'Roboto', 'Poppins', 'Nunito', 'Lato'];
 
 export class CreateTenantDto {
   @ApiProperty({ example: 'Franquia Catanduva' })
@@ -131,40 +139,47 @@ export class CreateTenantDto {
   @ApiPropertyOptional({ example: 'Driver Paulista' })
   @IsOptional()
   @IsString()
+  @MaxLength(60)
   appName?: string;
 
   @ApiPropertyOptional({ example: '#0055FF' })
   @IsOptional()
-  @IsString()
+  @Matches(HEX_COLOR, { message: 'primaryColor deve ser uma cor hexadecimal válida' })
   primaryColor?: string;
 
   @ApiPropertyOptional({ example: '#111111' })
   @IsOptional()
-  @IsString()
+  @Matches(HEX_COLOR, { message: 'secondaryColor deve ser uma cor hexadecimal válida' })
   secondaryColor?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @Matches(HEX_COLOR, { message: 'accentColor deve ser uma cor hexadecimal válida' })
   accentColor?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsIn(FONTES_HOMOLOGADAS, { message: 'fontFamily deve ser uma fonte homologada' })
   fontFamily?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
+  @Matches(SAFE_ASSET_URL, { message: 'logoUrl deve ser uma URL http(s), data:image ou caminho relativo válido' })
   logoUrl?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
+  @Matches(SAFE_ASSET_URL, { message: 'iconUrl deve ser uma URL http(s), data:image ou caminho relativo válido' })
   iconUrl?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
+  @Matches(SAFE_ASSET_URL, { message: 'splashUrl deve ser uma URL http(s), data:image ou caminho relativo válido' })
   splashUrl?: string;
 }

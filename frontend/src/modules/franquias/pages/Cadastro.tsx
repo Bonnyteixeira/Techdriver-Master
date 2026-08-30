@@ -8,6 +8,7 @@ import { Progress } from "../../../components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import GlobalHelp from "../../../components/help/GlobalHelp";
 import { MODULOS_E_ITENS } from "../../../lib/modulosPermissao";
+import { COUNTRIES, DEFAULT_COUNTRY } from "../../../lib/countries";
 import {
   onboardFranchise, testGoogleMapsKey,
   testGatewayKey, testAIKey, testWhatsAppKey, gerarWhatsAppQr, statusWhatsAppQr,
@@ -308,7 +309,10 @@ type PresetModelo = "BASICA" | "PROFISSIONAL" | "PREMIUM" | "PERSONALIZADO";
 const MODULOS_CORPORATIVOS_APENAS = ["corporativo", "contabilidade", "analytics", "recursos-humanos", "ia-insights", "juridico-contratos"];
 
 const PRESET_IDS: Record<Exclude<PresetModelo, "PERSONALIZADO">, string[]> = {
-  BASICA: ["motoristas", "passageiros", "veiculos", "corridas", "financeiro"],
+  // `categorias` é obrigatório em qualquer operação: a homologação da franquia é
+  // bloqueada sem "≥1 categoria de corrida ativa" (backend TenantsService
+  // .getActivationReadiness). Fica no preset mais enxuto também.
+  BASICA: ["categorias", "motoristas", "passageiros", "veiculos", "corridas", "financeiro"],
   PROFISSIONAL: MODULOS_PERMISSOES.filter((m) => !MODULOS_CORPORATIVOS_APENAS.includes(m.id)).map((m) => m.id),
   PREMIUM: MODULOS_PERMISSOES.map((m) => m.id),
 };
@@ -350,6 +354,7 @@ type FormState = {
   responsavelRG: string;
   responsavelEmail: string;
   responsavelTelefone: string;
+  pais: string;
   cep: string;
   rua: string;
   numero: string;
@@ -444,6 +449,7 @@ const initialState: FormState = {
   responsavelRG: "",
   responsavelEmail: "",
   responsavelTelefone: "",
+  pais: DEFAULT_COUNTRY,
   cep: "",
   rua: "",
   numero: "",
@@ -531,7 +537,8 @@ const stepFields: Record<number, (state: FormState) => boolean> = {
   0: (state) => !!state.unitType,
   1: (state) => !!state.razaoSocial && !!state.nomeFantasia && state.cnpj.length >= 18,
   2: (state) => !!state.responsavelNome && state.responsavelCPF.length >= 14 && !!state.responsavelEmail,
-  3: (state) => !!state.cep && !!state.rua && !!state.numero && !!state.bairro && !!state.cidade && !!state.estado,
+  3: (state) => !!state.pais && !!state.rua && !!state.numero && !!state.bairro && !!state.cidade && !!state.estado
+    && (state.pais !== "BR" || !!state.cep), // CEP só é obrigatório no Brasil (busca ViaCEP); fora do BR é opcional
   4: (state) => !!state.valorSetup && !!state.valorMensalidade && !!state.percentualRoyalties && !!state.prazoContratual && !!state.dataInicio && !!state.dataRenovacao,
   5: (state) => state.modelosOperacao.length > 0 && !!state.modeloPrincipal && state.modelosOperacao.every((modelo) =>
     (modelo === "Assinatura" && !!state.assinaturaValorMensal) ||
@@ -1015,9 +1022,10 @@ const CadastroFranquia: React.FC = () => {
         neighborhood: form.bairro,
         city: form.cidade,
         state: form.estado,
-        // Wizard de endereço é BR-only (lista fixa de UFs); explícito no
-        // payload pra tela de Localização do app agrupar a cidade por país.
-        country: "BR",
+        // País/estado/cidade da operação — é exatamente o que a tela de
+        // Localização do app usa (GET /public/franchise-locations) pra listar
+        // onde o passageiro pode pedir corrida. `country` é código ISO (BR, US…).
+        country: form.pais || "BR",
         enabledModules: form.modulosPermissoes,
         appName: form.whiteLabelAppName || undefined,
         primaryColor: form.whiteLabelPrimaryColor,
@@ -1122,7 +1130,8 @@ const CadastroFranquia: React.FC = () => {
     handleChange("cep", formatted);
     setCepError("");
 
-    if (digits.length !== 8) return;
+    // ViaCEP é Brasil-only; fora do BR o campo é só "Código Postal" livre.
+    if (form.pais !== "BR" || digits.length !== 8) return;
 
     setCepLoading(true);
     try {
@@ -1287,26 +1296,64 @@ const CadastroFranquia: React.FC = () => {
         )}
 
         {activeStep === 3 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <Input label="CEP" value={form.cep} onChange={(event) => void handleCEP(event.target.value)} placeholder="00000-000" error={cepError} required />
-              {cepLoading && <p className="mt-1.5 text-xs text-blue-400">Buscando endereço...</p>}
+          <div className="space-y-4">
+            <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3.5 text-xs text-neutral-300">
+              <strong className="text-white">País, estado e cidade definem onde a franquia vai operar.</strong> É
+              exatamente essa localização que aparece na seleção de cidade do app do passageiro — mas só depois que
+              a Matriz ativar (homologar) a franquia.
             </div>
-            <Input label="Rua" value={form.rua} onChange={(event) => handleChange("rua", event.target.value)} required />
-            <Input label="Número" value={form.numero} onChange={(event) => handleChange("numero", event.target.value)} required />
-            <Input label="Complemento" value={form.complemento} onChange={(event) => handleChange("complemento", event.target.value)} />
-            <Input label="Bairro" value={form.bairro} onChange={(event) => handleChange("bairro", event.target.value)} required />
-            <Input label="Cidade" value={form.cidade} onChange={(event) => handleChange("cidade", event.target.value)} required />
-            <Select value={form.estado} onValueChange={(value) => handleChange("estado", value as string)}>
-              <SelectTrigger>
-                <SelectValue placeholder="Estado" />
-              </SelectTrigger>
-              <SelectContent>
-                {estados.map((uf) => (
-                  <SelectItem key={uf} value={uf}>{uf}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-neutral-300">País da operação</label>
+                <Select value={form.pais} onValueChange={(value) => {
+                  handleChange("pais", value as string);
+                  // Trocar de país zera o estado/UF (a lista de UFs é do Brasil).
+                  handleChange("estado", "");
+                }}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione o país" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {COUNTRIES.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>{c.flag} {c.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Input
+                  label={form.pais === "BR" ? "CEP" : "Código Postal"}
+                  value={form.cep}
+                  onChange={(event) => void handleCEP(event.target.value)}
+                  placeholder={form.pais === "BR" ? "00000-000" : "código postal"}
+                  error={cepError}
+                  required={form.pais === "BR"}
+                />
+                {cepLoading && <p className="mt-1.5 text-xs text-blue-400">Buscando endereço...</p>}
+              </div>
+              <Input label="Rua" value={form.rua} onChange={(event) => handleChange("rua", event.target.value)} required />
+              <Input label="Número" value={form.numero} onChange={(event) => handleChange("numero", event.target.value)} required />
+              <Input label="Complemento" value={form.complemento} onChange={(event) => handleChange("complemento", event.target.value)} />
+              <Input label="Bairro" value={form.bairro} onChange={(event) => handleChange("bairro", event.target.value)} required />
+              <Input label="Cidade" value={form.cidade} onChange={(event) => handleChange("cidade", event.target.value)} required />
+              {form.pais === "BR" ? (
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-neutral-300">Estado (UF)</label>
+                  <Select value={form.estado} onValueChange={(value) => handleChange("estado", value as string)}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Estado" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {estados.map((uf) => (
+                        <SelectItem key={uf} value={uf}>{uf}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <Input label="Estado / Província / Região" value={form.estado} onChange={(event) => handleChange("estado", event.target.value)} required />
+              )}
+            </div>
           </div>
         )}
 

@@ -106,8 +106,8 @@ describe('MotoristasController', () => {
     it('cadastra o motorista e envelopa com mensagem de sucesso', async () => {
       const dto = { nome: 'João' } as any;
       mockMotoristasService.create.mockResolvedValue({ id: 'm1', ...dto });
-      const result = await controller.create(dto);
-      expect(mockMotoristasService.create).toHaveBeenCalledWith(dto);
+      const result = await controller.create(dto, user);
+      expect(mockMotoristasService.create).toHaveBeenCalledWith(dto, user);
       expect(result).toEqual({ success: true, message: 'Motorista cadastrado com sucesso', data: { id: 'm1', ...dto } });
     });
   });

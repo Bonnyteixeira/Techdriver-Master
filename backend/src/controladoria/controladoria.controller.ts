@@ -8,7 +8,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 
 const CONTROLADORIA_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
@@ -27,8 +28,9 @@ export class ControladoriaController {
   constructor(private readonly svc: ControladoriaService) {}
 
   private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | undefined {
-    if (ADMIN_ROLES.includes(user.role as any)) return tenantIdParam;
-    return user.tenantId ?? undefined;
+    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
+    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
+    return resolveTenantScope(user, tenantIdParam);
   }
 
   // ─── Centros de Custo ─────────────────────────────────────────────────

@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, ChargeResult, WebhookResult,
 } from '../interfaces/payment-provider.interface';
+import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
 
 // Adapter real da Efí (ex-Gerencianet) — é o único gateway do catálogo cuja
 // API Pix (v2) exige mTLS: certificado .p12 (base64, sem senha — assumido,
@@ -198,8 +199,7 @@ export class EfiAdapter implements IPaymentProvider {
   // direto contra o valor salvo (webhookSecret), igual ao modelo já usado
   // pela Asaas (token direto, sem HMAC sobre o corpo).
   validateWebhook(credentials: PaymentProviderCredentials, signature: string | undefined): boolean {
-    if (!credentials.webhookSecret || !signature) return false;
-    return signature === credentials.webhookSecret;
+    return constantTimeEqual(signature, credentials.webhookSecret);
   }
 
   // Webhook da API Pix só notifica recebimento confirmado (não existe evento

@@ -27,6 +27,13 @@ const KNOWN_WEAK_SECRETS = [
   'techdriver_refresh_secret_super_seguro_producao_2024',
   'changeme',
   'secret',
+  // TD-M07: senhas de seed que já foram default no código (ver run-seeds.ts).
+  'TechDriver@2024',
+  'SuperAdmin@2024',
+  // TD-A13/TD-M07: senha de banco hardcoded no compose antigo.
+  'techdriver_password',
+  // TD-M07: ENCRYPTION_KEY de exemplo do .env.example.
+  'mude_esta_chave_em_producao_use_pelo_menos_32_caracteres',
 ];
 
 function validateEnv(): void {
@@ -36,8 +43,11 @@ function validateEnv(): void {
     throw new Error(`Variáveis de ambiente obrigatórias ausentes: ${faltando.join(', ')}. Configure o .env antes de iniciar o servidor.`);
   }
   if (process.env.NODE_ENV === 'production') {
-    for (const key of ['JWT_SECRET', 'JWT_REFRESH_SECRET']) {
-      if (KNOWN_WEAK_SECRETS.includes(process.env[key] as string)) {
+    // TD-M07: além de JWT_SECRET*, agora também ENCRYPTION_KEY, DB_PASSWORD e
+    // as senhas de admin de seed são barradas se usarem um valor conhecido.
+    for (const key of ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'ENCRYPTION_KEY', 'DB_PASSWORD', 'MASTER_ADMIN_PASSWORD', 'SUPER_ADMIN_PASSWORD']) {
+      const val = process.env[key];
+      if (val && KNOWN_WEAK_SECRETS.includes(val)) {
         throw new Error(`${key} está usando um valor de exemplo/dev conhecido — gere um segredo forte e único para produção antes de subir.`);
       }
     }
@@ -48,6 +58,10 @@ function validateEnv(): void {
     // código-fonte. Antes desta checagem nada impedia esse boot silencioso.
     if (!process.env.ENCRYPTION_KEY) {
       throw new Error('ENCRYPTION_KEY ausente em produção — sem ela, credenciais de gateway e segredos MFA seriam cifrados com uma chave de desenvolvimento pública/conhecida. Configure antes de subir.');
+    }
+    // TD-M07: ENCRYPTION_KEY curta demais é tão ruim quanto ausente.
+    if ((process.env.ENCRYPTION_KEY as string).length < 32) {
+      throw new Error('ENCRYPTION_KEY tem menos de 32 caracteres — use uma chave forte (>= 32 chars) em produção.');
     }
     logger.log('Variáveis de ambiente críticas validadas.');
   }
@@ -98,6 +112,19 @@ async function bootstrap() {
 
   app.use(helmet());
   app.use(compression());
+
+  // TD-M09 (Remediação Go-Live): sem `trust proxy`, atrás do nginx o Express
+  // ignora `X-Forwarded-For`/`X-Real-IP` — todas as requisições anônimas
+  // colapsam num único balde de rate-limit (um atacante bloqueia o login de
+  // toda a plataforma) e SIEM/AuditLog gravam o IP do container nginx em vez
+  // do IP real do cliente. `TRUST_PROXY_HOPS` (default 1) casa com uma camada
+  // de proxy confiável; 0 desliga (dev sem proxy). A porta 3001 deve ficar
+  // acessível apenas ao nginx (rede interna do Docker) — ver docker-compose.
+  const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? '1');
+  const httpAdapter = app.getHttpAdapter().getInstance();
+  if (trustProxyHops > 0 && typeof httpAdapter?.set === 'function') {
+    httpAdapter.set('trust proxy', trustProxyHops);
+  }
 
   // Achado real via teste em aparelho físico: o limite padrão do body-parser
   // do Express é 100kb — nunca estourava em teste porque toda foto usada até
@@ -153,6 +180,15 @@ async function bootstrap() {
 
   const port = process.env.PORT || 3001;
   const env = process.env.NODE_ENV || 'development';
+  // Fuso oficial da operação (Sprint de Hardening do Dashboard — Etapa 5).
+  // Visível no boot pra flagrar drift: se não for America/Sao_Paulo, os cortes
+  // de "hoje/ontem" do Dashboard e dos relatórios financeiros ficam errados.
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz !== 'America/Sao_Paulo') {
+    new Logger('Bootstrap').warn(
+      `Timezone do processo é "${tz}", esperado "America/Sao_Paulo". Configure TZ=America/Sao_Paulo (e instale tzdata no container) — cortes de dia do Dashboard/financeiro dependem disso.`,
+    );
+  }
 
   await app.listen(port);
 
@@ -164,6 +200,7 @@ async function bootstrap() {
     console.log(`  📚 Swagger:  http://localhost:${port}/api/docs`);
   }
   console.log(`  🌍 Ambiente: ${env}`);
+  console.log(`  🕐 Timezone: ${tz}`);
   console.log('================================================\n');
 }
 bootstrap();

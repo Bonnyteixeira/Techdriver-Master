@@ -5,7 +5,7 @@ import { FranchiseesService } from './franchisees.service';
 import { FranchiseeRoyalty, RoyaltyType } from './entities/franchisee-royalty.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
-const mockRepo  = { findOne: jest.fn(), update: jest.fn(), save: jest.fn(), create: jest.fn() };
+const mockRepo  = { findOne: jest.fn(), update: jest.fn(), save: jest.fn(), create: jest.fn(), find: jest.fn(), manager: { query: jest.fn() } };
 const mockAudit = { log: jest.fn() };
 
 const makeRoyalty = (overrides: Partial<FranchiseeRoyalty> = {}): FranchiseeRoyalty => ({
@@ -179,6 +179,66 @@ describe('FranchiseesService — doc/7 + RN-MON-004', () => {
 
       // 1000 * 7.5% = 75.00
       expect(result.royaltyAmount).toBe(75);
+    });
+  });
+
+  // Sprint de Hardening do Dashboard — Etapas 12 e 13.
+  describe('getPortalDashboard', () => {
+    beforeEach(() => {
+      mockRepo.findOne.mockResolvedValue(makeRoyalty({ royaltyType: RoyaltyType.PERCENTUAL, percentual: 10 }));
+    });
+
+    it('Etapa 12 — sem avaliações: avaliacaoMedia = null (nunca 5.0 fabricado)', async () => {
+      mockRepo.manager.query.mockImplementation((sql: string) => {
+        if (/FROM corridas/.test(sql) && /finalizado_at >= \$2/.test(sql) && /SUM\(valor_total\)/.test(sql) && !/count,/.test(sql)) return Promise.resolve([{ faturamento: '0' }]);
+        if (/FROM corridas/.test(sql)) return Promise.resolve([{ count: '0', faturamento: '0' }]);
+        if (/FROM motoristas/.test(sql)) return Promise.resolve([{ count: '0', rating: null }]);
+        return Promise.resolve([{}]);
+      });
+      const r = await service.getPortalDashboard('t1');
+      expect(r.avaliacaoMedia).toBeNull();
+    });
+
+    it('Etapa 12 — com avaliações: média formatada com 2 casas', async () => {
+      mockRepo.manager.query.mockImplementation((sql: string) => {
+        if (/FROM motoristas/.test(sql)) return Promise.resolve([{ count: '4', rating: '4.678' }]);
+        if (/FROM corridas/.test(sql) && /finalizado_at >= \$2/.test(sql) && !/count,/.test(sql)) return Promise.resolve([{ faturamento: '0' }]);
+        return Promise.resolve([{ count: '0', faturamento: '0' }]);
+      });
+      const r = await service.getPortalDashboard('t1');
+      expect(r.avaliacaoMedia).toBe(4.68);
+    });
+
+    it('Etapa 13 — royaltyEstimado usa faturamento do MÊS; royaltyHistorico usa o total', async () => {
+      mockRepo.manager.query.mockImplementation((sql: string) => {
+        // total histórico
+        if (/FROM corridas/.test(sql) && /count,/.test(sql) && !/finalizado_at/.test(sql)) return Promise.resolve([{ count: '100', faturamento: '20000' }]);
+        // hoje
+        if (/FROM corridas/.test(sql) && /count,/.test(sql) && /finalizado_at/.test(sql)) return Promise.resolve([{ count: '2', faturamento: '300' }]);
+        // mês
+        if (/FROM corridas/.test(sql) && !/count,/.test(sql) && /finalizado_at >= \$2/.test(sql)) return Promise.resolve([{ faturamento: '5000' }]);
+        if (/FROM motoristas/.test(sql)) return Promise.resolve([{ count: '3', rating: '5' }]);
+        return Promise.resolve([{}]);
+      });
+      const r = await service.getPortalDashboard('t1');
+      expect(r.royaltyEstimado).toBe(500);      // 10% de 5.000 (mês)
+      expect(r.royaltyHistorico).toBe(2000);    // 10% de 20.000 (total)
+      expect(r.faturamento).toBe(20000);
+    });
+
+    it('faturamento e volume vêm de corridas FINALIZADA (Etapas 1/2), receita hoje por finalizado_at', async () => {
+      const seen: string[] = [];
+      mockRepo.manager.query.mockImplementation((sql: string) => {
+        seen.push(sql);
+        if (/FROM motoristas/.test(sql)) return Promise.resolve([{ count: '1', rating: null }]);
+        return Promise.resolve([{ count: '0', faturamento: '0' }]);
+      });
+      await service.getPortalDashboard('t1');
+      const corridaSqls = seen.filter((s) => /FROM corridas/.test(s));
+      expect(corridaSqls.length).toBeGreaterThanOrEqual(2);
+      expect(corridaSqls.every((s) => /status = 'FINALIZADA'/.test(s))).toBe(true);
+      expect(corridaSqls.some((s) => /finalizado_at >= \$2/.test(s))).toBe(true);
+      expect(corridaSqls.every((s) => !/FROM payments/.test(s))).toBe(true);
     });
   });
 });

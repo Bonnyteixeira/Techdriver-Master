@@ -4,6 +4,21 @@ import { IsNull, Repository } from 'typeorm';
 import { OperationalRule, ModeloOperacao, ModoSaque, TimingRepasse } from './entities/operational-rule.entity';
 import { UpsertOperationalRuleDto } from './dto/upsert-operational-rule.dto';
 import { Motorista } from '../motoristas/entities/motorista.entity';
+import { ServiceCategory } from '../service-categories/entities/service-category.entity';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
+
+// TD-A01 (Remediação Go-Live): quem pode alterar/apagar regra operacional.
+// O rateio motorista/franquia/matriz é decisão de REDE (governança
+// Matriz × Franqueado) — nunca decisão comercial local da unidade. Papéis de
+// franquia (TENANT_ADMIN/MANAGER/FRANCHISEE) só LEEM. FINANCIAL_ADMIN é papel
+// financeiro da Matriz e pode configurar.
+export interface RequestingUser {
+  sub?: string;
+  role: Role | string;
+  tenantId?: string | null;
+}
+const ROLES_ESCRITA: readonly (Role | string)[] = [...MASTER_ROLES, Role.FINANCIAL_ADMIN];
 
 // Regra padrão quando a Matriz nunca configurou nada ainda (nem global, nem
 // por tenant) — evita que o resto do sistema (bloqueio automático, cálculo de
@@ -28,7 +43,40 @@ export class OperationalRulesService {
     private readonly repo: Repository<OperationalRule>,
     @InjectRepository(Motorista)
     private readonly motoristasRepo: Repository<Motorista>,
+    @InjectRepository(ServiceCategory)
+    private readonly serviceCategoriesRepo: Repository<ServiceCategory>,
+    private readonly auditLogs: AuditLogsService,
   ) {}
+
+  private assertPodeEscrever(requester: RequestingUser): void {
+    if (!ROLES_ESCRITA.includes(requester.role)) {
+      throw new ForbiddenException('Somente a Matriz pode configurar regras operacionais (rateio/limites são decisão de rede)');
+    }
+  }
+
+  // Ressalva 1 — `operational_rules.categoria` guarda um `service_categories.id`
+  // (é isso que `CorridasService.finalizar` passa pra resolve()). Antes a UI
+  // mandava texto livre (nome), que NUNCA batia com o id da corrida → a regra
+  // por categoria caía silenciosamente no fallback do tenant. Aqui validamos
+  // no upsert: a categoria tem que existir, ser do MESMO tenant e não estar
+  // arquivada (@DeleteDateColumn exclui as soft-deleted automaticamente).
+  // `resolve()` continua casando por string crua — uma corrida antiga de uma
+  // categoria depois arquivada continua resolvendo a regra que existia.
+  private static readonly UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  private async assertCategoriaValida(tenantId: string | null, categoria: string | null): Promise<void> {
+    if (!categoria) return;
+    if (!tenantId) {
+      throw new BadRequestException('Regra por categoria exige uma franquia — selecione a franquia antes de escopar por categoria.');
+    }
+    if (!OperationalRulesService.UUID_RE.test(categoria)) {
+      throw new BadRequestException('Categoria inválida: informe o identificador de uma categoria de corrida desta operação.');
+    }
+    const existe = await this.serviceCategoriesRepo.findOne({ where: { id: categoria, tenantId } });
+    if (!existe) {
+      throw new BadRequestException('Categoria inválida: não existe, não pertence a esta operação ou está arquivada.');
+    }
+  }
 
   // Menu do Motorista — Carteira ("Modalidade Operacional" / "Repasse
   // Programado"). Reaproveita resolve() (mesma cascata já usada por
@@ -71,9 +119,11 @@ export class OperationalRulesService {
     }
   }
 
-  async upsert(tenantId: string | null, dto: UpsertOperationalRuleDto): Promise<OperationalRule> {
+  async upsert(tenantId: string | null, dto: UpsertOperationalRuleDto, requester: RequestingUser): Promise<OperationalRule> {
+    this.assertPodeEscrever(requester);
     const categoria = dto.categoria ?? null;
     const cidade = dto.cidade ?? null;
+    await this.assertCategoriaValida(tenantId, categoria);
     const existente = await this.repo.findOne({ where: { tenantId: tenantId ?? IsNull(), categoria: categoria ?? IsNull(), cidade: cidade ?? IsNull() } });
 
     const percentualMotorista = dto.percentualMotorista ?? existente?.percentualMotorista ?? REGRA_PADRAO.percentualMotorista;
@@ -84,16 +134,49 @@ export class OperationalRulesService {
     const payload = { ...REGRA_PADRAO, ...existente, ...dto, tenantId, categoria, cidade, percentualMotorista, percentualFranquia, percentualMatriz };
     delete (payload as any).id; delete (payload as any).createdAt; delete (payload as any).updatedAt;
 
+    let saved: OperationalRule;
     if (existente) {
       await this.repo.update(existente.id, payload);
-      return (await this.repo.findOne({ where: { id: existente.id } }))!;
+      saved = (await this.repo.findOne({ where: { id: existente.id } }))!;
+    } else {
+      saved = await this.repo.save(this.repo.create(payload));
     }
-    return this.repo.save(this.repo.create(payload));
+
+    // TD-A01 / TD-I03: auditoria de toda alteração de regra operacional, com o
+    // antes/depois dos percentuais de rateio.
+    await this.auditLogs.log({
+      tenantId: tenantId ?? undefined,
+      userId: requester.sub,
+      action: existente ? 'OPERATIONAL_RULE_UPDATED' : 'OPERATIONAL_RULE_CREATED',
+      resource: 'operational_rules',
+      resourceId: saved.id,
+      metadata: {
+        escopo: { tenantId, categoria, cidade },
+        percentuaisAntes: existente
+          ? { motorista: Number(existente.percentualMotorista), franquia: Number(existente.percentualFranquia), matriz: Number(existente.percentualMatriz) }
+          : null,
+        percentuaisDepois: { motorista: Number(percentualMotorista), franquia: Number(percentualFranquia), matriz: Number(percentualMatriz) },
+      },
+    }).catch(() => undefined);
+
+    return saved;
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, requester: RequestingUser): Promise<void> {
+    this.assertPodeEscrever(requester);
     const regra = await this.repo.findOne({ where: { id } });
     if (!regra) throw new NotFoundException('Regra operacional não encontrada');
     await this.repo.delete(id);
+    await this.auditLogs.log({
+      tenantId: regra.tenantId ?? undefined,
+      userId: requester.sub,
+      action: 'OPERATIONAL_RULE_DELETED',
+      resource: 'operational_rules',
+      resourceId: id,
+      metadata: {
+        escopo: { tenantId: regra.tenantId, categoria: regra.categoria, cidade: regra.cidade },
+        percentuais: { motorista: Number(regra.percentualMotorista), franquia: Number(regra.percentualFranquia), matriz: Number(regra.percentualMatriz) },
+      },
+    }).catch(() => undefined);
   }
 }

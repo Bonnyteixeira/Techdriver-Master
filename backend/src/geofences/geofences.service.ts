@@ -7,6 +7,7 @@ import { CitiesService } from '../cities/cities.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EventsGateway } from '../events/events.gateway';
 import { ADMIN_ROLES } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 
 type CurrentUser = { role: string; tenantId?: string | null };
 
@@ -68,7 +69,8 @@ export class GeofencesService {
   // rede (tenant_id NULL). Franquia nunca enxerga cercas de outra franquia mesmo
   // manipulando o query param — tenantId é sempre travado no próprio token.
   async list(user: CurrentUser, tenantIdParam?: string, categoriaUrbana?: GeofenceCategoriaUrbana): Promise<any[]> {
-    const scopedTenantId = ADMIN_ROLES.includes(user.role as any) ? tenantIdParam : (user.tenantId ?? undefined);
+    // TD-M03: fail-CLOSED — franquia sem tenant vinculado → 403.
+    const scopedTenantId = resolveTenantScope(user as any, tenantIdParam, { adminRoles: ADMIN_ROLES });
     const q = this.repo.createQueryBuilder('g').orderBy('g.created_at', 'DESC');
     if (scopedTenantId) q.where('g.tenant_id IS NULL OR g.tenant_id = :tenantId', { tenantId: scopedTenantId });
     if (categoriaUrbana) q.andWhere('g.categoria_urbana = :categoriaUrbana', { categoriaUrbana });

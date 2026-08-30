@@ -42,9 +42,10 @@ describe('CustomServicesController', () => {
     jest.clearAllMocks();
   });
 
-  it('listCategories retorna as categorias do tenant', async () => {
+  it('listCategories repassa o usuário autenticado ao service', async () => {
     mockSvc.listCategories.mockResolvedValue([{ id: 'cat1' }]);
-    await expect(controller.listCategories('t1')).resolves.toEqual({ success: true, data: [{ id: 'cat1' }] });
+    await expect(controller.listCategories(user, 't1')).resolves.toEqual({ success: true, data: [{ id: 'cat1' }] });
+    expect(mockSvc.listCategories).toHaveBeenCalledWith(user, 't1');
   });
 
   it('createCategory cria vinculada ao tenant da rota, repassando o requester', async () => {
@@ -68,14 +69,16 @@ describe('CustomServicesController', () => {
     await expect(controller.removeCategory('cat1', user)).resolves.toEqual({ success: true, message: 'Categoria removida' });
   });
 
-  it('list retorna os serviços do tenant', async () => {
+  it('list repassa o usuário autenticado ao service', async () => {
     mockSvc.list.mockResolvedValue([{ id: 'srv1' }]);
-    await expect(controller.list('t1')).resolves.toEqual({ success: true, data: [{ id: 'srv1' }] });
+    await expect(controller.list(user, 't1')).resolves.toEqual({ success: true, data: [{ id: 'srv1' }] });
+    expect(mockSvc.list).toHaveBeenCalledWith(user, 't1');
   });
 
-  it('resumo retorna as métricas consolidadas', async () => {
+  it('resumo repassa o usuário autenticado ao service', async () => {
     mockSvc.resumo.mockResolvedValue({ total: 10 });
-    await expect(controller.resumo('t1')).resolves.toEqual({ success: true, data: { total: 10 } });
+    await expect(controller.resumo(user, 't1')).resolves.toEqual({ success: true, data: { total: 10 } });
+    expect(mockSvc.resumo).toHaveBeenCalledWith(user, 't1');
   });
 
   it('get retorna o serviço encontrado, repassando o requester', async () => {

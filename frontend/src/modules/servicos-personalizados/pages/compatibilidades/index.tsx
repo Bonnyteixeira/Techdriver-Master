@@ -2,8 +2,9 @@ import React from "react";
 import ServicoConfigShell from "../../components/ServicoConfigShell";
 import NumberInput from "../../../../components/ui/number-input";
 import { SectionCard, Toggle } from "../../components/shared";
+import CategoriasCorridaChips from "../../components/CategoriasCorridaChips";
 import {
-  VEICULOS_TIPO, CATEGORIAS_CORRIDA, LABEL_VEICULO, LABEL_CATEGORIA_CORRIDA, VeiculoTipo, CategoriaCorrida,
+  VEICULOS_TIPO, LABEL_VEICULO, VeiculoTipo,
 } from "../../../../services/servicos-personalizados-mock.service";
 
 const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500";
@@ -56,8 +57,8 @@ const CompatibilidadesPage: React.FC = () => (
             </div>
           </SectionCard>
 
-          <SectionCard title="Categorias">
-            <Chips options={CATEGORIAS_CORRIDA} selected={c.categoriasPermitidas} onToggle={(v: CategoriaCorrida) => upd({ categoriasPermitidas: toggle(c.categoriasPermitidas, v) })} labels={LABEL_CATEGORIA_CORRIDA} accent="blue" />
+          <SectionCard title="Categorias de Corrida" description="Categorias reais e ativas da operação. Nenhuma selecionada = compatível com todas.">
+            <CategoriasCorridaChips selected={c.categoriasPermitidas} onChange={(ids) => upd({ categoriasPermitidas: ids })} />
           </SectionCard>
         </div>
       );

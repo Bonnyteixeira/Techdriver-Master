@@ -5,6 +5,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { MotoristasService } from '../motoristas/motoristas.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { CorridasService } from '../corridas/corridas.service';
@@ -33,7 +34,8 @@ export class AdminController {
   // tenantId vindo da query (bug real: antes disso, omitir o parâmetro dava visão de
   // toda a rede a um TENANT_ADMIN).
   private scopedTenantId(user: RequestingUser, tenantId?: string): string | undefined {
-    return ADMIN_ROLES.includes(user.role) ? tenantId : (user.tenantId ?? undefined);
+    // TD-M03: fail-CLOSED — TENANT_ADMIN sem tenant vinculado → 403.
+    return resolveTenantScope(user, tenantId, { adminRoles: ADMIN_ROLES });
   }
 
   @Get('notifications')

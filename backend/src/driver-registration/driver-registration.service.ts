@@ -88,8 +88,27 @@ export class DriverRegistrationService {
     return this.dataSource.getRepository(DriverDocumentType).find({ where: { tenantId, ativo: true }, order: { ordem: 'ASC' } });
   }
 
-  async listVehicleCategories(tenantId: string): Promise<ServiceCategory[]> {
-    return this.dataSource.getRepository(ServiceCategory).find({ where: { tenantId, active: true }, order: { name: 'ASC' } });
+  // CAT-07 — endpoint PÚBLICO (autocadastro): só o mínimo pra Etapa 03.
+  // Nunca expõe a precificação (baseFare/pricePerKm/taxas) de nenhuma franquia.
+  async listVehicleCategories(tenantId: string): Promise<
+    Array<{
+      id: string; name: string; description: string | null;
+      vehicleType: string; iconUrl: string | null; mainImageUrl: string | null;
+    }>
+  > {
+    const cats = await this.dataSource.getRepository(ServiceCategory).find({
+      where: { tenantId, active: true },
+      order: { name: 'ASC' },
+      select: { id: true, name: true, description: true, vehicleType: true, iconUrl: true, mainImageUrl: true },
+    });
+    return cats.map((c) => ({
+      id: c.id,
+      name: c.name,
+      description: c.description ?? null,
+      vehicleType: c.vehicleType,
+      iconUrl: c.iconUrl ?? null,
+      mainImageUrl: c.mainImageUrl ?? null,
+    }));
   }
 
   // Etapa 05 — Serviços Personalizados (Pet Friendly, Cadeirinha, Ar
@@ -122,7 +141,14 @@ export class DriverRegistrationService {
   }
 
   async listBillingModalities(tenantId: string): Promise<{ flags: Record<string, boolean>; plans: DriverBillingPlan[] }> {
-    const plans = await this.dataSource.getRepository(DriverBillingPlan).find({ where: { tenantId, active: true } });
+    // Etapa 09 — TODAS as modalidades que a franquia configurou (Assinatura /
+    // Diária / Híbrido / Porcentagem), pro motorista escolher qual vai seguir.
+    // O flag `active` do plano só marca o "Plano Principal" da franquia (default
+    // do cálculo de comissão quando o motorista não tem plano próprio) — não é
+    // filtro de exibição aqui, senão só a Assinatura Principal apareceria.
+    const plans = await this.dataSource
+      .getRepository(DriverBillingPlan)
+      .find({ where: { tenantId }, order: { createdAt: 'ASC' } });
     const has = (t: BillingType) => plans.some((p) => p.billingType === t);
     return {
       flags: {
@@ -159,6 +185,14 @@ export class DriverRegistrationService {
       if (await motoristaRepo.findOne({ where: { cpf: dto.cpf.replace(/\D/g, '') } })) {
         throw new ConflictException('CPF já cadastrado');
       }
+      // V-09 (hardening Veículos): identidade veicular única — o cadastro
+      // administrativo (VeiculosService) já checava placa; o autocadastro não
+      // checava nada, permitindo "clonar" um veículo já aprovado (inclusive de
+      // outra franquia). O wizard só coleta placa (renavam/chassi não estão no
+      // RegisterDriverVehicleDto), então só a placa é verificável aqui.
+      if (await veiculoRepo.findOne({ where: { placa: dto.vehicle.placa } })) {
+        throw new ConflictException('Placa já cadastrada em outro veículo');
+      }
 
       // Cidade/estado: prioriza o que a Etapa de Endereço colheu (CEP real do
       // motorista, pode ser de outra cidade dentro da mesma operação);
@@ -167,13 +201,19 @@ export class DriverRegistrationService {
       // — mesmo fallback de PassengerRegistrationService.register(). Sem
       // isso, motorista.city ficava sempre NULL e a coluna "Cidade" da
       // Listagem no Painel Master nunca preenchia, mesmo o cadastro sendo real.
-      const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId } });
-      if (!tenant) throw new NotFoundException('Operação inválida');
+      // M-15: só autocadastra em operação ATIVA (mesma regra de getTenantById,
+      // que a listagem pública de localização já aplica) — antes um payload
+      // manipulado apontava pra tenant PENDENTE/suspenso/arquivado.
+      const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId, status: TenantStatus.ATIVO } });
+      if (!tenant) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
 
       const categoria = await categoriaRepo.findOne({ where: { id: dto.vehicle.serviceCategoryId, tenantId: dto.tenantId } });
       if (!categoria) throw new NotFoundException('Categoria de veículo inválida para esta operação');
 
-      const plano = await planoRepo.findOne({ where: { id: dto.billingPlanId, tenantId: dto.tenantId, active: true } });
+      // Qualquer modalidade configurada pela franquia serve — não só o "Plano
+      // Principal" (`active`). A escolha do motorista é gravada em
+      // `motorista.billingPlanId` e é ela que rege a comissão das corridas dele.
+      const plano = await planoRepo.findOne({ where: { id: dto.billingPlanId, tenantId: dto.tenantId } });
       if (!plano) throw new NotFoundException('Modalidade operacional inválida para esta operação');
 
       const contrato = await contratoRepo.findOne({ where: { id: dto.contractId, tenantId: dto.tenantId } });
@@ -270,7 +310,14 @@ export class DriverRegistrationService {
           cor: dto.vehicle.cor,
           categoria: VEHICLE_TYPE_TO_CATEGORIA[categoria.vehicleType] ?? VeiculoCategoria.ECONOMICO,
           serviceCategoryId: categoria.id,
-          status: VeiculoStatus.ATIVO,
+          // TD-M17 (Remediação Go-Live): veículo do autocadastro NÃO nasce ATIVO.
+          // O wizard público só coleta placa/marca/modelo/ano/cor — sem CRLV,
+          // seguro nem vistoria. Nasce INATIVO; a franquia ativa explicitamente
+          // (PATCH /veiculos/:id/activate) depois de conferir os documentos.
+          // Enquanto o veículo não estiver ATIVO, assertDriverEligibility
+          // ("≥1 veículo ativo") impede a ativação do motorista — que fica
+          // PENDENTE e portanto não fica online nem aceita corridas.
+          status: VeiculoStatus.INATIVO,
         }),
       );
 

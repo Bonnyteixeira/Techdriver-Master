@@ -53,6 +53,35 @@ describe('CorporateService — isolamento multi-tenant (RN-QA-009)', () => {
     expect(mockCompanyRepo.save).not.toHaveBeenCalled();
   });
 
+  describe('TD-A07 — listagens GET são fail-closed e escopadas', () => {
+    const makeQB = () => {
+      const qb: any = {};
+      ['where', 'orderBy'].forEach((m) => (qb[m] = jest.fn().mockReturnValue(qb)));
+      qb.getMany = jest.fn().mockResolvedValue([]);
+      return qb;
+    };
+
+    it('listCompanies de franquia A trava no próprio tenant, ignorando ?tenantId=B', async () => {
+      const qb = makeQB();
+      (mockCompanyRepo as any).createQueryBuilder = jest.fn().mockReturnValue(qb);
+      await service.listCompanies(franquiaA as any, 'tenant-B');
+      expect(qb.where).toHaveBeenCalledWith('c.tenant_id = :tenantId', { tenantId: 'tenant-A' });
+    });
+
+    it('listCompanies de franquia SEM tenant no token é negada (fail-closed)', async () => {
+      await expect(
+        service.listCompanies({ sub: 'x', role: Role.FRANCHISEE, tenantId: null } as any),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('listCompanies de Matriz sem ?tenantId enxerga a rede inteira', async () => {
+      const qb = makeQB();
+      (mockCompanyRepo as any).createQueryBuilder = jest.fn().mockReturnValue(qb);
+      await service.listCompanies(matriz as any);
+      expect(qb.where).not.toHaveBeenCalled();
+    });
+  });
+
   it('createCompany permite criação no próprio tenant', async () => {
     mockCompanyRepo.save.mockResolvedValue({ id: 'c1', tenantId: 'tenant-A' });
     await expect(service.createCompany('tenant-A', {}, franquiaA)).resolves.toBeDefined();

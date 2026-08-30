@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEnum, IsNumber, IsUUID, IsArray, ValidateNested } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsNumber, IsUUID, IsArray, ValidateNested, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PagamentoMetodo } from '../entities/corrida.entity';
@@ -91,14 +91,16 @@ export class CreateCorridaDto {
   @IsString()
   observacaoPassageiro?: string;
 
-  // Só grava o código validado (POST /cupons/validar chamado antes, na tela
-  // de Solicitar Corrida) — NÃO aplica desconto automaticamente aqui nem em
-  // finalizar(). Gap real conhecido: falta ligar isto ao valor final
-  // cobrado + CuponsService.incrementarUso(), deixado explicitamente pra
-  // uma próxima passada (mexer em finalizar() sem poder testar o ciclo
-  // completo de corrida ao vivo é risco alto demais pra fazer às cegas).
+  // Código do cupom (opcional — POST /cupons/validar já foi chamado antes, na
+  // tela de Solicitar Corrida, só pra pré-visualização). Validado de verdade
+  // aqui em CorridasService.create() contra o tenant/categoria da corrida —
+  // código inválido/expirado/de outra franquia rejeita a criação com 400. O
+  // desconto em si só é calculado e CONSUMIDO no fechamento (finalizar()),
+  // atomicamente, via CuponsService.registrarUsoAtomico — nunca na criação
+  // (a corrida pode ser cancelada antes, e um uso consumido não se devolve).
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(30)
   cupomCodigo?: string;
 }

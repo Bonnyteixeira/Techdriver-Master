@@ -38,26 +38,37 @@ describe('DriverDocumentsService', () => {
     mockMotoristas.findOne.mockResolvedValue({ id: 'm1', name: 'João', tenantId: 'tenant-1', status: MotoristaSatus.EM_ANALISE, userId: null });
   });
 
+  const requester = { sub: 'u1', role: 'TENANT_ADMIN', tenantId: 'tenant-1' } as any;
+
   it('create() resolve tenantId a partir do motorista e audita', async () => {
     mockMotoristas.findOne.mockResolvedValue({ id: 'm1', tenantId: 'tenant-1', name: 'João' });
-    mockTipos.findOne.mockResolvedValue({ id: 't1', nome: 'CNH' });
+    mockTipos.findOne.mockResolvedValue({ id: 't1', nome: 'CNH', tenantId: 'tenant-1' });
     const dto = { motoristaId: 'm1', tipoDocumentoId: 't1' } as any;
     mockRepo.create.mockReturnValue({ ...dto, tenantId: 'tenant-1', status: DriverDocumentStatus.PENDENTE });
     mockRepo.save.mockResolvedValue({ id: 'doc-1', ...dto, tenantId: 'tenant-1', status: DriverDocumentStatus.PENDENTE });
 
-    const result = await service.create(dto, 'u1');
+    const result = await service.create(dto, requester);
 
+    expect(mockMotoristas.findOne).toHaveBeenCalledWith('m1', requester); // M-14: valida tenant
     expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-1', status: DriverDocumentStatus.PENDENTE }));
     expect(mockAuditLogs.log).toHaveBeenCalled();
     expect(result.id).toBe('doc-1');
   });
 
+  it('create() rejeita tipo de documento de outro tenant', async () => {
+    mockMotoristas.findOne.mockResolvedValue({ id: 'm1', tenantId: 'tenant-1', name: 'João' });
+    mockTipos.findOne.mockResolvedValue({ id: 't9', nome: 'CNH', tenantId: 'tenant-OUTRO' });
+    await expect(service.create({ motoristaId: 'm1', tipoDocumentoId: 't9' } as any, requester)).rejects.toThrow();
+    expect(mockRepo.save).not.toHaveBeenCalled();
+  });
+
   it('decidir() aprova documento e audita com o motivo', async () => {
     mockRepo.findOne.mockResolvedValue({ id: 'doc-1', tenantId: 'tenant-1', motoristaId: 'm1' });
-    mockMotoristas.findOne.mockResolvedValue({ id: 'm1', name: 'João' });
+    mockMotoristas.findOne.mockResolvedValue({ id: 'm1', name: 'João', tenantId: 'tenant-1' });
 
-    await service.decidir('doc-1', 'APROVADO', undefined, 'u1');
+    await service.decidir('doc-1', 'APROVADO', undefined, requester);
 
+    expect(mockMotoristas.findOne).toHaveBeenCalledWith('m1', requester); // M-14
     expect(mockRepo.update).toHaveBeenCalledWith('doc-1', { status: 'APROVADO', motivoReprovacao: null });
     expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'APROVACAO' }));
   });
@@ -69,9 +80,9 @@ describe('DriverDocumentsService', () => {
 
   it('solicitarReenvio() reprova com mensagem padrão', async () => {
     mockRepo.findOne.mockResolvedValue({ id: 'doc-1', tenantId: 'tenant-1', motoristaId: 'm1' });
-    mockMotoristas.findOne.mockResolvedValue({ id: 'm1', name: 'João' });
+    mockMotoristas.findOne.mockResolvedValue({ id: 'm1', name: 'João', tenantId: 'tenant-1' });
 
-    await service.solicitarReenvio('doc-1', 'u1');
+    await service.solicitarReenvio('doc-1', requester);
 
     expect(mockRepo.update).toHaveBeenCalledWith('doc-1', { status: 'REPROVADO', motivoReprovacao: 'Reenvio solicitado — verifique a legibilidade do arquivo.' });
   });
