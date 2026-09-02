@@ -4,7 +4,9 @@ import { Repository } from 'typeorm';
 import { hashPassword } from '../common/utils/password.util';
 import { ConfigService } from '@nestjs/config';
 import { AccountingFirm, AccountingFirmStatusAcesso } from './entities/accounting-firm.entity';
-import { AccountingUser } from './entities/accounting-user.entity';
+import { AccountingUser, AccountingUserStatus } from './entities/accounting-user.entity';
+import { AccountingFirmTenant, AccountingFirmTenantStatus } from './entities/accounting-firm-tenant.entity';
+import { AccountingUserGrant } from './entities/accounting-user-grant.entity';
 import { AccountingDocument } from './entities/accounting-document.entity';
 import { FiscalObligation } from './entities/fiscal-obligation.entity';
 import { PayrollEntry } from './entities/payroll-entry.entity';
@@ -77,6 +79,8 @@ export class AccountingService {
   constructor(
     @InjectRepository(AccountingFirm) private readonly firmRepo: Repository<AccountingFirm>,
     @InjectRepository(AccountingUser) private readonly accUserRepo: Repository<AccountingUser>,
+    @InjectRepository(AccountingFirmTenant) private readonly firmTenantRepo: Repository<AccountingFirmTenant>,
+    @InjectRepository(AccountingUserGrant) private readonly grantRepo: Repository<AccountingUserGrant>,
     @InjectRepository(AccountingDocument) private readonly docRepo: Repository<AccountingDocument>,
     @InjectRepository(FiscalObligation) private readonly obligationRepo: Repository<FiscalObligation>,
     @InjectRepository(PayrollEntry) private readonly payrollRepo: Repository<PayrollEntry>,
@@ -101,226 +105,268 @@ export class AccountingService {
 
   /* ─── Escritórios Contábeis ──────────────────────────────────────────── */
 
-  async listFirms(tenantId?: string): Promise<AccountingFirm[]> {
-    const q = this.firmRepo.createQueryBuilder('e').orderBy('e.nome_fantasia', 'ASC');
-    if (tenantId) q.where('e.tenant_id = :tenantId', { tenantId });
-    return q.getMany();
+  // GATE 7.1 — a franquia vê os escritórios COM OS QUAIS TEM RELAÇÃO (join),
+  // com o status/permissões DA RELAÇÃO (não do escritório global).
+  async listFirms(tenantId?: string): Promise<Array<AccountingFirm & { relacaoStatus?: string; relacaoPermissoes?: unknown }>> {
+    if (!tenantId) {
+      return this.firmRepo.createQueryBuilder('e').orderBy('e.nome_fantasia', 'ASC').getMany() as never;
+    }
+    const rows = await this.firmRepo.createQueryBuilder('e')
+      .innerJoin(AccountingFirmTenant, 'rel', 'rel.accounting_firm_id = e.id AND rel.tenant_id = :t', { t: tenantId })
+      .addSelect('rel.status', 'rel_status').addSelect('rel.permissoes', 'rel_permissoes')
+      .orderBy('e.nome_fantasia', 'ASC').getRawAndEntities();
+    return rows.entities.map((e, i) => Object.assign(e, {
+      relacaoStatus: rows.raw[i]?.rel_status, relacaoPermissoes: rows.raw[i]?.rel_permissoes,
+    }));
   }
 
-  // requester opcional: chamado internamente por update/remove/bloquear/etc. sem
-  // requester (a checagem de tenant já é feita por eles logo em seguida, sobre o
-  // mesmo registro) — só a rota pública GET /escritorios/:id passa requester aqui.
   async getFirm(id: string, requester?: RequestingUser): Promise<AccountingFirm> {
     const firm = await this.firmRepo.findOne({ where: { id } });
     if (!firm) throw new NotFoundException('Escritório contábil não encontrado');
-    if (requester) assertTenantAccess(firm.tenantId, requester);
+    // GATE 7.1 — franquia só vê o escritório se tiver relação com ele.
+    if (requester && !MASTER_ROLES.includes(requester.role)) {
+      const rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: id, tenantId: requester.tenantId ?? undefined } });
+      if (!rel) throw new ForbiddenException('Acesso negado a recurso de outro tenant');
+    }
     return firm;
   }
 
+  // GATE 7.1 — "cadastrar escritório" pela franquia:
+  //  1. escritório é entidade GLOBAL identificada por CNPJ — se já existir,
+  //     REUSA (não duplica). tenant_id da firm = quem cadastrou primeiro.
+  //  2. cria a RELAÇÃO (accounting_firm_tenants) desta franquia com o escritório,
+  //     com status/permissões próprios.
+  //  3. se possuiAcesso: usuário do escritório (accounting_users) com login
+  //     próprio (users.role = CONTADOR) — reusa se o e-mail já for de um usuário
+  //     do mesmo escritório; + grant (accounting_user_grants) para esta franquia.
   async createFirm(tenantId: string | null, dto: CreateAccountingFirmDto, actingUserId?: string): Promise<{ firm: AccountingFirm; senhaGerada?: string }> {
-    let userId: string | null = null;
-    let statusAcesso = AccountingFirmStatusAcesso.INATIVO;
-    let senhaGerada: string | undefined;
+    if (!tenantId) throw new BadRequestException('É preciso o contexto da franquia para vincular um escritório.');
+    const cnpj = (dto.cnpj ?? '').replace(/\D/g, '');
+    if (!cnpj) throw new BadRequestException('CNPJ do escritório é obrigatório.');
 
-    if (dto.possuiAcesso) {
-      if (!dto.emailAcesso || !dto.login || !dto.perfilAcesso) {
+    let firm = await this.firmRepo.createQueryBuilder('f')
+      .where(`regexp_replace(f.cnpj, '\\D', '', 'g') = :cnpj`, { cnpj }).getOne();
+    const { senhaManual: _s, permissoes: permsDto, possuiAcesso, emailAcesso, login, perfilAcesso, ...campos } = dto;
+
+    if (!firm) {
+      firm = await this.firmRepo.save(this.firmRepo.create({ ...campos, cnpj, tenantId, userId: null } as unknown as Partial<AccountingFirm>));
+      await this.audit(tenantId, actingUserId, 'CONTAB_ESCRITORIO_CRIACAO', firm.id);
+    }
+
+    // relação franquia ↔ escritório (uma por franquia)
+    let rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: firm.id, tenantId } });
+    if (!rel) {
+      rel = await this.firmTenantRepo.save(this.firmTenantRepo.create({
+        accountingFirmId: firm.id, tenantId, status: AccountingFirmTenantStatus.ATIVO,
+        permissoes: permsDto ?? {}, convidadoEm: new Date(), ativoEm: new Date(),
+      }));
+      await this.audit(tenantId, actingUserId, 'CONTAB_RELACAO_CRIADA', rel.id);
+    } else {
+      await this.firmTenantRepo.update(rel.id, {
+        status: AccountingFirmTenantStatus.ATIVO, revogadoEm: null, ativoEm: new Date(),
+        ...(permsDto ? { permissoes: permsDto } : {}),
+      });
+    }
+
+    let senhaGerada: string | undefined;
+    if (possuiAcesso) {
+      if (!emailAcesso || !login || !perfilAcesso) {
         throw new BadRequestException('E-mail de acesso, login e perfil de acesso são obrigatórios quando o escritório possui acesso ao sistema.');
       }
-      const role = resolveRole(dto.perfilAcesso);
-      senhaGerada = dto.senhaManual?.trim() || gerarSenhaTemporaria();
-      const user = await this.usersService.create({
-        name: dto.nomeFantasia,
-        email: dto.emailAcesso,
-        password: senhaGerada,
-        role,
-        tenantId: tenantId ?? undefined,
-        permissoes: paraPermissoesUser(dto.permissoes),
-      });
-      userId = user.id;
-      statusAcesso = AccountingFirmStatusAcesso.CONVITE_ENVIADO;
-      await this.enviarCredenciais(dto.emailAcesso, dto.nomeFantasia, dto.login, senhaGerada);
-    }
+      resolveRole(perfilAcesso); // valida o perfil; o papel é sempre CONTADOR
 
-    const { senhaManual: _senhaManual, ...campos } = dto;
-    const novo = await this.firmRepo.save(this.firmRepo.create({ ...campos, tenantId, userId, statusAcesso } as unknown as Partial<AccountingFirm>));
-    await this.audit(tenantId, actingUserId, 'CONTAB_ESCRITORIO_CRIACAO', novo.id);
-    if (userId) await this.audit(tenantId, actingUserId, 'CONTAB_ESCRITORIO_ACESSO_CRIADO', novo.id);
-
-    return { firm: novo, senhaGerada };
-  }
-
-  async updateFirm(id: string, dto: UpdateAccountingFirmDto, requester: RequestingUser): Promise<{ firm: AccountingFirm; senhaGerada?: string }> {
-    const atual = await this.getFirm(id);
-    assertTenantAccess(atual.tenantId, requester);
-    const actingUserId = requester.sub;
-    const permissoesAlteradas = dto.permissoes !== undefined && JSON.stringify(dto.permissoes) !== JSON.stringify(atual.permissoes);
-
-    let userId = atual.userId;
-    let statusAcesso = atual.statusAcesso;
-    let senhaGerada: string | undefined;
-
-    if (dto.possuiAcesso && !atual.userId) {
-      const emailAcesso = dto.emailAcesso;
-      const login = dto.login;
-      const perfilAcesso = dto.perfilAcesso;
-      if (!emailAcesso || !login || !perfilAcesso) {
-        throw new BadRequestException('E-mail de acesso, login e perfil de acesso são obrigatórios para conceder acesso ao sistema.');
+      let accUser = await this.accUserRepo.findOne({ where: { escritorioId: firm.id, email: emailAcesso } });
+      if (!accUser) {
+        senhaGerada = _s?.trim() || gerarSenhaTemporaria();
+        const loginUser = await this.usersService.create({
+          name: dto.nomeFantasia, email: emailAcesso, password: senhaGerada,
+          role: Role.CONTADOR, tenantId: undefined, // CONTADOR não é escopado a tenant — o acesso vem dos grants
+        });
+        accUser = await this.accUserRepo.save(this.accUserRepo.create({
+          escritorioId: firm.id, tenantId: null, nome: dto.nomeFantasia, cargo: perfilAcesso,
+          email: emailAcesso, status: AccountingUserStatus.ATIVO, userId: loginUser.id,
+        }));
+        await this.enviarCredenciais(emailAcesso, dto.nomeFantasia, login, senhaGerada);
+        await this.audit(tenantId, actingUserId, 'CONTAB_ESCRITORIO_ACESSO_CRIADO', accUser.id);
       }
-      const role = resolveRole(perfilAcesso);
-      senhaGerada = gerarSenhaTemporaria();
-      const user = await this.usersService.create({
-        name: dto.nomeFantasia ?? atual.nomeFantasia,
-        email: emailAcesso,
-        password: senhaGerada,
-        role,
-        tenantId: atual.tenantId ?? undefined,
-        permissoes: paraPermissoesUser(dto.permissoes ?? atual.permissoes),
-      });
-      userId = user.id;
-      statusAcesso = AccountingFirmStatusAcesso.CONVITE_ENVIADO;
-      await this.enviarCredenciais(emailAcesso, dto.nomeFantasia ?? atual.nomeFantasia, login, senhaGerada);
-    } else if (dto.possuiAcesso === false && atual.userId) {
-      await this.usersService.update(atual.userId, { status: UserStatus.INATIVO });
-      statusAcesso = AccountingFirmStatusAcesso.INATIVO;
-    } else if (atual.userId && permissoesAlteradas) {
-      await this.usersService.update(atual.userId, { permissoes: paraPermissoesUser(dto.permissoes) });
+
+      // grant do usuário para ESTA franquia
+      const existingGrant = await this.grantRepo.findOne({ where: { accountingUserId: accUser.id, tenantId } });
+      if (!existingGrant) {
+        await this.grantRepo.save(this.grantRepo.create({ accountingUserId: accUser.id, tenantId, permissoes: permsDto ?? {} }));
+      } else if (permsDto) {
+        await this.grantRepo.update(existingGrant.id, { permissoes: permsDto });
+      }
+      await this.audit(tenantId, actingUserId, 'CONTAB_GRANT_CONCEDIDO', accUser.id);
     }
 
-    await this.firmRepo.update(id, { ...dto, userId, statusAcesso } as unknown as Partial<AccountingFirm>);
-    await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_EDICAO', id);
-    if (permissoesAlteradas) await this.audit(atual.tenantId, actingUserId, 'CONTAB_ESCRITORIO_PERMISSOES_EDITADAS', id);
-
-    return { firm: await this.getFirm(id), senhaGerada };
+    return { firm: await this.getFirm(firm.id), senhaGerada };
   }
 
-  // GATE 7 (CTB-003) — "excluir" o escritório é REVOGAÇÃO, não DELETE físico:
-  //  - o login vinculado é DESATIVADO na hora (o jwt.strategy revalida status
-  //    por request → o token existente para de funcionar na próxima chamada);
-  //  - a linha do escritório vira status=REVOGADO (preserva histórico/auditoria);
-  //  - o hard delete só é permitido se NUNCA houve acesso concedido e não há
-  //    documentos/obrigações/folha vinculados.
+  // GATE 7.1 — lifecycle da RELAÇÃO (por franquia). Revogar uma franquia não
+  // toca as outras nem o escritório global.
+  async mudarStatusRelacao(firmId: string, tenantId: string, novo: AccountingFirmTenantStatus, requester: RequestingUser): Promise<AccountingFirmTenant> {
+    assertTenantAccess(tenantId, requester);
+    const rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: firmId, tenantId } });
+    if (!rel) throw new NotFoundException('Relação franquia ↔ escritório não encontrada');
+    const patch: Partial<AccountingFirmTenant> = { status: novo };
+    if (novo === AccountingFirmTenantStatus.REVOGADO) patch.revogadoEm = new Date();
+    if (novo === AccountingFirmTenantStatus.ATIVO) { patch.ativoEm = new Date(); patch.revogadoEm = null; }
+    await this.firmTenantRepo.update(rel.id, patch);
+    await this.audit(tenantId, requester.sub, `CONTAB_RELACAO_${novo}`, rel.id);
+    return this.firmTenantRepo.findOne({ where: { id: rel.id } }) as Promise<AccountingFirmTenant>;
+  }
+
+  // GATE 7.1 — editar o escritório pela franquia: dados cadastrais no escritório
+  // GLOBAL (compartilhado — só campos neutros); `permissoes` vai para a RELAÇÃO
+  // desta franquia, não para o escritório nem para o User. Login não é mais
+  // provisionado aqui (é no createFirm / endpoint dedicado de usuário).
+  async updateFirm(id: string, dto: UpdateAccountingFirmDto, requester: RequestingUser): Promise<{ firm: AccountingFirm; senhaGerada?: string }> {
+    const atual = await this.getFirm(id, requester); // já valida relação
+    const rel = requester.tenantId
+      ? await this.firmTenantRepo.findOne({ where: { accountingFirmId: id, tenantId: requester.tenantId } })
+      : null;
+
+    const { permissoes, possuiAcesso: _pa, emailAcesso: _ea, login: _lg, perfilAcesso: _pf, ...cadastrais } = dto;
+
+    if (Object.keys(cadastrais).length) {
+      await this.firmRepo.update(id, cadastrais as unknown as Partial<AccountingFirm>);
+    }
+    if (permissoes !== undefined && rel) {
+      await this.firmTenantRepo.update(rel.id, { permissoes });
+      await this.audit(requester.tenantId ?? null, requester.sub, 'CONTAB_RELACAO_PERMISSOES_EDITADAS', rel.id);
+    }
+    await this.audit(requester.tenantId ?? null, requester.sub, 'CONTAB_ESCRITORIO_EDICAO', id);
+    return { firm: await this.getFirm(id), senhaGerada: undefined };
+  }
+
+  // GATE 7.1 — grant de UM usuário do escritório para UMA franquia (permissões
+  // por relação). Substitui "permissao global do usuário".
+  async definirGrant(accountingUserId: string, tenantId: string, permissoes: Record<string, Record<string, boolean>>, requester: RequestingUser): Promise<AccountingUserGrant> {
+    assertTenantAccess(tenantId, requester);
+    const accUser = await this.accUserRepo.findOne({ where: { id: accountingUserId } });
+    if (!accUser) throw new NotFoundException('Usuário do escritório não encontrado');
+    const rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: accUser.escritorioId, tenantId } });
+    if (!rel) throw new ForbiddenException('O escritório desse usuário não está vinculado a esta franquia.');
+    const existing = await this.grantRepo.findOne({ where: { accountingUserId, tenantId } });
+    const saved = existing
+      ? (await this.grantRepo.update(existing.id, { permissoes }), await this.grantRepo.findOne({ where: { id: existing.id } }))
+      : await this.grantRepo.save(this.grantRepo.create({ accountingUserId, tenantId, permissoes }));
+    await this.audit(tenantId, requester.sub, 'CONTAB_GRANT_DEFINIDO', accountingUserId);
+    return saved as AccountingUserGrant;
+  }
+
+  async revogarGrant(accountingUserId: string, tenantId: string, requester: RequestingUser): Promise<void> {
+    assertTenantAccess(tenantId, requester);
+    await this.grantRepo.delete({ accountingUserId, tenantId });
+    await this.audit(tenantId, requester.sub, 'CONTAB_GRANT_REVOGADO', accountingUserId);
+  }
+
+  // GATE 7.1 — "excluir" o escritório pela franquia = REVOGAR A RELAÇÃO desta
+  // franquia. O escritório global e as relações das OUTRAS franquias ficam
+  // intactos. O hard delete da firm só quando não sobra nenhuma relação
+  // (limpeza), e só p/ papel de Matriz.
   async removeFirm(id: string, requester: RequestingUser): Promise<void> {
-    const atual = await this.getFirm(id);
-    assertTenantAccess(atual.tenantId, requester);
+    const firm = await this.firmRepo.findOne({ where: { id } });
+    if (!firm) throw new NotFoundException('Escritório contábil não encontrado');
+    const tenantId = requester.tenantId ?? null;
 
-    if (atual.userId) {
-      await this.usersService.update(atual.userId, { status: UserStatus.INATIVO });
+    if (tenantId) {
+      await this.mudarStatusRelacao(id, tenantId, AccountingFirmTenantStatus.REVOGADO, requester);
     }
-
-    const [docs, obrigs, folha, users] = await Promise.all([
-      this.docRepo.count({ where: { tenantId: atual.tenantId } }),
-      this.obligationRepo.count({ where: { tenantId: atual.tenantId } }),
-      this.payrollRepo.count({ where: { tenantId: atual.tenantId } }),
-      this.accUserRepo.count({ where: { escritorioId: id } }),
-    ]);
-    const temHistorico = atual.userId || docs > 0 || obrigs > 0 || folha > 0 || users > 0;
-
-    if (temHistorico) {
-      await this.firmRepo.update(id, {
-        status: 'REVOGADO' as any,
-        statusAcesso: AccountingFirmStatusAcesso.INATIVO,
-      });
-      await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_REVOGADO', id);
-    } else {
-      await this.firmRepo.delete(id);
-      await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_EXCLUSAO', id);
-    }
-  }
-
-  async ativarFirm(id: string, requester: RequestingUser): Promise<AccountingFirm> {
-    const atual = await this.getFirm(id);
-    assertTenantAccess(atual.tenantId, requester);
-    if (atual.status === ('REVOGADO' as any)) {
-      throw new BadRequestException('Vínculo revogado — cadastre um novo escritório para restabelecer o acesso.');
-    }
-    // GATE 7 — reativar o escritório reativa o login SÓ se ele não estava
-    // explicitamente bloqueado (bloqueio é ação separada, via /bloquear).
-    if (atual.userId && atual.statusAcesso !== AccountingFirmStatusAcesso.BLOQUEADO) {
-      await this.usersService.update(atual.userId, { status: UserStatus.ATIVO });
-      await this.firmRepo.update(id, { statusAcesso: AccountingFirmStatusAcesso.ATIVO });
-    }
-    await this.firmRepo.update(id, { status: 'ATIVO' as any });
-    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_ATIVACAO', id);
-    return this.getFirm(id);
-  }
-
-  async desativarFirm(id: string, requester: RequestingUser): Promise<AccountingFirm> {
-    const atual = await this.getFirm(id);
-    assertTenantAccess(atual.tenantId, requester);
-    // GATE 7 (CTB-004) — desativar o escritório TAMBÉM suspende o login. Antes,
-    // o User ficava ATIVO e o contador continuava entrando normalmente.
-    if (atual.userId) {
-      await this.usersService.update(atual.userId, { status: UserStatus.INATIVO });
-    }
-    await this.firmRepo.update(id, {
-      status: 'INATIVO' as any,
-      statusAcesso: AccountingFirmStatusAcesso.INATIVO,
+    const restantes = await this.firmTenantRepo.count({
+      where: { accountingFirmId: id },
     });
-    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_DESATIVACAO', id);
-    return this.getFirm(id);
+    const ativasOuSuspensas = await this.firmTenantRepo
+      .createQueryBuilder('r').where('r.accounting_firm_id = :id', { id })
+      .andWhere("r.status IN ('ATIVO','SUSPENSO')").getCount();
+
+    if (MASTER_ROLES.includes(requester.role) && ativasOuSuspensas === 0 && restantes <= 1) {
+      await this.firmRepo.delete(id);
+      await this.audit(tenantId, requester.sub, 'CONTAB_ESCRITORIO_EXCLUSAO', id);
+    }
   }
 
-  async bloquearAcesso(id: string, requester: RequestingUser): Promise<AccountingFirm> {
-    const atual = await this.getFirm(id);
-    assertTenantAccess(atual.tenantId, requester);
-    if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
-    await this.usersService.update(atual.userId, { status: UserStatus.BLOQUEADO });
-    await this.firmRepo.update(id, { statusAcesso: AccountingFirmStatusAcesso.BLOQUEADO });
-    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_ACESSO_BLOQUEADO', id);
-    return this.getFirm(id);
+  async ativarFirm(id: string, requester: RequestingUser): Promise<AccountingFirmTenant> {
+    if (!requester.tenantId) throw new BadRequestException('Contexto de franquia obrigatório.');
+    return this.mudarStatusRelacao(id, requester.tenantId, AccountingFirmTenantStatus.ATIVO, requester);
   }
 
-  async desbloquearAcesso(id: string, requester: RequestingUser): Promise<AccountingFirm> {
-    const atual = await this.getFirm(id);
-    assertTenantAccess(atual.tenantId, requester);
-    if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
-    await this.usersService.update(atual.userId, { status: UserStatus.ATIVO });
-    await this.firmRepo.update(id, { statusAcesso: AccountingFirmStatusAcesso.ATIVO });
-    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_ACESSO_DESBLOQUEADO', id);
-    return this.getFirm(id);
+  // GATE 7.1 — desativar pela franquia = SUSPENDER a relação desta franquia
+  // (as outras franquias do escritório continuam). Suspender ≠ revogar.
+  async desativarFirm(id: string, requester: RequestingUser): Promise<AccountingFirmTenant> {
+    if (!requester.tenantId) throw new BadRequestException('Contexto de franquia obrigatório.');
+    return this.mudarStatusRelacao(id, requester.tenantId, AccountingFirmTenantStatus.SUSPENSO, requester);
   }
 
-  async resetarSenha(id: string, requester: RequestingUser): Promise<{ firm: AccountingFirm; senhaGerada: string }> {
-    const atual = await this.getFirm(id);
-    assertTenantAccess(atual.tenantId, requester);
-    if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
+  // GATE 7.1 — bloquear/desbloquear atuam nos LOGINS do escritório com grant
+  // para a franquia do requester (não mais num único user na firm).
+  private async usersDoEscritorioNoTenant(firmId: string, tenantId: string): Promise<string[]> {
+    const rows = await this.accUserRepo.createQueryBuilder('u')
+      .innerJoin(AccountingUserGrant, 'g', 'g.accounting_user_id = u.id AND g.tenant_id = :t', { t: tenantId })
+      .where('u.escritorio_id = :f', { f: firmId })
+      .andWhere('u.user_id IS NOT NULL')
+      .select('u.user_id', 'userId').getRawMany();
+    return rows.map((r) => r.userId);
+  }
+
+  async bloquearAcesso(id: string, requester: RequestingUser): Promise<{ bloqueados: number }> {
+    assertTenantAccess(requester.tenantId ?? null, requester);
+    const ids = await this.usersDoEscritorioNoTenant(id, requester.tenantId as string);
+    for (const uid of ids) await this.usersService.update(uid, { status: UserStatus.BLOQUEADO });
+    await this.audit(requester.tenantId ?? null, requester.sub, 'CONTAB_ESCRITORIO_ACESSO_BLOQUEADO', id);
+    return { bloqueados: ids.length };
+  }
+
+  async desbloquearAcesso(id: string, requester: RequestingUser): Promise<{ desbloqueados: number }> {
+    assertTenantAccess(requester.tenantId ?? null, requester);
+    const ids = await this.usersDoEscritorioNoTenant(id, requester.tenantId as string);
+    for (const uid of ids) await this.usersService.update(uid, { status: UserStatus.ATIVO });
+    await this.audit(requester.tenantId ?? null, requester.sub, 'CONTAB_ESCRITORIO_ACESSO_DESBLOQUEADO', id);
+    return { desbloqueados: ids.length };
+  }
+
+  async resetarSenha(id: string, requester: RequestingUser): Promise<{ senhaGerada: string; usuarios: number }> {
+    assertTenantAccess(requester.tenantId ?? null, requester);
+    const ids = await this.usersDoEscritorioNoTenant(id, requester.tenantId as string);
+    if (!ids.length) throw new BadRequestException('Nenhum login de escritório para esta franquia.');
     const senha = gerarSenhaTemporaria();
     const hash = await hashPassword(senha);
-    await this.usersService.updatePasswordHash(atual.userId, hash);
-    await this.firmRepo.update(id, { statusAcesso: AccountingFirmStatusAcesso.AGUARDANDO_PRIMEIRO_ACESSO });
-    await this.enviarCredenciais(atual.emailAcesso ?? atual.emailPrincipal, atual.nomeFantasia, atual.login ?? '', senha);
-    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_SENHA_RESETADA', id);
-    return { firm: await this.getFirm(id), senhaGerada: senha };
+    for (const uid of ids) await this.usersService.updatePasswordHash(uid, hash);
+    await this.audit(requester.tenantId ?? null, requester.sub, 'CONTAB_ESCRITORIO_SENHA_RESETADA', id);
+    return { senhaGerada: senha, usuarios: ids.length };
   }
 
-  async reenviarCredenciais(id: string, requester: RequestingUser): Promise<{ firm: AccountingFirm; senhaGerada: string }> {
-    const atual = await this.getFirm(id);
-    assertTenantAccess(atual.tenantId, requester);
-    if (!atual.userId) throw new BadRequestException('Este escritório não possui acesso ao sistema.');
-    const senha = gerarSenhaTemporaria();
-    const hash = await hashPassword(senha);
-    await this.usersService.updatePasswordHash(atual.userId, hash);
-    await this.enviarCredenciais(atual.emailAcesso ?? atual.emailPrincipal, atual.nomeFantasia, atual.login ?? '', senha);
-    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_CREDENCIAIS_REENVIADAS', id);
-    return { firm: await this.getFirm(id), senhaGerada: senha };
+  async reenviarCredenciais(id: string, requester: RequestingUser): Promise<{ senhaGerada: string; usuarios: number }> {
+    return this.resetarSenha(id, requester);
+  }
+
+  // GATE 7.1 — a franquia só pode referenciar um escritório com o qual tem
+  // relação. `assertFirmRelacionada` substitui o antigo check por firm.tenantId.
+  private async assertFirmRelacionada(firmId: string, requester: RequestingUser): Promise<void> {
+    if (MASTER_ROLES.includes(requester.role)) return;
+    const rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: firmId, tenantId: requester.tenantId ?? undefined } });
+    if (!rel) throw new ForbiddenException('Seu escritório não está vinculado a esta franquia.');
   }
 
   /* ─── Usuários Contábeis ─────────────────────────────────────────────── */
 
   async listAccountingUsers(tenantId?: string): Promise<AccountingUser[]> {
-    const q = this.accUserRepo.createQueryBuilder('u').orderBy('u.nome', 'ASC');
-    if (tenantId) q.where('u.tenant_id = :tenantId', { tenantId });
-    return q.getMany();
+    // GATE 7.1 — os usuários da equipe do escritório relacionado a esta franquia
+    if (!tenantId) return this.accUserRepo.createQueryBuilder('u').orderBy('u.nome', 'ASC').getMany();
+    return this.accUserRepo.createQueryBuilder('u')
+      .innerJoin(AccountingFirmTenant, 'rel', 'rel.accounting_firm_id = u.escritorio_id AND rel.tenant_id = :t', { t: tenantId })
+      .orderBy('u.nome', 'ASC').getMany();
   }
 
   async createAccountingUser(tenantId: string | null, dto: CreateAccountingUserDto, actingUserId?: string): Promise<AccountingUser> {
-    // GATE 7 (CTB-007) — o escritório referenciado tem que existir E pertencer
-    // ao mesmo tenant. Sem isso, uma franquia podia criar um usuário contábil
-    // apontando para o escritório de OUTRA franquia (referência cross-tenant).
+    // GATE 7 (CTB-007) + 7.1 — o escritório referenciado tem que existir E ter
+    // relação com a franquia do requester (não mais firm.tenantId).
     const escritorio = await this.firmRepo.findOne({ where: { id: dto.escritorioId } });
     if (!escritorio) throw new NotFoundException('Escritório contábil não encontrado');
-    if ((escritorio.tenantId ?? null) !== (tenantId ?? null)) {
-      throw new ForbiddenException('O escritório informado pertence a outra operação.');
+    if (tenantId) {
+      const rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: dto.escritorioId, tenantId } });
+      if (!rel) throw new ForbiddenException('O escritório informado não está vinculado a esta franquia.');
     }
     const novo = await this.accUserRepo.save(this.accUserRepo.create({ ...dto, tenantId }));
     await this.audit(tenantId, actingUserId, 'CONTAB_USUARIO_CRIACAO', novo.id);
@@ -330,24 +376,22 @@ export class AccountingService {
   async updateAccountingUser(id: string, dto: UpdateAccountingUserDto, requester: RequestingUser): Promise<AccountingUser> {
     const atual = await this.accUserRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Usuário contábil não encontrado');
-    assertTenantAccess(atual.tenantId, requester);
-    if (dto.escritorioId && dto.escritorioId !== atual.escritorioId) {
-      const destino = await this.firmRepo.findOne({ where: { id: dto.escritorioId } });
-      if (!destino || (destino.tenantId ?? null) !== (atual.tenantId ?? null)) {
-        throw new ForbiddenException('O escritório de destino pertence a outra operação.');
-      }
-    }
-    await this.accUserRepo.update(id, dto);
-    await this.audit(atual.tenantId, requester.sub, 'CONTAB_USUARIO_EDICAO', id);
+    await this.assertFirmRelacionada(atual.escritorioId, requester);
+    const { escritorioId: _e, ...campos } = dto; // não deixa mover de escritório
+    await this.accUserRepo.update(id, campos);
+    await this.audit(requester.tenantId ?? null, requester.sub, 'CONTAB_USUARIO_EDICAO', id);
     return this.accUserRepo.findOne({ where: { id } }) as Promise<AccountingUser>;
   }
 
+  // GATE 7.1 (§29) — desativar o usuário do escritório: perde acesso a TODAS as
+  // franquias na hora (o login vira INATIVO; jwt.strategy revalida por request).
   async removeAccountingUser(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.accUserRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Usuário contábil não encontrado');
-    assertTenantAccess(atual.tenantId, requester);
-    await this.accUserRepo.delete(id);
-    await this.audit(atual.tenantId, requester.sub, 'CONTAB_USUARIO_EXCLUSAO', id);
+    await this.assertFirmRelacionada(atual.escritorioId, requester);
+    if (atual.userId) await this.usersService.update(atual.userId, { status: UserStatus.INATIVO });
+    await this.accUserRepo.update(id, { status: AccountingUserStatus.INATIVO });
+    await this.audit(requester.tenantId ?? null, requester.sub, 'CONTAB_USUARIO_EXCLUSAO', id);
   }
 
   /* ─── Documentos Contábeis ───────────────────────────────────────────── */

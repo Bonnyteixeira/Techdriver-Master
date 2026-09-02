@@ -36,6 +36,10 @@ async function status(method: string, path: string, token: string, body?: unknow
   const r = await fetch(`${API}${path}`, { method, headers: H(token), body: body ? JSON.stringify(body) : undefined });
   return r.status;
 }
+async function req(method: string, path: string, token: string, body?: unknown): Promise<{ status: number; body: any }> {
+  const r = await fetch(`${API}${path}`, { method, headers: H(token), body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
 
 async function main() {
   await AppDataSource.initialize();
@@ -103,7 +107,16 @@ async function main() {
     // ─── CTB-001 · o User criado tem role CONTADOR, não TENANT_ADMIN ──────
     const [urow] = await db.query(`SELECT role, tenant_id, status FROM users WHERE email = $1`, [contadorEmail]);
     results['CTB-001: login do escritório tem role=CONTADOR (não TENANT_ADMIN)'] = urow?.role === 'CONTADOR';
-    results['CTB-001: login do escritório escopado ao tenant da franquia'] = urow?.tenant_id === A;
+    // Gate 7.1 — modelo multi-franquia: o CONTADOR NÃO é escopado a tenant.
+    // O acesso vem da relação (accounting_firm_tenants) + grant (accounting_user_grants).
+    results['CTB-001 (7.1): login do escritório NÃO é escopado a tenant (tenant_id NULL)'] = urow?.tenant_id === null;
+    const [relRow] = await db.query(
+      `SELECT status FROM accounting_firm_tenants WHERE accounting_firm_id=$1 AND tenant_id=$2`, [firmA.id, A]);
+    results['CTB-001 (7.1): relação escritório↔franquia A criada com status ATIVO'] = relRow?.status === 'ATIVO';
+    const [grantRow] = await db.query(
+      `SELECT g.id FROM accounting_user_grants g JOIN accounting_users u ON u.id=g.accounting_user_id
+       WHERE u.email=$1 AND g.tenant_id=$2`, [contadorEmail, A]);
+    results['CTB-001 (7.1): grant do usuário do escritório na franquia A criado'] = !!grantRow?.id;
 
     const tokenContador = await login(contadorEmail, 'Contador!2026');
     results['setup: contador loga'] = !!tokenContador;
@@ -125,61 +138,89 @@ async function main() {
     ];
     let bloqueados = 0;
     for (const [m, p, desc] of foraDoModulo) {
-      const s = await status(m, p, tokenContador, m === 'POST' || m === 'PUT' ? {} : undefined);
-      const ok = s === 403 || s === 401;
+      const { status: s, body } = await req(m, p, tokenContador, m === 'POST' || m === 'PUT' ? {} : undefined);
+      // /corridas é @AllowAnyAuthenticated: nunca 403 por papel, mas o service
+      // faz fail-closed — CONTADOR sem tenant recebe 200 com lista VAZIA.
+      const listaVazia = s === 200 && Array.isArray(body?.data) && body.data.length === 0;
+      const ok = s === 403 || s === 401 || listaVazia;
       if (ok) bloqueados++;
-      else console.log(`   ⚠️  CONTADOR conseguiu ${m} ${p} (${desc}) → HTTP ${s}`);
+      else console.log(`   ⚠️  CONTADOR conseguiu ${m} ${p} (${desc}) → HTTP ${s} · itens=${JSON.stringify(body?.data)?.slice(0, 80)}`);
     }
-    results[`§27/§53: CONTADOR barrado em ${foraDoModulo.length}/${foraDoModulo.length} rotas fora do módulo`] = bloqueados === foraDoModulo.length;
+    results[`§27/§53: CONTADOR barrado (403/401) ou fail-closed vazio em ${foraDoModulo.length}/${foraDoModulo.length} rotas fora do módulo`] = bloqueados === foraDoModulo.length;
 
-    // ─── §9 · CONTADOR só LÊ dentro do módulo, não escreve nem configura ──
+    // ─── §9 (7.1) · CONTADOR NÃO acessa /accounting/* — é portal-only ─────
+    // O escritório de contabilidade só existe em /accounting/portal/*. As rotas
+    // /accounting/* são a API de GESTÃO da Matriz/Franquia sobre o escritório.
     const leEscritorios = await status('GET', '/accounting/escritorios', tokenContador);
     const leDocumentos = await status('GET', '/accounting/documentos', tokenContador);
     const leFolha = await status('GET', '/accounting/folha-pagamento', tokenContador);
-    results['§9: CONTADOR LÊ /accounting/escritorios, /documentos, /folha-pagamento (200)'] =
-      leEscritorios === 200 && leDocumentos === 200 && leFolha === 200;
+    results['§9 (7.1): CONTADOR 403 em GET /accounting/escritorios, /documentos, /folha-pagamento'] =
+      leEscritorios === 403 && leDocumentos === 403 && leFolha === 403;
 
     const escreveEscritorio = await status('POST', '/accounting/escritorios', tokenContador, { razaoSocial: 'x' });
     const escreveDoc = await status('POST', '/accounting/documentos', tokenContador, { nome: 'x' });
     const resetSenha = await status('POST', `/accounting/escritorios/${firmA.id}/resetar-senha`, tokenContador);
     const escreveFolha = await status('POST', '/accounting/folha-pagamento', tokenContador, { funcionarioId: randomUUID() });
-    results['§9: CONTADOR NÃO cria escritório / documento / folha, NÃO reseta senha (403)'] =
+    results['§9 (7.1): CONTADOR 403 em toda ESCRITA de /accounting/*'] =
       escreveEscritorio === 403 && escreveDoc === 403 && resetSenha === 403 && escreveFolha === 403;
 
-    // ─── §28 · cross-tenant — documento de B ─────────────────────────────
+    // ─── §10 (7.1) · CONTADOR entra no PORTAL (rota própria) ─────────────
+    const portalFranquias = await req('GET', '/accounting/portal/franquias', tokenContador);
+    results['§10 (7.1): CONTADOR acessa GET /accounting/portal/franquias (200) e vê a franquia A'] =
+      portalFranquias.status === 200 &&
+      (portalFranquias.body?.data ?? []).some((f: any) => f.tenantId === A);
+
+    // ─── §28 (7.1) · cross-tenant via PORTAL — documento de B ────────────
     const bDocId = randomUUID();
     await db.query(`INSERT INTO accounting_documents (id,tenant_id,nome,categoria,arquivo,tipo_arquivo,tamanho_bytes,autor,franquia_nome,status,created_at)
       VALUES ($1,$2,'segredo-de-B','fiscal','data:text/plain;base64,U0VDUkVU','txt',6,'admB','G7-B','ENVIADO',now())`, [bDocId, B]);
-    const verDocB = await status('GET', `/accounting/documentos/${bDocId}/download`, tokenContador);
-    results['§28: contador de A baixando documento de B → 403/404'] = verDocB === 403 || verDocB === 404;
-    // e a listagem do contador de A não traz o doc de B
-    const listA = await (await fetch(`${API}/accounting/documentos`, { headers: H(tokenContador) })).json() as any;
-    const vazouB = JSON.stringify(listA?.data ?? []).includes('segredo-de-B');
-    results['§28: listagem do contador de A NÃO contém documento de B'] = !vazouB;
+    // pedir doc de B declarando tenantId=B → sem relação com B → 403
+    const verDocBcomB = await status('GET', `/accounting/portal/documentos/${bDocId}/download?tenantId=${B}`, tokenContador);
+    results['§28 (7.1): baixar doc de B via portal (tenantId=B, sem relação) → 403'] = verDocBcomB === 403;
+    // pedir doc de B declarando tenantId=A (relação válida) → nunca entrega:
+    // 403 (grant deste escritório não tem documentos.download) ou 404 (doc não é de A).
+    const verDocBcomA = await status('GET', `/accounting/portal/documentos/${bDocId}/download?tenantId=${A}`, tokenContador);
+    results['§28 (7.1): doc de B pedido com tenantId=A → 403/404 (nunca entrega o binário)'] = verDocBcomA === 403 || verDocBcomA === 404;
+    // a listagem do portal na franquia A não traz o doc de B
+    const listA = await req('GET', `/accounting/portal/documentos?tenantId=${A}`, tokenContador);
+    const vazouB = JSON.stringify(listA.body?.data ?? []).includes('segredo-de-B');
+    results['§28 (7.1): listagem do portal (franquia A) NÃO contém documento de B'] = !vazouB;
     // e a listagem não traz o base64 (CTB-006)
-    const traiBase64 = JSON.stringify(listA?.data ?? []).includes('data:');
+    const traiBase64 = JSON.stringify(listA.body?.data ?? []).includes('data:');
     results['CTB-006: listagem de documentos NÃO devolve o binário base64'] = !traiBase64;
 
-    // ─── CTB-004 · desativar o escritório mata o acesso ─────────────────
-    await status('POST', `/accounting/escritorios/${firmA.id}/desativar`, tokenAdminA);
-    await new Promise((r) => setTimeout(r, 500));
-    const aposDesativar = await status('GET', '/accounting/escritorios', tokenContador);
-    results['CTB-004: após DESATIVAR, o token do contador para de funcionar (401)'] = aposDesativar === 401;
-    // reativar restabelece
-    await status('POST', `/accounting/escritorios/${firmA.id}/ativar`, tokenAdminA);
-    await new Promise((r) => setTimeout(r, 500));
-    const tokenContador2 = await login(contadorEmail, 'Contador!2026');
-    results['CTB-004: reativar restabelece o login'] = !!tokenContador2;
+    // ─── CTB-004 (7.1) · SUSPENDER a relação escritório↔A mata o portal ──
+    await status('POST', `/accounting/escritorios/${firmA.id}/franquia/suspender`, tokenAdminA, { tenantId: A });
+    await new Promise((r) => setTimeout(r, 300));
+    const [relSusp] = await db.query(
+      `SELECT status FROM accounting_firm_tenants WHERE accounting_firm_id=$1 AND tenant_id=$2`, [firmA.id, A]);
+    results['CTB-004 (7.1): POST franquia/suspender → relação A = SUSPENSO'] = relSusp?.status === 'SUSPENSO';
+    const portalAposSusp = await status('GET', `/accounting/portal/controladoria/dre?tenantId=${A}&ano=2026&mes=1`, tokenContador);
+    results['CTB-004 (7.1): portal da franquia A → 403 enquanto SUSPENSO'] = portalAposSusp === 403;
+    const [uStillA] = await db.query(`SELECT status FROM users WHERE email = $1`, [contadorEmail]);
+    results['CTB-004 (7.1): o login do CONTADOR continua ATIVO (suspender relação ≠ desativar usuário)'] = uStillA?.status === 'ATIVO';
+    // reativar a relação restabelece o portal
+    await status('POST', `/accounting/escritorios/${firmA.id}/ativar`, tokenAdminA, { tenantId: A });
+    await new Promise((r) => setTimeout(r, 300));
+    const portalAposReativar = await status('GET', `/accounting/portal/franquias`, tokenContador);
+    results['CTB-004 (7.1): reativar a relação restabelece o portal (200)'] = portalAposReativar === 200;
 
-    // ─── CTB-003 · "remover" o escritório = revogação + login morto ─────
-    await status('DELETE', `/accounting/escritorios/${firmA.id}`, tokenAdminA);
-    await new Promise((r) => setTimeout(r, 500));
-    const [frow] = await db.query(`SELECT status FROM accounting_firms WHERE id = $1`, [firmA.id]);
+    // ─── CTB-003 (7.1) · "remover" = revogar a relação; login sobrevive ──
+    await status('DELETE', `/accounting/escritorios/${firmA.id}`, tokenAdminA, { tenantId: A });
+    await new Promise((r) => setTimeout(r, 300));
+    const [relRev] = await db.query(
+      `SELECT status, revogado_em FROM accounting_firm_tenants WHERE accounting_firm_id=$1 AND tenant_id=$2`, [firmA.id, A]);
     const [urow2] = await db.query(`SELECT status FROM users WHERE email = $1`, [contadorEmail]);
-    results['CTB-003: DELETE preserva a linha com status=REVOGADO (não hard delete)'] = frow?.status === 'REVOGADO';
-    results['CTB-003: DELETE desativa o User vinculado'] = urow2?.status === 'INATIVO';
-    const aposRevogar = tokenContador2 ? await status('GET', '/accounting/escritorios', tokenContador2) : 401;
-    results['CTB-003: token do contador morto após revogação (401)'] = aposRevogar === 401;
+    results['CTB-003 (7.1): DELETE → relação A = REVOGADO (linha preservada, revogado_em setado)'] =
+      relRev?.status === 'REVOGADO' && !!relRev?.revogado_em;
+    results['CTB-003 (7.1): DELETE NÃO destrói o login do CONTADOR (segue ATIVO — atende outras franquias)'] =
+      urow2?.status === 'ATIVO';
+    const portalAposRevogar = await req('GET', `/accounting/portal/franquias`, tokenContador);
+    const vePosRevogar = (portalAposRevogar.body?.data ?? []).some((f: any) => f.tenantId === A);
+    results['CTB-003 (7.1): franquia A some do portal do CONTADOR após revogação'] =
+      portalAposRevogar.status === 200 && !vePosRevogar;
+    const dreAposRevogar = await status('GET', `/accounting/portal/controladoria/dre?tenantId=${A}&ano=2026&mes=1`, tokenContador);
+    results['CTB-003 (7.1): DRE da franquia A → 403 após revogação'] = dreAposRevogar === 403;
 
     console.log(`\n${'═'.repeat(74)}\n  GATE 7 · CONTABILIDADE — AUDITORIA OFENSIVA\n${'═'.repeat(74)}`);
     let all = true;

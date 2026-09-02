@@ -102,20 +102,20 @@ describe('AccountingController', () => {
       await expect(controller.desbloquear('f1', franquia)).resolves.toEqual({ success: true, message: 'Acesso desbloqueado', data: { id: 'f1', bloqueado: false } });
     });
 
-    it('resetarSenha e reenviarCredenciais fundem firm + senhaGerada', async () => {
-      mockSvc.resetarSenha.mockResolvedValue({ firm: { id: 'f1' }, senhaGerada: 'NovaSenh@1' });
+    it('resetarSenha e reenviarCredenciais devolvem o resultado do service (GATE 7.1: senha por usuário)', async () => {
+      mockSvc.resetarSenha.mockResolvedValue({ senhaGerada: 'NovaSenh@1', usuarios: 2 });
       await expect(controller.resetarSenha('f1', franquia)).resolves.toEqual({
-        success: true, message: 'Senha redefinida e enviada por e-mail', data: { id: 'f1', senhaGerada: 'NovaSenh@1' },
+        success: true, message: 'Senha redefinida e enviada por e-mail', data: { senhaGerada: 'NovaSenh@1', usuarios: 2 },
       });
 
-      mockSvc.reenviarCredenciais.mockResolvedValue({ firm: { id: 'f1' }, senhaGerada: 'OutraSenh@1' });
+      mockSvc.reenviarCredenciais.mockResolvedValue({ senhaGerada: 'OutraSenh@1', usuarios: 1 });
       await expect(controller.reenviarCredenciais('f1', franquia)).resolves.toEqual({
-        success: true, message: 'Credenciais reenviadas por e-mail', data: { id: 'f1', senhaGerada: 'OutraSenh@1' },
+        success: true, message: 'Credenciais reenviadas por e-mail', data: { senhaGerada: 'OutraSenh@1', usuarios: 1 },
       });
     });
 
     it('matriz (MASTER_ADMIN) consegue operar sobre qualquer escritório', async () => {
-      mockSvc.resetarSenha.mockResolvedValue({ firm: { id: 'f1' }, senhaGerada: 'NovaSenh@1' });
+      mockSvc.resetarSenha.mockResolvedValue({ senhaGerada: 'NovaSenh@1', usuarios: 1 });
       await controller.resetarSenha('f1', matriz);
       expect(mockSvc.resetarSenha).toHaveBeenCalledWith('f1', matriz);
     });

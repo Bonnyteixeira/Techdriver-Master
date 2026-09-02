@@ -15,16 +15,15 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { resolveTenantScopeOrNull, MASTER_ROLES } from '../common/utils/tenant-scope.util';
 
-// GATE 7 — dois conjuntos de papéis:
-//  MANAGE = quem CONFIGURA o vínculo (cadastra escritório, provisiona/reseta
-//    login, bloqueia, folha de pagamento, obrigações). Só a Matriz e a gestão
-//    da própria franquia. RBAC Closure §10: SUPPORT_ADMIN fora.
-//  READ = MANAGE + CONTADOR (o escritório externo). O contador LÊ os dados
-//    contábeis autorizados da sua franquia e baixa documentos — nunca
-//    configura, nunca escreve, nunca opera a franquia. CONTADOR só existe em
-//    @Roles() aqui; o RolesGuard barra o papel em qualquer outro controller.
+// GATE 7 / 7.1 — este controller é 100% da FRANQUIA (gestão do vínculo com o
+// escritório: cadastrar, convidar, permissões, suspender, revogar, folha,
+// obrigações). O escritório de contabilidade (Role.CONTADOR) NÃO acessa nada
+// aqui — ele usa exclusivamente /accounting/portal/* (AccountingPortalController),
+// onde cada request é validada contra a relação franquia↔escritório + grant.
+//  MANAGE = configura (Matriz + gestão da própria franquia). RBAC Closure §10:
+//    SUPPORT_ADMIN fora. READ = mesmo conjunto (não há mais leitura "externa" aqui).
 const ACCOUNTING_MANAGE_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
-const ACCOUNTING_READ_ROLES = [...ACCOUNTING_MANAGE_ROLES, Role.CONTADOR];
+const ACCOUNTING_READ_ROLES = ACCOUNTING_MANAGE_ROLES;
 
 @ApiTags('Contabilidade')
 @ApiBearerAuth('JWT')
@@ -113,15 +112,48 @@ export class AccountingController {
   @Roles(...ACCOUNTING_MANAGE_ROLES)
   @Post('escritorios/:id/resetar-senha')
   async resetarSenha(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
-    const { firm, senhaGerada } = await this.svc.resetarSenha(id, user);
-    return { success: true, message: 'Senha redefinida e enviada por e-mail', data: { ...firm, senhaGerada } };
+    const data = await this.svc.resetarSenha(id, user);
+    return { success: true, message: 'Senha redefinida e enviada por e-mail', data };
   }
 
   @Roles(...ACCOUNTING_MANAGE_ROLES)
   @Post('escritorios/:id/reenviar-credenciais')
   async reenviarCredenciais(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
-    const { firm, senhaGerada } = await this.svc.reenviarCredenciais(id, user);
-    return { success: true, message: 'Credenciais reenviadas por e-mail', data: { ...firm, senhaGerada } };
+    const data = await this.svc.reenviarCredenciais(id, user);
+    return { success: true, message: 'Credenciais reenviadas por e-mail', data };
+  }
+
+  // GATE 7.1 — lifecycle da RELAÇÃO (por franquia) e grants por usuário
+  @Roles(...ACCOUNTING_MANAGE_ROLES)
+  @Post('escritorios/:id/franquia/suspender')
+  async suspenderRelacao(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    if (!user.tenantId) return { success: false, message: 'Contexto de franquia obrigatório' };
+    const data = await this.svc.mudarStatusRelacao(id, user.tenantId, 'SUSPENSO' as never, user);
+    return { success: true, message: 'Relação suspensa', data };
+  }
+
+  @Roles(...ACCOUNTING_MANAGE_ROLES)
+  @Post('escritorios/:id/franquia/revogar')
+  async revogarRelacao(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    if (!user.tenantId) return { success: false, message: 'Contexto de franquia obrigatório' };
+    const data = await this.svc.mudarStatusRelacao(id, user.tenantId, 'REVOGADO' as never, user);
+    return { success: true, message: 'Relação revogada', data };
+  }
+
+  @Roles(...ACCOUNTING_MANAGE_ROLES)
+  @Post('usuarios/:id/grant')
+  async definirGrant(@Param('id', ParseUUIDPipe) id: string, @Body() body: { permissoes: Record<string, Record<string, boolean>> }, @CurrentUser() user: RequestingUser) {
+    if (!user.tenantId) return { success: false, message: 'Contexto de franquia obrigatório' };
+    const data = await this.svc.definirGrant(id, user.tenantId, body?.permissoes ?? {}, user);
+    return { success: true, message: 'Permissões do usuário definidas para esta franquia', data };
+  }
+
+  @Roles(...ACCOUNTING_MANAGE_ROLES)
+  @Delete('usuarios/:id/grant')
+  async revogarGrant(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    if (!user.tenantId) return { success: false, message: 'Contexto de franquia obrigatório' };
+    await this.svc.revogarGrant(id, user.tenantId, user);
+    return { success: true, message: 'Acesso do usuário a esta franquia revogado' };
   }
 
   /* ─── Usuários Contábeis ─────────────────────────────────────────────── */

@@ -13,6 +13,8 @@ export class AccountingUser {
 
   @Column({ name: 'tenant_id', type: 'uuid', nullable: true }) tenantId: string | null;
   @Column({ name: 'escritorio_id', type: 'uuid' }) escritorioId: string;
+  // GATE 7.1 — o login (users.role = CONTADOR) deste usuário do escritório.
+  @Column({ name: 'user_id', type: 'uuid', nullable: true }) userId: string | null;
 
   @Column() nome: string;
   @Column({ nullable: true }) cargo: string | null;
