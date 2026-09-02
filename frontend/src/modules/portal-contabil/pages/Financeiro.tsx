@@ -65,10 +65,12 @@ const Financeiro: React.FC = () => {
       {!loading && !erro && aba === "fluxo" && (
         fluxo ? (
           <Card><table className="w-full text-sm"><tbody>
-            {Object.entries(fluxo).map(([k, v]) => (
-              <tr key={k} className="border-b border-neutral-800/60"><td className="py-1.5 capitalize text-neutral-300">{k.replace(/([A-Z])/g, " $1")}</td>
-                <td className="py-1.5 text-right tabular-nums text-neutral-200">{typeof v === "number" ? brl(v) : String(v)}</td></tr>
-            ))}
+            {Object.entries(fluxo)
+              .filter(([, v]) => v == null || typeof v === "number" || typeof v === "string")
+              .map(([k, v]) => (
+                <tr key={k} className="border-b border-neutral-800/60"><td className="py-1.5 capitalize text-neutral-300">{k.replace(/([A-Z])/g, " $1")}</td>
+                  <td className="py-1.5 text-right tabular-nums text-neutral-200">{typeof v === "number" ? brl(v) : String(v ?? "—")}</td></tr>
+              ))}
           </tbody></table></Card>
         ) : <ErrorBox>Fluxo de caixa indisponível para este período/permissão.</ErrorBox>
       )}

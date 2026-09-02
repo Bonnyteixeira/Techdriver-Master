@@ -15,6 +15,9 @@ import { ControladoriaAggregationService, RegimeContabil } from '../controladori
 import { AccountingPortalService, PortalContext } from './accounting-portal.service';
 import { RequestingUser } from './accounting.service';
 import { MASTER_ROLES } from '../roles/roles.enum';
+import { renderExport } from './export-formats';
+import { InviteNotificationProvider } from './invite-notification.provider';
+import { ConfigService } from '@nestjs/config';
 
 const digits = (s: string) => (s || '').replace(/\D/g, '');
 
@@ -50,6 +53,8 @@ export class AccountingB2BService {
     private readonly controladoria: ControladoriaAggregationService,
     private readonly audit: AuditLogsService,
     private readonly dataSource: DataSource,
+    private readonly inviteNotifier: InviteNotificationProvider,
+    private readonly config: ConfigService,
   ) {}
 
   private log(ctx: { tenantId: string; firmId?: string; accountingUserId?: string }, userId: string | undefined, action: string, resourceId?: string, extra?: Record<string, unknown>) {
@@ -99,6 +104,15 @@ export class AccountingB2BService {
         status: AccountingInviteStatus.PENDENTE, expiraEm, criadoPorUserId: requester.sub ?? null,
       }));
       this.log({ tenantId }, requester.sub, 'CONTAB_PORTAL_INVITE_CREATE', invite.id, { cnpj, email: invite.emailConvidado });
+
+      // R-4 — notifica o escritório (hoje: ConsoleInviteProvider; amanhã: SMTP/SES)
+      const franq = await this.dataSource.query('SELECT name FROM tenants WHERE id = $1', [tenantId]);
+      const baseUrl = this.config.get<string>('FRONTEND_URL', 'http://localhost:5173');
+      void this.inviteNotifier.sendInvite({
+        email: invite.emailConvidado, franquiaNome: franq?.[0]?.name ?? null, token: tokenCru,
+        linkAceite: `${baseUrl}/portal-contabil/convite?token=${tokenCru}`, expiraEm: invite.expiraEm,
+      }).catch(() => undefined);
+
       // o token cru só é devolvido AGORA (para a franquia repassar ao escritório)
       return { ...invite, tokenHash: undefined, token: tokenCru };
     } catch (e) {
@@ -392,13 +406,6 @@ export class AccountingB2BService {
 
   /* ─────────────────────── CTB-P4 · EXPORTAÇÕES ─────────────────────────── */
 
-  private toCsv(rows: Array<Record<string, unknown>>): string {
-    if (!rows.length) return '';
-    const cols = Object.keys(rows[0]);
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    return [cols.join(';'), ...rows.map((r) => cols.map((c) => esc(r[c])).join(';'))].join('\n');
-  }
-
   private async linhasExportacao(tenantId: string, modulo: string, filtros: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
     const ano = Number(filtros.ano), mes = Number(filtros.mes);
     const regime: RegimeContabil = filtros.regime === 'caixa' ? 'caixa' : 'competencia';
@@ -446,13 +453,15 @@ export class AccountingB2BService {
     }
     this.log(ctx, user.sub, 'CONTAB_PORTAL_EXPORT_CREATE', exp.id, { modulo, formato });
 
-    // geração inline (datasets do Portal são pequenos; jobs grandes → BullMQ, deferido)
+    // geração inline (datasets do Portal são pequenos; CSV/XLSX/PDF sem fila,
+    // sem armazenamento externo — o arquivo vai como data URL, igual ao CSV).
     try {
       const rows = await this.linhasExportacao(tenantId, modulo, filtros);
-      const csv = this.toCsv(rows);
+      const titulo = `${modulo.toUpperCase()} ${filtros.ano ?? ''}-${String(filtros.mes ?? '').padStart(2, '0')}`.trim();
+      const { mime, buffer } = renderExport(formato, rows, titulo);
       exp.linhas = rows.length;
-      exp.conteudoHash = sha256(csv);
-      exp.arquivo = `data:text/csv;base64,${Buffer.from(csv, 'utf8').toString('base64')}`;
+      exp.conteudoHash = sha256(buffer.toString('base64'));
+      exp.arquivo = `data:${mime};base64,${buffer.toString('base64')}`;
       exp.status = AccountingExportStatus.DISPONIVEL;
     } catch (err) {
       exp.status = AccountingExportStatus.ERRO;
@@ -476,7 +485,8 @@ export class AccountingB2BService {
     if (!exp || exp.tenantId !== tenantId || exp.accountingUserId !== ctx.accountingUserId) throw new NotFoundException('Exportação não encontrada');
     if (exp.status !== AccountingExportStatus.DISPONIVEL) throw new BadRequestException(`Exportação ${exp.status.toLowerCase()}.`);
     this.log(ctx, user.sub, 'CONTAB_PORTAL_EXPORT_DOWNLOAD', id);
-    return { modulo: exp.modulo, formato: exp.formato, arquivo: exp.arquivo, conteudoHash: exp.conteudoHash };
+    const ext = exp.formato === 'XLSX' ? 'xls' : exp.formato === 'PDF' ? 'pdf' : 'csv';
+    return { modulo: exp.modulo, formato: exp.formato, ext, arquivo: exp.arquivo, conteudoHash: exp.conteudoHash };
   }
 
   /* ─────────────────────────── PERÍODOS / AUDITORIA ─────────────────────── */

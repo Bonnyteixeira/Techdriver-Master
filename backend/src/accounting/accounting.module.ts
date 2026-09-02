@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccountingService } from './accounting.service';
 import { AccountingPortalService } from './accounting-portal.service';
 import { AccountingB2BService } from './accounting-b2b.service';
+import { InviteNotificationProvider, ConsoleInviteProvider } from './invite-notification.provider';
 import { AccountingController } from './accounting.controller';
 import { AccountingPortalController } from './accounting-portal.controller';
 import { AccountingFirm } from './entities/accounting-firm.entity';
@@ -30,7 +31,11 @@ import { ControladoriaModule } from '../controladoria/controladoria.module';
     ControladoriaModule, // GATE 7.1 — Portal consome a Controladoria oficial (não recalcula)
   ],
   controllers: [AccountingController, AccountingPortalController],
-  providers: [AccountingService, AccountingPortalService, AccountingB2BService],
+  providers: [
+    AccountingService, AccountingPortalService, AccountingB2BService,
+    // R-4 — troque ConsoleInviteProvider por um provider SMTP/SES/SendGrid aqui.
+    { provide: InviteNotificationProvider, useClass: ConsoleInviteProvider },
+  ],
   exports: [AccountingService],
 })
 export class AccountingModule {}

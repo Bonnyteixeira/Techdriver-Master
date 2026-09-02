@@ -284,6 +284,8 @@ import PlataformaInstitucional from "../modules/plataforma-integracoes/pages/ins
 ====================================================== */
 import ContabDashboard from "../modules/contabilidade/pages/Dashboard";
 import ContabEscritorios from "../modules/contabilidade/pages/escritorios";
+import ContabConvites from "../modules/contabilidade/pages/convites";
+import ContabSolicitacoes from "../modules/contabilidade/pages/solicitacoes";
 import ContabEscritorioFormulario from "../modules/contabilidade/pages/escritorios/Formulario";
 import ContabUsuariosContabeis from "../modules/contabilidade/pages/usuarios-contabeis";
 import ContabDocumentos from "../modules/contabilidade/pages/documentos";
@@ -438,6 +440,7 @@ import AnalyticsAuditoria from "../modules/analytics/pages/auditoria";
 // GATE 7.2 · Portal Contábil (escritório de contabilidade — role CONTADOR)
 import PortalContabilApp from "../modules/portal-contabil/PortalContabilApp";
 import PortalDashboard from "../modules/portal-contabil/pages/Dashboard";
+import PortalConvite from "../modules/portal-contabil/pages/Convite";
 import PortalMinhasFranquias from "../modules/portal-contabil/pages/MinhasFranquias";
 import PortalFinanceiro from "../modules/portal-contabil/pages/Financeiro";
 import PortalDocumentos from "../modules/portal-contabil/pages/Documentos";
@@ -459,6 +462,7 @@ const Router: React.FC = () => {
       {/* ===== GATE 7.2 · PORTAL CONTÁBIL (experiência própria do escritório — role CONTADOR) ===== */}
       <Route path="/portal-contabil" element={<PortalContabilApp />}>
         <Route index element={<PortalDashboard />} />
+        <Route path="convite" element={<PortalConvite />} />
         <Route path="franquias" element={<PortalMinhasFranquias />} />
         <Route path="financeiro" element={<PortalFinanceiro />} />
         <Route path="documentos" element={<PortalDocumentos />} />
@@ -719,6 +723,8 @@ const Router: React.FC = () => {
         <Route path="contabilidade/escritorios/novo" element={<ContabEscritorioFormulario modo="novo" />} />
         <Route path="contabilidade/escritorios/:id" element={<ContabEscritorioFormulario modo="visualizar" />} />
         <Route path="contabilidade/escritorios/:id/editar" element={<ContabEscritorioFormulario modo="editar" />} />
+        <Route path="contabilidade/convites" element={<ContabConvites />} />
+        <Route path="contabilidade/solicitacoes" element={<ContabSolicitacoes />} />
         <Route path="contabilidade/usuarios-contabeis" element={<ContabUsuariosContabeis />} />
         <Route path="contabilidade/documentos" element={<ContabDocumentos />} />
         <Route path="contabilidade/obrigacoes-fiscais" element={<ContabObrigacoesFiscais />} />

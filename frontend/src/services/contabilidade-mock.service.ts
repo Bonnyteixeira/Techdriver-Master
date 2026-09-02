@@ -123,6 +123,59 @@ export const escritoriosContabeisService = {
   },
 };
 
+/* ─── GATE 7.2/7.3 · Convites e Solicitações (lado da FRANQUIA) ──────────── */
+
+export interface ConviteContabil {
+  id: string;
+  cnpjNormalizado: string;
+  emailConvidado: string;
+  razaoSocialSugerida: string | null;
+  status: "PENDENTE" | "ACEITO" | "RECUSADO" | "EXPIRADO" | "CANCELADO";
+  expiraEm: string;
+  aceitoEm: string | null;
+  criadoEm: string;
+}
+
+export const convitesContabeisService = {
+  async list(tenantId?: string): Promise<ConviteContabil[]> {
+    const { data } = await api.get("/accounting/convites", tenantId ? { params: { tenantId } } : undefined);
+    return (data.data ?? []) as ConviteContabil[];
+  },
+  async criar(
+    body: { cnpj: string; emailConvidado: string; razaoSocial?: string; permissoes?: Record<string, Record<string, boolean>>; validadeDias?: number },
+    tenantId?: string,
+  ): Promise<{ token: string } & ConviteContabil> {
+    const { data } = await api.post("/accounting/convites", body, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
+  },
+  async cancelar(id: string, tenantId?: string): Promise<void> {
+    await api.delete(`/accounting/convites/${id}`, tenantId ? { params: { tenantId } } : undefined);
+  },
+};
+
+export interface SolicitacaoContabil {
+  id: string;
+  assunto: string;
+  descricao: string;
+  periodo: string | null;
+  prioridade: string;
+  status: "OPEN" | "IN_PROGRESS" | "WAITING_FRANCHISE" | "ANSWERED" | "COMPLETED" | "CANCELLED";
+  criadoEm: string;
+  respondidoEm: string | null;
+  historico: Array<{ em: string; autorTipo: string; texto: string; statusApos: string }>;
+}
+
+export const solicitacoesContabeisService = {
+  async list(tenantId?: string, status?: string): Promise<SolicitacaoContabil[]> {
+    const { data } = await api.get("/accounting/solicitacoes", { params: { ...(tenantId ? { tenantId } : {}), ...(status ? { status } : {}) } });
+    return (data.data ?? []) as SolicitacaoContabil[];
+  },
+  async responder(id: string, body: { texto: string; status?: string }, tenantId?: string): Promise<SolicitacaoContabil> {
+    const { data } = await api.post(`/accounting/solicitacoes/${id}/responder`, body, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
+  },
+};
+
 /* ─── Usuários Contábeis (equipe de um escritório, sem login próprio) ────── */
 
 export type StatusUsuarioContabil = "ATIVO" | "INATIVO";

@@ -8,6 +8,8 @@ import { StatusEscritorio, StatusAcessoContabil, StatusDocumento, StatusObrigaca
 const TABS = [
   { label: "Dashboard", to: "/contabilidade", end: true },
   { label: "Escritórios Contábeis", to: "/contabilidade/escritorios" },
+  { label: "Convites", to: "/contabilidade/convites" },
+  { label: "Solicitações", to: "/contabilidade/solicitacoes" },
   { label: "Usuários Contábeis", to: "/contabilidade/usuarios-contabeis" },
   { label: "Documentos Contábeis", to: "/contabilidade/documentos" },
   { label: "Obrigações Fiscais", to: "/contabilidade/obrigacoes-fiscais" },

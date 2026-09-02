@@ -40,8 +40,10 @@ describe('AccountingB2BService', () => {
       indicadores: jest.fn(async () => ({ margem: 0.5 })),
     };
     audit = { log: jest.fn() };
-    dataSource = { transaction: jest.fn(async (cb) => cb({ save: jest.fn(async (x) => x), create: jest.fn((_e, x) => x), findOne: jest.fn(), createQueryBuilder: jest.fn(() => qb()) })), query: jest.fn(async () => [{ status: 'ABERTO' }]) };
-    svc = new AccountingB2BService(inviteRepo, requestRepo, packageRepo, exportRepo, firmRepo, firmTenantRepo, accUserRepo, grantRepo, portal, controladoria, audit, dataSource);
+    dataSource = { transaction: jest.fn(async (cb) => cb({ save: jest.fn(async (x) => x), create: jest.fn((_e, x) => x), findOne: jest.fn(), createQueryBuilder: jest.fn(() => qb()) })), query: jest.fn(async () => [{ status: 'ABERTO', name: 'Franquia X' }]) };
+    const inviteNotifier = { sendInvite: jest.fn(async () => undefined) };
+    const config = { get: jest.fn((_k: string, d?: string) => d ?? 'http://localhost:5173') };
+    svc = new AccountingB2BService(inviteRepo, requestRepo, packageRepo, exportRepo, firmRepo, firmTenantRepo, accUserRepo, grantRepo, portal, controladoria, audit, dataSource, inviteNotifier as never, config as never);
   });
 
   describe('assertFranquia (via criarConvite)', () => {

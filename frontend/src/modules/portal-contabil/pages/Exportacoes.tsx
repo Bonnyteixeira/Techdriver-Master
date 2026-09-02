@@ -16,6 +16,7 @@ const Exportacoes: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [modulo, setModulo] = useState("dre");
+  const [formato, setFormato] = useState("CSV");
   const [criando, setCriando] = useState(false);
 
   const carregar = () => {
@@ -32,7 +33,7 @@ const Exportacoes: React.FC = () => {
     if (!atual) return;
     setCriando(true);
     try {
-      await portalContabilService.criarExportacao(atual.tenantId, { modulo, formato: "CSV", filtros: { ano, mes, regime: "competencia" } });
+      await portalContabilService.criarExportacao(atual.tenantId, { modulo, formato, filtros: { ano, mes, regime: "competencia" } });
       carregar();
     } catch (e) {
       alert((e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? "Falha.");
@@ -43,7 +44,8 @@ const Exportacoes: React.FC = () => {
     if (!atual) return;
     try {
       const r = await portalContabilService.baixarExportacao(atual.tenantId, e.id);
-      baixarDataUrl(r.arquivo, `${e.modulo}-${ano}-${String(mes).padStart(2, "0")}.csv`);
+      const ext = (r as { ext?: string }).ext ?? (e.formato === "XLSX" ? "xls" : e.formato === "PDF" ? "pdf" : "csv");
+      baixarDataUrl(r.arquivo, `${e.modulo}-${ano}-${String(mes).padStart(2, "0")}.${ext}`);
     } catch (err) {
       alert((err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? "Sem permissão de download.");
     }
@@ -63,7 +65,10 @@ const Exportacoes: React.FC = () => {
             <select value={modulo} onChange={(e) => setModulo(e.target.value)} className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-sm text-white">
               {MODULOS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
-            <span className="text-xs text-neutral-500">CSV · {String(mes).padStart(2, "0")}/{ano}</span>
+            <select value={formato} onChange={(e) => setFormato(e.target.value)} className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-sm text-white">
+              {["CSV", "XLSX", "PDF"].map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+            <span className="text-xs text-neutral-500">{String(mes).padStart(2, "0")}/{ano}</span>
             <button onClick={criar} disabled={criando} className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-40">
               {criando ? "Gerando…" : "Gerar exportação"}
             </button>
