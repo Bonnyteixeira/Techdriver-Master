@@ -61,8 +61,8 @@ const Sidebar: React.FC = () => {
   // Classe padrão dos botões
   const buttonClass =
     `group flex items-center w-full py-1.5 rounded-xl ` +
-    `${isCollapsed ? "justify-center px-0" : "gap-2 px-3"} ` +
-    "bg-[#0055FF] text-white font-bold text-xs border border-[#0047DD] shadow-md " +
+    `${isCollapsed ? "justify-center px-0" : "gap-2.5 px-3.5"} ` +
+    "bg-[#0055FF] text-white font-bold text-[13px] border border-[#0047DD] shadow-md " +
     "subpixel-antialiased " +
     "hover:bg-[#1A6BFF] hover:border-[#3C82FF] " +
     "hover:shadow-[0_0_14px_#3C82FFAA] transition-all duration-200 " +
@@ -76,7 +76,7 @@ const Sidebar: React.FC = () => {
   return (
     <aside
       className={`
-        ${isCollapsed ? "w-16" : "w-56"}
+        ${isCollapsed ? "w-16" : "w-60"}
         bg-neutral-200 dark:bg-neutral-950
         flex flex-col h-screen sticky top-0 shadow-xl z-[60]
         transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)]
