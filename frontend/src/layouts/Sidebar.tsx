@@ -62,10 +62,16 @@ const Sidebar: React.FC = () => {
   const buttonClass =
     `group flex items-center w-full py-1.5 rounded-xl ` +
     `${isCollapsed ? "justify-center px-0" : "gap-2 px-3"} ` +
-    "bg-[#0055FF] text-white font-semibold text-xs border border-[#0047DD] shadow-md " +
+    "bg-[#0055FF] text-white font-bold text-xs border border-[#0047DD] shadow-md " +
+    "subpixel-antialiased " +
     "hover:bg-[#1A6BFF] hover:border-[#3C82FF] " +
     "hover:shadow-[0_0_14px_#3C82FFAA] transition-all duration-200 " +
     "whitespace-nowrap";
+
+  // Ícones dos botões principais — tamanho e traço calibrados para acompanhar
+  // o peso do rótulo (font-bold): traço mais firme, sem encolher no flex.
+  const iconClass =
+    `${isCollapsed ? "w-[22px] h-[22px]" : "w-[19px] h-[19px]"} shrink-0 stroke-[2.4] text-white`;
 
   return (
     <aside
@@ -133,13 +139,13 @@ const Sidebar: React.FC = () => {
            franquia vê só o próprio tenant, o backend já escopa certo); nunca gated por
            módulo do wizard, senão a franquia fica sem página inicial nenhuma. */}
         <button onClick={() => navigate("/dashboard-corporativo")} className={buttonClass}>
-          <Building2 className="w-5 h-5 text-white" />
+          <Building2 className={iconClass} />
           {!isCollapsed && "Dashboard Corporativo"}
         </button>
 
         {podeVer({ masterOnly: true }) && (
           <button onClick={() => navigate("/franquias")} className={buttonClass}>
-            <TrendingUp className="w-5 h-5 text-white" />
+            <TrendingUp className={iconClass} />
             {!isCollapsed && "Franquias"}
           </button>
         )}
@@ -149,49 +155,49 @@ const Sidebar: React.FC = () => {
            se aplica, é um recurso liberável via wizard). */}
         {podeVer({ moduleId: "minha-marca" }) && (
           <button onClick={() => navigate("/minha-marca")} className={buttonClass}>
-            <Palette className="w-5 h-5 text-white" />
+            <Palette className={iconClass} />
             {!isCollapsed && "Minha Marca"}
           </button>
         )}
 
         {podeVer({ moduleId: "categorias" }) && (
           <button onClick={() => navigate("/categorias")} className={buttonClass}>
-            <Layers className="w-5 h-5 text-white" />
+            <Layers className={iconClass} />
             {!isCollapsed && "Categorias"}
           </button>
         )}
 
         {podeVer({ moduleId: "motoristas" }) && (
           <button onClick={() => navigate("/motoristas")} className={buttonClass}>
-            <Car className="w-5 h-5 text-white" />
+            <Car className={iconClass} />
             {!isCollapsed && "Motoristas"}
           </button>
         )}
 
         {podeVer({ moduleId: "passageiros" }) && (
           <button onClick={() => navigate("/passageiros")} className={buttonClass}>
-            <UserCircle className="w-5 h-5 text-white" />
+            <UserCircle className={iconClass} />
             {!isCollapsed && "Passageiros"}
           </button>
         )}
 
         {podeVer({ moduleId: "veiculos" }) && (
           <button onClick={() => navigate("/veiculos")} className={buttonClass}>
-            <CarFront className="w-5 h-5 text-white" />
+            <CarFront className={iconClass} />
             {!isCollapsed && "Veículos"}
           </button>
         )}
 
         {podeVer({ moduleId: "corridas" }) && (
           <button onClick={() => navigate("/corridas-tempo-real")} className={buttonClass}>
-            <Clock4 className="w-5 h-5 text-white" />
+            <Clock4 className={iconClass} />
             {!isCollapsed && "Corridas"}
           </button>
         )}
 
         {podeVer({ moduleId: "central-inteligencia-urbana" }) && (
           <button onClick={() => navigate("/central-inteligencia-urbana")} className={buttonClass}>
-            <Globe2 className="w-5 h-5 text-white" />
+            <Globe2 className={iconClass} />
             {!isCollapsed && "Central Urbana"}
           </button>
         )}
@@ -199,7 +205,7 @@ const Sidebar: React.FC = () => {
         {/* Gestão financeira */}
         {podeVer({ moduleId: "financeiro" }) && (
           <button onClick={() => navigate("/financeiro")} className={buttonClass}>
-            <Wallet className="w-5 h-5 text-white" />
+            <Wallet className={iconClass} />
             {!isCollapsed && "Financeiro"}
           </button>
         )}
@@ -210,27 +216,27 @@ const Sidebar: React.FC = () => {
            usada tanto pela Matriz quanto por toda franquia, não uma feature
            opcional do wizard — a segurança real é o RBAC do backend. */}
         <button onClick={() => navigate("/gestao-operacional")} className={buttonClass}>
-          <Landmark className="w-5 h-5 text-white" />
+          <Landmark className={iconClass} />
           {!isCollapsed && "Gestão Operacional"}
         </button>
 
         {podeVer({ moduleId: "pagamentos" }) && (
           <button onClick={() => navigate("/pagamentos")} className={buttonClass}>
-            <CreditCard className="w-5 h-5 text-white" />
+            <CreditCard className={iconClass} />
             {!isCollapsed && "Pagamentos"}
           </button>
         )}
 
         {podeVer({ moduleId: "controladoria" }) && (
           <button onClick={() => navigate("/controladoria")} className={buttonClass}>
-            <BarChart3 className="w-5 h-5 text-white" />
+            <BarChart3 className={iconClass} />
             {!isCollapsed && "Controladoria"}
           </button>
         )}
 
         {podeVer({ moduleId: "contabilidade" }) && (
           <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
-            <Calculator className="w-5 h-5 text-white" />
+            <Calculator className={iconClass} />
             {!isCollapsed && "Portal Contábil"}
           </button>
         )}
@@ -238,42 +244,42 @@ const Sidebar: React.FC = () => {
         {/* Gestão empresarial */}
         {podeVer({ moduleId: "corporativo" }) && (
           <button onClick={() => navigate("/multi-empresa")} className={buttonClass}>
-            <Briefcase className="w-5 h-5 text-white" />
+            <Briefcase className={iconClass} />
             {!isCollapsed && "Corporativo"}
           </button>
         )}
 
         {podeVer({ moduleId: "marketplace" }) && (
           <button onClick={() => navigate("/marketplace")} className={buttonClass}>
-            <Store className="w-5 h-5 text-white" />
+            <Store className={iconClass} />
             {!isCollapsed && "Marketplace"}
           </button>
         )}
 
         {podeVer({ moduleId: "analytics" }) && (
           <button onClick={() => navigate("/analytics")} className={buttonClass}>
-            <LineChart className="w-5 h-5 text-white" />
+            <LineChart className={iconClass} />
             {!isCollapsed && "Analytics"}
           </button>
         )}
 
         {podeVer({ moduleId: "seguranca" }) && (
           <button onClick={() => navigate("/seguranca-risco")} className={buttonClass}>
-            <ShieldCheck className="w-5 h-5 text-white" />
+            <ShieldCheck className={iconClass} />
             {!isCollapsed && "Segurança"}
           </button>
         )}
 
         {podeVer({ moduleId: "recursos-humanos" }) && (
           <button onClick={() => navigate("/recursos-humanos")} className={buttonClass}>
-            <Users className="w-5 h-5 text-white" />
+            <Users className={iconClass} />
             {!isCollapsed && "Recursos Humanos"}
           </button>
         )}
 
         {podeVer({ moduleId: "ia-insights" }) && (
           <button onClick={() => navigate("/ia-insights")} className={buttonClass}>
-            <Brain className="w-5 h-5 text-white" />
+            <Brain className={iconClass} />
             {!isCollapsed && "IA & Insights"}
           </button>
         )}
@@ -281,21 +287,21 @@ const Sidebar: React.FC = () => {
         {/* Configurações operacionais avançadas */}
         {podeVer({ moduleId: "mapa-calor" }) && (
           <button onClick={() => navigate("/mapa-calor")} className={buttonClass}>
-            <MapPin className="w-5 h-5 text-white" />
+            <MapPin className={iconClass} />
             {!isCollapsed && "Mapa de Calor"}
           </button>
         )}
 
         {podeVer({ moduleId: "tarifas-dinamicas" }) && (
           <button onClick={() => navigate("/tarifas-dinamicas")} className={buttonClass}>
-            <Wallet className="w-5 h-5 text-white" />
+            <Wallet className={iconClass} />
             {!isCollapsed && "Tarifas Dinâmicas"}
           </button>
         )}
 
         {podeVer({ moduleId: "cercas-geograficas" }) && (
           <button onClick={() => navigate("/cercas-geograficas")} className={buttonClass}>
-            <Hexagon className="w-5 h-5 text-white" />
+            <Hexagon className={iconClass} />
             {!isCollapsed && "Cercas Geográficas"}
           </button>
         )}
@@ -303,21 +309,21 @@ const Sidebar: React.FC = () => {
         {/* Centrais */}
         {podeVer({ moduleId: "central-despacho" }) && (
           <button onClick={() => navigate("/central-despacho")} className={buttonClass}>
-            <Radar className="w-5 h-5 text-white" />
+            <Radar className={iconClass} />
             {!isCollapsed && "Central de Despacho"}
           </button>
         )}
 
         {podeVer({ moduleId: "central-atendimento" }) && (
           <button onClick={() => navigate("/central-atendimento")} className={buttonClass}>
-            <Headset className="w-5 h-5 text-white" />
+            <Headset className={iconClass} />
             {!isCollapsed && "Central de Atendimento"}
           </button>
         )}
 
         {podeVer({ moduleId: "central-comunicacao" }) && (
           <button onClick={() => navigate("/central-comunicacao")} className={`${buttonClass} relative`}>
-            <MessageSquare className="w-5 h-5 text-white" />
+            <MessageSquare className={iconClass} />
             {!isCollapsed && "Central de Comunicação"}
             {unreadMessages > 0 && (
               <span className="absolute top-1 right-2 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
@@ -329,21 +335,21 @@ const Sidebar: React.FC = () => {
 
         {podeVer({ moduleId: "central-notificacoes" }) && (
           <button onClick={() => navigate("/central-notificacoes")} className={buttonClass}>
-            <BellRing className="w-5 h-5 text-white" />
+            <BellRing className={iconClass} />
             {!isCollapsed && "Central de Notificações"}
           </button>
         )}
 
         {podeVer({ moduleId: "central-suporte" }) && (
           <button onClick={() => navigate("/central-suporte")} className={buttonClass}>
-            <LifeBuoy className="w-5 h-5 text-white" />
+            <LifeBuoy className={iconClass} />
             {!isCollapsed && "Central de Suporte"}
           </button>
         )}
 
         {podeVer({ moduleId: "central-operacional-live" }) && (
           <button onClick={() => navigate("/central-operacional-live")} className={buttonClass}>
-            <Activity className="w-5 h-5 text-white" />
+            <Activity className={iconClass} />
             {!isCollapsed && "Central Operacional Live"}
           </button>
         )}
@@ -351,21 +357,21 @@ const Sidebar: React.FC = () => {
         {/* Nomes extensos */}
         {podeVer({ moduleId: "servicos-personalizados" }) && (
           <button onClick={() => navigate("/servicos-personalizados")} className={buttonClass}>
-            <Gift className="w-5 h-5 text-white" />
+            <Gift className={iconClass} />
             {!isCollapsed && "Serviços Personalizados"}
           </button>
         )}
 
         {podeVer({ moduleId: "marketing-promocoes" }) && (
           <button onClick={() => navigate("/cupons")} className={buttonClass}>
-            <Megaphone className="w-5 h-5 text-white" />
+            <Megaphone className={iconClass} />
             {!isCollapsed && "Marketing & Promoções"}
           </button>
         )}
 
         {podeVer({ moduleId: "juridico-contratos" }) && (
           <button onClick={() => navigate("/juridico-contratos")} className={buttonClass}>
-            <Scale className="w-5 h-5 text-white" />
+            <Scale className={iconClass} />
             {!isCollapsed && "Jurídico & Contratos"}
           </button>
         )}
@@ -374,7 +380,7 @@ const Sidebar: React.FC = () => {
            no próprio módulo (usuarios-administrativos/pages/index.tsx) — Matriz, não franquia. */}
         {podeVer({ masterOnly: true }) && (
           <button onClick={() => navigate("/usuarios-administrativos")} className={buttonClass}>
-            <Users className="w-5 h-5 text-white" />
+            <Users className={iconClass} />
             {!isCollapsed && "Usuários Administrativos"}
           </button>
         )}
@@ -382,7 +388,7 @@ const Sidebar: React.FC = () => {
         {/* Plataforma & Integrações — deve permanecer sempre como último item */}
         {podeVer({ masterOnly: true }) && (
           <button onClick={() => navigate("/plataforma-integracoes")} className={buttonClass}>
-            <ServerCog className="w-5 h-5 text-white" />
+            <ServerCog className={iconClass} />
             {!isCollapsed && "Plataforma & Integrações"}
           </button>
         )}
