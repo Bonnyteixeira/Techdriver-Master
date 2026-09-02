@@ -62,7 +62,7 @@ const Sidebar: React.FC = () => {
   const buttonClass =
     `group flex items-center w-full py-1.5 rounded-xl ` +
     `${isCollapsed ? "justify-center px-0" : "gap-2.5 px-3.5"} ` +
-    "bg-[#0055FF] text-white font-bold text-[13px] border border-[#0047DD] shadow-md " +
+    "bg-[#0055FF] text-white font-bold text-xs border border-[#0047DD] shadow-md " +
     "subpixel-antialiased " +
     "hover:bg-[#1A6BFF] hover:border-[#3C82FF] " +
     "hover:shadow-[0_0_14px_#3C82FFAA] transition-all duration-200 " +
