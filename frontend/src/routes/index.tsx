@@ -435,6 +435,17 @@ import AnalyticsConstrutorDashboards from "../modules/analytics/pages/construtor
 import AnalyticsExportacoes from "../modules/analytics/pages/exportacoes";
 import AnalyticsAuditoria from "../modules/analytics/pages/auditoria";
 
+// GATE 7.2 · Portal Contábil (escritório de contabilidade — role CONTADOR)
+import PortalContabilApp from "../modules/portal-contabil/PortalContabilApp";
+import PortalDashboard from "../modules/portal-contabil/pages/Dashboard";
+import PortalMinhasFranquias from "../modules/portal-contabil/pages/MinhasFranquias";
+import PortalFinanceiro from "../modules/portal-contabil/pages/Financeiro";
+import PortalDocumentos from "../modules/portal-contabil/pages/Documentos";
+import PortalSolicitacoes from "../modules/portal-contabil/pages/Solicitacoes";
+import PortalPacotes from "../modules/portal-contabil/pages/Pacotes";
+import PortalExportacoes from "../modules/portal-contabil/pages/Exportacoes";
+import PortalAuditoria from "../modules/portal-contabil/pages/Auditoria";
+
 
 /* ======================================================
    ROTAS
@@ -444,6 +455,18 @@ const Router: React.FC = () => {
     <Routes>
       {/* Rota pública */}
       <Route path="/login" element={<LoginPage />} />
+
+      {/* ===== GATE 7.2 · PORTAL CONTÁBIL (experiência própria do escritório — role CONTADOR) ===== */}
+      <Route path="/portal-contabil" element={<PortalContabilApp />}>
+        <Route index element={<PortalDashboard />} />
+        <Route path="franquias" element={<PortalMinhasFranquias />} />
+        <Route path="financeiro" element={<PortalFinanceiro />} />
+        <Route path="documentos" element={<PortalDocumentos />} />
+        <Route path="solicitacoes" element={<PortalSolicitacoes />} />
+        <Route path="pacotes" element={<PortalPacotes />} />
+        <Route path="exportacoes" element={<PortalExportacoes />} />
+        <Route path="auditoria" element={<PortalAuditoria />} />
+      </Route>
 
       <Route
         path="/"

@@ -10,6 +10,7 @@
 // diretamente do módulo Recursos Humanos — é a mesma estrutura de módulos do
 // sistema, não faz sentido duplicar.
 import api from "./api";
+import { settingsService } from "./settings.service";
 import { PermissoesState, permissoesVazias } from "./recursos-humanos-mock.service";
 
 /* ─── Escritórios Contábeis ──────────────────────────────────────────────── */
@@ -327,17 +328,17 @@ const DEFAULT_CONFIG_CONTAB: ConfiguracoesContabilidade = {
   integracaoPrefeituras: false,
 };
 
-const KEY_CONFIG_CONTAB = "techdriver-contab-configuracoes";
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
+// GATE 7.2 · CTB-008 — a configuração do Portal Contábil deixou de morar no
+// localStorage (fonte de verdade proibida para dado de negócio). Agora persiste
+// no backend via `settings` (tabela tenant-scoped, autorizada e auditada por
+// PUT /settings), mesmo padrão de pagamentos/motoristas/passageiros/integrações.
+const KEY_CONFIG_CONTAB = "PORTAL_CONTABIL_CONFIG";
 
 export const configuracoesContabilidadeService = {
   async get(): Promise<ConfiguracoesContabilidade> {
-    await delay();
-    const raw = localStorage.getItem(KEY_CONFIG_CONTAB);
-    if (!raw) {
-      localStorage.setItem(KEY_CONFIG_CONTAB, JSON.stringify(DEFAULT_CONFIG_CONTAB));
-      return DEFAULT_CONFIG_CONTAB;
-    }
+    const all = await settingsService.getAll();
+    const raw = all[KEY_CONFIG_CONTAB];
+    if (!raw) return DEFAULT_CONFIG_CONTAB;
     try {
       return { ...DEFAULT_CONFIG_CONTAB, ...JSON.parse(raw) } as ConfiguracoesContabilidade;
     } catch {
@@ -345,10 +346,9 @@ export const configuracoesContabilidadeService = {
     }
   },
   async update(payload: Partial<ConfiguracoesContabilidade>): Promise<ConfiguracoesContabilidade> {
-    await delay();
     const atual = await this.get();
     const atualizado = { ...atual, ...payload };
-    localStorage.setItem(KEY_CONFIG_CONTAB, JSON.stringify(atualizado));
+    await settingsService.update({ [KEY_CONFIG_CONTAB]: JSON.stringify(atualizado) });
     return atualizado;
   },
 };

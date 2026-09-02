@@ -1,6 +1,8 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { AccountingService, RequestingUser } from './accounting.service';
+import { AccountingB2BService } from './accounting-b2b.service';
+import { CriarConviteDto, ResponderSolicitacaoDto } from './dto/accounting-b2b.dto';
 import { CreateAccountingFirmDto, UpdateAccountingFirmDto } from './dto/accounting-firm.dto';
 import { CreateAccountingUserDto, UpdateAccountingUserDto } from './dto/accounting-user.dto';
 import { UploadAccountingDocumentDto } from './dto/accounting-document.dto';
@@ -25,14 +27,17 @@ import { resolveTenantScopeOrNull, MASTER_ROLES } from '../common/utils/tenant-s
 const ACCOUNTING_MANAGE_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 const ACCOUNTING_READ_ROLES = ACCOUNTING_MANAGE_ROLES;
 
-@ApiTags('Contabilidade')
+@ApiTags('Portal Contábil — Gestão da Franquia')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
 @Roles(...ACCOUNTING_READ_ROLES)
 @RequireModule('contabilidade')
 @Controller('accounting')
 export class AccountingController {
-  constructor(private readonly svc: AccountingService) {}
+  constructor(
+    private readonly svc: AccountingService,
+    private readonly b2b: AccountingB2BService,
+  ) {}
 
   // RBAC Closure Audit (item 3 §10): escopo fail-CLOSED via helper compartilhado.
   private resolveScope(user: RequestingUser, tenantIdParam?: string): string | null {
@@ -154,6 +159,55 @@ export class AccountingController {
     if (!user.tenantId) return { success: false, message: 'Contexto de franquia obrigatório' };
     await this.svc.revogarGrant(id, user.tenantId, user);
     return { success: true, message: 'Acesso do usuário a esta franquia revogado' };
+  }
+
+  /* ─── GATE 7.2 · Convites (lado da franquia) ─────────────────────────── */
+
+  @Get('convites')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async listConvites(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const scope = this.resolveScope(user, tenantId);
+    if (!scope) return { success: false, message: 'Contexto de franquia obrigatório' };
+    return { success: true, ...(await this.b2b.listarConvites(user, scope)) };
+  }
+
+  @Roles(...ACCOUNTING_MANAGE_ROLES)
+  @Post('convites')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async criarConvite(@CurrentUser() user: RequestingUser, @Body() dto: CriarConviteDto, @Query('tenantId') tenantId?: string) {
+    const scope = this.resolveScope(user, tenantId);
+    if (!scope) return { success: false, message: 'Contexto de franquia obrigatório' };
+    return { success: true, data: await this.b2b.criarConvite(user, scope, dto) };
+  }
+
+  @Roles(...ACCOUNTING_MANAGE_ROLES)
+  @Delete('convites/:id')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async cancelarConvite(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const scope = this.resolveScope(user, tenantId);
+    if (!scope) return { success: false, message: 'Contexto de franquia obrigatório' };
+    return { success: true, data: await this.b2b.cancelarConvite(user, scope, id) };
+  }
+
+  /* ─── GATE 7.2 · Solicitações (lado da franquia) ─────────────────────── */
+
+  @Get('solicitacoes')
+  @ApiQuery({ name: 'tenantId', required: false }) @ApiQuery({ name: 'status', required: false })
+  async listSolicitacoesFranquia(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string,
+    @Query('status') status?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+    const scope = this.resolveScope(user, tenantId);
+    if (!scope) return { success: false, message: 'Contexto de franquia obrigatório' };
+    return { success: true, ...(await this.b2b.solicitacoesDaFranquia(user, scope, { status, page: page ? +page : undefined, limit: limit ? +limit : undefined })) };
+  }
+
+  @Roles(...ACCOUNTING_MANAGE_ROLES)
+  @Post('solicitacoes/:id/responder')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async responderSolicitacao(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser,
+    @Body() dto: ResponderSolicitacaoDto, @Query('tenantId') tenantId?: string) {
+    const scope = this.resolveScope(user, tenantId);
+    if (!scope) return { success: false, message: 'Contexto de franquia obrigatório' };
+    return { success: true, data: await this.b2b.responderSolicitacao(user, scope, id, dto) };
   }
 
   /* ─── Usuários Contábeis ─────────────────────────────────────────────── */

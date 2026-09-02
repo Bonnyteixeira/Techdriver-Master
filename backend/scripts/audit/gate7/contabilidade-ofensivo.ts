@@ -229,9 +229,18 @@ async function main() {
     console.log(`  ${all ? '🟢 GATE 7 — RELAÇÃO FRANQUIA ↔ ESCRITÓRIO SEGURA E ISOLADA' : '❌ FALHA — ver acima'}`);
     process.exitCode = all ? 0 : 1;
   } finally {
+    // GATE 7.1/7.2 — createFirm agora cria accounting_users + grants + relação;
+    // limpar tudo (o login do CONTADOR é global, sem tenant_id — some pelo email).
+    await db.query(`DELETE FROM accounting_user_grants g USING accounting_users u
+      WHERE g.accounting_user_id = u.id AND u.email = $1`, [contadorEmail]).catch(() => {});
+    await db.query(`DELETE FROM accounting_users WHERE email = $1`, [contadorEmail]).catch(() => {});
+    await db.query(`DELETE FROM users WHERE email = $1`, [contadorEmail]).catch(() => {});
+    for (const id of created) await db.query(`DELETE FROM accounting_firm_tenants WHERE accounting_firm_id=$1`, [id]).catch(() => {});
     for (const id of created) await db.query(`DELETE FROM accounting_firms WHERE id=$1`, [id]).catch(() => {});
     for (const t of [A, B]) {
       await db.query(`DELETE FROM accounting_documents WHERE tenant_id=$1`, [t]).catch(() => {});
+      await db.query(`DELETE FROM accounting_firm_tenants WHERE tenant_id=$1`, [t]).catch(() => {});
+      await db.query(`DELETE FROM accounting_user_grants WHERE tenant_id=$1`, [t]).catch(() => {});
       await db.query(`DELETE FROM accounting_firms WHERE tenant_id=$1`, [t]).catch(() => {});
       await db.query(`DELETE FROM audit_logs WHERE tenant_id=$1`, [t]).catch(() => {});
       await db.query(`DELETE FROM users WHERE tenant_id=$1`, [t]).catch(() => {});

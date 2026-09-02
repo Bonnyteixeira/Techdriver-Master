@@ -6,7 +6,7 @@ interface Props {
 }
 
 export default function ProtectedRoute({ children }: Props) {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -19,6 +19,12 @@ export default function ProtectedRoute({ children }: Props) {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+
+  // GATE 7.2 — o escritório de contabilidade (CONTADOR) nunca opera o Painel
+  // Master (o backend já barra com 403 em quase tudo). Sua casa é o Portal Contábil.
+  if (String(user?.role ?? "") === "CONTADOR") {
+    return <Navigate to="/portal-contabil" replace />;
   }
 
   return <>{children}</>;

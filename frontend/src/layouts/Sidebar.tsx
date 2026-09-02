@@ -231,7 +231,7 @@ const Sidebar: React.FC = () => {
         {podeVer({ moduleId: "contabilidade" }) && (
           <button onClick={() => navigate("/contabilidade")} className={buttonClass}>
             <Calculator className="w-5 h-5 text-white" />
-            {!isCollapsed && "Contabilidade"}
+            {!isCollapsed && "Portal Contábil"}
           </button>
         )}
 

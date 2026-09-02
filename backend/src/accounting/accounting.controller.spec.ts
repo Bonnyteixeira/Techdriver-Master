@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AccountingController } from './accounting.controller';
 import { AccountingService } from './accounting.service';
+import { AccountingB2BService } from './accounting-b2b.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -26,7 +27,13 @@ describe('AccountingController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AccountingController],
-      providers: [{ provide: AccountingService, useValue: mockSvc }],
+      providers: [
+        { provide: AccountingService, useValue: mockSvc },
+        { provide: AccountingB2BService, useValue: {
+          listarConvites: jest.fn(), criarConvite: jest.fn(), cancelarConvite: jest.fn(),
+          solicitacoesDaFranquia: jest.fn(), responderSolicitacao: jest.fn(),
+        } },
+      ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
       .overrideGuard(RolesGuard).useValue(allowGuard)

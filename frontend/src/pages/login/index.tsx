@@ -53,11 +53,17 @@ function resolveErrorMessage(err: any): string {
 }
 
 export default function LoginPage() {
-  const { login, confirmMfa, confirmMfaSetup, isAuthenticated, isLoading } = useAuth();
+  const { login, confirmMfa, confirmMfaSetup, isAuthenticated, isLoading, user } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string })?.from || "/dashboard-corporativo";
+  const fromState = (location.state as { from?: string })?.from;
+  // GATE 7.2 — o escritório de contabilidade (CONTADOR) tem experiência própria.
+  const destino = () =>
+    String(user?.role ?? "") === "CONTADOR"
+      ? "/portal-contabil"
+      : fromState || "/dashboard-corporativo";
+  const from = destino();
 
   // Etapa 3 — setup obrigatório de MFA (RN-SEC-005): dispara quando o backend
   // sinaliza que o perfil exige MFA e ainda não foi configurado. Nenhuma

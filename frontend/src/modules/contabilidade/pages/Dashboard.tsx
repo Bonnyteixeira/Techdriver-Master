@@ -78,7 +78,7 @@ const ContabilidadeDashboard: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <ContabPageHeader title="Dashboard" subtitle="Visão geral da operação contábil — Central Contábil Digital." />
+      <ContabPageHeader title="Portal Contábil" subtitle="Visão geral da operação contábil — relação entre a franquia e os escritórios de contabilidade." />
       <ContabTopNav />
       <RedeVisaoBar />
 
