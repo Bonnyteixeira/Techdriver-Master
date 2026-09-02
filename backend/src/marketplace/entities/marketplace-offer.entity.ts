@@ -18,7 +18,7 @@ export class MarketplaceOffer {
   @Column({ type: 'date', nullable: true }) validade: string;
   @Column({ type: 'int', nullable: true }) quantidade: number | null;
   @Column({ name: 'quantidade_usada', default: 0 }) quantidadeUsada: number;
-  @Column({ type: 'jsonb' }) disponibilidade: MarketplaceDisponibilidade;
+  @Column({ type: 'jsonb', default: () => `'{"tipo":"TODA_REDE","valor":""}'` }) disponibilidade: MarketplaceDisponibilidade;
   @Column({ type: 'enum', enum: MarketplaceItemStatus, default: MarketplaceItemStatus.ATIVO }) status: MarketplaceItemStatus;
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
 }

@@ -1,6 +1,12 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { MarketplaceCatalogService } from './marketplace-catalog.service';
+import {
+  ProductDto, ServiceDto, BenefitDto, AgreementDto, InsuranceDto, CourseDto,
+  SubscriptionDto, OfferDto, OrderDto, CommissionDto, ChangeStatusDto,
+  UpdateProductDto, UpdateServiceDto, UpdateBenefitDto, UpdateAgreementDto,
+  UpdateInsuranceDto, UpdateCourseDto, UpdateSubscriptionDto, UpdateOfferDto,
+} from './dto/catalog.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -21,11 +27,9 @@ interface RequestingUser { sub?: string; role: Role; tenantId?: string | null }
 export class MarketplaceCatalogController {
   constructor(private readonly svc: MarketplaceCatalogService) {}
 
-  // Matriz (ADMIN_ROLES) opera em nome de uma franquia específica via ?tenantId=/:tenantId
-  // ou vê a rede inteira se omitir; franquia sempre travada no próprio tenant do token.
+  // Matriz opera em nome de uma franquia via ?tenantId= / :tenantId (ou rede toda
+  // se omitir); franquia sempre travada no próprio tenant do token (fail-closed).
   private resolveScope(user: { role: string; tenantId?: string | null }, tenantIdParam?: string): string | undefined {
-    // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
-    // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
     return resolveTenantScope(user, tenantIdParam);
   }
 
@@ -33,29 +37,29 @@ export class MarketplaceCatalogController {
   @Get('products') @ApiQuery({ name: 'tenantId', required: false })
   list1(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.products.list(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/products')
-  create1(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.products.create(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Produto criado com sucesso', data })); }
+  create1(@Param('tenantId') t: string, @Body() dto: ProductDto, @CurrentUser() user: RequestingUser) { return this.svc.products.create(this.resolveScope(user, t) as string, dto as never, user.sub).then((data) => ({ success: true, message: 'Produto criado com sucesso', data })); }
   @Patch('products/:id')
-  update1(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.products.update(id, dto, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Produto atualizado', data })); }
+  update1(@Param('id') id: string, @Body() dto: UpdateProductDto, @CurrentUser() user: RequestingUser) { return this.svc.products.update(id, dto as never, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Produto atualizado', data })); }
   @Delete('products/:id')
-  async remove1(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.products.remove(id, this.resolveScope(user), user.sub); return { success: true, message: 'Produto removido' }; }
+  async remove1(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.removeProduct(id, this.resolveScope(user), user.sub); return { success: true, message: 'Produto removido' }; }
 
   // ─── Serviços ───────────────────────────────────────────────────────────
   @Get('catalog-services') @ApiQuery({ name: 'tenantId', required: false })
   list2(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.services.list(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/catalog-services')
-  create2(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.services.create(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Serviço criado com sucesso', data })); }
+  create2(@Param('tenantId') t: string, @Body() dto: ServiceDto, @CurrentUser() user: RequestingUser) { return this.svc.services.create(this.resolveScope(user, t) as string, dto as never, user.sub).then((data) => ({ success: true, message: 'Serviço criado com sucesso', data })); }
   @Patch('catalog-services/:id')
-  update2(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.services.update(id, dto, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Serviço atualizado', data })); }
+  update2(@Param('id') id: string, @Body() dto: UpdateServiceDto, @CurrentUser() user: RequestingUser) { return this.svc.services.update(id, dto as never, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Serviço atualizado', data })); }
   @Delete('catalog-services/:id')
-  async remove2(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.services.remove(id, this.resolveScope(user), user.sub); return { success: true, message: 'Serviço removido' }; }
+  async remove2(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.removeService(id, this.resolveScope(user), user.sub); return { success: true, message: 'Serviço removido' }; }
 
   // ─── Clube de Benefícios ────────────────────────────────────────────────
   @Get('benefits') @ApiQuery({ name: 'tenantId', required: false })
   list3(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.benefits.list(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/benefits')
-  create3(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.benefits.create(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Benefício criado com sucesso', data })); }
+  create3(@Param('tenantId') t: string, @Body() dto: BenefitDto, @CurrentUser() user: RequestingUser) { return this.svc.benefits.create(this.resolveScope(user, t) as string, dto as never, user.sub).then((data) => ({ success: true, message: 'Benefício criado com sucesso', data })); }
   @Patch('benefits/:id')
-  update3(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.benefits.update(id, dto, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Benefício atualizado', data })); }
+  update3(@Param('id') id: string, @Body() dto: UpdateBenefitDto, @CurrentUser() user: RequestingUser) { return this.svc.benefits.update(id, dto as never, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Benefício atualizado', data })); }
   @Delete('benefits/:id')
   async remove3(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.benefits.remove(id, this.resolveScope(user), user.sub); return { success: true, message: 'Benefício removido' }; }
 
@@ -63,9 +67,9 @@ export class MarketplaceCatalogController {
   @Get('agreements') @ApiQuery({ name: 'tenantId', required: false })
   list4(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.agreements.list(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/agreements')
-  create4(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.agreements.create(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Convênio criado com sucesso', data })); }
+  create4(@Param('tenantId') t: string, @Body() dto: AgreementDto, @CurrentUser() user: RequestingUser) { return this.svc.agreements.create(this.resolveScope(user, t) as string, dto as never, user.sub).then((data) => ({ success: true, message: 'Convênio criado com sucesso', data })); }
   @Patch('agreements/:id')
-  update4(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.agreements.update(id, dto, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Convênio atualizado', data })); }
+  update4(@Param('id') id: string, @Body() dto: UpdateAgreementDto, @CurrentUser() user: RequestingUser) { return this.svc.agreements.update(id, dto as never, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Convênio atualizado', data })); }
   @Delete('agreements/:id')
   async remove4(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.agreements.remove(id, this.resolveScope(user), user.sub); return { success: true, message: 'Convênio removido' }; }
 
@@ -73,9 +77,9 @@ export class MarketplaceCatalogController {
   @Get('insurances') @ApiQuery({ name: 'tenantId', required: false })
   list5(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.insurances.list(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/insurances')
-  create5(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.insurances.create(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Seguro criado com sucesso', data })); }
+  create5(@Param('tenantId') t: string, @Body() dto: InsuranceDto, @CurrentUser() user: RequestingUser) { return this.svc.insurances.create(this.resolveScope(user, t) as string, dto as never, user.sub).then((data) => ({ success: true, message: 'Seguro criado com sucesso', data })); }
   @Patch('insurances/:id')
-  update5(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.insurances.update(id, dto, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Seguro atualizado', data })); }
+  update5(@Param('id') id: string, @Body() dto: UpdateInsuranceDto, @CurrentUser() user: RequestingUser) { return this.svc.insurances.update(id, dto as never, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Seguro atualizado', data })); }
   @Delete('insurances/:id')
   async remove5(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.insurances.remove(id, this.resolveScope(user), user.sub); return { success: true, message: 'Seguro removido' }; }
 
@@ -83,9 +87,9 @@ export class MarketplaceCatalogController {
   @Get('courses') @ApiQuery({ name: 'tenantId', required: false })
   list6(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.courses.list(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/courses')
-  create6(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.courses.create(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Curso criado com sucesso', data })); }
+  create6(@Param('tenantId') t: string, @Body() dto: CourseDto, @CurrentUser() user: RequestingUser) { return this.svc.courses.create(this.resolveScope(user, t) as string, dto as never, user.sub).then((data) => ({ success: true, message: 'Curso criado com sucesso', data })); }
   @Patch('courses/:id')
-  update6(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.courses.update(id, dto, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Curso atualizado', data })); }
+  update6(@Param('id') id: string, @Body() dto: UpdateCourseDto, @CurrentUser() user: RequestingUser) { return this.svc.courses.update(id, dto as never, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Curso atualizado', data })); }
   @Delete('courses/:id')
   async remove6(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.courses.remove(id, this.resolveScope(user), user.sub); return { success: true, message: 'Curso removido' }; }
 
@@ -93,9 +97,9 @@ export class MarketplaceCatalogController {
   @Get('marketplace-subscriptions') @ApiQuery({ name: 'tenantId', required: false })
   list7(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.subscriptions.list(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/marketplace-subscriptions')
-  create7(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.subscriptions.create(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Assinatura criada com sucesso', data })); }
+  create7(@Param('tenantId') t: string, @Body() dto: SubscriptionDto, @CurrentUser() user: RequestingUser) { return this.svc.subscriptions.create(this.resolveScope(user, t) as string, dto as never, user.sub).then((data) => ({ success: true, message: 'Assinatura criada com sucesso', data })); }
   @Patch('marketplace-subscriptions/:id')
-  update7(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.subscriptions.update(id, dto, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Assinatura atualizada', data })); }
+  update7(@Param('id') id: string, @Body() dto: UpdateSubscriptionDto, @CurrentUser() user: RequestingUser) { return this.svc.subscriptions.update(id, dto as never, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Assinatura atualizada', data })); }
   @Delete('marketplace-subscriptions/:id')
   async remove7(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.subscriptions.remove(id, this.resolveScope(user), user.sub); return { success: true, message: 'Assinatura removida' }; }
 
@@ -103,9 +107,9 @@ export class MarketplaceCatalogController {
   @Get('offers') @ApiQuery({ name: 'tenantId', required: false })
   list8(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.offers.list(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/offers')
-  create8(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.offers.create(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Oferta criada com sucesso', data })); }
+  create8(@Param('tenantId') t: string, @Body() dto: OfferDto, @CurrentUser() user: RequestingUser) { return this.svc.createOffer(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Oferta criada com sucesso', data })); }
   @Patch('offers/:id')
-  update8(@Param('id') id: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.offers.update(id, dto, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Oferta atualizada', data })); }
+  update8(@Param('id') id: string, @Body() dto: UpdateOfferDto, @CurrentUser() user: RequestingUser) { return this.svc.updateOffer(id, dto as Record<string, unknown>, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Oferta atualizada', data })); }
   @Delete('offers/:id')
   async remove8(@Param('id') id: string, @CurrentUser() user: RequestingUser) { await this.svc.offers.remove(id, this.resolveScope(user), user.sub); return { success: true, message: 'Oferta removida' }; }
 
@@ -113,15 +117,15 @@ export class MarketplaceCatalogController {
   @Get('orders') @ApiQuery({ name: 'tenantId', required: false })
   listOrders(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.listOrders(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/orders')
-  createOrder(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.createOrder(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Pedido criado com sucesso', data })); }
+  createOrder(@Param('tenantId') t: string, @Body() dto: OrderDto, @CurrentUser() user: RequestingUser) { return this.svc.createOrder(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Pedido criado com sucesso', data })); }
   @Patch('orders/:id/status')
-  updateOrderStatus(@Param('id') id: string, @Body('status') status: any, @CurrentUser() user: RequestingUser) { return this.svc.updateOrderStatus(id, status, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Status atualizado', data })); }
+  updateOrderStatus(@Param('id') id: string, @Body() body: ChangeStatusDto, @CurrentUser() user: RequestingUser) { return this.svc.updateOrderStatus(id, body.status, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Status atualizado', data })); }
 
   // ─── Comissões ──────────────────────────────────────────────────────────
   @Get('commissions') @ApiQuery({ name: 'tenantId', required: false })
   listCommissions(@CurrentUser() user: RequestingUser, @Query('tenantId') t?: string) { return this.svc.listCommissions(this.resolveScope(user, t)).then((data) => ({ success: true, data })); }
   @Post(':tenantId/commissions')
-  createCommission(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.createCommission(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Comissão registrada com sucesso', data })); }
+  createCommission(@Param('tenantId') t: string, @Body() dto: CommissionDto, @CurrentUser() user: RequestingUser) { return this.svc.createCommission(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Comissão registrada com sucesso', data })); }
   @Patch('commissions/:id/pagar')
   markCommissionPaid(@Param('id') id: string, @CurrentUser() user: RequestingUser) { return this.svc.markCommissionPaid(id, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Comissão paga', data })); }
   @Delete('commissions/:id')

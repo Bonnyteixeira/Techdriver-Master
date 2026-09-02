@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MarketplacePartner, PartnerCategory, PartnerStatus } from './entities/marketplace-partner.entity';
@@ -50,9 +50,15 @@ export class MarketplaceService {
   }
 
   async create(tenantId: string, userId: string, dto: CreatePartnerDto): Promise<MarketplacePartner> {
-    const partner = await this.partnerRepo.save(
-      this.partnerRepo.create({ ...dto, tenantId }),
-    );
+    // GATE 9 — CNPJ normalizado (só dígitos) + unicidade por franquia.
+    const cnpj = dto.cnpj ? dto.cnpj.replace(/\D/g, '') || dto.cnpj : dto.cnpj;
+    let partner: MarketplacePartner;
+    try {
+      partner = await this.partnerRepo.save(this.partnerRepo.create({ ...dto, cnpj, tenantId }));
+    } catch (e) {
+      if ((e as { code?: string })?.code === '23505') throw new ConflictException('Já existe um parceiro com este CNPJ nesta franquia.');
+      throw e;
+    }
 
     void this.auditLogsService.log({
       tenantId,
@@ -67,7 +73,14 @@ export class MarketplaceService {
 
   async update(id: string, tenantId: string, userId: string, dto: UpdatePartnerDto): Promise<MarketplacePartner> {
     await this.findOne(id, tenantId);
-    await this.partnerRepo.update(id, dto);
+    const patch = { ...dto };
+    if (typeof patch.cnpj === 'string' && patch.cnpj) patch.cnpj = patch.cnpj.replace(/\D/g, '') || patch.cnpj;
+    try {
+      await this.partnerRepo.update(id, patch);
+    } catch (e) {
+      if ((e as { code?: string })?.code === '23505') throw new ConflictException('Já existe um parceiro com este CNPJ nesta franquia.');
+      throw e;
+    }
 
     void this.auditLogsService.log({
       tenantId,
