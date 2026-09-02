@@ -103,7 +103,7 @@ describe('CorporateController', () => {
 
     it('updateRequestStatus atualiza o status da solicitação', async () => {
       mockSvc.updateRequestStatus.mockResolvedValue({ id: 'req1', status: CorporateRequestStatus.APROVADA });
-      const result = await controller.updateRequestStatus('req1', CorporateRequestStatus.APROVADA, user);
+      const result = await controller.updateRequestStatus('req1', { status: CorporateRequestStatus.APROVADA }, user);
       expect(mockSvc.updateRequestStatus).toHaveBeenCalledWith('req1', CorporateRequestStatus.APROVADA, user);
       expect(result).toEqual({ success: true, message: 'Status atualizado', data: { id: 'req1', status: CorporateRequestStatus.APROVADA } });
     });
@@ -121,7 +121,7 @@ describe('CorporateController', () => {
 
     it('updateRideStatus atualiza o status da corrida', async () => {
       mockSvc.updateRideStatus.mockResolvedValue({ id: 'ride1', status: CorporateRideStatus.CONCLUIDA });
-      const result = await controller.updateRideStatus('ride1', CorporateRideStatus.CONCLUIDA, user);
+      const result = await controller.updateRideStatus('ride1', { status: CorporateRideStatus.CONCLUIDA }, user);
       expect(mockSvc.updateRideStatus).toHaveBeenCalledWith('ride1', CorporateRideStatus.CONCLUIDA, user);
       expect(result).toEqual({ success: true, message: 'Status atualizado', data: { id: 'ride1', status: CorporateRideStatus.CONCLUIDA } });
     });
@@ -139,7 +139,7 @@ describe('CorporateController', () => {
 
     it('updateInvoiceStatus atualiza o status da fatura', async () => {
       mockSvc.updateInvoiceStatus.mockResolvedValue({ id: 'inv1', status: CorporateInvoiceStatus.PAGA });
-      const result = await controller.updateInvoiceStatus('inv1', CorporateInvoiceStatus.PAGA, user);
+      const result = await controller.updateInvoiceStatus('inv1', { status: CorporateInvoiceStatus.PAGA }, user);
       expect(mockSvc.updateInvoiceStatus).toHaveBeenCalledWith('inv1', CorporateInvoiceStatus.PAGA, user);
       expect(result).toEqual({ success: true, message: 'Status atualizado', data: { id: 'inv1', status: CorporateInvoiceStatus.PAGA } });
     });

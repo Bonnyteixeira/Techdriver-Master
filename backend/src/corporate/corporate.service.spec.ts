@@ -10,6 +10,7 @@ import { CorporateUsageRule } from './entities/corporate-usage-rule.entity';
 import { CorporateRideRequest } from './entities/corporate-ride-request.entity';
 import { CorporateRide } from './entities/corporate-ride.entity';
 import { CorporateInvoice } from './entities/corporate-invoice.entity';
+import { DataSource } from 'typeorm';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
 
@@ -20,9 +21,10 @@ const franquiaA = { sub: 'u1', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' };
 const franquiaB = { sub: 'u2', role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
 const matriz = { sub: 'u3', role: Role.MASTER_ADMIN, tenantId: null };
 
-const mockRepo = () => ({ findOne: jest.fn(), find: jest.fn(), save: jest.fn(), create: jest.fn((x: any) => x), update: jest.fn(), delete: jest.fn(), count: jest.fn() });
+const mockRepo = () => ({ findOne: jest.fn(), find: jest.fn(), save: jest.fn(), create: jest.fn((x: any) => x), update: jest.fn(), delete: jest.fn(), count: jest.fn().mockResolvedValue(0) });
 const mockCompanyRepo = mockRepo();
 const mockAuditLogsService = { log: jest.fn() };
+const mockDataSource = { transaction: jest.fn(async (cb: any) => cb({ update: jest.fn(), delete: jest.fn(), query: jest.fn().mockResolvedValue([{}]), findOne: jest.fn(), save: jest.fn((_e: any, x: any) => x), create: jest.fn((_e: any, x: any) => x), createQueryBuilder: jest.fn() })), query: jest.fn().mockResolvedValue([{ n: 0 }]) };
 
 describe('CorporateService — isolamento multi-tenant (RN-QA-009)', () => {
   let service: CorporateService;
@@ -40,6 +42,7 @@ describe('CorporateService — isolamento multi-tenant (RN-QA-009)', () => {
         { provide: getRepositoryToken(CorporateRide), useValue: mockRepo() },
         { provide: getRepositoryToken(CorporateInvoice), useValue: mockRepo() },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
+        { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
 

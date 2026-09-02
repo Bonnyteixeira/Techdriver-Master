@@ -43,6 +43,15 @@ export class CorporateInvoice {
   @Column({ type: 'enum', enum: CorporateInvoiceStatus, default: CorporateInvoiceStatus.ABERTA })
   status: CorporateInvoiceStatus;
 
+  // GATE 8 — quando a fatura é PAGA, espelha a receita na Controladoria oficial
+  // (controladoria_lancamentos RECEITA). Guarda o id para poder reverter no
+  // cancelamento pós-pagamento.
+  @Column({ name: 'pago_em', type: 'timestamp', nullable: true })
+  pagoEm: Date | null;
+
+  @Column({ name: 'controladoria_lancamento_id', type: 'uuid', nullable: true })
+  controladoriaLancamentoId: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

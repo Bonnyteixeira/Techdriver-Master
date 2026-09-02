@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEnum, IsNumber, IsBoolean, IsUUID, IsArray, IsDateString, Min } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsNumber, IsBoolean, IsUUID, IsArray, IsDateString, IsIn, Min } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { CorporateCompanyStatus, CorporatePaymentMethod } from '../entities/corporate-company.entity';
 import { CorporateContractStatus } from '../entities/corporate-contract.entity';
@@ -83,9 +83,10 @@ export class RideRequestDto {
   @ApiProperty() @IsUUID() empresaId: string;
   @ApiProperty() @IsUUID() funcionarioId: string;
   @ApiProperty({ enum: CorporateRequestType }) @IsEnum(CorporateRequestType) tipo: CorporateRequestType;
-  @ApiPropertyOptional() @IsOptional() @IsString() origem?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() destino?: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() dataHora?: string;
+  // GATE 8 — a coluna é NOT NULL; DTO deixa de aceitar sem esses campos.
+  @ApiProperty() @IsString() origem: string;
+  @ApiProperty() @IsString() destino: string;
+  @ApiProperty() @IsDateString() dataHora: string;
   @ApiPropertyOptional() @IsOptional() @IsString() paraTerceiroNome?: string;
   @ApiPropertyOptional() @IsOptional() @IsArray() diasRecorrencia?: number[];
 }
@@ -93,9 +94,10 @@ export class RideRequestDto {
 export class RideDto {
   @ApiProperty() @IsUUID() empresaId: string;
   @ApiProperty() @IsUUID() funcionarioId: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() data?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() origem?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() destino?: string;
+  // GATE 8 — colunas NOT NULL.
+  @ApiProperty() @IsDateString() data: string;
+  @ApiProperty() @IsString() origem: string;
+  @ApiProperty() @IsString() destino: string;
   @ApiPropertyOptional() @IsOptional() @IsString() categoria?: string;
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) valor?: number;
   @ApiPropertyOptional() @IsOptional() @IsUUID() centroCustoId?: string;
@@ -103,8 +105,13 @@ export class RideDto {
 
 export class InvoiceDto {
   @ApiProperty() @IsUUID() empresaId: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() periodoInicio?: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() periodoFim?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() tipoFechamento?: string;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) valor?: number;
+  @ApiProperty() @IsDateString() periodoInicio: string;
+  @ApiProperty() @IsDateString() periodoFim: string;
+  @ApiPropertyOptional({ enum: ['MENSAL', 'QUINZENAL', 'SEMANAL'] })
+  @IsOptional() @IsIn(['MENSAL', 'QUINZENAL', 'SEMANAL']) tipoFechamento?: string;
+  // GATE 8 — `valor` NÃO é aceito do cliente: é derivado das corridas do período.
+}
+
+export class ChangeStatusDto {
+  @ApiProperty() @IsString() status: string;
 }
