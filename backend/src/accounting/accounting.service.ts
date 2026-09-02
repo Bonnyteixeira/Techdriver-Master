@@ -35,32 +35,24 @@ function assertTenantAccess(resourceTenantId: string | null | undefined, request
   }
 }
 
-// Mesmo mapeamento/restrição de HrService.resolveRole — SUPPORT_ADMIN/FINANCIAL_ADMIN/
-// AUDITOR_ADMIN são papéis GLOBAIS da Matriz, só concedíveis quando o escritório é
-// da própria Matriz (tenant_id NULL), nunca de uma franquia específica. CONTADOR/
-// ANALISTA_CONTABIL/AUXILIAR_CONTABIL (exclusivos deste módulo, sem role própria no
-// RBAC real) mapeiam pra TENANT_ADMIN/MANAGER — restringidos de verdade pela árvore
-// de `permissoes` (mesmo mecanismo de AdminCargo/ModuleAccessGuard).
-const PERFIL_PARA_ROLE: Record<string, Role> = {
-  TENANT_ADMIN: Role.TENANT_ADMIN,
-  MANAGER: Role.MANAGER,
-  SUPPORT_ADMIN: Role.SUPPORT_ADMIN,
-  FINANCIAL_ADMIN: Role.FINANCIAL_ADMIN,
-  AUDITOR_ADMIN: Role.AUDITOR_ADMIN,
-  COLABORADOR: Role.MANAGER,
-  CONTADOR: Role.TENANT_ADMIN,
-  ANALISTA_CONTABIL: Role.MANAGER,
-  AUXILIAR_CONTABIL: Role.MANAGER,
-};
-const PERFIS_GLOBAIS = ['SUPPORT_ADMIN', 'FINANCIAL_ADMIN', 'AUDITOR_ADMIN'];
+// GATE 7 (CTB-001/CTB-002) — o login de um escritório de contabilidade externo
+// SEMPRE recebe Role.CONTADOR, independente do "perfil de acesso" escolhido.
+// CONTADOR só é aceito nas rotas de LEITURA de accounting.controller; qualquer
+// outro controller barra no RolesGuard. Antes, os perfis mapeavam para
+// TENANT_ADMIN/MANAGER (e o DTO aceitava até FINANCIAL_ADMIN/AUDITOR_ADMIN
+// crus), dando ao contador poder de operar a franquia e escrever na
+// Controladoria. O "perfil" agora é só rótulo de senioridade dentro do
+// escritório — a autorização real é o papel CONTADOR + a árvore de permissões.
+const PERFIS_ESCRITORIO = ['CONTADOR', 'ANALISTA_CONTABIL', 'AUXILIAR_CONTABIL'] as const;
 
-function resolveRole(perfilAcesso: string, tenantId: string | null): Role {
-  const role = PERFIL_PARA_ROLE[perfilAcesso];
-  if (!role) throw new BadRequestException(`Perfil de acesso "${perfilAcesso}" inválido.`);
-  if (tenantId && PERFIS_GLOBAIS.includes(perfilAcesso)) {
-    throw new ForbiddenException(`O perfil "${perfilAcesso}" é de escopo global (Matriz) e não pode ser concedido a um escritório de franquia.`);
+function resolveRole(perfilAcesso: string): Role {
+  if (!PERFIS_ESCRITORIO.includes(perfilAcesso as (typeof PERFIS_ESCRITORIO)[number])) {
+    throw new BadRequestException(
+      `Perfil de acesso "${perfilAcesso}" inválido — use ${PERFIS_ESCRITORIO.join(', ')}. ` +
+      `Um login de escritório de contabilidade nunca recebe papel operacional da franquia.`,
+    );
   }
-  return role;
+  return Role.CONTADOR;
 }
 
 function gerarSenhaTemporaria(): string {
@@ -134,7 +126,7 @@ export class AccountingService {
       if (!dto.emailAcesso || !dto.login || !dto.perfilAcesso) {
         throw new BadRequestException('E-mail de acesso, login e perfil de acesso são obrigatórios quando o escritório possui acesso ao sistema.');
       }
-      const role = resolveRole(dto.perfilAcesso, tenantId);
+      const role = resolveRole(dto.perfilAcesso);
       senhaGerada = dto.senhaManual?.trim() || gerarSenhaTemporaria();
       const user = await this.usersService.create({
         name: dto.nomeFantasia,
@@ -174,7 +166,7 @@ export class AccountingService {
       if (!emailAcesso || !login || !perfilAcesso) {
         throw new BadRequestException('E-mail de acesso, login e perfil de acesso são obrigatórios para conceder acesso ao sistema.');
       }
-      const role = resolveRole(perfilAcesso, atual.tenantId);
+      const role = resolveRole(perfilAcesso);
       senhaGerada = gerarSenhaTemporaria();
       const user = await this.usersService.create({
         name: dto.nomeFantasia ?? atual.nomeFantasia,
@@ -201,16 +193,52 @@ export class AccountingService {
     return { firm: await this.getFirm(id), senhaGerada };
   }
 
+  // GATE 7 (CTB-003) — "excluir" o escritório é REVOGAÇÃO, não DELETE físico:
+  //  - o login vinculado é DESATIVADO na hora (o jwt.strategy revalida status
+  //    por request → o token existente para de funcionar na próxima chamada);
+  //  - a linha do escritório vira status=REVOGADO (preserva histórico/auditoria);
+  //  - o hard delete só é permitido se NUNCA houve acesso concedido e não há
+  //    documentos/obrigações/folha vinculados.
   async removeFirm(id: string, requester: RequestingUser): Promise<void> {
     const atual = await this.getFirm(id);
     assertTenantAccess(atual.tenantId, requester);
-    await this.firmRepo.delete(id);
-    await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_EXCLUSAO', id);
+
+    if (atual.userId) {
+      await this.usersService.update(atual.userId, { status: UserStatus.INATIVO });
+    }
+
+    const [docs, obrigs, folha, users] = await Promise.all([
+      this.docRepo.count({ where: { tenantId: atual.tenantId } }),
+      this.obligationRepo.count({ where: { tenantId: atual.tenantId } }),
+      this.payrollRepo.count({ where: { tenantId: atual.tenantId } }),
+      this.accUserRepo.count({ where: { escritorioId: id } }),
+    ]);
+    const temHistorico = atual.userId || docs > 0 || obrigs > 0 || folha > 0 || users > 0;
+
+    if (temHistorico) {
+      await this.firmRepo.update(id, {
+        status: 'REVOGADO' as any,
+        statusAcesso: AccountingFirmStatusAcesso.INATIVO,
+      });
+      await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_REVOGADO', id);
+    } else {
+      await this.firmRepo.delete(id);
+      await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_EXCLUSAO', id);
+    }
   }
 
   async ativarFirm(id: string, requester: RequestingUser): Promise<AccountingFirm> {
     const atual = await this.getFirm(id);
     assertTenantAccess(atual.tenantId, requester);
+    if (atual.status === ('REVOGADO' as any)) {
+      throw new BadRequestException('Vínculo revogado — cadastre um novo escritório para restabelecer o acesso.');
+    }
+    // GATE 7 — reativar o escritório reativa o login SÓ se ele não estava
+    // explicitamente bloqueado (bloqueio é ação separada, via /bloquear).
+    if (atual.userId && atual.statusAcesso !== AccountingFirmStatusAcesso.BLOQUEADO) {
+      await this.usersService.update(atual.userId, { status: UserStatus.ATIVO });
+      await this.firmRepo.update(id, { statusAcesso: AccountingFirmStatusAcesso.ATIVO });
+    }
     await this.firmRepo.update(id, { status: 'ATIVO' as any });
     await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_ATIVACAO', id);
     return this.getFirm(id);
@@ -219,7 +247,15 @@ export class AccountingService {
   async desativarFirm(id: string, requester: RequestingUser): Promise<AccountingFirm> {
     const atual = await this.getFirm(id);
     assertTenantAccess(atual.tenantId, requester);
-    await this.firmRepo.update(id, { status: 'INATIVO' as any });
+    // GATE 7 (CTB-004) — desativar o escritório TAMBÉM suspende o login. Antes,
+    // o User ficava ATIVO e o contador continuava entrando normalmente.
+    if (atual.userId) {
+      await this.usersService.update(atual.userId, { status: UserStatus.INATIVO });
+    }
+    await this.firmRepo.update(id, {
+      status: 'INATIVO' as any,
+      statusAcesso: AccountingFirmStatusAcesso.INATIVO,
+    });
     await this.audit(atual.tenantId, requester.sub, 'CONTAB_ESCRITORIO_DESATIVACAO', id);
     return this.getFirm(id);
   }
@@ -278,6 +314,14 @@ export class AccountingService {
   }
 
   async createAccountingUser(tenantId: string | null, dto: CreateAccountingUserDto, actingUserId?: string): Promise<AccountingUser> {
+    // GATE 7 (CTB-007) — o escritório referenciado tem que existir E pertencer
+    // ao mesmo tenant. Sem isso, uma franquia podia criar um usuário contábil
+    // apontando para o escritório de OUTRA franquia (referência cross-tenant).
+    const escritorio = await this.firmRepo.findOne({ where: { id: dto.escritorioId } });
+    if (!escritorio) throw new NotFoundException('Escritório contábil não encontrado');
+    if ((escritorio.tenantId ?? null) !== (tenantId ?? null)) {
+      throw new ForbiddenException('O escritório informado pertence a outra operação.');
+    }
     const novo = await this.accUserRepo.save(this.accUserRepo.create({ ...dto, tenantId }));
     await this.audit(tenantId, actingUserId, 'CONTAB_USUARIO_CRIACAO', novo.id);
     return novo;
@@ -287,6 +331,12 @@ export class AccountingService {
     const atual = await this.accUserRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Usuário contábil não encontrado');
     assertTenantAccess(atual.tenantId, requester);
+    if (dto.escritorioId && dto.escritorioId !== atual.escritorioId) {
+      const destino = await this.firmRepo.findOne({ where: { id: dto.escritorioId } });
+      if (!destino || (destino.tenantId ?? null) !== (atual.tenantId ?? null)) {
+        throw new ForbiddenException('O escritório de destino pertence a outra operação.');
+      }
+    }
     await this.accUserRepo.update(id, dto);
     await this.audit(atual.tenantId, requester.sub, 'CONTAB_USUARIO_EDICAO', id);
     return this.accUserRepo.findOne({ where: { id } }) as Promise<AccountingUser>;
@@ -302,16 +352,38 @@ export class AccountingService {
 
   /* ─── Documentos Contábeis ───────────────────────────────────────────── */
 
-  async listDocuments(tenantId?: string): Promise<AccountingDocument[]> {
-    const q = this.docRepo.createQueryBuilder('d').orderBy('d.created_at', 'DESC');
+  // GATE 7 (CTB-006) — a listagem NÃO devolve mais o `arquivo` (base64 inline).
+  // Antes, GET /accounting/documentos trazia o conteúdo de TODOS os documentos
+  // de uma vez (payloads de MBs, sem paginação). O binário só é entregue pelo
+  // endpoint dedicado de download, que checa tenant e registra auditoria.
+  private static readonly DOC_LIST_FIELDS: (keyof AccountingDocument)[] = [
+    'id', 'tenantId', 'nome', 'categoria', 'tipoArquivo', 'tamanhoBytes',
+    'autor', 'franquiaNome', 'status', 'criadoEm',
+  ];
+
+  async listDocuments(tenantId?: string): Promise<Partial<AccountingDocument>[]> {
+    const q = this.docRepo.createQueryBuilder('d')
+      .select(AccountingService.DOC_LIST_FIELDS.map((f) => `d.${f}`))
+      .orderBy('d.created_at', 'DESC')
+      .take(500);
     if (tenantId) q.where('d.tenant_id = :tenantId', { tenantId });
     return q.getMany();
   }
 
-  async uploadDocument(tenantId: string | null, dto: UploadAccountingDocumentDto, actingUserId?: string): Promise<AccountingDocument> {
+  // Único caminho para obter o binário — tenant-scoped + auditado (§13/§24).
+  async getDocumentForDownload(id: string, requester: RequestingUser): Promise<AccountingDocument> {
+    const doc = await this.docRepo.findOne({ where: { id } });
+    if (!doc) throw new NotFoundException('Documento não encontrado');
+    assertTenantAccess(doc.tenantId, requester);
+    await this.audit(doc.tenantId, requester.sub, 'CONTAB_DOCUMENTO_DOWNLOAD', id);
+    return doc;
+  }
+
+  async uploadDocument(tenantId: string | null, dto: UploadAccountingDocumentDto, actingUserId?: string): Promise<Partial<AccountingDocument>> {
     const novo = await this.docRepo.save(this.docRepo.create({ ...dto, tenantId }));
     await this.audit(tenantId, actingUserId, 'CONTAB_DOCUMENTO_UPLOAD', novo.id);
-    return novo;
+    const { arquivo: _arquivo, ...semBinario } = novo;
+    return semBinario;
   }
 
   async removeDocument(id: string, requester: RequestingUser): Promise<void> {

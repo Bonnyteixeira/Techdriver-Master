@@ -22,13 +22,13 @@ const franquiaA = { sub: 'u1', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' };
 const franquiaB = { sub: 'u2', role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
 const matriz = { sub: 'u3', role: Role.MASTER_ADMIN, tenantId: null };
 
-const mockFirmRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn() };
-const mockAccUserRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn() };
-const mockDocRepo = { findOne: jest.fn(), delete: jest.fn() };
-const mockObligationRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn() };
-const mockPayrollRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn(), save: jest.fn(), create: jest.fn((x) => x) };
+const mockFirmRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn(), save: jest.fn((x) => ({ id: 'firm-1', ...x })), create: jest.fn((x) => x), count: jest.fn().mockResolvedValue(0) };
+const mockAccUserRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn(), save: jest.fn((x) => x), create: jest.fn((x) => x), count: jest.fn().mockResolvedValue(0) };
+const mockDocRepo = { findOne: jest.fn(), delete: jest.fn(), count: jest.fn().mockResolvedValue(0) };
+const mockObligationRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn(), count: jest.fn().mockResolvedValue(0) };
+const mockPayrollRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn(), save: jest.fn(), create: jest.fn((x) => x), count: jest.fn().mockResolvedValue(0) };
 const mockEmployeeRepo = { find: jest.fn().mockResolvedValue([]) };
-const mockUsersService = { update: jest.fn(), updatePasswordHash: jest.fn() };
+const mockUsersService = { create: jest.fn(), update: jest.fn(), updatePasswordHash: jest.fn() };
 const mockEmailService = { credenciaisFuncionario: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockConfigService = { get: jest.fn().mockReturnValue('http://localhost:3000') };
@@ -125,6 +125,56 @@ describe('AccountingService — isolamento multi-tenant (RN-QA-009)', () => {
       mockFirmRepo.findOne.mockResolvedValue(makeFirm());
       mockUsersService.updatePasswordHash.mockResolvedValue(undefined);
       await expect(service.resetarSenha('firm-1', matriz)).resolves.toBeDefined();
+    });
+  });
+
+  describe('GATE 7 — login do escritório e ciclo de vida do vínculo', () => {
+    it('CTB-001/002: createFirm com acesso provisiona User com role CONTADOR (nunca TENANT_ADMIN)', async () => {
+      mockUsersService.create.mockResolvedValue({ id: 'user-new' });
+      await service.createFirm('tenant-A', {
+        nomeFantasia: 'XYZ', emailAcesso: 'j@x.test', login: 'j', perfilAcesso: 'CONTADOR',
+        possuiAcesso: true, permissoes: { contabilidade: { visualizar: true } },
+      } as any, 'u1');
+      expect(mockUsersService.create).toHaveBeenCalledWith(expect.objectContaining({ role: Role.CONTADOR }));
+    });
+
+    it('CTB-002: perfilAcesso operacional cru ("TENANT_ADMIN") é rejeitado', async () => {
+      await expect(service.createFirm('tenant-A', {
+        nomeFantasia: 'X', emailAcesso: 'e@x.test', login: 'e', perfilAcesso: 'TENANT_ADMIN', possuiAcesso: true,
+      } as any, 'u1')).rejects.toThrow(BadRequestException);
+      expect(mockUsersService.create).not.toHaveBeenCalled();
+    });
+
+    it('CTB-003: removeFirm com histórico NÃO faz hard delete — revoga (status REVOGADO) e desativa o User', async () => {
+      mockFirmRepo.findOne.mockResolvedValue(makeFirm({ userId: 'user-1' }));
+      mockDocRepo.count.mockResolvedValue(3);
+      await service.removeFirm('firm-1', franquiaA);
+      expect(mockFirmRepo.delete).not.toHaveBeenCalled();
+      expect(mockUsersService.update).toHaveBeenCalledWith('user-1', expect.objectContaining({ status: expect.anything() }));
+      expect(mockFirmRepo.update).toHaveBeenCalledWith('firm-1', expect.objectContaining({ status: 'REVOGADO' }));
+    });
+
+    it('CTB-004: desativarFirm também suspende o login', async () => {
+      mockFirmRepo.findOne.mockResolvedValue(makeFirm({ userId: 'user-1' }));
+      await service.desativarFirm('firm-1', franquiaA);
+      expect(mockUsersService.update).toHaveBeenCalledWith('user-1', expect.objectContaining({ status: expect.anything() }));
+    });
+
+    it('CTB-007: createAccountingUser rejeita escritorioId de outro tenant', async () => {
+      mockFirmRepo.findOne.mockResolvedValue({ id: 'firm-x', tenantId: 'tenant-B' });
+      await expect(service.createAccountingUser('tenant-A', { escritorioId: 'firm-x', nome: 'n', email: 'n@x.test' } as any, 'u1'))
+        .rejects.toThrow(ForbiddenException);
+    });
+
+    it('CTB-006: listDocuments não devolve o binário (arquivo)', async () => {
+      const qb: any = {
+        select: jest.fn().mockReturnThis(), orderBy: jest.fn().mockReturnThis(), take: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(), getMany: jest.fn().mockResolvedValue([{ id: 'd1', nome: 'x' }]),
+      };
+      (mockDocRepo as any).createQueryBuilder = jest.fn(() => qb);
+      const rows = await service.listDocuments('tenant-A');
+      expect(qb.select).toHaveBeenCalled();
+      expect(JSON.stringify(rows)).not.toContain('arquivo');
     });
   });
 

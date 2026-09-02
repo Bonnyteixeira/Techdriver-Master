@@ -7,6 +7,12 @@ export enum Role {
   TENANT_ADMIN = 'TENANT_ADMIN',
   MANAGER = 'MANAGER',
   FRANCHISEE = 'FRANCHISEE',
+  // GATE 7 — papel do ESCRITÓRIO DE CONTABILIDADE externo. Consumidor
+  // autorizado das informações da franquia: NUNCA opera a franquia, nunca
+  // fecha período, nunca altera dado financeiro. Só é aceito nas rotas de
+  // leitura do módulo Contabilidade (accounting.controller) — RolesGuard
+  // barra em qualquer outro controller por ausência do papel em @Roles().
+  CONTADOR = 'CONTADOR',
   DRIVER = 'DRIVER',
   PASSENGER = 'PASSENGER',
 }
