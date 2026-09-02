@@ -6,6 +6,7 @@ import { EventsGateway } from './events.gateway';
 import { Corrida } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import { WsRateLimiterService } from '../common/websocket/ws-rate-limiter.service';
 
 @Module({
   imports: [
@@ -21,7 +22,7 @@ import { Passageiro } from '../passageiros/entities/passageiro.entity';
       inject: [ConfigService],
     }),
   ],
-  providers: [EventsGateway],
+  providers: [EventsGateway, WsRateLimiterService],
   exports: [EventsGateway],
 })
 export class EventsModule {}

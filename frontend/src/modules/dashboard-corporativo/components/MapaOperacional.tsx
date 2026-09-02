@@ -162,15 +162,15 @@ const MapaOperacional: React.FC = () => {
 
         <span className="mx-1 h-5 w-px shrink-0 bg-neutral-800" />
 
-        <select value={filtroCidade} onChange={(e) => setFiltroCidade(e.target.value)} className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-[11px] text-white outline-none focus:border-blue-500">
+        <select value={filtroCidade} onChange={(e) => setFiltroCidade(e.target.value)} className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-[11px] text-white shadow-sm transition-colors hover:border-neutral-600 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent">
           <option value="TODAS">Cidade: Todas</option>
           {cidades.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value as VeiculoCategoria | "TODAS")} className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-[11px] text-white outline-none focus:border-blue-500">
+        <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value as VeiculoCategoria | "TODAS")} className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-[11px] text-white shadow-sm transition-colors hover:border-neutral-600 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent">
           <option value="TODAS">Categoria: Todas</option>
           {(Object.keys(CATEGORIA_LABEL) as VeiculoCategoria[]).map((c) => <option key={c} value={c}>{CATEGORIA_LABEL[c]}</option>)}
         </select>
-        <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value as CorridaStatus | "TODOS")} className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-[11px] text-white outline-none focus:border-blue-500">
+        <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value as CorridaStatus | "TODOS")} className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-[11px] text-white shadow-sm transition-colors hover:border-neutral-600 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent">
           <option value="TODOS">Status: Todos</option>
           {ATIVAS.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
         </select>

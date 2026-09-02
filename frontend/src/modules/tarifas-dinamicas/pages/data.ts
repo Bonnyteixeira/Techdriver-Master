@@ -87,8 +87,10 @@ export const tarifasDinamicasStore = {
     }
   },
 
-  async create(rule: Omit<RegraTarifaDinamica, 'id' | 'createdAt' | 'updatedAt'>, tenantId: string): Promise<RegraTarifaDinamica> {
-    const { data } = await api.post(`/dynamic-fares/${tenantId}`, ruleToApi(rule));
+  async create(rule: Omit<RegraTarifaDinamica, 'id' | 'createdAt' | 'updatedAt'>, tenantId?: string): Promise<RegraTarifaDinamica> {
+    // Papel de franquia: o backend trava no tenant do JWT — o param é opcional e
+    // só serve para a Matriz escolher a operação alvo.
+    const { data } = await api.post('/dynamic-fares', ruleToApi(rule), tenantId ? { params: { tenantId } } : undefined);
     return ruleFromApi(data.data);
   },
 

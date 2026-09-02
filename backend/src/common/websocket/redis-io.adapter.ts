@@ -16,6 +16,8 @@ import Redis from 'ioredis';
 export class RedisIoAdapter extends IoAdapter {
   private readonly logger = new Logger(RedisIoAdapter.name);
   private adapterConstructor: ReturnType<typeof createAdapter> | null = null;
+  private pubClient: Redis | null = null;
+  private subClient: Redis | null = null;
 
   constructor(app: INestApplicationContext) {
     super(app);
@@ -35,10 +37,25 @@ export class RedisIoAdapter extends IoAdapter {
     // /corridas) chegaram a levar ~40s. connectTimeout curto + backoff
     // limitado fazem cada tentativa falhar rápido e não competir por
     // recursos do processo.
-    const pubClient = new Redis({ host, port, password, connectTimeout: 3000, retryStrategy: (times) => Math.min(times * 500, 5000) });
-    const subClient = pubClient.duplicate();
-    this.adapterConstructor = createAdapter(pubClient, subClient);
+    this.pubClient = new Redis({ host, port, password, connectTimeout: 3000, retryStrategy: (times) => Math.min(times * 500, 5000) });
+    this.subClient = this.pubClient.duplicate();
+    this.adapterConstructor = createAdapter(this.pubClient, this.subClient);
     this.logger.log(`Redis adapter conectado (${host}:${port}) — eventos WebSocket agora se propagam entre múltiplas instâncias do backend.`);
+  }
+
+  // Certificação de produção (Gestão Operacional — 3ª passada, achado real —
+  // Seção 21 "Graceful Shutdown", provado ao vivo: `docker stop` no
+  // container real terminou com exit code 137/SIGKILL, mesmo depois de
+  // `app.enableShutdownHooks()` já estar ativo em main.ts). Causa raiz:
+  // este adapter é instanciado com `new` direto em main.ts, FORA do
+  // container de DI do Nest — os hooks onModuleDestroy() que
+  // enableShutdownHooks() dispara em cascata só alcançam providers
+  // gerenciados pelo Nest, nunca este objeto. Os 2 clientes ioredis
+  // (pub+sub) ficavam presos com timers de retry ativos, segurando o
+  // processo vivo além do prazo de graça do Docker. main.ts agora chama
+  // este método explicitamente no handler de SIGTERM/SIGINT.
+  async close(): Promise<void> {
+    await Promise.allSettled([this.pubClient?.quit(), this.subClient?.quit()]);
   }
 
   createIOServer(port: number, options?: ServerOptions): any {

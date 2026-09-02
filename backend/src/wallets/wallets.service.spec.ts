@@ -375,6 +375,26 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       expect(result).toEqual({ receitaPlataforma: 50000, royalties: 3000, mensalidades: 12000 });
     });
 
+    // Gate 6.0 — remediação F3: os indicadores não podem sobrepor a mesma
+    // receita. receitaPlataforma vem de ROYALTY/ROYALTY_RIDE_SPLIT (nunca mais
+    // de SUM(payments.platform_fee), que embutia também a fatia da franquia e
+    // era recontada em `royalties`).
+    it('resumoMatriz: receitaPlataforma vem de ROYALTY_RIDE_SPLIT e royalties de ROYALTY_MONTHLY — sem dupla contagem', async () => {
+      mockWalletRepo.manager.query
+        .mockResolvedValueOnce([{ total: '900' }])   // RIDE_SPLIT
+        .mockResolvedValueOnce([{ total: '0' }])      // MONTHLY (resíduo)
+        .mockResolvedValueOnce([{ total: '1500' }]);  // mensalidades
+
+      await service.resumoMatriz(masterAdmin);
+
+      const q1 = mockWalletRepo.manager.query.mock.calls[0];
+      const q2 = mockWalletRepo.manager.query.mock.calls[1];
+      expect(q1[0]).not.toMatch(/platform_fee/i);
+      expect(q1[0]).toMatch(/reference_type/i);
+      expect(q1[1]).toEqual(['ROYALTY_RIDE_SPLIT']);
+      expect(q2[1]).toEqual(['ROYALTY_MONTHLY']);
+    });
+
     it('resumoMatriz é restrito a papéis de Matriz', async () => {
       await expect(service.resumoMatriz(tenantAdmin)).rejects.toThrow(ForbiddenException);
     });
@@ -498,6 +518,34 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
       const result = await service.registrarRoyalty('tenant-A', 0, 'royalty-tenant-A-2026-03', 'Royalty 03/2026');
       expect(result).toBeNull();
       expect(mockWalletRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    // Gate 6.0 — remediação F2: piso em zero + dívida registrada em audit_logs.
+    it('registrarRoyalty nunca deixa a carteira negativa — debita só o disponível e audita o resíduo', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(120, WalletOwnerType.TENANT), ownerId: 'tenant-A' });
+      mockTxRepo.findOne.mockResolvedValue(null);
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'tx-royalty', ...v }));
+
+      const result = await service.registrarRoyalty('tenant-A', 500, 'ref-royalty-1', 'Royalty 03/2026', 'ROYALTY_MONTHLY');
+
+      expect(mockWalletRepo.decrement).toHaveBeenCalledWith({ id: 'wallet-1' }, 'balance', 120); // só o saldo
+      expect(result?.amount).toBe(120); // amount reflete o que foi de fato debitado
+      expect(result?.balanceAfter).toBe(0);
+      expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'ROYALTY_SHORTFALL',
+        metadata: expect.objectContaining({ devido: 500, debitado: 120, dividaEmAberto: 380 }),
+      }));
+    });
+
+    it('registrarRoyalty grava reference_type para distinguir retenção por corrida de royalty mensal', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(1000, WalletOwnerType.TENANT), ownerId: 'tenant-A' });
+      mockTxRepo.findOne.mockResolvedValue(null);
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'tx-r', ...v }));
+
+      const r = await service.registrarRoyalty('tenant-A', 5, 'ref-ride-1', 'Repasse Matriz', 'ROYALTY_RIDE_SPLIT');
+      expect(r?.referenceType).toBe('ROYALTY_RIDE_SPLIT');
     });
 
     it('reverseSettlement é idempotente: chamar de novo não debita duas vezes', async () => {

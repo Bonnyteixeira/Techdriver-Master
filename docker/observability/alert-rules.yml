@@ -1,0 +1,56 @@
+groups:
+  - name: techdriver-slo
+    rules:
+      # SLO do doc/MONITORING: disponibilidade >= 99,95%, p95 API <= 300ms
+      - alert: APIDown
+        expr: up{job="techdriver-api"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "API TechDriver fora do ar (scrape falhando há 1min)"
+
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "PostgreSQL inacessível" }
+
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "Redis inacessível" }
+
+      - alert: APILatencyHigh
+        expr: histogram_quantile(0.95, sum(rate(techdriver_http_request_duration_seconds_bucket[5m])) by (le)) > 0.3
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "p95 de latência da API acima de 300ms (SLO) por 10min"
+
+      - alert: APIErrorRateHigh
+        expr: sum(rate(techdriver_http_requests_total{status=~"5.."}[5m])) / sum(rate(techdriver_http_requests_total[5m])) > 0.01
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Taxa de erro 5xx acima de 1% por 5min"
+
+      - alert: ReplicationLagHigh
+        expr: pg_replication_lag > 60
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Lag de replicação do standby acima de 60s (RPO em risco)"
+
+      - alert: WALArchiveStalled
+        expr: rate(pg_stat_archiver_archived_count[15m]) == 0 and pg_stat_archiver_failed_count > 0
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "WAL archiving parado com falhas — PITR comprometido (F-02)"
+
+      - alert: DiskFillingUp
+        expr: (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.15
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Menos de 15% de disco livre" }

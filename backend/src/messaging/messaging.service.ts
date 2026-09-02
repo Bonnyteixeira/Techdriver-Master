@@ -236,6 +236,18 @@ export class MessagingService {
     if (!m) throw new ForbiddenException('Você não é membro desta conversa');
   }
 
+  // Certificação de produção (Gestão Operacional — achado real, mesma classe
+  // do IDOR de WebSocket do EventsGateway): MessagingGateway.handleTyping()
+  // broadcastava pra `conv:<id>` sem checar se o emissor é de fato membro —
+  // um socket autenticado conseguia injetar um indicador "digitando" falso em
+  // QUALQUER conversationId, mesmo sem nunca ter dado `chat.join` nela.
+  // Versão leve de assertMember() (sem carregar a conversa inteira) pro
+  // gateway poder checar antes de emitir um evento efêmero de baixo custo.
+  async isMember(convId: string, userId: string): Promise<boolean> {
+    const m = await this.memberRepo.findOne({ where: { conversationId: convId, userId } });
+    return !!m;
+  }
+
   private async assertAdmin(convId: string, userId: string): Promise<void> {
     const m = await this.memberRepo.findOne({ where: { conversationId: convId, userId } });
     if (!m || m.role !== MemberRole.ADMIN) throw new ForbiddenException('Apenas admins podem realizar esta ação');

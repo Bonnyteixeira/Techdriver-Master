@@ -11,7 +11,7 @@ const NovaRegraTarifaDinamica: React.FC = () => {
   const [saved, setSaved] = useState(false);
 
   const handleSubmit = async (form: DynamicFareFormValues) => {
-    await tarifasDinamicasStore.create(form, user?.tenantId ?? "");
+    await tarifasDinamicasStore.create(form, user?.tenantId ?? undefined);
     setSaved(true);
     setTimeout(() => navigate('/tarifas-dinamicas'), 1200);
   };

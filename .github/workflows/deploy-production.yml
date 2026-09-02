@@ -53,28 +53,47 @@ jobs:
           script: |
             set -e
             cd ${{ secrets.PRODUCTION_APP_DIR || '/opt/techdriver' }}
+            COMPOSE="docker compose -f docker-compose.yml -f docker-compose.gate6.yml"
+
+            echo "🛟 GATE 6 (F-06) — snapshot do banco ANTES de qualquer migration..."
+            PREV_SHA=$(git rev-parse HEAD)
+            $COMPOSE exec -T backup /scripts/td-backup.sh full || {
+              echo "::error::Backup pré-deploy FALHOU — abortando deploy"; exit 1;
+            }
 
             echo "📦 Atualizando código..."
             git fetch origin main
             git reset --hard origin/main
 
             echo "🔑 Carregando variáveis de ambiente..."
-            if [ -f .env.production ]; then
-              cp .env.production .env.deploy
-            fi
+            if [ -f .env.production ]; then cp .env.production .env.deploy; fi
 
-            echo "🐳 Rebuilding e reiniciando containers..."
-            docker compose pull postgres redis
-            docker compose up -d --build --remove-orphans
+            echo "🐳 Build das imagens novas (sem derrubar nada ainda)..."
+            $COMPOSE pull postgres redis
+            $COMPOSE build
 
-            echo "⏳ Aguardando backend ficar saudável..."
-            timeout 180 bash -c 'until docker compose ps backend | grep -q "healthy"; do sleep 5; done'
+            echo "🔧 Migrations (papel migrator, contra o primário)..."
+            $COMPOSE run --rm --no-deps backend node ./node_modules/typeorm/cli.js migration:run -d dist/database/typeorm.config.js || {
+              echo "::error::Migration FALHOU — nada foi derrubado. Restaurar do snapshot se necessário (PREV_SHA=$PREV_SHA)"; exit 1;
+            }
+
+            echo "🔎 verificação da cadeia de auditoria (F-05)..."
+            $COMPOSE exec -T postgres psql -U techdriver -d techdriver_db -tAc "SELECT ok FROM audit_logs_verify_chain()" | grep -qx t || {
+              echo "::error::Cadeia de auditoria quebrada — investigar"; exit 1;
+            }
+
+            echo "🔄 Rolling update do backend (2 réplicas, uma de cada vez)..."
+            $COMPOSE up -d --no-deps --scale backend=2 --remove-orphans backend
+            timeout 180 bash -c 'until [ "$('"$COMPOSE"' ps backend --format "{{.Health}}" | grep -c healthy)" -ge 2 ]; do sleep 5; done'
+
+            echo "🔄 Demais serviços..."
+            $COMPOSE up -d --remove-orphans
 
             echo "🧹 Limpando imagens antigas..."
             docker image prune -f
 
-            echo "✅ Deploy Produção concluído!"
-            docker compose ps
+            echo "✅ Deploy Produção concluído (rollback: git reset --hard $PREV_SHA + restore do snapshot)"
+            $COMPOSE ps
 
       - name: Notificar sucesso
         if: success()

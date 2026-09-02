@@ -12,16 +12,22 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  TechDriver Backend — Iniciando..."
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-# Aguarda o PostgreSQL estar pronto
-echo "⏳ Aguardando PostgreSQL em ${DB_HOST}:${DB_PORT}..."
-until pg_isready -h "${DB_HOST:-postgres}" -p "${DB_PORT:-5432}" -U "${DB_USERNAME:-techdriver}" > /dev/null 2>&1; do
+# GATE 6 (F-04): as migrations conectam no PostgreSQL PRIMÁRIO com o papel
+# privilegiado (migrator), não no PgBouncer nem com o papel techdriver_app.
+# DB_MIGRATION_* vêm do docker-compose.gate6.yml; sem eles, cai no DB_* (dev).
+MIG_HOST="${DB_MIGRATION_HOST:-${DB_HOST:-postgres}}"
+MIG_PORT="${DB_MIGRATION_PORT:-${DB_PORT:-5432}}"
+MIG_USER="${DB_MIGRATION_USERNAME:-${DB_USERNAME:-techdriver}}"
+
+echo "⏳ Aguardando PostgreSQL em ${MIG_HOST}:${MIG_PORT}..."
+until pg_isready -h "${MIG_HOST}" -p "${MIG_PORT}" -U "${MIG_USER}" > /dev/null 2>&1; do
   echo "   PostgreSQL ainda não está pronto. Aguardando 2s..."
   sleep 2
 done
 echo "✅ PostgreSQL pronto!\n"
 
 # Aplica migrations pendentes (schema é gerenciado por migrations, não por synchronize)
-echo "🔧 Executando migrations..."
+echo "🔧 Executando migrations (papel migrator)..."
 node ./node_modules/typeorm/cli.js migration:run -d dist/database/typeorm.config.js
 
 # Roda o seed apenas quando explicitamente habilitado (TD-C01 — Remediação

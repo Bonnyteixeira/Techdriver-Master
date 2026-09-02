@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Car, Users, MapPin, Building2, Clock, DollarSign, TrendingUp, TrendingDown, Plus, BarChart3, ServerCog,
-  Receipt, Wallet, AlertTriangle, Bell, ShieldAlert, CreditCard,
-  UserPlus, Handshake, Megaphone, FileSignature, Rocket, Landmark, Star, Percent, CarFront,
+  Wallet, AlertTriangle,
+  UserPlus, Handshake, Megaphone, Star, Percent, CarFront,
+  Route, AreaChart, Table as TableIcon,
 } from "lucide-react";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -26,31 +27,18 @@ import {
 } from "../../../services/dashboard-corporativo.service";
 import { getDashboardFranqueado, FranchiseeStats, listarRoyalties, FranchiseeRoyalty } from "../../../services/franchisees.service";
 import { CATEGORIA_LABEL } from "../../central-operacional-live/components/types";
-import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
-import { fmtBRL, fmtDate, fmtDateTime } from "../../../lib/utils";
+import { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { fmtBRL, fmtDate } from "../../../lib/utils";
 import { PageHeader, SectionCard, StatCardGrande, SeletorPeriodo } from "../components/shared";
+import { FilterBar, FilterField } from "../../../components/ui/filter-bar";
 import MapaOperacional from "../components/MapaOperacional";
+import { MetricTrendCard, TabelaSeries, TimeSeriesPanel, RankBarChart } from "../components/TrendChart";
+import CategoriaBreakdown from "../components/CategoriaBreakdown";
+import RankingFranquias from "../components/RankingFranquias";
+import { AlertasInteligentes, AtividadesRecentes } from "../components/FeedCorporativo";
+import ResumoFinanceiroCards from "../components/ResumoFinanceiro";
 
 const Carregando: React.FC = () => <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>;
-
-const ALERTA_ICONE: Record<AlertaInteligente["tipo"], React.ReactNode> = {
-  CRITICO: <ShieldAlert size={16} className="text-red-400" />,
-  ALTO: <AlertTriangle size={16} className="text-orange-400" />,
-  MEDIO: <Bell size={16} className="text-amber-400" />,
-};
-const ALERTA_ESTILO: Record<AlertaInteligente["tipo"], string> = {
-  CRITICO: "border-red-800/40 bg-red-500/10",
-  ALTO: "border-orange-800/40 bg-orange-500/10",
-  MEDIO: "border-amber-800/40 bg-amber-500/10",
-};
-const ATIVIDADE_ICONE: Record<string, React.ReactNode> = {
-  MOTORISTA: <Car size={15} className="text-sky-400" />,
-  CIDADE: <MapPin size={15} className="text-emerald-400" />,
-  FRANQUIA: <Building2 size={15} className="text-[#3C82FF]" />,
-  CONTRATO: <FileSignature size={15} className="text-purple-400" />,
-  CAMPANHA: <Megaphone size={15} className="text-amber-400" />,
-  INTEGRACAO: <ServerCog size={15} className="text-neutral-400" />,
-};
 
 const DashboardCorporativo: React.FC = () => {
   const navigate = useNavigate();
@@ -74,6 +62,7 @@ const DashboardCorporativo: React.FC = () => {
   const [evolucaoPeriodo, setEvolucaoPeriodo] = useState<PeriodoEvolucao>("7D");
   const [evolucao, setEvolucao] = useState<EvolucaoRedeData | null>(null);
   const [loadingEvolucao, setLoadingEvolucao] = useState(true);
+  const [evolucaoVisao, setEvolucaoVisao] = useState<"GRAFICO" | "TABELA">("GRAFICO");
 
   const [corridasGranularidade, setCorridasGranularidade] = useState<GranularidadeCorridas>("DIA");
   const [corridasGranDados, setCorridasGranDados] = useState<BarDatum[]>([]);
@@ -220,6 +209,26 @@ const DashboardCorporativo: React.FC = () => {
   );
   const tenantTypePorId = useMemo(() => new Map(rede.tenants.map((t) => [t.id, t.tenantType])), [rede.tenants]);
 
+  // Séries da "Evolução da Rede". Cada card nomeia a própria métrica — a cor é
+  // reforço visual (a mesma usada nos StatCards da mesma entidade), nunca o único
+  // portador da identidade. Na visão de franquia, "Corridas" continua vindo da
+  // granularidade selecionada no card de Corridas, como antes.
+  const seriesEvolucao = useMemo(() => {
+    if (!evolucao) return [];
+    return rede.isMaster
+      ? [
+          { titulo: "Motoristas", icone: <Car size={15} />, cor: "#3C82FF", data: evolucao.motoristas },
+          { titulo: "Passageiros", icone: <Users size={15} />, cor: "#A855F7", data: evolucao.passageiros },
+          { titulo: "Cidades", icone: <MapPin size={15} />, cor: "#00C896", data: evolucao.cidades },
+          { titulo: "Franquias", icone: <Building2 size={15} />, cor: "#F59E0B", data: evolucao.franquias },
+        ]
+      : [
+          { titulo: "Motoristas", icone: <Car size={15} />, cor: "#3C82FF", data: evolucao.motoristas },
+          { titulo: "Passageiros", icone: <Users size={15} />, cor: "#A855F7", data: evolucao.passageiros },
+          { titulo: "Corridas", icone: <Route size={15} />, cor: "#00C896", data: corridasGranDados },
+        ];
+  }, [evolucao, rede.isMaster, corridasGranDados]);
+
   const rankingFiltrado = useMemo(() => ranking.filter((f) => {
     if (filtroCidade !== "TODAS" && f.cidade !== filtroCidade) return false;
     if (filtroModelo !== "TODOS" && tenantTypePorId.get(f.tenantId) !== filtroModelo) return false;
@@ -260,44 +269,46 @@ const DashboardCorporativo: React.FC = () => {
         )}
       </div>
 
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-neutral-800 bg-neutral-900 p-3 print:hidden">
-        <div className="shrink-0 space-y-2.5">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Período</label>
-          <select value={filtroPeriodo} onChange={(e) => setFiltroPeriodo(e.target.value as PeriodoEvolucao)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-white outline-none focus:border-blue-500">
-            <option value="7D">7 dias</option>
-            <option value="30D">30 dias</option>
-            <option value="90D">90 dias</option>
-            <option value="12M">12 meses</option>
-          </select>
-        </div>
-        {rede.isMaster && (
-          <div className="shrink-0 space-y-2.5">
-            <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Cidade</label>
-            <select value={filtroCidade} onChange={(e) => setFiltroCidade(e.target.value)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-white outline-none focus:border-blue-500">
-              <option value="TODAS">Todas</option>
-              {cidadesOpcoes.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </div>
-        )}
-        <div className="shrink-0 space-y-2.5">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Categoria</label>
-          <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value as VeiculoCategoria | "TODAS")} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-white outline-none focus:border-blue-500">
-            <option value="TODAS">Todas</option>
-            {(Object.keys(CATEGORIA_LABEL) as VeiculoCategoria[]).map((c) => <option key={c} value={c}>{CATEGORIA_LABEL[c]}</option>)}
-          </select>
-        </div>
-        {rede.isMaster && (
-          <div className="shrink-0 space-y-2.5">
-            <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Modelo Operacional</label>
-            <select value={filtroModelo} onChange={(e) => setFiltroModelo(e.target.value as typeof filtroModelo)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-xs text-white outline-none focus:border-blue-500">
-              <option value="TODOS">Todos</option>
-              <option value="PROPRIA">Própria</option>
-              <option value="FRANQUIA">Franquia</option>
-              <option value="WHITE_LABEL">White Label</option>
-            </select>
-          </div>
-        )}
-      </div>
+      {(() => {
+        const filtroAtivo = filtroPeriodo !== "7D" || filtroCidade !== "TODAS" || filtroCategoria !== "TODAS" || filtroModelo !== "TODOS";
+        const limparFiltros = () => { setFiltroPeriodo("7D"); setFiltroCidade("TODAS"); setFiltroCategoria("TODAS"); setFiltroModelo("TODOS"); };
+        return (
+          <FilterBar columns={rede.isMaster ? 4 : 2} active={filtroAtivo} onClear={limparFiltros}>
+            <FilterField label="Período" icon={<Clock size={13} />}>
+              <select value={filtroPeriodo} onChange={(e) => setFiltroPeriodo(e.target.value as PeriodoEvolucao)}>
+                <option value="7D">7 dias</option>
+                <option value="30D">30 dias</option>
+                <option value="90D">90 dias</option>
+                <option value="12M">12 meses</option>
+              </select>
+            </FilterField>
+            {rede.isMaster && (
+              <FilterField label="Cidade" icon={<MapPin size={13} />}>
+                <select value={filtroCidade} onChange={(e) => setFiltroCidade(e.target.value)}>
+                  <option value="TODAS">Todas</option>
+                  {cidadesOpcoes.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </FilterField>
+            )}
+            <FilterField label="Categoria" icon={<Car size={13} />}>
+              <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value as VeiculoCategoria | "TODAS")}>
+                <option value="TODAS">Todas</option>
+                {(Object.keys(CATEGORIA_LABEL) as VeiculoCategoria[]).map((c) => <option key={c} value={c}>{CATEGORIA_LABEL[c]}</option>)}
+              </select>
+            </FilterField>
+            {rede.isMaster && (
+              <FilterField label="Modelo Operacional" icon={<Building2 size={13} />}>
+                <select value={filtroModelo} onChange={(e) => setFiltroModelo(e.target.value as typeof filtroModelo)}>
+                  <option value="TODOS">Todos</option>
+                  <option value="PROPRIA">Própria</option>
+                  <option value="FRANQUIA">Franquia</option>
+                  <option value="WHITE_LABEL">White Label</option>
+                </select>
+              </FilterField>
+            )}
+          </FilterBar>
+        );
+      })()}
 
       <RedeVisaoBar />
 
@@ -355,18 +366,32 @@ const DashboardCorporativo: React.FC = () => {
         description={rede.isMaster ? "Crescimento cumulativo de motoristas, passageiros, franquias e cidades." : "Crescimento cumulativo de motoristas, passageiros e corridas da sua franquia."}
         collapsible
         defaultOpen
-        actions={<SeletorPeriodo opcoes={[{ value: "7D", label: "7 dias" }, { value: "30D", label: "30 dias" }, { value: "90D", label: "90 dias" }, { value: "12M", label: "12 meses" }]} valor={evolucaoPeriodo} onChange={(v) => setEvolucaoPeriodo(v as PeriodoEvolucao)} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <SeletorPeriodo opcoes={[{ value: "7D", label: "7 dias" }, { value: "30D", label: "30 dias" }, { value: "90D", label: "90 dias" }, { value: "12M", label: "12 meses" }]} valor={evolucaoPeriodo} onChange={(v) => setEvolucaoPeriodo(v as PeriodoEvolucao)} />
+            <div className="flex overflow-hidden rounded-lg border border-neutral-700">
+              {([{ v: "GRAFICO", icon: <AreaChart size={13} />, label: "Gráfico" }, { v: "TABELA", icon: <TableIcon size={13} />, label: "Tabela" }] as const).map((o) => (
+                <button
+                  key={o.v}
+                  onClick={() => setEvolucaoVisao(o.v)}
+                  title={`Ver como ${o.label.toLowerCase()}`}
+                  aria-pressed={evolucaoVisao === o.v}
+                  className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold transition ${evolucaoVisao === o.v ? "bg-[#0055FF] text-white" : "bg-neutral-800 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-200"}`}
+                >
+                  {o.icon}<span className="hidden sm:inline">{o.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        }
       >
-        {loadingEvolucao ? <Carregando /> : !evolucao ? <Carregando /> : (
-          <div className={`grid gap-4 ${rede.isMaster ? "xl:grid-cols-2" : "md:grid-cols-3"}`}>
-            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Motoristas</p><MiniBarChart data={evolucao.motoristas} formatValue={(v) => `${v}`} /></div>
-            <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Passageiros</p><MiniBarChart data={evolucao.passageiros} formatValue={(v) => `${v}`} /></div>
-            {rede.isMaster ? (
-              <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Cidades</p><MiniBarChart data={evolucao.cidades} formatValue={(v) => `${v}`} /></div>
-            ) : (
-              <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Corridas</p>{loadingCorridasGran ? <Carregando /> : <MiniBarChart data={corridasGranDados} formatValue={(v) => `${v}`} />}</div>
-            )}
-            {rede.isMaster && <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Franquias</p><MiniBarChart data={evolucao.franquias} formatValue={(v) => `${v}`} /></div>}
+        {loadingEvolucao || (!rede.isMaster && loadingCorridasGran) ? <Carregando /> : !evolucao ? <Carregando /> : evolucaoVisao === "TABELA" ? (
+          <TabelaSeries series={seriesEvolucao} />
+        ) : (
+          <div className={`grid gap-3 ${rede.isMaster ? "sm:grid-cols-2" : "md:grid-cols-3"}`}>
+            {seriesEvolucao.map((s) => (
+              <MetricTrendCard key={s.titulo} titulo={s.titulo} icone={s.icone} cor={s.cor} data={s.data} altura={rede.isMaster ? 160 : 140} />
+            ))}
           </div>
         )}
       </SectionCard>
@@ -379,7 +404,7 @@ const DashboardCorporativo: React.FC = () => {
           defaultOpen
           actions={<SeletorPeriodo opcoes={[{ value: "HORA", label: "Por Hora" }, { value: "DIA", label: "Por Dia" }, { value: "SEMANA", label: "Por Semana" }, { value: "MES", label: "Por Mês" }]} valor={corridasGranularidade} onChange={(v) => setCorridasGranularidade(v as GranularidadeCorridas)} />}
         >
-          {loadingCorridasGran ? <Carregando /> : <MiniBarChart data={corridasGranDados} formatValue={(v) => `${v}`} />}
+          {loadingCorridasGran ? <Carregando /> : <TimeSeriesPanel data={corridasGranDados} color="#3C82FF" formatValue={(v) => v.toLocaleString("pt-BR")} rotuloMedia="Média" />}
         </SectionCard>
 
         <SectionCard
@@ -390,13 +415,13 @@ const DashboardCorporativo: React.FC = () => {
           actions={<SeletorPeriodo opcoes={[{ value: "DIARIA", label: "Diária" }, { value: "SEMANAL", label: "Semanal" }, { value: "MENSAL", label: "Mensal" }, ...(rede.isMaster ? [{ value: "FRANQUIA", label: "Por Franquia" }] : [])]} valor={receitaGranularidade} onChange={(v) => setReceitaGranularidade(v as GranularidadeReceita | "FRANQUIA")} />}
         >
           {receitaGranularidade === "FRANQUIA"
-            ? (loadingPrincipal ? <Carregando /> : <MiniBarChart data={receitaPorFranquiaDados} />)
-            : (loadingReceitaGran ? <Carregando /> : <MiniBarChart data={receitaGranDados} />)}
+            ? (loadingPrincipal ? <Carregando /> : <RankBarChart data={receitaPorFranquiaDados} color="#22C55E" formatValue={fmtBRL} />)
+            : (loadingReceitaGran ? <Carregando /> : <TimeSeriesPanel data={receitaGranDados} color="#22C55E" formatValue={fmtBRL} rotuloMedia="Média" />)}
         </SectionCard>
       </div>
 
-      <SectionCard title="Categorias Mais Utilizadas">
-        {loadingCategorias ? <Carregando /> : <MiniBarChart data={categoriasFiltradas} formatValue={(v) => `${v} corridas`} />}
+      <SectionCard title="Categorias Mais Utilizadas" description="Participação de cada categoria de serviço no volume total de corridas do período.">
+        {loadingCategorias ? <Carregando /> : <CategoriaBreakdown data={categoriasFiltradas} />}
       </SectionCard>
 
       {/* Mapa Operacional */}
@@ -410,36 +435,11 @@ const DashboardCorporativo: React.FC = () => {
           actions={<SeletorPeriodo opcoes={[{ value: "RECEITA", label: "Maior Receita" }, { value: "CRESCIMENTO", label: "Maior Crescimento" }, { value: "CORRIDAS", label: "Maior Nº Corridas" }, { value: "MOTORISTAS", label: "Maior Nº Motoristas" }]} valor={rankingModo} onChange={(v) => setRankingModo(v as ModoRanking)} />}
         >
           {loadingRanking ? <Carregando /> : (
-            <div className="overflow-x-auto rounded-lg border border-neutral-800">
-              <table className="min-w-full text-left text-sm">
-                <thead className="border-b border-neutral-800 bg-neutral-950 text-xs uppercase tracking-[0.1em] text-neutral-400">
-                  <tr>
-                    <th className="px-4 py-2.5">#</th>
-                    <th className="px-4 py-2.5">Franquia</th>
-                    <th className="px-4 py-2.5">Cidade</th>
-                    <th className="px-4 py-2.5 text-right">Corridas</th>
-                    <th className="px-4 py-2.5 text-right">Motoristas</th>
-                    <th className="px-4 py-2.5 text-right">Receita</th>
-                    {rankingModo === "CRESCIMENTO" && <th className="px-4 py-2.5 text-right">Crescimento</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rankingFiltrado.length === 0 ? (
-                    <tr><td colSpan={7} className="px-4 py-8 text-center text-neutral-500">Nenhuma franquia encontrada para o filtro selecionado.</td></tr>
-                  ) : rankingFiltrado.map((f, idx) => (
-                    <tr key={f.tenantId} className="border-b border-neutral-800 transition hover:bg-neutral-800/40">
-                      <td className="px-4 py-2.5 text-neutral-500">{idx + 1}º</td>
-                      <td className="px-4 py-2.5 font-semibold text-white">{f.nome}</td>
-                      <td className="px-4 py-2.5 text-neutral-400">{f.cidade ?? "—"}</td>
-                      <td className="px-4 py-2.5 text-right text-neutral-300">{f.corridas.toLocaleString("pt-BR")}</td>
-                      <td className="px-4 py-2.5 text-right text-neutral-300">{f.motoristas.toLocaleString("pt-BR")}</td>
-                      <td className="px-4 py-2.5 text-right font-semibold text-emerald-400">{fmtBRL(f.receita)}</td>
-                      {rankingModo === "CRESCIMENTO" && <td className="px-4 py-2.5 text-right font-semibold text-white">{f.crescimento != null ? `${f.crescimento >= 0 ? "+" : ""}${f.crescimento.toFixed(1)}%` : "—"}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <RankingFranquias
+              dados={rankingFiltrado}
+              modo={rankingModo}
+              onAbrir={(tenantId) => navigate(`/franquias/${tenantId}`)}
+            />
           )}
         </SectionCard>
       ) : (
@@ -507,52 +507,17 @@ const DashboardCorporativo: React.FC = () => {
 
       {/* Alertas Inteligentes */}
       <SectionCard title="Alertas Inteligentes" description="Sinais operacionais e financeiros que merecem atenção imediata.">
-        {alertas.length === 0 ? (
-          <p className="py-6 text-center text-sm text-neutral-500">Nenhum alerta ativo no momento.</p>
-        ) : (
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            {alertas.map((a) => (
-              <div key={a.id} className={`flex items-start gap-2.5 rounded-lg border p-3 ${ALERTA_ESTILO[a.tipo]}`}>
-                {ALERTA_ICONE[a.tipo]}
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-white">{a.titulo}</p>
-                  <p className="mt-0.5 text-xs text-neutral-300">{a.descricao}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <AlertasInteligentes alertas={alertas} />
       </SectionCard>
 
       {/* Atividades Recentes */}
       <SectionCard title="Atividades Recentes" description="Linha do tempo dos últimos eventos reais da rede.">
-        {atividades.length === 0 ? (
-          <p className="py-6 text-center text-sm text-neutral-500">Nenhuma atividade recente encontrada.</p>
-        ) : (
-          <div className="space-y-2.5">
-            {atividades.map((a) => (
-              <div key={a.id} className="flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-950 px-3.5 py-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-900">{ATIVIDADE_ICONE[a.tipo] ?? <Rocket size={15} className="text-neutral-400" />}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-white">{a.titulo}</p>
-                  <p className="truncate text-xs text-neutral-400">{a.descricao}</p>
-                </div>
-                <span className="shrink-0 text-xs text-neutral-500">{fmtDateTime(a.dataHora)}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <AtividadesRecentes atividades={atividades} />
       </SectionCard>
 
       {/* Resumo Financeiro */}
       <SectionCard title="Resumo Financeiro">
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-5">
-          <StatCardGrande icon={<Landmark size={16} />} label="Receita do Mês" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaMes) : "—"} accent="#22C55E" />
-          <StatCardGrande icon={<Receipt size={16} />} label="Receita Ontem" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaOntem) : "—"} accent="#0055FF" />
-          <StatCardGrande icon={<Wallet size={16} />} label="Receita Hoje" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaHoje) : "—"} accent="#3C82FF" />
-          <StatCardGrande icon={<CreditCard size={16} />} label="Ticket Médio" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.ticketMedio) : "—"} accent="#A855F7" helpKey="dashboard_corporativo.ticket_medio" />
-          <StatCardGrande icon={<Car size={16} />} label="Receita por Corrida" value={resumoFinanceiro ? fmtBRL(resumoFinanceiro.receitaPorCorrida) : "—"} accent="#F59E0B" />
-        </div>
+        <ResumoFinanceiroCards dados={resumoFinanceiro} />
       </SectionCard>
     </div>
   );

@@ -63,12 +63,33 @@ describe('DynamicFaresController', () => {
     expect(result).toEqual({ success: true, data: { id: 'r1' } });
   });
 
-  it('create cria a regra vinculada ao tenant e ao requester', async () => {
+  it('create de papel de franquia trava no tenant do JWT, ignorando ?tenantId', async () => {
     const dto = { nome: 'Pico da manhã' } as any;
     mockSvc.create.mockResolvedValue({ id: 'r1', ...dto });
-    const result = await controller.create('t1', dto, user);
+    const result = await controller.create(user, dto, 'outro-tenant');
     expect(mockSvc.create).toHaveBeenCalledWith('t1', dto, user);
     expect(result).toEqual({ success: true, message: 'Regra criada com sucesso', data: { id: 'r1', ...dto } });
+  });
+
+  it('create de papel Matriz usa o ?tenantId escolhido', async () => {
+    const dto = { nome: 'Rede' } as any;
+    mockSvc.create.mockResolvedValue({ id: 'r9', ...dto });
+    await controller.create({ sub: 'm1', role: Role.MASTER_ADMIN, tenantId: null } as any, dto, 't9');
+    expect(mockSvc.create).toHaveBeenCalledWith('t9', dto, expect.anything());
+  });
+
+  it('create de papel Matriz sem tenant alvo é rejeitado (400)', async () => {
+    await expect(
+      controller.create({ sub: 'm1', role: Role.MASTER_ADMIN, tenantId: null } as any, { nome: 'x' } as any, undefined),
+    ).rejects.toThrow();
+    expect(mockSvc.create).not.toHaveBeenCalled();
+  });
+
+  it('create de papel de franquia SEM tenant no token é negado (fail-closed)', async () => {
+    await expect(
+      controller.create({ sub: 'x', role: Role.FRANCHISEE, tenantId: null } as any, { nome: 'x' } as any, 't1'),
+    ).rejects.toThrow();
+    expect(mockSvc.create).not.toHaveBeenCalled();
   });
 
   it('update atualiza a regra', async () => {

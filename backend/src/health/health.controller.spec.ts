@@ -98,6 +98,33 @@ describe('HealthController', () => {
     expect(result.services.bullmq.queues.royalties).toEqual({ failed: 2, active: 0, waiting: 0 });
   });
 
+  // Certificação de produção (Gestão Operacional — 4ª passada, achado real
+  // confirmado ao vivo — Redis derrubado de verdade no docker-compose):
+  // pingRedis() e as 3 filas BullMQ eram checadas em SÉRIE — medido: 8.02s
+  // com Redis fora, perigosamente perto do timeout:10s do healthcheck do
+  // Docker. Este teste trava que as 4 checagens rodam em PARALELO — se
+  // alguém reintroduzir um for...of sequencial, o tempo total volta a somar
+  // em vez de ficar limitado ao atraso do mais lento.
+  describe('paralelismo das checagens (achado real — 8s→~pior individual)', () => {
+    it('checa Redis e as 3 filas BullMQ em paralelo, não em série', async () => {
+      mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
+      const ATRASO_MS = 80;
+      const lento = () => new Promise((resolve) => setTimeout(() => resolve('PONG'), ATRASO_MS));
+      const lentoQueue = () => new Promise((resolve) => setTimeout(() => resolve({ failed: 0, active: 0, waiting: 0 }), ATRASO_MS));
+      mockRedis.ping.mockImplementation(lento);
+      mockRoyaltiesQueue.getJobCounts.mockImplementation(lentoQueue);
+      mockNotificationQueue.getJobCounts.mockImplementation(lentoQueue);
+      mockCorridasAgendadasQueue.getJobCounts.mockImplementation(lentoQueue);
+
+      const inicio = Date.now();
+      await controller.check();
+      const duracao = Date.now() - inicio;
+
+      // Em série seriam ~4×80ms=320ms; em paralelo, ~80ms + folga de execução.
+      expect(duracao).toBeLessThan(ATRASO_MS * 2);
+    });
+  });
+
   describe('alertas por transição de status (pendência P1)', () => {
     it('dispara alerta critical só na transição ok→error, não em toda checagem repetida', async () => {
       mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);

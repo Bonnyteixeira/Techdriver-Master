@@ -28,4 +28,15 @@ export class AuditLog {
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
+
+  // GATE 6 (F-05) — trilha forense. Preenchidos por trigger no Postgres
+  // (migration 1700000122000); a aplicação nunca escreve nem edita estes.
+  @Column({ type: 'bigint', insert: false, update: false, select: false })
+  seq?: string;
+
+  @Column({ name: 'row_hash', type: 'char', length: 64, insert: false, update: false, select: false })
+  rowHash?: string;
+
+  @Column({ name: 'prev_hash', type: 'char', length: 64, insert: false, update: false, select: false })
+  prevHash?: string;
 }

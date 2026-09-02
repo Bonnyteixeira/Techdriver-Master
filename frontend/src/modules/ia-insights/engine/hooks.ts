@@ -4,11 +4,8 @@ import { listarMotoristas, Motorista } from "../../../services/motoristas.servic
 import { listarPassageiros, Passageiro } from "../../../services/passageiros.service";
 import { listarVeiculos } from "../../../services/veiculos.service";
 import { listarCidades, City } from "../../../services/cities.service";
-import {
-  despesasService, receitasManuaisService, configuracoesControladoriaService, Despesa, ReceitaManual,
-} from "../../../services/controladoria-mock.service";
+import { controladoriaMotorService } from "../../../services/controladoria.service";
 import { useReceitasAutomaticas } from "../../controladoria/hooks";
-import { calcularDRE, somaDespesasValidas } from "../../controladoria/calc";
 import {
   licencasService, contratosService, autorizacoesService, calcularStatusVencimento, Contrato, Licenca, Autorizacao,
 } from "../../../services/juridico-mock.service";
@@ -105,52 +102,42 @@ export function useOperacionalInsights(tenantId: string | undefined) {
 
 /* ══════════════════════════ FINANCEIRO ═════════════════════════════════════ */
 
-export function useFinanceiroInsights(tenantId: string | undefined, isMaster: boolean, tenants: TenantRef[]) {
-  const { receitas: receitasAuto, despesas: despesasAuto, loading: loadingAuto } = useReceitasAutomaticas(tenantId, isMaster, tenants);
-  const [receitasManuais, setReceitasManuais] = useState<ReceitaManual[]>([]);
-  const [despesasManuais, setDespesasManuais] = useState<Despesa[]>([]);
-  const [aliquota, setAliquota] = useState(8);
+export function useFinanceiroInsights(tenantId: string | undefined, _isMaster: boolean, _tenants: TenantRef[]) {
+  // GATE 3 (§39/§50): IA & Insights consome o MESMO motor de DRE do backend
+  // (Controladoria) — não recalcula DRE no navegador nem lê alíquota de
+  // localStorage. Fonte única da verdade.
+  const [stats, setStats] = useState<FinanceiroStats>({
+    receitaMes: 0, despesaMes: 0, receitaMesAnterior: 0, despesaMesAnterior: 0,
+    lucroOperacional: 0, lucroOperacionalAnterior: 0, margemLiquida: 0, margemLiquidaAnterior: 0, fluxoCaixa: 0,
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
+    const agora = new Date();
+    const ant = new Date(agora.getFullYear(), agora.getMonth() - 1, 1);
     Promise.all([
-      receitasManuaisService.list(tenantId),
-      despesasService.list(tenantId),
-      configuracoesControladoriaService.get(),
-    ]).then(([rm, dm, cfg]) => { setReceitasManuais(rm); setDespesasManuais(dm); setAliquota(cfg.aliquotaPadrao); }).finally(() => setLoading(false));
+      controladoriaMotorService.dre(agora.getFullYear(), agora.getMonth() + 1, "competencia", tenantId).catch(() => null),
+      controladoriaMotorService.dre(ant.getFullYear(), ant.getMonth() + 1, "competencia", tenantId).catch(() => null),
+      controladoriaMotorService.fluxoCaixa(agora.getFullYear(), agora.getMonth() + 1, tenantId).catch(() => null),
+    ]).then(([dre, dreAnt, fluxo]) => {
+      setStats({
+        receitaMes: dre?.receitaBruta ?? 0,
+        despesaMes: (dre?.custos ?? 0) + (dre?.despesas ?? 0) + (dre?.deducoes ?? 0),
+        receitaMesAnterior: dreAnt?.receitaBruta ?? 0,
+        despesaMesAnterior: (dreAnt?.custos ?? 0) + (dreAnt?.despesas ?? 0) + (dreAnt?.deducoes ?? 0),
+        lucroOperacional: dre?.resultadoOperacional ?? 0,
+        lucroOperacionalAnterior: dreAnt?.resultadoOperacional ?? 0,
+        margemLiquida: dre?.margemLiquida ?? 0,
+        margemLiquidaAnterior: dreAnt?.margemLiquida ?? 0,
+        fluxoCaixa: fluxo ? fluxo.entradas - fluxo.saidas : (dre?.resultadoOperacional ?? 0),
+      });
+    }).finally(() => setLoading(false));
   }, [tenantId]);
-
-  const stats: FinanceiroStats = useMemo(() => {
-    const receitaDoMes = (offset: number) =>
-      receitasAuto.filter((r) => noMes(r.data, offset)).reduce((s, r) => s + r.valor, 0)
-      + receitasManuais.filter((r) => noMes(r.data, offset)).reduce((s, r) => s + r.valor, 0);
-
-    const despesaDoMes = (offset: number) =>
-      somaDespesasValidas(despesasManuais.filter((d) => noMes(`${d.competencia}-01`, offset)))
-      + despesasAuto.filter((d) => noMes(d.data, offset)).reduce((s, d) => s + d.valor, 0);
-
-    const receitaMes = receitaDoMes(0);
-    const despesaMes = despesaDoMes(0);
-    const receitaMesAnterior = receitaDoMes(1);
-    const despesaMesAnterior = despesaDoMes(1);
-
-    const dre = calcularDRE(receitaMes, aliquota, despesaMes);
-    const dreAnterior = calcularDRE(receitaMesAnterior, aliquota, despesaMesAnterior);
-
-    return {
-      receitaMes, despesaMes, receitaMesAnterior, despesaMesAnterior,
-      lucroOperacional: dre.lucroOperacional,
-      lucroOperacionalAnterior: dreAnterior.lucroOperacional,
-      margemLiquida: dre.margemLiquida,
-      margemLiquidaAnterior: dreAnterior.margemLiquida,
-      fluxoCaixa: receitaMes - despesaMes,
-    };
-  }, [receitasAuto, despesasAuto, receitasManuais, despesasManuais, aliquota]);
 
   const analise: Analise = useMemo(() => analisarFinanceiro(stats), [stats]);
 
-  return { stats, analise, loading: loading || loadingAuto };
+  return { stats, analise, loading };
 }
 
 /* ══════════════════════════ COMERCIAL ══════════════════════════════════════ */

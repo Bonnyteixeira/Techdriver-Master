@@ -24,6 +24,19 @@ export class AuditLogsService {
     await this.auditLogsRepository.save(this.auditLogsRepository.create(params));
   }
 
+  // GATE 6 (F-05) — revalida a cadeia de hash SHA-256 da trilha de auditoria
+  // ponta a ponta no Postgres (função audit_logs_verify_chain, migration
+  // 1700000122000). Qualquer UPDATE/DELETE já é bloqueado por trigger; este
+  // método é a prova positiva para auditoria externa / job de CI.
+  async verifyChain(): Promise<{ ok: boolean; checked: number; firstBadSeq: number | null }> {
+    const [row] = await this.auditLogsRepository.query('SELECT * FROM audit_logs_verify_chain()');
+    return {
+      ok: row?.ok === true || row?.ok === 't',
+      checked: Number(row?.checked ?? 0),
+      firstBadSeq: row?.first_bad_seq == null ? null : Number(row.first_bad_seq),
+    };
+  }
+
   async findAll(filters?: {
     tenantId?: string;
     resource?: string;

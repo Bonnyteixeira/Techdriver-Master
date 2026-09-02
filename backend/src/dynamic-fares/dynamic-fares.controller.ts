@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { DynamicFaresService, RequestingUser } from './dynamic-fares.service';
 import { CreateDynamicFareRuleDto, UpdateDynamicFareRuleDto } from './dto/dynamic-fare-rule.dto';
@@ -37,9 +37,22 @@ export class DynamicFaresController {
     return { success: true, data };
   }
 
-  @Post(':tenantId')
-  async create(@Param('tenantId') tenantId: string, @Body() dto: CreateDynamicFareRuleDto, @CurrentUser() user: RequestingUser) {
-    const data = await this.svc.create(tenantId, dto, user);
+  @Post()
+  @ApiQuery({ name: 'tenantId', required: false })
+  async create(
+    @CurrentUser() user: RequestingUser,
+    @Body() dto: CreateDynamicFareRuleDto,
+    @Query('tenantId') tenantId?: string,
+  ) {
+    // Mesmo padrão de governança do list(): papel de franquia é sempre travado
+    // no próprio tenant do JWT (o ?tenantId= / dto.tenantId é ignorado); só a
+    // Matriz escolhe o tenant alvo. Antes isto era `@Post(':tenantId')` e um
+    // tenant vazio na URL (ex.: sessão sem tenant) caía em 404 silencioso.
+    const scoped = resolveTenantScope(user, tenantId ?? dto.tenantId, { adminRoles: MASTER_ROLES });
+    if (!scoped) {
+      throw new BadRequestException('Selecione a operação (tenantId) para a qual a regra dinâmica será criada.');
+    }
+    const data = await this.svc.create(scoped, dto, user);
     return { success: true, message: 'Regra criada com sucesso', data };
   }
 

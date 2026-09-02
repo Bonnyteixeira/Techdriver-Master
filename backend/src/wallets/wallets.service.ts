@@ -28,6 +28,11 @@ export interface RequestingUser {
   sub?: string;
 }
 
+// Gate 6.0 — discriminadores de origem em wallet_transactions.reference_type
+// para lançamentos de mesmo `type` mas natureza contábil distinta.
+export const ROYALTY_RIDE_SPLIT = 'ROYALTY_RIDE_SPLIT';
+export const ROYALTY_MONTHLY = 'ROYALTY_MONTHLY';
+
 // Filtros do extrato da Carteira (BR-WALLET-011) — mesmo padrão de
 // MinhasFiltros em corridas.service.ts.
 export interface ExtratoFiltros {
@@ -351,15 +356,30 @@ export class WalletsService {
     });
   }
 
-  // Lançamento real de royalty mensal (débito na carteira da franquia) — antes
-  // desta implementação, RoyaltiesSchedulerService só calculava e logava,
-  // nunca gerando WalletTransaction nenhuma (achado crítico da auditoria de
-  // hardening, P2). O valor total de ROYALTY lançado aqui é a mesma fonte que
-  // resumoFranquia()/resumoMatriz() já somavam — essas duas visões ficavam
-  // sempre zeradas até agora por falta de qualquer linha real do tipo ROYALTY.
-  // Idempotente por período: referenceId = royalty-{tenantId}-{ano}-{mês},
-  // protegido pelo mesmo índice único parcial do Financial Settlement Engine.
-  async registrarRoyalty(tenantId: string, amount: number, referenceId: string, description: string): Promise<WalletTransaction | null> {
+  // Lançamento real de royalty (débito na carteira da franquia). Dois motores
+  // chamam este método e precisam ser distinguíveis via `referenceType`
+  // (Gate 6.0 — remediação F2/F3):
+  //   • ROYALTY_RIDE_SPLIT  — fatia da Matriz retida em cada corrida
+  //     (CorridasService.liquidarRepasses). É a receita operacional real da
+  //     plataforma por corrida.
+  //   • ROYALTY_MONTHLY     — royalty contratual mensal sobre faturamento bruto
+  //     (RoyaltiesSchedulerService), já líquido do que foi retido por corrida.
+  // Idempotente por referenceId+type, protegido pelo índice único parcial.
+  //
+  // Gate 6.0 — remediação F2: `decrement` agora tem PISO EM ZERO. Antes o
+  // débito era irrestrito e a carteira da franquia ficava negativa todo
+  // fechamento (provado em runtime contra Postgres real). O que não couber no
+  // saldo é registrado como dívida em audit_logs (mesma filosofia do resíduo
+  // de reverseSettlement) e o `amount` da transação reflete só o que foi de
+  // fato debitado — receita da Matriz nunca é inflada por um débito que não
+  // aconteceu.
+  async registrarRoyalty(
+    tenantId: string,
+    amount: number,
+    referenceId: string,
+    description: string,
+    referenceType: string = ROYALTY_MONTHLY,
+  ): Promise<WalletTransaction | null> {
     const value = Number(amount);
     if (!(value > 0)) return null;
 
@@ -372,18 +392,48 @@ export class WalletsService {
       const already = await txRepo.findOne({ where: { walletId: wallet.id, referenceId, type: TransactionType.ROYALTY } });
       if (already) return already;
 
-      return this.withSettlementSavepoint(
+      const saldoAtual = Number(wallet.balance);
+      const aDebitar = Math.min(value, Math.max(0, saldoAtual));
+      const shortfall = +(value - aDebitar).toFixed(2);
+
+      const tx = await this.withSettlementSavepoint(
         manager,
         async () => {
-          await walletRepo.decrement({ id: wallet.id }, 'balance', value);
-          const balanceAfter = Number(wallet.balance) - value;
+          if (aDebitar > 0) await walletRepo.decrement({ id: wallet.id }, 'balance', aDebitar);
+          const balanceAfter = +(saldoAtual - aDebitar).toFixed(2);
           return txRepo.save(
-            txRepo.create({ walletId: wallet.id, tenantId, type: TransactionType.ROYALTY, amount: value, balanceAfter, status: TransactionStatus.CONCLUIDO, referenceId, description }),
+            txRepo.create({
+              walletId: wallet.id, tenantId, type: TransactionType.ROYALTY,
+              amount: aDebitar, balanceAfter, status: TransactionStatus.CONCLUIDO,
+              referenceId, referenceType, description,
+            }),
           );
         },
         () => txRepo.findOne({ where: { walletId: wallet.id, referenceId, type: TransactionType.ROYALTY } }),
       );
+
+      if (shortfall > 0) {
+        void this.auditLogsService.log({
+          tenantId, action: 'ROYALTY_SHORTFALL', resource: 'wallet_transactions', resourceId: tx.id,
+          metadata: { referenceId, referenceType, devido: value, debitado: aDebitar, dividaEmAberto: shortfall },
+        });
+      }
+      return tx;
     });
+  }
+
+  // Total de royalty já retido POR CORRIDA para um tenant dentro de uma janela
+  // (usado pelo fechamento mensal pra não cobrar de novo o que a liquidação por
+  // corrida já debitou — Gate 6.0, remediação F2).
+  async somaRoyaltyRideSplit(tenantId: string, inicio: Date, fim: Date): Promise<number> {
+    const { total } = await this.txRepo.createQueryBuilder('t')
+      .select('COALESCE(SUM(t.amount),0)', 'total')
+      .where('t.tenant_id = :tenantId', { tenantId })
+      .andWhere('t.type = :type', { type: TransactionType.ROYALTY })
+      .andWhere('t.reference_type = :rt', { rt: ROYALTY_RIDE_SPLIT })
+      .andWhere('t.created_at >= :inicio AND t.created_at < :fim', { inicio, fim })
+      .getRawOne<{ total: string }>();
+    return Number(total);
   }
 
   // Reverte um crédito de liquidação (estorno de pagamento). Só gera o débito
@@ -838,19 +888,30 @@ export class WalletsService {
     };
   }
 
-  // Carteira Matriz: agregado de toda a rede — receita da plataforma (comissão
-  // retida em cada corrida), royalties recebidos das franquias e mensalidades
-  // de plataforma (FranchiseeRoyalty.monthlyFee dos contratos ativos).
+  // Carteira Matriz: agregado de toda a rede. Gate 6.0 — remediação F3: os
+  // três indicadores agora são MUTUAMENTE EXCLUSIVOS (nada contado duas vezes).
+  //   • receitaPlataforma — fatia da Matriz retida POR CORRIDA
+  //     (wallet_transactions ROYALTY / reference_type ROYALTY_RIDE_SPLIT).
+  //     Antes usava SUM(payments.platform_fee), que inclui TAMBÉM a fatia da
+  //     franquia — a parcela da Matriz aparecia aqui E de novo em `royalties`.
+  //   • royalties — royalty contratual MENSAL, já líquido do que foi retido por
+  //     corrida (reference_type ROYALTY_MONTHLY; NULL = lançamentos legados).
+  //   • mensalidades — FranchiseeRoyalty.monthlyFee dos contratos ativos.
   async resumoMatriz(requester: RequestingUser): Promise<{ receitaPlataforma: number; royalties: number; mensalidades: number }> {
     if (!MASTER_ROLES.includes(requester.role)) {
       throw new ForbiddenException('Carteira da Matriz é restrita a papéis de Matriz');
     }
     const manager = this.walletRepo.manager;
     const [receitaRow] = await manager.query(
-      `SELECT COALESCE(SUM(platform_fee),0) AS total FROM payments WHERE status = 'APROVADO'`,
+      `SELECT COALESCE(SUM(amount),0) AS total FROM wallet_transactions
+       WHERE type = 'ROYALTY' AND status = 'CONCLUIDO' AND reference_type = $1`,
+      [ROYALTY_RIDE_SPLIT],
     );
     const [royaltiesRow] = await manager.query(
-      `SELECT COALESCE(SUM(amount),0) AS total FROM wallet_transactions WHERE type = 'ROYALTY' AND status = 'CONCLUIDO'`,
+      `SELECT COALESCE(SUM(amount),0) AS total FROM wallet_transactions
+       WHERE type = 'ROYALTY' AND status = 'CONCLUIDO'
+         AND (reference_type = $1 OR reference_type IS NULL)`,
+      [ROYALTY_MONTHLY],
     );
     const [mensalidadesRow] = await manager.query(
       `SELECT COALESCE(SUM(monthly_fee),0) AS total FROM franchisee_royalties WHERE active = true`,

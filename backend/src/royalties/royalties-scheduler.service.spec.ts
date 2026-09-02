@@ -15,7 +15,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 const mockRoyaltyRepo = { find: jest.fn() };
 const mockFranchiseesService = { getFinancialSummary: jest.fn(), calculate: jest.fn() };
-const mockWalletsService = { registrarRoyalty: jest.fn() };
+const mockWalletsService = { registrarRoyalty: jest.fn(), somaRoyaltyRideSplit: jest.fn().mockResolvedValue(0) };
 const mockQueue = { add: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 
@@ -53,9 +53,11 @@ describe('RoyaltiesSchedulerService — Financial Settlement Engine (P2)', () =>
     // royaltyAmount > 0, mascarado pelo mock deste teste). Mesma entrada
     // (tenant+ano+mes) deve sempre gerar o mesmo uuid, por isso comparamos as
     // duas chamadas entre si em vez de fixar um valor esperado.
+    // Gate 6.0 (F2): nada retido por corrida no período (mock → 0), então o
+    // valor contratual inteiro (500) é lançado, marcado como ROYALTY_MONTHLY.
     const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-    expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-A', 500, expect.stringMatching(UUID_REGEX), expect.any(String));
-    expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-B', 500, expect.stringMatching(UUID_REGEX), expect.any(String));
+    expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-A', 500, expect.stringMatching(UUID_REGEX), expect.any(String), 'ROYALTY_MONTHLY');
+    expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-B', 500, expect.stringMatching(UUID_REGEX), expect.any(String), 'ROYALTY_MONTHLY');
     expect(reports).toHaveLength(2);
     expect(reports.every((r) => r.lancado)).toBe(true);
     // P7 (hardening): lançamento de royalty precisa deixar trilha em audit_logs, não só log de aplicação.
@@ -121,6 +123,33 @@ describe('RoyaltiesSchedulerService — Financial Settlement Engine (P2)', () =>
 
     const chamadas = mockWalletsService.registrarRoyalty.mock.calls;
     expect(chamadas[0][2]).toBe(chamadas[1][2]); // mesmo referenceId nas duas rodadas
+  });
+
+  // Gate 6.0 — remediação F2: o fechamento mensal não pode recobrar o que a
+  // liquidação por corrida já reteve (ROYALTY_RIDE_SPLIT). Só o resíduo entra.
+  it('abate do royalty mensal o que já foi retido por corrida no período', async () => {
+    mockRoyaltyRepo.find.mockResolvedValue([{ tenantId: 'tenant-A' }]);
+    mockFranchiseesService.getFinancialSummary.mockResolvedValue({ receitaBruta: 10000 });
+    mockFranchiseesService.calculate.mockResolvedValue({ royaltyAmount: 500 });
+    mockWalletsService.somaRoyaltyRideSplit.mockResolvedValueOnce(320); // já retido por corrida
+    mockWalletsService.registrarRoyalty.mockResolvedValue({ id: 'tx-1' });
+
+    await service.runMonthlyCalculation(3, 2026);
+
+    // 500 contratual − 320 já retido = 180 de resíduo
+    expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-A', 180, expect.any(String), expect.any(String), 'ROYALTY_MONTHLY');
+  });
+
+  it('não lança nada no fechamento quando a retenção por corrida já cobriu o royalty contratual', async () => {
+    mockRoyaltyRepo.find.mockResolvedValue([{ tenantId: 'tenant-A' }]);
+    mockFranchiseesService.getFinancialSummary.mockResolvedValue({ receitaBruta: 10000 });
+    mockFranchiseesService.calculate.mockResolvedValue({ royaltyAmount: 500 });
+    mockWalletsService.somaRoyaltyRideSplit.mockResolvedValueOnce(500); // exatamente coberto
+
+    const reports = await service.runMonthlyCalculation(3, 2026);
+
+    expect(mockWalletsService.registrarRoyalty).not.toHaveBeenCalled();
+    expect(reports[0].lancado).toBe(false);
   });
 
   describe('onModuleInit — agendamento via BullMQ (P10 — hardening)', () => {

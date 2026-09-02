@@ -13,13 +13,6 @@
 // Diárias) — este arquivo só normaliza, nunca busca dado real sozinho, pra
 // não duplicar a fonte da verdade dos outros módulos.
 import api from "./api";
-import { Payment } from "./payments.service";
-import { Corrida } from "./corridas.service";
-import { SubscriptionWithDetails } from "./billing-plans.service";
-import { ServiceCategory } from "./service-categories.service";
-import { DiariaPagamento } from "./financeiro-mock.service";
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 /* ─── Centros de Custo ───────────────────────────────────────────────────── */
 
@@ -187,46 +180,28 @@ export interface ConfiguracoesControladoria {
   taxaSuporteMensal: number;
 }
 
-const DEFAULT_CONFIG_CTRL: ConfiguracoesControladoria = {
-  aliquotaPadrao: 8,
-  regimeTributario: "SIMPLES_NACIONAL",
-  competenciaFiscal: "MENSAL",
-  moeda: "BRL",
-  formatoMonetario: "1.234,56",
-  centrosCustoPadrao: "Operações, Marketing, Financeiro, Tecnologia",
-  integracaoFinanceiro: true,
-  integracaoPagamentos: true,
-  integracaoContabilidade: false,
-  taxaImplantacaoPadrao: 5000,
-  taxaSuporteMensal: 500,
-};
-
-const KEY_CONFIG_CTRL = "techdriver-controladoria-configuracoes";
-
+// FASE 3 (bloqueador C3): as configurações fiscais/financeiras da Controladoria
+// vivem no BACKEND (`settings`, chaves CONTROLADORIA_*), por tenant, persistidas
+// e auditadas — NÃO mais em localStorage. `aliquotaPadrao` default é 0 (o
+// domínio não tem 8% embutido — não se inventa tributação). O DRE só reflete o
+// que estiver gravado no servidor.
 export const configuracoesControladoriaService = {
   async get(): Promise<ConfiguracoesControladoria> {
-    await delay();
-    const raw = localStorage.getItem(KEY_CONFIG_CTRL);
-    if (!raw) {
-      localStorage.setItem(KEY_CONFIG_CTRL, JSON.stringify(DEFAULT_CONFIG_CTRL));
-      return DEFAULT_CONFIG_CTRL;
-    }
-    try {
-      return { ...DEFAULT_CONFIG_CTRL, ...JSON.parse(raw) } as ConfiguracoesControladoria;
-    } catch {
-      return DEFAULT_CONFIG_CTRL;
-    }
+    const { data } = await api.get("/controladoria/configuracoes");
+    return data.data as ConfiguracoesControladoria;
   },
   async update(payload: Partial<ConfiguracoesControladoria>): Promise<ConfiguracoesControladoria> {
-    await delay();
-    const atual = await this.get();
-    const atualizado = { ...atual, ...payload };
-    localStorage.setItem(KEY_CONFIG_CTRL, JSON.stringify(atualizado));
-    return atualizado;
+    const { data } = await api.put("/controladoria/configuracoes", payload);
+    return data.data as ConfiguracoesControladoria;
   },
 };
 
-/* ─── Receitas/Despesas Automáticas (montadas a partir de dados reais) ──── */
+/* ─── Linhas de receita/despesa (shape usado pelo hook que mapeia a DRE) ─── */
+// FASE 2/3: `montarReceitasAutomaticas` (agregação financeira no navegador
+// sobre `limit:500`, com `new Date()` como data e taxa de cancelamento
+// estimada por média) foi REMOVIDA — a fonte oficial é o motor de DRE no
+// backend (controladoria.service.ts). Só o tipo permanece: `hooks.ts` mapeia
+// as linhas da DRE real neste formato.
 
 export type OrigemLinhaReceita = "Pagamentos" | "Assinaturas" | "Royalties" | "Diárias" | "Cancelamentos" | "Taxa de Implantação" | "Taxa de Suporte";
 
@@ -238,61 +213,4 @@ export interface LinhaReceitaAutomatica {
   valor: number;
   data: string;
   tenantId: string;
-}
-
-/** Valores que a franquia deve à Matriz (royalties, taxa de implantação, taxa de
- *  suporte/mensalidade). Do ponto de vista de quem está vendo os dados, o mesmo
- *  lançamento é receita (Matriz recebendo) OU despesa (franqueado pagando) —
- *  nunca as duas coisas para o mesmo usuário. */
-export function montarReceitasAutomaticas(input: {
-  isMaster: boolean;
-  payments: Payment[];
-  assinaturas: SubscriptionWithDetails[];
-  royaltiesPorTenant: { tenantId: string; nomeTenant: string; valor: number }[];
-  taxasFranquiaPorTenant: { tenantId: string; nomeTenant: string; taxaImplantacao: number; taxaSuporte: number }[];
-  diarias: DiariaPagamento[];
-  corridas: Corrida[];
-  categorias: ServiceCategory[];
-}): { receitas: LinhaReceitaAutomatica[]; despesas: LinhaReceitaAutomatica[] } {
-  const receitas: LinhaReceitaAutomatica[] = [];
-  const despesas: LinhaReceitaAutomatica[] = [];
-
-  // Receita da plataforma por corrida = taxa administrativa retida (platformFee), não o valor
-  // bruto da corrida (que inclui o repasse ao motorista e não é receita da empresa).
-  input.payments.filter((p) => p.status === "APROVADO" && p.platformFee > 0).forEach((p) => {
-    receitas.push({ id: `pg-${p.id}`, descricao: `Taxa administrativa — Corrida #${p.rideId.slice(0, 8)}`, categoria: "Taxas Administrativas", origem: "Pagamentos", valor: p.platformFee, data: p.createdAt, tenantId: p.tenantId });
-  });
-
-  input.assinaturas.filter((a) => a.status === "ATIVO").forEach((a) => {
-    receitas.push({ id: `sub-${a.id}`, descricao: `Assinatura — ${a.motoristaNome}`, categoria: "Assinaturas", origem: "Assinaturas", valor: a.planoValor, data: a.startedAt, tenantId: a.tenantId });
-  });
-
-  // Royalties, taxa de implantação e taxa de suporte: receita da Matriz, despesa do franqueado.
-  input.royaltiesPorTenant.filter((r) => r.valor > 0).forEach((r) => {
-    const alvo = input.isMaster ? receitas : despesas;
-    alvo.push({ id: `roy-${r.tenantId}`, descricao: input.isMaster ? `Royalties — ${r.nomeTenant}` : "Royalties devidos à Plataforma", categoria: "Royalties", origem: "Royalties", valor: r.valor, data: new Date().toISOString(), tenantId: r.tenantId });
-  });
-
-  input.taxasFranquiaPorTenant.forEach((t) => {
-    const alvo = input.isMaster ? receitas : despesas;
-    if (t.taxaImplantacao > 0) alvo.push({ id: `impl-${t.tenantId}`, descricao: input.isMaster ? `Taxa de Implantação — ${t.nomeTenant}` : "Taxa de Implantação devida à Plataforma", categoria: "Taxa de Implantação", origem: "Taxa de Implantação", valor: t.taxaImplantacao, data: new Date().toISOString(), tenantId: t.tenantId });
-    if (t.taxaSuporte > 0) alvo.push({ id: `sup-${t.tenantId}`, descricao: input.isMaster ? `Taxa de Suporte (Mensalidade) — ${t.nomeTenant}` : "Taxa de Suporte (Mensalidade) devida à Plataforma", categoria: "Taxa de Suporte", origem: "Taxa de Suporte", valor: t.taxaSuporte, data: new Date().toISOString(), tenantId: t.tenantId });
-  });
-
-  input.diarias.filter((d) => d.status === "PAGA").forEach((d) => {
-    receitas.push({ id: `diaria-${d.id}`, descricao: `Diária — ${d.motoristaNome}`, categoria: "Diárias", origem: "Diárias", valor: d.valor, data: d.data, tenantId: d.tenantId });
-  });
-
-  const canceladasPorTenant = new Map<string, number>();
-  input.corridas.filter((c) => c.status === "CANCELADA").forEach((c) => canceladasPorTenant.set(c.tenantId, (canceladasPorTenant.get(c.tenantId) ?? 0) + 1));
-  const taxasComFee = input.categorias.map((c) => c.cancellationFee ?? 0).filter((v) => v > 0);
-  const taxaMediaCancelamento = taxasComFee.length ? taxasComFee.reduce((s, v) => s + v, 0) / taxasComFee.length : 0;
-  if (taxaMediaCancelamento > 0) {
-    canceladasPorTenant.forEach((qtd, tenantId) => {
-      receitas.push({ id: `canc-${tenantId}`, descricao: `Taxas de Cancelamento (${qtd} corrida${qtd > 1 ? "s" : ""})`, categoria: "Taxas de Cancelamento", origem: "Cancelamentos", valor: qtd * taxaMediaCancelamento, data: new Date().toISOString(), tenantId });
-    });
-  }
-
-  const porData = (a: LinhaReceitaAutomatica, b: LinhaReceitaAutomatica) => new Date(b.data).getTime() - new Date(a.data).getTime();
-  return { receitas: receitas.sort(porData), despesas: despesas.sort(porData) };
 }

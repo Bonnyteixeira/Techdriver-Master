@@ -96,14 +96,32 @@ import { QueueModule } from './queue/queue.module';
         type: 'postgres',
         host: cfg.get('DB_HOST', 'localhost'),
         port: cfg.get<number>('DB_PORT', 5432),
-        username: cfg.get('DB_USERNAME', 'techdriver'),
-        password: cfg.get('DB_PASSWORD', 'techdriver_password'),
+        // GATE 6 (F-04): a aplicação conecta com o papel de menor privilégio
+        // (techdriver_app), nunca com o migrator/superuser. Fallback para DB_*
+        // mantém dev local e a suíte de testes intactos.
+        username: cfg.get('APP_DB_USERNAME') || cfg.get('DB_USERNAME', 'techdriver'),
+        password: cfg.get('APP_DB_PASSWORD') || cfg.get('DB_PASSWORD', 'techdriver_password'),
         database: cfg.get('DB_NAME', 'techdriver_db'),
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
         migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
         synchronize: false,
         logging: false,
-        ssl: cfg.get('DB_SSL') === 'true' ? { rejectUnauthorized: false } : false,
+        // GATE 6 (F-07): quando DB_SSL=true, valida a cadeia de certificados
+        // (rejectUnauthorized:true) usando a CA em DB_SSL_CA — não mais
+        // `rejectUnauthorized:false`, que aceitava qualquer certificado (MITM).
+        ssl: cfg.get('DB_SSL') === 'true'
+          ? {
+              rejectUnauthorized: cfg.get('DB_SSL_REJECT_UNAUTHORIZED', 'true') !== 'false',
+              ca: cfg.get('DB_SSL_CA') || undefined,
+            }
+          : false,
+        // pool explícito + statement_timeout de segurança no lado do cliente
+        extra: {
+          max: Number(cfg.get('DB_POOL_MAX', 20)),
+          statement_timeout: Number(cfg.get('DB_STATEMENT_TIMEOUT_MS', 30000)),
+          idle_in_transaction_session_timeout: 60000,
+        },
+        maxQueryExecutionTime: 1000, // loga queries > 1s (slow query)
         retryAttempts: 5,
         retryDelay: 3000,
       }),

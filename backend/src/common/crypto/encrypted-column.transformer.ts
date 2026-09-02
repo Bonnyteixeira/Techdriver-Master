@@ -20,17 +20,33 @@ import { ValueTransformer } from 'typeorm';
 const ALGO = 'aes-256-gcm';
 const PREFIX = 'enc:v1:';
 
+const DEV_INSECURE = 'techdriver-dev-insecure-key-do-not-use-in-prod';
+
+function deriveKey(raw: string): Buffer {
+  return crypto.createHash('sha256').update(raw).digest(); // 32 bytes, independente do tamanho
+}
+
 function getKey(): Buffer {
   const raw = process.env.ENCRYPTION_KEY;
   if (!raw) {
-    // Sem ENCRYPTION_KEY configurada, ainda criptografamos (nunca texto puro
-    // por omissão de config) — mas com uma chave derivada fixa, claramente
-    // insegura, só para não quebrar ambientes de dev/CI sem .env completo.
     // eslint-disable-next-line no-console
     console.warn('[EncryptionService] ENCRYPTION_KEY não configurada — usando chave de desenvolvimento insegura. NUNCA use isto em produção.');
-    return crypto.createHash('sha256').update('techdriver-dev-insecure-key-do-not-use-in-prod').digest();
+    return deriveKey(DEV_INSECURE);
   }
-  return crypto.createHash('sha256').update(raw).digest(); // sempre 32 bytes, independente do tamanho da env var
+  return deriveKey(raw);
+}
+
+// GATE 6 (F-08) — rotação de chave sem downtime. Durante uma rotação, define-se
+// ENCRYPTION_KEY = chave nova e ENCRYPTION_KEY_PREVIOUS = chave antiga. A
+// escrita usa sempre a nova; a leitura tenta a nova e, se a decifragem falhar
+// (dado ainda cifrado com a antiga), tenta a anterior. O comando
+// `scripts/reencrypt-secrets.ts` percorre todas as colunas cifradas e as
+// regrava com a chave nova; quando termina, ENCRYPTION_KEY_PREVIOUS pode sair.
+function getDecryptKeys(): Buffer[] {
+  const keys: Buffer[] = [getKey()];
+  const prev = process.env.ENCRYPTION_KEY_PREVIOUS;
+  if (prev && prev !== process.env.ENCRYPTION_KEY) keys.push(deriveKey(prev));
+  return keys;
 }
 
 export function encryptValue(plain: string): string {
@@ -44,17 +60,21 @@ export function encryptValue(plain: string): string {
 export function decryptValue(stored: string): string {
   if (!stored.startsWith(PREFIX)) return stored; // dado legado em texto puro
   const [ivB64, tagB64, dataB64] = stored.slice(PREFIX.length).split(':');
-  try {
-    const iv = Buffer.from(ivB64, 'base64');
-    const tag = Buffer.from(tagB64, 'base64');
-    const data = Buffer.from(dataB64, 'base64');
-    const decipher = crypto.createDecipheriv(ALGO, getKey(), iv);
-    decipher.setAuthTag(tag);
-    const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
-    return decrypted.toString('utf8');
-  } catch {
-    return stored; // falhou ao decifrar (chave trocada, dado corrompido) — devolve como veio em vez de derrubar a leitura
+  const iv = Buffer.from(ivB64, 'base64');
+  const tag = Buffer.from(tagB64, 'base64');
+  const data = Buffer.from(dataB64, 'base64');
+  // GATE 6 (F-08): tenta a chave corrente e, na rotação, a anterior.
+  for (const key of getDecryptKeys()) {
+    try {
+      const decipher = crypto.createDecipheriv(ALGO, key, iv);
+      decipher.setAuthTag(tag);
+      const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
+      return decrypted.toString('utf8');
+    } catch {
+      /* tenta a próxima chave */
+    }
   }
+  return stored; // nenhuma chave decifrou (dado corrompido) — devolve como veio em vez de derrubar a leitura
 }
 
 export const encryptedColumn: ValueTransformer = {

@@ -63,6 +63,26 @@ function validateEnv(): void {
     if ((process.env.ENCRYPTION_KEY as string).length < 32) {
       throw new Error('ENCRYPTION_KEY tem menos de 32 caracteres — use uma chave forte (>= 32 chars) em produção.');
     }
+
+    // GATE 6 (F-11) — observabilidade obrigatória em produção. Sentry (captura
+    // de erros), METRICS_TOKEN (scrape autenticado do Prometheus) e
+    // ALERT_WEBHOOK_URL (alertas de indisponibilidade) existiam mas eram
+    // fail-open/opt-in — um erro em produção só aparecia se alguém estivesse
+    // olhando o log naquele instante. Agora o boot falha sem eles, mesmo
+    // padrão da ENCRYPTION_KEY. Escape de emergência auditável:
+    // ALLOW_DEGRADED_OBSERVABILITY=true (loga aviso alto, não recomendado).
+    const obsFaltando = ['SENTRY_DSN', 'METRICS_TOKEN', 'ALERT_WEBHOOK_URL'].filter((k) => !process.env[k]);
+    if (obsFaltando.length > 0) {
+      if (process.env.ALLOW_DEGRADED_OBSERVABILITY === 'true') {
+        logger.warn(`⚠️  Observabilidade DEGRADADA em produção — faltam: ${obsFaltando.join(', ')} (ALLOW_DEGRADED_OBSERVABILITY=true).`);
+      } else {
+        throw new Error(
+          `Observabilidade obrigatória em produção — configure ${obsFaltando.join(', ')} ` +
+          `(Sentry para captura de erros, METRICS_TOKEN para o scrape do Prometheus, ALERT_WEBHOOK_URL para alertas de queda). ` +
+          `Para subir mesmo assim (não recomendado): ALLOW_DEGRADED_OBSERVABILITY=true.`,
+        );
+      }
+    }
     logger.log('Variáveis de ambiente críticas validadas.');
   }
 }
@@ -142,6 +162,47 @@ async function bootstrap() {
   const redisIoAdapter = new RedisIoAdapter(app);
   await redisIoAdapter.connectToRedis();
   app.useWebSocketAdapter(redisIoAdapter);
+
+  // Certificação de produção (Gestão Operacional — 3ª passada, achado real —
+  // Seção 21 "Graceful Shutdown", provado ao vivo contra o container real:
+  // `docker stop` terminava com exit code 137/SIGKILL). `app.enableShutdownHooks()`
+  // sozinho não bastava — só dispara onModuleDestroy() nos providers geridos
+  // pelo Nest, e o RedisIoAdapter acima é instanciado com `new` direto, fora
+  // do container de DI (não dá pra registrar um WebSocket adapter como
+  // provider antes do app existir) — seus 2 clientes ioredis (pub+sub) nunca
+  // eram fechados, prendendo o processo vivo além do prazo de graça do
+  // Docker. Handler explícito: fecha o adapter primeiro, deixa o Nest fechar
+  // o resto (HTTP/DB/demais onModuleDestroy — LoginThrottleService/
+  // DashboardCacheService/WsRateLimiterService) e força a saída se passar de
+  // 8s (Docker manda SIGKILL aos 10s por padrão — nunca deixa o processo
+  // brigar pra perder essa corrida).
+  const shutdownLogger = new Logger('Shutdown');
+  let encerrando = false;
+  const encerrarComGraca = (sinal: string) => {
+    if (encerrando) return;
+    encerrando = true;
+    shutdownLogger.log(`${sinal} recebido — encerrando graciosamente...`);
+    const timeoutForcado = setTimeout(() => {
+      shutdownLogger.warn('Encerramento gracioso excedeu o prazo — forçando saída.');
+      process.exit(1);
+    }, 8000);
+    timeoutForcado.unref();
+    Promise.resolve()
+      .then(() => redisIoAdapter.close())
+      .then(() => app.close())
+      .then(() => {
+        shutdownLogger.log('Encerrado com sucesso.');
+        clearTimeout(timeoutForcado);
+        process.exit(0);
+      })
+      .catch((err: Error) => {
+        shutdownLogger.error(`Erro ao encerrar graciosamente: ${err.message}`);
+        clearTimeout(timeoutForcado);
+        process.exit(1);
+      });
+  };
+  process.on('SIGTERM', () => encerrarComGraca('SIGTERM'));
+  process.on('SIGINT', () => encerrarComGraca('SIGINT'));
 
   // Em produção, restringe a allowlist a FRONTEND_URL/WEBSITE_URL — origins de
   // localhost só entram fora de produção (resíduo de dev não deve sobreviver ao deploy).

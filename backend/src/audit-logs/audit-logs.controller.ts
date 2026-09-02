@@ -43,4 +43,14 @@ export class AuditLogsController {
     });
     return { success: true, ...result };
   }
+
+  // GATE 6 (F-05) — revalida a cadeia de hash da trilha de auditoria.
+  // `ok:false` = alguém adulterou/removeu uma linha (só possível burlando os
+  // triggers com acesso privilegiado ao banco) — dispara investigação.
+  @Get('verify-chain')
+  @ApiOperation({ summary: 'Verifica a integridade da cadeia de hash SHA-256 da trilha de auditoria (F-05)' })
+  async verifyChain() {
+    const result = await this.auditLogsService.verifyChain();
+    return { success: true, ...result };
+  }
 }

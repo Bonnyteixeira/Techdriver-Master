@@ -11,6 +11,7 @@ import { Message } from './entities/message.entity';
 import { Comunicado } from './entities/comunicado.entity';
 import { ComunicadosService } from './comunicados.service';
 import { ComunicadosController } from './comunicados.controller';
+import { WsRateLimiterService } from '../common/websocket/ws-rate-limiter.service';
 
 @Module({
   imports: [
@@ -22,7 +23,7 @@ import { ComunicadosController } from './comunicados.controller';
     }),
   ],
   controllers: [MessagingController, ComunicadosController],
-  providers: [MessagingService, MessagingGateway, ComunicadosService],
+  providers: [MessagingService, MessagingGateway, ComunicadosService, WsRateLimiterService],
   exports: [MessagingService, MessagingGateway],
 })
 export class MessagingModule {}

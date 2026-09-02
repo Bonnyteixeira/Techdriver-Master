@@ -1421,14 +1421,15 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
         ownerId: 'motorista-1', amount: 80, referenceId: 'corrida-1',
       }));
-      // comissaoPlataforma=20, franquia:matriz = 15:5 → franquia=15, matriz=5
+      // Gate 6.0 (F1): a franquia recebe a comissão INTEIRA (20) e repassa a
+      // fatia da Matriz (5) como ROYALTY — líquido = 15, o percentual configurado.
       expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
-        ownerId: 'tenant-A', amount: 15, referenceId: 'corrida-1',
+        ownerId: 'tenant-A', amount: 20, referenceId: 'corrida-1',
       }));
-      // TD-A14: referenceId é um UUID determinístico de `ride-<id>` (reference_id
-      // é `uuid` no Postgres — a string composta estourava e o royalty sumia).
+      // TD-A14: referenceId é um UUID determinístico de `ride-<id>`.
+      // Gate 6.0 (F2/F3): 5º arg discrimina a retenção por-corrida (ROYALTY_RIDE_SPLIT).
       expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith(
-        'tenant-A', 5, deterministicUuid('ride-corrida-1'), expect.any(String),
+        'tenant-A', 5, deterministicUuid('ride-corrida-1'), expect.any(String), 'ROYALTY_RIDE_SPLIT',
       );
       expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'RIDE_COMPLETED' }));
     });

@@ -28,7 +28,7 @@ import { TrackingService } from '../tracking/tracking.service';
 import { EventsGateway } from '../events/events.gateway';
 import { RideEventsService } from '../ride-events/ride-events.service';
 import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
-import { WalletsService } from '../wallets/wallets.service';
+import { WalletsService, ROYALTY_RIDE_SPLIT } from '../wallets/wallets.service';
 import { WalletOwnerType } from '../wallets/entities/wallet.entity';
 import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
 import { OperationalRulesService } from '../operational-rules/operational-rules.service';
@@ -1788,25 +1788,31 @@ export class CorridasService {
     const valorFranquia = +(comissaoPlataforma * (pctFranquia / denom)).toFixed(2);
     const valorMatriz = +(comissaoPlataforma - valorFranquia).toFixed(2);
 
-    if (valorFranquia > 0) {
+    // Gate 6.0 — remediação F1 (quebra de conservação provada em runtime): a
+    // franquia OPERA a unidade e recebe a comissão INTEIRA
+    // (`comissaoPlataforma` = valorFranquia + valorMatriz); em seguida REPASSA
+    // a fatia da Matriz como ROYALTY. Líquido = valorFranquia, exatamente o
+    // percentual configurado. Antes creditava só `valorFranquia` e MESMO ASSIM
+    // debitava `valorMatriz` — a franquia era descontada da fatia da Matriz
+    // duas vezes e R$ valorMatriz sumia da conservação a cada corrida.
+    if (comissaoPlataforma > 0) {
       await this.walletsService.creditSettlement({
         ownerId: corrida.tenantId, ownerType: WalletOwnerType.TENANT, tenantId: corrida.tenantId,
-        amount: valorFranquia, referenceId: corrida.id, description: `Retenção da corrida ${corrida.id} (franquia)`,
+        amount: comissaoPlataforma, referenceId: corrida.id, description: `Retenção da corrida ${corrida.id} (franquia)`,
         type: TransactionType.COMISSAO,
       });
     }
     if (valorMatriz > 0) {
-      // ROYALTY debitado da própria carteira da franquia (mesmo mecanismo de
-      // registrarRoyalty() mensal) — resumoMatriz() já soma todo ROYALTY da
-      // rede, então o corte da Matriz por corrida aparece ali sem precisar de
-      // uma carteira "matriz" dedicada (que não existe: WalletOwnerType só
-      // tem DRIVER/TENANT — ver doc/ROADMAP.md).
-      // TD-A14: reference_id é `uuid` no Postgres — passar a string composta
-      // `ride-<uuid>` fazia a query de idempotência estourar
-      // "invalid input syntax for type uuid", engolido pelo catch, e a fatia da
-      // Matriz sumia do razão. Mesma correção já aplicada no scheduler mensal.
+      // Repasse da fatia da Matriz — debitado da carteira da franquia (que
+      // acabou de receber a comissão inteira acima). `reference_type`
+      // ROYALTY_RIDE_SPLIT distingue esta retenção por-corrida do royalty
+      // contratual mensal (Gate 6.0 — remediação F2/F3): o fechamento mensal
+      // desconta o que já foi retido aqui e resumoMatriz() não conta duas vezes.
+      // TD-A14: reference_id é `uuid` no Postgres — deterministicUuid deriva um
+      // UUID estável da chave composta.
       await this.walletsService.registrarRoyalty(
-        corrida.tenantId, valorMatriz, deterministicUuid(`ride-${corrida.id}`), `Royalty da corrida ${corrida.id} (matriz)`,
+        corrida.tenantId, valorMatriz, deterministicUuid(`ride-${corrida.id}`),
+        `Repasse Matriz — corrida ${corrida.id}`, ROYALTY_RIDE_SPLIT,
       );
     }
   }

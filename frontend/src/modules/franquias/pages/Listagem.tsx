@@ -1,49 +1,134 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Eye, Pencil, Lock, Ban, RefreshCw, Trash2, Loader2 } from "lucide-react";
+import {
+  Plus, Search, Eye, Pencil, Lock, Ban, RefreshCw, Trash2, Loader2,
+  LayoutGrid, List as ListIcon, ArrowUp, ArrowDown, ChevronsUpDown,
+  MapPin, Mail, Phone, Building2, Store, Sparkles,
+  CheckCircle2, Clock3, ShieldOff, XCircle, MoreHorizontal,
+} from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Badge } from "../../../components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
 import { listFranchises, activateTenant, suspendTenant, blockTenant, deleteTenant } from "../../../services/franchisees.service";
-import type { Tenant, TenantStatus } from "../../../services/franchisees.service";
+import type { Tenant, TenantStatus, TenantType } from "../../../services/franchisees.service";
 import { fmtDateTime } from "../../../lib/utils";
 
-const STATUS_VARIANT: Record<TenantStatus, "success" | "warning" | "destructive" | "outline" | "secondary"> = {
-  ATIVO: "success",
-  PENDENTE: "warning",
-  EM_ANALISE: "warning",
-  SUSPENSO: "destructive",
-  BLOQUEADO: "outline",
-  ENCERRADO: "secondary",
+/* ─────────────────────────── Configuração visual ─────────────────────────── */
+
+type StatusUI = { label: string; badge: "success" | "warning" | "destructive" | "outline" | "secondary"; dot: string; icon: React.ReactNode };
+
+const STATUS_UI: Record<TenantStatus, StatusUI> = {
+  ATIVO:      { label: "Ativa",       badge: "success",     dot: "#22C55E", icon: <CheckCircle2 size={13} /> },
+  PENDENTE:   { label: "Pendente",    badge: "warning",     dot: "#EAB308", icon: <Clock3 size={13} /> },
+  EM_ANALISE: { label: "Em Análise",  badge: "warning",     dot: "#F59E0B", icon: <Clock3 size={13} /> },
+  SUSPENSO:   { label: "Suspensa",    badge: "destructive", dot: "#EF4444", icon: <ShieldOff size={13} /> },
+  BLOQUEADO:  { label: "Bloqueada",   badge: "outline",     dot: "#A3A3A3", icon: <Ban size={13} /> },
+  ENCERRADO:  { label: "Encerrada",   badge: "secondary",   dot: "#737373", icon: <XCircle size={13} /> },
 };
 
-const STATUS_LABEL: Record<TenantStatus, string> = {
-  ATIVO: "Ativa",
-  PENDENTE: "Pendente",
-  EM_ANALISE: "Em Análise",
-  SUSPENSO: "Suspensa",
-  BLOQUEADO: "Bloqueada",
-  ENCERRADO: "Encerrada",
-};
-
-const TIPO_LABEL: Record<Tenant["tenantType"], string> = {
+const TIPO_LABEL: Record<TenantType, string> = {
   PROPRIA: "Unidade Própria",
   FRANQUIA: "Franquia",
   WHITE_LABEL: "White Label",
 };
+const TIPO_ICON: Record<TenantType, React.ReactNode> = {
+  PROPRIA: <Building2 size={12} />,
+  FRANQUIA: <Store size={12} />,
+  WHITE_LABEL: <Sparkles size={12} />,
+};
+
+type GrupoStatus = "TODAS" | "ATIVO" | "PENDENTES" | "RESTRITAS";
+const GRUPO_MATCH: Record<GrupoStatus, (s: TenantStatus) => boolean> = {
+  TODAS: () => true,
+  ATIVO: (s) => s === "ATIVO",
+  PENDENTES: (s) => s === "PENDENTE" || s === "EM_ANALISE",
+  RESTRITAS: (s) => s === "SUSPENSO" || s === "BLOQUEADO" || s === "ENCERRADO",
+};
+
+type SortField = "name" | "city" | "status" | "createdAt";
+const STATUS_ORDEM: Record<TenantStatus, number> = { ATIVO: 0, EM_ANALISE: 1, PENDENTE: 2, SUSPENSO: 3, BLOQUEADO: 4, ENCERRADO: 5 };
+
+/* ─────────────────────────────── Helpers ────────────────────────────────── */
+
+function tempoRelativo(iso: string): string {
+  const dias = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  if (dias <= 0) return "hoje";
+  if (dias === 1) return "ontem";
+  if (dias < 30) return `há ${dias} dias`;
+  const meses = Math.floor(dias / 30);
+  if (meses < 12) return `há ${meses} ${meses === 1 ? "mês" : "meses"}`;
+  const anos = Math.floor(dias / 365);
+  return `há ${anos} ${anos === 1 ? "ano" : "anos"}`;
+}
+
+const VIEW_KEY = "franquias:listagem:view";
+function lerView(): "tabela" | "cards" {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === "cards" ? "cards" : "tabela";
+  } catch {
+    return "tabela";
+  }
+}
+
+/* ───────────────────────────── Componentes ──────────────────────────────── */
+
+/**
+ * Marcador GPS "gota" — mesma forma da logomarca TechDriver (ver Sidebar) e do
+ * pino de localização do Google Maps: teardrop + furo circular. Toda franquia usa
+ * este marcador; a cor da gota é a `primaryColor` da unidade (identidade de marca
+ * preservada, como um pino customizado no mapa).
+ */
+const GpsPin: React.FC<{ size: number; color: string }> = ({ size, color }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} className="shrink-0 drop-shadow-sm" aria-hidden="true">
+    <path
+      d="M12 2C7.58 2 4 5.58 4 10c0 4.42 8 12 8 12s8-7.58 8-12c0-4.42-3.58-8-8-8z"
+      fill={color}
+    />
+    <circle cx="12" cy="10" r="3" fill="#e5e7eb" />
+  </svg>
+);
+
+const AvatarFranquia: React.FC<{ tenant: Tenant; size?: number }> = ({ tenant, size = 44 }) => {
+  const cor = tenant.primaryColor || "#0055FF";
+  return (
+    <span className="flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+      <GpsPin size={Math.round(size * 0.9)} color={cor} />
+    </span>
+  );
+};
+
+const StatusPill: React.FC<{ status: TenantStatus }> = ({ status }) => {
+  const ui = STATUS_UI[status];
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700/70 bg-neutral-800/50 px-2 py-0.5 text-xs font-semibold text-neutral-200">
+      <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: ui.dot, boxShadow: `0 0 6px ${ui.dot}` }} />
+      {ui.label}
+    </span>
+  );
+};
 
 const ListagemFranquias: React.FC = () => {
   const navigate = useNavigate();
-  const [search, setSearch] = useState("");
+
   const [franquias, setFranquias] = useState<Tenant[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [franquiaParaExcluir, setFranquiaParaExcluir] = useState<Tenant | null>(null);
   const [processando, setProcessando] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [grupo, setGrupo] = useState<GrupoStatus>("TODAS");
+  const [tipoFiltro, setTipoFiltro] = useState<TenantType | "TODOS">("TODOS");
+  const [sort, setSort] = useState<{ field: SortField; dir: "asc" | "desc" }>({ field: "createdAt", dir: "desc" });
+  const [view, setView] = useState<"tabela" | "cards">(lerView);
+
+  useEffect(() => {
+    try { localStorage.setItem(VIEW_KEY, view); } catch { /* ignore */ }
+  }, [view]);
 
   const carregar = async () => {
     setLoading(true);
@@ -59,9 +144,7 @@ const ListagemFranquias: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    void carregar();
-  }, []);
+  useEffect(() => { void carregar(); }, []);
 
   const confirmarExclusao = async () => {
     if (!franquiaParaExcluir) return;
@@ -110,41 +193,113 @@ const ListagemFranquias: React.FC = () => {
     }
   };
 
-  const filteredFranquias = useMemo(
-    () =>
-      franquias.filter((franquia) =>
-        franquia.name.toLowerCase().includes(search.toLowerCase()) ||
-        (franquia.city ?? "").toLowerCase().includes(search.toLowerCase()) ||
-        (franquia.state ?? "").toLowerCase().includes(search.toLowerCase())
-      ),
-    [search, franquias]
+  const totals = useMemo(() => {
+    const conta = (g: GrupoStatus) => franquias.filter((f) => GRUPO_MATCH[g](f.status)).length;
+    return { todas: total || franquias.length, ativos: conta("ATIVO"), pendentes: conta("PENDENTES"), restritas: conta("RESTRITAS") };
+  }, [franquias, total]);
+
+  const listaVisivel = useMemo(() => {
+    const termo = search.trim().toLowerCase();
+    const filtrada = franquias.filter((f) => {
+      if (!GRUPO_MATCH[grupo](f.status)) return false;
+      if (tipoFiltro !== "TODOS" && f.tenantType !== tipoFiltro) return false;
+      if (!termo) return true;
+      return (
+        f.name.toLowerCase().includes(termo) ||
+        (f.legalName ?? "").toLowerCase().includes(termo) ||
+        (f.city ?? "").toLowerCase().includes(termo) ||
+        (f.state ?? "").toLowerCase().includes(termo) ||
+        (f.contactEmail ?? "").toLowerCase().includes(termo)
+      );
+    });
+    const dir = sort.dir === "asc" ? 1 : -1;
+    return [...filtrada].sort((a, b) => {
+      switch (sort.field) {
+        case "name": return a.name.localeCompare(b.name, "pt-BR") * dir;
+        case "city": return (a.city ?? "").localeCompare(b.city ?? "", "pt-BR") * dir;
+        case "status": return (STATUS_ORDEM[a.status] - STATUS_ORDEM[b.status]) * dir;
+        default: return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
+      }
+    });
+  }, [franquias, search, grupo, tipoFiltro, sort]);
+
+  const alternarSort = (field: SortField) =>
+    setSort((s) => (s.field === field ? { field, dir: s.dir === "asc" ? "desc" : "asc" } : { field, dir: field === "createdAt" ? "desc" : "asc" }));
+
+  const sortIcon = (field: SortField) =>
+    sort.field !== field ? <ChevronsUpDown size={12} className="text-neutral-600" />
+      : sort.dir === "asc" ? <ArrowUp size={12} className="text-blue-400" /> : <ArrowDown size={12} className="text-blue-400" />;
+
+  const temFiltro = search.trim() !== "" || grupo !== "TODAS" || tipoFiltro !== "TODOS";
+  const limparFiltros = () => { setSearch(""); setGrupo("TODAS"); setTipoFiltro("TODOS"); };
+
+  /* Menu de ações — reutilizado na tabela e nos cards */
+  const MenuAcoes: React.FC<{ f: Tenant; align?: "start" | "end" }> = ({ f, align = "end" }) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={processando === f.id}
+          onClick={(e) => e.stopPropagation()}
+          className="gap-1.5"
+        >
+          {processando === f.id ? <Loader2 size={14} className="animate-spin" /> : <><MoreHorizontal size={14} /> Ações</>}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align={align} onClick={(e) => e.stopPropagation()}>
+        <DropdownMenuItem onClick={() => navigate(`/franquias/${f.id}`)}>
+          <Eye size={16} /> Visualizar
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => navigate(`/franquias/${f.id}?tab=modulos`)}>
+          <Pencil size={16} /> Editar Módulos
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {f.status !== "ATIVO" && (
+          <DropdownMenuItem onClick={() => void ativar(f.id)}>
+            <RefreshCw size={16} /> Ativar
+          </DropdownMenuItem>
+        )}
+        {f.status === "ATIVO" && (
+          <DropdownMenuItem onClick={() => void suspender(f.id)}>
+            <Lock size={16} /> Suspender
+          </DropdownMenuItem>
+        )}
+        {f.status !== "BLOQUEADO" && (
+          <DropdownMenuItem onClick={() => void bloquear(f.id)}>
+            <Ban size={16} /> Bloquear
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => setFranquiaParaExcluir(f)} className="text-red-400 focus:text-red-300">
+          <Trash2 size={16} /> Excluir
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 
-  const totals = useMemo(() => {
-    const ativos = franquias.filter((item) => item.status === "ATIVO").length;
-    const pendentes = franquias.filter((item) => item.status === "PENDENTE" || item.status === "EM_ANALISE").length;
-    const suspensas = franquias.filter((item) => item.status === "SUSPENSO" || item.status === "BLOQUEADO").length;
-    return { ativos, pendentes, suspensas };
-  }, [franquias]);
+  const KPIS: { grupo: GrupoStatus; label: string; value: number; cor: string; icon: React.ReactNode }[] = [
+    { grupo: "TODAS", label: "Total de Franquias", value: totals.todas, cor: "#3C82FF", icon: <Building2 size={15} /> },
+    { grupo: "ATIVO", label: "Franquias Ativas", value: totals.ativos, cor: "#22C55E", icon: <CheckCircle2 size={15} /> },
+    { grupo: "PENDENTES", label: "Pendentes / Em Análise", value: totals.pendentes, cor: "#EAB308", icon: <Clock3 size={15} /> },
+    { grupo: "RESTRITAS", label: "Suspensas / Bloqueadas", value: totals.restritas, cor: "#EF4444", icon: <ShieldOff size={15} /> },
+  ];
 
   return (
-    <div className="px-6 pb-6 pt-2 text-white space-y-6">
+    <div className="space-y-6 px-6 pb-6 pt-2 text-white">
+      {/* Cabeçalho */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-neutral-400">Módulo Franquias</p>
           <h1 className="text-2xl font-bold tracking-tight">Gestão de Franquias</h1>
-          <p className="mt-1 text-sm text-neutral-400 max-w-2xl">
+          <p className="mt-1 max-w-2xl text-sm text-neutral-400">
             Controle centralizado de operações e ativação de novas franquias em ambiente multi-tenant.
           </p>
         </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Buscar franquia, cidade ou estado"
-            className="w-full sm:w-72 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-sm text-white placeholder:text-neutral-500 focus:border-blue-600 focus:outline-none"
-          />
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="icon" title="Atualizar" onClick={() => void carregar()} disabled={loading}>
+            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+          </Button>
           <Button variant="default" onClick={() => navigate("/franquias/novo")}>
             <Plus size={16} /> Nova Franquia
           </Button>
@@ -157,115 +312,242 @@ const ListagemFranquias: React.FC = () => {
         </div>
       )}
 
+      {/* KPIs — clicáveis, funcionam como filtro de status */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          { label: "Total de Franquias", value: total, color: "text-blue-400" },
-          { label: "Franquias Ativas", value: totals.ativos, color: "text-emerald-400" },
-          { label: "Pendentes / Em Análise", value: totals.pendentes, color: "text-yellow-400" },
-          { label: "Suspensas / Bloqueadas", value: totals.suspensas, color: "text-red-400" },
-        ].map((card) => (
-          <Card key={card.label} className="border-neutral-800">
-            <CardHeader className="p-3 space-y-0.5">
-              <CardTitle className={`text-base leading-tight ${card.color}`}>{card.value}</CardTitle>
-              <CardDescription className="text-[11px] leading-tight">{card.label}</CardDescription>
-            </CardHeader>
-          </Card>
-        ))}
+        {KPIS.map((k) => {
+          const ativo = grupo === k.grupo;
+          return (
+            <button
+              key={k.grupo}
+              onClick={() => setGrupo(ativo && k.grupo !== "TODAS" ? "TODAS" : k.grupo)}
+              className={`group relative overflow-hidden rounded-xl border p-3 text-left transition-all ${
+                ativo ? "border-neutral-600 bg-neutral-800/60" : "border-neutral-800 bg-neutral-900 hover:border-neutral-700"
+              }`}
+              aria-pressed={ativo}
+            >
+              <span className="absolute inset-y-0 left-0 w-1 transition-opacity" style={{ backgroundColor: k.cor, opacity: ativo ? 1 : 0.25 }} />
+              <div className="flex items-center gap-2 pl-1.5">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg" style={{ backgroundColor: `${k.cor}1A`, color: k.cor }}>
+                  {k.icon}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-lg font-bold leading-none">{k.value}</p>
+                  <p className="mt-1 truncate text-[11px] leading-tight text-neutral-400">{k.label}</p>
+                </div>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
-      <Card className="border-neutral-800">
-        <CardHeader className="p-4">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <CardTitle className="text-base">Lista de Franquias</CardTitle>
-              <CardDescription className="text-xs">Veja o panorama de unidades, status e progresso de ativação.</CardDescription>
+      {/* Painel da lista */}
+      <div className="rounded-xl border border-neutral-800 bg-neutral-900">
+        {/* Toolbar */}
+        <div className="flex flex-col gap-3 border-b border-neutral-800 p-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:max-w-xs">
+              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar por nome, cidade, UF ou e-mail"
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-950 py-2 pl-9 pr-3 text-sm text-white shadow-sm transition-colors placeholder:text-neutral-500 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
             </div>
-            <Button variant="secondary" size="sm" onClick={() => setSearch("")}>Limpar filtro</Button>
+
+            {/* Filtro por tipo de unidade */}
+            <div className="flex shrink-0 overflow-hidden rounded-lg border border-neutral-700">
+              {([["TODOS", "Todas"], ["FRANQUIA", "Franquia"], ["PROPRIA", "Própria"], ["WHITE_LABEL", "White Label"]] as const).map(([v, label]) => (
+                <button
+                  key={v}
+                  onClick={() => setTipoFiltro(v as TenantType | "TODOS")}
+                  className={`px-2.5 py-1.5 text-xs font-semibold transition ${
+                    tipoFiltro === v ? "bg-blue-600 text-white" : "bg-neutral-950 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-        </CardHeader>
-        <CardContent className="overflow-x-auto p-4 pt-0">
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-neutral-400">
-              <Loader2 size={16} className="animate-spin" /> Carregando franquias...
+
+          <div className="flex items-center gap-2">
+            {temFiltro && (
+              <Button variant="ghost" size="sm" onClick={limparFiltros}>Limpar filtros</Button>
+            )}
+            <span className="hidden text-xs text-neutral-500 sm:inline">
+              {listaVisivel.length} de {franquias.length}
+            </span>
+            <div className="flex overflow-hidden rounded-lg border border-neutral-700">
+              <button
+                onClick={() => setView("tabela")}
+                title="Ver como tabela"
+                aria-pressed={view === "tabela"}
+                className={`px-2 py-1.5 transition ${view === "tabela" ? "bg-blue-600 text-white" : "bg-neutral-950 text-neutral-400 hover:bg-neutral-800"}`}
+              >
+                <ListIcon size={15} />
+              </button>
+              <button
+                onClick={() => setView("cards")}
+                title="Ver como cards"
+                aria-pressed={view === "cards"}
+                className={`px-2 py-1.5 transition ${view === "cards" ? "bg-blue-600 text-white" : "bg-neutral-950 text-neutral-400 hover:bg-neutral-800"}`}
+              >
+                <LayoutGrid size={15} />
+              </button>
             </div>
-          ) : (
-            <Table className="min-w-full">
+          </div>
+        </div>
+
+        {/* Conteúdo */}
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-neutral-400">
+            <Loader2 size={16} className="animate-spin" /> Carregando franquias...
+          </div>
+        ) : listaVisivel.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-16 text-center">
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-neutral-800 text-neutral-500">
+              <Store size={22} />
+            </span>
+            <p className="text-sm font-semibold text-neutral-300">Nenhuma franquia encontrada</p>
+            <p className="max-w-sm text-xs text-neutral-500">
+              {temFiltro ? "Ajuste a busca ou os filtros aplicados." : "Cadastre a primeira franquia para começar a operar novas cidades."}
+            </p>
+            {temFiltro
+              ? <Button variant="secondary" size="sm" onClick={limparFiltros} className="mt-1">Limpar filtros</Button>
+              : <Button variant="default" size="sm" onClick={() => navigate("/franquias/novo")} className="mt-1"><Plus size={14} /> Nova Franquia</Button>}
+          </div>
+        ) : view === "tabela" ? (
+          <div className="overflow-x-auto">
+            <Table className="min-w-full [&_td]:px-5 [&_td]:py-4 [&_th]:px-5 [&_th]:py-4">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="whitespace-nowrap">Nome</TableHead>
-                  <TableHead className="whitespace-nowrap">Tipo de Unidade</TableHead>
-                  <TableHead className="whitespace-nowrap">Cidade</TableHead>
-                  <TableHead className="whitespace-nowrap">Estado</TableHead>
-                  <TableHead className="whitespace-nowrap">Contato</TableHead>
-                  <TableHead className="whitespace-nowrap">Status</TableHead>
-                  <TableHead className="whitespace-nowrap">Data de Cadastro</TableHead>
-                  <TableHead className="text-right whitespace-nowrap">Ações</TableHead>
+                  <TableHead>
+                    <button onClick={() => alternarSort("name")} className="flex items-center gap-1.5 uppercase hover:text-neutral-200">
+                      Franquia {sortIcon("name")}
+                    </button>
+                  </TableHead>
+                  <TableHead>Tipo</TableHead>
+                  <TableHead>
+                    <button onClick={() => alternarSort("city")} className="flex items-center gap-1.5 uppercase hover:text-neutral-200">
+                      Localização {sortIcon("city")}
+                    </button>
+                  </TableHead>
+                  <TableHead>Contato</TableHead>
+                  <TableHead>
+                    <button onClick={() => alternarSort("status")} className="flex items-center gap-1.5 uppercase hover:text-neutral-200">
+                      Status {sortIcon("status")}
+                    </button>
+                  </TableHead>
+                  <TableHead>
+                    <button onClick={() => alternarSort("createdAt")} className="flex items-center gap-1.5 uppercase hover:text-neutral-200">
+                      Cadastro {sortIcon("createdAt")}
+                    </button>
+                  </TableHead>
+                  <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredFranquias.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8 text-neutral-400">
-                      Nenhuma franquia encontrada. Ajuste o filtro ou crie uma nova franquia.
+                {listaVisivel.map((f) => (
+                  <TableRow
+                    key={f.id}
+                    className="cursor-pointer"
+                    onClick={() => navigate(`/franquias/${f.id}`)}
+                  >
+                    <TableCell>
+                      <div className="flex items-center gap-4">
+                        <AvatarFranquia tenant={f} />
+                        <div className="min-w-0 space-y-1">
+                          <p className="truncate font-semibold leading-tight text-white">{f.name}</p>
+                          <p className="truncate text-xs leading-tight text-neutral-500">{f.legalName || f.slug}</p>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/40 px-1.5 py-0.5 text-xs text-neutral-300">
+                        {TIPO_ICON[f.tenantType]} {TIPO_LABEL[f.tenantType]}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {f.city || f.state ? (
+                        <span className="inline-flex items-center gap-1.5 text-sm text-neutral-200">
+                          <MapPin size={13} className="text-neutral-500" />
+                          {f.city ?? "—"}{f.state ? ` — ${f.state}` : ""}
+                        </span>
+                      ) : <span className="text-neutral-600">—</span>}
+                    </TableCell>
+                    <TableCell>
+                      <div className="min-w-0 space-y-1.5">
+                        <p className="flex items-center gap-1.5 truncate text-xs text-neutral-300">
+                          <Mail size={12} className="shrink-0 text-neutral-500" /> {f.contactEmail}
+                        </p>
+                        {f.contactPhone && (
+                          <p className="flex items-center gap-1.5 truncate text-xs text-neutral-500">
+                            <Phone size={12} className="shrink-0" /> {f.contactPhone}
+                          </p>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell><StatusPill status={f.status} /></TableCell>
+                    <TableCell>
+                      <span className="text-sm text-neutral-300" title={fmtDateTime(f.createdAt)}>{tempoRelativo(f.createdAt)}</span>
+                    </TableCell>
+                    <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                      <MenuAcoes f={f} />
                     </TableCell>
                   </TableRow>
-                ) : (
-                  filteredFranquias.map((franquia) => (
-                    <TableRow key={franquia.id}>
-                      <TableCell className="font-semibold text-white">{franquia.name}</TableCell>
-                      <TableCell>{TIPO_LABEL[franquia.tenantType]}</TableCell>
-                      <TableCell>{franquia.city ?? "—"}</TableCell>
-                      <TableCell>{franquia.state ?? "—"}</TableCell>
-                      <TableCell className="text-neutral-400">{franquia.contactEmail}</TableCell>
-                      <TableCell>
-                        <Badge variant={STATUS_VARIANT[franquia.status]}>{STATUS_LABEL[franquia.status]}</Badge>
-                      </TableCell>
-                      <TableCell>{fmtDateTime(franquia.createdAt)}</TableCell>
-                      <TableCell className="text-right">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button size="sm" variant="outline" disabled={processando === franquia.id}>
-                              {processando === franquia.id ? <Loader2 size={14} className="animate-spin" /> : "Ações"}
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent>
-                            <DropdownMenuItem onClick={() => navigate(`/franquias/${franquia.id}`)}>
-                              <Eye size={16} /> Visualizar
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => navigate(`/franquias/${franquia.id}?tab=modulos`)}>
-                              <Pencil size={16} /> Editar Módulos
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            {franquia.status !== "ATIVO" && (
-                              <DropdownMenuItem onClick={() => void ativar(franquia.id)}>
-                                <RefreshCw size={16} /> Ativar
-                              </DropdownMenuItem>
-                            )}
-                            {franquia.status === "ATIVO" && (
-                              <DropdownMenuItem onClick={() => void suspender(franquia.id)}>
-                                <Lock size={16} /> Suspender
-                              </DropdownMenuItem>
-                            )}
-                            {franquia.status !== "BLOQUEADO" && (
-                              <DropdownMenuItem onClick={() => void bloquear(franquia.id)}>
-                                <Ban size={16} /> Bloquear
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => setFranquiaParaExcluir(franquia)} className="text-red-400 focus:text-red-300">
-                              <Trash2 size={16} /> Excluir
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
+                ))}
               </TableBody>
             </Table>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+        ) : (
+          <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
+            {listaVisivel.map((f) => {
+              const cor = f.primaryColor || "#0055FF";
+              return (
+                <div
+                  key={f.id}
+                  onClick={() => navigate(`/franquias/${f.id}`)}
+                  className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950/40 transition-all hover:border-neutral-600 hover:bg-neutral-900"
+                >
+                  <span className="h-1 w-full" style={{ background: `linear-gradient(90deg, ${cor}, ${cor}44)` }} />
+                  <div className="flex items-start gap-4 p-5">
+                    <AvatarFranquia tenant={f} size={48} />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="truncate font-semibold leading-tight text-white">{f.name}</p>
+                      <p className="truncate text-xs leading-tight text-neutral-500">{f.legalName || f.slug}</p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+                        <Badge variant={STATUS_UI[f.status].badge} className="gap-1">{STATUS_UI[f.status].icon}{STATUS_UI[f.status].label}</Badge>
+                        <span className="inline-flex items-center gap-1 rounded-md border border-neutral-700 px-1.5 py-0.5 text-[11px] text-neutral-400">
+                          {TIPO_ICON[f.tenantType]} {TIPO_LABEL[f.tenantType]}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-2 px-5 pb-4 text-xs text-neutral-400">
+                    <p className="flex items-center gap-2">
+                      <MapPin size={13} className="shrink-0 text-neutral-500" />
+                      {f.city || f.state ? `${f.city ?? "—"}${f.state ? ` — ${f.state}` : ""}` : "Localização não informada"}
+                    </p>
+                    <p className="flex items-center gap-2 truncate">
+                      <Mail size={13} className="shrink-0 text-neutral-500" /> {f.contactEmail}
+                    </p>
+                    {f.contactPhone && (
+                      <p className="flex items-center gap-2 truncate">
+                        <Phone size={13} className="shrink-0 text-neutral-500" /> {f.contactPhone}
+                      </p>
+                    )}
+                  </div>
+                  <div className="mt-auto flex items-center justify-between border-t border-neutral-800 px-5 py-3" onClick={(e) => e.stopPropagation()}>
+                    <span className="text-[11px] text-neutral-500" title={fmtDateTime(f.createdAt)}>Cadastro {tempoRelativo(f.createdAt)}</span>
+                    <MenuAcoes f={f} align="end" />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <Dialog open={!!franquiaParaExcluir} onOpenChange={(open) => { if (!open) setFranquiaParaExcluir(null); }}>
         <DialogContent>

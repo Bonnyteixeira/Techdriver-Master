@@ -1,0 +1,42 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  TechDriver — TLS edge (F-07)
+#  Caddy termina TLS (ACME automático em produção) e faz proxy para o nginx do
+#  frontend, que já roteia /api/v1, /socket.io e o SPA.
+#
+#  Produção: troque `:443` pelos domínios reais — o Caddy tira certificado
+#  Let's Encrypt sozinho. Local: `tls internal` usa uma CA própria do Caddy.
+# ─────────────────────────────────────────────────────────────────────────────
+
+{
+	# email para ACME (produção)
+	email {$ACME_EMAIL:ops@techdriver.com.br}
+	# HSTS + TLS moderno já são default do Caddy (TLS 1.2+; 1.3 preferido)
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# Produção — um bloco por domínio:
+# painel.techdriver.com.br, api.techdriver.com.br {
+#     import security_headers
+#     reverse_proxy frontend:80
+# }
+
+# Local / staging sem DNS — certificado interno.
+:443 {
+	tls internal
+	import security_headers
+	reverse_proxy frontend:80
+}
+
+# redireciona 80 → 443
+:80 {
+	redir https://{host}{uri} permanent
+}
