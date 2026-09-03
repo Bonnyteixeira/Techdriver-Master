@@ -5,6 +5,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 export const ROYALTIES_QUEUE = 'royalties';
 export const NOTIFICATION_CAMPAIGNS_QUEUE = 'notification-campaigns';
 export const CORRIDAS_AGENDADAS_QUEUE = 'corridas-agendadas';
+export const ANALYTICS_ROLLUP_QUEUE = 'analytics-rollup';
 
 // P10 (hardening) — auditoria encontrou três schedulers (royalties,
 // campanhas de notificação, corridas agendadas) rodando via `setInterval`
@@ -45,6 +46,7 @@ export const CORRIDAS_AGENDADAS_QUEUE = 'corridas-agendadas';
       { name: ROYALTIES_QUEUE },
       { name: NOTIFICATION_CAMPAIGNS_QUEUE },
       { name: CORRIDAS_AGENDADAS_QUEUE },
+      { name: ANALYTICS_ROLLUP_QUEUE },
     ),
   ],
   exports: [BullModule],

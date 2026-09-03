@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
+import { AnalyticsRollupService } from './analytics-rollup.service';
 import { Role } from '../roles/roles.enum';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -17,6 +18,12 @@ const mockSvc = {
   getComparativos: jest.fn(),
 };
 
+const mockRollup = {
+  status: jest.fn().mockResolvedValue({ dias: 10 }),
+  reconciliar: jest.fn().mockResolvedValue({ ok: true, divergencias: [] }),
+  backfill: jest.fn().mockResolvedValue({ dias: 5, primeiro: '2026-01-01', ultimo: '2026-01-05' }),
+};
+
 describe('AnalyticsController', () => {
   let controller: AnalyticsController;
   const T_PROPRIA = '11111111-1111-4111-8111-111111111111';
@@ -27,7 +34,10 @@ describe('AnalyticsController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AnalyticsController],
-      providers: [{ provide: AnalyticsService, useValue: mockSvc }],
+      providers: [
+        { provide: AnalyticsService, useValue: mockSvc },
+        { provide: AnalyticsRollupService, useValue: mockRollup },
+      ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
       .compile();
@@ -110,6 +120,28 @@ describe('AnalyticsController', () => {
     it('Gate 10 (G10-01) — franquia recebe 403, nunca 200 com lista vazia', async () => {
       await expect(controller.comparativos(franquia)).rejects.toThrow('exclusivo da Matriz');
       expect(mockSvc.getComparativos).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Gate 11 — endpoints de rollup', () => {
+    it('rollup/status: Matriz → 200; franquia → 403', async () => {
+      await expect(controller.rollupStatus(matriz, undefined)).resolves.toEqual({ success: true, data: { dias: 10 } });
+      await expect(controller.rollupStatus(franquia, undefined)).rejects.toThrow('Matriz');
+    });
+
+    it('rollup/status: tenantId não-UUID → 400', async () => {
+      await expect(controller.rollupStatus(matriz, 'lixo')).rejects.toThrow('inválido');
+    });
+
+    it('rollup/reconciliacao: ADMIN_ROLES → 200 com {ok}; DRIVER → 403', async () => {
+      await expect(controller.rollupReconciliacao(matriz, undefined)).resolves.toEqual({ success: true, data: { ok: true, divergencias: [] } });
+      await expect(controller.rollupReconciliacao({ role: Role.DRIVER, tenantId: null }, undefined)).rejects.toThrow();
+    });
+
+    it('rollup/backfill: Matriz → 200; franquia → 403; data inválida → 400', async () => {
+      await expect(controller.rollupBackfill(matriz, {})).resolves.toEqual({ success: true, data: { dias: 5, primeiro: '2026-01-01', ultimo: '2026-01-05' } });
+      await expect(controller.rollupBackfill(franquia, {})).rejects.toThrow('Matriz');
+      await expect(controller.rollupBackfill(matriz, { desde: 'ontem' })).rejects.toThrow('AAAA-MM-DD');
     });
   });
 });

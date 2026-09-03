@@ -1,11 +1,12 @@
-import { Controller, Get, Query, UseGuards, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Query, Body, UseGuards, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
 import { AnalyticsService } from './analytics.service';
+import { AnalyticsRollupService } from './analytics-rollup.service';
 
 interface AuthUser {
   role: Role;
@@ -30,7 +31,10 @@ const ANALYTICS_ROLES = [
 @Roles(...ANALYTICS_ROLES)
 @Controller('analytics')
 export class AnalyticsController {
-  constructor(private readonly analyticsService: AnalyticsService) {}
+  constructor(
+    private readonly analyticsService: AnalyticsService,
+    private readonly rollup: AnalyticsRollupService,
+  ) {}
 
   private scope(user: AuthUser, queryTenantId?: string): { tenantId?: string; isMaster: boolean } {
     const isAdmin = ADMIN_ROLES.includes(user.role);
@@ -116,5 +120,44 @@ export class AnalyticsController {
   async comparativos(@CurrentUser() user: AuthUser) {
     this.assertMatriz(user);
     return { success: true, data: await this.analyticsService.getComparativos() };
+  }
+
+  /* ══════════════════ Gate 11 — Rollup Engine (só Matriz) ══════════════════ */
+
+  private assertMaster(user: AuthUser): void {
+    if (!MASTER_ROLES.includes(user.role)) {
+      throw new ForbiddenException('Operação de rollup restrita a papéis de Matriz');
+    }
+  }
+
+  // Status de materialização — quantos dias já estão no rollup (observabilidade).
+  @Get('rollup/status')
+  @ApiQuery({ name: 'tenantId', required: false })
+  async rollupStatus(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
+    this.assertMaster(user);
+    if (queryTenantId && !UUID_RE.test(queryTenantId)) throw new BadRequestException('tenantId inválido');
+    return { success: true, data: await this.rollup.status(queryTenantId || undefined) };
+  }
+
+  // Reconciliação forense: SUM(rollup) vs SUM(corridas/payments) para dia < hoje.
+  // Diferença permitida: 0. Retorna 200 sempre; `ok:false` + divergências se falhar.
+  @Get('rollup/reconciliacao')
+  @Roles(...ADMIN_ROLES)
+  @ApiQuery({ name: 'tenantId', required: false })
+  async rollupReconciliacao(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
+    if (!ADMIN_ROLES.includes(user.role)) throw new ForbiddenException('Restrito à Matriz');
+    if (queryTenantId && !UUID_RE.test(queryTenantId)) throw new BadRequestException('tenantId inválido');
+    return { success: true, data: await this.rollup.reconciliar(queryTenantId || undefined) };
+  }
+
+  // Backfill manual (só Matriz) — recomputa dias fechados. Idempotente/retomável.
+  @Post('rollup/backfill')
+  async rollupBackfill(@CurrentUser() user: AuthUser, @Body() body: { desde?: string; ate?: string }) {
+    this.assertMaster(user);
+    const dataRe = /^\d{4}-\d{2}-\d{2}$/;
+    if (body?.desde && !dataRe.test(body.desde)) throw new BadRequestException('desde: AAAA-MM-DD');
+    if (body?.ate && !dataRe.test(body.ate)) throw new BadRequestException('ate: AAAA-MM-DD');
+    const r = await this.rollup.backfill({ desde: body?.desde, ate: body?.ate });
+    return { success: true, data: r };
   }
 }
