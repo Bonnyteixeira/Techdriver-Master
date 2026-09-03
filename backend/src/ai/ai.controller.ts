@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Body, Query, UseGuards, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { AiService } from './ai.service';
 import { AssessRiskDto } from './dto/assess-risk.dto';
@@ -52,7 +52,18 @@ export class AiController {
     @CurrentUser() user: { role: Role; tenantId?: string | null },
     @Query('tenantId') queryTenantId?: string,
   ) {
-    const tenantId = ADMIN_ROLES.includes(user.role) ? (queryTenantId || undefined) : (user.tenantId ?? undefined);
+    const isAdmin = ADMIN_ROLES.includes(user.role);
+    // Gate 10 (G10-10): ?tenantId não-UUID → 400, não 500 no cast ::uuid do SQL.
+    if (queryTenantId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryTenantId)) {
+      throw new BadRequestException('tenantId inválido — deve ser um UUID');
+    }
+    // Gate 10 (G10-02) — fail-CLOSED, igual a AnalyticsController.scope():
+    // papel de franquia sem operação vinculada NÃO recebe a rede inteira via
+    // fallback silencioso (`user.tenantId ?? undefined` → undefined → tudo).
+    if (!isAdmin && !user.tenantId) {
+      throw new ForbiddenException('Usuário sem operação vinculada não pode consultar insights');
+    }
+    const tenantId = isAdmin ? (queryTenantId || undefined) : (user.tenantId ?? undefined);
     const data = await this.aiService.getInsights(tenantId);
     return { success: true, data };
   }

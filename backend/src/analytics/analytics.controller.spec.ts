@@ -19,8 +19,10 @@ const mockSvc = {
 
 describe('AnalyticsController', () => {
   let controller: AnalyticsController;
+  const T_PROPRIA = '11111111-1111-4111-8111-111111111111';
+  const T_OUTRO = '22222222-2222-4222-8222-222222222222';
   const matriz = { role: Role.MASTER_ADMIN, tenantId: null };
-  const franquia = { role: Role.TENANT_ADMIN, tenantId: 't-propria' };
+  const franquia = { role: Role.TENANT_ADMIN, tenantId: T_PROPRIA };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -43,31 +45,37 @@ describe('AnalyticsController', () => {
 
     it('franquia sempre usa o próprio tenantId (isMaster=false)', async () => {
       mockSvc.getExecutivo.mockResolvedValue({});
-      await controller.executivo(franquia, 'outro-tenant');
-      expect(mockSvc.getExecutivo).toHaveBeenCalledWith('t-propria', false);
+      await controller.executivo(franquia, T_OUTRO);
+      expect(mockSvc.getExecutivo).toHaveBeenCalledWith(T_PROPRIA, false);
+    });
+
+    it('Gate 10 (G10-10) — ?tenantId não-UUID → 400, nunca chega ao SQL ::uuid', async () => {
+      await expect(controller.executivo(matriz, "' OR 1=1 --")).rejects.toThrow('UUID');
+      await expect(controller.executivo(matriz, 'nao-e-uuid')).rejects.toThrow('UUID');
+      expect(mockSvc.getExecutivo).not.toHaveBeenCalled();
     });
   });
 
   it('operacional/financeiro/corridas/motoristas/passageiros delegam com o tenantId resolvido', async () => {
     mockSvc.getOperacional.mockResolvedValue({});
     await controller.operacional(franquia, undefined);
-    expect(mockSvc.getOperacional).toHaveBeenCalledWith('t-propria');
+    expect(mockSvc.getOperacional).toHaveBeenCalledWith(T_PROPRIA);
 
     mockSvc.getFinanceiroReal.mockResolvedValue({});
     await controller.financeiro(franquia, undefined);
-    expect(mockSvc.getFinanceiroReal).toHaveBeenCalledWith('t-propria');
+    expect(mockSvc.getFinanceiroReal).toHaveBeenCalledWith(T_PROPRIA);
 
     mockSvc.getCorridasReal.mockResolvedValue({});
     await controller.corridas(franquia, undefined);
-    expect(mockSvc.getCorridasReal).toHaveBeenCalledWith('t-propria');
+    expect(mockSvc.getCorridasReal).toHaveBeenCalledWith(T_PROPRIA);
 
     mockSvc.getMotoristas.mockResolvedValue({});
     await controller.motoristas(franquia, undefined);
-    expect(mockSvc.getMotoristas).toHaveBeenCalledWith('t-propria');
+    expect(mockSvc.getMotoristas).toHaveBeenCalledWith(T_PROPRIA);
 
     mockSvc.getPassageiros.mockResolvedValue({});
     await controller.passageiros(franquia, undefined);
-    expect(mockSvc.getPassageiros).toHaveBeenCalledWith('t-propria');
+    expect(mockSvc.getPassageiros).toHaveBeenCalledWith(T_PROPRIA);
   });
 
   describe('franquias — exclusivo de Matriz', () => {
@@ -78,13 +86,9 @@ describe('AnalyticsController', () => {
       expect(result).toEqual({ success: true, data: { franquiasAtivas: 5 } });
     });
 
-    it('retorna estrutura zerada (sem erro) para franquia', async () => {
-      const result = await controller.franquias(franquia);
+    it('Gate 10 (G10-01) — franquia recebe 403, nunca 200 com payload vazio', async () => {
+      await expect(controller.franquias(franquia)).rejects.toThrow('exclusivo da Matriz');
       expect(mockSvc.getFranquias).not.toHaveBeenCalled();
-      expect(result).toEqual({
-        success: true,
-        data: { franquiasAtivas: 0, receitaPorFranquia: [], corridasPorFranquia: [], motoristasPorFranquia: [], passageirosPorFranquia: [] },
-      });
     });
   });
 
@@ -95,10 +99,9 @@ describe('AnalyticsController', () => {
       expect(result).toEqual({ success: true, data: [{ mes: '2026-06' }] });
     });
 
-    it('retorna lista vazia para franquia', async () => {
-      const result = await controller.comparativos(franquia);
+    it('Gate 10 (G10-01) — franquia recebe 403, nunca 200 com lista vazia', async () => {
+      await expect(controller.comparativos(franquia)).rejects.toThrow('exclusivo da Matriz');
       expect(mockSvc.getComparativos).not.toHaveBeenCalled();
-      expect(result).toEqual({ success: true, data: [] });
     });
   });
 });

@@ -72,14 +72,20 @@ export class AiService {
   async getInsights(tenantId?: string): Promise<Record<string, unknown>> {
     const conn = this.logRepo.manager;
 
+    // Gate 10 (G10-09): sem `.catch(() => zeros)` — uma falha de SQL numa
+    // camada de BI certificada deve estourar, nunca virar "sem dados" e
+    // eventualmente emitir/omitir um insight incorreto silenciosamente.
+    // Receita/ticket são derivados de payments APROVADO (mesma base do
+    // Dashboard Executivo e do Financeiro) — não de corridas.valor_total de
+    // todos os status, que contava corridas canceladas como receita.
     const [corridaStats] = await conn.query(
-      `SELECT COUNT(*) as total,
-              COALESCE(SUM(valor_total),0) as receita,
-              COALESCE(AVG(valor_total),0) as ticket_medio,
-              COUNT(CASE WHEN status='CANCELADA' THEN 1 END) as canceladas
-       FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1)`,
+      `SELECT
+         (SELECT COUNT(*) FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1)) as total,
+         (SELECT COUNT(*) FROM corridas WHERE status='FINALIZADA' AND ($1::uuid IS NULL OR tenant_id = $1)) as finalizadas,
+         (SELECT COUNT(*) FROM corridas WHERE status='CANCELADA' AND ($1::uuid IS NULL OR tenant_id = $1)) as canceladas,
+         (SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1)) as receita`,
       [tenantId ?? null],
-    ).catch(() => [{ total: 0, receita: 0, ticket_medio: 0, canceladas: 0 }]);
+    );
 
     const [driverStats] = await conn.query(
       `SELECT COUNT(*) as total,
@@ -87,7 +93,7 @@ export class AiService {
               COALESCE(AVG(rating),5) as avaliacao_media
        FROM motoristas WHERE ($1::uuid IS NULL OR tenant_id = $1)`,
       [tenantId ?? null],
-    ).catch(() => [{ total: 0, ativos: 0, avaliacao_media: 5 }]);
+    );
 
     const fraudLogs = await this.logRepo.count({ where: tenantId ? { tenantId, analysisType: AiAnalysisType.FRAUD_RISK } : { analysisType: AiAnalysisType.FRAUD_RISK } });
     const pricingLogs = await this.logRepo.count({ where: tenantId ? { tenantId, analysisType: AiAnalysisType.DYNAMIC_PRICING } : { analysisType: AiAnalysisType.DYNAMIC_PRICING } });
@@ -95,6 +101,8 @@ export class AiService {
     const taxaCancelamento = Number(corridaStats?.total) > 0
       ? +((Number(corridaStats?.canceladas) / Number(corridaStats?.total)) * 100).toFixed(2)
       : 0;
+    const finalizadas = Number(corridaStats?.finalizadas ?? 0);
+    const receitaTotal = +Number(corridaStats?.receita ?? 0).toFixed(2);
 
     const insights: string[] = [];
     if (taxaCancelamento > 15) insights.push('Taxa de cancelamento acima de 15% — revise o fluxo de aceitação.');
@@ -106,8 +114,8 @@ export class AiService {
     return {
       corridas: {
         total: Number(corridaStats?.total ?? 0),
-        receitaTotal: +Number(corridaStats?.receita ?? 0).toFixed(2),
-        ticketMedio: +Number(corridaStats?.ticket_medio ?? 0).toFixed(2),
+        receitaTotal,
+        ticketMedio: finalizadas ? +(receitaTotal / finalizadas).toFixed(2) : 0,
         taxaCancelamento,
       },
       motoristas: {

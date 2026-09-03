@@ -6,9 +6,12 @@ import { AnalyticsController } from './analytics.controller';
 import { MotoristasModule } from '../motoristas/motoristas.module';
 import { PassageirosModule } from '../passageiros/passageiros.module';
 import { TrackingModule } from '../tracking/tracking.module';
+import { ControladoriaModule } from '../controladoria/controladoria.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Corrida]), MotoristasModule, PassageirosModule, TrackingModule],
+  // Gate 10 (G10-03): Analytics Financeiro consome a DRE OFICIAL da Controladoria
+  // (ControladoriaAggregationService), não mais despesas mock + soma no browser.
+  imports: [TypeOrmModule.forFeature([Corrida]), MotoristasModule, PassageirosModule, TrackingModule, ControladoriaModule],
   controllers: [AnalyticsController],
   providers: [AnalyticsService],
 })

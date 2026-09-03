@@ -5,6 +5,7 @@ import { Corrida } from '../corridas/entities/corrida.entity';
 import { MotoristasService } from '../motoristas/motoristas.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { TrackingService } from '../tracking/tracking.service';
+import { ControladoriaAggregationService } from '../controladoria/controladoria-aggregation.service';
 import { Role } from '../roles/roles.enum';
 
 // Chamada interna server-side (não vem de um requester HTTP autenticado): o
@@ -41,6 +42,7 @@ export class AnalyticsService {
     private readonly motoristasService: MotoristasService,
     private readonly passageirosService: PassageirosService,
     private readonly trackingService: TrackingService,
+    private readonly controladoriaAgg: ControladoriaAggregationService,
   ) {}
 
   private get db() {
@@ -58,7 +60,11 @@ export class AnalyticsService {
            COUNT(*) FILTER (WHERE created_at::date = CURRENT_DATE)::int as hoje,
            COUNT(*) FILTER (WHERE date_trunc('month', created_at) = date_trunc('month', now()))::int as mes,
            COUNT(*) FILTER (WHERE status = 'CANCELADA')::int as canceladas,
-           COUNT(*) FILTER (WHERE status = 'FINALIZADA')::int as finalizadas
+           COUNT(*) FILTER (WHERE status = 'FINALIZADA')::int as finalizadas,
+           -- Gate 10 (G10-04): mesma definição de "aceita" do getOperacional()
+           -- (tudo que saiu de SOLICITADA/BUSCANDO_MOTORISTA) — as duas telas
+           -- não podem divergir na mesma palavra.
+           COUNT(*) FILTER (WHERE status NOT IN ('SOLICITADA','BUSCANDO_MOTORISTA'))::int as aceitas
          FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1)`,
         [tenantId ?? null],
       ),
@@ -119,6 +125,7 @@ export class AnalyticsService {
     const total = Number(totais.total ?? 0);
     const canceladas = Number(totais.canceladas ?? 0);
     const finalizadas = Number(totais.finalizadas ?? 0);
+    const aceitas = Number(totais.aceitas ?? 0);
 
     return {
       corridasHoje: Number(totais.hoje ?? 0),
@@ -129,7 +136,7 @@ export class AnalyticsService {
       receitaBruta,
       receitaLiquida,
       ticketMedio: finalizadas ? receitaBruta / finalizadas : 0,
-      taxaAceitacao: total ? ((total - canceladas) / total) * 100 : 0,
+      taxaAceitacao: total ? (aceitas / total) * 100 : 0,
       taxaCancelamento: total ? (canceladas / total) * 100 : 0,
       tempoMedioEspera: Number(esperaRow[0]?.media ?? 0),
       tempoMedioCorrida: Number(duracaoRow[0]?.media ?? 0),
@@ -257,8 +264,13 @@ export class AnalyticsService {
   async getPassageiros(tenantId?: string) {
     const [passStats, ticketRow, crescimentoRows, faixaRows] = await Promise.all([
       this.passageirosService.getStats(INTERNAL_REQUESTER, tenantId),
+      // Gate 10 (G10-04): ticket médio = MESMA fórmula do Dashboard Executivo
+      // (receita aprovada ÷ corridas finalizadas) — um único número em toda a
+      // plataforma, não "AVG(valor_total)" numa tela e "receita/finalizadas" noutra.
       this.db.query(
-        `SELECT AVG(valor_total) as media FROM corridas WHERE status = 'FINALIZADA' AND ($1::uuid IS NULL OR tenant_id = $1)`,
+        `SELECT
+           (SELECT COALESCE(SUM(amount),0) FROM payments WHERE status = 'APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1)) as receita,
+           (SELECT COUNT(*) FROM corridas WHERE status = 'FINALIZADA' AND ($1::uuid IS NULL OR tenant_id = $1)) as finalizadas`,
         [tenantId ?? null],
       ),
       this.db.query(
@@ -285,11 +297,12 @@ export class AnalyticsService {
       [tenantId ?? null],
     );
 
+    const ticketFin = Number(ticketRow[0]?.finalizadas ?? 0);
     return {
       ativos: passStats.ativos,
       novosCadastros: Number(novosRow[0]?.total ?? 0),
       inativos: passStats.total - passStats.ativos,
-      ticketMedio: Number(ticketRow[0]?.media ?? 0),
+      ticketMedio: ticketFin ? Number(ticketRow[0]?.receita ?? 0) / ticketFin : 0,
       crescimentoBase: toBarData(crescimentoRows, CORES.azul, 6),
       frequenciaUso: toBarData(faixaRows, CORES.roxo, 4),
     };
@@ -320,13 +333,18 @@ export class AnalyticsService {
     const motoristas = new Map(franquias.motoristasPorFranquia.map((d) => [d.label, d.value]));
     const passageiros = new Map(franquias.passageirosPorFranquia.map((d) => [d.label, d.value]));
     const nomes = new Set([...receita.keys(), ...corridas.keys(), ...motoristas.keys(), ...passageiros.keys()]);
-    return Array.from(nomes).map((nome) => ({
-      nome,
-      corridas: corridas.get(nome) ?? 0,
-      receita: receita.get(nome) ?? 0,
-      motoristas: motoristas.get(nome) ?? 0,
-      passageiros: passageiros.get(nome) ?? 0,
-    }));
+    // Gate 10 (G10-08): o ranking é decidido AQUI (backend é a autoridade),
+    // não por um `.sort()` no frontend que poderia ser adulterado. Receita
+    // desc, corridas desc como desempate, nome asc como último critério estável.
+    return Array.from(nomes)
+      .map((nome) => ({
+        nome,
+        corridas: corridas.get(nome) ?? 0,
+        receita: receita.get(nome) ?? 0,
+        motoristas: motoristas.get(nome) ?? 0,
+        passageiros: passageiros.get(nome) ?? 0,
+      }))
+      .sort((a, b) => b.receita - a.receita || b.corridas - a.corridas || a.nome.localeCompare(b.nome));
   }
 
   // Só a fatia com dado real (Corporativo, Marketing, Marketplace, Serviços
@@ -355,12 +373,40 @@ export class AnalyticsService {
     const receitaBruta = Number(receitaRow[0]?.bruta ?? 0);
     const receitaLiquida = Number(receitaRow[0]?.liquida ?? 0);
 
+    // Gate 10 (G10-03): DRE do mês corrente vem do MOTOR OFICIAL da Controladoria
+    // (mesmo `dreTenant`/`dreMatriz` que alimenta GET /controladoria/dre e o
+    // snapshot de fechamento). Zero cálculo no frontend, zero mock. `receitaBruta`
+    // acima é o volume transacptável (GMV, SUM payments) — conceito diferente da
+    // "receita da plataforma" da DRE (comissão retida + assinatura + diária).
+    const agora = new Date();
+    const ano = agora.getFullYear();
+    const mes = agora.getMonth() + 1;
+    const dreRaw = tenantId
+      ? await this.controladoriaAgg.dreTenant(tenantId, ano, mes, 'competencia')
+      : await this.controladoriaAgg.dreMatriz(ano, mes, 'competencia');
+
     return {
       receitaBruta,
       receitaLiquida,
       receitaMensal: toBarData(receitaMensal, CORES.azul, 6),
       receitaPorFranquia: toBarData(receitaPorFranquia, CORES.roxo, 8),
       receitaPorCidade: toBarData(receitaPorCidade, CORES.verde, 8),
+      dre: {
+        periodo: dreRaw.periodo,
+        regime: dreRaw.regime,
+        escopo: dreRaw.escopo,
+        receitaBrutaPlataforma: dreRaw.receitaBruta,
+        impostos: dreRaw.impostos,
+        estornos: dreRaw.estornos,
+        deducoes: dreRaw.deducoes,
+        receitaLiquida: dreRaw.receitaLiquida,
+        custos: dreRaw.custos,
+        despesas: dreRaw.despesas,
+        resultadoOperacional: dreRaw.resultadoOperacional,
+        margemOperacional: dreRaw.margemOperacional,
+        aliquotaImpostos: dreRaw.aliquotaImpostos,
+        linhas: dreRaw.linhas,
+      },
     };
   }
 

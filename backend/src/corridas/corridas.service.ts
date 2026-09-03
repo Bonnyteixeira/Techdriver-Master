@@ -2615,7 +2615,20 @@ export class CorridasService {
       };
     }).sort((a, b) => b.corridas - a.corridas);
 
-    return { points, franquias, diaMaisMovimentado };
+    // Gate 10 (G10-03): totais agregados NO BACKEND — o Analytics → Geográfico
+    // não pode somar `franquias` no navegador para montar os cards de KPI.
+    const totais = franquias.reduce(
+      (acc, f) => ({
+        corridas: acc.corridas + f.corridas,
+        finalizadas: acc.finalizadas + f.finalizadas,
+        canceladas: acc.canceladas + f.canceladas,
+        motoristasEnvolvidos: acc.motoristasEnvolvidos + f.motoristasEnvolvidos,
+        passageirosEnvolvidos: acc.passageirosEnvolvidos + f.passageirosEnvolvidos,
+      }),
+      { corridas: 0, finalizadas: 0, canceladas: 0, motoristasEnvolvidos: 0, passageirosEnvolvidos: 0 },
+    );
+
+    return { points, franquias, totais: { ...totais, regioesAtivas: franquias.length }, diaMaisMovimentado };
   }
 
   // "Status Operacional da Cidade" — indicador agregado (verde/amarelo/vermelho),

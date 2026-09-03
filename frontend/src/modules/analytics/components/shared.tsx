@@ -117,15 +117,34 @@ function baixarBlob(blob: Blob, nomeArquivo: string): void {
   URL.revokeObjectURL(url);
 }
 
+// Gate 10 (G10-05) — neutraliza CSV / Formula Injection: uma célula que começa
+// com = + - @ (ou TAB/CR) é interpretada como fórmula por Excel/Sheets/LibreOffice.
+// Nomes de motorista/passageiro/cidade/motivo vêm de dados de origem que um
+// usuário controla, então prefixamos com aspa simples antes de exportar.
+function sanitizarCelulaCsv(cell: string | number): string {
+  const s = String(cell ?? "");
+  const perigosa = /^[=+\-@\t\r]/.test(s);
+  return (perigosa ? `'${s}` : s).replace(/"/g, '""');
+}
+
+// Gate 10 (G10-06) — escapa HTML na exportação "Excel" (que é uma tabela HTML):
+// sem isso, uma célula com `<script>`/`</td>` corrompe o arquivo e vira XSS se
+// aberto no navegador.
+function escaparHtml(cell: string | number): string {
+  return String(cell ?? "").replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string
+  ));
+}
+
 export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${sanitizarCelulaCsv(cell)}"`).join(";")).join("\n");
   baixarBlob(new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" }), `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`);
 }
 
 /** Exporta uma tabela HTML reconhecida nativamente pelo Excel (sem depender de bibliotecas com CVEs abertas, como o pacote npm "xlsx"). */
 export function exportarExcel(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const th = header.map((h) => `<th>${h}</th>`).join("");
-  const tr = rows.map((row) => `<tr>${row.map((cell) => `<td>${String(cell)}</td>`).join("")}</tr>`).join("");
+  const th = header.map((h) => `<th>${escaparHtml(h)}</th>`).join("");
+  const tr = rows.map((row) => `<tr>${row.map((cell) => `<td>${escaparHtml(cell)}</td>`).join("")}</tr>`).join("");
   const html = `<html><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></body></html>`;
   baixarBlob(new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8;" }), `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.xls`);
 }

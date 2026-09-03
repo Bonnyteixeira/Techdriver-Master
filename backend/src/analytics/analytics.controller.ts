@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -11,6 +11,8 @@ interface AuthUser {
   role: Role;
   tenantId: string | null;
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // RBAC-02 (RBAC Platform Review): antes SEM @Roles — qualquer usuário
 // autenticado (incl. DRIVER/PASSENGER) lia receitaBruta/receitaLiquida/
@@ -32,6 +34,11 @@ export class AnalyticsController {
 
   private scope(user: AuthUser, queryTenantId?: string): { tenantId?: string; isMaster: boolean } {
     const isAdmin = ADMIN_ROLES.includes(user.role);
+    // Gate 10 (G10-10): um ?tenantId não-UUID chegaria como parâmetro `$1::uuid`
+    // no SQL de agregação e viraria 500 (invalid input syntax for type uuid).
+    if (queryTenantId && !UUID_RE.test(queryTenantId)) {
+      throw new BadRequestException('tenantId inválido — deve ser um UUID');
+    }
     // RBAC-06 (fail-CLOSED): papel de franquia sem tenantId não recebe a rede
     // inteira via fallback silencioso — é rejeitado.
     if (!isAdmin && !user.tenantId) {
@@ -90,19 +97,24 @@ export class AnalyticsController {
   }
 
   // Franquias/Comparativos são exclusivos de Matriz — sem filtro de tenant.
+  // Gate 10 (G10-01): antes devolviam 200 com payload vazio p/ papel de
+  // franquia. O contrato agora é 403 explícito — nunca 200 — para não deixar
+  // um cliente confundir "sem permissão" com "rede vazia".
+  private assertMatriz(user: AuthUser): void {
+    if (!ADMIN_ROLES.includes(user.role)) {
+      throw new ForbiddenException('Recurso exclusivo da Matriz — franquias veem apenas a própria operação');
+    }
+  }
+
   @Get('franquias')
   async franquias(@CurrentUser() user: AuthUser) {
-    const isAdmin = ADMIN_ROLES.includes(user.role);
-    const data = isAdmin
-      ? await this.analyticsService.getFranquias()
-      : { franquiasAtivas: 0, receitaPorFranquia: [], corridasPorFranquia: [], motoristasPorFranquia: [], passageirosPorFranquia: [] };
-    return { success: true, data };
+    this.assertMatriz(user);
+    return { success: true, data: await this.analyticsService.getFranquias() };
   }
 
   @Get('comparativos')
   async comparativos(@CurrentUser() user: AuthUser) {
-    const isAdmin = ADMIN_ROLES.includes(user.role);
-    const data = isAdmin ? await this.analyticsService.getComparativos() : [];
-    return { success: true, data };
+    this.assertMatriz(user);
+    return { success: true, data: await this.analyticsService.getComparativos() };
   }
 }

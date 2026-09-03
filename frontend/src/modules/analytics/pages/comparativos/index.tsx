@@ -38,7 +38,7 @@ const ComparativosPage: React.FC = () => {
                   <tr><td colSpan={5} className="px-4 py-8 text-center text-neutral-500">Carregando...</td></tr>
                 ) : linhas.length === 0 ? (
                   <tr><td colSpan={5} className="px-4 py-8 text-center text-neutral-400">Nenhuma franquia encontrada.</td></tr>
-                ) : linhas.sort((a, b) => b.receita - a.receita).map((l) => (
+                ) : linhas.map((l) => (  /* Gate 10 (G10-08): ranking já vem ordenado do backend — sem .sort() aqui */
                   <tr key={l.nome} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
                     <td className="px-4 py-2.5 font-semibold text-white">{l.nome}</td>
                     <td className="px-4 py-2.5 text-neutral-300">{l.corridas.toLocaleString("pt-BR")}</td>

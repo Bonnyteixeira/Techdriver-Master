@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ExternalLink, MapPin, TrendingUp, Users } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { mapaCalorService, FranquiaHeatStats, PERIODOS, PeriodoFiltro, TIPOS_VISUALIZACAO, TipoVisualizacao } from "../../../../services/mapa-calor.service";
+import { mapaCalorService, FranquiaHeatStats, HeatmapTotais, PERIODOS, PeriodoFiltro, TIPOS_VISUALIZACAO, TipoVisualizacao } from "../../../../services/mapa-calor.service";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+
+const TOTAIS_ZERO: HeatmapTotais = { corridas: 0, finalizadas: 0, canceladas: 0, motoristasEnvolvidos: 0, passageirosEnvolvidos: 0, regioesAtivas: 0 };
 
 const GeograficoAnalyticsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -15,6 +17,7 @@ const GeograficoAnalyticsPage: React.FC = () => {
   const [tipoVisualizacao, setTipoVisualizacao] = useState<TipoVisualizacao>("Todas as Corridas");
 
   const [franquias, setFranquias] = useState<FranquiaHeatStats[]>([]);
+  const [resumo, setResumo] = useState<HeatmapTotais>(TOTAIS_ZERO);
   const [diaMaisMovimentado, setDiaMaisMovimentado] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -30,19 +33,18 @@ const GeograficoAnalyticsPage: React.FC = () => {
         dataFinal: periodo === "Personalizado" ? dataFinal : undefined,
         tipoVisualizacao,
       })
-      .then((dados) => { setFranquias(dados.franquias); setDiaMaisMovimentado(dados.diaMaisMovimentado); })
-      .catch(() => { setFranquias([]); setDiaMaisMovimentado(null); })
+      .then((dados) => {
+        setFranquias(dados.franquias);
+        setResumo(dados.totais ?? TOTAIS_ZERO);
+        setDiaMaisMovimentado(dados.diaMaisMovimentado);
+      })
+      .catch(() => { setFranquias([]); setResumo(TOTAIS_ZERO); setDiaMaisMovimentado(null); })
       .finally(() => setLoading(false));
   }, [tenantIdEscopo, periodo, dataInicial, dataFinal, tipoVisualizacao]);
 
-  const resumo = useMemo(() => {
-    const totalCorridas = franquias.reduce((s, f) => s + f.corridas, 0);
-    const totalPassageiros = franquias.reduce((s, f) => s + f.passageirosEnvolvidos, 0);
-    const totalMotoristas = franquias.reduce((s, f) => s + f.motoristasEnvolvidos, 0);
-    return { totalCorridas, totalPassageiros, totalMotoristas, regioesAtivas: franquias.length };
-  }, [franquias]);
-
-  const top = useMemo(() => [...franquias].sort((a, b) => b.corridas - a.corridas).slice(0, 8), [franquias]);
+  // Gate 10 (G10-03): ranking exibido = o que o backend já devolve ordenado
+  // (getHeatmapData ordena `franquias` por corridas desc). Sem `.sort()` aqui.
+  const top = useMemo(() => franquias.slice(0, 8), [franquias]);
 
   return (
     <div className="space-y-4 p-6 text-white">
@@ -90,9 +92,9 @@ const GeograficoAnalyticsPage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<TrendingUp size={18} />} label="Corridas no Período" value={loading ? "—" : resumo.totalCorridas.toLocaleString("pt-BR")} accent="text-[#3C82FF]" />
-        <StatTile icon={<Users size={18} />} label="Passageiros Envolvidos" value={loading ? "—" : resumo.totalPassageiros.toLocaleString("pt-BR")} accent="text-purple-400" />
-        <StatTile icon={<Users size={18} />} label="Motoristas Envolvidos" value={loading ? "—" : resumo.totalMotoristas.toLocaleString("pt-BR")} accent="text-sky-400" />
+        <StatTile icon={<TrendingUp size={18} />} label="Corridas no Período" value={loading ? "—" : resumo.corridas.toLocaleString("pt-BR")} accent="text-[#3C82FF]" />
+        <StatTile icon={<Users size={18} />} label="Passageiros Envolvidos" value={loading ? "—" : resumo.passageirosEnvolvidos.toLocaleString("pt-BR")} accent="text-purple-400" />
+        <StatTile icon={<Users size={18} />} label="Motoristas Envolvidos" value={loading ? "—" : resumo.motoristasEnvolvidos.toLocaleString("pt-BR")} accent="text-sky-400" />
         <StatTile icon={<MapPin size={18} />} label="Regiões Ativas" value={loading ? "—" : resumo.regioesAtivas} accent="text-amber-400" />
       </div>
 

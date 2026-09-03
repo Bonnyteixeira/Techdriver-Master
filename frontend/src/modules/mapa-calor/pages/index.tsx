@@ -73,7 +73,7 @@ const MapaCalor: React.FC = () => {
         tipoVisualizacao,
       })
       .then(setDados)
-      .catch(() => setDados({ points: [], franquias: [], diaMaisMovimentado: null }))
+      .catch(() => setDados({ points: [], franquias: [], totais: { corridas: 0, finalizadas: 0, canceladas: 0, motoristasEnvolvidos: 0, passageirosEnvolvidos: 0, regioesAtivas: 0 }, diaMaisMovimentado: null }))
       .finally(() => setLoading(false));
   }, [tenantIdEscopo, periodo, dataInicial, dataFinal, tipoVisualizacao]);
 

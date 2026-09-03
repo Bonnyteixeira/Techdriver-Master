@@ -24,9 +24,20 @@ export interface FranquiaHeatStats {
   horariosPico: string[];
 }
 
+/** Totais agregados no backend (Gate 10) — o consumidor NÃO soma `franquias`. */
+export interface HeatmapTotais {
+  corridas: number;
+  finalizadas: number;
+  canceladas: number;
+  motoristasEnvolvidos: number;
+  passageirosEnvolvidos: number;
+  regioesAtivas: number;
+}
+
 export interface HeatmapData {
   points: HeatPoint[];
   franquias: FranquiaHeatStats[];
+  totais: HeatmapTotais;
   diaMaisMovimentado: string | null;
 }
 

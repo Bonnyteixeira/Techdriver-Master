@@ -3,7 +3,6 @@ import { FileSpreadsheet, FileText, ImageOff, Table, Printer, Mail } from "lucid
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getExecutivo, ExecutivoData, getFinanceiroReal, FinanceiroRealData } from "../../../../services/analytics.service";
 import { auditoriaAnalyticsService } from "../../../../services/analytics-mock.service";
-import { despesasService } from "../../../../services/controladoria-mock.service";
 import { fmtBRL } from "../../../../lib/utils";
 import { imprimirRelatorio, compartilharRelatorioPorEmail, corpoEmailTabela } from "../../../../lib/reportShare";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
@@ -21,20 +20,13 @@ const ExportacoesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [executivo, setExecutivo] = useState<ExecutivoData | null>(null);
   const [financeiro, setFinanceiro] = useState<FinanceiroRealData | null>(null);
-  const [despesasTotal, setDespesasTotal] = useState(0);
-  const [impostos, setImpostos] = useState(0);
-  const [inadimplencia, setInadimplencia] = useState(0);
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([getExecutivo(rede.tenantId), getFinanceiroReal(rede.tenantId), despesasService.list(rede.tenantId)])
-      .then(([e, f, desp]) => {
-        setExecutivo(e); setFinanceiro(f);
-        const pagas = desp.filter((d) => d.status === "PAGO");
-        setDespesasTotal(pagas.reduce((acc, d) => acc + d.valor, 0));
-        setImpostos(pagas.filter((d) => d.categoria.toLowerCase().includes("imposto")).reduce((acc, d) => acc + d.valor, 0));
-        setInadimplencia(desp.filter((d) => d.status === "VENCIDO").reduce((acc, d) => acc + d.valor, 0));
-      })
+    // Gate 10 (G10-03): relatório financeiro = DRE oficial da Controladoria,
+    // não mais despesas mock somadas no browser.
+    Promise.all([getExecutivo(rede.tenantId), getFinanceiroReal(rede.tenantId)])
+      .then(([e, f]) => { setExecutivo(e); setFinanceiro(f); })
       .finally(() => setLoading(false));
   }, [rede.tenantId, rede.isMaster]);
 
@@ -61,19 +53,20 @@ const ExportacoesPage: React.FC = () => {
     },
     {
       titulo: "Relatório Financeiro",
-      descricao: "DRE simplificado — receita, despesas, impostos e lucro operacional.",
+      descricao: `DRE oficial da Controladoria — período ${financeiro.dre.periodo}, regime de ${financeiro.dre.regime}.`,
       arquivo: "analytics-relatorio-financeiro",
       header: ["Linha", "Valor"],
-      rows: (() => {
-        const lucroOperacional = financeiro.receitaLiquida - despesasTotal;
-        const margemOperacional = financeiro.receitaBruta ? (lucroOperacional / financeiro.receitaBruta) * 100 : 0;
-        return [
-          ["Receita Bruta", fmtBRL(financeiro.receitaBruta)], ["Receita Líquida", fmtBRL(financeiro.receitaLiquida)],
-          ["Despesas", fmtBRL(despesasTotal)], ["Impostos", fmtBRL(impostos)],
-          ["Lucro Operacional", fmtBRL(lucroOperacional)], ["Margem Operacional", `${margemOperacional.toFixed(1)}%`],
-          ["Inadimplência", fmtBRL(inadimplencia)],
-        ];
-      })(),
+      rows: [
+        ["Volume Transacionado (GMV)", fmtBRL(financeiro.receitaBruta)],
+        ["Receita Bruta da Plataforma", fmtBRL(financeiro.dre.receitaBrutaPlataforma)],
+        [`Impostos (${financeiro.dre.aliquotaImpostos}%)`, fmtBRL(-financeiro.dre.impostos)],
+        ["Estornos", fmtBRL(-financeiro.dre.estornos)],
+        ["Receita Líquida", fmtBRL(financeiro.dre.receitaLiquida)],
+        ["Custos", fmtBRL(-financeiro.dre.custos)],
+        ["Despesas", fmtBRL(-financeiro.dre.despesas)],
+        ["Resultado Operacional", fmtBRL(financeiro.dre.resultadoOperacional)],
+        ["Margem Operacional", `${financeiro.dre.margemOperacional.toFixed(1)}%`],
+      ],
     },
   ] : [];
 
