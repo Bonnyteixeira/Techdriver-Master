@@ -134,38 +134,56 @@ export class AnalyticsRollupService {
              SELECT tenant_id, method::text method, COUNT(*)::int n FROM payments
              WHERE ${CORRIDA_DIA_FILTRO} AND ($2::uuid IS NULL OR tenant_id = $2) GROUP BY tenant_id, method
            ) x GROUP BY tenant_id
-         ) pf ON pf.tenant_id = tt.tenant_id`,
+         ) pf ON pf.tenant_id = tt.tenant_id
+         RETURNING tenant_id`,
         [dia, tenantId ?? null],
       );
-      return Array.isArray(res) ? res.length : (res?.[1] ?? 0);
+      // pg devolve as linhas do RETURNING; sem ele o count vinha sempre 0 e o
+      // log do cron / onProgress do backfill mentiam "0 tenants".
+      return Array.isArray(res) ? res.length : (Array.isArray(res?.[0]) ? res[0].length : (res?.[1] ?? 0));
     });
   }
 
-  /** Data (AAAA-MM-DD, fuso do banco) de N dias atrás. */
+  /**
+   * Data (AAAA-MM-DD) de N dias atrás, no fuso LOCAL do processo (= fuso do
+   * container/servidor = sessão do banco). NÃO usa toISOString() (UTC), que
+   * causava off-by-one entre ~21h e meia-noite no horário de Brasília — o dia
+   * "hoje" do rollup passava a ser "amanhã" do banco.
+   */
   private diaOffset(n: number): string {
-    return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    const d = new Date(Date.now() - n * 86400000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  /** Menor dia com movimento (corrida ou pagamento). */
+  /** Menor dia com movimento (corrida ou pagamento). AAAA-MM-DD ou null. */
   async primeiroDia(): Promise<string | null> {
+    // ::text força AAAA-MM-DD. Sem isso, o driver pg devolve `date` como objeto
+    // Date de JS e `String(date).slice(0,10)` virava "Sat Aug 22" — a comparação
+    // lexicográfica em backfill() (`d <= ate`) falhava e o backfill não
+    // materializava NADA (dias:0) silenciosamente.
     const [r] = await this.db.query(
       `SELECT LEAST(
          (SELECT MIN(created_at) FROM corridas),
          (SELECT MIN(created_at) FROM payments)
-       )::date as d`,
+       )::date::text as d`,
     );
     return r?.d ? String(r.d).slice(0, 10) : null;
   }
 
   /**
-   * Backfill: recomputa todos os dias fechados (< ANTEONTEM+1, ou seja até D-2).
-   * D-1 fica pro cron (pode ter corrida fechando com atraso na virada).
+   * Backfill: recomputa todos os dias FECHADOS — do dia mais antigo até ONTEM
+   * (D-1) inclusive. "Hoje" é o único dia parcial e nunca entra no rollup (os
+   * endpoints somam `hojeAoVivo()` por cima). Se o backfill parasse em D-2, as
+   * corridas de ONTEM ficariam num limbo — fora do rollup E fora de hojeAoVivo
+   * — até o primeiro cron das 00:30, sumindo dos totais de Analytics.
+   * O cron (recomputarRecentes: D-1 e D-2) só REFINA esses dois dias conforme
+   * corridas fecham/estornam com atraso — a linha já existe.
    * Retomável: cada dia é idempotente; `desde` permite continuar de onde parou.
    */
   async backfill(opts: { desde?: string; ate?: string; onProgress?: (dia: string, tenants: number) => void } = {}): Promise<{ dias: number; primeiro: string; ultimo: string }> {
     const primeiro = opts.desde ?? (await this.primeiroDia());
     if (!primeiro) return { dias: 0, primeiro: '', ultimo: '' };
-    const ate = opts.ate ?? this.diaOffset(2); // até D-2 inclusive
+    const ate = opts.ate ?? this.diaOffset(1); // até ONTEM (D-1) inclusive
     let d = primeiro;
     let n = 0;
     while (d <= ate) {
@@ -328,7 +346,7 @@ export class AnalyticsRollupService {
   /** Quantos dias já estão materializados (p/ health / observabilidade). */
   async status(tenantId?: string): Promise<{ dias: number; primeiroDia: string | null; ultimoDia: string | null; ultimaAtualizacao: Date | null }> {
     const [r] = await this.db.query(
-      `SELECT COUNT(DISTINCT dia)::int dias, MIN(dia) p, MAX(dia) u, MAX(updated_at) ua
+      `SELECT COUNT(DISTINCT dia)::int dias, MIN(dia)::text p, MAX(dia)::text u, MAX(updated_at) ua
        FROM analytics_rollup_diario WHERE ($1::uuid IS NULL OR tenant_id = $1)`, [tenantId ?? null]);
     return {
       dias: Number(r?.dias ?? 0),

@@ -6,11 +6,12 @@
  *  - os 4 endpoints (rollup + hoje) == recomputo AO VIVO de referência (paridade)
  *  4 perfis: pequeno / médio / gigante / rede.
  */
-import { API, get, post, near, login, seedTenant, seedUser, seedHistorico, limpar, AppDataSource, randomUUID } from './_lib';
+import { API, get, post, near, login, seedTenant, seedUser, seedHistorico, preLimparGate, backfillEsperar, limpar, AppDataSource, randomUUID } from './_lib';
 
 async function main() {
   await AppDataSource.initialize();
   const db = AppDataSource.manager;
+  await preLimparGate(db);
   const R: Record<string, boolean> = {};
   const ok = (k: string, v: boolean) => { R[k] = v; };
 
@@ -35,11 +36,11 @@ async function main() {
     const tkM = await login(eMaster);
     if (!tkM) throw new Error('sem master');
 
-    // ── BACKFILL (via endpoint) ────────────────────────────────────────
+    // ── BACKFILL (job assíncrono via endpoint, espera concluir) ─────────
     console.log('  backfill #1...');
-    const bf1 = await post('/analytics/rollup/backfill', tkM, {});
-    ok('§2 backfill: 200 + devolve {dias, primeiro, ultimo}', bf1.status === 201 || bf1.status === 200);
-    console.log(`    → ${JSON.stringify(bf1.body?.data)}`);
+    const bf1 = await backfillEsperar(tkM);
+    ok('§2 backfill: enfileirado (202) e concluído até D-1 sem timeout', bf1.enfileirado === true && !bf1.timeout);
+    console.log(`    → ultimoDia=${bf1.ultimoDia} dias=${bf1.dias} em ${bf1.ms}ms`);
 
     // snapshot do rollup
     const snap = async () => (await db.query(
@@ -49,14 +50,14 @@ async function main() {
     const s1 = await snap();
 
     console.log('  backfill #2 (idempotência)...');
-    await post('/analytics/rollup/backfill', tkM, {});
+    await backfillEsperar(tkM);
     const s2 = await snap();
     ok('§2 backfill: rodar 2× produz rollup IDÊNTICO (idempotente)', s1.h === s2.h && s1.n === s2.n);
     ok('§2 backfill: materializou linhas', Number(s1.n) > 0);
 
     // retomada: backfill parcial a partir de uma data intermediária → mesmo resultado
     const meio = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
-    await post('/analytics/rollup/backfill', tkM, { desde: meio });
+    await backfillEsperar(tkM, { desde: meio });
     const s3 = await snap();
     ok('§2 backfill: retomada parcial (desde=D-60) não corrompe o rollup', s3.h === s1.h);
 

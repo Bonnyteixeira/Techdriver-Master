@@ -1,4 +1,4 @@
-import { Injectable, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { Injectable, ExecutionContext, HttpException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
@@ -19,6 +19,10 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
   }
 
   handleRequest(err: any, user: any) {
+    // Erro tipado da strategy (ex.: 503 quando o banco de auth está fora) passa
+    // adiante como está — não é "sessão expirada", e mascarar como 401 faz o
+    // cliente deslogar o usuário durante um incidente de infra.
+    if (err instanceof HttpException) throw err;
     if (err || !user) throw new UnauthorizedException('Sessão expirada. Faça login novamente');
     return user;
   }

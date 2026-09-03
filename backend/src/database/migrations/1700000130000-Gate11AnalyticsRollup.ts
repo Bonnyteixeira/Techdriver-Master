@@ -31,9 +31,14 @@ export class Gate11AnalyticsRollup1700000130000 implements MigrationInterface {
         cancelamento_motivos  jsonb   NOT NULL DEFAULT '{}'::jsonb,
         updated_at            timestamptz NOT NULL DEFAULT now(),
         CONSTRAINT pk_analytics_rollup_diario PRIMARY KEY (tenant_id, dia),
+        -- receita_liquida (SUM platform_fee do dia) NÃO entra aqui: em dia de
+        -- subsídio/promoção pesada ou muitos estornos a taxa líquida da
+        -- plataforma pode fechar negativa — é dado real, não corrupção. Travar
+        -- isso abortava o backfill inteiro (txn por dia) num único dia ruim.
+        -- receita_bruta (SUM amount, GMV) essa sim nunca é negativa.
         CONSTRAINT chk_ard_nao_negativo CHECK (
           corridas_total >= 0 AND corridas_finalizadas >= 0 AND corridas_canceladas >= 0
-          AND corridas_aceitas >= 0 AND receita_bruta >= 0 AND receita_liquida >= 0
+          AND corridas_aceitas >= 0 AND receita_bruta >= 0
           AND espera_count >= 0 AND embarque_count >= 0 AND viagem_count >= 0
         ),
         CONSTRAINT chk_ard_coerente CHECK (

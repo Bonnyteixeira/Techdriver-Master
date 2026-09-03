@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Query, Body, UseGuards, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Query, Body, UseGuards, ForbiddenException, BadRequestException, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -7,6 +7,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsRollupService } from './analytics-rollup.service';
+import { AnalyticsRollupSchedulerService } from './analytics-rollup-scheduler.service';
 
 interface AuthUser {
   role: Role;
@@ -34,6 +35,7 @@ export class AnalyticsController {
   constructor(
     private readonly analyticsService: AnalyticsService,
     private readonly rollup: AnalyticsRollupService,
+    private readonly rollupScheduler: AnalyticsRollupSchedulerService,
   ) {}
 
   private scope(user: AuthUser, queryTenantId?: string): { tenantId?: string; isMaster: boolean } {
@@ -136,7 +138,11 @@ export class AnalyticsController {
   async rollupStatus(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
     this.assertMaster(user);
     if (queryTenantId && !UUID_RE.test(queryTenantId)) throw new BadRequestException('tenantId inválido');
-    return { success: true, data: await this.rollup.status(queryTenantId || undefined) };
+    const [status, backfillEmAndamento] = await Promise.all([
+      this.rollup.status(queryTenantId || undefined),
+      this.rollupScheduler.backfillEmAndamento(),
+    ]);
+    return { success: true, data: { ...status, backfillEmAndamento } };
   }
 
   // Reconciliação forense: SUM(rollup) vs SUM(corridas/payments) para dia < hoje.
@@ -151,13 +157,29 @@ export class AnalyticsController {
   }
 
   // Backfill manual (só Matriz) — recomputa dias fechados. Idempotente/retomável.
+  // ASSÍNCRONO: enfileira um job BullMQ e retorna 202 na hora. O backfill de
+  // anos de histórico em escala nacional leva minutos-a-horas; rodar síncrono
+  // dentro do POST estourava o headers-timeout do cliente/proxy. Acompanhe por
+  // GET /analytics/rollup/status (campos `ultimoDia` e `backfillEmAndamento`).
   @Post('rollup/backfill')
+  @HttpCode(202)
   async rollupBackfill(@CurrentUser() user: AuthUser, @Body() body: { desde?: string; ate?: string }) {
     this.assertMaster(user);
-    const dataRe = /^\d{4}-\d{2}-\d{2}$/;
-    if (body?.desde && !dataRe.test(body.desde)) throw new BadRequestException('desde: AAAA-MM-DD');
-    if (body?.ate && !dataRe.test(body.ate)) throw new BadRequestException('ate: AAAA-MM-DD');
-    const r = await this.rollup.backfill({ desde: body?.desde, ate: body?.ate });
+    // Não basta o FORMATO (\d{4}-\d{2}-\d{2}) — "2026-13-99" passava e ia como
+    // `$1::date` pro Postgres, virando 500. Exige data de calendário REAL
+    // (round-trip por UTC pra não sofrer com fuso).
+    const validarData = (v: string, campo: string): string => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new BadRequestException(`${campo}: AAAA-MM-DD`);
+      const d = new Date(`${v}T00:00:00Z`);
+      if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) {
+        throw new BadRequestException(`${campo}: data inválida`);
+      }
+      return v;
+    };
+    const desde = body?.desde ? validarData(body.desde, 'desde') : undefined;
+    const ate = body?.ate ? validarData(body.ate, 'ate') : undefined;
+    if (desde && ate && desde > ate) throw new BadRequestException('desde não pode ser depois de ate');
+    const r = await this.rollupScheduler.enfileirarBackfill({ desde, ate });
     return { success: true, data: r };
   }
 }

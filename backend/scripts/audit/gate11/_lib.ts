@@ -57,11 +57,17 @@ export async function seedHistorico(db: any, tid: string, n: number, dias: numbe
   await db.query(`INSERT INTO passageiros (id,tenant_id,name,email,status,created_at,updated_at)
     VALUES ($1,$2,'Pax G11',$3,'ATIVO',now(),now())`, [pax, tid, `p-${pax.slice(0, 8)}@x.test`]);
   await db.query(`SET statement_timeout='0'`).catch(() => {});
+  // created_at MONOTÔNICO em g: a linha g fica no dia
+  //   D-1 - floor((N-g) * (dias-1) / N)
+  // ou seja g=1 → D-dias, g=N → D-1, sempre < hoje. Isso deixa a ORDEM FÍSICA
+  // do heap = ordem temporal (como em produção, tabela append-only), então a
+  // varredura de 1 dia no recomputarDia usa o índice btree de created_at como
+  // range contíguo (sequencial), não 7k fetches aleatórios. Sem isto, a 4M+
+  // linhas o backfill via endpoint estoura o statement_timeout do pool.
+  const DIA = `(now()::date - 1 - floor((${n}::bigint - g) * ${Math.max(1, dias - 1)}::numeric / ${n}::bigint)::int)`;
   const CHUNK = 100_000;
   for (let off = 0; off < n; off += CHUNK) {
     const lote = Math.min(CHUNK, n - off);
-    // created_at: espalha em `dias` dias, começando `dias` dias atrás; a hora
-    // varia com g. NUNCA cai em "hoje" (subtrai 1 dia + garante < hoje).
     await db.query(
       `INSERT INTO corridas (id,tenant_id,passageiro_id,motorista_id,status,origem_endereco,destino_endereco,
          origem_lat,origem_lng,valor_total,valor_motorista,distancia_km,duracao_minutos,pagamento_metodo,pagamento_status,
@@ -70,17 +76,17 @@ export async function seedHistorico(db: any, tid: string, n: number, dias: numbe
          (CASE WHEN g % 6 = 0 THEN 'CANCELADA' WHEN g % 17 = 0 THEN 'SOLICITADA' ELSE 'FINALIZADA' END)::corridas_status_enum,
          'Rua A','Av B', -23.55 + (g % 200)*0.0005, -46.63 + (g % 200)*0.0005,
          CASE WHEN g % 6 = 0 OR g % 17 = 0 THEN 0 ELSE 20 + (g % 55) END,
-         CASE WHEN g % 6 = 0 OR g % 17 = 0 THEN 0 ELSE 14 + (g % 38) END,
+         CASE WHEN g % 6 = 0 OR g % 17 = 0 THEN 0 ELSE round((20 + (g % 55)) * 0.7) END,
          CASE WHEN g % 6 = 0 OR g % 17 = 0 THEN 0 ELSE 2 + (g % 11) END,
          CASE WHEN g % 6 = 0 OR g % 17 = 0 THEN 0 ELSE 6 + (g % 28) END,
-         (ARRAY['PIX','DINHEIRO','CARTEIRA','CARTAO_CREDITO'])[1 + (g % 4)]::corridas_pagamento_metodo_enum,'PENDENTE',
-         (now()::date - (1 + (g % ${dias})))::timestamp + ((g % 24) || ' hours')::interval + ((g % 50) || ' minutes')::interval,
+         (ARRAY['PIX','DINHEIRO','CARTEIRA_DIGITAL','CARTAO_CREDITO'])[1 + (g % 4)]::corridas_pagamento_metodo_enum,'PENDENTE',
+         ${DIA}::timestamp + ((g % 24) || ' hours')::interval + ((g % 50) || ' minutes')::interval,
          now(),
-         CASE WHEN g % 17 = 0 THEN NULL ELSE (now()::date - (1 + (g % ${dias})))::timestamp + ((g % 24)||' hours')::interval + interval '3 min' END,
-         CASE WHEN g % 6 = 0 OR g % 17 = 0 THEN NULL ELSE (now()::date - (1 + (g % ${dias})))::timestamp + ((g % 24)||' hours')::interval + interval '6 min' END,
-         CASE WHEN g % 6 <> 0 AND g % 17 <> 0 THEN (now()::date - (1 + (g % ${dias})))::timestamp + ((g % 24)||' hours')::interval + interval '25 min' ELSE NULL END,
+         CASE WHEN g % 17 = 0 THEN NULL ELSE ${DIA}::timestamp + ((g % 24)||' hours')::interval + interval '3 min' END,
+         CASE WHEN g % 6 = 0 OR g % 17 = 0 THEN NULL ELSE ${DIA}::timestamp + ((g % 24)||' hours')::interval + interval '6 min' END,
+         CASE WHEN g % 6 <> 0 AND g % 17 <> 0 THEN ${DIA}::timestamp + ((g % 24)||' hours')::interval + interval '25 min' ELSE NULL END,
          CASE WHEN g % 6 = 0 THEN (ARRAY['PASSAGEIRO_CANCELOU','MOTORISTA_CANCELOU','TEMPO_ESGOTADO'])[1 + (g % 3)]::corridas_cancelamento_motivo_enum ELSE NULL END
-       FROM generate_series($4::bigint, $5::bigint) g`,
+       FROM generate_series($4::int, $5::int) g`,
       [tid, pax, mot, off + 1, off + lote],
     );
   }
@@ -95,10 +101,52 @@ export async function seedHistorico(db: any, tid: string, n: number, dias: numbe
   return { mot, pax };
 }
 
+/**
+ * Gate 11.5 — o POST /analytics/rollup/backfill agora é ASSÍNCRONO (202 +
+ * job BullMQ). Enfileira e espera terminar: poll em /analytics/rollup/status
+ * até `backfillEmAndamento=false` e `ultimoDia` atingir o alvo (D-1 por
+ * padrão). Devolve o último status.
+ */
+export async function backfillEsperar(tk: string, opts: { desde?: string; ate?: string; alvo?: string; timeoutMs?: number } = {}) {
+  const alvo = opts.alvo ?? new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const enq = await post('/analytics/rollup/backfill', tk, { desde: opts.desde, ate: opts.ate });
+  if (enq.status !== 202 && enq.status !== 200 && enq.status !== 201) {
+    return { enfileirado: false, status: enq.status, body: enq.body };
+  }
+  const t0 = Date.now();
+  const timeout = opts.timeoutMs ?? 600000;
+  let st: any = null;
+  while (Date.now() - t0 < timeout) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const r = await get('/analytics/rollup/status', tk);
+    st = r.body?.data;
+    if (st && st.backfillEmAndamento === false && (!opts.ate ? String(st.ultimoDia ?? '') >= alvo : String(st.ultimoDia ?? '') >= opts.ate)) {
+      return { enfileirado: true, ...st, ms: Date.now() - t0 };
+    }
+  }
+  return { enfileirado: true, timeout: true, ...(st ?? {}), ms: Date.now() - t0 };
+}
+
 export async function limpar(db: any, ids: string[]) {
+  await db.query(`SET statement_timeout='0'`).catch(() => {});
   for (const t of ['payments', 'corridas', 'motoristas', 'passageiros', 'ai_logs', 'analytics_rollup_diario', 'cities']) {
     await db.query(`DELETE FROM ${t} WHERE tenant_id = ANY($1)`, [ids]).catch(() => {});
   }
-  await db.query(`DELETE FROM users WHERE email LIKE 'g11%'`).catch(() => {});
+  // usuários APENAS deste run: os tenant-scoped (tenant_id ∈ ids) + os masters
+  // globais ficam pro preLimparGate. NÃO deletar por `email LIKE 'g11%'` aqui —
+  // um harness terminando não pode apagar os usuários de outro em execução.
+  await db.query(`DELETE FROM users WHERE tenant_id = ANY($1)`, [ids]).catch(() => {});
   await db.query(`DELETE FROM tenants WHERE id = ANY($1)`, [ids]).catch(() => {});
+}
+
+/**
+ * Limpa QUALQUER resíduo de execução anterior (harness morto no meio deixa
+ * tenants `g11-*` órfãos → viola idx_tenants_uma_cidade_uma_franquia no próximo
+ * seed). Chame no começo de cada harness.
+ */
+export async function preLimparGate(db: any) {
+  await db.query(`SET statement_timeout='0'`).catch(() => {});
+  const ids = (await db.query(`SELECT id FROM tenants WHERE slug LIKE 'g11%'`).catch(() => [])).map((r: any) => r.id);
+  if (ids.length) await limpar(db, ids);
+  await db.query(`DELETE FROM users WHERE email LIKE 'g11%' OR email LIKE 'g115%'`).catch(() => {});
 }

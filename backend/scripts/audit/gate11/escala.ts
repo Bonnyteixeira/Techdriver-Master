@@ -8,7 +8,7 @@
  *
  * SLA: executivo/financeiro/operacional/corridas p95 < 500ms ; rede p95 < 1s.
  */
-import { API, get, post, login, seedTenant, seedUser, seedHistorico, limpar, AppDataSource, randomUUID } from './_lib';
+import { API, get, post, login, seedTenant, seedUser, seedHistorico, preLimparGate, backfillEsperar, limpar, AppDataSource, randomUUID } from './_lib';
 
 const N_BIG = Number(process.env.N_BIG || 2_000_000);
 const N_SMALL = Number(process.env.N_SMALL || 150_000);
@@ -36,6 +36,7 @@ async function medir(url: string, tk: string, conc: number, iter: number) {
 async function main() {
   await AppDataSource.initialize();
   const db = AppDataSource.manager;
+  await preLimparGate(db);
   const R: Record<string, boolean> = {};
   const ok = (k: string, v: boolean) => { R[k] = v; };
 
@@ -61,11 +62,11 @@ async function main() {
     const tkM = await login(eMaster); const tk = await login(eBig);
     if (!tkM || !tk) throw new Error('sem token');
 
-    console.log('  backfill...');
+    console.log('  backfill (job assíncrono)...');
     const tbf = Date.now();
-    const bf = await post('/analytics/rollup/backfill', tkM, {});
-    console.log(`    → ${JSON.stringify(bf.body?.data)} em ${((Date.now() - tbf) / 1000).toFixed(0)}s`);
-    ok('§5 backfill concluiu', (bf.status === 200 || bf.status === 201) && Number(bf.body?.data?.dias) > 0);
+    const bf = await backfillEsperar(tkM, { timeoutMs: 1800000 });
+    console.log(`    → ultimoDia=${bf.ultimoDia} dias=${bf.dias} em ${((Date.now() - tbf) / 1000).toFixed(0)}s`);
+    ok('§5 backfill concluiu (202 + job, sem headers-timeout do cliente)', bf.enfileirado === true && !bf.timeout && Number(bf.dias) > 0);
     const [{ rn }] = await db.query('SELECT COUNT(*)::int rn FROM analytics_rollup_diario');
     console.log(`    rollup: ${rn} linhas materializadas\n`);
 
@@ -79,7 +80,7 @@ async function main() {
       { nome: 'comparativos · REDE', url: '/analytics/comparativos', tk: tkM, sla: 1000 },
     ];
 
-    for (const conc of [1, 60, 120]) {
+    for (const conc of (process.env.CONC ? process.env.CONC.split(',').map(Number) : [1, 10, 60, 120, 500])) {
       console.log(`  ── ${conc} requisição(ões) simultânea(s) ──`);
       for (const a of alvos) {
         const m = await medir(a.url, a.tk, conc, Math.max(ITER, conc));
@@ -117,6 +118,21 @@ async function main() {
     // saúde após a carga
     const health = await get('/health', tk);
     ok('§5 backend saudável após a bateria (sem OOM)', health.status === 200);
+
+    // ── FASE 13 · dimensionamento do rollup ────────────────────────────
+    const [dim] = await db.query(`
+      SELECT COUNT(*)::int linhas,
+             pg_relation_size('analytics_rollup_diario') heap,
+             pg_total_relation_size('analytics_rollup_diario') total,
+             (pg_total_relation_size('analytics_rollup_diario')::numeric / NULLIF(COUNT(*),0)) bytes_linha
+      FROM analytics_rollup_diario`);
+    const bl = Number(dim.bytes_linha || 0);
+    console.log(`\n  FASE 13 — rollup: ${dim.linhas} linhas, heap ${(Number(dim.heap) / 1048576).toFixed(1)} MB, total ${(Number(dim.total) / 1048576).toFixed(1)} MB, ~${bl.toFixed(0)} B/linha (total, overhead fixo inflado a este volume)`);
+    const linhas5a = 500 * 365 * 5; // 912.500
+    const projGB = linhas5a * bl / 1073741824;
+    console.log(`  FASE 13 — projeção 500 franquias × 5 anos = ${linhas5a.toLocaleString()} linhas ≈ ${projGB.toFixed(2)} GB (heap+índices)`);
+    ok('§13 rollup < 4KB por linha (crescimento sustentável — cada linha é ~20 escalares + 5 jsonb pequenos)', bl > 0 && bl < 4096);
+    ok('§13 projeção 5 anos < 10 GB (cabe folgado, ~1% de corridas, sem particionamento)', projGB < 10);
   } catch (e) {
     console.error(e); ok('execução sem exceção', false);
   } finally {

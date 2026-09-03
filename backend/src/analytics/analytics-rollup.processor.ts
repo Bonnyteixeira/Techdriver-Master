@@ -15,8 +15,15 @@ export class AnalyticsRollupProcessor extends WorkerHost {
   }
 
   async process(job: Job): Promise<void> {
-    if (job.name !== 'run-daily') return;
-    this.logger.log(`Processando rollup diário de Analytics (jobId=${job.id})`);
-    await this.scheduler.runDaily();
+    if (job.name === 'run-daily') {
+      this.logger.log(`Processando rollup diário de Analytics (jobId=${job.id})`);
+      await this.scheduler.runDaily();
+      return;
+    }
+    if (job.name === 'backfill') {
+      this.logger.log(`Processando backfill de Analytics (jobId=${job.id})`);
+      await this.scheduler.runBackfill(job.data ?? {});
+      return;
+    }
   }
 }

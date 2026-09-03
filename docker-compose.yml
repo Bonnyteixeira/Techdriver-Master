@@ -15,6 +15,11 @@ services:
     image: postgres:16-alpine
     container_name: techdriver_postgres
     restart: unless-stopped
+    # /dev/shm padrão do Docker é 64MB — insuficiente para os workers paralelos
+    # do Postgres (tuplestore/hashjoin/agregação) em escala nacional e para
+    # VACUUM (ANALYZE) das tabelas grandes. Sem isto: "could not resize shared
+    # memory segment ... No space left on device".
+    shm_size: 1gb
     environment:
       POSTGRES_USER: techdriver
       # Lida do .env (nunca commitado) — mesma tratativa do JWT_SECRET, ver .env.production.example.

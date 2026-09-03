@@ -5,11 +5,12 @@
  * que o Gate 11 ADICIONOU: rollup/status, rollup/reconciliacao, rollup/backfill,
  * e o novo caminho de leitura (rollup) não pode reintroduzir vazamento.
  */
-import { API, get, post, login, seedTenant, seedUser, seedHistorico, limpar, AppDataSource, randomUUID } from './_lib';
+import { API, get, post, login, seedTenant, seedUser, seedHistorico, preLimparGate, backfillEsperar, limpar, AppDataSource, randomUUID } from './_lib';
 
 async function main() {
   await AppDataSource.initialize();
   const db = AppDataSource.manager;
+  await preLimparGate(db);
   const R: Record<string, boolean> = {};
   const ok = (k: string, v: boolean) => { R[k] = v; };
 
@@ -32,7 +33,7 @@ async function main() {
     const tkA = await login(eA), tkB = await login(eB), tkD = await login(eD), tkO = await login(eO), tkM = await login(eMaster);
     if (!tkA || !tkB || !tkD || !tkO || !tkM) throw new Error('login falhou');
 
-    await post('/analytics/rollup/backfill', tkM, {});
+    await backfillEsperar(tkM);
 
     /* ── FASE 7 · MULTI-TENANT sobre o rollup ── */
     // leitura via rollup: B forçando ?tenantId=A recebe os números de B
@@ -75,10 +76,26 @@ async function main() {
     ok('§12 backfill: desde="não-data" → 400', (await post('/analytics/rollup/backfill', tkM, { desde: 'ontem' })).status === 400);
     ok('§12 backfill: ate="2026-13-99" → 400', (await post('/analytics/rollup/backfill', tkM, { ate: '2026-13-99' })).status === 400);
 
-    // Header injection: X-Request-Id malicioso não quebra nem é refletido cru
-    const evil = await fetch(`${API}/analytics/executivo`, { headers: { authorization: `Bearer ${tkM}`, 'x-request-id': 'a\r\nSet-Cookie: x=1' } });
-    ok('§12 header injection: X-Request-Id com CRLF não é ecoado cru (regex valida)',
-      !/[\r\n]/.test(evil.headers.get('x-request-id') ?? ''));
+    // Header injection: X-Request-Id malicioso não quebra nem é refletido cru.
+    // undici (fetch) recusa CRLF em header no cliente, então a request tem que
+    // ir por socket cru pra REALMENTE testar o servidor.
+    const evilHeaders = await new Promise<string>((resolve) => {
+      const net = require('net') as typeof import('net');
+      const u = new URL(API);
+      const sock = net.connect(Number(u.port || 80), u.hostname, () => {
+        sock.write(
+          `GET ${u.pathname}/analytics/executivo HTTP/1.1\r\nHost: ${u.host}\r\nAuthorization: Bearer ${tkM}\r\n` +
+          `X-Request-Id: a\r\nSet-Cookie: pwned=1\r\nConnection: close\r\n\r\n`,
+        );
+      });
+      let buf = '';
+      sock.on('data', (d) => { buf += d.toString(); });
+      sock.on('end', () => resolve(buf.split('\r\n\r\n')[0]));
+      sock.on('error', () => resolve(''));
+      setTimeout(() => { sock.destroy(); resolve(buf.split('\r\n\r\n')[0]); }, 5000);
+    });
+    ok('§12 header injection: CRLF em X-Request-Id não injeta Set-Cookie: pwned na resposta',
+      evilHeaders !== '' && !/set-cookie:\s*pwned/i.test(evilHeaders));
 
     // reconciliação continua verde depois de tudo
     ok('§7/§3 pós-ofensivo: reconciliação da rede segue ok:true', (await get('/analytics/rollup/reconciliacao', tkM)).body?.data?.ok === true);

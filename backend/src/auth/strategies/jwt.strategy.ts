@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { HttpException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
@@ -33,6 +33,17 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   async validate(payload: any) {
     if (!payload?.sub) throw new UnauthorizedException('Token inválido');
 
+    return this.revalidar(payload).catch((e) => {
+      // Erro de auth genuíno (conta inválida/inativa etc.) → propaga como 401.
+      if (e instanceof HttpException) throw e;
+      // Erro de INFRA (banco fora, timeout de query, pool esgotado): NÃO é
+      // "sessão expirada" — devolver 401 aqui faz o cliente deslogar o usuário
+      // em massa durante um blip de banco. É indisponibilidade → 503.
+      throw new ServiceUnavailableException('Serviço de autenticação indisponível no momento.');
+    });
+  }
+
+  private async revalidar(payload: any) {
     // RBAC-04 (RBAC Platform Review): revalidação da CONTA por request.
     const user = await this.usersRepo.findOne({
       where: { id: payload.sub },

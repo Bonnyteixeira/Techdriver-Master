@@ -8,8 +8,8 @@ jest.mock('../common/observability/sentry', () => ({ captureException: jest.fn()
 import { captureException } from '../common/observability/sentry';
 
 describe('AnalyticsRollupSchedulerService', () => {
-  const rollup = { recomputarRecentes: jest.fn(), reconciliar: jest.fn() };
-  const queue = { add: jest.fn() };
+  const rollup = { recomputarRecentes: jest.fn(), reconciliar: jest.fn(), backfill: jest.fn() };
+  const queue = { add: jest.fn(), getJob: jest.fn() };
   let svc: AnalyticsRollupSchedulerService;
 
   beforeEach(async () => {
@@ -42,6 +42,29 @@ describe('AnalyticsRollupSchedulerService', () => {
   it('runDaily: divergência na reconciliação → ERRO + Sentry (nunca warning silencioso)', async () => {
     rollup.reconciliar.mockResolvedValue({ ok: false, divergencias: [{ campo: 'receita_bruta', rollup: 10, origem: 9, delta: 1 }] });
     await svc.runDaily();
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error));
+  });
+
+  // Gate 11.5 (FASE 5) — backfill assíncrono
+  it('enfileirarBackfill: sem job prévio → add("backfill") + jobId fixo (dedup)', async () => {
+    queue.getJob.mockResolvedValue(null);
+    const r = await svc.enfileirarBackfill({});
+    expect(r).toEqual({ enfileirado: true, jobId: AnalyticsRollupSchedulerService.BACKFILL_JOB_ID });
+    expect(queue.add).toHaveBeenCalledWith('backfill', { desde: undefined, ate: undefined }, expect.objectContaining({ jobId: AnalyticsRollupSchedulerService.BACKFILL_JOB_ID }));
+  });
+
+  it('enfileirarBackfill: já há um backfill ativo → não enfileira outro', async () => {
+    queue.getJob.mockResolvedValue({ getState: jest.fn().mockResolvedValue('active') });
+    const r = await svc.enfileirarBackfill({});
+    expect(r.enfileirado).toBe(false);
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it('runBackfill: roda o backfill e reconcilia; divergência → Sentry', async () => {
+    rollup.backfill.mockResolvedValue({ dias: 3, primeiro: '2026-01-01', ultimo: '2026-01-03' });
+    rollup.reconciliar.mockResolvedValue({ ok: false, divergencias: [{ campo: 'corridas_total', rollup: 1, origem: 2, delta: -1 }] });
+    await svc.runBackfill({});
+    expect(rollup.backfill).toHaveBeenCalled();
     expect(captureException).toHaveBeenCalledWith(expect.any(Error));
   });
 });

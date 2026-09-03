@@ -9,11 +9,12 @@
  *  - N recomputes concorrentes do mesmo dia → estado final consistente (1 linha)
  */
 import { AnalyticsRollupService } from '../../../src/analytics/analytics-rollup.service';
-import { seedTenant, seedUser, limpar, AppDataSource, randomUUID } from './_lib';
+import { seedTenant, seedUser, preLimparGate, limpar, AppDataSource, randomUUID } from './_lib';
 
 async function main() {
   await AppDataSource.initialize();
   const db = AppDataSource.manager;
+  await preLimparGate(db);
   const R: Record<string, boolean> = {};
   const ok = (k: string, v: boolean) => { R[k] = v; };
 

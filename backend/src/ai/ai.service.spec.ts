@@ -5,8 +5,12 @@ import { AiLog, AiAnalysisType } from './entities/ai-log.entity';
 import { FraudDetectionService } from './fraud-detection.service';
 import { DynamicPricingService } from './dynamic-pricing.service';
 import { RiskLevel } from './entities/ai-log.entity';
+import { AnalyticsRollupService } from '../analytics/analytics-rollup.service';
 
 const mockLogRepo = { save: jest.fn(), create: jest.fn(), findAndCount: jest.fn() };
+const mockRollup = {
+  somaHistorico: jest.fn().mockResolvedValue({ total: 0, finalizadas: 0, canceladas: 0, receitaBruta: 0 }),
+};
 
 describe('AiService — doc/14 orquestrador + RN-IA-001/002', () => {
   let service: AiService;
@@ -18,6 +22,7 @@ describe('AiService — doc/14 orquestrador + RN-IA-001/002', () => {
         FraudDetectionService,
         DynamicPricingService,
         { provide: getRepositoryToken(AiLog), useValue: mockLogRepo },
+        { provide: AnalyticsRollupService, useValue: mockRollup },
       ],
     }).compile();
 

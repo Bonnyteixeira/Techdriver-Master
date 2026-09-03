@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { AiLog, AiAnalysisType } from './entities/ai-log.entity';
 import { FraudDetectionService, RiskContext, RiskAssessment } from './fraud-detection.service';
 import { DynamicPricingService, DemandContext, PricingMultiplier } from './dynamic-pricing.service';
+import { AnalyticsRollupService } from '../analytics/analytics-rollup.service';
 
 @Injectable()
 export class AiService {
@@ -12,6 +13,7 @@ export class AiService {
     private readonly logRepo: Repository<AiLog>,
     private readonly fraudService: FraudDetectionService,
     private readonly pricingService: DynamicPricingService,
+    private readonly rollup: AnalyticsRollupService,
   ) {}
 
   // RN-IA-001: toda ação automatizada gera log obrigatório.
@@ -72,20 +74,32 @@ export class AiService {
   async getInsights(tenantId?: string): Promise<Record<string, unknown>> {
     const conn = this.logRepo.manager;
 
-    // Gate 10 (G10-09): sem `.catch(() => zeros)` — uma falha de SQL numa
-    // camada de BI certificada deve estourar, nunca virar "sem dados" e
-    // eventualmente emitir/omitir um insight incorreto silenciosamente.
-    // Receita/ticket são derivados de payments APROVADO (mesma base do
-    // Dashboard Executivo e do Financeiro) — não de corridas.valor_total de
-    // todos os status, que contava corridas canceladas como receita.
-    const [corridaStats] = await conn.query(
-      `SELECT
-         (SELECT COUNT(*) FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1)) as total,
-         (SELECT COUNT(*) FROM corridas WHERE status='FINALIZADA' AND ($1::uuid IS NULL OR tenant_id = $1)) as finalizadas,
-         (SELECT COUNT(*) FROM corridas WHERE status='CANCELADA' AND ($1::uuid IS NULL OR tenant_id = $1)) as canceladas,
-         (SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1)) as receita`,
-      [tenantId ?? null],
-    );
+    // Gate 11.5 (FASE 4): os agregados de corridas/payments NÃO são mais
+    // varridos direto da tabela histórica — vêm do rollup RECONCILIADO
+    // (analytics_rollup_diario, dia < hoje) + o dia corrente ao vivo (1 dia,
+    // BRIN-indexado, poucos milhares de linhas). Mesmo caminho de leitura do
+    // Dashboard Executivo/Financeiro; em escala nacional (50M+ corridas) a
+    // varredura O(corridas) tornava /ai/insights inviável. `somaHistorico`
+    // não faz `.catch` — falha de SQL estoura, nunca vira "sem dados"
+    // (G10-09 preservado).
+    const hoje = new Date().toISOString().slice(0, 10);
+    const [hist, [live]] = await Promise.all([
+      this.rollup.somaHistorico(tenantId),
+      conn.query(
+        `SELECT
+           (SELECT COUNT(*) FROM corridas WHERE created_at >= $2::date AND ($1::uuid IS NULL OR tenant_id = $1)) as total,
+           (SELECT COUNT(*) FROM corridas WHERE created_at >= $2::date AND status='FINALIZADA' AND ($1::uuid IS NULL OR tenant_id = $1)) as finalizadas,
+           (SELECT COUNT(*) FROM corridas WHERE created_at >= $2::date AND status='CANCELADA' AND ($1::uuid IS NULL OR tenant_id = $1)) as canceladas,
+           (SELECT COALESCE(SUM(amount),0) FROM payments WHERE created_at >= $2::date AND status='APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1)) as receita`,
+        [tenantId ?? null, hoje],
+      ),
+    ]);
+    const corridaStats = {
+      total: Number(hist.total) + Number(live?.total ?? 0),
+      finalizadas: Number(hist.finalizadas) + Number(live?.finalizadas ?? 0),
+      canceladas: Number(hist.canceladas) + Number(live?.canceladas ?? 0),
+      receita: Number(hist.receitaBruta) + Number(live?.receita ?? 0),
+    };
 
     const [driverStats] = await conn.query(
       `SELECT COUNT(*) as total,

@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsRollupService } from './analytics-rollup.service';
+import { AnalyticsRollupSchedulerService } from './analytics-rollup-scheduler.service';
 import { Role } from '../roles/roles.enum';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -23,6 +24,10 @@ const mockRollup = {
   reconciliar: jest.fn().mockResolvedValue({ ok: true, divergencias: [] }),
   backfill: jest.fn().mockResolvedValue({ dias: 5, primeiro: '2026-01-01', ultimo: '2026-01-05' }),
 };
+const mockRollupScheduler = {
+  enfileirarBackfill: jest.fn().mockResolvedValue({ enfileirado: true, jobId: 'analytics-rollup-backfill' }),
+  backfillEmAndamento: jest.fn().mockResolvedValue(false),
+};
 
 describe('AnalyticsController', () => {
   let controller: AnalyticsController;
@@ -37,6 +42,7 @@ describe('AnalyticsController', () => {
       providers: [
         { provide: AnalyticsService, useValue: mockSvc },
         { provide: AnalyticsRollupService, useValue: mockRollup },
+        { provide: AnalyticsRollupSchedulerService, useValue: mockRollupScheduler },
       ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
@@ -125,7 +131,7 @@ describe('AnalyticsController', () => {
 
   describe('Gate 11 — endpoints de rollup', () => {
     it('rollup/status: Matriz → 200; franquia → 403', async () => {
-      await expect(controller.rollupStatus(matriz, undefined)).resolves.toEqual({ success: true, data: { dias: 10 } });
+      await expect(controller.rollupStatus(matriz, undefined)).resolves.toEqual({ success: true, data: { dias: 10, backfillEmAndamento: false } });
       await expect(controller.rollupStatus(franquia, undefined)).rejects.toThrow('Matriz');
     });
 
@@ -138,10 +144,14 @@ describe('AnalyticsController', () => {
       await expect(controller.rollupReconciliacao({ role: Role.DRIVER, tenantId: null }, undefined)).rejects.toThrow();
     });
 
-    it('rollup/backfill: Matriz → 200; franquia → 403; data inválida → 400', async () => {
-      await expect(controller.rollupBackfill(matriz, {})).resolves.toEqual({ success: true, data: { dias: 5, primeiro: '2026-01-01', ultimo: '2026-01-05' } });
+    it('rollup/backfill: Matriz → 202 (job enfileirado); franquia → 403; data inválida → 400', async () => {
+      await expect(controller.rollupBackfill(matriz, {})).resolves.toEqual({ success: true, data: { enfileirado: true, jobId: 'analytics-rollup-backfill' } });
+      expect(mockRollupScheduler.enfileirarBackfill).toHaveBeenCalled();
       await expect(controller.rollupBackfill(franquia, {})).rejects.toThrow('Matriz');
       await expect(controller.rollupBackfill(matriz, { desde: 'ontem' })).rejects.toThrow('AAAA-MM-DD');
+      // formato ok mas data de calendário impossível → 400 (antes ia como ::date pro Postgres = 500)
+      await expect(controller.rollupBackfill(matriz, { ate: '2026-13-99' })).rejects.toThrow('inválida');
+      await expect(controller.rollupBackfill(matriz, { desde: '2026-05-01', ate: '2026-04-01' })).rejects.toThrow('depois de ate');
     });
   });
 });
