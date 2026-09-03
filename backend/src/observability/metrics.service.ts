@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Counter, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
+import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
 
 // P9 (hardening) — auditoria encontrou zero observabilidade. Métricas no
 // formato Prometheus (padrão de mercado, sem depender de nenhum serviço
@@ -38,6 +38,47 @@ export class MetricsService {
     labelNames: ['gateway'] as const,
     registers: [this.registry],
   });
+
+  // ── Gate 12.1 — observabilidade de Analytics ────────────────────────
+  readonly analyticsReplicaLagSeconds = new Gauge({
+    name: 'techdriver_analytics_replica_lag_seconds',
+    help: 'Lag de replicação da réplica de leitura de Analytics (0 = sem réplica)',
+    registers: [this.registry],
+  });
+  readonly analyticsSnapshotAgeSeconds = new Gauge({
+    name: 'techdriver_analytics_snapshot_age_seconds',
+    help: 'Idade do analytics_live_snapshot mais antigo (segundos desde o último refresh)',
+    registers: [this.registry],
+  });
+  readonly analyticsReconciliacaoOk = new Gauge({
+    name: 'techdriver_analytics_reconciliacao_ok',
+    help: '1 = última reconciliação forense do rollup passou (0 divergência); 0 = falhou',
+    registers: [this.registry],
+  });
+  readonly analyticsSnapshotRefreshTotal = new Counter({
+    name: 'techdriver_analytics_snapshot_refresh_total',
+    help: 'Refreshes de snapshot de Analytics, por tipo/resultado',
+    labelNames: ['tipo', 'resultado'] as const,
+    registers: [this.registry],
+  });
+  readonly analyticsCacheOpsTotal = new Counter({
+    name: 'techdriver_analytics_cache_ops_total',
+    help: 'Operações do cache de Analytics (hit/miss/fallback/error)',
+    labelNames: ['op'] as const,
+    registers: [this.registry],
+  });
+
+  recordAnalyticsHealth(v: { replicaLagSeconds: number | null; snapshotAgeSeconds: number | null; reconciliacaoOk: boolean | null }): void {
+    if (v.replicaLagSeconds != null) this.analyticsReplicaLagSeconds.set(v.replicaLagSeconds);
+    if (v.snapshotAgeSeconds != null) this.analyticsSnapshotAgeSeconds.set(v.snapshotAgeSeconds);
+    if (v.reconciliacaoOk != null) this.analyticsReconciliacaoOk.set(v.reconciliacaoOk ? 1 : 0);
+  }
+  recordAnalyticsSnapshotRefresh(tipo: 'live' | 'consolidado' | 'controladoria', resultado: 'sucesso' | 'falha'): void {
+    this.analyticsSnapshotRefreshTotal.inc({ tipo, resultado });
+  }
+  recordAnalyticsCacheOp(op: 'hit' | 'miss' | 'fallback' | 'error'): void {
+    this.analyticsCacheOpsTotal.inc({ op });
+  }
 
   constructor() {
     // Métricas padrão de processo Node (heap, event loop lag, GC) — de graça, via prom-client.

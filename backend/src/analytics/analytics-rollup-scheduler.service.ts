@@ -3,6 +3,11 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { ANALYTICS_ROLLUP_QUEUE } from '../queue/queue.module';
 import { AnalyticsRollupService } from './analytics-rollup.service';
+import { AnalyticsLiveSnapshotService } from './analytics-live-snapshot.service';
+import { ControladoriaSnapshotService } from '../controladoria/controladoria-snapshot.service';
+import { AnalyticsCacheService } from './analytics-cache.service';
+import { ReadReplicaService } from '../common/database/read-replica.service';
+import { MetricsService } from '../observability/metrics.service';
 import { captureException } from '../common/observability/sentry';
 
 // Gate 11 — agendamento do rollup diário. Mesmo padrão de RoyaltiesScheduler:
@@ -17,12 +22,30 @@ export class AnalyticsRollupSchedulerService implements OnModuleInit {
   private readonly logger = new Logger('AnalyticsRollupScheduler');
   static readonly JOB_ID = 'analytics-rollup-daily';
   static readonly BACKFILL_JOB_ID = 'analytics-rollup-backfill';
+  static readonly LIVE_SNAPSHOT_JOB_ID = 'analytics-live-snapshot';
+  static readonly CTB_SNAPSHOT_JOB_ID = 'analytics-controladoria-snapshot';
   static readonly CRON_00_30 = '30 0 * * *';
+  static readonly EVERY_30S = '*/30 * * * * *';
+  static readonly EVERY_5M = '*/5 * * * *';
 
   constructor(
     @InjectQueue(ANALYTICS_ROLLUP_QUEUE) private readonly queue: Queue,
     private readonly rollup: AnalyticsRollupService,
+    private readonly liveSnapshot: AnalyticsLiveSnapshotService,
+    private readonly ctbSnapshot: ControladoriaSnapshotService,
+    private readonly cache: AnalyticsCacheService,
+    private readonly replica: ReadReplicaService,
+    private readonly metrics: MetricsService,
   ) {}
+
+  async snapshotsStatus() {
+    const [live, ctb, lag] = await Promise.all([
+      this.liveSnapshot.status(),
+      this.ctbSnapshot.status(),
+      this.replica.replicaLagSeconds(),
+    ]);
+    return { live, controladoria: ctb, replica: { enabled: this.replica.enabled, lagSeconds: lag }, cache: this.cache.status() };
+  }
 
   async onModuleInit(): Promise<void> {
     await this.queue.add(
@@ -30,7 +53,57 @@ export class AnalyticsRollupSchedulerService implements OnModuleInit {
       {},
       { jobId: AnalyticsRollupSchedulerService.JOB_ID, repeat: { pattern: AnalyticsRollupSchedulerService.CRON_00_30 } },
     );
-    this.logger.log('Job repetível do rollup de Analytics registrado (00:30 diário, coordenado via Redis).');
+    // Gate 12.1 — snapshots que tiram cálculo do caminho quente dos dashboards.
+    await this.queue.add(
+      'live-snapshot', {},
+      { jobId: AnalyticsRollupSchedulerService.LIVE_SNAPSHOT_JOB_ID, repeat: { pattern: AnalyticsRollupSchedulerService.EVERY_30S }, removeOnComplete: true, removeOnFail: 20 },
+    );
+    await this.queue.add(
+      'controladoria-snapshot', {},
+      { jobId: AnalyticsRollupSchedulerService.CTB_SNAPSHOT_JOB_ID, repeat: { pattern: AnalyticsRollupSchedulerService.EVERY_5M }, removeOnComplete: true, removeOnFail: 20 },
+    );
+    this.logger.log('Jobs repetíveis de Analytics registrados (rollup 00:30 · live-snapshot 30s · controladoria-snapshot 5min).');
+    // primeiro refresh imediato (não esperar 30s pós-deploy com dashboards frios)
+    void this.runLiveSnapshot().catch((e) => this.logger.warn(`primeiro live-snapshot falhou: ${e?.message}`));
+  }
+
+  async runLiveSnapshot(): Promise<void> {
+    let live: { tenants: number; ms: number } | null = null;
+    let cons: { linhas: number; ms: number } | null = null;
+    try {
+      [live, cons] = await Promise.all([this.liveSnapshot.refresh(), this.rollup.consolidar()]);
+      this.metrics.recordAnalyticsSnapshotRefresh('live', 'sucesso');
+      this.metrics.recordAnalyticsSnapshotRefresh('consolidado', 'sucesso');
+    } catch (e: any) {
+      this.metrics.recordAnalyticsSnapshotRefresh('live', 'falha');
+      this.logger.error(`live-snapshot/consolidado falhou: ${e?.message}`);
+      throw e;
+    } finally {
+      // NÃO bumpa a versão do cache aqui: os dados "de hoje" mudam a cada 30s
+      // mas o TTL de 45s já limita a defasagem, e invalidar tudo a cada 30s
+      // faria toda janela de dashboard sofrer cold-miss. A versão só muda
+      // quando o HISTÓRICO muda (cron diário / backfill).
+      await this.pushHealthMetrics();
+    }
+    if (live && live.ms > 3000) this.logger.warn(`live-snapshot lento: ${live.ms}ms para ${live.tenants} tenants`);
+    if (cons && cons.ms > 5000) this.logger.warn(`hist-consolidado lento: ${cons.ms}ms para ${cons.linhas} linhas`);
+  }
+
+  private async pushHealthMetrics(): Promise<void> {
+    try {
+      const [lag, snap] = await Promise.all([this.replica.replicaLagSeconds(), this.liveSnapshot.status()]);
+      this.metrics.recordAnalyticsHealth({
+        replicaLagSeconds: lag ?? 0,
+        snapshotAgeSeconds: snap.segsDesdeUpdate,
+        reconciliacaoOk: null,
+      });
+    } catch { /* observabilidade nunca derruba o job */ }
+  }
+
+  async runControladoriaSnapshot(): Promise<void> {
+    await this.ctbSnapshot.sincronizarFechados();
+    const r = await this.ctbSnapshot.materializarCorrente();
+    if (r.ms > 20000) this.logger.warn(`controladoria-snapshot lento: ${r.ms}ms para ${r.escopos} escopos`);
   }
 
   /**
@@ -64,7 +137,10 @@ export class AnalyticsRollupSchedulerService implements OnModuleInit {
   async runBackfill(opts: { desde?: string; ate?: string }): Promise<void> {
     const r = await this.rollup.backfill(opts);
     this.logger.log(`Backfill de Analytics concluído: ${r.dias} dias (${r.primeiro} → ${r.ultimo}).`);
+    await this.rollup.consolidar(); // o histórico mudou → reconsolida agora
+    this.cache.bumpVersion();
     const rec = await this.rollup.reconciliar();
+    this.metrics.recordAnalyticsHealth({ replicaLagSeconds: null, snapshotAgeSeconds: null, reconciliacaoOk: rec.ok });
     if (!rec.ok) {
       const msg = `RECONCILIAÇÃO PÓS-BACKFILL DE ANALYTICS FALHOU: ${JSON.stringify(rec.divergencias)}`;
       this.logger.error(msg);
@@ -74,7 +150,10 @@ export class AnalyticsRollupSchedulerService implements OnModuleInit {
 
   async runDaily(): Promise<void> {
     await this.rollup.recomputarRecentes();
+    await this.rollup.consolidar();
+    this.cache.bumpVersion();
     const rec = await this.rollup.reconciliar();
+    this.metrics.recordAnalyticsHealth({ replicaLagSeconds: null, snapshotAgeSeconds: null, reconciliacaoOk: rec.ok });
     if (!rec.ok) {
       const msg = `RECONCILIAÇÃO DO ROLLUP DE ANALYTICS FALHOU: ${JSON.stringify(rec.divergencias)}`;
       this.logger.error(msg);

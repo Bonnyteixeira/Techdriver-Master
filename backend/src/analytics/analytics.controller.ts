@@ -8,6 +8,7 @@ import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsRollupService } from './analytics-rollup.service';
 import { AnalyticsRollupSchedulerService } from './analytics-rollup-scheduler.service';
+import { AnalyticsCacheService } from './analytics-cache.service';
 
 interface AuthUser {
   role: Role;
@@ -36,7 +37,15 @@ export class AnalyticsController {
     private readonly analyticsService: AnalyticsService,
     private readonly rollup: AnalyticsRollupService,
     private readonly rollupScheduler: AnalyticsRollupSchedulerService,
+    private readonly cache: AnalyticsCacheService,
   ) {}
+
+  // Gate 12.1 (FASE 5) — cache de leitura isolado por escopo já resolvido.
+  // A chave carrega o tenantId/rede resolvido do JWT (nunca do cliente), então
+  // resposta de um tenant jamais serve outro.
+  private cacheKey(method: string, s: { tenantId?: string; isMaster: boolean }): string {
+    return this.cache.buildKey({ tenantId: s.tenantId, isMaster: s.isMaster, method });
+  }
 
   private scope(user: AuthUser, queryTenantId?: string): { tenantId?: string; isMaster: boolean } {
     const isAdmin = ADMIN_ROLES.includes(user.role);
@@ -57,32 +66,32 @@ export class AnalyticsController {
   @Get('executivo')
   @ApiQuery({ name: 'tenantId', required: false })
   async executivo(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
-    const { tenantId, isMaster } = this.scope(user, queryTenantId);
-    const data = await this.analyticsService.getExecutivo(tenantId, isMaster);
+    const s = this.scope(user, queryTenantId);
+    const data = await this.cache.wrap(this.cacheKey('executivo', s), () => this.analyticsService.getExecutivo(s.tenantId, s.isMaster));
     return { success: true, data };
   }
 
   @Get('operacional')
   @ApiQuery({ name: 'tenantId', required: false })
   async operacional(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
-    const { tenantId } = this.scope(user, queryTenantId);
-    const data = await this.analyticsService.getOperacional(tenantId);
+    const s = this.scope(user, queryTenantId);
+    const data = await this.cache.wrap(this.cacheKey('operacional', s), () => this.analyticsService.getOperacional(s.tenantId));
     return { success: true, data };
   }
 
   @Get('financeiro')
   @ApiQuery({ name: 'tenantId', required: false })
   async financeiro(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
-    const { tenantId, isMaster } = this.scope(user, queryTenantId);
-    const data = await this.analyticsService.getFinanceiroReal(tenantId, isMaster);
+    const s = this.scope(user, queryTenantId);
+    const data = await this.cache.wrap(this.cacheKey('financeiro', s), () => this.analyticsService.getFinanceiroReal(s.tenantId, s.isMaster));
     return { success: true, data };
   }
 
   @Get('corridas')
   @ApiQuery({ name: 'tenantId', required: false })
   async corridas(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
-    const { tenantId } = this.scope(user, queryTenantId);
-    const data = await this.analyticsService.getCorridasReal(tenantId);
+    const s = this.scope(user, queryTenantId);
+    const data = await this.cache.wrap(this.cacheKey('corridas', s), () => this.analyticsService.getCorridasReal(s.tenantId));
     return { success: true, data };
   }
 
@@ -115,13 +124,15 @@ export class AnalyticsController {
   @Get('franquias')
   async franquias(@CurrentUser() user: AuthUser) {
     this.assertMatriz(user);
-    return { success: true, data: await this.analyticsService.getFranquias() };
+    const data = await this.cache.wrap(this.cacheKey('franquias', { isMaster: true }), () => this.analyticsService.getFranquias());
+    return { success: true, data };
   }
 
   @Get('comparativos')
   async comparativos(@CurrentUser() user: AuthUser) {
     this.assertMatriz(user);
-    return { success: true, data: await this.analyticsService.getComparativos() };
+    const data = await this.cache.wrap(this.cacheKey('comparativos', { isMaster: true }), () => this.analyticsService.getComparativos());
+    return { success: true, data };
   }
 
   /* ══════════════════ Gate 11 — Rollup Engine (só Matriz) ══════════════════ */
@@ -130,6 +141,25 @@ export class AnalyticsController {
     if (!MASTER_ROLES.includes(user.role)) {
       throw new ForbiddenException('Operação de rollup restrita a papéis de Matriz');
     }
+  }
+
+  // Gate 12.1 — força o refresh dos snapshots (live + controladoria) agora.
+  // Uso: operacional (pós-import de dados) e nos harnesses de auditoria. O
+  // caminho normal é o job (30s / 5min).
+  @Post('rollup/refresh-snapshots')
+  @HttpCode(200)
+  async refreshSnapshots(@CurrentUser() user: AuthUser) {
+    this.assertMaster(user);
+    await this.rollupScheduler.runLiveSnapshot();
+    await this.rollupScheduler.runControladoriaSnapshot();
+    return { success: true, data: { refreshed: true } };
+  }
+
+  // Observabilidade dos snapshots + lag da réplica (Gate 12.1).
+  @Get('rollup/snapshots-status')
+  async snapshotsStatus(@CurrentUser() user: AuthUser) {
+    this.assertMaster(user);
+    return { success: true, data: await this.rollupScheduler.snapshotsStatus() };
   }
 
   // Status de materialização — quantos dias já estão no rollup (observabilidade).

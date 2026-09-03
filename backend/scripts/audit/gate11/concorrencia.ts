@@ -23,7 +23,7 @@ async function main() {
   const dia = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
 
   // instancia o service direto (mesma conexão do harness)
-  const svc = new AnalyticsRollupService({ manager: db } as never);
+  const svc = new AnalyticsRollupService({ manager: db } as never, { query: (s: string, p?: unknown[]) => db.query(s, p) } as never);
 
   const mot = randomUUID(), pax = randomUUID();
   const inserirCorrida = async (status: string, valor: number) => {

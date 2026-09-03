@@ -148,5 +148,5 @@ export async function preLimparGate(db: any) {
   await db.query(`SET statement_timeout='0'`).catch(() => {});
   const ids = (await db.query(`SELECT id FROM tenants WHERE slug LIKE 'g11%'`).catch(() => [])).map((r: any) => r.id);
   if (ids.length) await limpar(db, ids);
-  await db.query(`DELETE FROM users WHERE email LIKE 'g11%' OR email LIKE 'g115%'`).catch(() => {});
+  await db.query(`DELETE FROM users WHERE email LIKE 'g11%' OR email LIKE 'g115%' OR email LIKE 'g121%' OR email LIKE 'g12%'`).catch(() => {});
 }

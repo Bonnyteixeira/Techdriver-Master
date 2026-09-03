@@ -103,6 +103,11 @@ import { QueueModule } from './queue/queue.module';
         username: cfg.get('APP_DB_USERNAME') || cfg.get('DB_USERNAME', 'techdriver'),
         password: cfg.get('APP_DB_PASSWORD') || cfg.get('DB_PASSWORD', 'techdriver_password'),
         database: cfg.get('DB_NAME', 'techdriver_db'),
+        // Gate 12.1 (FASE 6): a separação leitura/escrita NÃO usa o `replication`
+        // do TypeORM (que hijack-aria TODO repo.find, incluindo auth read-after-
+        // write → inconsistência sob replica lag). Em vez disso, SÓ as leituras
+        // de Analytics passam pelo ReadReplicaService, que tem seu próprio pool
+        // dedicado à réplica (DB_REPLICA_HOST). Auth e o resto: sempre primary.
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
         migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
         synchronize: false,

@@ -25,5 +25,13 @@ export class AnalyticsRollupProcessor extends WorkerHost {
       await this.scheduler.runBackfill(job.data ?? {});
       return;
     }
+    if (job.name === 'live-snapshot') {
+      await this.scheduler.runLiveSnapshot();
+      return;
+    }
+    if (job.name === 'controladoria-snapshot') {
+      await this.scheduler.runControladoriaSnapshot();
+      return;
+    }
   }
 }

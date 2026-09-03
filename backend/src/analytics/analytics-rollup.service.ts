@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AnalyticsRollupDiario } from './entities/analytics-rollup-diario.entity';
+import { ReadReplicaService } from '../common/database/read-replica.service';
 
 // Gate 11 — Analytics Rollup Engine.
 //
@@ -33,6 +34,11 @@ export interface HistoricoAgg {
   receitaPorDia: { dia: string; valor: number }[];
   corridasPorDia: { dia: string; total: number }[];
   receitaPorMes: { mes: string; valor: number }[];
+  // Gate 12.1 — mês corrente (dias fechados) e por-dia-da-semana já vêm na
+  // mesma linha do consolidado; getExecutivo/getCorridasReal não fazem mais
+  // uma 2ª/3ª leitura só pra isso.
+  mesTotal: number; mesFinalizadas: number; mesCanceladas: number;
+  porDiaSemana: Record<number, number>;
 }
 
 const CORRIDA_DIA_FILTRO = `created_at >= $1::date AND created_at < ($1::date + INTERVAL '1 day')`;
@@ -44,10 +50,20 @@ export class AnalyticsRollupService {
   constructor(
     @InjectRepository(AnalyticsRollupDiario)
     private readonly repo: Repository<AnalyticsRollupDiario>,
+    private readonly replica: ReadReplicaService,
   ) {}
 
   private get db() {
     return this.repo.manager;
+  }
+
+  // Gate 12.1 (FASE 6) — o caminho de LEITURA dos dashboards (somaHistorico,
+  // porFranquia, porDiaSemana, contarMesAteOntem) roteia para a réplica de
+  // Analytics quando DB_REPLICA_HOST está setado; sem réplica, cai no master.
+  // reconciliar()/primeiroDia()/status() continuam no MASTER (consistência —
+  // rodam logo após uma escrita do cron).
+  private get read() {
+    return this.replica;
   }
 
   /** Recomputa o rollup de UM dia. `tenantId` omitido = todos os tenants com movimento no dia. */
@@ -239,16 +255,53 @@ export class AnalyticsRollupService {
     return { ok: divergencias.length === 0, divergencias };
   }
 
+  private histZero(): HistoricoAgg {
+    return {
+      total: 0, finalizadas: 0, canceladas: 0, aceitas: 0, comMotorista: 0,
+      receitaBruta: 0, receitaLiquida: 0, esperaSoma: 0, esperaCount: 0,
+      embarqueSoma: 0, embarqueCount: 0, viagemSoma: 0, viagemCount: 0,
+      porStatus: {}, porHora: {}, porFormaPagamento: {}, porMetodoCorrida: {},
+      cancelamentoMotivos: {}, receitaPorDia: [], corridasPorDia: [], receitaPorMes: [],
+      mesTotal: 0, mesFinalizadas: 0, mesCanceladas: 0, porDiaSemana: {},
+    };
+  }
+
   /**
-   * Lê o rollup e devolve os agregados consolidados para os endpoints.
-   * `desde` limita a janela (undefined = todo o histórico presente no rollup).
+   * Gate 12.1 (FASE 2) — 1 leitura: a linha consolidada do tenant (ou a de
+   * REDE, sentinela UUID-zero). Sem `desde` → cai no cálculo direto (uso raro,
+   * fora do hot path). O consolidado é recomputado pelo job de snapshot.
    */
   async somaHistorico(tenantId: string | undefined, desde?: string): Promise<HistoricoAgg> {
+    if (desde) return this.somaHistoricoDireto(tenantId, desde);
+    const tid = tenantId ?? '00000000-0000-0000-0000-000000000000';
+    const [row] = await this.read.query(
+      `SELECT * FROM analytics_hist_consolidado WHERE tenant_id = $1`, [tid]);
+    if (!row) return this.histZero();
+    return {
+      total: Number(row.total), finalizadas: Number(row.finalizadas), canceladas: Number(row.canceladas),
+      aceitas: Number(row.aceitas), comMotorista: Number(row.com_motorista),
+      receitaBruta: Number(row.receita_bruta), receitaLiquida: Number(row.receita_liquida),
+      esperaSoma: Number(row.espera_soma_min), esperaCount: Number(row.espera_count),
+      embarqueSoma: Number(row.embarque_soma_min), embarqueCount: Number(row.embarque_count),
+      viagemSoma: Number(row.viagem_soma_min), viagemCount: Number(row.viagem_count),
+      porStatus: row.por_status ?? {}, porHora: row.por_hora ?? {},
+      porFormaPagamento: row.por_forma_pagamento ?? {}, porMetodoCorrida: row.por_metodo_corrida ?? {},
+      cancelamentoMotivos: row.cancelamento_motivos ?? {},
+      receitaPorDia: row.receita_por_dia ?? [], corridasPorDia: row.corridas_por_dia ?? [],
+      receitaPorMes: row.receita_por_mes ?? [],
+      mesTotal: Number(row.mes_total ?? 0), mesFinalizadas: Number(row.mes_finalizadas ?? 0), mesCanceladas: Number(row.mes_canceladas ?? 0),
+      porDiaSemana: Object.fromEntries(Object.entries(row.por_dia_semana ?? {}).map(([k, v]) => [Number(k), Number(v)])),
+    };
+  }
+
+  /** Cálculo direto do rollup (referência de reconciliação + caso `desde`). */
+  async somaHistoricoDireto(tenantId: string | undefined, desde?: string): Promise<HistoricoAgg> {
     const hoje = this.diaOffset(0);
     const cond = `dia < $2::date AND ($1::uuid IS NULL OR tenant_id = $1)` + (desde ? ` AND dia >= $3::date` : '');
     const params: unknown[] = desde ? [tenantId ?? null, hoje, desde] : [tenantId ?? null, hoje];
 
-    const [esc] = await this.db.query(
+    const q = this.read; // FASE 6 — leitura de dashboard vai para a réplica
+    const [esc] = await q.query(
       `SELECT
          COALESCE(SUM(corridas_total),0)::bigint total, COALESCE(SUM(corridas_finalizadas),0)::bigint fin,
          COALESCE(SUM(corridas_canceladas),0)::bigint can, COALESCE(SUM(corridas_aceitas),0)::bigint aceitas,
@@ -260,13 +313,13 @@ export class AnalyticsRollupService {
        FROM analytics_rollup_diario WHERE ${cond}`, params);
 
     const somaJson = async (col: string) => {
-      const rows = await this.db.query(
+      const rows = await q.query(
         `SELECT key k, SUM((value)::numeric) v
          FROM analytics_rollup_diario r, jsonb_each_text(r.${col})
          WHERE ${cond} GROUP BY key`, params);
       return Object.fromEntries(rows.map((x: any) => [x.k, Number(x.v)])) as Record<string, number>;
     };
-    const porHoraRows = await this.db.query(
+    const porHoraRows = await q.query(
       `SELECT key h, SUM((value->>'total')::int) t, SUM((value->>'aceitas')::int) a
        FROM analytics_rollup_diario r, jsonb_each(r.por_hora)
        WHERE ${cond} GROUP BY key`, params);
@@ -274,19 +327,26 @@ export class AnalyticsRollupService {
     for (const x of porHoraRows) porHora[x.h] = { total: Number(x.t), aceitas: Number(x.a) };
 
     // séries por dia (últimos 14) e por mês (últimos 7) — direto do rollup
-    const receitaPorDia = await this.db.query(
+    const receitaPorDia = await q.query(
       `SELECT to_char(dia,'DD/MM') d, SUM(receita_bruta) v FROM analytics_rollup_diario
        WHERE dia < $2::date AND dia >= $2::date - 14 AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY dia ORDER BY dia`,
       [tenantId ?? null, hoje]);
-    const corridasPorDia = await this.db.query(
+    const corridasPorDia = await q.query(
       `SELECT to_char(dia,'DD/MM') d, SUM(corridas_total) v FROM analytics_rollup_diario
        WHERE dia < $2::date AND dia >= $2::date - 14 AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY dia ORDER BY dia`,
       [tenantId ?? null, hoje]);
-    const receitaPorMes = await this.db.query(
+    const receitaPorMes = await q.query(
       `SELECT to_char(date_trunc('month', dia),'Mon/YY') m, SUM(receita_bruta) v FROM analytics_rollup_diario
        WHERE dia < $2::date AND dia >= $2::date - INTERVAL '7 months' AND ($1::uuid IS NULL OR tenant_id = $1)
        GROUP BY date_trunc('month', dia) ORDER BY date_trunc('month', dia) DESC LIMIT 6`,
       [tenantId ?? null, hoje]);
+    const [mes] = await q.query(
+      `SELECT COALESCE(SUM(corridas_total),0)::bigint t, COALESCE(SUM(corridas_finalizadas),0)::bigint f, COALESCE(SUM(corridas_canceladas),0)::bigint c
+       FROM analytics_rollup_diario WHERE dia >= date_trunc('month',$2::date)::date AND dia < $2::date AND ($1::uuid IS NULL OR tenant_id = $1)`,
+      [tenantId ?? null, hoje]);
+    const dowRows = await q.query(
+      `SELECT EXTRACT(DOW FROM dia)::int dow, COALESCE(SUM(corridas_total),0)::bigint n FROM analytics_rollup_diario
+       WHERE dia < $2::date AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`, [tenantId ?? null, hoje]);
 
     return {
       total: Number(esc.total), finalizadas: Number(esc.fin), canceladas: Number(esc.can),
@@ -303,30 +363,159 @@ export class AnalyticsRollupService {
       receitaPorDia: receitaPorDia.map((x: any) => ({ dia: x.d, valor: Number(x.v) })),
       corridasPorDia: corridasPorDia.map((x: any) => ({ dia: x.d, total: Number(x.v) })),
       receitaPorMes: receitaPorMes.map((x: any) => ({ mes: x.m, valor: Number(x.v) })),
+      mesTotal: Number(mes?.t ?? 0), mesFinalizadas: Number(mes?.f ?? 0), mesCanceladas: Number(mes?.c ?? 0),
+      porDiaSemana: Object.fromEntries(dowRows.map((r: any) => [Number(r.dow), Number(r.n)])),
     };
   }
 
-  /** Contagem de corridas no mês corrente (dias fechados no rollup) — o endpoint soma "hoje" por cima. */
+  /** Gate 12.1 — do consolidado (colunas mes_*). "Hoje" o endpoint soma por cima. */
   async contarMesAteOntem(tenantId?: string): Promise<{ total: number; finalizadas: number; canceladas: number }> {
-    const hoje = this.diaOffset(0);
-    const [r] = await this.db.query(
-      `SELECT COALESCE(SUM(corridas_total),0)::bigint total,
-              COALESCE(SUM(corridas_finalizadas),0)::bigint fin,
-              COALESCE(SUM(corridas_canceladas),0)::bigint can
-       FROM analytics_rollup_diario
-       WHERE dia >= date_trunc('month', $2::date)::date AND dia < $2::date AND ($1::uuid IS NULL OR tenant_id = $1)`,
-      [tenantId ?? null, hoje]);
-    return { total: Number(r?.total ?? 0), finalizadas: Number(r?.fin ?? 0), canceladas: Number(r?.can ?? 0) };
+    const tid = tenantId ?? '00000000-0000-0000-0000-000000000000';
+    const [r] = await this.read.query(
+      `SELECT mes_total, mes_finalizadas, mes_canceladas FROM analytics_hist_consolidado WHERE tenant_id = $1`, [tid]);
+    return { total: Number(r?.mes_total ?? 0), finalizadas: Number(r?.mes_finalizadas ?? 0), canceladas: Number(r?.mes_canceladas ?? 0) };
   }
 
-  /** Corridas por dia da semana (0=Dom … 6=Sáb), do rollup (dias fechados). */
+  /** Gate 12.1 — do consolidado (jsonb por_dia_semana). */
   async porDiaSemana(tenantId?: string): Promise<Record<number, number>> {
+    const tid = tenantId ?? '00000000-0000-0000-0000-000000000000';
+    const [r] = await this.read.query(
+      `SELECT por_dia_semana FROM analytics_hist_consolidado WHERE tenant_id = $1`, [tid]);
+    const j = r?.por_dia_semana ?? {};
+    return Object.fromEntries(Object.entries(j).map(([k, v]) => [Number(k), Number(v)]));
+  }
+
+  /**
+   * Gate 12.1 — recomputa analytics_hist_consolidado (1 linha/tenant + REDE).
+   * GROUP BY sobre o rollup, uma passada. Alvo do job de snapshot.
+   */
+  async consolidar(): Promise<{ linhas: number; ms: number }> {
+    const t0 = Date.now();
     const hoje = this.diaOffset(0);
-    const rows = await this.db.query(
-      `SELECT EXTRACT(DOW FROM dia)::int dow, COALESCE(SUM(corridas_total),0)::bigint n
-       FROM analytics_rollup_diario WHERE dia < $2::date AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
-      [tenantId ?? null, hoje]);
-    return Object.fromEntries(rows.map((r: any) => [Number(r.dow), Number(r.n)]));
+    // por tenant + linha de REDE (GROUPING SETS) — escalares, jsonb, séries, mês, DOW
+    await this.db.query(
+      `INSERT INTO analytics_hist_consolidado (
+         tenant_id, total, finalizadas, canceladas, aceitas, com_motorista,
+         receita_bruta, receita_liquida, espera_soma_min, espera_count,
+         embarque_soma_min, embarque_count, viagem_soma_min, viagem_count,
+         por_status, por_hora, por_forma_pagamento, por_metodo_corrida, cancelamento_motivos,
+         por_dia_semana, receita_por_dia, corridas_por_dia, receita_por_mes,
+         mes_total, mes_finalizadas, mes_canceladas, updated_at)
+       WITH base AS (
+         SELECT * FROM analytics_rollup_diario WHERE dia < $1::date
+       ),
+       esc AS (
+         SELECT COALESCE(tenant_id, '00000000-0000-0000-0000-000000000000'::uuid) tid,
+           SUM(corridas_total)::bigint total, SUM(corridas_finalizadas)::bigint fin,
+           SUM(corridas_canceladas)::bigint can, SUM(corridas_aceitas)::bigint aceitas,
+           SUM(corridas_com_motorista)::bigint com_mot,
+           SUM(receita_bruta) rb, SUM(receita_liquida) rl,
+           SUM(espera_soma_min) es, SUM(espera_count)::bigint ec,
+           SUM(embarque_soma_min) ems, SUM(embarque_count)::bigint emc,
+           SUM(viagem_soma_min) vs, SUM(viagem_count)::bigint vc,
+           SUM(corridas_total) FILTER (WHERE dia >= date_trunc('month',$1::date)::date)::bigint mt,
+           SUM(corridas_finalizadas) FILTER (WHERE dia >= date_trunc('month',$1::date)::date)::bigint mf,
+           SUM(corridas_canceladas) FILTER (WHERE dia >= date_trunc('month',$1::date)::date)::bigint mc
+         FROM base GROUP BY GROUPING SETS ((tenant_id), ())
+       ),
+       js AS (
+         SELECT tid, jsonb_object_agg(k, v) j FROM (
+           SELECT COALESCE(tenant_id,'00000000-0000-0000-0000-000000000000'::uuid) tid, key k, SUM(value::numeric) v
+           FROM base r, jsonb_each_text(r.por_status) GROUP BY GROUPING SETS ((tenant_id, key),(key))
+         ) x GROUP BY tid
+       ),
+       jfp AS (
+         SELECT tid, jsonb_object_agg(k, v) j FROM (
+           SELECT COALESCE(tenant_id,'00000000-0000-0000-0000-000000000000'::uuid) tid, key k, SUM(value::numeric) v
+           FROM base r, jsonb_each_text(r.por_forma_pagamento) GROUP BY GROUPING SETS ((tenant_id, key),(key))
+         ) x GROUP BY tid
+       ),
+       jmc AS (
+         SELECT tid, jsonb_object_agg(k, v) j FROM (
+           SELECT COALESCE(tenant_id,'00000000-0000-0000-0000-000000000000'::uuid) tid, key k, SUM(value::numeric) v
+           FROM base r, jsonb_each_text(r.por_metodo_corrida) GROUP BY GROUPING SETS ((tenant_id, key),(key))
+         ) x GROUP BY tid
+       ),
+       jcm AS (
+         SELECT tid, jsonb_object_agg(k, v) j FROM (
+           SELECT COALESCE(tenant_id,'00000000-0000-0000-0000-000000000000'::uuid) tid, key k, SUM(value::numeric) v
+           FROM base r, jsonb_each_text(r.cancelamento_motivos) GROUP BY GROUPING SETS ((tenant_id, key),(key))
+         ) x GROUP BY tid
+       ),
+       jph AS (
+         SELECT tid, jsonb_object_agg(h, jsonb_build_object('total', t, 'aceitas', a)) j FROM (
+           SELECT COALESCE(tenant_id,'00000000-0000-0000-0000-000000000000'::uuid) tid, key h,
+             SUM((value->>'total')::int) t, SUM((value->>'aceitas')::int) a
+           FROM base r, jsonb_each(r.por_hora) GROUP BY GROUPING SETS ((tenant_id, key),(key))
+         ) x GROUP BY tid
+       ),
+       jdow AS (
+         SELECT tid, jsonb_object_agg(dow::text, n) j FROM (
+           SELECT COALESCE(tenant_id,'00000000-0000-0000-0000-000000000000'::uuid) tid,
+             EXTRACT(DOW FROM dia)::int dow, SUM(corridas_total)::bigint n
+           FROM base GROUP BY GROUPING SETS ((tenant_id, EXTRACT(DOW FROM dia)),(EXTRACT(DOW FROM dia)))
+         ) x GROUP BY tid
+       ),
+       srd AS (
+         SELECT tid, jsonb_agg(jsonb_build_object('dia', d, 'valor', v) ORDER BY ord) j FROM (
+           SELECT COALESCE(tenant_id,'00000000-0000-0000-0000-000000000000'::uuid) tid,
+             to_char(dia,'DD/MM') d, dia ord, SUM(receita_bruta) v
+           FROM base WHERE dia >= $1::date - 14
+           GROUP BY GROUPING SETS ((tenant_id, dia),(dia))
+         ) x GROUP BY tid
+       ),
+       scd AS (
+         SELECT tid, jsonb_agg(jsonb_build_object('dia', d, 'total', v) ORDER BY ord) j FROM (
+           SELECT COALESCE(tenant_id,'00000000-0000-0000-0000-000000000000'::uuid) tid,
+             to_char(dia,'DD/MM') d, dia ord, SUM(corridas_total) v
+           FROM base WHERE dia >= $1::date - 14
+           GROUP BY GROUPING SETS ((tenant_id, dia),(dia))
+         ) x GROUP BY tid
+       ),
+       srm AS (
+         SELECT tid, jsonb_agg(jsonb_build_object('mes', m, 'valor', v) ORDER BY ord DESC) j FROM (
+           SELECT COALESCE(tenant_id,'00000000-0000-0000-0000-000000000000'::uuid) tid,
+             to_char(date_trunc('month', dia),'Mon/YY') m, date_trunc('month', dia) ord, SUM(receita_bruta) v
+           FROM base WHERE dia >= $1::date - INTERVAL '7 months'
+           GROUP BY GROUPING SETS ((tenant_id, date_trunc('month', dia)),(date_trunc('month', dia)))
+         ) x GROUP BY tid
+       )
+       SELECT esc.tid,
+         COALESCE(esc.total,0), COALESCE(esc.fin,0), COALESCE(esc.can,0), COALESCE(esc.aceitas,0), COALESCE(esc.com_mot,0),
+         COALESCE(esc.rb,0), COALESCE(esc.rl,0), COALESCE(esc.es,0), COALESCE(esc.ec,0),
+         COALESCE(esc.ems,0), COALESCE(esc.emc,0), COALESCE(esc.vs,0), COALESCE(esc.vc,0),
+         COALESCE(js.j,'{}'::jsonb), COALESCE(jph.j,'{}'::jsonb), COALESCE(jfp.j,'{}'::jsonb),
+         COALESCE(jmc.j,'{}'::jsonb), COALESCE(jcm.j,'{}'::jsonb), COALESCE(jdow.j,'{}'::jsonb),
+         COALESCE(srd.j,'[]'::jsonb), COALESCE(scd.j,'[]'::jsonb), COALESCE(srm.j,'[]'::jsonb),
+         COALESCE(esc.mt,0), COALESCE(esc.mf,0), COALESCE(esc.mc,0), now()
+       FROM esc
+       LEFT JOIN js ON js.tid = esc.tid LEFT JOIN jfp ON jfp.tid = esc.tid
+       LEFT JOIN jmc ON jmc.tid = esc.tid LEFT JOIN jcm ON jcm.tid = esc.tid
+       LEFT JOIN jph ON jph.tid = esc.tid LEFT JOIN jdow ON jdow.tid = esc.tid
+       LEFT JOIN srd ON srd.tid = esc.tid LEFT JOIN scd ON scd.tid = esc.tid LEFT JOIN srm ON srm.tid = esc.tid
+       ON CONFLICT (tenant_id) DO UPDATE SET
+         total=EXCLUDED.total, finalizadas=EXCLUDED.finalizadas, canceladas=EXCLUDED.canceladas,
+         aceitas=EXCLUDED.aceitas, com_motorista=EXCLUDED.com_motorista,
+         receita_bruta=EXCLUDED.receita_bruta, receita_liquida=EXCLUDED.receita_liquida,
+         espera_soma_min=EXCLUDED.espera_soma_min, espera_count=EXCLUDED.espera_count,
+         embarque_soma_min=EXCLUDED.embarque_soma_min, embarque_count=EXCLUDED.embarque_count,
+         viagem_soma_min=EXCLUDED.viagem_soma_min, viagem_count=EXCLUDED.viagem_count,
+         por_status=EXCLUDED.por_status, por_hora=EXCLUDED.por_hora,
+         por_forma_pagamento=EXCLUDED.por_forma_pagamento, por_metodo_corrida=EXCLUDED.por_metodo_corrida,
+         cancelamento_motivos=EXCLUDED.cancelamento_motivos, por_dia_semana=EXCLUDED.por_dia_semana,
+         receita_por_dia=EXCLUDED.receita_por_dia, corridas_por_dia=EXCLUDED.corridas_por_dia,
+         receita_por_mes=EXCLUDED.receita_por_mes,
+         mes_total=EXCLUDED.mes_total, mes_finalizadas=EXCLUDED.mes_finalizadas, mes_canceladas=EXCLUDED.mes_canceladas,
+         updated_at=now()`,
+      [hoje],
+    );
+    // limpa consolidados de tenants que sumiram (mantém a linha de REDE)
+    await this.db.query(
+      `DELETE FROM analytics_hist_consolidado
+       WHERE tenant_id <> '00000000-0000-0000-0000-000000000000'
+         AND tenant_id NOT IN (SELECT id FROM tenants)`);
+    const [{ n }] = await this.db.query(`SELECT COUNT(*)::int n FROM analytics_hist_consolidado`);
+    return { linhas: Number(n), ms: Date.now() - t0 };
   }
 
   /**
@@ -334,13 +523,17 @@ export class AnalyticsRollupService {
    * Do rollup (dias fechados); o endpoint soma "hoje" por cima só se precisar.
    */
   async porFranquia(desde?: string): Promise<{ tenantId: string; corridas: number; receitaBruta: number }[]> {
-    const hoje = this.diaOffset(0);
-    const cond = `dia < $1::date` + (desde ? ` AND dia >= $2::date` : '');
-    const params = desde ? [hoje, desde] : [hoje];
-    return this.db.query(
-      `SELECT tenant_id "tenantId", COALESCE(SUM(corridas_total),0)::bigint corridas,
-              COALESCE(SUM(receita_bruta),0) "receitaBruta"
-       FROM analytics_rollup_diario WHERE ${cond} GROUP BY tenant_id`, params);
+    if (desde) {
+      const hoje = this.diaOffset(0);
+      return this.read.query(
+        `SELECT tenant_id "tenantId", COALESCE(SUM(corridas_total),0)::bigint corridas,
+                COALESCE(SUM(receita_bruta),0) "receitaBruta"
+         FROM analytics_rollup_diario WHERE dia < $1::date AND dia >= $2::date GROUP BY tenant_id`, [hoje, desde]);
+    }
+    // Gate 12.1 — do consolidado (1 linha/tenant), sem a linha de REDE.
+    return this.read.query(
+      `SELECT tenant_id "tenantId", total::bigint corridas, receita_bruta "receitaBruta"
+       FROM analytics_hist_consolidado WHERE tenant_id <> '00000000-0000-0000-0000-000000000000'`);
   }
 
   /** Quantos dias já estão materializados (p/ health / observabilidade). */

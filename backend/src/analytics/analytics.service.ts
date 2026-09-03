@@ -6,7 +6,10 @@ import { MotoristasService } from '../motoristas/motoristas.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { ControladoriaAggregationService } from '../controladoria/controladoria-aggregation.service';
+import { ControladoriaSnapshotService } from '../controladoria/controladoria-snapshot.service';
 import { AnalyticsRollupService } from './analytics-rollup.service';
+import { AnalyticsLiveSnapshotService } from './analytics-live-snapshot.service';
+import { ReadReplicaService } from '../common/database/read-replica.service';
 import { Role } from '../roles/roles.enum';
 
 // Chamada interna server-side (não vem de um requester HTTP autenticado): o
@@ -44,21 +47,39 @@ export class AnalyticsService {
     private readonly passageirosService: PassageirosService,
     private readonly trackingService: TrackingService,
     private readonly controladoriaAgg: ControladoriaAggregationService,
+    private readonly controladoriaSnapshot: ControladoriaSnapshotService,
     private readonly rollup: AnalyticsRollupService,
+    private readonly liveSnapshot: AnalyticsLiveSnapshotService,
+    private readonly replica: ReadReplicaService,
   ) {}
 
   private get db() {
     return this.corridaRepo.manager;
   }
 
-  private hoje(): string {
-    return new Date().toISOString().slice(0, 10);
+  // FASE 6 — leituras de dashboard na réplica (fallback master sem DB_REPLICA_HOST)
+  private get read() {
+    return this.replica;
   }
 
-  // Gate 11 — agregados de HOJE ao vivo (created_at >= início do dia). Poucos
-  // milhares de linhas; o histórico (dia < hoje) vem do rollup. Mesma forma que
-  // uma linha de rollup, para somar direto.
+  private hoje(): string {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  // Gate 12.1 — o "dia corrente" NÃO é mais lido ao vivo nos dashboards
+  // críticos: vem de analytics_live_snapshot (job a cada 30s). 1 leitura
+  // indexada (franquia) ou 1 SUM sobre ~500 linhas (rede), + os contadores
+  // operacionais (motoristas ativos/online, passageiros ativos) que antes
+  // vinham de fan-out para 3 services.
   private async hojeAoVivo(tenantId?: string) {
+    return this.liveSnapshot.get(tenantId);
+  }
+
+  // Recompute AO VIVO do dia corrente, direto de corridas/payments. NÃO usado
+  // no caminho quente — é a referência de reconciliação: os harnesses conferem
+  // que analytics_live_snapshot bate EXATAMENTE com isto.
+  async hojeAoVivoDireto(tenantId?: string) {
     const [cor] = await this.db.query(
       `SELECT
          COUNT(*)::int total,
@@ -106,20 +127,17 @@ export class AnalyticsService {
     return out;
   }
 
-  // Gate 11 — ROLLUP + DIA ATUAL. Nenhum full scan de `corridas`/`payments`:
-  // o histórico (dia < hoje) vem de analytics_rollup_diario; só o dia corrente
-  // é lido ao vivo (poucos milhares de linhas). Motoristas/passageiros/online
-  // e a DRE continuam nas suas fontes (tabelas pequenas / motor oficial).
+  // Gate 12.1 — ROLLUP (histórico) + LIVE SNAPSHOT (dia corrente + contadores).
+  // ZERO fan-out: motoristas ativos/online e passageiros ativos vêm do
+  // analytics_live_snapshot, não mais de MotoristasService/PassageirosService/
+  // TrackingService. Nenhum full scan, nenhum COUNT(*), nenhuma chamada cruzada.
   async getExecutivo(tenantId: string | undefined, isMaster: boolean) {
-    const [motStats, passStats, online, hist, mes, hoje, cidadeFranquia] = await Promise.all([
-      this.motoristasService.getStats(tenantId),
-      this.passageirosService.getStats(INTERNAL_REQUESTER, tenantId),
-      this.trackingService.getDriversOnline(INTERNAL_REQUESTER, tenantId),
+    const [hist, hoje, cidadeFranquia] = await Promise.all([
       this.rollup.somaHistorico(tenantId),
-      this.rollup.contarMesAteOntem(tenantId),
       this.hojeAoVivo(tenantId),
       isMaster ? this.receitaCidadeFranquiaDoRollup() : Promise.resolve({ cidade: [], franquia: [] }),
     ]);
+    const mes = { total: hist.mesTotal, finalizadas: hist.mesFinalizadas, canceladas: hist.mesCanceladas };
 
     const total = hist.total + hoje.total;
     const finalizadas = hist.finalizadas + hoje.finalizadas;
@@ -138,9 +156,9 @@ export class AnalyticsService {
     return {
       corridasHoje: hoje.total,
       corridasMes: mes.total + hoje.total,
-      motoristasAtivos: motStats.ativos,
-      motoristasOnline: online.length,
-      passageirosAtivos: passStats.ativos,
+      motoristasAtivos: hoje.motoristasAtivos,
+      motoristasOnline: hoje.motoristasOnline,
+      passageirosAtivos: hoje.passageirosAtivos,
       receitaBruta,
       receitaLiquida,
       ticketMedio: finalizadas ? receitaBruta / finalizadas : 0,
@@ -173,11 +191,11 @@ export class AnalyticsService {
   private async receitaCidadeFranquiaDoRollup(): Promise<{ cidade: { label: string; value: number }[]; franquia: { label: string; value: number }[] }> {
     const hoje = this.hoje();
     const [cidade, franquia] = await Promise.all([
-      this.db.query(
+      this.read.query(
         `SELECT COALESCE(c.name, 'Não identificada') label, COALESCE(SUM(r.receita_bruta),0) value
          FROM analytics_rollup_diario r LEFT JOIN cities c ON c.tenant_id = r.tenant_id
          WHERE r.dia < $1::date GROUP BY 1`, [hoje]),
-      this.db.query(
+      this.read.query(
         `SELECT t.name label, COALESCE(SUM(r.receita_bruta),0) value
          FROM analytics_rollup_diario r JOIN tenants t ON t.id = r.tenant_id
          WHERE r.dia < $1::date GROUP BY 1`, [hoje]),
@@ -323,25 +341,31 @@ export class AnalyticsService {
     };
   }
 
-  // Gate 11 — corridas/receita por franquia vêm do ROLLUP (GROUP BY tenant sobre
-  // ~dias × tenants); motoristas/passageiros continuam por COUNT indexado por
-  // tenant_id (não são eventos diários). "Hoje" é somado por cima.
+  // Gate 12.1 — SÓ 2 leituras: a lista de tenants + o rollup por franquia
+  // (GROUP BY sobre ~dias × tenants). "Hoje" e os contadores de motoristas/
+  // passageiros ATIVOS por franquia vêm do analytics_live_snapshot (1 linha/
+  // tenant, sem COUNT em `motoristas`/`passageiros`/`corridas`).
   async getFranquias() {
-    const [tenants, mpf, ppf, franqRollup, hojePorTenant] = await Promise.all([
-      this.db.query(`SELECT id, name FROM tenants WHERE deleted_at IS NULL`),
-      this.db.query(`SELECT tenant_id tid, COUNT(*)::int n FROM motoristas WHERE deleted_at IS NULL GROUP BY 1`),
-      this.db.query(`SELECT tenant_id tid, COUNT(*)::int n FROM passageiros WHERE deleted_at IS NULL GROUP BY 1`),
+    const [tenants, franqRollup, live] = await Promise.all([
+      this.read.query(`SELECT id, name FROM tenants WHERE deleted_at IS NULL`),
       this.rollup.porFranquia(),
-      this.db.query(
-        `SELECT tenant_id tid, COUNT(*)::int corridas, COALESCE((SELECT SUM(amount) FROM payments p WHERE p.tenant_id = c.tenant_id AND p.status='APROVADO' AND p.created_at >= $1::date),0) receita
-         FROM corridas c WHERE created_at >= $1::date GROUP BY tenant_id`, [this.hoje()]),
+      this.read.query(
+        `SELECT tenant_id tid, corridas_total corridas, receita_bruta receita, dia,
+                motoristas_ativos mot, passageiros_ativos pax
+         FROM analytics_live_snapshot`),
     ]);
+    const hoje = this.hoje();
     const nome = new Map<string, string>(tenants.map((t: any) => [t.id, t.name]));
     const acc = new Map<string, { corridas: number; receita: number }>();
     for (const r of franqRollup) acc.set(r.tenantId, { corridas: Number(r.corridas), receita: Number(r.receitaBruta) });
-    for (const h of hojePorTenant) {
+    const motPorTenant = new Map<string, number>();
+    const paxPorTenant = new Map<string, number>();
+    for (const h of live) {
+      motPorTenant.set(h.tid, Number(h.mot ?? 0));
+      paxPorTenant.set(h.tid, Number(h.pax ?? 0));
+      if (String(h.dia).slice(0, 10) !== hoje) continue; // linha de ontem não conta como "hoje"
       const cur = acc.get(h.tid) ?? { corridas: 0, receita: 0 };
-      acc.set(h.tid, { corridas: cur.corridas + Number(h.corridas), receita: cur.receita + Number(h.receita) });
+      acc.set(h.tid, { corridas: cur.corridas + Number(h.corridas ?? 0), receita: cur.receita + Number(h.receita ?? 0) });
     }
     const receitaPorFranquia = [...acc].map(([tid, v]) => ({ label: nome.get(tid) ?? 'Franquia removida', value: v.receita }));
     const corridasPorFranquia = [...acc].map(([tid, v]) => ({ label: nome.get(tid) ?? 'Franquia removida', value: v.corridas }));
@@ -350,8 +374,8 @@ export class AnalyticsService {
       franquiasAtivas: tenants.length,
       receitaPorFranquia: toBarData(receitaPorFranquia, CORES.verde, 10),
       corridasPorFranquia: toBarData(corridasPorFranquia, CORES.azul, 10),
-      motoristasPorFranquia: toBarData(tenants.map((t: any) => ({ label: t.name, value: Number(mpf.find((x: any) => x.tid === t.id)?.n ?? 0) })), CORES.ciano, 10),
-      passageirosPorFranquia: toBarData(tenants.map((t: any) => ({ label: t.name, value: Number(ppf.find((x: any) => x.tid === t.id)?.n ?? 0) })), CORES.roxo, 10),
+      motoristasPorFranquia: toBarData(tenants.map((t: any) => ({ label: t.name, value: motPorTenant.get(t.id) ?? 0 })), CORES.ciano, 10),
+      passageirosPorFranquia: toBarData(tenants.map((t: any) => ({ label: t.name, value: paxPorTenant.get(t.id) ?? 0 })), CORES.roxo, 10),
     };
   }
 
@@ -404,17 +428,17 @@ export class AnalyticsService {
         return acc;
       }, []);
 
-    // Gate 10 (G10-03): DRE do mês corrente vem do MOTOR OFICIAL da Controladoria
-    // (mesmo `dreTenant`/`dreMatriz` que alimenta GET /controladoria/dre e o
-    // snapshot de fechamento). Zero cálculo no frontend, zero mock. `receitaBruta`
-    // acima é o volume transacptável (GMV, SUM payments) — conceito diferente da
-    // "receita da plataforma" da DRE (comissão retida + assinatura + diária).
+    // Gate 12.1 (FASE 3): a DRE do dashboard vem de controladoria_snapshot —
+    // materializada por job a cada 5min (mês fechado = cópia estável de
+    // controladoria_periodos). O motor oficial (dreTenant/dreMatriz, ~11
+    // queries) NUNCA mais roda dentro de um request de Analytics sob
+    // concorrência. Cold-start: getDre() materializa a célula 1× e devolve.
     const agora = new Date();
     const ano = agora.getFullYear();
     const mes = agora.getMonth() + 1;
-    const dreRaw = tenantId
-      ? await this.controladoriaAgg.dreTenant(tenantId, ano, mes, 'competencia')
-      : await this.controladoriaAgg.dreMatriz(ano, mes, 'competencia');
+    const dreRaw = await this.controladoriaSnapshot.getDre(
+      tenantId ? 'TENANT' : 'REDE', tenantId ?? null, ano, mes, 'competencia',
+    );
 
     return {
       receitaBruta,
@@ -444,13 +468,12 @@ export class AnalyticsService {
   // Gate 11 — ROLLUP + DIA ATUAL. `porDiaSemana` = EXTRACT(DOW) dos dias de
   // rollup × total do dia, + o dia de hoje no bucket certo.
   async getCorridasReal(tenantId?: string) {
-    const [hist, hoje, dowRollup] = await Promise.all([
+    const [hist, hoje] = await Promise.all([
       this.rollup.somaHistorico(tenantId),
       this.hojeAoVivo(tenantId),
-      this.rollup.porDiaSemana(tenantId),
     ]);
 
-    const dow: Record<number, number> = { ...dowRollup };
+    const dow: Record<number, number> = { ...hist.porDiaSemana };
     dow[new Date().getDay()] = (dow[new Date().getDay()] ?? 0) + hoje.total;
 
     const porHora = this.mesclaHora(hist.porHora, hoje.porHora);

@@ -20,7 +20,7 @@ async function main() {
 
   const T = randomUUID();
   const masterId = randomUUID(), eMaster = `g115c-m-${masterId.slice(0, 8)}@x.test`;
-  const svc = new AnalyticsRollupService({ manager: db } as never);
+  const svc = new AnalyticsRollupService({ manager: db } as never, { query: (s: string, p?: unknown[]) => db.query(s, p) } as never);
 
   try {
     await seedUser(db, masterId, eMaster, 'MASTER_ADMIN', null);
@@ -55,7 +55,12 @@ async function main() {
     (sentry as { captureException: typeof sentry.captureException }).captureException = ((e: unknown) => {
       capturado = e instanceof Error ? e.message : String(e);
     }) as typeof sentry.captureException;
-    const sched = new AnalyticsRollupSchedulerService({ add: async () => undefined } as never, svc);
+    const sched = new AnalyticsRollupSchedulerService(
+      { add: async () => undefined } as never, svc,
+      {} as never, {} as never, { bumpVersion: () => undefined } as never,
+      { enabled: false, replicaLagSeconds: async () => null } as never,
+      { recordAnalyticsHealth: () => undefined, recordAnalyticsSnapshotRefresh: () => undefined } as never,
+    );
     // força a rede inteira a divergir (a linha de T está torta)
     await sched.runDaily().catch(() => {});
     (sentry as { captureException: typeof sentry.captureException }).captureException = orig;

@@ -3,6 +3,7 @@ import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsRollupService } from './analytics-rollup.service';
 import { AnalyticsRollupSchedulerService } from './analytics-rollup-scheduler.service';
+import { AnalyticsCacheService } from './analytics-cache.service';
 import { Role } from '../roles/roles.enum';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -28,6 +29,11 @@ const mockRollupScheduler = {
   enfileirarBackfill: jest.fn().mockResolvedValue({ enfileirado: true, jobId: 'analytics-rollup-backfill' }),
   backfillEmAndamento: jest.fn().mockResolvedValue(false),
 };
+// Gate 12.1 — o cache é transparente: buildKey monta uma string, wrap só chama fn().
+const mockCache = {
+  buildKey: jest.fn((p: any) => `${p.tenantId ? `t:${p.tenantId}` : (p.isMaster ? 'rede' : 'nil')}:${p.method}:all`),
+  wrap: jest.fn((_k: string, fn: () => any) => fn()),
+};
 
 describe('AnalyticsController', () => {
   let controller: AnalyticsController;
@@ -43,6 +49,7 @@ describe('AnalyticsController', () => {
         { provide: AnalyticsService, useValue: mockSvc },
         { provide: AnalyticsRollupService, useValue: mockRollup },
         { provide: AnalyticsRollupSchedulerService, useValue: mockRollupScheduler },
+        { provide: AnalyticsCacheService, useValue: mockCache },
       ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)

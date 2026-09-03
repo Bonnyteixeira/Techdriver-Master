@@ -5,6 +5,7 @@ import { AiLog, AiAnalysisType } from './entities/ai-log.entity';
 import { FraudDetectionService, RiskContext, RiskAssessment } from './fraud-detection.service';
 import { DynamicPricingService, DemandContext, PricingMultiplier } from './dynamic-pricing.service';
 import { AnalyticsRollupService } from '../analytics/analytics-rollup.service';
+import { AnalyticsLiveSnapshotService } from '../analytics/analytics-live-snapshot.service';
 
 @Injectable()
 export class AiService {
@@ -14,6 +15,7 @@ export class AiService {
     private readonly fraudService: FraudDetectionService,
     private readonly pricingService: DynamicPricingService,
     private readonly rollup: AnalyticsRollupService,
+    private readonly liveSnapshot: AnalyticsLiveSnapshotService,
   ) {}
 
   // RN-IA-001: toda ação automatizada gera log obrigatório.
@@ -72,42 +74,28 @@ export class AiService {
   // AnalyticsController.scope()) — agrega a plataforma inteira em vez de não bater
   // com nenhuma linha (tenant_id nunca é NULL nas tabelas operacionais).
   async getInsights(tenantId?: string): Promise<Record<string, unknown>> {
-    const conn = this.logRepo.manager;
-
-    // Gate 11.5 (FASE 4): os agregados de corridas/payments NÃO são mais
-    // varridos direto da tabela histórica — vêm do rollup RECONCILIADO
-    // (analytics_rollup_diario, dia < hoje) + o dia corrente ao vivo (1 dia,
-    // BRIN-indexado, poucos milhares de linhas). Mesmo caminho de leitura do
-    // Dashboard Executivo/Financeiro; em escala nacional (50M+ corridas) a
-    // varredura O(corridas) tornava /ai/insights inviável. `somaHistorico`
-    // não faz `.catch` — falha de SQL estoura, nunca vira "sem dados"
-    // (G10-09 preservado).
-    const hoje = new Date().toISOString().slice(0, 10);
-    const [hist, [live]] = await Promise.all([
+    // Gate 12.1 (FASE 7): /ai/insights consome APENAS snapshots — nenhuma
+    // consulta a `corridas`/`payments` (nem hoje, nem histórico) e nenhum
+    // COUNT em `motoristas`. Histórico = analytics_rollup_diario (RECONCILIADO);
+    // dia corrente + contadores = analytics_live_snapshot (job 30s).
+    // `somaHistorico` não faz `.catch` — falha de SQL estoura, nunca vira
+    // "sem dados" (G10-09 preservado).
+    const [hist, live] = await Promise.all([
       this.rollup.somaHistorico(tenantId),
-      conn.query(
-        `SELECT
-           (SELECT COUNT(*) FROM corridas WHERE created_at >= $2::date AND ($1::uuid IS NULL OR tenant_id = $1)) as total,
-           (SELECT COUNT(*) FROM corridas WHERE created_at >= $2::date AND status='FINALIZADA' AND ($1::uuid IS NULL OR tenant_id = $1)) as finalizadas,
-           (SELECT COUNT(*) FROM corridas WHERE created_at >= $2::date AND status='CANCELADA' AND ($1::uuid IS NULL OR tenant_id = $1)) as canceladas,
-           (SELECT COALESCE(SUM(amount),0) FROM payments WHERE created_at >= $2::date AND status='APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1)) as receita`,
-        [tenantId ?? null, hoje],
-      ),
+      this.liveSnapshot.get(tenantId),
     ]);
     const corridaStats = {
-      total: Number(hist.total) + Number(live?.total ?? 0),
-      finalizadas: Number(hist.finalizadas) + Number(live?.finalizadas ?? 0),
-      canceladas: Number(hist.canceladas) + Number(live?.canceladas ?? 0),
-      receita: Number(hist.receitaBruta) + Number(live?.receita ?? 0),
+      total: Number(hist.total) + Number(live.total),
+      finalizadas: Number(hist.finalizadas) + Number(live.finalizadas),
+      canceladas: Number(hist.canceladas) + Number(live.canceladas),
+      receita: Number(hist.receitaBruta) + Number(live.receitaBruta),
     };
 
-    const [driverStats] = await conn.query(
-      `SELECT COUNT(*) as total,
-              COUNT(CASE WHEN status='ATIVO' THEN 1 END) as ativos,
-              COALESCE(AVG(rating),5) as avaliacao_media
-       FROM motoristas WHERE ($1::uuid IS NULL OR tenant_id = $1)`,
-      [tenantId ?? null],
-    );
+    const driverStats = {
+      total: live.motoristasTotal,
+      ativos: live.motoristasAtivos,
+      avaliacao_media: live.avaliacaoMedia || 5,
+    };
 
     const fraudLogs = await this.logRepo.count({ where: tenantId ? { tenantId, analysisType: AiAnalysisType.FRAUD_RISK } : { analysisType: AiAnalysisType.FRAUD_RISK } });
     const pricingLogs = await this.logRepo.count({ where: tenantId ? { tenantId, analysisType: AiAnalysisType.DYNAMIC_PRICING } : { analysisType: AiAnalysisType.DYNAMIC_PRICING } });
