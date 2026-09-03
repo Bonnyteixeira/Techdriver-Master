@@ -63,7 +63,7 @@ describe('AnalyticsController', () => {
 
     mockSvc.getFinanceiroReal.mockResolvedValue({});
     await controller.financeiro(franquia, undefined);
-    expect(mockSvc.getFinanceiroReal).toHaveBeenCalledWith(T_PROPRIA);
+    expect(mockSvc.getFinanceiroReal).toHaveBeenCalledWith(T_PROPRIA, false);
 
     mockSvc.getCorridasReal.mockResolvedValue({});
     await controller.corridas(franquia, undefined);
@@ -76,6 +76,14 @@ describe('AnalyticsController', () => {
     mockSvc.getPassageiros.mockResolvedValue({});
     await controller.passageiros(franquia, undefined);
     expect(mockSvc.getPassageiros).toHaveBeenCalledWith(T_PROPRIA);
+  });
+
+  it('Gate 10.5 (G105-01) — financeiro repassa isMaster; franquia=false (não dispara as queries de rede), Matriz=true', async () => {
+    mockSvc.getFinanceiroReal.mockResolvedValue({});
+    await controller.financeiro(franquia, undefined);
+    expect(mockSvc.getFinanceiroReal).toHaveBeenLastCalledWith(T_PROPRIA, false);
+    await controller.financeiro(matriz, undefined);
+    expect(mockSvc.getFinanceiroReal).toHaveBeenLastCalledWith(undefined, true);
   });
 
   describe('franquias — exclusivo de Matriz', () => {

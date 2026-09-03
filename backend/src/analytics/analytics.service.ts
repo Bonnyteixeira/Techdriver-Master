@@ -50,10 +50,14 @@ export class AnalyticsService {
   }
 
   async getExecutivo(tenantId: string | undefined, isMaster: boolean) {
-    const [motStats, passStats, online, totaisRow, esperaRow, duracaoRow, porHora, porDia, receitaDia, formasPagamento, comparativoMensal, porCidade, porFranquia] = await Promise.all([
+    const [motStats, passStats, online, totaisRow, porHora, porDia, receitaDia, formasPagamento, comparativoMensal, porCidade, porFranquia] = await Promise.all([
       this.motoristasService.getStats(tenantId),
       this.passageirosService.getStats(INTERNAL_REQUESTER, tenantId),
       this.trackingService.getDriversOnline(INTERNAL_REQUESTER, tenantId),
+      // Gate 10.5 (G105-08): UMA varredura de `corridas` para todos os agregados
+      // de tabela inteira — total/hoje/mês/status/aceitas + tempo de espera +
+      // duração média. Antes eram 3 SELECTs separados varrendo a mesma tabela
+      // 3× (a 1M linhas/tenant isso pesava). GROUP BY (por hora/dia) fica fora.
       this.db.query(
         `SELECT
            COUNT(*)::int as total,
@@ -61,27 +65,19 @@ export class AnalyticsService {
            COUNT(*) FILTER (WHERE date_trunc('month', created_at) = date_trunc('month', now()))::int as mes,
            COUNT(*) FILTER (WHERE status = 'CANCELADA')::int as canceladas,
            COUNT(*) FILTER (WHERE status = 'FINALIZADA')::int as finalizadas,
-           -- Gate 10 (G10-04): mesma definição de "aceita" do getOperacional()
-           -- (tudo que saiu de SOLICITADA/BUSCANDO_MOTORISTA) — as duas telas
-           -- não podem divergir na mesma palavra.
-           COUNT(*) FILTER (WHERE status NOT IN ('SOLICITADA','BUSCANDO_MOTORISTA'))::int as aceitas
+           -- Gate 10 (G10-04): mesma definição de "aceita" do getOperacional().
+           COUNT(*) FILTER (WHERE status NOT IN ('SOLICITADA','BUSCANDO_MOTORISTA'))::int as aceitas,
+           AVG(EXTRACT(EPOCH FROM (aceito_at - created_at)) / 60)
+             FILTER (WHERE aceito_at IS NOT NULL AND EXTRACT(EPOCH FROM (aceito_at - created_at)) / 60 BETWEEN 0 AND 60) as espera_media,
+           AVG(duracao_minutos) FILTER (WHERE status = 'FINALIZADA' AND duracao_minutos > 0) as duracao_media
          FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1)`,
         [tenantId ?? null],
       ),
       this.db.query(
-        `SELECT AVG(EXTRACT(EPOCH FROM (aceito_at - created_at)) / 60) as media
-         FROM corridas WHERE aceito_at IS NOT NULL AND ($1::uuid IS NULL OR tenant_id = $1)
-           AND EXTRACT(EPOCH FROM (aceito_at - created_at)) / 60 BETWEEN 0 AND 60`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT AVG(duracao_minutos) as media FROM corridas
-         WHERE status = 'FINALIZADA' AND duracao_minutos > 0 AND ($1::uuid IS NULL OR tenant_id = $1)`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
+        // Gate 10.5: "distribuição por hora do dia" é um padrão — 365 dias
+        // bastam e evitam varrer a tabela `corridas` inteira em escala nacional.
         `SELECT EXTRACT(HOUR FROM created_at)::text || 'h' as label, COUNT(*) as value
-         FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
+         FROM corridas WHERE created_at >= now() - interval '365 days' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
         [tenantId ?? null],
       ),
       this.db.query(
@@ -95,22 +91,27 @@ export class AnalyticsService {
         [tenantId ?? null],
       ),
       this.db.query(
-        `SELECT method as label, COUNT(*) as value FROM payments WHERE ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
+        // Gate 10.5: distribuição de formas de pagamento — janela de 365 dias.
+        `SELECT method as label, COUNT(*) as value FROM payments
+         WHERE created_at >= now() - interval '365 days' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
         [tenantId ?? null],
       ),
       this.db.query(
+        // Gate 10.5: só os últimos 6 meses interessam ao gráfico "comparativo
+        // mensal" — a janela evita varrer `payments` inteira em escala nacional.
         `SELECT to_char(created_at, 'Mon/YY') as label, COALESCE(SUM(amount),0) as value FROM payments
-         WHERE status = 'APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1, date_trunc('month', created_at) ORDER BY date_trunc('month', created_at) DESC LIMIT 6`,
+         WHERE status = 'APROVADO' AND created_at >= now() - interval '7 months'
+           AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1, date_trunc('month', created_at) ORDER BY date_trunc('month', created_at) DESC LIMIT 6`,
         [tenantId ?? null],
       ),
       isMaster ? this.db.query(
         `SELECT COALESCE(c.name, 'Não identificada') as label, COALESCE(SUM(p.amount),0) as value
          FROM payments p LEFT JOIN cities c ON c.tenant_id = p.tenant_id
-         WHERE p.status = 'APROVADO' GROUP BY 1`,
+         WHERE p.status = 'APROVADO' AND p.created_at >= now() - interval '12 months' GROUP BY 1`,
       ) : Promise.resolve([]),
       isMaster ? this.db.query(
         `SELECT t.name as label, COALESCE(SUM(p.amount),0) as value FROM payments p JOIN tenants t ON t.id = p.tenant_id
-         WHERE p.status = 'APROVADO' GROUP BY 1`,
+         WHERE p.status = 'APROVADO' AND p.created_at >= now() - interval '12 months' GROUP BY 1`,
       ) : Promise.resolve([]),
     ]);
 
@@ -138,8 +139,8 @@ export class AnalyticsService {
       ticketMedio: finalizadas ? receitaBruta / finalizadas : 0,
       taxaAceitacao: total ? (aceitas / total) * 100 : 0,
       taxaCancelamento: total ? (canceladas / total) * 100 : 0,
-      tempoMedioEspera: Number(esperaRow[0]?.media ?? 0),
-      tempoMedioCorrida: Number(duracaoRow[0]?.media ?? 0),
+      tempoMedioEspera: Number(totais.espera_media ?? 0),
+      tempoMedioCorrida: Number(totais.duracao_media ?? 0),
       corridasPorHora: toBarData(porHora, CORES.azul, 24),
       corridasPorDia: toBarData(porDia, CORES.azul, 14),
       receitaPorDia: toBarData(receitaDia, CORES.verde, 14),
@@ -349,7 +350,15 @@ export class AnalyticsService {
 
   // Só a fatia com dado real (Corporativo, Marketing, Marketplace, Serviços
   // Personalizados, Segurança continuam fora — sem entidade própria ainda).
-  async getFinanceiroReal(tenantId?: string) {
+  //
+  // Gate 10.5 (G105-01, CRÍTICO): `receitaPorFranquia`/`receitaPorCidade` eram
+  // consultas de REDE INTEIRA sem filtro de tenant, retornadas pra QUALQUER
+  // papel de franquia (o frontend só escondia com `rede.isMaster`). Um
+  // TENANT_ADMIN via `GET /analytics/financeiro` recebia a receita de todas as
+  // outras franquias e de todas as cidades no payload. Agora são gated por
+  // `isMaster` (mesmo padrão de `getExecutivo`), e limitadas a 12 meses pra
+  // não varrerem a tabela `payments` inteira em escala nacional.
+  async getFinanceiroReal(tenantId?: string, isMaster = false) {
     const [receitaRow, receitaMensal, receitaPorFranquia, receitaPorCidade] = await Promise.all([
       this.db.query(
         `SELECT COALESCE(SUM(amount),0) as bruta, COALESCE(SUM(platform_fee),0) as liquida FROM payments
@@ -358,16 +367,19 @@ export class AnalyticsService {
       ),
       this.db.query(
         `SELECT to_char(created_at, 'Mon/YY') as label, COALESCE(SUM(amount),0) as value FROM payments
-         WHERE status = 'APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1, date_trunc('month', created_at) ORDER BY date_trunc('month', created_at) DESC LIMIT 6`,
+         WHERE status = 'APROVADO' AND created_at >= now() - interval '12 months'
+           AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1, date_trunc('month', created_at) ORDER BY date_trunc('month', created_at) DESC LIMIT 6`,
         [tenantId ?? null],
       ),
-      this.db.query(
-        `SELECT t.name as label, COALESCE(SUM(p.amount),0) as value FROM payments p JOIN tenants t ON t.id = p.tenant_id WHERE p.status = 'APROVADO' GROUP BY 1`,
-      ),
-      this.db.query(
+      isMaster ? this.db.query(
+        `SELECT t.name as label, COALESCE(SUM(p.amount),0) as value FROM payments p JOIN tenants t ON t.id = p.tenant_id
+         WHERE p.status = 'APROVADO' AND p.created_at >= now() - interval '12 months' GROUP BY 1`,
+      ) : Promise.resolve([]),
+      isMaster ? this.db.query(
         `SELECT COALESCE(c.name, 'Não identificada') as label, COALESCE(SUM(p.amount),0) as value
-         FROM payments p LEFT JOIN cities c ON c.tenant_id = p.tenant_id WHERE p.status = 'APROVADO' GROUP BY 1`,
-      ),
+         FROM payments p LEFT JOIN cities c ON c.tenant_id = p.tenant_id
+         WHERE p.status = 'APROVADO' AND p.created_at >= now() - interval '12 months' GROUP BY 1`,
+      ) : Promise.resolve([]),
     ]);
 
     const receitaBruta = Number(receitaRow[0]?.bruta ?? 0);

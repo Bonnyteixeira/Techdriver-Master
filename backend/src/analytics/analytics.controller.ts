@@ -67,8 +67,8 @@ export class AnalyticsController {
   @Get('financeiro')
   @ApiQuery({ name: 'tenantId', required: false })
   async financeiro(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
-    const { tenantId } = this.scope(user, queryTenantId);
-    const data = await this.analyticsService.getFinanceiroReal(tenantId);
+    const { tenantId, isMaster } = this.scope(user, queryTenantId);
+    const data = await this.analyticsService.getFinanceiroReal(tenantId, isMaster);
     return { success: true, data };
   }
 

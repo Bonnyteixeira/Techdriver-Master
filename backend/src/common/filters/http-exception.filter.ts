@@ -34,7 +34,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
       message = 'Erro interno do servidor';
     }
 
-    this.logger.error(`[${request.method}] ${request.url} — ${status}: ${JSON.stringify(message)}`);
+    // Gate 10.5 (G105-05): inclui o id de correlação (RequestIdMiddleware) na
+    // linha de erro — amarra o log ao request e ao header x-request-id da resposta.
+    const reqId = (request as Request & { id?: string }).id ?? '-';
+    const tenantId = (request as Request & { user?: { tenantId?: string } }).user?.tenantId ?? 'master';
+    this.logger.error(`[${request.method}] ${request.url} — ${status} | req:${reqId} | tenant:${tenantId}: ${JSON.stringify(message)}`);
 
     if (!isHttpException || status >= 500) {
       // P7 (hardening — certificação nacional): achado real ao vivo — a
@@ -56,6 +60,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       errors: Array.isArray(message) ? message : undefined,
       timestamp: new Date().toISOString(),
       path: request.url,
+      requestId: reqId,
     });
   }
 }

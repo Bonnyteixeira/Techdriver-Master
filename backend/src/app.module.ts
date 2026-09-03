@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -120,6 +121,12 @@ import { QueueModule } from './queue/queue.module';
           max: Number(cfg.get('DB_POOL_MAX', 20)),
           statement_timeout: Number(cfg.get('DB_STATEMENT_TIMEOUT_MS', 30000)),
           idle_in_transaction_session_timeout: 60000,
+          // Gate 10.5 (G105-04): sem isto o pool `pg` espera para SEMPRE por uma
+          // conexão nova durante um outage do banco — uma requisição que precise
+          // de conexão fresca trava indefinidamente e satura o event loop.
+          // 5s: falha rápido → exception filter → 503, sem pendurar o cliente.
+          connectionTimeoutMillis: Number(cfg.get('DB_CONNECT_TIMEOUT_MS', 5000)),
+          query_timeout: Number(cfg.get('DB_QUERY_TIMEOUT_MS', 30000)),
         },
         maxQueryExecutionTime: 1000, // loga queries > 1s (slow query)
         retryAttempts: 5,
@@ -301,4 +308,9 @@ import { QueueModule } from './queue/queue.module';
   // usuários legítimos não-relacionados entre si.
   providers: [{ provide: APP_GUARD, useClass: PerUserThrottlerGuard }],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // Gate 10.5 — id de correlação em toda requisição HTTP.
+    consumer.apply(RequestIdMiddleware).forRoutes('*');
+  }
+}

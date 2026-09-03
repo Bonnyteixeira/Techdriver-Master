@@ -104,11 +104,19 @@ export class AiService {
     const finalizadas = Number(corridaStats?.finalizadas ?? 0);
     const receitaTotal = +Number(corridaStats?.receita ?? 0).toFixed(2);
 
+    const totalCorridas = Number(corridaStats?.total ?? 0);
+    const totalMotoristas = Number(driverStats?.total ?? 0);
+
+    // Gate 10.5 (G105-06): cada insight só dispara se HÁ dado que o sustente —
+    // sem isso, um tenant recém-criado (0 corridas, 0 motoristas) recebia
+    // "menos de 50% dos motoristas ativos — campanha de reativação" (reativar
+    // quem? não há motorista) e afins. Insight só nasce de fato observável.
     const insights: string[] = [];
-    if (taxaCancelamento > 15) insights.push('Taxa de cancelamento acima de 15% — revise o fluxo de aceitação.');
-    if (Number(driverStats?.ativos) / Math.max(Number(driverStats?.total), 1) < 0.5)
+    if (totalCorridas >= 20 && taxaCancelamento > 15)
+      insights.push('Taxa de cancelamento acima de 15% — revise o fluxo de aceitação.');
+    if (totalMotoristas >= 5 && Number(driverStats?.ativos) / totalMotoristas < 0.5)
       insights.push('Menos de 50% dos motoristas ativos — campanha de reativação recomendada.');
-    if (Number(driverStats?.avaliacao_media) < 4.0)
+    if (Number(driverStats?.ativos ?? 0) > 0 && Number(driverStats?.avaliacao_media) < 4.0)
       insights.push('Avaliação média abaixo de 4.0 — atenção à qualidade do serviço.');
 
     return {
