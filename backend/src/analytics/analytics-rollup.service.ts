@@ -242,6 +242,15 @@ export class AnalyticsRollupService {
       `SELECT COALESCE(SUM(amount),0) bruta, COALESCE(SUM(platform_fee),0) liquida
        FROM payments WHERE status='APROVADO' AND created_at < $2::date AND ($1::uuid IS NULL OR tenant_id = $1)`, p);
 
+    // Gate Final — o consolidado (analytics_hist_consolidado) é o que os
+    // endpoints SERVEM. Se ele driftar do rollup (bug no consolidar(), escrita
+    // indevida) a reconciliação tem que acusar, não só validar rollup↔fonte.
+    const consTid = tenantId ?? '00000000-0000-0000-0000-000000000000';
+    const [cons] = await this.db.query(
+      `SELECT COALESCE(total,0) total, COALESCE(finalizadas,0) fin, COALESCE(canceladas,0) can,
+              COALESCE(receita_bruta,0) bruta, COALESCE(receita_liquida,0) liquida
+       FROM analytics_hist_consolidado WHERE tenant_id = $1`, [consTid]);
+
     const cmp: [string, number, number][] = [
       ['corridas_total', Number(roll.total), Number(cor.total)],
       ['corridas_finalizadas', Number(roll.fin), Number(cor.fin)],
@@ -249,6 +258,15 @@ export class AnalyticsRollupService {
       ['receita_bruta', Number(roll.bruta), Number(pay.bruta)],
       ['receita_liquida', Number(roll.liquida), Number(pay.liquida)],
     ];
+    if (cons) {
+      cmp.push(
+        ['consolidado_total', Number(cons.total), Number(roll.total)],
+        ['consolidado_finalizadas', Number(cons.fin), Number(roll.fin)],
+        ['consolidado_canceladas', Number(cons.can), Number(roll.can)],
+        ['consolidado_receita_bruta', Number(cons.bruta), Number(roll.bruta)],
+        ['consolidado_receita_liquida', Number(cons.liquida), Number(roll.liquida)],
+      );
+    }
     const divergencias = cmp
       .filter(([, r, o]) => Math.abs(r - o) > 0.005)
       .map(([campo, r, o]) => ({ campo, rollup: r, origem: o, delta: +(r - o).toFixed(2), tenantId }));

@@ -44,7 +44,7 @@ export class AnalyticsRollupSchedulerService implements OnModuleInit {
       this.ctbSnapshot.status(),
       this.replica.replicaLagSeconds(),
     ]);
-    return { live, controladoria: ctb, replica: { enabled: this.replica.enabled, lagSeconds: lag }, cache: this.cache.status() };
+    return { live, controladoria: ctb, replica: { enabled: this.replica.enabled, lagSeconds: lag, lagForcingPrimary: this.replica.lagForcingPrimary }, cache: this.cache.status() };
   }
 
   async onModuleInit(): Promise<void> {
@@ -68,12 +68,12 @@ export class AnalyticsRollupSchedulerService implements OnModuleInit {
   }
 
   async runLiveSnapshot(): Promise<void> {
-    let live: { tenants: number; ms: number } | null = null;
-    let cons: { linhas: number; ms: number } | null = null;
     try {
-      [live, cons] = await Promise.all([this.liveSnapshot.refresh(), this.rollup.consolidar()]);
+      const [live, cons] = await Promise.all([this.liveSnapshot.refresh(), this.rollup.consolidar()]);
       this.metrics.recordAnalyticsSnapshotRefresh('live', 'sucesso');
       this.metrics.recordAnalyticsSnapshotRefresh('consolidado', 'sucesso');
+      if (live.ms > 3000) this.logger.warn(`live-snapshot lento: ${live.ms}ms para ${live.tenants} tenants`);
+      if (cons.ms > 5000) this.logger.warn(`hist-consolidado lento: ${cons.ms}ms para ${cons.linhas} linhas`);
     } catch (e: any) {
       this.metrics.recordAnalyticsSnapshotRefresh('live', 'falha');
       this.logger.error(`live-snapshot/consolidado falhou: ${e?.message}`);
@@ -85,8 +85,6 @@ export class AnalyticsRollupSchedulerService implements OnModuleInit {
       // quando o HISTÓRICO muda (cron diário / backfill).
       await this.pushHealthMetrics();
     }
-    if (live && live.ms > 3000) this.logger.warn(`live-snapshot lento: ${live.ms}ms para ${live.tenants} tenants`);
-    if (cons && cons.ms > 5000) this.logger.warn(`hist-consolidado lento: ${cons.ms}ms para ${cons.linhas} linhas`);
   }
 
   private async pushHealthMetrics(): Promise<void> {

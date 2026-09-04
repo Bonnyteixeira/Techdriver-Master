@@ -35,14 +35,45 @@ export async function seedUser(db: any, id: string, email: string, role: string,
   );
 }
 
+// Guarda o secret de MFA capturado no 1º setup, por email → permite RE-LOGIN
+// (backfill longo passa do TTL de 15min do access-token; sem isto o 2º login
+// caía no fluxo de setup e dava "Token inválido").
+const mfaSecrets = new Map<string, string>();
+
 export async function login(email: string): Promise<string | undefined> {
   const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PW }) });
   const d = (await r.json() as any)?.data;
   if (d?.access_token) return d.access_token;
   if (!d?.tempToken) return undefined;
+
+  // já temos o secret? → é um RE-LOGIN: valida direto (mfa/validate).
+  // Tenta a janela TOTP inteira (t-30, t, t+30) e ainda re-tenta com tempToken
+  // novo — uma falha isolada de timing NÃO pode descartar o secret (o setup
+  // não roda 2×: usuário já tem MFA → 'setup-token' daria erro pra sempre).
+  const cached = mfaSecrets.get(email);
+  if (cached) {
+    for (let tent = 0; tent < 3; tent++) {
+      let tempTk = d.tempToken;
+      if (tent > 0) {
+        const rr = await (await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PW }) })).json() as any;
+        tempTk = rr?.data?.tempToken ?? tempTk;
+      }
+      for (const dt of [0, -30, 30]) {
+        const code = speakeasy.totp({ secret: cached, encoding: 'base32', time: Date.now() / 1000 + dt });
+        const v = await (await fetch(`${API}/auth/mfa/validate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tempToken: tempTk, code }) })).json() as any;
+        if (v?.data?.access_token) return v.data.access_token;
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    return undefined; // NÃO apaga o secret — re-login continua sendo o caminho
+  }
+
+  // 1º login: setup obrigatório de MFA
   const s = await (await fetch(`${API}/auth/mfa/setup-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tempToken: d.tempToken }) })).json() as any;
-  const code = speakeasy.totp({ secret: s?.data?.secret, encoding: 'base32' });
+  const secret = s?.data?.secret;
+  const code = speakeasy.totp({ secret, encoding: 'base32' });
   const f = await (await fetch(`${API}/auth/mfa/verify-setup-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tempToken: d.tempToken, code }) })).json() as any;
+  if (secret && f?.data?.access_token) mfaSecrets.set(email, secret);
   return f?.data?.access_token;
 }
 
@@ -107,9 +138,19 @@ export async function seedHistorico(db: any, tid: string, n: number, dias: numbe
  * até `backfillEmAndamento=false` e `ultimoDia` atingir o alvo (D-1 por
  * padrão). Devolve o último status.
  */
-export async function backfillEsperar(tk: string, opts: { desde?: string; ate?: string; alvo?: string; timeoutMs?: number } = {}) {
-  const alvo = opts.alvo ?? new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  const enq = await post('/analytics/rollup/backfill', tk, { desde: opts.desde, ate: opts.ate });
+// AAAA-MM-DD LOCAL (fuso do processo = fuso do banco), N dias atrás.
+export function diaLocal(nAtras = 0): string {
+  const d = new Date(Date.now() - nAtras * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export async function backfillEsperar(
+  tk: string,
+  opts: { desde?: string; ate?: string; alvo?: string; timeoutMs?: number; email?: string } = {},
+) {
+  const alvo = opts.alvo ?? diaLocal(1); // D-1 no fuso local (NÃO toISOString/UTC)
+  let token = tk;
+  const enq = await post('/analytics/rollup/backfill', token, { desde: opts.desde, ate: opts.ate });
   if (enq.status !== 202 && enq.status !== 200 && enq.status !== 201) {
     return { enfileirado: false, status: enq.status, body: enq.body };
   }
@@ -118,18 +159,25 @@ export async function backfillEsperar(tk: string, opts: { desde?: string; ate?: 
   let st: any = null;
   while (Date.now() - t0 < timeout) {
     await new Promise((r) => setTimeout(r, 2000));
-    const r = await get('/analytics/rollup/status', tk);
+    const r = await get('/analytics/rollup/status', token);
+    // backfill longo pode passar do TTL de 15min do access-token → renova
+    if ((r.status === 401 || r.status === 403) && opts.email) {
+      const novo = await login(opts.email);
+      if (novo) token = novo;
+      continue;
+    }
     st = r.body?.data;
     if (st && st.backfillEmAndamento === false && (!opts.ate ? String(st.ultimoDia ?? '') >= alvo : String(st.ultimoDia ?? '') >= opts.ate)) {
-      return { enfileirado: true, ...st, ms: Date.now() - t0 };
+      return { enfileirado: true, ...st, ms: Date.now() - t0, token };
     }
   }
-  return { enfileirado: true, timeout: true, ...(st ?? {}), ms: Date.now() - t0 };
+  return { enfileirado: true, timeout: true, ...(st ?? {}), ms: Date.now() - t0, token };
 }
 
 export async function limpar(db: any, ids: string[]) {
   await db.query(`SET statement_timeout='0'`).catch(() => {});
-  for (const t of ['payments', 'corridas', 'motoristas', 'passageiros', 'ai_logs', 'analytics_rollup_diario', 'cities']) {
+  for (const t of ['payments', 'corridas', 'motoristas', 'passageiros', 'ai_logs', 'controladoria_lancamentos',
+    'analytics_rollup_diario', 'analytics_hist_consolidado', 'analytics_live_snapshot', 'controladoria_snapshot', 'cities']) {
     await db.query(`DELETE FROM ${t} WHERE tenant_id = ANY($1)`, [ids]).catch(() => {});
   }
   // usuários APENAS deste run: os tenant-scoped (tenant_id ∈ ids) + os masters

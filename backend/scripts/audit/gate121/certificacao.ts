@@ -13,7 +13,7 @@
 import {
   API, get, post, login, seedTenant, seedUser, seedHistorico, backfillEsperar,
   preLimparGate, limpar, AppDataSource, randomUUID,
-  refreshSnapshots, snapshotsStatus, medir, sh, DOCKER, sleep,
+  refreshSnapshots, snapshotsStatus, medir, sh, DOCKER, sleep, diaLocal,
 } from './_lib121';
 
 const N_BIG = Number(process.env.N_BIG || 1_000_000);
@@ -130,7 +130,7 @@ async function main() {
     const exec = (await get('/analytics/executivo', tk)).body?.data;
     const [rollupBig] = await db.query(`SELECT COALESCE(SUM(receita_bruta),0) b FROM analytics_rollup_diario WHERE tenant_id=$1 AND dia<now()::date`, [big]);
     const [liveBig] = await db.query(`SELECT receita_bruta b, dia FROM analytics_live_snapshot WHERE tenant_id=$1`, [big]);
-    const hojeStr = new Date().toISOString().slice(0, 10);
+    const hojeStr = diaLocal(0);
     const espReceita = Number(rollupBig.b) + (String(liveBig.dia).slice(0, 10) === hojeStr ? Number(liveBig.b) : 0);
     ok('§10 /analytics/executivo.receitaBruta == Σrollup + live_snapshot (R$ 0,00)', near(exec.receitaBruta, espReceita));
     // DRE do endpoint == snapshot == recompute ao vivo do motor
