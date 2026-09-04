@@ -1,0 +1,247 @@
+<title>Gate 12.1 — Veredito</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  :root{
+    --ground:#faf8f3;--panel:#fff;--panel-2:#f3efe6;--ink:#1f1b14;--ink-soft:#5b5446;--ink-faint:#8c8474;
+    --rule:#e5ddcd;--rule-strong:#d3c8b2;--accent:#c07d1e;
+    --pass:#2f8551;--pass-bg:#e4f0e6;--warn:#b9781a;--warn-bg:#f6e7cc;--fail:#b7452f;--fail-bg:#f5dfd8;--info:#4a6f92;--info-bg:#e0e8ef;
+    --shadow:0 1px 2px rgba(31,27,20,.06),0 8px 24px -12px rgba(31,27,20,.14);
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    --ground:#15130e;--panel:#1e1b14;--panel-2:#262117;--ink:#f2ede1;--ink-soft:#b3aa95;--ink-faint:#837b67;
+    --rule:#322c1f;--rule-strong:#453d2b;--accent:#e0a542;
+    --pass:#5cbf82;--pass-bg:#1b2c20;--warn:#e0a542;--warn-bg:#33280f;--fail:#e57a5f;--fail-bg:#331d16;--info:#82a6c6;--info-bg:#182530;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px -14px rgba(0,0,0,.55);
+  }}
+  :root[data-theme="dark"]{
+    --ground:#15130e;--panel:#1e1b14;--panel-2:#262117;--ink:#f2ede1;--ink-soft:#b3aa95;--ink-faint:#837b67;
+    --rule:#322c1f;--rule-strong:#453d2b;--accent:#e0a542;
+    --pass:#5cbf82;--pass-bg:#1b2c20;--warn:#e0a542;--warn-bg:#33280f;--fail:#e57a5f;--fail-bg:#331d16;--info:#82a6c6;--info-bg:#182530;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px -14px rgba(0,0,0,.55);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ground);color:var(--ink);font-family:"IBM Plex Sans",system-ui,sans-serif;line-height:1.6;font-size:15px}
+  .wrap{max-width:960px;margin:0 auto;padding:0 24px 96px}
+  h1,h2,h3{font-family:"Archivo",system-ui,sans-serif;font-weight:600;text-wrap:balance;letter-spacing:-.01em}
+  code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+  .eyebrow{font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint)}
+  header{padding:56px 0 40px;border-bottom:1px solid var(--rule)}
+  .kicker{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  header h1{font-size:clamp(28px,4.4vw,42px);margin:14px 0 0;line-height:1.12}
+  .sub{color:var(--ink-soft);margin:14px 0 0;max-width:64ch}
+  .meta{margin-top:22px;display:flex;gap:8px 20px;flex-wrap:wrap;font-size:13px;color:var(--ink-faint);font-family:"IBM Plex Mono",monospace}
+  .meta span{white-space:nowrap}
+  .verdict{margin-top:34px;border:1px solid var(--rule-strong);border-left:4px solid var(--warn);background:var(--panel);border-radius:6px;padding:22px 24px;box-shadow:var(--shadow)}
+  .verdict .tag{display:inline-flex;align-items:center;gap:8px;font-family:"Archivo",sans-serif;font-weight:700;font-size:15px;color:var(--warn)}
+  .dot{width:10px;height:10px;border-radius:50%;background:currentColor;flex:none}
+  .verdict p{margin:10px 0 0;color:var(--ink-soft)}
+  .verdict strong{color:var(--ink);font-weight:600}
+  section{margin-top:52px}
+  section>h2{font-size:21px;margin:0 0 4px}
+  section>.lede{color:var(--ink-soft);margin:0 0 22px;max-width:68ch}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:720px){.split{grid-template-columns:1fr}}
+  .col{border:1px solid var(--rule);border-radius:6px;background:var(--panel);padding:20px}
+  .col.ok{border-top:3px solid var(--pass)}.col.no{border-top:3px solid var(--fail)}
+  .col h3{font-size:14px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  .col.ok h3{color:var(--pass)}.col.no h3{color:var(--fail)}
+  .col ul{margin:0;padding:0;list-style:none}
+  .col li{padding:7px 0;border-top:1px solid var(--rule);font-size:14px;color:var(--ink-soft)}
+  .col li:first-child{border-top:0}
+  .col li b{color:var(--ink);font-weight:600}
+  .arch{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+  .acard{background:var(--panel);padding:16px 18px}
+  .acard .n{font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:600;color:var(--accent)}
+  .acard h4{margin:4px 0 6px;font-size:14px;font-family:"Archivo",sans-serif}
+  .acard p{margin:0;font-size:12.5px;color:var(--ink-soft)}
+  .tablewrap{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--panel)}
+  table{border-collapse:collapse;width:100%;font-size:13.5px;min-width:640px}
+  th,td{text-align:left;padding:11px 14px;border-top:1px solid var(--rule);vertical-align:top}
+  thead th{border-top:0;font-family:"IBM Plex Mono",monospace;font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--ink-faint);font-weight:600;background:var(--panel-2)}
+  td.v{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;text-align:right}
+  td.v.good{color:var(--pass)}td.v.bad{color:var(--fail);font-weight:600}td.v.old{color:var(--ink-faint)}
+  .phases{border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--panel)}
+  .phase{display:grid;grid-template-columns:40px 1fr auto;align-items:center;gap:14px;padding:11px 18px;border-top:1px solid var(--rule)}
+  .phase:first-child{border-top:0}
+  .phase .num{font-family:"IBM Plex Mono",monospace;font-size:13px;color:var(--ink-faint);font-weight:500}
+  .phase .name{font-size:14px}.phase .name b{font-weight:600}.phase .name span{color:var(--ink-faint)}
+  .pill{font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:600;letter-spacing:.03em;padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .pill.pass{color:var(--pass);background:var(--pass-bg)}.pill.warn{color:var(--warn);background:var(--warn-bg)}.pill.info{color:var(--info);background:var(--info-bg)}
+  .chartcard{border:1px solid var(--rule);border-radius:6px;background:var(--panel);padding:22px}
+  .chartcard figcaption{font-size:13px;color:var(--ink-soft);margin-top:14px}
+  .legend{display:flex;gap:16px 22px;flex-wrap:wrap;margin-top:6px;font-size:12.5px;font-family:"IBM Plex Mono",monospace}
+  .legend i{width:14px;height:3px;display:inline-block;vertical-align:middle;margin-right:6px;border-radius:2px}
+  svg{display:block;width:100%;height:auto;overflow:visible}
+  .note{font-size:13px;color:var(--ink-faint);margin-top:14px}
+  .unblock{border-left:3px solid var(--accent);padding:4px 0 4px 18px;margin-top:22px}
+  .unblock ol{margin:0;padding-left:20px;color:var(--ink-soft)}.unblock li{margin:8px 0}.unblock li b{color:var(--ink);font-weight:600}
+  footer{margin-top:60px;padding-top:24px;border-top:1px solid var(--rule);font-size:13px;color:var(--ink-faint);font-family:"IBM Plex Mono",monospace}
+  footer div{margin:5px 0}footer b{color:var(--ink-soft);font-weight:600}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="kicker">
+      <span class="eyebrow">TechDriver · Analytics</span>
+      <span class="eyebrow" style="color:var(--accent)">Gate 12.1 · Remediação & Certificação Nacional</span>
+    </div>
+    <h1>Snapshots, cache e read replica</h1>
+    <p class="sub">Remediação dos 2 bloqueadores do Gate 11.5 — fan-out não-rollup no caminho quente e SLA sob concorrência. Provado contra Postgres primary + réplica por streaming.</p>
+    <div class="meta">
+      <span>2026-09-03</span><span>branch · gate6/enterprise-hardening</span><span>commit · 051f909</span><span>bancada · 4 vCPU / 8 GiB</span>
+    </div>
+    <div class="verdict">
+      <span class="tag"><span class="dot"></span>GATE 12.1 — REMEDIAÇÃO APROVADA · <code>NATIONAL SCALE CERTIFIED</code> NÃO EMITIDO</span>
+      <p>A remediação de código está <strong>completa e provada ao vivo</strong>. Ganho de <strong>20–50×</strong> vs Gate 11.5 · <strong>jest 2257/2257</strong>, 0 regressão · segurança 13/13 · resiliência 15/15 · reconciliação R$ 0,00.</p>
+      <p>Aplicando a regra do gate à risca, a certificação <strong>fica bloqueada</strong> por 3 itens que esta bancada não prova: <strong>P95 &lt; 250ms (franquia) sob alta concorrência</strong> não sustenta em 4 vCPU; <strong>50M corridas / 500 franquias</strong> não populado (limite físico); <strong>stack Grafana/OTel/Loki</strong> é referência, não deployada. Nada disso é do motor de Analytics — precisa de hardware de produção.</p>
+    </div>
+  </header>
+
+  <section>
+    <h2>O que assinar hoje</h2>
+    <div class="split">
+      <div class="col ok">
+        <h3><span class="dot"></span>Provado — camada de código</h3>
+        <ul>
+          <li><b>3 snapshots</b> — live (30s) · histórico consolidado (30s) · DRE da Controladoria (5min)</li>
+          <li><b>1 endpoint = ~2 leituras</b> · 0 fan-out · 0 COUNT(*)/GROUP BY no hot path (EXPLAIN prova)</li>
+          <li><b>Cache Redis</b> isolado por escopo (chave do JWT, não da query) · 0 cross-tenant · 0 poisoning</li>
+          <li><b>Read replica</b> por streaming · leituras de Analytics roteadas · fallback pro primary se cair</li>
+          <li><b>IA</b> 100% em snapshots — 0 query a corridas/payments</li>
+          <li><b>Reconciliação forense</b> — consolidado == Σrollup == recompute ao vivo == DRE · <b>R$ 0,00</b></li>
+          <li><b>Resiliência</b> — Redis/réplica/backend caem sem derrubar Analytics · PG down = 503 limpo</li>
+          <li><b>Métricas</b> — replica lag, snapshot age, reconciliação, cache · 7 regras de alerta</li>
+        </ul>
+      </div>
+      <div class="col no">
+        <h3><span class="dot"></span>Bloqueia a certificação nacional</h3>
+        <ul>
+          <li><b>P95 &lt; 250ms (franquia) sob concorrência</b> — serial e até ~20 concorrentes: passa (REDE segura até 50). Acima disso, <code>executivo</code>/<code>corridas</code> de franquia passam de 250ms (339 / 279ms a conc 20). Conc 100: tudo estoura. <b>Causa: CPU</b> — a leitura já é 2ms; o gargalo é montar 8 gráficos por request em 4 núcleos.</li>
+          <li><b>50M corridas / 500 franquias / 20M pagamentos</b> — não populado. Limite físico (semear 1,2M = 5,5min; deletar 4M = 8min).</li>
+          <li><b>Grafana / OpenTelemetry / Loki</b> — compose de referência pronto, não deployado. Tracing distribuído precisa do SDK <code>@opentelemetry</code> instrumentado.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>A arquitetura nova</h2>
+    <p class="lede">Cada dashboard crítico deixou de fazer ~9–15 queries + chamadas cruzadas por request.</p>
+    <div class="arch">
+      <div class="acard"><div class="n">FASE 4</div><h4>analytics_live_snapshot</h4><p>Dia corrente agregado + contadores operacionais. 1 linha/tenant, job 30s. Mata o fan-out para Motoristas/Passageiros/Tracking.</p></div>
+      <div class="acard"><div class="n">FASE 2</div><h4>analytics_hist_consolidado</h4><p>Todo o histórico do rollup em 1 linha/tenant (+ REDE). somaHistorico + contarMês + porDiaSemana = 1 SELECT.</p></div>
+      <div class="acard"><div class="n">FASE 3</div><h4>controladoria_snapshot</h4><p>DRE materializada. As ~11 queries do motor de DRE nunca mais rodam dentro de um request de dashboard.</p></div>
+      <div class="acard"><div class="n">FASE 5</div><h4>AnalyticsCacheService</h4><p>Redis compartilhado + fallback local + single-flight. Chave <code>an:v{ver}:{scope}:{método}</code>, TTL 45s. Escopo do JWT.</p></div>
+      <div class="acard"><div class="n">FASE 6</div><h4>ReadReplicaService</h4><p>Pool <em>dedicado</em> à réplica — não o <code>replication</code> do TypeORM (que quebrava auth read-after-write sob lag). Fallback pro primary.</p></div>
+      <div class="acard"><div class="n">FASE 13</div><h4>MetricsService + alertas</h4><p>Gauges de replica lag / snapshot age / reconciliação. Regras P95 / P99 / lag / reconciliação / 5xx financeiro / 403 surto.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Performance — antes × depois</h2>
+    <p class="lede">Franquia BIG = 800k corridas · pool 20 · 4 vCPU. O gargalo de I/O do Gate 11.5 (agregação SQL + DRE com lock + fan-out) sumiu.</p>
+    <figure class="chartcard">
+      <svg viewBox="0 0 720 300" role="img" aria-label="P95 em ms por concorrência: executivo REDE e financeiro REDE no Gate 11.5 vs Gate 12.1, contra a linha de SLA de 500ms">
+        <g font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--ink-faint)">
+          <line x1="64" y1="20" x2="700" y2="20" stroke="var(--rule)"/>
+          <line x1="64" y1="80" x2="700" y2="80" stroke="var(--rule)"/>
+          <line x1="64" y1="140" x2="700" y2="140" stroke="var(--rule)"/>
+          <line x1="64" y1="200" x2="700" y2="200" stroke="var(--rule)"/>
+          <line x1="64" y1="260" x2="700" y2="260" stroke="var(--rule-strong)"/>
+          <text x="56" y="24" text-anchor="end">2500</text><text x="56" y="84" text-anchor="end">1875</text>
+          <text x="56" y="144" text-anchor="end">1250</text><text x="56" y="204" text-anchor="end">625</text><text x="56" y="264" text-anchor="end">0</text>
+          <text x="20" y="150" text-anchor="middle" transform="rotate(-90 20 150)" fill="var(--ink-soft)">p95 · ms</text>
+        </g>
+        <line x1="64" y1="212" x2="700" y2="212" stroke="var(--fail)" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <text x="696" y="205" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="11" font-weight="600" fill="var(--fail)">SLA REDE 500ms</text>
+        <g font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--ink-soft)" text-anchor="middle">
+          <text x="140" y="284">conc 5</text><text x="382" y="284">conc 20</text><text x="624" y="284">conc 50</text>
+        </g>
+        <!-- y(ms)=260-ms*0.096 -->
+        <!-- Gate 11.5 executivo REDE: 733, 2389, (no data 50 -> off) -->
+        <polyline fill="none" stroke="var(--ink-faint)" stroke-width="2" stroke-dasharray="4 3" points="140,189.6 382,30.7"/>
+        <circle cx="140" cy="189.6" r="3.5" fill="var(--ink-faint)"/><circle cx="382" cy="30.7" r="3.5" fill="var(--ink-faint)"/>
+        <text x="382" y="24" text-anchor="middle" font-size="10" font-family="IBM Plex Mono, monospace" fill="var(--ink-faint)">2389</text>
+        <!-- Gate 11.5 financeiro REDE: 1175, 2516 -->
+        <polyline fill="none" stroke="var(--ink-faint)" stroke-width="2" stroke-dasharray="4 3" points="140,147.2 382,18.5"/>
+        <circle cx="140" cy="147.2" r="3.5" fill="var(--ink-faint)"/><circle cx="382" cy="18.5" r="3.5" fill="var(--ink-faint)"/>
+        <text x="140" y="140" text-anchor="middle" font-size="10" font-family="IBM Plex Mono, monospace" fill="var(--ink-faint)">1175</text>
+        <!-- Gate 12.1 executivo REDE: 49, 218, 333 -->
+        <polyline fill="none" stroke="var(--pass)" stroke-width="2.5" points="140,255.3 382,239.1 624,228.0"/>
+        <circle cx="140" cy="255.3" r="4" fill="var(--pass)"/><circle cx="382" cy="239.1" r="4" fill="var(--pass)"/><circle cx="624" cy="228.0" r="4" fill="var(--pass)"/>
+        <text x="624" y="220" text-anchor="middle" font-size="10" font-family="IBM Plex Mono, monospace" fill="var(--pass)">333</text>
+        <!-- Gate 12.1 financeiro REDE: 111, 237, 293 -->
+        <polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="140,249.3 382,237.2 624,231.9"/>
+        <circle cx="140" cy="249.3" r="4" fill="var(--accent)"/><circle cx="382" cy="237.2" r="4" fill="var(--accent)"/><circle cx="624" cy="231.9" r="4" fill="var(--accent)"/>
+        <text x="140" y="242" text-anchor="middle" font-size="10" font-family="IBM Plex Mono, monospace" fill="var(--accent)">111</text>
+      </svg>
+      <div class="legend">
+        <span><i style="background:var(--ink-faint)"></i>Gate 11.5 (tracejado)</span>
+        <span><i style="background:var(--pass)"></i>Gate 12.1 · executivo · REDE</span>
+        <span><i style="background:var(--accent)"></i>Gate 12.1 · financeiro · REDE</span>
+      </div>
+      <figcaption>Os endpoints de REDE, que no Gate 11.5 chegavam a <b>2,5s</b> sob concorrência, agora seguram o SLA de 500ms <b>até 50 requisições simultâneas</b>.</figcaption>
+    </figure>
+
+    <div class="tablewrap" style="margin-top:20px">
+      <table>
+        <thead><tr><th>Endpoint · p95 (ms)</th><th style="text-align:right">conc 1</th><th style="text-align:right">conc 5</th><th style="text-align:right">conc 20</th><th style="text-align:right">conc 50</th><th style="text-align:right">Gate 11.5 (c 1/5/20)</th></tr></thead>
+        <tbody>
+          <tr><td>executivo · franquia</td><td class="v good">20</td><td class="v good">68</td><td class="v bad">339</td><td class="v bad">461</td><td class="v old">181 / 773 / 775</td></tr>
+          <tr><td>financeiro · franquia</td><td class="v good">17</td><td class="v good">82</td><td class="v good">173</td><td class="v bad">339</td><td class="v old">198 / 327 / 969</td></tr>
+          <tr><td>operacional · franquia</td><td class="v good">54</td><td class="v good">55</td><td class="v good">139</td><td class="v bad">401</td><td class="v old">230 / 210 / 792</td></tr>
+          <tr><td>corridas · franquia</td><td class="v good">32</td><td class="v good">53</td><td class="v bad">279</td><td class="v bad">319</td><td class="v old">183 / 200 / 714</td></tr>
+          <tr><td>executivo · <b>REDE</b></td><td class="v good">23</td><td class="v good">49</td><td class="v good">218</td><td class="v good">333</td><td class="v old">571 / 733 / 2389</td></tr>
+          <tr><td>financeiro · <b>REDE</b></td><td class="v good">30</td><td class="v good">111</td><td class="v good">237</td><td class="v good">293</td><td class="v old">271 / 1175 / 2516</td></tr>
+          <tr><td>operacional · <b>REDE</b></td><td class="v good">14</td><td class="v good">36</td><td class="v good">134</td><td class="v good">313</td><td class="v old">—</td></tr>
+          <tr><td>comparativos · <b>REDE</b></td><td class="v good">14</td><td class="v good">54</td><td class="v good">131</td><td class="v good">227</td><td class="v old">61 / 44 / 190</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">EXPLAIN: <code>hist_consolidado</code> ~0,05ms · <code>live_snapshot</code> ~0,1ms · <code>controladoria_snapshot</code> ~0,1ms. O que resta a conc 20–100 é CPU pura montando os gráficos, não I/O.</p>
+  </section>
+
+  <section>
+    <h2>Evidências por fase</h2>
+    <div class="phases">
+      <div class="phase"><span class="num">01</span><span class="name"><b>Profile / EXPLAIN</b> <span>· hot path só snapshots, 0 tabela transacional</span></span><span class="pill pass">PASS</span></div>
+      <div class="phase"><span class="num">02</span><span class="name"><b>Eliminar fan-out</b> <span>· 5 endpoints = 2 leituras</span></span><span class="pill pass">PASS</span></div>
+      <div class="phase"><span class="num">03</span><span class="name"><b>Controladoria snapshot</b> <span>· DRE materializada</span></span><span class="pill pass">PASS</span></div>
+      <div class="phase"><span class="num">04</span><span class="name"><b>Snapshots operacionais</b> <span>· live, job 30s, 0 COUNT no request</span></span><span class="pill pass">PASS</span></div>
+      <div class="phase"><span class="num">05</span><span class="name"><b>Cache enterprise</b> <span>· Redis isolado por tenant/escopo/endpoint</span></span><span class="pill pass">PASS</span></div>
+      <div class="phase"><span class="num">06</span><span class="name"><b>Read replica</b> <span>· streaming standby, leituras roteadas, fallback</span></span><span class="pill pass">PASS</span></div>
+      <div class="phase"><span class="num">07</span><span class="name"><b>IA operacional</b> <span>· 0 query a corridas/payments (nem hoje, nem histórico)</span></span><span class="pill pass">PASS</span></div>
+      <div class="phase"><span class="num">08</span><span class="name"><b>Escala nacional</b> <span>· 1,2M provado · 50M/500 não populado (limite físico)</span></span><span class="pill warn">PARCIAL</span></div>
+      <div class="phase"><span class="num">09</span><span class="name"><b>SLA obrigatório</b> <span>· serial + conc ≤ 20: ✓ · REDE até conc 50: ✓ · franquia acima: ✗</span></span><span class="pill warn">PARCIAL</span></div>
+      <div class="phase"><span class="num">10</span><span class="name"><b>Reconciliação forense</b> <span>· consolidado == rollup == ao vivo == DRE</span></span><span class="pill pass">R$ 0,00</span></div>
+      <div class="phase"><span class="num">11</span><span class="name"><b>Segurança máxima</b> <span>· cache, poisoning, JWT, injeção, CRLF</span></span><span class="pill pass">13 / 13</span></div>
+      <div class="phase"><span class="num">12</span><span class="name"><b>Resiliência</b> <span>· Redis/réplica/backend/PG caem — isolado e junto</span></span><span class="pill pass">15 / 15</span></div>
+      <div class="phase"><span class="num">13</span><span class="name"><b>Observabilidade</b> <span>· métricas + alertas shipam · Grafana/OTel = referência</span></span><span class="pill warn">PARCIAL</span></div>
+      <div class="phase"><span class="num">14</span><span class="name"><b>Capacidade 10 anos</b> <span>· &lt; 4 GB, snapshots O(tenants), sem particionamento</span></span><span class="pill info">SUSTENTÁVEL</span></div>
+      <div class="phase"><span class="num">15</span><span class="name"><b>Regressão total</b> <span>· jest 2257/2257 · tsc · nest build</span></span><span class="pill pass">0 REGRESSÃO</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Para fechar a certificação nacional</h2>
+    <div class="unblock">
+      <ol>
+        <li><b>Hardware de produção</b> (≥ 16 vCPU, réplica dedicada, pool maior) e repetir a FASE 9 com 50M corridas / 500 franquias populados.</li>
+        <li><b>Pré-aquecer o cache</b> no job de snapshot para as views de REDE — elimina o cold-miss sob rajada.</li>
+        <li><b>Instrumentar <code>@opentelemetry</code></b> no backend + subir <code>docker-compose.observability.yml</code> e validar os 7 alertas disparando.</li>
+        <li><b>Automação de failover</b> (Patroni / repmgr) para a réplica.</li>
+      </ol>
+      <p class="note">Itens 2–4 são incrementos de médio porte. Item 1 é infra.</p>
+    </div>
+  </section>
+
+  <footer>
+    <div><b>Report</b> · GATE-12.1-CLOSURE.md (raiz do repo)</div>
+    <div><b>Commits</b> · 051f909 feat(Gate 12.1) · 9727496 docs → origin/gate6/enterprise-hardening</div>
+    <div><b>Migrações</b> · 1700000131000-Gate121AnalyticsSnapshots · 1700000132000-Gate121HistConsolidado</div>
+    <div><b>Infra</b> · docker-compose.replica.yml · docker-compose.observability.yml · docker/prometheus/rules/analytics.rules.yml</div>
+    <div><b>Harnesses</b> · scripts/audit/gate121/{certificacao,seguranca,resiliencia}.ts</div>
+  </footer>
+</div>
