@@ -1,16 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Car, ChevronLeft, ChevronRight, Edit3, Eye, MoreHorizontal, Plus, Search, ShieldX, Trash2 } from "lucide-react";
+import { Calendar, Car, ChevronLeft, ChevronRight, Edit3, Eye, Layers, MoreHorizontal, Plus, Search, ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
 import { bloquearVeiculo, listarVeiculos, removerVeiculo, Veiculo, VeiculoCategoria, VeiculoStatus } from "../../../services/veiculos.service";
 import { listarMotoristas, Motorista } from "../../../services/motoristas.service";
 import { disciplinaVeiculoService } from "../../../services/veiculos-mock.service";
 import { VeiculosPageHeader, VeiculosTopNav, VeiculoStatusBadge, MotivoDialog } from "../components/shared";
+import { FilterBar, FilterField } from "../../../components/ui/filter-bar";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import VisualizarVeiculoModal from "../components/VisualizarVeiculoModal";
 import { useToast } from "../../../components/ui/toast";
-import GlobalHelp from "../../../components/help/GlobalHelp";
 
 const STATUS_FILTROS: { value: VeiculoStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -133,39 +133,37 @@ const VeiculosListagem: React.FC = () => {
       <RedeVisaoBar />
 
       {/* FILTROS */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">
-        <div className="flex flex-wrap items-end gap-2.5">
-          <div className="w-full space-y-1.5 sm:w-56">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Placa, Marca ou Modelo</label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500" />
-              <input value={busca} onChange={(e) => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar..." className="w-full rounded-lg border border-neutral-700 bg-neutral-800 py-2 pl-8 pr-3 text-sm text-white outline-none focus:border-blue-500" />
-            </div>
-          </div>
-          <div className="w-full space-y-1.5 sm:w-28">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Ano</label>
-            <input value={anoFiltro} onChange={(e) => { setAnoFiltro(e.target.value.replace(/\D/g, "").slice(0, 4)); setPagina(1); }} placeholder="2024" className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500" />
-          </div>
-          <div className="w-full space-y-1.5 sm:w-40">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Categoria</label>
-            <select value={categoriaFiltro} onChange={(e) => { setCategoriaFiltro(e.target.value as typeof categoriaFiltro); setPagina(1); }} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
-              {CATEGORIA_FILTROS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-            </select>
-          </div>
-          <div className="w-full space-y-1.5 sm:w-40">
-            <label className="flex items-center gap-1.5 text-xs uppercase tracking-[0.15em] text-neutral-400">
-              Status
-              <GlobalHelp helpKey="veiculos.status" />
-            </label>
-            <select value={statusFiltro} onChange={(e) => { setStatusFiltro(e.target.value as typeof statusFiltro); setPagina(1); }} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
-              {STATUS_FILTROS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-          </div>
-        </div>
-      </div>
+      {(() => {
+        const filtroAtivo = !!busca || !!anoFiltro || categoriaFiltro !== "TODAS" || statusFiltro !== "TODOS";
+        const limpar = () => { setBusca(""); setAnoFiltro(""); setCategoriaFiltro("TODAS"); setStatusFiltro("TODOS"); setPagina(1); };
+        return (
+          <FilterBar columns={4} accent="#3C82FF" active={filtroAtivo} onClear={limpar}>
+            <FilterField label="Placa, Marca ou Modelo" icon={<Search size={13} />} chevron={false}>
+              <input value={busca} onChange={(e) => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar..." />
+            </FilterField>
+            <FilterField label="Ano" icon={<Calendar size={13} />} chevron={false}>
+              <input value={anoFiltro} onChange={(e) => { setAnoFiltro(e.target.value.replace(/\D/g, "").slice(0, 4)); setPagina(1); }} placeholder="2024" inputMode="numeric" />
+            </FilterField>
+            <FilterField label="Categoria" icon={<Layers size={13} />}>
+              <select value={categoriaFiltro} onChange={(e) => { setCategoriaFiltro(e.target.value as typeof categoriaFiltro); setPagina(1); }}>
+                {CATEGORIA_FILTROS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            </FilterField>
+            <FilterField label="Status" icon={<ShieldCheck size={13} />}>
+              <select value={statusFiltro} onChange={(e) => { setStatusFiltro(e.target.value as typeof statusFiltro); setPagina(1); }}>
+                {STATUS_FILTROS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select>
+            </FilterField>
+          </FilterBar>
+        );
+      })()}
 
       {/* TABELA */}
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <div
+        className="relative overflow-hidden rounded-xl border bg-neutral-950"
+        style={{ borderColor: "#3C82FF33", boxShadow: "0 16px 40px -28px #3C82FF55" }}
+      >
+        <span className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px" style={{ background: "linear-gradient(90deg, transparent, #3C82FF, transparent)" }} />
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>

@@ -29,6 +29,7 @@ import { AdminModule } from './admin/admin.module';
 import { MasterModule } from './master/master.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { HeatmapModule } from './heatmap/heatmap.module';
 import { CustomServicesModule } from './custom-services/custom-services.module';
 import { CorporateModule } from './corporate/corporate.module';
 import { MarketingModule } from './marketing/marketing.module';
@@ -305,6 +306,8 @@ import { QueueModule } from './queue/queue.module';
 
     // TGHS — TechDriver Global Help System (Plataforma & Integrações → Central de Ajuda Global)
     HelpContentModule,
+    // Gate Mapa de Calor Enterprise — snapshots agregados + camadas + comparativo
+    HeatmapModule,
   ],
   // ThrottlerGuard global — padrão 100 req/min (ThrottlerModule.forRoot).
   // Endpoints críticos sobrescrevem o limite com @Throttle() em cada controller.

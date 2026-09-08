@@ -57,8 +57,8 @@ export class TenantPaymentProvidersController {
 
   @Post(':id/testar')
   async testar(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { role: string; tenantId?: string | null; sub?: string }) {
-    const data = await this.svc.testar(id, user);
-    return { success: true, data };
+    const { provider, teste } = await this.svc.testar(id, user);
+    return { success: true, data: provider, teste };
   }
 
   @Delete(':id')

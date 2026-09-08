@@ -1,0 +1,106 @@
+{
+  "quando": "2026-09-06T15:52:56.802Z",
+  "janela": {
+    "de": "2026-08-09",
+    "ate": "2026-09-06"
+  },
+  "gesc": {
+    "tenants": 500,
+    "corridas": 60000
+  },
+  "backfillSegundos": 874,
+  "networkSnapshots": {
+    "total": 84552,
+    "celulas_rede": 9820,
+    "tenant_dia": 14600,
+    "tenant_hora": 60103
+  },
+  "reconciliacaoRede": {
+    "dia": "2026-09-04",
+    "snapshot": 2429,
+    "vivo": 2429,
+    "ok": true
+  },
+  "explainAnalyze": {
+    "celulas_rede": "HashAggregate  (cost=1768.45..1784.01 rows=889 width=32) (actual time=14.695..14.862 rows=89 loops=1)\n  Group Key: cell_lat, cell_lng\n  Batches: 1  Memory Usage: 49kB\n  Buffers: shared hit=1761\n  ->  Index Scan using idx_heatmap_network_snapshots_celulas on heatmap_network_snapshots  (cost=0.29..1759.74 rows=1162 width=16) (actual time=0.033..4.129 rows=9820 loops=1)\n        Index Cond: ((data_referencia >= '2026-08-09'::date) AND (data_referencia <= '2026-09-06'::date))\n        Buffers: shared hit=1761\nPlanning:\n  Buffers: shared hit=25\nPlanning Time: 0.619 ms\nExecution Time: 15.036 ms",
+    "totais_por_tenant": "Seq Scan on heatmap_network_snapshots  (cost=0.00..4346.66 rows=13181 width=51) (actual time=1.231..20.101 rows=14600 loops=1)\n  Filter: ((tenant_id IS NOT NULL) AND (data_referencia >= '2026-08-09'::date) AND (data_referencia <= '2026-09-06'::date) AND (hora_referencia = '-1'::integer))\n  Rows Removed by Filter: 69952\n  Buffers: shared hit=2867\nPlanning:\n  Buffers: shared hit=18\nPlanning Time: 0.440 ms\nExecution Time: 20.860 ms",
+    "pico_hora_por_tenant": "HashAggregate  (cost=5018.87..5124.56 rows=8455 width=22) (actual time=50.028..55.112 rows=12029 loops=1)\n  Group Key: tenant_id, hora_referencia\n  Batches: 1  Memory Usage: 1681kB\n  Buffers: shared hit=2867\n  ->  Seq Scan on heatmap_network_snapshots  (cost=0.00..4558.04 rows=61444 width=22) (actual time=1.204..21.263 rows=60103 loops=1)\n        Filter: ((tenant_id IS NOT NULL) AND (hora_referencia >= 0) AND (hora_referencia <= 23) AND (data_referencia >= '2026-08-09'::date) AND (data_referencia <= '2026-09-06'::date))\n        Rows Removed by Filter: 24449\n        Buffers: shared hit=2867\nPlanning:\n  Buffers: shared hit=18\nPlanning Time: 0.433 ms\nExecution Time: 56.910 ms"
+  },
+  "modo1": {
+    "p50": 166.1135999999242,
+    "p95": 702.3493000000017,
+    "p99": 702.3493000000017,
+    "porConc": {
+      "10": {
+        "p95": 154.5505000000121,
+        "erros": 0
+      },
+      "20": {
+        "p95": 291.78919999999925,
+        "erros": 0
+      },
+      "50": {
+        "p95": 1290.7574000000022,
+        "erros": 0
+      },
+      "100": {
+        "p95": 1676.6437999999616,
+        "erros": 0
+      }
+    },
+    "erros": 0
+  },
+  "modo2": {
+    "p50": 19.104399999952875,
+    "p95": 35.18909999995958,
+    "p99": 35.18909999995958,
+    "porConc": {
+      "10": {
+        "p95": 78.0973000000231,
+        "erros": 0
+      },
+      "20": {
+        "p95": 179.8246999999974,
+        "erros": 0
+      },
+      "50": {
+        "p95": 149.93929999996908,
+        "erros": 50
+      },
+      "100": {
+        "p95": 545.7406000000192,
+        "erros": 100
+      }
+    },
+    "erros": 150
+  },
+  "modo3": {
+    "p50": 10.651199999963865,
+    "p95": 21.327100000111386,
+    "p99": 21.327100000111386,
+    "porConc": {
+      "10": {
+        "p95": 213.47909999999683,
+        "erros": 0
+      },
+      "20": {
+        "p95": 280.8888000000734,
+        "erros": 0
+      },
+      "50": {
+        "p95": 495.12450000003446,
+        "erros": 0
+      },
+      "100": {
+        "p95": 424.37020000000484,
+        "erros": 75
+      }
+    },
+    "erros": 75
+  },
+  "veredito": {
+    "modo1": false,
+    "modo2": false,
+    "modo3": false
+  }
+}

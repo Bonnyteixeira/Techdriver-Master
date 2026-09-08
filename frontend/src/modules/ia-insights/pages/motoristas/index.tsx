@@ -3,18 +3,20 @@ import { UserCheck, UserX, FileWarning, Star } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtNum } from "../../../../lib/utils";
-import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, OportunidadeCard, EmptyState } from "../../components/shared";
+import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, OportunidadeCard, EmptyState, ErroColetaState, NaoHabilitadoState } from "../../components/shared";
 import { useMotoristasInsights } from "../../engine/hooks";
 
 const InsightsMotoristas: React.FC = () => {
   const rede = useRedeVisao();
-  const { stats, analise, loading } = useMotoristasInsights(rede.tenantId);
+  const { stats, analise, loading, erro, habilitado } = useMotoristasInsights(rede.tenantId);
 
   return (
     <div className="space-y-4 p-6 text-white">
       <IaPageHeader title="Insights de Motoristas" subtitle="Frota, documentação e desempenho — Motoristas, Veículos e Documentação." />
       <IaTopNav />
       <RedeVisaoBar />
+      {!loading && !habilitado && <NaoHabilitadoState dominio="a análise de motoristas" moduloLabel="Motoristas" />}
+      {erro && <ErroColetaState dominio="Motoristas" />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile icon={<UserCheck size={18} />} label="Motoristas Ativos" value={loading ? "—" : fmtNum(stats.ativos)} accent="text-emerald-400" />

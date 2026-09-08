@@ -2,7 +2,7 @@ import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, Car, Banknote, Scale, Building2, Users, UserRound, Lightbulb,
-  AlertOctagon, AlertTriangle, Info, Rocket,
+  AlertOctagon, AlertTriangle, Info, Rocket, WifiOff, Lock,
 } from "lucide-react";
 import { Alerta, Categoria, GrupoOportunidade, Insight, Oportunidade, Prioridade } from "../engine/types";
 import { fmtDateTime } from "../../../lib/utils";
@@ -178,10 +178,8 @@ export const AlertaCard: React.FC<{ alerta: Alerta }> = ({ alerta }) => (
 
 const GRUPO_ICON: Record<GrupoOportunidade, React.ReactNode> = {
   "Expansão": <Rocket size={14} />,
-  "Receita": <Banknote size={14} />,
   "Operação": <Car size={14} />,
   "Motoristas": <Users size={14} />,
-  "Passageiros": <UserRound size={14} />,
 };
 
 export const OportunidadeCard: React.FC<{ oportunidade: Oportunidade }> = ({ oportunidade }) => (
@@ -198,4 +196,40 @@ export const OportunidadeCard: React.FC<{ oportunidade: Oportunidade }> = ({ opo
 
 export const EmptyState: React.FC<{ label: string }> = ({ label }) => (
   <p className="py-8 text-center text-sm text-neutral-500">{label}</p>
+);
+
+/* ─── Erro de coleta ─────────────────────────────────────────────────────
+ * GATE IA & INSIGHTS (§19/§1) — "erro de API" precisa ser visualmente
+ * distinguível de "não existem dados". Sem isso, uma falha de rede/permissão
+ * em qualquer domínio (Corridas, Motoristas, Financeiro, Jurídico...) vira
+ * silenciosamente "nenhum insight" ou "tudo zerado", escondendo o problema em
+ * vez de reportá-lo. */
+/* ─── Domínio não habilitado para o tenant ──────────────────────────────
+ * GATE IA & INSIGHTS (§16/§17) — quando o módulo correspondente não está
+ * habilitado pra franquia (Tenant.enabledModules, fonte real, não um toggle
+ * decorativo local), a página precisa dizer isso — não parecer "carreguei e
+ * não achei nada". Link direto pra onde a Matriz realmente habilita. */
+export const NaoHabilitadoState: React.FC<{ dominio: string; moduloLabel: string }> = ({ dominio, moduloLabel }) => {
+  const navigate = useNavigate();
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-xl border border-neutral-800 bg-neutral-950/60 px-4 py-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+      <span className="flex items-center gap-2.5 text-neutral-300">
+        <Lock size={16} className="shrink-0 text-neutral-500" />
+        Módulo <b className="text-white">{moduloLabel}</b> não está habilitado para esta franquia — por isso {dominio} não aparece aqui.
+      </span>
+      <button onClick={() => navigate("/franquias")} className="shrink-0 text-xs font-semibold text-[#3C82FF] transition hover:text-[#5A94FF]">
+        Ver em Franquias → Módulos
+      </button>
+    </div>
+  );
+};
+
+export const ErroColetaState: React.FC<{ dominio?: string }> = ({ dominio }) => (
+  <div className="flex items-center gap-2.5 rounded-xl border border-red-800/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+    <WifiOff size={16} className="shrink-0" />
+    <span>
+      Não foi possível carregar os dados{dominio ? ` de ${dominio}` : ""} agora — os indicadores abaixo podem estar incompletos.
+      Tente novamente em instantes.
+    </span>
+  </div>
 );

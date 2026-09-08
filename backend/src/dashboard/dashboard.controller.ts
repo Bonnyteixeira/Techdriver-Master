@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -102,9 +102,26 @@ export class DashboardController {
 
   @Get('categorias')
   @ApiQuery({ name: 'tenantId', required: false })
-  async categorias(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
+  @ApiQuery({ name: 'periodo', required: false, enum: ['7D', '30D', '90D', '12M'] })
+  @ApiQuery({ name: 'cidade', required: false, description: 'Cidade da franquia dona da corrida' })
+  @ApiQuery({ name: 'modelo', required: false, enum: ['PROPRIA', 'FRANQUIA', 'WHITE_LABEL'] })
+  async categorias(
+    @CurrentUser() user: AuthUser,
+    @Query('tenantId') queryTenantId?: string,
+    @Query('periodo') periodo?: string,
+    @Query('cidade') cidade?: string,
+    @Query('modelo') modelo?: string,
+  ) {
     const { tenantId } = this.scope(user, queryTenantId);
-    const data = await this.dashboardService.getCategoriasMaisUtilizadas(tenantId);
+    const p = DashboardController.coerce<PeriodoEvolucao>(periodo, ['7D', '30D', '90D', '12M'] as const, '7D');
+    const m = DashboardController.coerce<'PROPRIA' | 'FRANQUIA' | 'WHITE_LABEL' | ''>(
+      modelo, ['PROPRIA', 'FRANQUIA', 'WHITE_LABEL'] as const, '',
+    );
+    const data = await this.dashboardService.getCategoriasMaisUtilizadas(tenantId, {
+      periodo: p,
+      cidade: cidade?.trim() || undefined,
+      modelo: m || undefined,
+    });
     return { success: true, data };
   }
 
@@ -144,11 +161,31 @@ export class DashboardController {
     return { success: true, data };
   }
 
+  // Filtro de período do card "Atividades Recentes" (Dashboard Corporativo) —
+  // mesmo padrão de validação de data já usado no heatmap de Mapa de Calor.
+  private static parseDataFiltro(value: string | undefined, campo: string): Date | undefined {
+    if (!value) return undefined;
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new BadRequestException(`${campo} inválida — informe uma data no formato ISO 8601.`);
+    }
+    return parsed;
+  }
+
   @Get('atividades')
   @ApiQuery({ name: 'tenantId', required: false })
-  async atividades(@CurrentUser() user: AuthUser, @Query('tenantId') queryTenantId?: string) {
+  @ApiQuery({ name: 'dataInicial', required: false, description: 'ISO 8601 — filtra atividades a partir desta data' })
+  @ApiQuery({ name: 'dataFinal', required: false, description: 'ISO 8601 — filtra atividades até esta data' })
+  async atividades(
+    @CurrentUser() user: AuthUser,
+    @Query('tenantId') queryTenantId?: string,
+    @Query('dataInicial') dataInicial?: string,
+    @Query('dataFinal') dataFinal?: string,
+  ) {
     const { tenantId, isMaster } = this.scope(user, queryTenantId);
-    const data = await this.dashboardService.getAtividades(tenantId, isMaster);
+    const inicio = DashboardController.parseDataFiltro(dataInicial, 'dataInicial');
+    const fim = DashboardController.parseDataFiltro(dataFinal, 'dataFinal');
+    const data = await this.dashboardService.getAtividades(tenantId, isMaster, inicio, fim);
     return { success: true, data };
   }
 }

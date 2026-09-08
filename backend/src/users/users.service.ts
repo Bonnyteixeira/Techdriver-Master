@@ -78,7 +78,7 @@ export class UsersService {
   async findOne(id: string): Promise<User> {
     const user = await this.usersRepository.findOne({
       where: { id },
-      select: { id: true, name: true, email: true, phone: true, role: true, status: true, tenantId: true, lastLoginAt: true, mfaEnabled: true, cargoId: true, permissoes: true, createdAt: true, updatedAt: true },
+      select: { id: true, name: true, email: true, phone: true, role: true, status: true, tenantId: true, lastLoginAt: true, mfaEnabled: true, cargoId: true, permissoes: true, createdAt: true, updatedAt: true, tokenVersion: true, mustChangePassword: true },
     });
     if (!user) throw new NotFoundException('Usuário não encontrado');
     return user;
@@ -154,6 +154,22 @@ export class UsersService {
 
   async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
     await this.usersRepository.update(id, { passwordHash });
+  }
+
+  // GATE HR — Configurações real enforcement. Campos sensíveis o bastante pra
+  // terem método dedicado (mesmo padrão de updatePasswordHash/updateStatus),
+  // nunca expostos via UpdateUserDto/PATCH genérico.
+  async setMustChangePassword(id: string, value: boolean): Promise<void> {
+    await this.usersRepository.update(id, { mustChangePassword: value });
+  }
+
+  // Bumpa e devolve o novo valor — usado quando o tenant desliga "Permitir
+  // Múltiplos Logins": o login corrente embarca esta versão no JWT, e todo
+  // token com versão anterior passa a ser rejeitado por JwtStrategy.
+  async bumpTokenVersion(id: string): Promise<number> {
+    await this.usersRepository.increment({ id }, 'tokenVersion', 1);
+    const atual = await this.usersRepository.findOne({ where: { id }, select: { id: true, tokenVersion: true } });
+    return atual?.tokenVersion ?? 0;
   }
 
   // Self-service (BR-LANG-001/002/003) — validação de que o código é um

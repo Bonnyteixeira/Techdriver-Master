@@ -80,6 +80,155 @@ export class MetricsService {
     this.analyticsCacheOpsTotal.inc({ op });
   }
 
+  // ── Gate Mapa de Calor Enterprise — observabilidade dedicada ─────────
+  readonly heatmapRequestDuration = new Histogram({
+    name: 'techdriver_heatmap_request_duration_seconds',
+    help: 'Duração do endpoint do Mapa de Calor, por modo (rede/franquia/comparativo) e fonte',
+    labelNames: ['modo', 'fonte'] as const,
+    buckets: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
+    registers: [this.registry],
+  });
+  readonly heatmapCacheOpsTotal = new Counter({
+    name: 'techdriver_heatmap_cache_ops_total',
+    help: 'Operações do cache do Mapa de Calor (hit/miss)',
+    labelNames: ['op'] as const,
+    registers: [this.registry],
+  });
+  readonly heatmapAggregationDuration = new Histogram({
+    name: 'techdriver_heatmap_aggregation_duration_seconds',
+    help: 'Tempo de agregação do Mapa de Calor, por fonte (snapshot/live/mista)',
+    labelNames: ['fonte'] as const,
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
+    registers: [this.registry],
+  });
+  readonly heatmapSnapshotRows = new Gauge({
+    name: 'techdriver_heatmap_snapshot_rows',
+    help: 'Linhas materializadas em heatmap_snapshots (total/células/totais-do-dia)',
+    labelNames: ['tipo'] as const,
+    registers: [this.registry],
+  });
+  readonly heatmapSnapshotReconciliacaoOk = new Gauge({
+    name: 'techdriver_heatmap_snapshot_reconciliacao_ok',
+    help: '1 = última reconciliação forense do snapshot do Mapa de Calor passou (0 divergência)',
+    registers: [this.registry],
+  });
+  readonly heatmapRebuildDuration = new Histogram({
+    name: 'techdriver_heatmap_rebuild_duration_seconds',
+    help: 'Duração do recompute/backfill do engine de snapshots do Mapa de Calor',
+    labelNames: ['job'] as const,
+    buckets: [0.1, 0.5, 1, 5, 15, 60, 300, 1200],
+    registers: [this.registry],
+  });
+
+  recordHeatmapRequest(modo: string, fonte: string, durationSeconds: number): void {
+    this.heatmapRequestDuration.observe({ modo, fonte }, durationSeconds);
+  }
+  recordHeatmapCacheOp(op: 'hit' | 'miss'): void {
+    this.heatmapCacheOpsTotal.inc({ op });
+  }
+  recordHeatmapAggregation(fonte: 'snapshot' | 'live' | 'mista', durationSeconds: number): void {
+    this.heatmapAggregationDuration.observe({ fonte }, durationSeconds);
+  }
+  recordHeatmapSnapshotHealth(v: { total: number; celulas: number; totais: number; reconciliacaoOk: boolean | null }): void {
+    this.heatmapSnapshotRows.set({ tipo: 'total' }, v.total);
+    this.heatmapSnapshotRows.set({ tipo: 'celulas' }, v.celulas);
+    this.heatmapSnapshotRows.set({ tipo: 'totais' }, v.totais);
+    if (v.reconciliacaoOk != null) this.heatmapSnapshotReconciliacaoOk.set(v.reconciliacaoOk ? 1 : 0);
+  }
+  recordHeatmapRebuild(job: 'recomputar-recentes' | 'backfill' | 'recomputar-dia', durationSeconds: number): void {
+    this.heatmapRebuildDuration.observe({ job }, durationSeconds);
+  }
+
+  // Gate Final — métricas operacionais adicionais para o dashboard Grafana.
+  readonly heatmapLayerMarkers = new Histogram({
+    name: 'techdriver_heatmap_layer_markers',
+    help: 'Nº de marcadores retornados por camada do Mapa de Calor (motoristas/passageiros), por escopo',
+    labelNames: ['camada', 'escopo'] as const,
+    buckets: [0, 10, 50, 100, 500, 1000, 5000, 20000, 100000],
+    registers: [this.registry],
+  });
+  readonly heatmapActiveTenants = new Gauge({
+    name: 'techdriver_heatmap_active_tenants',
+    help: 'Tenants com corrida georreferenciada hoje (do heatmap_daily_uniques)',
+    registers: [this.registry],
+  });
+  readonly heatmapActiveDrivers = new Gauge({
+    name: 'techdriver_heatmap_active_drivers',
+    help: 'Motoristas únicos com corrida georreferenciada hoje (soma da rede)',
+    registers: [this.registry],
+  });
+  readonly heatmapActivePassengers = new Gauge({
+    name: 'techdriver_heatmap_active_passengers',
+    help: 'Passageiros únicos com corrida georreferenciada hoje (soma da rede)',
+    registers: [this.registry],
+  });
+
+  recordHeatmapLayerMarkers(camada: 'motoristas' | 'passageiros', escopo: 'rede' | 'franquia', n: number): void {
+    this.heatmapLayerMarkers.observe({ camada, escopo }, n);
+  }
+  recordHeatmapActivity(v: { tenants: number; drivers: number; passengers: number }): void {
+    this.heatmapActiveTenants.set(v.tenants);
+    this.heatmapActiveDrivers.set(v.drivers);
+    this.heatmapActivePassengers.set(v.passengers);
+  }
+
+  // ── Gate Tarifas Dinâmicas — Achado 9 (observabilidade enterprise) ──
+  readonly dynamicFareCalculationDuration = new Histogram({
+    name: 'dynamic_fare_calculation_duration_seconds',
+    help: 'Duração do cálculo do acréscimo de tarifa dinâmica (caminho quente do fechamento)',
+    buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5],
+    registers: [this.registry],
+  });
+  readonly dynamicFareRulesLoaded = new Histogram({
+    name: 'dynamic_fare_rules_loaded',
+    help: 'Regras candidatas carregadas do banco por cálculo (após filtro tenant/status/aplicação/dia)',
+    buckets: [0, 1, 2, 5, 10, 25, 50, 100, 250, 1000],
+    registers: [this.registry],
+  });
+  readonly dynamicFareRuleMatches = new Histogram({
+    name: 'dynamic_fare_rule_matches',
+    help: 'Regras que efetivamente aplicaram acréscimo no cálculo (após dia/categoria/janela/geo/prioridade)',
+    buckets: [0, 1, 2, 3, 5, 10, 25],
+    registers: [this.registry],
+  });
+  readonly dynamicFareAuditFailuresTotal = new Counter({
+    name: 'dynamic_fare_audit_failures_total',
+    help: 'Falhas de gravação da trilha de auditoria de Tarifas Dinâmicas (causam rollback da mutação)',
+    registers: [this.registry],
+  });
+  readonly dynamicFareCacheOpsTotal = new Counter({
+    name: 'dynamic_fare_cache_ops_total',
+    help: 'Operações no cache curto do cálculo de acréscimo, por resultado',
+    labelNames: ['op'] as const,
+    registers: [this.registry],
+  });
+  readonly dynamicFareHashChainOk = new Gauge({
+    name: 'dynamic_fare_hash_chain_ok',
+    help: '1 = cadeia de hash de audit_logs íntegra na última verificação; 0 = quebra detectada',
+    registers: [this.registry],
+  });
+  readonly dynamicFareFinancialReconciliationOk = new Gauge({
+    name: 'dynamic_fare_financial_reconciliation_ok',
+    help: '1 = última reconciliação de tarifa dinâmica bateu ao centavo; 0 = divergência',
+    registers: [this.registry],
+  });
+  readonly auditLogUnsealed = new Gauge({
+    name: 'audit_log_unsealed_rows',
+    help: 'Linhas de audit_logs ainda sem chain_pos/hash (atraso da selagem assíncrona)',
+    registers: [this.registry],
+  });
+
+  startDynamicFareCalc(): () => void {
+    return this.dynamicFareCalculationDuration.startTimer();
+  }
+  observeDynamicFareRulesLoaded(n: number): void { this.dynamicFareRulesLoaded.observe(n); }
+  observeDynamicFareMatches(n: number): void { this.dynamicFareRuleMatches.observe(n); }
+  incDynamicFareAuditFailure(): void { this.dynamicFareAuditFailuresTotal.inc(); }
+  incDynamicFareCacheOp(op: 'hit' | 'miss'): void { this.dynamicFareCacheOpsTotal.inc({ op }); }
+  setDynamicFareHashChainOk(ok: boolean): void { this.dynamicFareHashChainOk.set(ok ? 1 : 0); }
+  setDynamicFareReconciliationOk(ok: boolean): void { this.dynamicFareFinancialReconciliationOk.set(ok ? 1 : 0); }
+  setAuditLogUnsealed(n: number): void { this.auditLogUnsealed.set(n); }
+
   constructor() {
     // Métricas padrão de processo Node (heap, event loop lag, GC) — de graça, via prom-client.
     collectDefaultMetrics({ register: this.registry });

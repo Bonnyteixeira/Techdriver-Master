@@ -31,11 +31,16 @@ export interface CategoryFareInput {
   serviceOptionIds?: string[] | null;
   /** Momento de referência pra Tarifa Dinâmica (default: agora). */
   at?: Date;
+  /** Achado 7 — pontos da corrida pro escopo geográfico das regras dinâmicas. */
+  origem?: { lat: number; lng: number } | null;
+  destino?: { lat: number; lng: number } | null;
 }
 
 export interface CategoryFareResult {
   tarifaBase: number;
   acrescimoPercentual: number;
+  /** Achado 6 — componente FIXO do acréscimo dinâmico (R$), somado por fora do multiplicador. */
+  acrescimoFixo: number;
   taxasAdicionais: number;
   totalServicos: number;
   total: number;
@@ -104,18 +109,24 @@ export class CategoryPricingEngine {
       tarifaBase = +Math.max(bruto, piso).toFixed(2);
     }
 
-    // ── Tarifa dinâmica (dia/horário; ESPECIFICAS só quando há categoria)
-    const acrescimoPercentual = await this.dynamicFaresService.calcularAcrescimoTotal(
-      input.tenantId,
+    // ── Tarifa dinâmica — UM cálculo (Achado 8), componentes % e fixo (Achado 6),
+    //    escopo geográfico (Achado 7), prioridade/soma (Achado 5).
+    const dyn = await this.dynamicFaresService.calcular({
+      tenantId: input.tenantId,
       at,
       categoriaId,
-    );
-    const taxasAdicionais = +(tarifaBase * (acrescimoPercentual / 100)).toFixed(2);
+      origem: input.origem ?? null,
+      destino: input.destino ?? null,
+    });
+    const acrescimoPercentual = dyn.percentual;
+    const acrescimoFixo = dyn.fixo;
+    const taxasAdicionais = +((tarifaBase * (acrescimoPercentual / 100)) + acrescimoFixo).toFixed(2);
     const total = +(tarifaBase + taxasAdicionais + totalServicos).toFixed(2);
 
     return {
       tarifaBase,
       acrescimoPercentual,
+      acrescimoFixo,
       taxasAdicionais,
       totalServicos,
       total,

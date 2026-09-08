@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, ShieldX, Star, UserPlus, Users, Zap } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, ShieldX, Star, UserPlus, Users, Zap } from "lucide-react";
 import { estatisticasPassageiros, listarPassageiros, Passageiro } from "../../../services/passageiros.service";
 import { PassageirosTopNav, PassageirosPageHeader, StatTile } from "../components/shared";
+import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 
@@ -40,33 +41,47 @@ function bucketizeCadastros(datas: Date[], filtro: Periodo): { label: string; co
   });
 }
 
-const BarChart: React.FC<{ dados: { label: string; count: number }[] }> = ({ dados }) => {
-  const max = Math.max(1, ...dados.map((d) => d.count));
+/**
+ * Métrica de status — cartão compacto com valor em destaque, mini-barra de
+ * proporção e efeito de cor: fundo tingido pelo status, borda e glow na cor,
+ * fio de luz no topo. Mesma linguagem visual do dashboard de Motoristas.
+ */
+const StatusMetric: React.FC<{ label: string; value: number; max: number; color: string }> = ({ label, value, max, color }) => {
+  const pct = max > 0 ? (value / max) * 100 : 0;
+  const [on, setOn] = useState(false);
   return (
-    <div className="flex h-40 items-end gap-1.5 overflow-x-auto">
-      {dados.map((d) => (
-        <div key={d.label} className="flex min-w-[22px] flex-1 flex-col items-center gap-1.5">
-          <div className="flex h-32 w-full items-end">
-            <div className="w-full rounded-t-sm bg-[#0055FF] transition-all" style={{ height: `${(d.count / max) * 100}%`, minHeight: d.count > 0 ? 3 : 0 }} title={`${d.label}: ${d.count}`} />
-          </div>
-          <span className="whitespace-nowrap text-[9px] text-neutral-500">{d.label}</span>
-        </div>
-      ))}
+    <div
+      onPointerEnter={() => setOn(true)}
+      onPointerLeave={() => setOn(false)}
+      className="group/sm relative overflow-hidden rounded-xl border p-3 transition-all duration-300"
+      style={{
+        borderColor: on ? color : `${color}33`,
+        background: `linear-gradient(160deg, ${color}14, ${color}05 55%, transparent)`,
+        boxShadow: on ? `0 0 20px ${color}33, inset 0 0 0 1px ${color}22` : undefined,
+      }}
+    >
+      <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${color}, transparent)` }} />
+      <span
+        className="pointer-events-none absolute -right-6 -top-8 h-16 w-16 rounded-full blur-2xl transition-opacity duration-300"
+        style={{ background: color, opacity: on ? 0.35 : 0.16 }}
+      />
+      <div className="relative flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-1.5 text-[11px] uppercase tracking-[0.08em]" style={{ color: on ? color : "#a3a3a3" }}>
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color, boxShadow: `0 0 6px ${color}` }} />
+          <span className="truncate">{label}</span>
+        </span>
+        <span className="shrink-0 text-[10px] font-semibold tabular-nums" style={{ color }}>{pct.toFixed(0)}%</span>
+      </div>
+      <p className="relative mt-1.5 text-xl font-bold leading-none tabular-nums text-white">{value}</p>
+      <div className="relative mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+        <div
+          className="h-full rounded-full transition-all duration-700 ease-out"
+          style={{ width: `${Math.max(value > 0 ? 4 : 0, pct)}%`, background: `linear-gradient(90deg, ${color}88, ${color})`, boxShadow: `0 0 10px ${color}88` }}
+        />
+      </div>
     </div>
   );
 };
-
-const HorizontalBar: React.FC<{ label: string; value: number; max: number; color: string }> = ({ label, value, max, color }) => (
-  <div className="space-y-1">
-    <div className="flex items-center justify-between text-xs">
-      <span className="text-neutral-300">{label}</span>
-      <span className="font-semibold text-white">{value}</span>
-    </div>
-    <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800">
-      <div className="h-full rounded-full" style={{ width: `${max > 0 ? (value / max) * 100 : 0}%`, backgroundColor: color }} />
-    </div>
-  </div>
-);
 
 const PassageirosDashboard: React.FC = () => {
   const rede = useRedeVisao();
@@ -107,38 +122,63 @@ const PassageirosDashboard: React.FC = () => {
 
       {/* CARDS SUPERIORES */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        <StatTile icon={<Users size={16} />} label="Total de Passageiros" value={loading ? "—" : stats.total} accent="text-[#0055FF]" />
-        <StatTile icon={<CheckCircle2 size={16} />} label="Passageiros Ativos" value={loading ? "—" : stats.ativos} accent="text-emerald-400" />
-        <StatTile icon={<AlertCircle size={16} />} label="Passageiros Suspensos" value={loading ? "—" : stats.inativos} accent="text-amber-400" />
-        <StatTile icon={<ShieldX size={16} />} label="Passageiros Bloqueados" value={loading ? "—" : stats.bloqueados} accent="text-red-400" />
-        <StatTile icon={<UserPlus size={16} />} label="Novos Cadastros (30d)" value={loading ? "—" : novosCadastros30d} accent="text-sky-400" />
-        <StatTile icon={<Star size={16} />} label="Avaliação Média" value={loading ? "—" : avaliacaoMedia.toFixed(1)} accent="text-yellow-400" />
-        <StatTile icon={<Zap size={16} />} label="Com Corridas Recentes" value={loading ? "—" : comCorridasRecentes} accent="text-purple-400" />
+        <StatTile icon={<Users size={16} />} label="Total de Passageiros" value={loading ? "—" : stats.total} accent="#0055FF" />
+        <StatTile icon={<CheckCircle2 size={16} />} label="Passageiros Ativos" value={loading ? "—" : stats.ativos} accent="#34D399" />
+        <StatTile icon={<AlertCircle size={16} />} label="Passageiros Suspensos" value={loading ? "—" : stats.inativos} accent="#FBBF24" />
+        <StatTile icon={<ShieldX size={16} />} label="Passageiros Bloqueados" value={loading ? "—" : stats.bloqueados} accent="#F87171" />
+        <StatTile icon={<UserPlus size={16} />} label="Novos Cadastros (30d)" value={loading ? "—" : novosCadastros30d} accent="#38BDF8" />
+        <StatTile icon={<Star size={16} />} label="Avaliação Média" value={loading ? "—" : avaliacaoMedia.toFixed(1)} accent="#FACC15" />
+        <StatTile icon={<Zap size={16} />} label="Com Corridas Recentes" value={loading ? "—" : comCorridasRecentes} accent="#C084FC" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
         {/* GRÁFICO 01 — CADASTROS POR PERÍODO */}
-        <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4 xl:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-neutral-200">Cadastros por Período</h2>
+        <div className="group relative overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 p-4 transition-colors duration-300 hover:border-neutral-700 xl:col-span-2">
+          <span
+            className="pointer-events-none absolute inset-x-0 top-0 h-px"
+            style={{ background: "linear-gradient(90deg, transparent, #0055FF, #22D3EE, #0055FF, transparent)" }}
+          />
+          <span
+            className="pointer-events-none absolute -right-10 -top-12 h-28 w-28 rounded-full opacity-20 blur-3xl transition-opacity duration-300 group-hover:opacity-40"
+            style={{ background: "#0055FF" }}
+          />
+          <div className="relative flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-neutral-200"><Clock size={14} className="text-[#0055FF]" /> Cadastros por Período</h2>
             <div className="flex flex-nowrap gap-1.5 overflow-x-auto">
               {PERIODOS.map((p) => (
                 <button key={p} onClick={() => setPeriodo(p)} className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-medium transition ${periodo === p ? "bg-[#0055FF] text-white" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`}>{p}</button>
               ))}
             </div>
           </div>
-          <div className="mt-4"><BarChart dados={cadastrosBucket} /></div>
-          <p className="mt-2 text-[10px] text-neutral-600">Baseado nos últimos 100 cadastros carregados.</p>
+          <div className="relative mt-4">
+            <TimeSeriesPanel
+              data={cadastrosBucket.map((d) => ({ label: d.label, value: d.count }))}
+              color="#0055FF"
+              formatValue={(v) => Math.round(v).toLocaleString("pt-BR")}
+              rotuloMedia="Média"
+              altura={200}
+              emptyLabel="Nenhum cadastro no período selecionado."
+            />
+          </div>
+          <p className="relative mt-2 text-[10px] text-neutral-600">Baseado nos últimos 100 cadastros carregados.</p>
         </div>
 
         {/* GRÁFICO 02 — ATIVOS X INATIVOS */}
-        <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-          <h2 className="text-sm font-semibold text-neutral-200">Passageiros Ativos × Inativos</h2>
-          <div className="mt-4 space-y-3">
-            <HorizontalBar label="Ativos" value={stats.ativos} max={Math.max(1, stats.total)} color="#00C896" />
-            <HorizontalBar label="Inativos" value={stats.inativos} max={Math.max(1, stats.total)} color="#6B7280" />
-            <HorizontalBar label="Bloqueados" value={stats.bloqueados} max={Math.max(1, stats.total)} color="#EF4444" />
-            <HorizontalBar label="Pendentes" value={pendentes} max={Math.max(1, stats.total)} color="#F59E0B" />
+        <div className="group relative overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 p-4 transition-colors duration-300 hover:border-neutral-700">
+          <span
+            className="pointer-events-none absolute inset-x-0 top-0 h-px"
+            style={{ background: "linear-gradient(90deg, transparent, #00C896, #F59E0B, transparent)" }}
+          />
+          <span
+            className="pointer-events-none absolute -right-10 -top-12 h-28 w-28 rounded-full opacity-20 blur-3xl transition-opacity duration-300 group-hover:opacity-40"
+            style={{ background: "#00C896" }}
+          />
+          <h2 className="relative flex items-center gap-1.5 text-sm font-semibold text-neutral-200"><Users size={14} className="text-[#00C896]" /> Passageiros Ativos × Inativos</h2>
+          <div className="relative mt-4 grid gap-2.5 sm:grid-cols-2">
+            <StatusMetric label="Ativos" value={stats.ativos} max={Math.max(1, stats.total)} color="#00C896" />
+            <StatusMetric label="Inativos" value={stats.inativos} max={Math.max(1, stats.total)} color="#6B7280" />
+            <StatusMetric label="Bloqueados" value={stats.bloqueados} max={Math.max(1, stats.total)} color="#EF4444" />
+            <StatusMetric label="Pendentes" value={pendentes} max={Math.max(1, stats.total)} color="#F59E0B" />
           </div>
         </div>
       </div>

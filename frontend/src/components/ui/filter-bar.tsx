@@ -1,6 +1,7 @@
 import React from "react";
-import { SlidersHorizontal, ChevronDown } from "lucide-react";
+import { SlidersHorizontal, ChevronDown, X } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { CardGlow } from "./card-glow";
 
 /**
  * Barra de filtros padrão da plataforma — estilo global reaproveitável em
@@ -17,6 +18,10 @@ import { cn } from "../../lib/utils";
  * O <select> / <input> interno pode vir "pelado": o FilterField aplica o visual
  * (altura, largura total, borda, fundo, seta) via seletores de descendente, e o
  * foco com anel azul vem da regra global em index.css.
+ *
+ * `accent` (opcional) liga a camada decorativa: fio luminoso no topo, brilho
+ * difuso no canto e ícone em chip colorido — mesmo vocabulário visual dos
+ * StatCards. Sem `accent` o visual é o neutro de sempre.
  */
 
 const COLS: Record<2 | 3 | 4, string> = {
@@ -32,19 +37,48 @@ export const FilterBar: React.FC<{
   onClear?: () => void;
   title?: string;
   className?: string;
-}> = ({ children, columns = 4, active, onClear, title = "Filtros", className }) => (
-  <div className={cn("rounded-2xl border border-neutral-800 bg-neutral-900 p-4 shadow-lg sm:p-5 print:hidden", className)}>
-    <div className="mb-3.5 flex items-center justify-between">
-      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-neutral-500">
-        <SlidersHorizontal size={14} /> {title}
+  /** Cor de destaque — liga o efeito visual (fio + brilho + chip do ícone). */
+  accent?: string;
+}> = ({ children, columns = 4, active, onClear, title = "Filtros", className, accent }) => (
+  <div
+    className={cn(
+      "relative overflow-hidden rounded-2xl border p-4 shadow-lg sm:p-5 print:hidden",
+      accent ? "border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950" : "border-neutral-800 bg-neutral-900",
+      className,
+    )}
+    style={accent ? { boxShadow: `0 14px 34px -22px ${accent}55` } : undefined}
+  >
+    {accent && <CardGlow accent={accent} secondary={accent} />}
+
+    <div className="relative mb-3.5 flex items-center justify-between">
+      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-neutral-400">
+        {accent ? (
+          <span
+            className="flex h-7 w-7 items-center justify-center rounded-lg"
+            style={{ backgroundColor: `${accent}1A`, color: accent, boxShadow: `0 0 12px ${accent}33` }}
+          >
+            <SlidersHorizontal size={14} />
+          </span>
+        ) : (
+          <SlidersHorizontal size={14} className="text-neutral-500" />
+        )}
+        {title}
       </p>
       {onClear && active && (
-        <button onClick={onClear} className="text-xs font-semibold text-blue-400 transition-colors hover:text-blue-300">
-          Limpar filtros
+        <button
+          onClick={onClear}
+          className={cn(
+            "inline-flex items-center gap-1 text-xs font-semibold transition-colors",
+            accent
+              ? "rounded-full border border-neutral-700 bg-neutral-900/70 px-2.5 py-1 text-neutral-300 hover:border-neutral-600 hover:text-white"
+              : "text-blue-400 hover:text-blue-300",
+          )}
+        >
+          {accent && <X size={12} />} Limpar filtros
         </button>
       )}
     </div>
-    <div className={cn("grid gap-4", COLS[columns])}>{children}</div>
+    <div className={cn("relative grid gap-4", COLS[columns])}>{children}</div>
   </div>
 );
 

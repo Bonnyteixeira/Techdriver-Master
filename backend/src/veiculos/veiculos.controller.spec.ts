@@ -44,9 +44,10 @@ describe('VeiculosController', () => {
     it('repassa o requester, todos os filtros e paginação numérica', async () => {
       mockVeiculosService.findAll.mockResolvedValue({ data: [{ id: 'v1' }], total: 1 });
 
-      const result = await controller.findAll(user, 't1', 'm1', VeiculoCategoria.SUV, VeiculoStatus.ATIVO, 2 as any, 10 as any);
+      const tenantIdQuery = '11111111-1111-4111-8111-111111111111';
+      const result = await controller.findAll(user, tenantIdQuery, 'm1', VeiculoCategoria.SUV, VeiculoStatus.ATIVO, 2 as any, 10 as any);
 
-      expect(mockVeiculosService.findAll).toHaveBeenCalledWith(user, 't1', 'm1', VeiculoCategoria.SUV, VeiculoStatus.ATIVO, 2, 10);
+      expect(mockVeiculosService.findAll).toHaveBeenCalledWith(user, tenantIdQuery, 'm1', VeiculoCategoria.SUV, VeiculoStatus.ATIVO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'v1' }], total: 1 });
     });
   });

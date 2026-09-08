@@ -32,6 +32,8 @@ import { PaymentsService } from '../payments/payments.service';
 import { MarketingService } from '../marketing/marketing.service';
 import { Rating } from '../ratings/entities/rating.entity';
 import { CuponsService } from '../cupons/cupons.service';
+import { SecurityRiskArea } from '../security/entities/security-risk-area.entity';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
 const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN };
@@ -125,10 +127,12 @@ const mockPricingEngine = {
         Number(category.minimumFare || 0),
       ).toFixed(2);
     const pct = await mockDynamicFaresService.calcularAcrescimoTotal(tenantId, new Date(), category?.id ?? null);
-    const taxasAdicionais = +(tarifaBase * (pct / 100)).toFixed(2);
+    const fixo = (mockDynamicFaresService.__fixo as number | undefined) ?? 0;
+    const taxasAdicionais = +((tarifaBase * (pct / 100)) + fixo).toFixed(2);
     return {
       tarifaBase,
       acrescimoPercentual: pct,
+      acrescimoFixo: fixo,
       taxasAdicionais,
       totalServicos,
       total: +(tarifaBase + taxasAdicionais + totalServicos).toFixed(2),
@@ -140,7 +144,14 @@ const mockPricingEngine = {
 const mockBillingService = { calculateCommission: jest.fn(), calculateCommissionForDriver: jest.fn() };
 const mockTenantsService = { findByIds: jest.fn().mockResolvedValue([]) };
 const mockDispatchService = { resolve: jest.fn(), getGerais: jest.fn() };
-const mockDynamicFaresService = { calcularAcrescimoTotal: jest.fn() };
+const mockDynamicFaresService: any = {
+  calcularAcrescimoTotal: jest.fn(),
+  __fixo: 0,
+  calcular: jest.fn(async (p: any) => ({
+    percentual: await mockDynamicFaresService.calcularAcrescimoTotal(p.tenantId, p.at ?? new Date(), p.categoriaId ?? null),
+    fixo: mockDynamicFaresService.__fixo ?? 0, regrasCarregadas: 0, regrasAplicadas: 0, modo: 'SOMA',
+  })),
+};
 const mockNotificationsService = {
   notifyRideAccepted: jest.fn(),
   notifyDriverArrived: jest.fn(),
@@ -149,6 +160,7 @@ const mockNotificationsService = {
   notifyRideCancelled: jest.fn(),
   notifyEarnings: jest.fn(),
   notifyNewRideOffer: jest.fn(),
+  create: jest.fn().mockResolvedValue({ id: 'notif-1' }),
 };
 const mockTrackingService = { getDriverPositions: jest.fn() };
 const mockEventsGateway = { broadcastToRide: jest.fn() };
@@ -163,6 +175,11 @@ const mockCuponsService = {
   validarParaCorrida: jest.fn().mockResolvedValue({ valido: false, desconto: 0, mensagem: 'Cupom não encontrado' }),
   registrarUsoAtomico: jest.fn().mockResolvedValue({ aplicado: false, motivo: 'não usado neste teste' }),
 };
+// GATE FINAL (Zero Ressalvas) — sem nenhuma área de risco cadastrada por
+// padrão: zero regressão no caminho comum (toda a suíte pré-existente não
+// conhece o conceito de área de risco).
+const mockRiskAreaRepo = { find: jest.fn().mockResolvedValue([]) };
+const mockAuditLogsService = { log: jest.fn().mockResolvedValue(undefined) };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   let service: CorridasService;
@@ -180,6 +197,8 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: getRepositoryToken(CorridaMensagem), useValue: mockCorridaMensagensRepo },
         { provide: getRepositoryToken(User), useValue: mockUsersRepo },
         { provide: getRepositoryToken(Rating), useValue: mockRatingsRepo },
+        { provide: getRepositoryToken(SecurityRiskArea), useValue: mockRiskAreaRepo },
+        { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: EmailService, useValue: mockEmailService },
         { provide: PricingRulesService, useValue: mockPricingService },
         { provide: CategoryPricingEngine, useValue: mockPricingEngine },
@@ -441,6 +460,99 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       expect(mockCuponsService.validarParaCorrida).not.toHaveBeenCalled();
       expect(mockCorridasRepo.create).toHaveBeenCalledWith(expect.objectContaining({ cupomId: null }));
+    });
+  });
+
+  describe('Área de Risco — GATE FINAL Zero Ressalvas (ressalva 01)', () => {
+    const areaBloqueio = { id: 'area-1', nome: 'Zona Alfa', centroLat: -21.6, centroLng: -48.5, raioMetros: 2000, ativo: true, acoes: { bloquearCorridas: true } };
+    const areaPin = { id: 'area-2', nome: 'Zona Beta', centroLat: -21.6, centroLng: -48.5, raioMetros: 2000, ativo: true, acoes: { exigirPin: true } };
+    const areaCodigo = { id: 'area-3', nome: 'Zona Gama', centroLat: -21.6, centroLng: -48.5, raioMetros: 2000, ativo: true, acoes: { exigirCodigoEmbarque: true } };
+    const areaAvisos = { id: 'area-4', nome: 'Zona Delta', centroLat: -21.6, centroLng: -48.5, raioMetros: 2000, ativo: true, acoes: { avisarMotorista: true, avisarPassageiro: true } };
+    const dtoComOrigem = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'A', destinoEndereco: 'B', origemLat: -21.6, origemLng: -48.5 } as any;
+
+    it('bloquearCorridas: impede a criação da corrida (409) e não chega a persistir nada', async () => {
+      mockRiskAreaRepo.find.mockResolvedValueOnce([areaBloqueio]);
+
+      await expect(service.create(dtoComOrigem)).rejects.toThrow(ConflictException);
+
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+      expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'SECURITY_AREA_RISCO_CORRIDA_BLOQUEADA', tenantId: 'tenant-A',
+      }));
+    });
+
+    it('fora do raio da área: nenhuma flag é ativada (ponto a 200km de distância)', async () => {
+      mockRiskAreaRepo.find.mockResolvedValueOnce([areaBloqueio]);
+      const dtoLonge = { ...dtoComOrigem, origemLat: -23.5, origemLng: -46.6 }; // São Paulo, bem longe do raio de 2km
+      const saved = { ...dtoLonge, id: 'new-1', status: CorridaStatus.SOLICITADA };
+      mockCorridasRepo.create.mockReturnValue(saved);
+      mockCorridasRepo.save.mockResolvedValue(saved);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+
+      await expect(service.create(dtoLonge)).resolves.toBeDefined();
+      expect(mockCorridasRepo.create).toHaveBeenCalledWith(expect.objectContaining({ exigePinEmbarque: false, avisarPassageiro: false }));
+    });
+
+    it('exigirPin: gera e persiste um PIN de 4 dígitos na criação', async () => {
+      mockRiskAreaRepo.find.mockResolvedValueOnce([areaPin]);
+      const saved = { ...dtoComOrigem, id: 'new-1', status: CorridaStatus.SOLICITADA };
+      mockCorridasRepo.create.mockReturnValue(saved);
+      mockCorridasRepo.save.mockResolvedValue(saved);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+
+      await service.create(dtoComOrigem);
+
+      expect(mockCorridasRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+        areaRiscoId: 'area-2', exigePinEmbarque: true, pinEmbarque: expect.stringMatching(/^\d{4}$/),
+      }));
+    });
+
+    it('exigirCodigoEmbarque: gera e persiste um código de 6 caracteres na criação', async () => {
+      mockRiskAreaRepo.find.mockResolvedValueOnce([areaCodigo]);
+      const saved = { ...dtoComOrigem, id: 'new-1', status: CorridaStatus.SOLICITADA };
+      mockCorridasRepo.create.mockReturnValue(saved);
+      mockCorridasRepo.save.mockResolvedValue(saved);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+
+      await service.create(dtoComOrigem);
+
+      expect(mockCorridasRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+        exigeCodigoEmbarque: true, codigoEmbarque: expect.stringMatching(/^[A-Z0-9]{6}$/),
+      }));
+    });
+
+    it('avisarPassageiro: envia notificação real ao passageiro na criação (alerta operacional)', async () => {
+      mockRiskAreaRepo.find.mockResolvedValueOnce([areaAvisos]);
+      const saved = { ...dtoComOrigem, id: 'new-1', status: CorridaStatus.SOLICITADA, passageiroId: 'pass-1', tenantId: 'tenant-A' };
+      mockCorridasRepo.create.mockReturnValue(saved);
+      mockCorridasRepo.save.mockResolvedValue(saved);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', userId: 'user-pass-1' });
+
+      await service.create(dtoComOrigem);
+
+      expect(mockNotificationsService.create).toHaveBeenCalledWith(
+        'user-pass-1', 'tenant-A', expect.stringContaining('risco'), expect.any(String),
+        undefined, 'new-1', 'risk_area_alert', 'TechDriver Segurança',
+      );
+    });
+
+    it('avisarMotorista: envia notificação real ao motorista quando ele aceita a corrida', async () => {
+      const corrida = makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { avisarMotorista: true } as any);
+      mockCorridasRepo.findOne.mockResolvedValueOnce(corrida);
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 15 });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: 5 }]);
+      mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
+      mockCorridasRepo.findOne.mockResolvedValueOnce({ ...corrida, status: CorridaStatus.MOTORISTA_ACEITO, motoristaId: 'driver-1' });
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'driver-1', userId: 'user-driver-1' });
+
+      await service.aceitar('corrida-1', 'driver-1', 'veiculo-1');
+      await new Promise((resolve) => setImmediate(resolve)); // alerta roda em background (void)
+
+      expect(mockNotificationsService.create).toHaveBeenCalledWith(
+        'user-driver-1', 'tenant-A', expect.stringContaining('risco'), expect.any(String),
+        undefined, 'corrida-1', 'risk_area_alert', 'TechDriver Segurança',
+      );
     });
   });
 
@@ -1054,6 +1166,55 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         expect.objectContaining({ id: 'corrida-1', status: CorridaStatus.MOTORISTA_CHEGOU }),
         expect.objectContaining({ status: CorridaStatus.EM_ANDAMENTO }),
       );
+    });
+
+    // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01: Área de
+    // Risco com exigirPin/exigirCodigoEmbarque trava o início da corrida.
+    describe('Área de Risco — PIN/código de embarque obrigatórios', () => {
+      it('exigePinEmbarque=true sem pin no corpo → BadRequestException, nunca inicia', async () => {
+        const corrida = makeCorrida(CorridaStatus.MOTORISTA_CHEGOU, { exigePinEmbarque: true, pinEmbarque: '1234' } as any);
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida);
+        await expect(service.iniciar('corrida-1')).rejects.toThrow(BadRequestException);
+        expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+      });
+
+      it('exigePinEmbarque=true com pin ERRADO → BadRequestException + audita a tentativa', async () => {
+        const corrida = makeCorrida(CorridaStatus.MOTORISTA_CHEGOU, { exigePinEmbarque: true, pinEmbarque: '1234', tenantId: 'tenant-A' } as any);
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida);
+        await expect(service.iniciar('corrida-1', undefined, '9999')).rejects.toThrow(BadRequestException);
+        expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+        expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'SECURITY_AREA_RISCO_EMBARQUE_NEGADO' }));
+      });
+
+      it('exigePinEmbarque=true com pin CORRETO → inicia normalmente', async () => {
+        const corrida = makeCorrida(CorridaStatus.MOTORISTA_CHEGOU, { exigePinEmbarque: true, pinEmbarque: '1234' } as any);
+        mockCorridasRepo.findOne
+          .mockResolvedValueOnce(corrida)
+          .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.EM_ANDAMENTO });
+        await expect(service.iniciar('corrida-1', undefined, '1234')).resolves.toBeDefined();
+      });
+
+      it('exigeCodigoEmbarque=true com código errado (case-insensitive) → BadRequestException', async () => {
+        const corrida = makeCorrida(CorridaStatus.MOTORISTA_CHEGOU, { exigeCodigoEmbarque: true, codigoEmbarque: 'ABC123' } as any);
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida);
+        await expect(service.iniciar('corrida-1', undefined, undefined, 'ZZZ999')).rejects.toThrow(BadRequestException);
+      });
+
+      it('exigeCodigoEmbarque=true com código correto (aceita minúsculo) → inicia normalmente', async () => {
+        const corrida = makeCorrida(CorridaStatus.MOTORISTA_CHEGOU, { exigeCodigoEmbarque: true, codigoEmbarque: 'ABC123' } as any);
+        mockCorridasRepo.findOne
+          .mockResolvedValueOnce(corrida)
+          .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.EM_ANDAMENTO });
+        await expect(service.iniciar('corrida-1', undefined, undefined, 'abc123')).resolves.toBeDefined();
+      });
+
+      it('corrida sem exigência de área de risco: inicia sem pin/código (zero regressão)', async () => {
+        const corrida = makeCorrida(CorridaStatus.MOTORISTA_CHEGOU);
+        mockCorridasRepo.findOne
+          .mockResolvedValueOnce(corrida)
+          .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.EM_ANDAMENTO });
+        await expect(service.iniciar('corrida-1')).resolves.toBeDefined();
+      });
     });
   });
 

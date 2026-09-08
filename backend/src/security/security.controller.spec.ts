@@ -17,6 +17,7 @@ const allowGuard = { canActivate: () => true };
 const matriz = { role: Role.MASTER_ADMIN, tenantId: null, sub: 'u1' };
 const franquia = { role: Role.TENANT_ADMIN, tenantId: 't-propria', sub: 'u2' };
 const driver = { role: Role.DRIVER, tenantId: 't-propria', sub: 'u3' };
+const passenger = { role: Role.PASSENGER, tenantId: 't-propria', sub: 'u4' };
 
 const mockSvc = {
   warn: jest.fn(),
@@ -36,6 +37,8 @@ const mockSvc = {
   unblock: jest.fn(),
   listPanicEvents: jest.fn(),
   triggerPanic: jest.fn(),
+  triggerPanicSelf: jest.fn(),
+  triggerPanicSelfPassenger: jest.fn(),
   acknowledgePanic: jest.fn(),
   closePanic: jest.fn(),
   listRiskAreas: jest.fn(),
@@ -79,21 +82,22 @@ describe('SecurityController', () => {
 
   it('createOccurrence cria ocorrência', async () => {
     mockSvc.createOccurrence.mockResolvedValue({ id: 'o1' });
-    const result = await controller.createOccurrence('t1', { descricao: 'x' }, matriz);
-    expect(mockSvc.createOccurrence).toHaveBeenCalledWith('t1', { descricao: 'x' }, 'u1');
+    const dto = { tipo: 'OUTROS', data: '2026-09-04', hora: '10:00', descricao: 'x' } as any;
+    const result = await controller.createOccurrence('t1', dto, matriz);
+    expect(mockSvc.createOccurrence).toHaveBeenCalledWith('t1', dto, 'u1');
     expect(result).toEqual({ success: true, message: 'Ocorrência registrada', data: { id: 'o1' } });
   });
 
   it('updateOccurrenceStatus atualiza status, escopado ao tenant resolvido', async () => {
     mockSvc.updateOccurrenceStatus.mockResolvedValue({ id: 'o1', status: OccurrenceStatus.RESOLVIDA });
-    const result = await controller.updateOccurrenceStatus('o1', OccurrenceStatus.RESOLVIDA, matriz);
+    const result = await controller.updateOccurrenceStatus('o1', { status: OccurrenceStatus.RESOLVIDA } as any, matriz);
     expect(mockSvc.updateOccurrenceStatus).toHaveBeenCalledWith('o1', OccurrenceStatus.RESOLVIDA, undefined, 'u1');
     expect(result).toEqual({ success: true, message: 'Status atualizado', data: { id: 'o1', status: OccurrenceStatus.RESOLVIDA } });
   });
 
   it('franquia sempre escopa update ao próprio tenant, ignorando qualquer outro valor', async () => {
     mockSvc.updateOccurrenceStatus.mockResolvedValue({ id: 'o1' });
-    await controller.updateOccurrenceStatus('o1', OccurrenceStatus.RESOLVIDA, franquia);
+    await controller.updateOccurrenceStatus('o1', { status: OccurrenceStatus.RESOLVIDA } as any, franquia);
     expect(mockSvc.updateOccurrenceStatus).toHaveBeenCalledWith('o1', OccurrenceStatus.RESOLVIDA, 't-propria', 'u2');
   });
 
@@ -104,12 +108,13 @@ describe('SecurityController', () => {
 
   it('createIncident cria incidente', async () => {
     mockSvc.createIncident.mockResolvedValue({ id: 'i1' });
-    await expect(controller.createIncident('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Incidente criado', data: { id: 'i1' } });
+    const dto = { titulo: 'x', classificacao: 'BAIXO' } as any;
+    await expect(controller.createIncident('t1', dto, matriz)).resolves.toEqual({ success: true, message: 'Incidente criado', data: { id: 'i1' } });
   });
 
   it('advanceIncident avança etapa', async () => {
     mockSvc.advanceIncidentStage.mockResolvedValue({ id: 'i1', etapa: IncidentStage.INVESTIGACAO });
-    await expect(controller.advanceIncident('i1', IncidentStage.INVESTIGACAO, matriz)).resolves.toEqual({
+    await expect(controller.advanceIncident('i1', { etapa: IncidentStage.INVESTIGACAO } as any, matriz)).resolves.toEqual({
       success: true,
       message: 'Incidente avançou de etapa',
       data: { id: 'i1', etapa: IncidentStage.INVESTIGACAO },
@@ -136,12 +141,14 @@ describe('SecurityController', () => {
 
   it('createFraud registra fraude', async () => {
     mockSvc.createFraud.mockResolvedValue({ id: 'f1' });
-    await expect(controller.createFraud('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Fraude registrada', data: { id: 'f1' } });
+    const dto = { tipo: 'PIX_SUSPEITO', nivelRisco: 'BAIXO', alvoTipo: 'MOTORISTA', detectadoEm: '2026-09-04T00:00:00.000Z' } as any;
+    await expect(controller.createFraud('t1', dto, matriz)).resolves.toEqual({ success: true, message: 'Fraude registrada', data: { id: 'f1' } });
+    expect(mockSvc.createFraud).toHaveBeenCalledWith('t1', { ...dto, detectadoEm: new Date(dto.detectadoEm) }, 'u1');
   });
 
   it('updateFraudStatus atualiza status da fraude', async () => {
     mockSvc.updateFraudStatus.mockResolvedValue({ id: 'f1', status: FraudStatus.CONFIRMADA });
-    await controller.updateFraudStatus('f1', FraudStatus.CONFIRMADA, matriz);
+    await controller.updateFraudStatus('f1', { status: FraudStatus.CONFIRMADA } as any, matriz);
     expect(mockSvc.updateFraudStatus).toHaveBeenCalledWith('f1', FraudStatus.CONFIRMADA, undefined, 'u1');
   });
 
@@ -152,7 +159,8 @@ describe('SecurityController', () => {
 
   it('createBlock registra bloqueio', async () => {
     mockSvc.createBlock.mockResolvedValue({ id: 'b1' });
-    await expect(controller.createBlock('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Bloqueio registrado', data: { id: 'b1' } });
+    const dto = { alvoTipo: 'MOTORISTA', alvoId: 'm1', motivo: 'FRAUDE' } as any;
+    await expect(controller.createBlock('t1', dto, matriz)).resolves.toEqual({ success: true, message: 'Bloqueio registrado', data: { id: 'b1' } });
   });
 
   it('unblock desbloqueia', async () => {
@@ -165,15 +173,31 @@ describe('SecurityController', () => {
     await expect(controller.listPanic(matriz, 't1')).resolves.toEqual({ success: true, data: [{ id: 'p1' }] });
   });
 
-  it('triggerPanic aciona pânico', async () => {
+  it('triggerPanic (Central Operacional) aciona pânico com alvo explícito', async () => {
     mockSvc.triggerPanic.mockResolvedValue({ id: 'p1' });
-    await expect(controller.triggerPanic('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Pânico acionado', data: { id: 'p1' } });
+    const dto = { motoristaId: 'm1', lat: -21.6, lng: -48.5 } as any;
+    await expect(controller.triggerPanic('t1', dto, matriz)).resolves.toEqual({ success: true, message: 'Pânico acionado', data: { id: 'p1' } });
+    expect(mockSvc.triggerPanic).toHaveBeenCalledWith('t1', dto);
   });
 
-  it('DRIVER aciona pânico só no próprio tenant, mesmo passando outro na URL', async () => {
-    mockSvc.triggerPanic.mockResolvedValue({ id: 'p1' });
-    await controller.triggerPanic('outro-tenant', {}, driver);
-    expect(mockSvc.triggerPanic).toHaveBeenCalledWith('t-propria', {});
+  // GATE SECURITY 1.0 (achado crítico — Role Escalation/spoofing): DRIVER/PASSENGER
+  // nunca podem declarar `motoristaId`/`passageiroId` no corpo — o ator é sempre
+  // resolvido pelo JWT, nunca pelo payload, mesmo que o payload tente informar
+  // outra pessoa.
+  it('DRIVER aciona pânico resolvido pelo próprio JWT, ignorando qualquer motoristaId do corpo', async () => {
+    mockSvc.triggerPanicSelf.mockResolvedValue({ id: 'p1' });
+    const dto = { motoristaId: 'outro-motorista', lat: -21.6, lng: -48.5, observacoes: 'socorro' } as any;
+    await controller.triggerPanic('outro-tenant', dto, driver);
+    expect(mockSvc.triggerPanicSelf).toHaveBeenCalledWith('u3', -21.6, -48.5, 'socorro');
+    expect(mockSvc.triggerPanic).not.toHaveBeenCalled();
+  });
+
+  it('PASSENGER aciona pânico resolvido pelo próprio JWT, ignorando qualquer passageiroId do corpo', async () => {
+    mockSvc.triggerPanicSelfPassenger.mockResolvedValue({ id: 'p2' });
+    const dto = { passageiroId: 'outro-passageiro', lat: -21.6, lng: -48.5 } as any;
+    await controller.triggerPanic('outro-tenant', dto, passenger);
+    expect(mockSvc.triggerPanicSelfPassenger).toHaveBeenCalledWith('u4', -21.6, -48.5, undefined);
+    expect(mockSvc.triggerPanic).not.toHaveBeenCalled();
   });
 
   it('acknowledgePanic reconhece', async () => {
@@ -193,12 +217,13 @@ describe('SecurityController', () => {
 
   it('createRiskArea cria área', async () => {
     mockSvc.createRiskArea.mockResolvedValue({ id: 'a1' });
-    await expect(controller.createRiskArea('t1', {}, matriz)).resolves.toEqual({ success: true, message: 'Área de risco criada', data: { id: 'a1' } });
+    const dto = { nome: 'Centro', nivel: 'ALTO', centroLat: -21.6, centroLng: -48.5, raioMetros: 500 } as any;
+    await expect(controller.createRiskArea('t1', dto, matriz)).resolves.toEqual({ success: true, message: 'Área de risco criada', data: { id: 'a1' } });
   });
 
   it('updateRiskArea atualiza área', async () => {
     mockSvc.updateRiskArea.mockResolvedValue({ id: 'a1' });
-    await expect(controller.updateRiskArea('a1', {}, matriz)).resolves.toEqual({ success: true, message: 'Área de risco atualizada', data: { id: 'a1' } });
+    await expect(controller.updateRiskArea('a1', { nome: 'Novo nome' } as any, matriz)).resolves.toEqual({ success: true, message: 'Área de risco atualizada', data: { id: 'a1' } });
   });
 
   it('removeRiskArea remove área', async () => {
@@ -213,6 +238,7 @@ describe('SecurityController', () => {
 
   it('updateRules atualiza regras', async () => {
     mockSvc.updateRules.mockResolvedValue({ regra: 'y' });
-    await expect(controller.updateRules('t1', { regra: 'y' }, matriz)).resolves.toEqual({ success: true, message: 'Regras atualizadas', data: { regra: 'y' } });
+    const dto = { exigirSelfieMotorista: true } as any;
+    await expect(controller.updateRules('t1', dto, matriz)).resolves.toEqual({ success: true, message: 'Regras atualizadas', data: { regra: 'y' } });
   });
 });

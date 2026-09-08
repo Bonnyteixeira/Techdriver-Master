@@ -10,7 +10,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
-import { resolveTenantScope } from '../common/utils/tenant-scope.util';
+import { resolveTenantScope, assertValidTenantIdParam, ADMIN_ROLES } from '../common/utils/tenant-scope.util';
 
 function parsePeriodo(ano?: string, mes?: string): { ano: number; mes: number } {
   const a = Number(ano); const m = Number(mes);
@@ -50,6 +50,8 @@ export class ControladoriaController {
   @ApiQuery({ name: 'regime', required: false, enum: ['competencia', 'caixa'] })
   @ApiQuery({ name: 'tenantId', required: false })
   async dre(@CurrentUser() user: any, @Query('ano') ano?: string, @Query('mes') mes?: string, @Query('regime') regime?: string, @Query('tenantId') tenantId?: string) {
+    // GATE IA & INSIGHTS (segurança): tenantId malformado de um papel Matriz → 400, não 500.
+    if (ADMIN_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
     const { ano: a, mes: m } = parsePeriodo(ano, mes);
     const data = await this.agg.dre(user, tenantId, a, m, parseRegime(regime));
     return { success: true, data };
@@ -59,6 +61,8 @@ export class ControladoriaController {
   @ApiOperation({ summary: 'Fluxo de caixa (regime de caixa, saldo inicial real) — GET /controladoria/fluxo-caixa' })
   @ApiQuery({ name: 'ano', required: true }) @ApiQuery({ name: 'mes', required: true }) @ApiQuery({ name: 'tenantId', required: false })
   async fluxoCaixa(@CurrentUser() user: any, @Query('ano') ano?: string, @Query('mes') mes?: string, @Query('tenantId') tenantId?: string) {
+    // GATE IA & INSIGHTS (segurança): tenantId malformado de um papel Matriz → 400, não 500.
+    if (ADMIN_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
     const { ano: a, mes: m } = parsePeriodo(ano, mes);
     const data = await this.agg.fluxoCaixa(user, tenantId, a, m);
     return { success: true, data };

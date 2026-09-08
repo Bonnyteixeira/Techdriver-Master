@@ -13,9 +13,15 @@ export function useReceitasAutomaticas(tenantId: string | undefined, _isMaster: 
   const [receitas, setReceitas] = useState<LinhaReceitaAutomatica[]>([]);
   const [despesas, setDespesas] = useState<LinhaReceitaAutomatica[]>([]);
   const [loading, setLoading] = useState(true);
+  // GATE IA & INSIGHTS (§19) — um erro real de rede/permissão não pode virar
+  // "nenhuma receita automática este mês" silenciosamente; `erro` deixa isso
+  // visível pra quem consumir (IA & Insights já usa; Controladoria pode passar
+  // a usar também, campo é aditivo).
+  const [erro, setErro] = useState(false);
 
   useEffect(() => {
     setLoading(true);
+    setErro(false);
     const agora = new Date();
     controladoriaMotorService.dre(agora.getFullYear(), agora.getMonth() + 1, "competencia", tenantId)
       .then((dre) => {
@@ -32,9 +38,9 @@ export function useReceitasAutomaticas(tenantId: string | undefined, _isMaster: 
         setReceitas(dre.linhas.filter((l) => l.grupo === "RECEITA" && Math.abs(l.valor) > 0).map(mapear));
         setDespesas(dre.linhas.filter((l) => (l.grupo === "DESPESA" || l.grupo === "CUSTO") && Math.abs(l.valor) > 0).map(mapear));
       })
-      .catch(() => { setReceitas([]); setDespesas([]); })
+      .catch(() => { setErro(true); })
       .finally(() => setLoading(false));
   }, [tenantId]);
 
-  return { receitas, despesas, loading };
+  return { receitas, despesas, loading, erro };
 }

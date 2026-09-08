@@ -37,11 +37,23 @@ describe('ContractsController', () => {
     jest.clearAllMocks();
   });
 
-  it('findAll empacota os filtros em um único objeto', async () => {
+  const master = { role: 'MASTER_ADMIN' as any, sub: 'admin1' };
+  const franquiaA = { role: 'TENANT_ADMIN' as any, sub: 'u-a', tenantId: 'tenant-a' };
+
+  const T1 = '11111111-1111-4111-8111-111111111111';
+  const T_OUTRO = '22222222-2222-4222-8222-222222222222';
+
+  it('findAll empacota os filtros em um único objeto (Matriz escolhe o tenant)', async () => {
     mockSvc.findAll.mockResolvedValue([{ id: 'ct1' }]);
-    const result = await controller.findAll('t1', 'FRANQUIA', ContractStatus.ATIVO);
-    expect(mockSvc.findAll).toHaveBeenCalledWith({ tenantId: 't1', contractType: 'FRANQUIA', status: ContractStatus.ATIVO });
+    const result = await controller.findAll(master, T1, 'FRANQUIA', ContractStatus.ATIVO);
+    expect(mockSvc.findAll).toHaveBeenCalledWith({ tenantId: T1, contractType: 'FRANQUIA', status: ContractStatus.ATIVO });
     expect(result).toEqual({ success: true, data: [{ id: 'ct1' }] });
+  });
+
+  it('findAll trava a franquia no próprio tenant mesmo se ela pedir outro', async () => {
+    mockSvc.findAll.mockResolvedValue([]);
+    await controller.findAll(franquiaA, T_OUTRO, undefined, undefined);
+    expect(mockSvc.findAll).toHaveBeenCalledWith({ tenantId: 'tenant-a', contractType: undefined, status: undefined });
   });
 
   describe('expiring', () => {
@@ -65,8 +77,13 @@ describe('ContractsController', () => {
   });
 
   it('findOne retorna o contrato encontrado', async () => {
-    mockSvc.findOne.mockResolvedValue({ id: 'ct1' });
-    await expect(controller.findOne('ct1')).resolves.toEqual({ success: true, data: { id: 'ct1' } });
+    mockSvc.findOne.mockResolvedValue({ id: 'ct1', tenantId: 'tenant-a' });
+    await expect(controller.findOne('ct1', master)).resolves.toEqual({ success: true, data: { id: 'ct1', tenantId: 'tenant-a' } });
+  });
+
+  it('findOne bloqueia franquia acessando contrato de outro tenant (IDOR)', async () => {
+    mockSvc.findOne.mockResolvedValue({ id: 'ct1', tenantId: 'tenant-outro' });
+    await expect(controller.findOne('ct1', franquiaA)).rejects.toThrow('Acesso negado a recurso de outra operação (tenant)');
   });
 
   it('create cria o contrato repassando o userId', async () => {

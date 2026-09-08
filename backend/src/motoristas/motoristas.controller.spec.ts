@@ -58,9 +58,10 @@ describe('MotoristasController', () => {
     it('repassa requester/filtros e paginação numérica', async () => {
       mockMotoristasService.findAll.mockResolvedValue({ data: [{ id: 'm1' }], total: 1 });
 
-      const result = await controller.findAll(master, 't1', MotoristaSatus.ATIVO, 2 as any, 10 as any);
+      const tenantIdQuery = '11111111-1111-4111-8111-111111111111';
+      const result = await controller.findAll(master, tenantIdQuery, MotoristaSatus.ATIVO, 2 as any, 10 as any);
 
-      expect(mockMotoristasService.findAll).toHaveBeenCalledWith(master, 't1', MotoristaSatus.ATIVO, 2, 10);
+      expect(mockMotoristasService.findAll).toHaveBeenCalledWith(master, tenantIdQuery, MotoristaSatus.ATIVO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'm1' }], total: 1 });
     });
   });

@@ -26,6 +26,7 @@ import {
   getResumoFinanceiro, ResumoFinanceiroData,
 } from "../../../services/dashboard-corporativo.service";
 import { getDashboardFranqueado, FranchiseeStats, listarRoyalties, FranchiseeRoyalty } from "../../../services/franchisees.service";
+import { PERIODOS, PeriodoFiltro } from "../../../services/mapa-calor.service";
 import { CATEGORIA_LABEL } from "../../central-operacional-live/components/types";
 import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { fmtBRL, fmtDate } from "../../../lib/utils";
@@ -74,6 +75,10 @@ const DashboardCorporativo: React.FC = () => {
 
   const [categorias, setCategorias] = useState<BarDatum[]>([]);
   const [loadingCategorias, setLoadingCategorias] = useState(true);
+  // Período próprio da seção "Categorias Mais Utilizadas" — arranca sincronizado
+  // com o filtro global (igual à "Evolução da Rede"), mas o seletor no cabeçalho
+  // da seção pode sobrepor sem mexer no resto da página.
+  const [categoriasPeriodo, setCategoriasPeriodo] = useState<PeriodoEvolucao>("7D");
 
   const [rankingModo, setRankingModo] = useState<ModoRanking>("RECEITA");
   const [ranking, setRanking] = useState<FranquiaRanking[]>([]);
@@ -81,6 +86,12 @@ const DashboardCorporativo: React.FC = () => {
 
   const [alertas, setAlertas] = useState<AlertaInteligente[]>([]);
   const [atividades, setAtividades] = useState<AtividadeRecente[]>([]);
+  // Filtro de período das Atividades Recentes — padrão "Últimos 7 Dias" pra não
+  // ficar extensa; Personalizado libera os dois campos de data abaixo (mesmo
+  // padrão de PERIODOS do Mapa de Calor).
+  const [atividadesPeriodo, setAtividadesPeriodo] = useState<PeriodoFiltro>("Últimos 7 Dias");
+  const [atividadesDataInicial, setAtividadesDataInicial] = useState("");
+  const [atividadesDataFinal, setAtividadesDataFinal] = useState("");
   const [resumoFinanceiro, setResumoFinanceiro] = useState<ResumoFinanceiroData | null>(null);
 
   const [franchiseeStats, setFranchiseeStats] = useState<FranchiseeStats | null>(null);
@@ -93,6 +104,7 @@ const DashboardCorporativo: React.FC = () => {
   const [filtroModelo, setFiltroModelo] = useState<"TODOS" | "PROPRIA" | "FRANQUIA" | "WHITE_LABEL">("TODOS");
 
   useEffect(() => { setEvolucaoPeriodo(filtroPeriodo); }, [filtroPeriodo]);
+  useEffect(() => { setCategoriasPeriodo(filtroPeriodo); }, [filtroPeriodo]);
 
   // Etapa 8 — cada indicador carrega e degrada isolado (allSettled). §4 — só
   // faz polling com a aba visível. §10 — marca a fonte como "com falha" em vez
@@ -144,8 +156,14 @@ const DashboardCorporativo: React.FC = () => {
 
   useEffect(() => {
     setLoadingCategorias(true);
-    getCategoriasMaisUtilizadas(rede.tenantId).then(setCategorias).finally(() => setLoadingCategorias(false));
-  }, [rede.tenantId]);
+    getCategoriasMaisUtilizadas(rede.tenantId, {
+      periodo: categoriasPeriodo,
+      // Cidade/Modelo só existem na barra de filtros da visão Matriz; na visão
+      // de franquia ficam nos defaults ("TODAS"/"TODOS") e o serviço os descarta.
+      cidade: filtroCidade,
+      modelo: filtroModelo,
+    }).then(setCategorias).finally(() => setLoadingCategorias(false));
+  }, [rede.tenantId, categoriasPeriodo, filtroCidade, filtroModelo]);
 
   useEffect(() => {
     if (!rede.isMaster) { setRanking([]); setLoadingRanking(false); return; }
@@ -166,12 +184,15 @@ const DashboardCorporativo: React.FC = () => {
   }, [rede.tenantId, rede.isMaster]);
 
   useEffect(() => {
+    // Personalizado só dispara a busca quando as duas datas foram escolhidas —
+    // igual ao Mapa de Calor, pra não bater no backend com um intervalo pela metade.
+    if (atividadesPeriodo === "Personalizado" && (!atividadesDataInicial || !atividadesDataFinal)) return;
     let cancelado = false;
-    getAtividadesRecentes(rede.tenantId)
+    getAtividadesRecentes(rede.tenantId, atividadesPeriodo, atividadesDataInicial, atividadesDataFinal)
       .then((lista) => { if (!cancelado) setAtividades(lista); })
       .catch(() => { if (!cancelado) setAtividades([]); });
     return () => { cancelado = true; };
-  }, [rede.tenantId, rede.isMaster]);
+  }, [rede.tenantId, rede.isMaster, atividadesPeriodo, atividadesDataInicial, atividadesDataFinal]);
 
   useEffect(() => {
     getResumoFinanceiro(rede.tenantId).then(setResumoFinanceiro).catch(() => setResumoFinanceiro(null));
@@ -197,11 +218,11 @@ const DashboardCorporativo: React.FC = () => {
   }, [rede.tenantId, rede.isMaster]);
 
   const receitaPorFranquiaDados = dados?.receitaPorFranquia ?? [];
-  // O gráfico "Categorias Mais Utilizadas" agora reflete a categoria de SERVIÇO
-  // da corrida (service_categories — Etapa 10), que não tem correspondência 1:1
-  // com o filtro de categoria de VEÍCULO da barra de filtros; por isso o gráfico
-  // mostra sempre o ranking completo das categorias de serviço reais.
-  const categoriasFiltradas = categorias;
+  // "Categorias Mais Utilizadas" reflete a categoria de SERVIÇO da corrida
+  // (service_categories — Etapa 10). Período (seletor próprio da seção), Cidade e
+  // Modelo Operacional (barra global) são aplicados no backend. O filtro de
+  // categoria de VEÍCULO da barra global NÃO se aplica — categoria de serviço ≠
+  // categoria de veículo, não há correspondência 1:1.
 
   const cidadesOpcoes = useMemo(
     () => Array.from(new Set(rede.tenants.map((t) => t.city).filter((c): c is string => !!c))).sort(),
@@ -273,7 +294,7 @@ const DashboardCorporativo: React.FC = () => {
         const filtroAtivo = filtroPeriodo !== "7D" || filtroCidade !== "TODAS" || filtroCategoria !== "TODAS" || filtroModelo !== "TODOS";
         const limparFiltros = () => { setFiltroPeriodo("7D"); setFiltroCidade("TODAS"); setFiltroCategoria("TODAS"); setFiltroModelo("TODOS"); };
         return (
-          <FilterBar columns={rede.isMaster ? 4 : 2} active={filtroAtivo} onClear={limparFiltros}>
+          <FilterBar columns={rede.isMaster ? 4 : 2} active={filtroAtivo} onClear={limparFiltros} accent="#3C82FF">
             <FilterField label="Período" icon={<Clock size={13} />}>
               <select value={filtroPeriodo} onChange={(e) => setFiltroPeriodo(e.target.value as PeriodoEvolucao)}>
                 <option value="7D">7 dias</option>
@@ -376,9 +397,9 @@ const DashboardCorporativo: React.FC = () => {
                   onClick={() => setEvolucaoVisao(o.v)}
                   title={`Ver como ${o.label.toLowerCase()}`}
                   aria-pressed={evolucaoVisao === o.v}
-                  className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold transition ${evolucaoVisao === o.v ? "bg-[#0055FF] text-white" : "bg-neutral-800 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-200"}`}
+                  className={`inline-flex items-center justify-center px-2 py-1.5 text-xs font-semibold transition ${evolucaoVisao === o.v ? "bg-[#0055FF] text-white" : "bg-neutral-800 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-200"}`}
                 >
-                  {o.icon}<span className="hidden sm:inline">{o.label}</span>
+                  {o.icon}
                 </button>
               ))}
             </div>
@@ -420,8 +441,12 @@ const DashboardCorporativo: React.FC = () => {
         </SectionCard>
       </div>
 
-      <SectionCard title="Categorias Mais Utilizadas" description="Participação de cada categoria de serviço no volume total de corridas do período.">
-        {loadingCategorias ? <Carregando /> : <CategoriaBreakdown data={categoriasFiltradas} />}
+      <SectionCard
+        title="Categorias Mais Utilizadas"
+        description="Participação de cada categoria de serviço no volume total de corridas do período."
+        actions={<SeletorPeriodo opcoes={[{ value: "7D", label: "7 dias" }, { value: "30D", label: "30 dias" }, { value: "90D", label: "90 dias" }, { value: "12M", label: "12 meses" }]} valor={categoriasPeriodo} onChange={(v) => setCategoriasPeriodo(v as PeriodoEvolucao)} />}
+      >
+        {loadingCategorias ? <Carregando /> : <CategoriaBreakdown data={categorias} />}
       </SectionCard>
 
       {/* Mapa Operacional */}
@@ -511,7 +536,36 @@ const DashboardCorporativo: React.FC = () => {
       </SectionCard>
 
       {/* Atividades Recentes */}
-      <SectionCard title="Atividades Recentes" description="Linha do tempo dos últimos eventos reais da rede.">
+      <SectionCard
+        title="Atividades Recentes"
+        description="Linha do tempo dos últimos eventos reais da rede."
+        actions={<SeletorPeriodo opcoes={PERIODOS.map((p) => ({ value: p, label: p }))} valor={atividadesPeriodo} onChange={(v) => setAtividadesPeriodo(v as PeriodoFiltro)} />}
+      >
+        {atividadesPeriodo === "Personalizado" && (
+          <div className="mb-3 flex flex-wrap items-end gap-3 border-b border-neutral-800 pb-3">
+            <label className="flex flex-col gap-1 text-xs text-neutral-400">
+              Data inicial
+              <input
+                type="date"
+                value={atividadesDataInicial}
+                onChange={(e) => setAtividadesDataInicial(e.target.value)}
+                className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-sm text-white focus:border-transparent focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-neutral-400">
+              Data final
+              <input
+                type="date"
+                value={atividadesDataFinal}
+                onChange={(e) => setAtividadesDataFinal(e.target.value)}
+                className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-sm text-white focus:border-transparent focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </label>
+            {(!atividadesDataInicial || !atividadesDataFinal) && (
+              <span className="text-xs text-neutral-500">Escolha as duas datas para aplicar o filtro.</span>
+            )}
+          </div>
+        )}
         <AtividadesRecentes atividades={atividades} />
       </SectionCard>
 

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { listarTenants, Tenant } from "../services/tenants.service";
+import { ADMIN_ROLES } from "../hooks/useVisibilidadeModulos";
 
 // Componente global "Visualização da Rede" — permite que usuários da Matriz
 // alternem entre "Toda a Rede" e uma franquia específica, em qualquer módulo
@@ -8,7 +9,12 @@ import { listarTenants, Tenant } from "../services/tenants.service";
 // o tenantId da própria franquia é aplicado automaticamente.
 
 const STORAGE_KEY = "techdriver-rede-visao-franquia";
-const MASTER_ROLES = ["MASTER_ADMIN", "SUPER_ADMIN", "AUDITOR_ADMIN"];
+// Antes tinha uma lista própria (MASTER_ADMIN/SUPER_ADMIN/AUDITOR_ADMIN) que
+// nunca incluiu FINANCIAL_ADMIN/SUPPORT_ADMIN — os dois também são papéis
+// Matriz reais (backend/src/roles/roles.enum.ts ADMIN_ROLES) e ficavam sem o
+// seletor de rede em todo módulo que usa RedeVisaoBar. Reusa a mesma fonte
+// canônica da Sidebar (useVisibilidadeModulos) pra nunca mais dessincronizar.
+const MASTER_ROLES = ADMIN_ROLES;
 
 interface RedeVisaoContextValue {
   isMaster: boolean;

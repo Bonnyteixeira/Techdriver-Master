@@ -18,8 +18,8 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Role } from '../roles/roles.enum';
-import { resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { assertValidTenantIdParam, resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
 import { MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 
 const MOTORISTA_MGMT_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
@@ -46,6 +46,10 @@ export class MotoristasController {
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
+    // GATE IA & INSIGHTS (segurança): tenantId malformado de um papel Matriz
+    // (MASTER_ROLES, mesmo `adminRoles` usado pelo scopedTenantId local deste
+    // módulo) → 400, não 500. Franquia tem o parâmetro ignorado de qualquer forma.
+    if (MASTER_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
     const result = await this.motoService.findAll(user, tenantId, status, +page, +limit);
     return { success: true, ...result };
   }

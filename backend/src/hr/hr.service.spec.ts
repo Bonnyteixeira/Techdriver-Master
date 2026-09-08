@@ -9,6 +9,8 @@ import { HrEmployee, HrStatusAcesso } from './entities/hr-employee.entity';
 import { UsersService } from '../users/users.service';
 import { EmailService } from '../email/email.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { SettingsService } from '../settings/settings.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { Role } from '../roles/roles.enum';
 
 // RN-QA-008: isolamento multi-tenant em RH — achado real de auditoria (nenhum endpoint
@@ -19,12 +21,20 @@ const franquiaB = { sub: 'u2', role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
 const matriz = { sub: 'u3', role: Role.MASTER_ADMIN, tenantId: null };
 
 const mockDeptRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn() };
-const mockFuncaoRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn(), save: jest.fn(), create: jest.fn() };
-const mockEmpRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn() };
-const mockUsersService = { findByIds: jest.fn().mockResolvedValue([]), update: jest.fn(), updatePasswordHash: jest.fn() };
+const mockFuncaoRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn(), save: jest.fn(), create: jest.fn(), count: jest.fn().mockResolvedValue(0) };
+const mockEmpRepo = { findOne: jest.fn(), update: jest.fn(), delete: jest.fn(), count: jest.fn().mockResolvedValue(0), save: jest.fn(), create: jest.fn() };
+const mockUsersService = {
+  findByIds: jest.fn().mockResolvedValue([]), update: jest.fn(), updatePasswordHash: jest.fn(),
+  setMustChangePassword: jest.fn(), findAll: jest.fn().mockResolvedValue({ data: [] }), create: jest.fn(),
+};
 const mockEmailService = { credenciaisFuncionario: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockConfigService = { get: jest.fn().mockReturnValue('http://localhost:3000') };
+// GATE HR — Configurações real enforcement: sem nenhuma política gravada no
+// tenant, getPolicy() cai nos defaults (DEFAULT_HR_SECURITY_POLICY) — mesmo
+// comportamento que o front antigo tinha no primeiro acesso ao localStorage.
+const mockSettingsService = { findOwn: jest.fn().mockResolvedValue({}), upsertMany: jest.fn() };
+const mockNotificationsService = { create: jest.fn() };
 
 const makeEmployee = (overrides: Partial<HrEmployee> = {}): Partial<HrEmployee> => ({
   id: 'emp-1',
@@ -53,6 +63,8 @@ describe('HrService — isolamento multi-tenant (RN-QA-008)', () => {
         { provide: EmailService, useValue: mockEmailService },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: ConfigService, useValue: mockConfigService },
+        { provide: SettingsService, useValue: mockSettingsService },
+        { provide: NotificationsService, useValue: mockNotificationsService },
       ],
     }).compile();
 

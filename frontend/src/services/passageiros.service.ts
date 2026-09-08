@@ -37,6 +37,13 @@ export interface PassageirosStats {
   ativos: number;
   inativos: number;
   bloqueados: number;
+  // GATE IA & INSIGHTS v2 — agregações reais em SQL (sem cap de linhas), ver
+  // PassageirosService.getStats. Opcionais só porque outros consumidores mais
+  // antigos de /passageiros/stats não os leem.
+  novos?: number;
+  recorrentes?: number;
+  taxaRetencao?: number;
+  concentracaoPorCidade?: { label: string; value: number }[];
 }
 
 function normalizePassageiro(raw: Passageiro): Passageiro {

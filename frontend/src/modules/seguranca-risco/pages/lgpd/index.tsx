@@ -4,9 +4,15 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { SegurancaPageHeader, SegurancaTopNav, SectionCard, TenantSelectField } from "../../components/shared";
 import { lgpdService, LgpdRequest, LgpdRequestStatus, LgpdRequestType, LGPD_REQUEST_TYPES } from "../../../../services/lgpd.service";
 
+// GATE FINAL (Zero Ressalvas) — ressalva 02: máquina de estados formal no
+// backend (LgpdService.LGPD_TRANSICOES) — PENDENTE → EM_ANDAMENTO → APROVADO
+// → CONCLUIDO, com RECUSADO possível a qualquer momento antes de CONCLUIDO.
+// Exportar/Anonimizar agora só funcionam a partir de APROVADO (o backend
+// devolve 409 fora disso) — por isso o passo extra "Aprovar".
 const STATUS_CFG: Record<LgpdRequestStatus, { label: string; cls: string }> = {
   PENDENTE: { label: "Pendente", cls: "text-amber-300 bg-amber-500/10 border-amber-800/40" },
   EM_ANDAMENTO: { label: "Em Andamento", cls: "text-sky-300 bg-sky-500/10 border-sky-800/40" },
+  APROVADO: { label: "Aprovado", cls: "text-violet-300 bg-violet-500/10 border-violet-800/40" },
   CONCLUIDO: { label: "Concluído", cls: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" },
   RECUSADO: { label: "Recusado", cls: "text-red-300 bg-red-500/10 border-red-800/40" },
 };
@@ -152,11 +158,17 @@ const LgpdPage: React.FC = () => {
                         {p.status === "PENDENTE" && (
                           <button onClick={() => void marcarStatus(p.id, "EM_ANDAMENTO")} disabled={processando === p.id} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700 disabled:opacity-50">Iniciar</button>
                         )}
-                        {p.status !== "CONCLUIDO" && p.status !== "RECUSADO" && (p.requestType === "ACESSO" || p.requestType === "PORTABILIDADE" || p.requestType === "CONFIRMACAO") && (
+                        {p.status === "EM_ANDAMENTO" && (
+                          <button onClick={() => void marcarStatus(p.id, "APROVADO")} disabled={processando === p.id} className="rounded-lg border border-violet-800/40 bg-violet-500/10 px-2.5 py-1 text-xs font-semibold text-violet-300 transition hover:bg-violet-500/20 disabled:opacity-50">Aprovar</button>
+                        )}
+                        {p.status === "APROVADO" && (p.requestType === "ACESSO" || p.requestType === "PORTABILIDADE" || p.requestType === "CONFIRMACAO") && (
                           <button onClick={() => void exportarDados(p.id)} disabled={processando === p.id} className="inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs font-semibold text-neutral-200 transition hover:bg-neutral-700 disabled:opacity-50"><Download size={12} /> Exportar</button>
                         )}
-                        {p.status !== "CONCLUIDO" && p.status !== "RECUSADO" && p.requestType === "EXCLUSAO" && (
+                        {p.status === "APROVADO" && p.requestType === "EXCLUSAO" && (
                           <button onClick={() => void anonimizar(p.id)} disabled={processando === p.id} className="inline-flex items-center gap-1 rounded-lg border border-red-800/40 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"><ShieldOff size={12} /> Anonimizar</button>
+                        )}
+                        {p.status === "APROVADO" && p.requestType !== "EXCLUSAO" && p.requestType !== "ACESSO" && p.requestType !== "PORTABILIDADE" && p.requestType !== "CONFIRMACAO" && (
+                          <button onClick={() => void marcarStatus(p.id, "CONCLUIDO")} disabled={processando === p.id} className="rounded-lg border border-emerald-800/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50">Concluir</button>
                         )}
                         {p.status !== "CONCLUIDO" && p.status !== "RECUSADO" && (
                           <button onClick={() => void marcarStatus(p.id, "RECUSADO")} disabled={processando === p.id} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs font-semibold text-neutral-400 transition hover:bg-neutral-700 disabled:opacity-50">Recusar</button>

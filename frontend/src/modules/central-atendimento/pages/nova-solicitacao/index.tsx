@@ -122,9 +122,17 @@ const NovaSolicitacao: React.FC = () => {
   const solicitarCorrida = async () => {
     const erro = validar();
     if (erro) { setMensagem({ tipo: "erro", texto: erro }); setTimeout(() => setMensagem(null), 4000); return; }
-    if (!rede.tenantId && !rede.isMaster) { setMensagem({ tipo: "erro", texto: "Franquia não identificada para este operador." }); return; }
-    const tenantId = rede.tenantId ?? rede.tenants[0]?.id;
-    if (!tenantId) { setMensagem({ tipo: "erro", texto: "Selecione uma franquia em \"Visualização da Rede\" antes de solicitar." }); return; }
+    if (!rede.tenantId) {
+      setMensagem({
+        tipo: "erro",
+        texto: rede.isMaster
+          ? "Você está com Toda a Rede selecionado. Escolha uma franquia específica na barra \"Visualização da Rede\" acima antes de solicitar — a corrida pertence a uma unidade."
+          : "Franquia não identificada para este operador.",
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    const tenantId = rede.tenantId;
 
     setEnviando(true);
     try {

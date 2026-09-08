@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Edit3, Eye, MoreHorizontal, Plus, Search, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../components/ui/dropdown-menu';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useRedeVisao } from '../../../contexts/RedeVisaoContext';
+import RedeVisaoBar from '../../../components/RedeVisaoBar';
+import AvisoFranquiaObrigatoria from '../../../components/AvisoFranquiaObrigatoria';
+import { useTenantObrigatorio } from '../../../hooks/useTenantObrigatorio';
 import { serviceCategoriesService, ServiceCategory } from '../../../services/service-categories.service';
 import { RegraTarifaDinamica, tarifasDinamicasStore } from './data';
 
@@ -13,8 +16,17 @@ const diaCurto = (dia: string) => dia.replace('-feira', '');
 
 const TarifasDinamicas: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const tenantId = user?.tenantId ?? undefined;
+  const rede = useRedeVisao();
+  const tenantId = rede.tenantId;
+
+  // Painel Master sem franquia escolhida ("Toda a Rede"): tarifa dinâmica é
+  // configuração comercial de UMA unidade — não pode ser criada sem um tenant.
+  const { precisaFranquia, exigirFranquia } = useTenantObrigatorio();
+
+  const handleNovaRegra = () => {
+    if (!exigirFranquia()) return;
+    navigate('/tarifas-dinamicas/novo');
+  };
 
   const [rules, setRules] = useState<RegraTarifaDinamica[]>([]);
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
@@ -72,13 +84,18 @@ const TarifasDinamicas: React.FC = () => {
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <button
-            onClick={() => navigate('/tarifas-dinamicas/novo')}
+            onClick={handleNovaRegra}
+            title={precisaFranquia ? 'Selecione uma franquia na barra Visualização da Rede' : undefined}
             className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"
           >
             <Plus size={16} /> Nova Regra
           </button>
         </div>
       </div>
+
+      <RedeVisaoBar />
+
+      {precisaFranquia && <AvisoFranquiaObrigatoria />}
 
       <div className="flex flex-nowrap gap-2">
         <button className="shrink-0 rounded-full px-4 py-2 text-sm font-medium transition bg-[#0055FF] text-white">

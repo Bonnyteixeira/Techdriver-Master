@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Trophy, Medal, TrendingUp, TrendingDown, Minus, Car, Users, DollarSign, MapPin,
-  ArrowUpRight, List as ListIcon, LayoutGrid,
+  ArrowUpRight, List as ListIcon, LayoutGrid, ChevronLeft, ChevronRight,
 } from "lucide-react";
 import { fmtBRL, fmtNum } from "../../../lib/utils";
 import type { FranquiaRanking, ModoRanking } from "../../../services/dashboard-corporativo.service";
@@ -25,6 +25,11 @@ const MODO_COL: Record<ModoRanking, ColKey> = {
   MOTORISTAS: "motoristas",
 };
 const COL_LABEL: Record<ColKey, string> = { corridas: "Corridas", motoristas: "Motoristas", receita: "Receita", crescimento: "Crescimento" };
+
+// Paginação client-side — no máximo 6 franquias por página para a seção não
+// ficar longa demais no Dashboard Corporativo; o restante é acessível pelos
+// controles de página no rodapé (mesmo padrão de Franquias/Listagem).
+const PAGE_SIZE = 6;
 
 const VIEW_KEY = "dashboard-corp:ranking:view";
 const lerView = (): "lista" | "cards" => {
@@ -58,6 +63,7 @@ const RankingFranquias: React.FC<{
 }> = ({ dados, modo, onAbrir }) => {
   const [hover, setHover] = useState<string | null>(null);
   const [view, setView] = useState<"lista" | "cards">(lerView);
+  const [pagina, setPagina] = useState(1);
   useEffect(() => { try { localStorage.setItem(VIEW_KEY, view); } catch { /* ignore */ } }, [view]);
 
   const colAtiva = MODO_COL[modo];
@@ -75,6 +81,14 @@ const RankingFranquias: React.FC<{
     );
     return { ordenado: ord, maxAbs: mAbs, totais: t };
   }, [dados, colAtiva]);
+
+  // Paginação — mesmo padrão de Franquias/Listagem (PAGE_SIZE=15, clamp em vez
+  // de efeito de reset). "Total da rede" no rodapé usa `totais`/`ordenado`
+  // inteiros, nunca a fatia da página.
+  const totalPaginas = Math.max(1, Math.ceil(ordenado.length / PAGE_SIZE));
+  const paginaSegura = Math.min(pagina, totalPaginas);
+  const inicioPagina = (paginaSegura - 1) * PAGE_SIZE;
+  const paginaItens = ordenado.slice(inicioPagina, inicioPagina + PAGE_SIZE);
 
   const larguraBarra = (f: FranquiaRanking) => {
     const v = Math.abs(colAtiva === "crescimento" ? (f.crescimento ?? 0) : f[colAtiva]);
@@ -115,6 +129,30 @@ const RankingFranquias: React.FC<{
     </div>
   );
 
+  const Paginacao = totalPaginas > 1 && (
+    <div className="flex items-center justify-between border-t border-neutral-800 bg-neutral-950/60 px-4 py-2.5 text-xs text-neutral-400">
+      <span>Página {paginaSegura} de {totalPaginas} · {ordenado.length} franquias</span>
+      <div className="flex gap-1.5">
+        <button
+          onClick={() => setPagina((p) => Math.max(1, p - 1))}
+          disabled={paginaSegura === 1}
+          title="Página anterior"
+          className="flex h-7 w-7 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40"
+        >
+          <ChevronLeft size={14} />
+        </button>
+        <button
+          onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+          disabled={paginaSegura === totalPaginas}
+          title="Próxima página"
+          className="flex h-7 w-7 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40"
+        >
+          <ChevronRight size={14} />
+        </button>
+      </div>
+    </div>
+  );
+
   /* ─────────────────────────────── Cards ──────────────────────────────── */
   if (view === "cards") {
     const CHIP: { key: Exclude<ColKey, "crescimento">; icon: React.ReactNode; fmt: (v: number) => string }[] = [
@@ -130,7 +168,8 @@ const RankingFranquias: React.FC<{
       <div className="space-y-3">
         {AlternadorView}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {ordenado.map((f, i) => {
+          {paginaItens.map((f, iLocal) => {
+            const i = inicioPagina + iLocal;
             const medalha = i < 3 ? MEDALHA[i] : null;
             const on = hover === f.tenantId;
             return (
@@ -170,6 +209,7 @@ const RankingFranquias: React.FC<{
             );
           })}
         </div>
+        {Paginacao}
       </div>
     );
   }
@@ -201,7 +241,8 @@ const RankingFranquias: React.FC<{
             </tr>
           </thead>
           <tbody>
-            {ordenado.map((f, i) => {
+            {paginaItens.map((f, iLocal) => {
+              const i = inicioPagina + iLocal;
               const on = hover === f.tenantId;
               const medalha = i < 3 ? MEDALHA[i] : null;
               const lider = i === 0;
@@ -276,6 +317,7 @@ const RankingFranquias: React.FC<{
             </tr>
           </tfoot>
         </table>
+        {Paginacao}
       </div>
     </div>
   );

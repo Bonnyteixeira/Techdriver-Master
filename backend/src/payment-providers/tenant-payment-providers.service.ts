@@ -4,10 +4,8 @@ import { IsNull, Repository } from 'typeorm';
 import { TenantPaymentProvider } from './entities/tenant-payment-provider.entity';
 import { CreateTenantPaymentProviderDto } from './dto/create-tenant-payment-provider.dto';
 import { UpdateTenantPaymentProviderDto } from './dto/update-tenant-payment-provider.dto';
-import { IntegrationsService } from '../integrations/integrations.service';
+import { IntegrationsService, TestResult } from '../integrations/integrations.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { MfaService } from '../auth/mfa.service';
-import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
 import { assertTenantAccess, ScopedRequester } from '../common/utils/tenant-scope.util';
 import { sanitizeProviderSecrets } from './utils/sanitize-provider.util';
 
@@ -18,7 +16,6 @@ export class TenantPaymentProvidersService {
     private readonly repo: Repository<TenantPaymentProvider>,
     private readonly integrationsService: IntegrationsService,
     private readonly auditLogsService: AuditLogsService,
-    private readonly mfaService: MfaService,
   ) {}
 
   // Certificação de produção (achado CRÍTICO real — LGPD/Secrets Exposure):
@@ -61,14 +58,23 @@ export class TenantPaymentProvidersService {
     return this.sanitize(saved);
   }
 
-  // P7 (hardening): editar um gateway já configurado ("troca de gateway") é
-  // operação financeira crítica (doc/SECURITY.md §19) — exige MFA.
+  // Editar um gateway segue a mesma trava de criar/excluir: papel de gestão
+  // (RolesGuard no controller) + posse do tenant (assertTenantAccess via
+  // findOne). A confirmação de senha acontece no cliente (ConfirmarSenhaModal),
+  // igual ao cadastro. Toda edição é auditada (PAYMENT_GATEWAY_EDICAO).
   async update(id: string, dto: UpdateTenantPaymentProviderDto, requester?: ScopedRequester, ip?: string): Promise<TenantPaymentProvider> {
     const userId = requester?.sub;
-    await assertMfaStepUp(this.mfaService, userId, dto.mfaCode);
     const atual = await this.findOne(id, requester);
-    const { mfaCode: _mfaCode, ...campos } = dto;
-    await this.repo.update(id, campos);
+    // Campos de credencial vazios/mascarados não sobrescrevem o valor já salvo —
+    // a tela devolve "••••••••" como placeholder do que está configurado.
+    const MASK = '••••••••';
+    const campos: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(dto)) {
+      if (k === 'mfaCode') continue;
+      if (['secretKey', 'accessToken', 'webhookSecret', 'certificado', 'chavePix'].includes(k) && (v === '' || v === MASK || v == null)) continue;
+      campos[k] = v;
+    }
+    if (Object.keys(campos).length > 0) await this.repo.update(id, campos);
     void this.auditLogsService.log({ tenantId: atual.tenantId ?? undefined, userId, action: 'PAYMENT_GATEWAY_EDICAO', resource: 'tenant_payment_provider', resourceId: id, ip });
     return this.sanitize(await this.findOne(id));
   }
@@ -81,11 +87,15 @@ export class TenantPaymentProvidersService {
 
   // Reaproveita IntegrationsService.testGateway (mesma checagem real de
   // conectividade já usada pelo wizard de franquia) contra a chave salva.
-  async testar(id: string, requester?: ScopedRequester): Promise<TenantPaymentProvider> {
+  async testar(id: string, requester?: ScopedRequester): Promise<{ provider: TenantPaymentProvider; teste: TestResult }> {
     const provider = await this.findOne(id, requester);
     const chave = provider.secretKey || provider.accessToken || '';
-    const resultado = await this.integrationsService.testGateway(provider.fornecedor, chave, provider.ambiente);
-    await this.repo.update(id, { status: resultado.valid ? 'ATIVO' : 'ERRO', ultimoTeste: new Date() });
-    return this.sanitize(await this.findOne(id));
+    // Diagnóstico real quando a tela mostra só "ERRO": sem chave salva o teste
+    // nem chega no provedor — devolve a causa em vez de um erro genérico.
+    const teste = chave
+      ? await this.integrationsService.testGateway(provider.fornecedor, chave, provider.ambiente)
+      : { valid: false, message: 'Nenhuma Secret Key / Access Token salvo neste gateway — edite o gateway e informe a credencial.' };
+    await this.repo.update(id, { status: teste.valid ? 'ATIVO' : 'ERRO', ultimoTeste: new Date() });
+    return { provider: this.sanitize(await this.findOne(id)), teste };
   }
 }

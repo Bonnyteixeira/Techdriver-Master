@@ -3,6 +3,8 @@ import { CheckCircle2 } from "lucide-react";
 import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesRHService, ConfiguracoesRH } from "../../../../services/recursos-humanos-mock.service";
 import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
+import RedeVisaoBar from "../../../../components/RedeVisaoBar";
+import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 
 const Toggle: React.FC<{ ativo: boolean; onChange: (v: boolean) => void }> = ({ ativo, onChange }) => (
   <button
@@ -27,11 +29,12 @@ const Linha: React.FC<{ titulo: string; descricao: string; children: React.React
 const selectCls = "rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500";
 
 const Configuracoes: React.FC = () => {
+  const rede = useRedeVisao();
   const [config, setConfig] = useState<ConfiguracoesRH | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
 
-  useEffect(() => { configuracoesRHService.get().then(setConfig); }, []);
+  useEffect(() => { configuracoesRHService.get(rede.tenantId).then(setConfig); }, [rede.tenantId]);
 
   const set = <K extends keyof ConfiguracoesRH>(key: K, value: ConfiguracoesRH[K]) => {
     setConfig((c) => (c ? { ...c, [key]: value } : c));
@@ -40,7 +43,7 @@ const Configuracoes: React.FC = () => {
   const salvar = async () => {
     if (!config) return;
     setSalvando(true);
-    await configuracoesRHService.update(config);
+    await configuracoesRHService.update(config, rede.tenantId);
     setSalvando(false);
     setSalvo(true);
     setTimeout(() => setSalvo(false), 2500);
@@ -51,6 +54,7 @@ const Configuracoes: React.FC = () => {
       <div className="space-y-4 p-6 text-white">
         <RHPageHeader title="Configurações" />
         <RHTopNav />
+        <RedeVisaoBar />
         <p className="py-10 text-center text-neutral-500">Carregando...</p>
       </div>
     );
@@ -58,8 +62,9 @@ const Configuracoes: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <RHPageHeader title="Configurações" subtitle="Políticas de segurança, usuários e notificações do módulo." />
+      <RHPageHeader title="Configurações" subtitle="Políticas de segurança, usuários e notificações do módulo — com efeito real no login (MFA, tempo de sessão, senha, bloqueio) desta operação." />
       <RHTopNav />
+      <RedeVisaoBar />
 
       <div className="grid gap-4 xl:grid-cols-3">
         <SectionCard title="Segurança">

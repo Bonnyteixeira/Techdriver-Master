@@ -3,12 +3,12 @@ import { ShieldCheck, ShieldAlert, FileClock, AlertTriangle, Building2 } from "l
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate, fmtNum } from "../../../../lib/utils";
-import { IaPageHeader, IaTopNav, SectionCard, StatTile, AlertaCard, EmptyState } from "../../components/shared";
+import { IaPageHeader, IaTopNav, SectionCard, StatTile, AlertaCard, EmptyState, ErroColetaState, NaoHabilitadoState } from "../../components/shared";
 import { useJuridicoInsights } from "../../engine/hooks";
 
 const InsightsJuridicos: React.FC = () => {
   const rede = useRedeVisao();
-  const { stats, analise, loading } = useJuridicoInsights(rede.tenantId, rede.isMaster, rede.tenants);
+  const { stats, analise, loading, erro, habilitado } = useJuridicoInsights(rede.tenantId, rede.isMaster, rede.tenants);
   const visaoDeRede = rede.isMaster && !rede.tenantId;
 
   return (
@@ -16,6 +16,8 @@ const InsightsJuridicos: React.FC = () => {
       <IaPageHeader title="Insights Jurídicos" subtitle="Governança contratual e regulatória — Jurídico & Contratos." />
       <IaTopNav />
       <RedeVisaoBar />
+      {!loading && !habilitado && <NaoHabilitadoState dominio="a governança jurídica" moduloLabel="Jurídico & Contratos" />}
+      {erro && <ErroColetaState dominio="Jurídico" />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <StatTile icon={<ShieldCheck size={18} />} label="Licenças Ativas" value={loading ? "—" : fmtNum(stats.licencasAtivas)} accent="text-emerald-400" />

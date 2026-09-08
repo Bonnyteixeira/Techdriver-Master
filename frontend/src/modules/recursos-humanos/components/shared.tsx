@@ -126,8 +126,19 @@ export const TipoVinculoBadge: React.FC<{ tipo: TipoVinculo }> = ({ tipo }) => (
 
 /* ─── Exportação / Importação CSV ───────────────────────────────────────── */
 
+// GATE HR — mesma defesa do Gate 10 (Analytics, G10-05): uma célula que começa
+// com = + - @ (ou TAB/CR) é interpretada como fórmula por Excel/Sheets/LibreOffice.
+// Nome/cargo/e-mail de funcionário vêm de dado que qualquer TENANT_ADMIN/MANAGER
+// pode digitar no cadastro — sem isso, um funcionário com nome `=HYPERLINK(...)`
+// vira execução de fórmula na máquina de quem abre o CSV exportado.
+function sanitizarCelulaCsv(cell: string | number): string {
+  const s = String(cell ?? "");
+  const perigosa = /^[=+\-@\t\r]/.test(s);
+  return (perigosa ? `'${s}` : s).replace(/"/g, '""');
+}
+
 export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${sanitizarCelulaCsv(cell)}"`).join(";")).join("\n");
   const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

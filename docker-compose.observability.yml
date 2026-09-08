@@ -47,8 +47,12 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
     volumes:
       - grafana_data:/var/lib/grafana
+      # Gate Final Mapa de Calor — sem este mount o Grafana subia SEM nenhum
+      # dashboard/datasource provisionado (lacuna do overlay original).
+      - ./docker/observability/grafana-provisioning:/etc/grafana/provisioning:ro
     ports: ['127.0.0.1:3300:3000']
     depends_on: [prometheus]
     networks: [techdriver_network]

@@ -10,6 +10,14 @@ import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { ContractStatus } from './entities/contract.entity';
+import { resolveTenantScope, assertTenantAccess, assertValidTenantIdParam, ScopedRequester, ADMIN_ROLES } from '../common/utils/tenant-scope.util';
+
+// GATE IA & INSIGHTS (§13) — governança jurídica (criar/editar/excluir/assinar/
+// renovar) continua centralizada na Matriz, de propósito. Mas a LEITURA do
+// próprio tenant precisa existir: sem isso, uma franquia com "juridico-contratos"
+// habilitado no wizard tomava 403 ao abrir a própria tela de Contratos, e o
+// IA & Insights mascarava esse 403 como "nenhuma pendência" (falso silencioso).
+const CONTRACT_READ_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 
 @ApiTags('Contracts')
 @ApiBearerAuth('JWT')
@@ -20,17 +28,21 @@ export class ContractsController {
   constructor(private readonly svc: ContractsService) {}
 
   @Get()
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
-  @ApiOperation({ summary: 'Listar contratos' })
+  @Roles(...CONTRACT_READ_ROLES)
+  @ApiOperation({ summary: 'Listar contratos — Matriz vê o tenant pedido (ou a rede); franquia só o próprio' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'contractType', required: false })
   @ApiQuery({ name: 'status', required: false, enum: ContractStatus })
   async findAll(
+    @CurrentUser() user: ScopedRequester,
     @Query('tenantId') tenantId?: string,
     @Query('contractType') contractType?: string,
     @Query('status') status?: ContractStatus,
   ) {
-    const data = await this.svc.findAll({ tenantId, contractType, status });
+    // GATE IA & INSIGHTS (segurança): tenantId malformado de um papel Matriz → 400, não 500.
+    if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
+    const scope = resolveTenantScope(user, tenantId);
+    const data = await this.svc.findAll({ tenantId: scope, contractType, status });
     return { success: true, data };
   }
 
@@ -44,10 +56,11 @@ export class ContractsController {
   }
 
   @Get(':id')
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
-  @ApiOperation({ summary: 'Buscar contrato por ID' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
+  @Roles(...CONTRACT_READ_ROLES)
+  @ApiOperation({ summary: 'Buscar contrato por ID — franquia só o próprio (IDOR)' })
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: ScopedRequester) {
     const data = await this.svc.findOne(id);
+    assertTenantAccess(data.tenantId, user);
     return { success: true, data };
   }
 

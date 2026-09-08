@@ -135,8 +135,17 @@ export class Corrida {
   @Column({ name: 'tarifa_base', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   tarifaBase: number;
 
-  @Column({ name: 'tarifa_dinamica_multiplicador', type: 'decimal', precision: 4, scale: 2, default: 1, transformer: decimalTransformer })
+  // numeric(6,4): finalizar() grava `+(1 + acrescimo%/100).toFixed(4)` — a
+  // coluna precisa das 4 casas pra `tarifa_base × multiplicador` bater com
+  // `valor_total` também numa reconciliação a nível de banco (migr. 1700000139000).
+  @Column({ name: 'tarifa_dinamica_multiplicador', type: 'decimal', precision: 6, scale: 4, default: 1, transformer: decimalTransformer })
   tarifaDinamicaMultiplicador: number;
+
+  // Achado 6 — componente FIXO (R$) da tarifa dinâmica, somado por fora do
+  // multiplicador. Reconciliação de banco: valor_total ≈
+  // tarifa_base × tarifa_dinamica_multiplicador + tarifa_dinamica_valor_fixo (+ serviços + pedágio + espera − cupom).
+  @Column({ name: 'tarifa_dinamica_valor_fixo', type: 'decimal', precision: 10, scale: 2, default: 0, transformer: decimalTransformer })
+  tarifaDinamicaValorFixo: number;
 
   @Column({ name: 'valor_total', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   valorTotal: number;
@@ -276,6 +285,39 @@ export class Corrida {
   // nunca afeta a visão do motorista sobre a mesma corrida.
   @Column({ name: 'hidden_by_passenger_at', nullable: true })
   hiddenByPassengerAt: Date | null;
+
+  // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Resultado da
+  // avaliação da(s) SecurityRiskArea que cobrem `origemLat/Lng` NO MOMENTO da
+  // criação (CorridasService.create → resolveRiskAreaContext), nunca
+  // reavaliado depois — editar/apagar a área não muda o contrato já assumido
+  // com esta corrida. `bloquearCorridas` nunca chega a gerar uma linha aqui
+  // (a corrida nem é criada, ver ConflictException em create()).
+  @Column({ name: 'area_risco_id', nullable: true })
+  areaRiscoId: string | null;
+
+  @Column({ name: 'exige_pin_embarque', default: false })
+  exigePinEmbarque: boolean;
+
+  @Column({ name: 'pin_embarque', nullable: true })
+  pinEmbarque: string | null;
+
+  @Column({ name: 'exige_codigo_embarque', default: false })
+  exigeCodigoEmbarque: boolean;
+
+  @Column({ name: 'codigo_embarque', nullable: true })
+  codigoEmbarque: string | null;
+
+  @Column({ name: 'avisar_motorista', default: false })
+  avisarMotorista: boolean;
+
+  @Column({ name: 'avisar_passageiro', default: false })
+  avisarPassageiro: boolean;
+
+  @Column({ name: 'alerta_motorista_enviado_em', nullable: true })
+  alertaMotoristaEnviadoEm: Date | null;
+
+  @Column({ name: 'alerta_passageiro_enviado_em', nullable: true })
+  alertaPassageiroEnviadoEm: Date | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

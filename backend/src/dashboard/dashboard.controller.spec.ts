@@ -86,10 +86,20 @@ describe('DashboardController', () => {
     expect(mockSvc.getEvolucaoRede).toHaveBeenCalledWith('t-propria', false, '7D');
   });
 
-  it('categorias delega com o tenantId resolvido', async () => {
+  it('categorias delega com o tenantId resolvido e os filtros normalizados', async () => {
     mockSvc.getCategoriasMaisUtilizadas.mockResolvedValue([]);
-    await controller.categorias(matriz, 't-alvo');
-    expect(mockSvc.getCategoriasMaisUtilizadas).toHaveBeenCalledWith('t-alvo');
+    await controller.categorias(matriz, 't-alvo', '30D', ' São Paulo ', 'FRANQUIA');
+    expect(mockSvc.getCategoriasMaisUtilizadas).toHaveBeenCalledWith('t-alvo', {
+      periodo: '30D', cidade: 'São Paulo', modelo: 'FRANQUIA',
+    });
+  });
+
+  it('categorias coage período/modelo inválidos e omite cidade vazia', async () => {
+    mockSvc.getCategoriasMaisUtilizadas.mockResolvedValue([]);
+    await controller.categorias(matriz, undefined, 'lixo', '  ', 'ZZZ');
+    expect(mockSvc.getCategoriasMaisUtilizadas).toHaveBeenCalledWith(undefined, {
+      periodo: '7D', cidade: undefined, modelo: undefined,
+    });
   });
 
   describe('rankingFranquias', () => {
@@ -143,6 +153,16 @@ describe('DashboardController', () => {
   it('atividades delega com tenantId e isMaster resolvidos', async () => {
     mockSvc.getAtividades.mockResolvedValue([]);
     await controller.atividades(matriz, undefined);
-    expect(mockSvc.getAtividades).toHaveBeenCalledWith(undefined, true);
+    expect(mockSvc.getAtividades).toHaveBeenCalledWith(undefined, true, undefined, undefined);
+  });
+
+  it('atividades repassa dataInicial/dataFinal parseadas como Date', async () => {
+    mockSvc.getAtividades.mockResolvedValue([]);
+    await controller.atividades(matriz, undefined, '2026-01-01', '2026-01-31');
+    expect(mockSvc.getAtividades).toHaveBeenCalledWith(undefined, true, new Date('2026-01-01'), new Date('2026-01-31'));
+  });
+
+  it('atividades rejeita dataInicial malformada com 400', async () => {
+    await expect(controller.atividades(matriz, undefined, 'NAO_E_DATA')).rejects.toThrow('dataInicial inválida');
   });
 });

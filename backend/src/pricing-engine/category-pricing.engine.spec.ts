@@ -7,7 +7,14 @@ import { CustomService } from '../custom-services/entities/custom-service.entity
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 
 const mockPricing = { calculateFare: jest.fn() };
-const mockDynamic = { calcularAcrescimoTotal: jest.fn() };
+const mockDynamic: any = {
+  calcularAcrescimoTotal: jest.fn(),
+  __fixo: 0,
+  calcular: jest.fn(async (p: any) => ({
+    percentual: await mockDynamic.calcularAcrescimoTotal(p.tenantId, p.at, p.categoriaId),
+    fixo: mockDynamic.__fixo ?? 0, regrasCarregadas: 0, regrasAplicadas: 0, modo: 'SOMA',
+  })),
+};
 const mockCustomRepo = { find: jest.fn() };
 
 const cat = (over: Partial<ServiceCategory> = {}): ServiceCategory =>
@@ -29,6 +36,7 @@ describe('CategoryPricingEngine (CAT-04 — motor único)', () => {
     jest.clearAllMocks();
     mockPricing.calculateFare.mockResolvedValue(null);
     mockDynamic.calcularAcrescimoTotal.mockResolvedValue(0);
+    mockDynamic.__fixo = 0;
     mockCustomRepo.find.mockResolvedValue([]);
   });
 

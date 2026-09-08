@@ -36,10 +36,12 @@ import { SettingsModule } from '../settings/settings.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { MarketingModule } from '../marketing/marketing.module';
 import { CuponsModule } from '../cupons/cupons.module';
+import { SecurityRiskArea } from '../security/entities/security-risk-area.entity';
+import { HeatmapModule } from '../heatmap/heatmap.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea]),
     PricingRulesModule,
     PricingEngineModule,
     BillingPlansModule,
@@ -57,6 +59,7 @@ import { CuponsModule } from '../cupons/cupons.module';
     PaymentsModule,
     MarketingModule,
     CuponsModule,
+    HeatmapModule,
   ],
   // 3ª passada (red-team): os sub-controllers vêm ANTES do CorridasController —
   // `GET /corridas/:id` (ParseUUIDPipe) sombreava `GET /corridas/agendadas` e

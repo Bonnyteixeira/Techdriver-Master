@@ -113,9 +113,25 @@ export class LoginThrottleService implements OnModuleDestroy {
     this.local.delete(key);
   }
 
+  /**
+   * GATE HR — Configurações real enforcement. "Bloqueio Automático" +
+   * "Tentativas de Login" (Recursos Humanos > Configurações > Usuários) dão
+   * ao tenant um ajuste FINO sobre este mecanismo já existente, sem duplicá-lo:
+   *   - policy.enabled === false → desliga o lockout pra este e-mail (a
+   *     política do tenant abriu mão do bloqueio automático).
+   *   - policy.maxAttempts → substitui os 3 degraus padrão (5/10/15) por um
+   *     único degrau de 15min no limite configurado pelo tenant.
+   * Sem policy (chamada antiga, ou usuário sem tenant/HR) = comportamento
+   * global de sempre, sem nenhuma mudança.
+   */
+  private degraus(policy?: { enabled: boolean; maxAttempts?: number }): { falhas: number; lockMs: number }[] {
+    if (policy?.maxAttempts) return [{ falhas: policy.maxAttempts, lockMs: 15 * 60 * 1000 }];
+    return DEGRAUS;
+  }
+
   /** Lança 423 (Locked) se a conta estiver em janela de bloqueio. */
-  async assertNaoBloqueado(email: string): Promise<void> {
-    if (this.desligado) return;
+  async assertNaoBloqueado(email: string, policy?: { enabled: boolean; maxAttempts?: number }): Promise<void> {
+    if (this.desligado || policy?.enabled === false) return;
     const key = this.chave(email);
     const estado = await this.ler(key);
     if (estado.lockedUntil > Date.now()) {
@@ -132,13 +148,14 @@ export class LoginThrottleService implements OnModuleDestroy {
    * disparou/renovou um degrau de lockout, ou 0 caso contrário — o chamador
    * usa isso para emitir o evento SIEM.
    */
-  async registrarFalha(email: string): Promise<number> {
-    if (this.desligado) return 0;
+  async registrarFalha(email: string, policy?: { enabled: boolean; maxAttempts?: number }): Promise<number> {
+    if (this.desligado || policy?.enabled === false) return 0;
     const key = this.chave(email);
     const estado = await this.ler(key);
     estado.count += 1;
-    const degrau = DEGRAUS.find((d) => estado.count >= d.falhas && estado.count % d.falhas === 0)
-      ?? DEGRAUS.find((d) => estado.count === d.falhas);
+    const degraus = this.degraus(policy);
+    const degrau = degraus.find((d) => estado.count >= d.falhas && estado.count % d.falhas === 0)
+      ?? degraus.find((d) => estado.count === d.falhas);
     let lockAplicado = 0;
     if (degrau) {
       estado.lockedUntil = Date.now() + degrau.lockMs;

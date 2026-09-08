@@ -645,6 +645,11 @@ export class MotoristasService {
     return { data: atividades, meta };
   }
 
+  // GATE IA & INSIGHTS v2 (§1/§2/§11) — `documentacaoVencendo` e
+  // `melhoresAvaliacoes` (Insights de Motoristas) eram computados no navegador
+  // a partir de `GET /motoristas?limit=500` — uma franquia com mais de 500
+  // motoristas cadastrados perderia CNHs vencendo e o próprio top-5 de
+  // avaliação de quem ficasse fora da página. Agregado em SQL agora, sem cap.
   async getStats(tenantId?: string) {
     const query = this.motoristasRepository
       .createQueryBuilder('m')
@@ -652,14 +657,39 @@ export class MotoristasService {
 
     if (tenantId) query.andWhere('m.tenant_id = :tenantId', { tenantId });
 
-    const [total, ativos, pendentes, suspensos] = await Promise.all([
+    const [total, ativos, pendentes, suspensos, inativos] = await Promise.all([
       query.getCount(),
       query.clone().andWhere('m.status = :s', { s: MotoristaSatus.ATIVO }).getCount(),
       query.clone().andWhere('m.status = :s', { s: MotoristaSatus.PENDENTE }).getCount(),
       query.clone().andWhere('m.status = :s', { s: MotoristaSatus.SUSPENSO }).getCount(),
+      query.clone().andWhere('m.status = :s', { s: MotoristaSatus.INATIVO }).getCount(),
     ]);
 
-    return { total, ativos, pendentes, suspensos };
+    const [documentacaoVencendoRaw, melhoresAvaliacoesRaw] = await Promise.all([
+      query.clone()
+        .andWhere("m.cnh_expiry IS NOT NULL AND m.cnh_expiry <= (CURRENT_DATE + INTERVAL '90 days')")
+        .select('m.name', 'nome')
+        .addSelect('m.cnh_expiry', 'cnhExpiry')
+        .orderBy('m.cnh_expiry', 'ASC')
+        .limit(50)
+        .getRawMany(),
+      query.clone()
+        .andWhere('m.rating > 0')
+        .select('m.name', 'nome')
+        .addSelect('m.rating', 'rating')
+        .orderBy('m.rating', 'DESC')
+        .limit(5)
+        .getRawMany(),
+    ]);
+
+    return {
+      total, ativos, pendentes, suspensos, inativos,
+      documentacaoVencendo: documentacaoVencendoRaw.map((r) => ({
+        nome: r.nome,
+        detalhe: `CNH vence em ${new Date(r.cnhExpiry).toLocaleDateString('pt-BR')}`,
+      })),
+      melhoresAvaliacoes: melhoresAvaliacoesRaw.map((r) => ({ nome: r.nome, rating: Number(r.rating) })),
+    };
   }
 
   // Tela de Análise de Cadastro / Visualizar Motorista (Painel Master) — mostra

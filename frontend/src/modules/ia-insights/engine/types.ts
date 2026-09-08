@@ -28,7 +28,14 @@ export interface Alerta {
   tenantNome?: string;
 }
 
-export type GrupoOportunidade = "Expansão" | "Receita" | "Operação" | "Motoristas" | "Passageiros";
+// GATE IA & INSIGHTS (§15) — "Receita" e "Passageiros" existiam aqui sem
+// nenhuma regra em engine/rules.ts que os gerasse: apareciam na tela sempre
+// zerados, sem nenhuma forma de um dia terem conteúdo. Caso A da auditoria —
+// não é escopo pendente disfarçado, é categoria que nunca deveria ter sido
+// exposta. Só os 3 grupos com regra real (analisarOperacional/Comercial/
+// Motoristas) ficam no tipo; um 4º grupo só entra aqui no dia em que uma
+// regra real em rules.ts o alimentar.
+export type GrupoOportunidade = "Expansão" | "Operação" | "Motoristas";
 
 export interface Oportunidade {
   id: string;
@@ -125,4 +132,41 @@ export interface JuridicoStats {
   contratosVencendo: number;
   pendencias: JuridicoPendencia[];
   franquiasIrregulares: Serie[];
+}
+
+/* ─── Score de Saúde da Franquia (engine/health-score.ts) ────────────────── */
+
+export type ClassificacaoSaude = "Excelente" | "Bom" | "Atenção" | "Crítico";
+
+export interface DimensaoSaude {
+  nome: "Financeiro" | "Operacional" | "Jurídico" | "Motoristas" | "Passageiros";
+  peso: number;
+  pontuacao: number;
+  motivo: string;
+}
+
+export interface ScoreSaude {
+  total: number;
+  classificacao: ClassificacaoSaude;
+  dimensoes: DimensaoSaude[];
+}
+
+/* ─── Tendências temporais (engine/tendencias.ts) ────────────────────────── */
+
+export type DirecaoTendencia = "CRESCIMENTO" | "QUEDA" | "ESTAVEL";
+export type RiscoTendencia = "OPERACIONAL" | "FINANCEIRO" | null;
+
+export interface PontoSerieTemporal {
+  data: string; // AAAA-MM-DD
+  valor: number;
+}
+
+export interface Tendencia {
+  indicador: string;
+  janelaDias: 30 | 90 | 180;
+  serie: PontoSerieTemporal[];
+  variacaoPct: number | null;
+  direcao: DirecaoTendencia;
+  risco: RiscoTendencia;
+  comentario: string;
 }

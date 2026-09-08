@@ -7,6 +7,8 @@ import {
   calcularStatusVencimento,
 } from "../../../../services/juridico-mock.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
+import AvisoFranquiaObrigatoria from "../../../../components/AvisoFranquiaObrigatoria";
+import { useTenantObrigatorio } from "../../../../hooks/useTenantObrigatorio";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatusVencimentoBadge, UploadArea, exportarCsv } from "../../components/shared";
@@ -32,6 +34,7 @@ const FORM_VAZIO: FormContrato = {
 
 const Contratos: React.FC = () => {
   const rede = useRedeVisao();
+  const { precisaFranquia, exigirFranquia } = useTenantObrigatorio();
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
@@ -47,7 +50,7 @@ const Contratos: React.FC = () => {
 
   const filtrados = useMemo(() => filtroTipo === "TODOS" ? contratos : contratos.filter((c) => c.tipoContrato === filtroTipo), [contratos, filtroTipo]);
 
-  const abrirNovo = () => { setForm(FORM_VAZIO); setEditandoId(null); setModalAberto(true); };
+  const abrirNovo = () => { if (!exigirFranquia()) return; setForm(FORM_VAZIO); setEditandoId(null); setModalAberto(true); };
   const abrirEdicao = (c: Contrato) => {
     setForm({
       titulo: c.titulo, tipoContrato: c.tipoContrato, numeroContrato: c.numeroContrato ?? "", categoria: c.categoria ?? "Comercial", responsavel: c.responsavel ?? "",
@@ -62,6 +65,7 @@ const Contratos: React.FC = () => {
   };
 
   const salvar = async () => {
+    if (!editandoId && !exigirFranquia()) return;
     if (!form.titulo.trim() || !form.contratanteNome.trim() || !form.contratadoNome.trim() || !form.dataInicial || !form.dataFinal) return;
     const payload = {
       titulo: form.titulo.trim(), tipoContrato: form.tipoContrato, numeroContrato: form.numeroContrato.trim() || undefined,
@@ -106,6 +110,8 @@ const Contratos: React.FC = () => {
       />
       <JuridicoTopNav />
       <RedeVisaoBar />
+
+      {precisaFranquia && <AvisoFranquiaObrigatoria />}
 
       <div className="flex flex-wrap gap-1.5">
         <button onClick={() => setFiltroTipo("TODOS")} className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${filtroTipo === "TODOS" ? "border-[#0047DD] bg-[#0055FF] text-white" : "border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-[#0055FF]"}`}>Todos</button>

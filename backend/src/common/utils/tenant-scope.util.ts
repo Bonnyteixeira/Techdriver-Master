@@ -1,5 +1,32 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ADMIN_ROLES, MASTER_ROLES, Role } from '../../roles/roles.enum';
+
+// GATE IA & INSIGHTS (segurança) — achado real ao vivo: um papel Matriz
+// mandando `?tenantId=` com um valor que não é UUID (ex.: `nao-e-um-uuid`, ou
+// uma tentativa de injeção como `' OR 1=1;--`) chegava intacto até uma query
+// SQL/TypeORM que compara contra uma coluna `uuid` — Postgres rejeita o cast
+// ("invalid input syntax for type uuid") e o erro sobe como 500 genérico
+// (o `HttpExceptionFilter` global já evita vazar stack/SQL no corpo da
+// resposta, então não era uma fuga de dado — mas era um 500 por entrada do
+// cliente, mal-classificado, exatamente onde deveria ser um 400 de validação).
+//
+// Deliberadamente NÃO chamado de dentro de `resolveTenantScope` — esse helper
+// é consumido por dezenas de controllers/specs fora do escopo desta auditoria
+// (tracking, billing-plans, geofences, audit-logs, operational-rules,
+// driver-document-types...) com fixtures de teste que usam tenantId fake não-UUID
+// (`'t1'`, `'tenant-x'`) só pra exercitar o ramo Matriz/franquia, nunca uma
+// query real. Embuti-lo ali quebrava 22 suites inteiras fora do escopo do
+// gate. Em vez disso, cada controller cujo `?tenantId=` de fato alimenta uma
+// query contra coluna uuid (corridas, cities, controladoria, contracts,
+// juridico-documentos, motoristas, veiculos, passageiros) chama esta função
+// explicitamente antes de repassar o parâmetro adiante.
+const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+export function assertValidTenantIdParam(tenantId?: string | null): void {
+  if (tenantId && !UUID_RE.test(tenantId)) {
+    throw new BadRequestException('tenantId inválido — informe um UUID.');
+  }
+}
 
 export interface ScopedRequester {
   role: Role | string;

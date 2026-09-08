@@ -10,10 +10,12 @@ import { MfaService } from './mfa.service';
 import { LoginThrottleService } from './login-throttle.service';
 import { UserStatus } from '../users/entities/user.entity';
 import { TenantStatus } from '../tenants/entities/tenant.entity';
-import { hashPassword, verifyPassword, isBcryptHash } from '../common/utils/password.util';
+import { hashPassword, verifyPassword, isBcryptHash, assertPasswordPolicy } from '../common/utils/password.util';
 import { TenantsService } from '../tenants/tenants.service';
 import { SiemService } from '../siem/siem.service';
 import { SiemAction } from '../siem/entities/siem-event.entity';
+import { SettingsService } from '../settings/settings.service';
+import { parseHrSecurityPolicy, HrSecurityPolicy, HR_SETTINGS_KEYS } from '../hr/hr-security-policy.util';
 
 @Injectable()
 export class AuthService {
@@ -26,16 +28,49 @@ export class AuthService {
     private readonly tenantsService: TenantsService,
     private readonly siemService: SiemService,
     private readonly loginThrottle: LoginThrottleService,
+    private readonly settingsService: SettingsService,
   ) {}
 
-  async validateUser(email: string, password: string, ip?: string, userAgent?: string) {
-    // TD-M06: bloqueio progressivo por tentativas falhas (por e-mail).
-    await this.loginThrottle.assertNaoBloqueado(email);
+  // GATE HR — Configurações real enforcement. Única leitura da política de
+  // segurança do tenant no caminho de login — usuários sem tenant (MASTER/
+  // SUPER/papéis globais) sempre caem no comportamento padrão da plataforma.
+  //
+  // Retorna null (= "não mude nada") quando o tenant NUNCA salvou nenhuma
+  // chave HR_* — não quando `raw` está vazio de qualquer settings (um tenant
+  // pode ter GOOGLE_MAPS_API_KEY configurado sem nunca ter aberto RH >
+  // Configurações). Sem esse cuidado, os defaults de EXIBIÇÃO da tela
+  // (ex.: tentativasLogin=5) virariam enforcement REAL da noite pro dia pra
+  // toda franquia que nunca tocou nesta tela — trocando o schedule de
+  // lockout global (5/10/15 falhas → 15min/1h/24h) por um único degrau fixo,
+  // ou bloqueando múltiplos logins que hoje funcionam normalmente. Só depois
+  // que o tenant salva algo em Configurações (qualquer campo) é que a
+  // política dele passa a valer — e aí sim com os defaults preenchendo o
+  // que não foi customizado.
+  private async resolveHrPolicy(tenantId: string | null | undefined): Promise<HrSecurityPolicy | null> {
+    if (!tenantId) return null;
+    try {
+      const raw = await this.settingsService.findOwn(tenantId);
+      const configurado = Object.values(HR_SETTINGS_KEYS).some((key) => raw[key] !== undefined);
+      if (!configurado) return null;
+      return parseHrSecurityPolicy(raw);
+    } catch {
+      return null; // Settings indisponível nunca pode impedir login — cai no padrão da plataforma.
+    }
+  }
 
-    const user = await this.usersService.findByEmail(email);
-    if (!user) { await this.registrarFalhaLogin(email, undefined, ip, userAgent); return null; }
+  async validateUser(email: string, password: string, ip?: string, userAgent?: string) {
+    // TD-M06 + GATE HR: bloqueio progressivo por tentativas falhas (por
+    // e-mail), com a política de "Bloqueio Automático"/"Tentativas de Login"
+    // do tenant do usuário (quando existir) sobrepondo o padrão global.
+    const preUser = await this.usersService.findByEmail(email);
+    const hrPolicy = await this.resolveHrPolicy(preUser?.tenantId);
+    const throttlePolicy = hrPolicy ? { enabled: hrPolicy.bloqueioAutomatico, maxAttempts: hrPolicy.tentativasLogin } : undefined;
+    await this.loginThrottle.assertNaoBloqueado(email, throttlePolicy);
+
+    const user = preUser;
+    if (!user) { await this.registrarFalhaLogin(email, undefined, ip, userAgent, throttlePolicy); return null; }
     const isValid = await verifyPassword(user.passwordHash, password);
-    if (!isValid) { await this.registrarFalhaLogin(email, user.tenantId, ip, userAgent); return null; }
+    if (!isValid) { await this.registrarFalhaLogin(email, user.tenantId, ip, userAgent, throttlePolicy); return null; }
 
     await this.loginThrottle.registrarSucesso(email);
 
@@ -51,8 +86,11 @@ export class AuthService {
 
   // TD-M06: registra a falha, emite LOGIN_FAILED sempre e SUSPICIOUS_ACTIVITY
   // quando esta falha disparou um degrau de bloqueio.
-  private async registrarFalhaLogin(email: string, tenantId?: string | null, ip?: string, userAgent?: string): Promise<void> {
-    const lockMs = await this.loginThrottle.registrarFalha(email);
+  private async registrarFalhaLogin(
+    email: string, tenantId?: string | null, ip?: string, userAgent?: string,
+    throttlePolicy?: { enabled: boolean; maxAttempts?: number },
+  ): Promise<void> {
+    const lockMs = await this.loginThrottle.registrarFalha(email, throttlePolicy);
     void this.siemService.emit({
       tenantId: tenantId ?? undefined, action: SiemAction.LOGIN_FAILED, ip, userAgent,
       metadata: { email, ...(lockMs ? { accountLocked: true, lockMinutes: Math.round(lockMs / 60000) } : {}) },
@@ -86,6 +124,33 @@ export class AuthService {
       }
     }
 
+    const hrPolicy = await this.resolveHrPolicy(user.tenantId);
+
+    // GATE HR — Configurações real enforcement ("Forçar Troca de Senha no
+    // Primeiro Acesso"). Intercepta ANTES do MFA (só faz sentido trocar a
+    // senha atribuída por um terceiro antes de qualquer outra etapa) — mesmo
+    // padrão de tempToken curto do fluxo de MFA, aceito só por
+    // completePasswordChange, que por sua vez retoma exatamente daqui (MFA
+    // continua obrigatório mesmo pra quem acabou de trocar a senha — achado
+    // real: a 1ª versão desta correção pulava essa checagem depois da troca).
+    if (user.mustChangePassword) {
+      const tempToken = await this.jwtService.signAsync(
+        { sub: user.id, type: 'password-change-required' },
+        { secret: this.configService.get('JWT_SECRET'), expiresIn: '15m' },
+      );
+      return { passwordChangeRequired: true, tempToken };
+    }
+
+    return this.finishAfterPasswordVerified(user, hrPolicy, ip, userAgent);
+  }
+
+  // Continuação comum de login()/completePasswordChange() depois que a
+  // identidade já está 100% confirmada (senha certa, ou senha nova recém
+  // definida) — MFA (papel/tenant) e emissão de tokens finais. Extraído pra
+  // cá porque as DUAS entradas precisam do MESMO gate de MFA: sem isso, quem
+  // tem troca de senha obrigatória E MFA obrigatório pulava o MFA inteiro ao
+  // trocar a senha (a chamada antiga ia direto pra getTokens()).
+  private async finishAfterPasswordVerified(user: any, hrPolicy: HrSecurityPolicy | null, ip?: string, userAgent?: string) {
     // RN-SEC-005: se MFA ativo, exige código TOTP antes de emitir tokens
     if (user.mfaEnabled) {
       const tempToken = await this.jwtService.signAsync(
@@ -101,7 +166,11 @@ export class AuthService {
     // mfaSetupStart/mfaSetupComplete — não passa no JwtAuthGuard normal porque
     // o payload não tem `role`/`tenantId`, então qualquer endpoint restrito por
     // @Roles() rejeita, e o front nunca chega a montar uma sessão com ele.
-    if (this.mfaService.isMfaRequired(user.role)) {
+    // GATE HR: "Autenticação em 2 Fatores" do tenant (Configurações >
+    // Segurança) estende esta mesma exigência pra QUALQUER usuário do tenant
+    // que ainda não tenha MFA configurado — não cria um segundo mecanismo de
+    // MFA, só amplia quem cai no já existente.
+    if (this.mfaService.isMfaRequired(user.role) || hrPolicy?.autenticacaoDoisFatores) {
       const tempToken = await this.jwtService.signAsync(
         { sub: user.id, type: 'mfa-setup-required' },
         { secret: this.configService.get('JWT_SECRET'), expiresIn: '15m' },
@@ -109,12 +178,32 @@ export class AuthService {
       return { mfaSetupRequired: true, tempToken };
     }
 
-    const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId);
+    const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId, hrPolicy, user.tokenVersion, true);
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     await this.usersService.updateLastLogin(user.id);
     void this.siemService.emit({ tenantId: user.tenantId, userId: user.id, action: SiemAction.LOGIN_SUCCESS, ip, userAgent });
     const userData = await this.usersService.findOne(user.id);
     return { ...tokens, user: userData };
+  }
+
+  // GATE HR — Configurações real enforcement ("Forçar Troca de Senha no
+  // Primeiro Acesso"). Espelha mfaSetupComplete: troca o tempToken por uma
+  // nova senha (validada contra a política do tenant), zera
+  // mustChangePassword e retoma o MESMO gate de MFA que login() usa — nunca
+  // pula direto pros tokens finais.
+  async completePasswordChange(tempToken: string, newPassword: string, confirmPassword: string, ip?: string, userAgent?: string) {
+    if (newPassword !== confirmPassword) throw new BadRequestException('As senhas não coincidem');
+    const payload = await this.verifyTempToken(tempToken, 'password-change-required');
+    const user = await this.usersService.findOne(payload.sub);
+    const hrPolicy = await this.resolveHrPolicy((user as any).tenantId);
+    assertPasswordPolicy(newPassword, hrPolicy?.politicaSenha ?? 'MEDIA');
+
+    const hash = await hashPassword(newPassword);
+    await this.usersService.updatePasswordHash(user.id, hash);
+    await this.usersService.setMustChangePassword(user.id, false);
+    void this.siemService.emit({ tenantId: (user as any).tenantId, userId: user.id, action: SiemAction.PASSWORD_CHANGED, ip, userAgent, metadata: { forced: true } });
+
+    return this.finishAfterPasswordVerified(user, hrPolicy, ip, userAgent);
   }
 
   // Validar código MFA e trocar tempToken pelos tokens definitivos
@@ -144,7 +233,8 @@ export class AuthService {
     await this.loginThrottle.registrarSucesso(chaveMfa);
 
     const user = await this.usersService.findOne(payload.sub);
-    const tokens = await this.getTokens(user.id, user.email, user.role, (user as any).tenantId);
+    const hrPolicy = await this.resolveHrPolicy((user as any).tenantId);
+    const tokens = await this.getTokens(user.id, user.email, user.role, (user as any).tenantId, hrPolicy, (user as any).tokenVersion, true);
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     await this.usersService.updateLastLogin(user.id);
     void this.siemService.emit({ tenantId: (user as any).tenantId, userId: user.id, action: SiemAction.MFA_SUCCESS, ip, userAgent });
@@ -167,7 +257,8 @@ export class AuthService {
     await this.mfaService.verifyAndEnable(payload.sub, code);
 
     const user = await this.usersService.findOne(payload.sub);
-    const tokens = await this.getTokens(user.id, user.email, user.role, (user as any).tenantId);
+    const hrPolicy = await this.resolveHrPolicy((user as any).tenantId);
+    const tokens = await this.getTokens(user.id, user.email, user.role, (user as any).tenantId, hrPolicy, (user as any).tokenVersion, true);
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     await this.usersService.updateLastLogin(user.id);
     void this.siemService.emit({ tenantId: (user as any).tenantId, userId: user.id, action: SiemAction.LOGIN_SUCCESS, ip, userAgent, metadata: { mfaSetup: true } });
@@ -194,7 +285,10 @@ export class AuthService {
     if (!user?.refreshToken) throw new UnauthorizedException('Acesso negado');
     const matches = await bcrypt.compare(refreshToken, user.refreshToken);
     if (!matches) throw new UnauthorizedException('Refresh token inválido');
-    const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId);
+    // Nunca bump=true aqui — é a mesma sessão renovando, não um novo login
+    // (ver comentário em getTokens). hrPolicy só entra pro tempo de sessão.
+    const hrPolicy = await this.resolveHrPolicy(user.tenantId);
+    const tokens = await this.getTokens(user.id, user.email, user.role, user.tenantId, hrPolicy, user.tokenVersion);
     await this.usersService.updateRefreshToken(user.id, tokens.refresh_token);
     return tokens;
   }
@@ -226,6 +320,9 @@ export class AuthService {
     );
     const isValid = await verifyPassword(user.passwordHash, dto.currentPassword);
     if (!isValid) throw new BadRequestException('Senha atual incorreta');
+    // GATE HR — Configurações real enforcement: "Política de Senha" do tenant.
+    const hrPolicy = await this.resolveHrPolicy(user.tenantId);
+    assertPasswordPolicy(dto.newPassword, hrPolicy?.politicaSenha ?? 'MEDIA');
     const hash = await hashPassword(dto.newPassword);
     await this.usersService.updatePasswordHash(userId, hash);
     // BR-BIO-005: trocar a senha desativa a biometria — vale para qualquer
@@ -306,6 +403,9 @@ export class AuthService {
       await this.usersService.clearResetToken(user.id);
       throw new BadRequestException('Token expirado. Solicite um novo link.');
     }
+    // GATE HR — Configurações real enforcement: "Política de Senha" do tenant.
+    const hrPolicy = await this.resolveHrPolicy((user as any).tenantId);
+    assertPasswordPolicy(newPassword, hrPolicy?.politicaSenha ?? 'MEDIA');
 
     const hash = await hashPassword(newPassword);
     await this.usersService.updatePasswordHash(user.id, hash);
@@ -357,12 +457,34 @@ export class AuthService {
     return tokens;
   }
 
-  private async getTokens(userId: string, email: string, role: string, tenantId?: string) {
-    const payload = { sub: userId, email, role, tenantId };
+  // GATE HR — Configurações real enforcement.
+  //   • hrPolicy.tempoSessaoMinutos substitui o JWT_EXPIRES_IN global pro
+  //     access token (Configurações > Segurança > "Tempo de Sessão").
+  //   • hrPolicy.permitirMultiplosLogins === false bumpa tokenVersion ANTES
+  //     de assinar — o valor novo entra no payload deste login, e todo token
+  //     com versão anterior (outros dispositivos) passa a falhar em
+  //     JwtStrategy.revalidar() na próxima requisição.
+  //   • Sem hrPolicy (usuário sem tenant, ou Settings indisponível) ou com
+  //     permitirMultiplosLogins !== false, `currentTokenVersion` é só
+  //     repassado como veio — nunca criamos uma versão nova por engano
+  //     (isso derrubaria a própria sessão que estamos emitindo).
+  //   • `bump` só é true nos fluxos que completam um LOGIN de verdade (login,
+  //     loginWithMfa, mfaSetupComplete, completePasswordChange) — refresh()
+  //     nunca bumpa: é a MESMA sessão continuando, bumpar a cada renovação
+  //     invalidaria o próprio token que acabou de ser emitido.
+  private async getTokens(
+    userId: string, email: string, role: string, tenantId?: string,
+    hrPolicy?: HrSecurityPolicy | null, currentTokenVersion = 0, bump = false,
+  ) {
+    const tokenVersion = bump && hrPolicy?.permitirMultiplosLogins === false
+      ? await this.usersService.bumpTokenVersion(userId)
+      : currentTokenVersion;
+    const payload = { sub: userId, email, role, tenantId, tokenVersion };
+    const accessExpiresIn = hrPolicy?.tempoSessaoMinutos ? `${hrPolicy.tempoSessaoMinutos}m` : this.configService.get('JWT_EXPIRES_IN', '15m');
     const [access_token, refresh_token] = await Promise.all([
       this.jwtService.signAsync(payload, {
         secret: this.configService.get('JWT_SECRET'),
-        expiresIn: this.configService.get('JWT_EXPIRES_IN', '15m'),
+        expiresIn: accessExpiresIn,
       }),
       this.jwtService.signAsync(payload, {
         secret: this.configService.get('JWT_REFRESH_SECRET'),

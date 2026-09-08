@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ShieldAlert, AlertTriangle, Bell, Car, MapPin, Building2, FileSignature, Megaphone, ServerCog, Rocket,
-  List as ListIcon, LayoutGrid,
+  List as ListIcon, LayoutGrid, ChevronLeft, ChevronRight,
 } from "lucide-react";
 import { fmtDateTime } from "../../../lib/utils";
 import type { AlertaInteligente, AtividadeRecente } from "../../../services/dashboard-corporativo.service";
@@ -160,7 +160,20 @@ function tempoRelativo(iso: string): string {
   return `há ${anos} ${anos === 1 ? "ano" : "anos"}`;
 }
 
+const ATIVIDADES_POR_PAGINA = 5;
+
 export const AtividadesRecentes: React.FC<{ atividades: AtividadeRecente[] }> = ({ atividades }) => {
+  const [pagina, setPagina] = useState(0);
+
+  const totalPaginas = Math.max(1, Math.ceil(atividades.length / ATIVIDADES_POR_PAGINA));
+  // Se o filtro externo reduzir a lista, garante que a página atual continua válida.
+  useEffect(() => { setPagina((p) => Math.min(p, totalPaginas - 1)); }, [totalPaginas]);
+
+  const visiveis = useMemo(
+    () => atividades.slice(pagina * ATIVIDADES_POR_PAGINA, pagina * ATIVIDADES_POR_PAGINA + ATIVIDADES_POR_PAGINA),
+    [atividades, pagina],
+  );
+
   if (atividades.length === 0) {
     return (
       <div className="flex flex-col items-center gap-2 py-10 text-center">
@@ -171,30 +184,66 @@ export const AtividadesRecentes: React.FC<{ atividades: AtividadeRecente[] }> = 
     );
   }
 
+  const inicio = pagina * ATIVIDADES_POR_PAGINA + 1;
+  const fim = Math.min(atividades.length, pagina * ATIVIDADES_POR_PAGINA + ATIVIDADES_POR_PAGINA);
+
   return (
-    <ol className="relative">
-      {atividades.map((a, i) => {
-        const cfg = TIPO_ATIVIDADE[a.tipo] ?? ATIVIDADE_FALLBACK;
-        const ultimo = i === atividades.length - 1;
-        return (
-          <li key={a.id} className="relative flex gap-3.5 pb-4 last:pb-0">
-            {!ultimo && <span className="absolute left-[15px] top-9 h-[calc(100%-1.75rem)] w-px bg-neutral-800" aria-hidden="true" />}
-            <span
-              className="relative z-10 mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-neutral-800 bg-neutral-900"
-              style={{ color: cfg.cor, boxShadow: `0 0 0 3px #0a0a0a` }}
-            >
-              <cfg.icon size={14} />
-            </span>
-            <div className="min-w-0 flex-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-neutral-800/30">
-              <div className="flex items-start justify-between gap-3">
-                <p className="min-w-0 truncate text-sm font-semibold text-white">{a.titulo}</p>
-                <span className="shrink-0 text-[11px] text-neutral-500" title={fmtDateTime(a.dataHora)}>{tempoRelativo(a.dataHora)}</span>
+    <div className="space-y-3">
+      <ol className="relative">
+        {visiveis.map((a, i) => {
+          const cfg = TIPO_ATIVIDADE[a.tipo] ?? ATIVIDADE_FALLBACK;
+          const ultimo = i === visiveis.length - 1;
+          return (
+            <li key={a.id} className="relative flex gap-3.5 pb-4 last:pb-0">
+              {!ultimo && <span className="absolute left-[15px] top-9 h-[calc(100%-1.75rem)] w-px bg-gradient-to-b from-neutral-700 to-transparent" aria-hidden="true" />}
+              <span
+                className="relative z-10 mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border bg-neutral-900"
+                style={{ color: cfg.cor, borderColor: `${cfg.cor}33`, boxShadow: `0 0 0 3px #0a0a0a, 0 0 12px ${cfg.cor}22` }}
+              >
+                <cfg.icon size={14} />
+              </span>
+              <div className="min-w-0 flex-1 rounded-xl border border-transparent px-3 py-2 transition-all hover:border-neutral-800 hover:bg-neutral-800/40">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="min-w-0 truncate text-sm font-semibold text-white">{a.titulo}</p>
+                  <span className="shrink-0 text-[11px] font-medium text-neutral-500" title={fmtDateTime(a.dataHora)}>{tempoRelativo(a.dataHora)}</span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-neutral-400">{a.descricao}</p>
               </div>
-              <p className="mt-0.5 truncate text-xs text-neutral-400">{a.descricao}</p>
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+            </li>
+          );
+        })}
+      </ol>
+
+      {atividades.length > ATIVIDADES_POR_PAGINA && (
+        <div className="flex items-center justify-between border-t border-neutral-800 pt-3">
+          <span className="text-[11px] font-medium text-neutral-500">
+            {inicio}–{fim} de {atividades.length}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPagina((p) => Math.max(0, p - 1))}
+              disabled={pagina === 0}
+              aria-label="Atividades mais recentes"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-neutral-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <span className="min-w-[3rem] text-center text-[11px] font-semibold text-neutral-400">
+              {pagina + 1} / {totalPaginas}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPagina((p) => Math.min(totalPaginas - 1, p + 1))}
+              disabled={pagina >= totalPaginas - 1}
+              aria-label="Atividades anteriores"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-neutral-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 };

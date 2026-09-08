@@ -66,7 +66,7 @@ export class LgpdController {
   @ApiOperation({ summary: 'Registrar solicitação de titular (acesso/correção/portabilidade/revogação/exclusão)' })
   async create(@Body() dto: CreateLgpdRequestDto, @CurrentUser() user: RequestingUser) {
     this.assertTenantAccess(dto.tenantId, user);
-    const data = await this.svc.createRequest(dto);
+    const data = await this.svc.createRequest(dto, user);
     return { success: true, message: 'Solicitação registrada com sucesso', data };
   }
 
@@ -86,22 +86,22 @@ export class LgpdController {
 
   @Post(':id/export')
   @Roles(...LGPD_EXECUCAO_ROLES)
-  @ApiOperation({ summary: 'Exportar dados do titular (portabilidade — RN-LGPD-004) e concluir a solicitação' })
+  @ApiOperation({ summary: 'Exportar dados do titular (portabilidade — RN-LGPD-004) e concluir a solicitação — exige status APROVADO' })
   async export(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     const req = await this.svc.findRequestById(id);
     this.assertTenantAccess(req.tenantId, user);
-    const data = await this.svc.exportUserData(req.userId, req.tenantId);
+    const data = await this.svc.exportUserData(req, user, user.sub);
     await this.svc.updateRequestStatus(id, user.sub, LgpdRequestStatus.CONCLUIDO);
     return { success: true, data };
   }
 
   @Post(':id/anonymize')
   @Roles(...LGPD_EXECUCAO_ROLES)
-  @ApiOperation({ summary: 'Anonimizar dados do titular (exclusão — RN-LGPD-005) e concluir a solicitação' })
+  @ApiOperation({ summary: 'Anonimizar dados do titular (exclusão — RN-LGPD-005) e concluir a solicitação — exige status APROVADO' })
   async anonymize(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     const req = await this.svc.findRequestById(id);
     this.assertTenantAccess(req.tenantId, user);
-    await this.svc.anonymizeUser(req.userId, req.tenantId);
+    await this.svc.anonymizeUser(req, user, user.sub);
     const data = await this.svc.updateRequestStatus(id, user.sub, LgpdRequestStatus.CONCLUIDO);
     return { success: true, message: 'Titular anonimizado com sucesso', data };
   }

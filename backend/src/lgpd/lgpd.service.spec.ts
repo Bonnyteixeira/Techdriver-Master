@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { ForbiddenException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { LgpdService } from './lgpd.service';
@@ -86,10 +87,18 @@ describe('LgpdService', () => {
     );
   });
 
+  // GATE FINAL (Zero Ressalvas) — exportUserData/anonymizeUser agora exigem
+  // a solicitação inteira (pra checar `status`), não userId/tenantId soltos.
+  const reqAprovado = (overrides: Partial<LgpdRequest> = {}): LgpdRequest => ({
+    id: 'req-1', userId: 'user-1', tenantId: 'tenant-A', status: LgpdRequestStatus.APROVADO,
+    requestType: LgpdRequestType.ACESSO, description: null, protocolo: null, responseNotes: null,
+    respondedAt: null, ip: null, createdAt: new Date(), updatedAt: new Date(), ...overrides,
+  } as LgpdRequest);
+
   describe('exportUserData — §Portabilidade', () => {
     it('retorna objeto com dados do usuário', async () => {
       mockDataSource.query.mockResolvedValue([{ id: 'user-1', email: 'x@x.com' }]);
-      const data = await service.exportUserData('user-1', 'tenant-A');
+      const data = await service.exportUserData(reqAprovado());
       expect(data).toBeDefined();
       expect(typeof data).toBe('object');
     });
@@ -98,7 +107,7 @@ describe('LgpdService', () => {
   describe('anonymizeUser — §Anonimização', () => {
     it('executa query de anonimização com userId correto', async () => {
       mockDataSource.query.mockResolvedValue(undefined);
-      await service.anonymizeUser('user-1', 'tenant-A');
+      await service.anonymizeUser(reqAprovado());
       expect(mockDataSource.query).toHaveBeenCalled();
       const queryCall = mockDataSource.query.mock.calls[0][0] as string;
       expect(queryCall.toLowerCase()).toContain('update');
@@ -106,10 +115,141 @@ describe('LgpdService', () => {
 
     it('não anonimiza dados de outro tenant (RN-QA-006)', async () => {
       mockDataSource.query.mockResolvedValue(undefined);
-      await service.anonymizeUser('user-1', 'tenant-A');
+      await service.anonymizeUser(reqAprovado());
       // a query deve incluir o tenantId como parâmetro de escopo
       const params: unknown[] = mockDataSource.query.mock.calls[0][1] ?? [];
       expect(params).toContain('user-1');
+    });
+  });
+
+  // GATE FINAL (Zero Ressalvas) — ressalva 02: máquina de estados formal.
+  describe('máquina de estados — GATE FINAL (Zero Ressalvas, ressalva 02)', () => {
+    it('exportUserData recusa (409) quando a solicitação está PENDENTE (ainda não aprovada)', async () => {
+      await expect(service.exportUserData(reqAprovado({ status: LgpdRequestStatus.PENDENTE }))).rejects.toThrow(/APROVADA/);
+      expect(mockDataSource.query).not.toHaveBeenCalled();
+    });
+
+    it('exportUserData recusa (409) quando a solicitação está EM_ANDAMENTO', async () => {
+      await expect(service.exportUserData(reqAprovado({ status: LgpdRequestStatus.EM_ANDAMENTO }))).rejects.toThrow(/APROVADA/);
+    });
+
+    it('exportUserData recusa (409) reexecução sobre solicitação já CONCLUIDO', async () => {
+      await expect(service.exportUserData(reqAprovado({ status: LgpdRequestStatus.CONCLUIDO }))).rejects.toThrow(/APROVADA/);
+      expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'LGPD_EXECUCAO_INVALIDA' }));
+    });
+
+    it('exportUserData recusa (409) sobre solicitação RECUSADO', async () => {
+      await expect(service.exportUserData(reqAprovado({ status: LgpdRequestStatus.RECUSADO }))).rejects.toThrow(/APROVADA/);
+    });
+
+    it('anonymizeUser recusa reexecução sobre solicitação já CONCLUIDO — o caso mais crítico (destrutivo)', async () => {
+      await expect(service.anonymizeUser(reqAprovado({ status: LgpdRequestStatus.CONCLUIDO }))).rejects.toThrow(/APROVADA/);
+      expect(mockDataSource.query).not.toHaveBeenCalled();
+    });
+
+    it('anonymizeUser recusa sobre solicitação RECUSADO', async () => {
+      await expect(service.anonymizeUser(reqAprovado({ status: LgpdRequestStatus.RECUSADO }))).rejects.toThrow(/APROVADA/);
+      expect(mockDataSource.query).not.toHaveBeenCalled();
+    });
+
+    it('exportUserData executa normalmente quando a solicitação está APROVADO', async () => {
+      mockDataSource.query.mockResolvedValue([]);
+      await expect(service.exportUserData(reqAprovado())).resolves.toBeDefined();
+    });
+
+    describe('updateRequestStatus — transições válidas/inválidas', () => {
+      it('PENDENTE → EM_ANDAMENTO: permitido', async () => {
+        mockRequestRepo.findOne.mockResolvedValue({ id: 'req-1', tenantId: 'tenant-A', status: LgpdRequestStatus.PENDENTE });
+        mockRequestRepo.save.mockImplementation((r: any) => r);
+        await expect(service.updateRequestStatus('req-1', 'staff-1', LgpdRequestStatus.EM_ANDAMENTO)).resolves.toMatchObject({ status: LgpdRequestStatus.EM_ANDAMENTO });
+      });
+
+      it('PENDENTE → APROVADO: bloqueado (precisa passar por EM_ANDAMENTO)', async () => {
+        mockRequestRepo.findOne.mockResolvedValue({ id: 'req-1', tenantId: 'tenant-A', status: LgpdRequestStatus.PENDENTE });
+        await expect(service.updateRequestStatus('req-1', 'staff-1', LgpdRequestStatus.APROVADO)).rejects.toThrow(/não permite/);
+        expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'LGPD_TRANSICAO_INVALIDA', metadata: expect.objectContaining({ de: LgpdRequestStatus.PENDENTE, para: LgpdRequestStatus.APROVADO }) }));
+      });
+
+      it('CONCLUIDO → qualquer coisa: sempre bloqueado (terminal)', async () => {
+        mockRequestRepo.findOne.mockResolvedValue({ id: 'req-1', tenantId: 'tenant-A', status: LgpdRequestStatus.CONCLUIDO });
+        await expect(service.updateRequestStatus('req-1', 'staff-1', LgpdRequestStatus.EM_ANDAMENTO)).rejects.toThrow(/não permite/);
+        await expect(service.updateRequestStatus('req-1', 'staff-1', LgpdRequestStatus.PENDENTE)).rejects.toThrow(/não permite/);
+      });
+
+      it('RECUSADO → qualquer coisa: sempre bloqueado (terminal)', async () => {
+        mockRequestRepo.findOne.mockResolvedValue({ id: 'req-1', tenantId: 'tenant-A', status: LgpdRequestStatus.RECUSADO });
+        await expect(service.updateRequestStatus('req-1', 'staff-1', LgpdRequestStatus.APROVADO)).rejects.toThrow(/não permite/);
+      });
+
+      it('EM_ANDAMENTO → APROVADO: permitido', async () => {
+        mockRequestRepo.findOne.mockResolvedValue({ id: 'req-1', tenantId: 'tenant-A', status: LgpdRequestStatus.EM_ANDAMENTO });
+        mockRequestRepo.save.mockImplementation((r: any) => r);
+        await expect(service.updateRequestStatus('req-1', 'staff-1', LgpdRequestStatus.APROVADO)).resolves.toMatchObject({ status: LgpdRequestStatus.APROVADO });
+      });
+
+      it('APROVADO → CONCLUIDO: permitido (fluxo normal pós-execução)', async () => {
+        mockRequestRepo.findOne.mockResolvedValue({ id: 'req-1', tenantId: 'tenant-A', status: LgpdRequestStatus.APROVADO });
+        mockRequestRepo.save.mockImplementation((r: any) => r);
+        await expect(service.updateRequestStatus('req-1', 'staff-1', LgpdRequestStatus.CONCLUIDO)).resolves.toMatchObject({ status: LgpdRequestStatus.CONCLUIDO });
+      });
+
+      it('APROVADO → RECUSADO: permitido (recusa de última hora)', async () => {
+        mockRequestRepo.findOne.mockResolvedValue({ id: 'req-1', tenantId: 'tenant-A', status: LgpdRequestStatus.APROVADO });
+        mockRequestRepo.save.mockImplementation((r: any) => r);
+        await expect(service.updateRequestStatus('req-1', 'staff-1', LgpdRequestStatus.RECUSADO)).resolves.toMatchObject({ status: LgpdRequestStatus.RECUSADO });
+      });
+    });
+  });
+
+  // GATE SECURITY 1.0 (achado crítico): antes desta correção, `req.tenantId`
+  // (auto-declarado por quem CRIA a solicitação) era a única checagem — um
+  // TENANT_ADMIN podia abrir uma solicitação com `userId` de um titular de
+  // OUTRO tenant e `tenantId` do próprio, e então exportar/anonimizar
+  // qualquer titular da rede. Estes testes provam que exportUserData/
+  // anonymizeUser agora recusam quando o tenant REAL do titular (resolvido
+  // via users/motoristas/passageiros) não bate com o do requisitante.
+  describe('assertOwnership — GATE SECURITY 1.0 (isolamento cross-tenant em export/anonymize)', () => {
+    it('bloqueia exportUserData quando o titular pertence a outro tenant', async () => {
+      mockDataSource.query.mockResolvedValueOnce([{ tenant_id: 'tenant-B' }]);
+      await expect(
+        service.exportUserData(reqAprovado(), { role: 'TENANT_ADMIN', tenantId: 'tenant-A' }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('bloqueia anonymizeUser quando o titular pertence a outro tenant (destrutivo — o mais crítico)', async () => {
+      mockDataSource.query.mockResolvedValueOnce([{ tenant_id: 'tenant-B' }]);
+      await expect(
+        service.anonymizeUser(reqAprovado(), { role: 'TENANT_ADMIN', tenantId: 'tenant-A' }),
+      ).rejects.toThrow(ForbiddenException);
+      // nenhum UPDATE deve ter sido disparado após a checagem falhar
+      expect(mockDataSource.query).toHaveBeenCalledTimes(1);
+    });
+
+    it('permite quando o titular pertence ao mesmo tenant do requisitante', async () => {
+      mockDataSource.query.mockResolvedValueOnce([{ tenant_id: 'tenant-A' }]);
+      mockDataSource.query.mockResolvedValue(undefined);
+      await expect(
+        service.anonymizeUser(reqAprovado(), { role: 'TENANT_ADMIN', tenantId: 'tenant-A' }),
+      ).resolves.toBeUndefined();
+    });
+
+    it('MASTER_ADMIN (papel de rede) não é travado pela checagem de posse', async () => {
+      mockDataSource.query.mockResolvedValue(undefined);
+      await expect(
+        service.anonymizeUser(reqAprovado(), { role: 'MASTER_ADMIN', tenantId: null }),
+      ).resolves.toBeUndefined();
+      expect(mockDataSource.query.mock.calls[0][0]).not.toMatch(/SELECT tenant_id FROM users/);
+    });
+
+    it('createRequest bloqueia franquia tentando registrar solicitação em nome de titular de outro tenant', async () => {
+      mockDataSource.query.mockResolvedValueOnce([{ tenant_id: 'tenant-B' }]);
+      await expect(
+        service.createRequest(
+          { userId: 'user-1', tenantId: 'tenant-A', requestType: LgpdRequestType.ACESSO },
+          { role: 'TENANT_ADMIN', tenantId: 'tenant-A' },
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockRequestRepo.save).not.toHaveBeenCalled();
     });
   });
 

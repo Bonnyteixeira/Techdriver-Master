@@ -6,6 +6,7 @@ export const ROYALTIES_QUEUE = 'royalties';
 export const NOTIFICATION_CAMPAIGNS_QUEUE = 'notification-campaigns';
 export const CORRIDAS_AGENDADAS_QUEUE = 'corridas-agendadas';
 export const ANALYTICS_ROLLUP_QUEUE = 'analytics-rollup';
+export const HEATMAP_SNAPSHOT_QUEUE = 'heatmap-snapshot';
 
 // P10 (hardening) — auditoria encontrou três schedulers (royalties,
 // campanhas de notificação, corridas agendadas) rodando via `setInterval`
@@ -47,6 +48,7 @@ export const ANALYTICS_ROLLUP_QUEUE = 'analytics-rollup';
       { name: NOTIFICATION_CAMPAIGNS_QUEUE },
       { name: CORRIDAS_AGENDADAS_QUEUE },
       { name: ANALYTICS_ROLLUP_QUEUE },
+      { name: HEATMAP_SNAPSHOT_QUEUE },
     ),
   ],
   exports: [BullModule],

@@ -8,6 +8,8 @@ import { Role } from '../roles/roles.enum';
 
 const allowGuard = { canActivate: () => true };
 const user = { sub: 'u1', role: Role.TENANT_ADMIN, tenantId: 't1' };
+// papéis Matriz agora validam o ?tenantId= (parameter-pollution guard) — usar UUID real
+const T9 = '99999999-9999-4999-8999-999999999999';
 
 const mockSvc = {
   list: jest.fn(),
@@ -37,16 +39,16 @@ describe('DynamicFaresController', () => {
   });
 
   it('list de papel de franquia é travado no próprio tenant, ignorando ?tenantId', async () => {
-    mockSvc.list.mockResolvedValue([{ id: 'r1' }]);
+    mockSvc.list.mockResolvedValue({ items: [{ id: 'r1' }], nextCursor: null });
     const result = await controller.list(user, 'outro-tenant');
-    expect(mockSvc.list).toHaveBeenCalledWith('t1');
-    expect(result).toEqual({ success: true, data: [{ id: 'r1' }] });
+    expect(mockSvc.list).toHaveBeenCalledWith('t1', { limit: undefined, cursor: undefined });
+    expect(result).toEqual({ success: true, data: [{ id: 'r1' }], meta: { nextCursor: null, count: 1 } });
   });
 
   it('list de papel Matriz respeita o ?tenantId escolhido', async () => {
-    mockSvc.list.mockResolvedValue([{ id: 'r2' }]);
-    await controller.list({ sub: 'm1', role: Role.MASTER_ADMIN, tenantId: null } as any, 't9');
-    expect(mockSvc.list).toHaveBeenCalledWith('t9');
+    mockSvc.list.mockResolvedValue({ items: [{ id: 'r2' }], nextCursor: null });
+    await controller.list({ sub: 'm1', role: Role.MASTER_ADMIN, tenantId: null } as any, T9);
+    expect(mockSvc.list).toHaveBeenCalledWith(T9, { limit: undefined, cursor: undefined });
   });
 
   it('list de papel de franquia SEM tenant no token é negado (fail-closed)', async () => {
@@ -74,8 +76,8 @@ describe('DynamicFaresController', () => {
   it('create de papel Matriz usa o ?tenantId escolhido', async () => {
     const dto = { nome: 'Rede' } as any;
     mockSvc.create.mockResolvedValue({ id: 'r9', ...dto });
-    await controller.create({ sub: 'm1', role: Role.MASTER_ADMIN, tenantId: null } as any, dto, 't9');
-    expect(mockSvc.create).toHaveBeenCalledWith('t9', dto, expect.anything());
+    await controller.create({ sub: 'm1', role: Role.MASTER_ADMIN, tenantId: null } as any, dto, T9);
+    expect(mockSvc.create).toHaveBeenCalledWith(T9, dto, expect.anything());
   });
 
   it('create de papel Matriz sem tenant alvo é rejeitado (400)', async () => {

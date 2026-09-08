@@ -37,13 +37,37 @@ describe('CitiesController', () => {
     jest.clearAllMocks();
   });
 
-  it('findAll repassa filtros e paginação numérica', async () => {
+  it('findAll repassa filtros e paginação numérica (Matriz escolhe o tenant, ou omite p/ rede)', async () => {
     mockCitiesService.findAll.mockResolvedValue({ data: [{ id: 'city1' }], total: 1 });
 
-    const result = await controller.findAll('SP', CityType.FRANQUIA, CityStatus.ATIVA, 2 as any, 30 as any);
+    const result = await controller.findAll(
+      { role: Role.MASTER_ADMIN, tenantId: null },
+      undefined,
+      'SP',
+      CityType.FRANQUIA,
+      CityStatus.ATIVA,
+      2 as any,
+      30 as any,
+    );
 
-    expect(mockCitiesService.findAll).toHaveBeenCalledWith('SP', CityType.FRANQUIA, CityStatus.ATIVA, 2, 30);
+    expect(mockCitiesService.findAll).toHaveBeenCalledWith('SP', CityType.FRANQUIA, CityStatus.ATIVA, 2, 30, undefined);
     expect(result).toEqual({ success: true, data: [{ id: 'city1' }], total: 1 });
+  });
+
+  it('findAll: papel de franquia fica travado no próprio tenant (query ?tenantId= ignorado)', async () => {
+    mockCitiesService.findAll.mockResolvedValue({ data: [], total: 0 });
+
+    await controller.findAll(
+      { role: Role.TENANT_ADMIN, tenantId: 'meu-tenant' },
+      'outro-tenant',
+      undefined,
+      undefined,
+      undefined,
+      1 as any,
+      50 as any,
+    );
+
+    expect(mockCitiesService.findAll).toHaveBeenCalledWith(undefined, undefined, undefined, 1, 50, 'meu-tenant');
   });
 
   it('getStats retorna estatísticas envelopadas (Matriz escolhe o tenant)', async () => {
@@ -66,9 +90,22 @@ describe('CitiesController', () => {
     expect(result).toEqual({ success: true, data: [{ id: 'city1' }] });
   });
 
-  it('findOne retorna a cidade encontrada', async () => {
-    mockCitiesService.findOne.mockResolvedValue({ id: 'city1' });
-    await expect(controller.findOne('city1')).resolves.toEqual({ success: true, data: { id: 'city1' } });
+  it('findOne retorna a cidade encontrada (Matriz sempre passa)', async () => {
+    mockCitiesService.findOne.mockResolvedValue({ id: 'city1', tenantId: 'outro-tenant' });
+    await expect(controller.findOne('city1', { role: Role.MASTER_ADMIN, tenantId: null }))
+      .resolves.toEqual({ success: true, data: { id: 'city1', tenantId: 'outro-tenant' } });
+  });
+
+  it('findOne: franquia lendo cidade do próprio tenant recebe 200', async () => {
+    mockCitiesService.findOne.mockResolvedValue({ id: 'city1', tenantId: 'meu-tenant' });
+    await expect(controller.findOne('city1', { role: Role.TENANT_ADMIN, tenantId: 'meu-tenant' }))
+      .resolves.toEqual({ success: true, data: { id: 'city1', tenantId: 'meu-tenant' } });
+  });
+
+  it('findOne: franquia lendo cidade de outro tenant (IDOR) é bloqueada com 403', async () => {
+    mockCitiesService.findOne.mockResolvedValue({ id: 'city1', tenantId: 'outro-tenant' });
+    await expect(controller.findOne('city1', { role: Role.TENANT_ADMIN, tenantId: 'meu-tenant' }))
+      .rejects.toThrow();
   });
 
   it('create cria a cidade', async () => {

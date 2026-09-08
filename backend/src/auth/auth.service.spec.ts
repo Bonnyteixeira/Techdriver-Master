@@ -10,6 +10,7 @@ import { LoginThrottleService } from './login-throttle.service';
 import { EmailService } from '../email/email.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { SiemService } from '../siem/siem.service';
+import { SettingsService } from '../settings/settings.service';
 import { Role } from '../roles/roles.enum';
 import { TenantStatus } from '../tenants/entities/tenant.entity';
 
@@ -39,7 +40,15 @@ const mockUsersService = {
   clearResetToken: jest.fn(),
   setBiometricEnabled: jest.fn(),
   registerBiometricLogin: jest.fn(),
+  setMustChangePassword: jest.fn(),
+  bumpTokenVersion: jest.fn().mockResolvedValue(1),
 };
+
+// GATE HR — Configurações real enforcement: `findOwn` vazio = tenant nunca
+// configurou nada em RH > Configurações = AuthService.resolveHrPolicy()
+// devolve null = ZERO mudança de comportamento nos testes pré-existentes
+// (mesmo racional documentado em resolveHrPolicy).
+const mockSettingsService = { findOwn: jest.fn().mockResolvedValue({}) };
 
 const mockJwtService = {
   signAsync: jest.fn(),
@@ -92,6 +101,7 @@ describe('AuthService', () => {
         { provide: TenantsService, useValue: mockTenantsService },
         { provide: SiemService, useValue: mockSiemService },
         { provide: LoginThrottleService, useValue: mockLoginThrottle },
+        { provide: SettingsService, useValue: mockSettingsService },
       ],
     }).compile();
 
@@ -200,6 +210,69 @@ describe('AuthService', () => {
       expect(result.access_token).toBeUndefined();
       expect(result.refresh_token).toBeUndefined();
       expect(mockUsersService.updateRefreshToken).not.toHaveBeenCalled();
+    });
+  });
+
+  // GATE HR — Configurações real enforcement ("Forçar Troca de Senha no
+  // Primeiro Acesso" + isolamento por tenant do "MFA Obrigatório").
+  describe('login — Forçar Troca de Senha (GATE HR)', () => {
+    it('retorna passwordChangeRequired:true e tempToken quando mustChangePassword=true, sem emitir tokens', async () => {
+      const userMustChange = { ...mockUser, mustChangePassword: true };
+      const result: any = await service.login(userMustChange);
+      expect(result.passwordChangeRequired).toBe(true);
+      expect(result.tempToken).toBeDefined();
+      expect(result.access_token).toBeUndefined();
+      expect(mockUsersService.updateRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('intercepta ANTES do MFA — mustChangePassword=true e mfaEnabled=true ainda assim pede troca de senha primeiro', async () => {
+      const userAmbos = { ...mockUser, mustChangePassword: true, mfaEnabled: true };
+      const result: any = await service.login(userAmbos);
+      expect(result.passwordChangeRequired).toBe(true);
+      expect(result.mfaRequired).toBeUndefined();
+    });
+  });
+
+  describe('completePasswordChange (GATE HR)', () => {
+    beforeEach(() => {
+      mockJwtService.verifyAsync.mockResolvedValue({ sub: mockUser.id, type: 'password-change-required' });
+      mockUsersService.findOne.mockResolvedValue({ ...mockUser, mustChangePassword: true, mfaEnabled: false });
+    });
+
+    it('lança BadRequestException quando as senhas não coincidem', async () => {
+      await expect(service.completePasswordChange('temp', 'SenhaForte#1', 'Diferente#2')).rejects.toThrow(BadRequestException);
+      expect(mockUsersService.updatePasswordHash).not.toHaveBeenCalled();
+    });
+
+    it('lança BadRequestException quando a senha nova não atende a política do tenant', async () => {
+      mockSettingsService.findOwn.mockResolvedValueOnce({ HR_POLITICA_SENHA: 'FORTE' });
+      await expect(service.completePasswordChange('temp', 'fraca', 'fraca')).rejects.toThrow(BadRequestException);
+      expect(mockUsersService.updatePasswordHash).not.toHaveBeenCalled();
+    });
+
+    it('troca a senha, zera mustChangePassword e emite tokens finais quando não há MFA pendente', async () => {
+      const result: any = await service.completePasswordChange('temp', 'SenhaForte#1', 'SenhaForte#1');
+      expect(mockUsersService.updatePasswordHash).toHaveBeenCalled();
+      expect(mockUsersService.setMustChangePassword).toHaveBeenCalledWith(mockUser.id, false);
+      expect(result.access_token).toBeDefined();
+    });
+
+    // Achado real corrigido nesta correção: a 1ª versão emitia os tokens
+    // finais direto depois da troca de senha, pulando o MFA obrigatório do
+    // tenant inteiro — quem tinha as duas políticas ligadas driblava o MFA.
+    it('NUNCA pula o MFA obrigatório do tenant — retorna mfaSetupRequired em vez de tokens finais', async () => {
+      mockSettingsService.findOwn.mockResolvedValueOnce({ HR_MFA_OBRIGATORIO: 'true' });
+      const result: any = await service.completePasswordChange('temp', 'SenhaForte#1', 'SenhaForte#1');
+      expect(result.mfaSetupRequired).toBe(true);
+      expect(result.access_token).toBeUndefined();
+      expect(mockUsersService.updateRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('NUNCA pula o MFA já ativado pelo usuário (mfaEnabled=true) — retorna mfaRequired em vez de tokens finais', async () => {
+      mockUsersService.findOne.mockResolvedValue({ ...mockUser, mustChangePassword: true, mfaEnabled: true });
+      const result: any = await service.completePasswordChange('temp', 'SenhaForte#1', 'SenhaForte#1');
+      expect(result.mfaRequired).toBe(true);
+      expect(result.access_token).toBeUndefined();
     });
   });
 

@@ -60,3 +60,6 @@ mobile/.expo/
 # de fato lê) durante o prebuild — os dois caminhos ficam ignorados.
 mobile/google-services.json
 mobile/android/app/google-services.json
+
+# Credenciais de tenants-semente de load-test (geradas, tenant já removido)
+backend/scripts/audit/**/creds.json

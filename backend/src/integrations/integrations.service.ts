@@ -226,11 +226,28 @@ export class IntegrationsService {
     }
   }
 
+  // O grid multi-gateway (Plataforma & Integrações → Gateways) grava
+  // `fornecedor` = payment_providers.code ('STRIPE', 'MERCADO_PAGO', ...),
+  // enquanto o wizard de franquia (campo único) manda o rótulo de exibição
+  // ('Stripe', 'Mercado Pago'). Sem esta normalização o teste de conectividade
+  // do grid caía sempre no default ("provedor não identificado") mesmo com
+  // chave válida. Aceita as duas formas, sem depender de maiúsculas.
+  private normalizeGatewayProvider(provider: string): string {
+    const p = (provider ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    const map: Record<string, string> = {
+      asaas: 'Asaas',
+      mercadopago: 'Mercado Pago',
+      pagarme: 'Pagar.me',
+      stripe: 'Stripe',
+    };
+    return map[p] ?? provider;
+  }
+
   async testGateway(provider: string, apiKey: string, ambiente: string): Promise<TestResult> {
     const key = (apiKey ?? '').trim();
     if (key.length < 6) return { valid: false, message: 'Informe uma chave de API para testar.' };
     try {
-      switch (provider) {
+      switch (this.normalizeGatewayProvider(provider)) {
         case 'Asaas': {
           const base = ambiente === 'Produção' ? 'https://api.asaas.com/v3' : 'https://sandbox.asaas.com/api/v3';
           const res = await fetchWithTimeout(`${base}/finance/balance`, { headers: { access_token: key } });

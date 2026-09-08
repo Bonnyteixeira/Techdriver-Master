@@ -3,19 +3,21 @@ import { Banknote, TrendingDown, TrendingUp, Percent, Wallet as WalletIcon, Rece
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL } from "../../../../lib/utils";
-import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, EmptyState } from "../../components/shared";
+import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, EmptyState, ErroColetaState, NaoHabilitadoState } from "../../components/shared";
 import { useFinanceiroInsights } from "../../engine/hooks";
 import MiniBarChart from "../../../financeiro/components/MiniBarChart";
 
 const InsightsFinanceiros: React.FC = () => {
   const rede = useRedeVisao();
-  const { stats, analise, loading } = useFinanceiroInsights(rede.tenantId, rede.isMaster, rede.tenants);
+  const { stats, analise, loading, erro, habilitado } = useFinanceiroInsights(rede.tenantId, rede.isMaster, rede.tenants);
 
   return (
     <div className="space-y-4 p-6 text-white">
       <IaPageHeader title="Insights Financeiros" subtitle="Leitura estratégica de Financeiro, Pagamentos, Controladoria e DRE." />
       <IaTopNav />
       <RedeVisaoBar />
+      {!loading && !habilitado && <NaoHabilitadoState dominio="a análise financeira" moduloLabel="Controladoria" />}
+      {erro && <ErroColetaState dominio="Financeiro" />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
         <StatTile icon={<Banknote size={18} />} label="Receita Total do Mês" value={loading ? "—" : fmtBRL(stats.receitaMes)} accent="text-emerald-400" />

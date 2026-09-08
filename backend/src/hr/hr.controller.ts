@@ -4,6 +4,7 @@ import { HrService, RequestingUser } from './hr.service';
 import { CreateHrDepartmentDto, UpdateHrDepartmentDto } from './dto/hr-department.dto';
 import { CreateHrFuncaoDto, UpdateHrFuncaoDto } from './dto/hr-funcao.dto';
 import { CreateHrEmployeeDto, UpdateHrEmployeeDto } from './dto/hr-employee.dto';
+import { UpdateHrPolicyDto } from './dto/hr-policy.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -12,6 +13,13 @@ import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { resolveTenantScopeOrNull, MASTER_ROLES } from '../common/utils/tenant-scope.util';
+
+// GATE HR — Configurações real enforcement: política de segurança do
+// tenant (MFA obrigatório, política de senha, tempo de sessão, etc.) é
+// administração sensível — restrita à Matriz e ao dono da franquia
+// (TENANT_ADMIN), igual à decisão já tomada para RH como um todo mas mais
+// estreita ainda (MANAGER/FRANCHISEE não mexem em política de segurança).
+const HR_CONFIG_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN];
 
 // RH lida com dados sensíveis (CPF, provisionamento de login, reset de senha) — restrito
 // à Matriz (ADMIN_ROLES, sem FINANCIAL_ADMIN/AUDITOR_ADMIN que não administram RH) e aos
@@ -133,7 +141,7 @@ export class HrController {
     @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
   ) {
-    const { employee, senhaGerada } = await this.svc.createEmployee(this.resolveScope(user, tenantId), dto, user.sub);
+    const { employee, senhaGerada } = await this.svc.createEmployee(this.resolveScope(user, tenantId), dto, user);
     return { success: true, message: 'Funcionário cadastrado com sucesso', data: { ...employee, senhaGerada } };
   }
 
@@ -171,5 +179,30 @@ export class HrController {
   async reenviarCredenciais(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     const { employee, senhaGerada } = await this.svc.reenviarCredenciais(id, user);
     return { success: true, message: 'Credenciais reenviadas por e-mail', data: { ...employee, senhaGerada } };
+  }
+
+  /* ─── Configurações (GATE HR — real enforcement) ────────────────────────
+   * Restrito a HR_CONFIG_ROLES (mais estreito que HR_ROLES da classe) —
+   * política de segurança do tenant não é administração de MANAGER/FRANCHISEE. */
+
+  @Get('configuracoes')
+  @Roles(...HR_CONFIG_ROLES)
+  @ApiQuery({ name: 'tenantId', required: false })
+  async getConfiguracoes(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.getPolicy(this.resolveScope(user, tenantId));
+    return { success: true, data };
+  }
+
+  @Patch('configuracoes')
+  @Roles(...HR_CONFIG_ROLES)
+  @ApiQuery({ name: 'tenantId', required: false })
+  async updateConfiguracoes(
+    @Body() dto: UpdateHrPolicyDto,
+    @CurrentUser() user: RequestingUser,
+    @Query('tenantId') tenantId?: string,
+  ) {
+    const scope = this.resolveScope(user, tenantId);
+    const data = await this.svc.updatePolicy(scope, dto, user.sub, user.role);
+    return { success: true, message: 'Configurações atualizadas', data };
   }
 }

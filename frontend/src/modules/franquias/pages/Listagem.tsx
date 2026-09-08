@@ -5,6 +5,7 @@ import {
   LayoutGrid, List as ListIcon, ArrowUp, ArrowDown, ChevronsUpDown,
   MapPin, Mail, Phone, Building2, Store, Sparkles,
   CheckCircle2, Clock3, ShieldOff, XCircle, MoreHorizontal,
+  ChevronLeft, ChevronRight,
 } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Badge } from "../../../components/ui/badge";
@@ -49,6 +50,10 @@ const GRUPO_MATCH: Record<GrupoStatus, (s: TenantStatus) => boolean> = {
 
 type SortField = "name" | "city" | "status" | "createdAt";
 const STATUS_ORDEM: Record<TenantStatus, number> = { ATIVO: 0, EM_ANALISE: 1, PENDENTE: 2, SUSPENSO: 3, BLOQUEADO: 4, ENCERRADO: 5 };
+
+// Mesmo padrão de paginação client-side já usado em motoristas/passageiros/veículos
+// (PAGE_SIZE + paginaSegura clampando quando o filtro reduz a lista).
+const PAGE_SIZE = 15;
 
 /* ─────────────────────────────── Helpers ────────────────────────────────── */
 
@@ -125,6 +130,7 @@ const ListagemFranquias: React.FC = () => {
   const [tipoFiltro, setTipoFiltro] = useState<TenantType | "TODOS">("TODOS");
   const [sort, setSort] = useState<{ field: SortField; dir: "asc" | "desc" }>({ field: "createdAt", dir: "desc" });
   const [view, setView] = useState<"tabela" | "cards">(lerView);
+  const [pagina, setPagina] = useState(1);
 
   useEffect(() => {
     try { localStorage.setItem(VIEW_KEY, view); } catch { /* ignore */ }
@@ -222,6 +228,16 @@ const ListagemFranquias: React.FC = () => {
       }
     });
   }, [franquias, search, grupo, tipoFiltro, sort]);
+
+  // Sem efeito dedicado pra resetar a página no filtro (mesmo padrão de
+  // motoristas/passageiros/veículos) — paginaSegura já clampa sozinha quando
+  // o conjunto filtrado encolhe.
+  const totalPaginas = Math.max(1, Math.ceil(listaVisivel.length / PAGE_SIZE));
+  const paginaSegura = Math.min(pagina, totalPaginas);
+  const paginaItens = useMemo(
+    () => listaVisivel.slice((paginaSegura - 1) * PAGE_SIZE, paginaSegura * PAGE_SIZE),
+    [listaVisivel, paginaSegura],
+  );
 
   const alternarSort = (field: SortField) =>
     setSort((s) => (s.field === field ? { field, dir: s.dir === "asc" ? "desc" : "asc" } : { field, dir: field === "createdAt" ? "desc" : "asc" }));
@@ -448,7 +464,7 @@ const ListagemFranquias: React.FC = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {listaVisivel.map((f) => (
+                {paginaItens.map((f) => (
                   <TableRow
                     key={f.id}
                     className="cursor-pointer"
@@ -502,7 +518,7 @@ const ListagemFranquias: React.FC = () => {
           </div>
         ) : (
           <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
-            {listaVisivel.map((f) => {
+            {paginaItens.map((f) => {
               const cor = f.primaryColor || "#0055FF";
               return (
                 <div
@@ -545,6 +561,31 @@ const ListagemFranquias: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Paginação — no final da lista, mesmo padrão de motoristas/passageiros/veículos */}
+        {!loading && listaVisivel.length > 0 && (
+          <div className="flex items-center justify-between border-t border-neutral-800 bg-neutral-900 px-4 py-2.5 text-xs text-neutral-400">
+            <span>Página {paginaSegura} de {totalPaginas} · {listaVisivel.length} franquias</span>
+            <div className="flex gap-1.5">
+              <button
+                onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                disabled={paginaSegura === 1}
+                title="Página anterior"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-950 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+                disabled={paginaSegura === totalPaginas}
+                title="Próxima página"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-950 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
           </div>
         )}
       </div>

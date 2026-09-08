@@ -3,7 +3,7 @@ import { AlertOctagon } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
-import { IaPageHeader, IaTopNav, SectionCard, AlertaCard, EmptyState } from "../../components/shared";
+import { IaPageHeader, IaTopNav, SectionCard, AlertaCard, EmptyState, ErroColetaState } from "../../components/shared";
 import {
   useOperacionalInsights, useFinanceiroInsights, useComercialInsights, useMotoristasInsights,
   usePassageirosInsights, useJuridicoInsights,
@@ -45,6 +45,7 @@ const AlertasInteligentes: React.FC = () => {
   const passageiros = usePassageirosInsights(rede.tenantId);
   const juridico = useJuridicoInsights(rede.tenantId, rede.isMaster, rede.tenants);
   const loading = operacional.loading || financeiro.loading || comercial.loading || motoristas.loading || passageiros.loading || juridico.loading;
+  const algumErro = operacional.erro || financeiro.erro || comercial.erro || motoristas.erro || passageiros.erro || juridico.erro;
 
   const [tipo, setTipo] = useState<string>("TODOS");
   const [prioridade, setPrioridade] = useState<string>("TODAS");
@@ -75,6 +76,7 @@ const AlertasInteligentes: React.FC = () => {
       <IaPageHeader title="Alertas Inteligentes" subtitle="Central de monitoramento — tudo que exige atenção imediata, em um só lugar." />
       <IaTopNav />
       <RedeVisaoBar />
+      {algumErro && <ErroColetaState />}
 
       <SectionCard title="Filtros">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">

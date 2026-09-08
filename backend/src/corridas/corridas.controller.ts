@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Body, Param, Query,
-  UseGuards, ParseUUIDPipe, ParseIntPipe,
+  UseGuards, ParseUUIDPipe, ParseIntPipe, BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -16,10 +16,12 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Role } from '../roles/roles.enum';
+import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { CorridaStatus, CancelamentoMotivo, PagamentoMetodo } from './entities/corrida.entity';
 import { CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
 import { PaymentsService } from '../payments/payments.service';
+import { assertValidTenantIdParam } from '../common/utils/tenant-scope.util';
+import { HeatmapService } from '../heatmap/heatmap.service';
 
 class AceitarCorridaDto {
   @ApiProperty() @IsUUID() motoristaId: string;
@@ -33,6 +35,15 @@ class AceitarCorridaDto {
 
 class MensagemRapidaDto {
   @ApiProperty({ enum: CorridaMensagemTexto }) @IsEnum(CorridaMensagemTexto) texto: CorridaMensagemTexto;
+}
+
+// GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Só exigido de
+// fato quando a corrida nasceu dentro de uma Área de Risco com
+// exigirPin/exigirCodigoEmbarque (CorridasService.iniciar valida); corridas
+// fora de área de risco continuam iniciando sem nada aqui, corpo opcional.
+class IniciarCorridaDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(6) pin?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(8) codigoEmbarque?: string;
 }
 
 class FinalizarCorridaDto {
@@ -88,6 +99,21 @@ class EstimarCorridaDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(30) cupomCodigo?: string;
 }
 
+// Gate Mapa de Calor (auditoria ofensiva) — ver comentário em getHeatmap().
+// Isolado nesta função (em vez de ir para tenant-scope.util.ts) para não
+// alterar nenhum outro controller/rota fora do escopo desta auditoria.
+function assertValidHeatmapFilters(dataInicial?: string, dataFinal?: string, status?: string): void {
+  if (dataInicial && Number.isNaN(Date.parse(dataInicial))) {
+    throw new BadRequestException('dataInicial inválida — informe uma data no formato ISO 8601.');
+  }
+  if (dataFinal && Number.isNaN(Date.parse(dataFinal))) {
+    throw new BadRequestException('dataFinal inválida — informe uma data no formato ISO 8601.');
+  }
+  if (status && !(Object.values(CorridaStatus) as string[]).includes(status)) {
+    throw new BadRequestException('status inválido — valor fora do enum CorridaStatus.');
+  }
+}
+
 @ApiTags('Corridas')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
@@ -97,6 +123,7 @@ export class CorridasController {
   constructor(
     private readonly corrService: CorridasService,
     private readonly paymentsService: PaymentsService,
+    private readonly heatmapService: HeatmapService,
   ) {}
 
   @Get()
@@ -121,11 +148,23 @@ export class CorridasController {
     // @Roles (é a listagem administrativa geral) mas se um motorista logado
     // chamar, só pode ver as próprias corridas. Ver GET /corridas/minhas pra
     // trilha dedicada do app (mesmo resultado, sem depender do cliente se
-    // comportar bem).
+    // comportar bem). tenantId é irrelevante nessa trilha (findMinhas nunca o
+    // usa), então a validação de formato abaixo só roda na trilha que de fato
+    // repassa tenantId adiante.
     if (user.role === Role.DRIVER) {
       const result = await this.corrService.findMinhas(user.sub, { status }, +page, +limit);
       return { success: true, ...result };
     }
+    // GATE IA & INSIGHTS (segurança) — achado real: um tenantId malformado
+    // (não-UUID) mandado por um papel Matriz chegava intacto até a query SQL
+    // contra a coluna uuid e virava 500 (nunca vazava dado, o filtro global já
+    // sanitiza a resposta, mas era um 400 de validação mal-classificado). Só
+    // vale a pena validar pro papel que de fato usa o parâmetro livremente
+    // (ADMIN_ROLES, mesmo conjunto de scopedTenantId/readScopeOrDeny) — papel
+    // de franquia tem o parâmetro ignorado de qualquer forma. Validado ANTES
+    // de chamar o service (não mexe na lógica de agregação de
+    // findAll/getStats/getHeatmapData).
+    if (ADMIN_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
     const result = await this.corrService.findAll(user, tenantId, passageiroId, motoristaId, status, +page, +limit);
     return { success: true, ...result };
   }
@@ -137,7 +176,36 @@ export class CorridasController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Estatísticas de corridas' })
   async getStats(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    if (ADMIN_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
     const data = await this.corrService.getStats(readScopeOrDeny(user, tenantId));
+    return { success: true, data };
+  }
+
+  // Rota de UM segmento — precisa vir ANTES de GET ':id', mesmo motivo já
+  // documentado em 'heatmap'/'oferta-pendente' logo abaixo/acima nesta classe.
+  @Get('motoristas-ranking')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Top 5 motoristas por taxa de cancelamento (mín. 3 corridas) — agregado em SQL, sem cap de linhas' })
+  async getMotoristasRanking(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    if (ADMIN_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
+    const data = await this.corrService.getMotoristasRanking(readScopeOrDeny(user, tenantId));
+    return { success: true, data };
+  }
+
+  // Rota de UM segmento — precisa vir ANTES de GET ':id'.
+  @Get('tendencia')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Série semanal de volume + cancelamento pros últimos 30/90/180 dias, com variação vs. janela anterior equivalente' })
+  @ApiQuery({ name: 'dias', required: false, enum: [30, 90, 180] })
+  async getTendenciaOperacional(
+    @CurrentUser() user: RequestingUser,
+    @Query('tenantId') tenantId?: string,
+    @Query('dias') dias?: string,
+  ) {
+    assertValidTenantIdParam(tenantId);
+    const diasNum = Number(dias);
+    const janela: 30 | 90 | 180 = diasNum === 90 ? 90 : diasNum === 180 ? 180 : 30;
+    const data = await this.corrService.getTendenciaOperacional(readScopeOrDeny(user, tenantId), janela);
     return { success: true, data };
   }
 
@@ -165,8 +233,30 @@ export class CorridasController {
     @Query('dataFinal') dataFinal?: string,
     @Query('status') status?: CorridaStatus,
   ) {
-    const scopedId = readScopeOrDeny(user, tenantId);
-    const data = await this.corrService.getHeatmapData({ tenantId: scopedId, dataInicial, dataFinal, status });
+    if (ADMIN_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
+    // Gate Mapa de Calor (auditoria ofensiva): dataInicial/dataFinal/status
+    // malformados (ex.: `2026-01-01' OR '1'='1`, `NAO_EXISTE_XYZ`) chegavam
+    // intactos até a query SQL parametrizada — nunca uma injeção real (o
+    // TypeORM QueryBuilder já parametriza tudo), mas o driver pg rejeitava o
+    // cast (data/enum inválidos) e isso subia como 500 genérico — um 400 de
+    // validação mal-classificado, mesmo defeito que assertValidTenantIdParam
+    // já corrigiu para tenantId. Ao contrário de tenantId (ignorado para
+    // papel de franquia/DRIVER/PASSENGER), estes 3 parâmetros são repassados
+    // ao service para QUALQUER papel — por isso a validação roda sempre,
+    // não só para ADMIN_ROLES.
+    assertValidHeatmapFilters(dataInicial, dataFinal, status);
+    // Gate Mapa de Calor Enterprise — a agregação ao vivo sobre a tabela
+    // `corridas` inteira (P95 > 4s a 1M corridas) foi substituída pela
+    // arquitetura de snapshots agregados (HeatmapService lê heatmap_snapshots
+    // + só o dia corrente ao vivo). Rota mantida por compatibilidade; o Painel
+    // Master agora consome GET /heatmap diretamente.
+    const data = await this.heatmapService.getHeatmap({
+      user: user as { role: Role; tenantId?: string; sub?: string },
+      tenantIdParam: tenantId,
+      dataInicial,
+      dataFinal,
+      status,
+    });
     return { success: true, data };
   }
 
@@ -180,6 +270,7 @@ export class CorridasController {
   @ApiOperation({ summary: 'Nível agregado de movimento (verde/amarelo/vermelho) — nunca expõe posições de motoristas' })
   @ApiQuery({ name: 'tenantId', required: false })
   async getStatusOperacional(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
+    if (ADMIN_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
     const data = await this.corrService.getStatusOperacional(user, tenantId);
     return { success: true, data };
   }
@@ -416,9 +507,9 @@ export class CorridasController {
 
   @Patch(':id/iniciar')
   @Roles(Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN)
-  @ApiOperation({ summary: 'Iniciar corrida' })
-  async iniciar(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
-    const data = await this.corrService.iniciar(id, user);
+  @ApiOperation({ summary: 'Iniciar corrida — exige PIN/código de embarque quando a corrida nasceu numa Área de Risco que os exige' })
+  async iniciar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: IniciarCorridaDto, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.corrService.iniciar(id, user, dto?.pin, dto?.codigoEmbarque);
     return { success: true, message: 'Corrida iniciada', data };
   }
 

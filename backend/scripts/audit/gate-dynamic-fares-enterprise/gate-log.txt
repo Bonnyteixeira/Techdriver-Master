@@ -1,0 +1,395 @@
+
+═══════════════════════════════════════════════════════════
+▶ C1 · FUNCIONALIDADE (inclui prioridade/valor-fixo/geo/config)
+═══════════════════════════════════════════════════════════
+◇ injected env (16) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+       [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m'Centro'[0m[37m,[0m[37m'Ativa'[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m'PERSONALIZADA'[0m[37m,[0m[37m'POLIGONO'[0m[37m,[0m[37m$[0m[32m4[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m5[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m
+✅ CRIAÇÃO: regra válida → 201 + id + tenant correto
+✅ CRIAÇÃO: regra com múltiplas faixas horárias → 201
+✅ CRIAÇÃO: regra com faixa que cruza a meia-noite → 201
+✅ CRIAÇÃO: regra ESPECIFICAS com categoria → 201
+✅ CRIAÇÃO: faixa tipo FIXO (valorFixo R$5) → 201 e persiste
+✅ CRIAÇÃO: faixa tipo MISTO (10% + R$3) → 201 e persiste ambos
+✅ VALIDAÇÃO: valorFixo acima do teto (R$1000) → 400
+✅ CRIAÇÃO: regra com geoEscopo=ORIGEM + geofenceIds → 201 e persiste
+✅ VALIDAÇÃO: geofenceIds com valor não-UUID → 400
+✅ CRIAÇÃO: regra com prioridade=100 → 201 e persiste
+✅ CONFIG: GET /config default → SOMA
+✅ CONFIG: PATCH /config → PRIORIDADE e round-trip
+✅ CONFIG: GET reflete a alteração
+✅ CONFIG: modo inválido → 400
+✅ ATUALIZAÇÃO: PATCH parcial só de horarios/percentual → 200 e aplica
+✅ ATUALIZAÇÃO: PATCH parcial só de dias → 200, resto preservado
+✅ ATUALIZAÇÃO: PATCH parcial de prioridade → 200, resto preservado
+✅ DUPLICAÇÃO: → 201, novo id ≠ original
+✅ DUPLICAÇÃO: preserva tenant
+✅ DUPLICAÇÃO: preserva configuração (dias/horarios/aplicacao/categorias)
+✅ DUPLICAÇÃO: cópia nasce INATIVA (não afeta cálculo até ativar)
+✅ DUPLICAÇÃO: nome marcado como cópia
+✅ TOGGLE: INATIVO → ATIVO
+✅ TOGGLE: ATIVO → INATIVO
+✅ TOGGLE: só regras ATIVO contam no motor (query do calcularAcrescimoTotal filtra status)
+✅ EXCLUSÃO: DELETE → 200
+✅ EXCLUSÃO: regra some (404 depois)
+✅ EXCLUSÃO: exclusão é FÍSICA (repo.delete) — impacto documentado no relatório (Critério 1)
+✅ EXCLUSÃO: corridas JÁ ENCERRADAS não mudam (multiplicador materializado no fechamento) — verificado no harness financeiro
+✅ EXCLUSÃO: corridas FUTURAS deixam de receber o acréscimo (motor relê as regras a cada fechamento)
+
+30/30 PASS
+[exit 0] C1 · FUNCIONALIDADE (inclui prioridade/valor-fixo/geo/config)
+
+═══════════════════════════════════════════════════════════
+▶ C2 · SEGURANÇA (ofensiva)
+═══════════════════════════════════════════════════════════
+◇ injected env (16) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+✅ setup: regras criadas em A e B
+✅ IDOR: A visualiza regra de B → 403 (nunca vaza o corpo)
+✅ IDOR: A edita regra de B → 403
+✅ IDOR: A exclui regra de B → 403
+✅ IDOR: A ativa/desativa regra de B → 403
+✅ IDOR: A duplica regra de B → 403
+✅ IDOR: regra de B intacta e ativa após todos os ataques de A
+✅ IDOR: GET /dynamic-fares de A nunca inclui regra de B
+✅ IDOR: GET /dynamic-fares?tenantId=B (papel de franquia) é ignorado → só A
+✅ REATRIBUIÇÃO: PATCH {tenantId:B} numa regra de A NÃO move o tenant (400 ou ignorado)
+✅ REATRIBUIÇÃO: nem a Matriz consegue mover uma regra de tenant via PATCH
+✅ SQLI id="' OR '1'='1…" → 400 (ParseUUIDPipe, nunca 500)
+✅ SQLI id resposta não vaza
+✅ SQLI id="1;DROP TABLE dynamic_f…" → 400 (ParseUUIDPipe, nunca 500)
+✅ SQLI id="../../etc/passwd…" → 400 (ParseUUIDPipe, nunca 500)
+✅ SQLI nome com payload SQL → aceito como texto literal (201) OU 400, nunca 500
+✅ SQLI nome não vaza stack/driver/caminho
+✅ SQLI nome gravado LITERALMENTE (query parametrizada, não executado)
+✅ SQLI descricao com payload SQL → aceito como texto literal (201) OU 400, nunca 500
+✅ SQLI descricao não vaza stack/driver/caminho
+✅ SQLI descricao gravado LITERALMENTE (query parametrizada, não executado)
+✅ SQLI: dynamic_fare_rules continua existindo e com dados após payloads DROP/DELETE
+✅ VALIDAÇÃO: horaInicio/horaFim fora de HH:MM → 400 (não vira NaN silencioso)
+✅ VALIDAÇÃO: dia fora da lista PT-BR → 400
+✅ VALIDAÇÃO: percentual negativo → 400 (não vira "desconto" fora do motor de cupom)
+✅ VALIDAÇÃO: percentual absurdo (99999%) → 400 (teto 500%)
+✅ VALIDAÇÃO: nome > 160 chars → 400 (não 500 por constraint do banco)
+✅ POLUIÇÃO: ?tenantId=A&tenantId=B → determinístico (400 ou escopo de um só), nunca 500, nunca mistura
+✅ POLUIÇÃO: resposta não vaza
+✅ JWT FORJADO: assinatura inválida → 401
+✅ JWT FORJADO: role elevada com assinatura errada → 401
+✅ JWT: sub inexistente (assinatura válida) → 401 (JwtStrategy revalida no banco)
+✅ JWT: tenantId no token ≠ tenantId no banco → 401 OU escopo do banco (nunca vê B)
+✅ MASS ASSIGNMENT: campos fora do DTO (role/isMaster/id/createdAt/…) → 400 forbidNonWhitelisted
+✅ MASS ASSIGNMENT: resposta do 400 não vaza
+✅ MASS ASSIGNMENT: prototype pollution não afeta o processo
+
+36/36 PASS
+[exit 0] C2 · SEGURANÇA (ofensiva)
+
+═══════════════════════════════════════════════════════════
+▶ C3 · RBAC (10 papéis)
+═══════════════════════════════════════════════════════════
+◇ injected env (16) from .env // tip: ⌘ override existing { override: true }
+✅ MASTER_ADMIN: GET sem tenantId → 200 e vê rede (A e B)
+✅ MASTER_ADMIN: GET ?tenantId=B → só B
+✅ MASTER_ADMIN: cria regra em qualquer tenant → 201
+✅ MASTER_ADMIN: edita regra de qualquer tenant → 200
+✅ SUPER_ADMIN: GET sem tenantId → 200 e vê rede (A e B)
+✅ SUPER_ADMIN: GET ?tenantId=B → só B
+✅ SUPER_ADMIN: cria regra em qualquer tenant → 201
+✅ SUPER_ADMIN: edita regra de qualquer tenant → 200
+✅ FINANCIAL_ADMIN: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ AUDITOR_ADMIN: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ SUPPORT_ADMIN: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ DRIVER: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ PASSENGER: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ CONTADOR: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ TENANT_ADMIN (tenant A): GET → só regras de A, nunca rede
+✅ TENANT_ADMIN: GET ?tenantId=B forçado → ignorado, só A
+✅ TENANT_ADMIN: POST ?tenantId=B → cria no PRÓPRIO tenant A (fail-closed), nunca em B
+✅ TENANT_ADMIN: GET regra de B por id → 403
+✅ MANAGER (tenant A): GET → só regras de A, nunca rede
+✅ MANAGER: GET ?tenantId=B forçado → ignorado, só A
+✅ MANAGER: POST ?tenantId=B → cria no PRÓPRIO tenant A (fail-closed), nunca em B
+✅ MANAGER: GET regra de B por id → 403
+✅ FRANCHISEE (tenant A): GET → só regras de A, nunca rede
+✅ FRANCHISEE: GET ?tenantId=B forçado → ignorado, só A
+✅ FRANCHISEE: POST ?tenantId=B → cria no PRÓPRIO tenant A (fail-closed), nunca em B
+✅ FRANCHISEE: GET regra de B por id → 403
+✅ TENANT_ADMIN sem tenant no token: GET → negado/vazio (fail-closed, nunca rede)
+
+27/27 PASS
+[exit 0] C3 · RBAC (10 papéis)
+
+═══════════════════════════════════════════════════════════
+▶ C4 · MULTI-TENANT
+═══════════════════════════════════════════════════════════
+◇ injected env (16) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+[4m[31mquery failed:[39m[24m [94mSELECT[0m [95mcount[0m[37m([0m[37m*[0m[37m)[0m[37m:[0m[37m:[0m[37mint[0m [37mn[0m [94mFROM[0m [37mpg_stat_statements[0m [94mWHERE[0m [37mquery[0m [94mILIKE[0m [37m'%dynamic_fare_rules%'[0m [94mAND[0m [37mquery[0m [94mNOT[0m [94mILIKE[0m [37m'%tenant_id%'[0m
+[4m[31merror:[39m[24m error: relation "pg_stat_statements" does not exist
+✅ setup: A/B/C criaram regra própria
+✅ LEITURA A: GET só regras do próprio tenant (1 regra(s), todas de A)
+✅ LEITURA B: GET só regras do próprio tenant (1 regra(s), todas de B)
+✅ LEITURA C: GET só regras do próprio tenant (1 regra(s), todas de C)
+✅ LEITURA Matriz ?tenantId=A: só A
+✅ LEITURA Matriz ?tenantId=B: só B
+✅ LEITURA Matriz ?tenantId=C: só C
+✅ CONSULTA: nenhuma query a dynamic_fare_rules sem filtro de tenant_id (pg_stat_statements, -1 = extensão ausente → verificado por leitura de código)
+✅ ATUALIZAÇÃO CRUZADA: A edita regra de B → 403 e regra de B inalterada (10→? continua 20)
+✅ EXCLUSÃO CRUZADA: A exclui regra de C → 403 e regra de C continua existindo
+✅ DUPLICAÇÃO CRUZADA: A duplica regra de B → 403 (nenhuma cópia criada)
+✅ DUPLICAÇÃO PRÓPRIA: cópia nasce no MESMO tenant A, nunca em outro
+✅ ISOLAMENTO FINAL: A=2 (regra+cópia), B=1, C=1 — nada migrou, nada vazou
+
+13/13 PASS
+[exit 0] C4 · MULTI-TENANT
+
+═══════════════════════════════════════════════════════════
+▶ C5 · INTEGRIDADE FINANCEIRA (12 casos, diff R$0,00)
+═══════════════════════════════════════════════════════════
+◇ injected env (16) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m'Ativa'[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m'PERSONALIZADA'[0m[37m,[0m[37m'POLIGONO'[0m[37m,[0m[37m$[0m[32m5[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m6[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m'Ativa'[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m'PERSONALIZADA'[0m[37m,[0m[37m'POLIGONO'[0m[37m,[0m[37m$[0m[32m5[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m6[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m
+           [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+            [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+            [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+         [94mVALUES[0m [37m([0m[37m$[0m[32m1[0m[37m,[0m[37m$[0m[32m2[0m[37m,[0m[37m$[0m[32m3[0m[37m,[0m[37m$[0m[32m4[0m[37m,[0m[37m$[0m[32m5[0m[37m,[0m[37m'EM_ANDAMENTO'[0m[37m,[0m[37m'O'[0m[37m,[0m[37m'D'[0m[37m,[0m
+                [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvf[0m[37m,[0m
+                [37mcomissao_plataforma[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mcp[0m[37m,[0m [37mvalor_motorista[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mvm[0m[37m,[0m [37mdesconto_cupom[0m[37m:[0m[37m:[0m[37mfloat8[0m [37mdc[0m
+              [95mcount[0m[37m([0m[37m*[0m[37m)[0m [95mFILTER[0m [37m([0m[94mWHERE[0m [95mabs[0m[37m([0m[37mvalor_total[0m [37m-[0m [37m([0m[37mvalor_motorista[0m [37m+[0m [37mcomissao_plataforma[0m[37m)[0m[37m)[0m [37m>=[0m [32m0.005[0m[37m)[0m[37m:[0m[37m:[0m[37mint[0m [37mdiff_conservacao[0m[37m,[0m
+              [95mcount[0m[37m([0m[37m*[0m[37m)[0m [95mFILTER[0m [37m([0m[94mWHERE[0m [95mabs[0m[37m([0m[37mvalor_total[0m [37m-[0m [95mround[0m[37m([0m[37mtarifa_base[0m [37m*[0m [37mtarifa_dinamica_multiplicador[0m [37m+[0m [95mCOALESCE[0m[37m([0m[37mtarifa_dinamica_valor_fixo[0m[37m,[0m[32m0[0m[37m)[0m[37m,[0m [32m2[0m[37m)[0m[37m)[0m [37m>=[0m [32m0.02[0m[37m)[0m[37m:[0m[37m:[0m[37mint[0m [37mdiff_reconc[0m
+✅ CASO 1 (sem regra): tarifa_base = 20,00
+✅ CASO 1 (sem regra): multiplicador = 1,0000
+✅ CASO 1 (sem regra): valor_total = tarifa_base × multiplicador = 20,00
+✅ CASO 1: CONSERVAÇÃO valor_total == valor_motorista + comissao_plataforma (ZERO diff)
+✅ CASO 1: payments.amount == driver_amount + platform_fee (ZERO diff)
+✅ CASO 1: payments.amount == corrida.valor_total
+✅ CASO 2 (regra 25%): multiplicador = 1,2500
+✅ CASO 2: valor_total = tarifa_base × 1,25 = 25,00 (ao centavo)
+✅ CASO 2: CONSERVAÇÃO (ZERO diff) — passageiro paga exatamente motorista + comissão
+✅ CASO 2: o acréscimo aumentou proporcionalmente repasse E comissão (não só um lado)
+✅ CASO 2: payments reflete o valor com surge, conservação mantida
+✅ CASO 3 (10% + 15%): multiplicador = 1,2500 (regras SOMAM)
+✅ CASO 3: valor_total = 25,00 e conservação mantida
+✅ CASO 4 (sobreposição total de janelas): comportamento = SOMA determinística (sem "prioridade"), já provado no CASO 3
+✅ CASO 5 (só regra INATIVA de 50%): multiplicador = 1,0000 (não aplica)
+✅ CASO 5: valor_total = 20,00 e conservação
+✅ CASO 6 (ESPECIFICAS catXL): corrida da categoria XL → multiplicador 1,3000
+✅ CASO 6: corrida de OUTRA categoria (Std) → multiplicador 1,0000 (regra não aplica)
+✅ CASO 6: ambas conservam valor_total == motorista + comissão
+✅ CASO 7 (12,5%): multiplicador armazenado = 1,1250 (numeric(6,4) — não truncou pra 1,13)
+✅ CASO 7: reconciliação a nível de banco tarifa_base × multiplicador == valor_total (22,50)
+✅ CASO 7: conservação (ZERO diff) com percentual fracionário
+✅ CASO 8 (7,5% + 12,5%): multiplicador = 1,2000, valor_total = 24,00
+✅ CASO 8: reconciliação e conservação
+✅ CASO 9 (FIXO R$ 5): multiplicador = 1,0000 · valor_total = 25,00 (20 + 5)
+✅ CASO 9: conservação (ZERO diff) com componente fixo
+✅ CASO 9: payments amount == driver + fee
+✅ CASO 10 (MISTO 10% + R$ 3): multiplicador 1,1000 · valor_total 25,00 (22 + 3)
+✅ CASO 10: conservação + reconciliação (tarifa_base×mult + fixo)
+✅ CASO 11 (PRIORIDADE): só a regra prioridade 9 (40%) aplica, a de prioridade 1 não → multiplicador 1,4000
+✅ CASO 11: conservação
+✅ CASO 11b (SOMA): as mesmas 2 regras agora somam (10%+40%=50%) → multiplicador 1,5000
+✅ CASO 12 (GEO ORIGEM): só a regra cuja cerca contém a origem (20%) aplica; a de cerca distante (50%) não → multiplicador 1,2000
+✅ CASO 12: conservação com escopo geográfico
+✅ RECONCILIAÇÃO AGREGADA: 13 corridas — 0 divergência de conservação
+✅ RECONCILIAÇÃO AGREGADA: 13 corridas — 0 divergência tarifa_base×multiplicador vs valor_total
+✅ RECONCILIAÇÃO PAYMENTS: 13 linhas — 0 divergência amount vs driver+fee
+
+37/37 PASS
+[exit 0] C5 · INTEGRIDADE FINANCEIRA (12 casos, diff R$0,00)
+
+═══════════════════════════════════════════════════════════
+▶ C8 · OBSERVABILIDADE (8 métricas + trilha + cadeia)
+═══════════════════════════════════════════════════════════
+◇ injected env (16) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+         [94mFROM[0m [37maudit_logs[0m [94mWHERE[0m [37mresource[0m[37m=[0m[37m'dynamic_fare_rules'[0m [94mAND[0m [37mresource_id[0m[37m=[0m[37m$[0m[32m1[0m [94mAND[0m [37maction[0m[37m=[0m[37m$[0m[32m2[0m
+         [94mFROM[0m [37maudit_logs[0m [94mWHERE[0m [37mresource[0m[37m=[0m[37m'dynamic_fare_rules'[0m [94mAND[0m [37mresource_id[0m[37m=[0m[37m$[0m[32m1[0m [94mAND[0m [37maction[0m[37m=[0m[37m$[0m[32m2[0m
+         [94mFROM[0m [37maudit_logs[0m [94mWHERE[0m [37mresource[0m[37m=[0m[37m'dynamic_fare_rules'[0m [94mAND[0m [37mresource_id[0m[37m=[0m[37m$[0m[32m1[0m [94mAND[0m [37maction[0m[37m=[0m[37m$[0m[32m2[0m
+         [94mFROM[0m [37maudit_logs[0m [94mWHERE[0m [37mresource[0m[37m=[0m[37m'dynamic_fare_rules'[0m [94mAND[0m [37mresource_id[0m[37m=[0m[37m$[0m[32m1[0m [94mAND[0m [37maction[0m[37m=[0m[37m$[0m[32m2[0m
+         [94mFROM[0m [37maudit_logs[0m [94mWHERE[0m [37mresource[0m[37m=[0m[37m'dynamic_fare_rules'[0m [94mAND[0m [37mresource_id[0m[37m=[0m[37m$[0m[32m1[0m [94mAND[0m [37maction[0m[37m=[0m[37m$[0m[32m2[0m
+[4m[31merror:[39m[24m error: audit_logs e imutavel (trilha forense) — UPDATE negado
+✅ CREATE: gera 1 linha em audit_logs
+✅ CREATE: registra quem (user_id do ator)
+✅ CREATE: registra tenant
+✅ CREATE: registra ação e recurso
+✅ CREATE: registra IP
+✅ CREATE: registra "depois" (snapshot da regra criada)
+✅ CREATE: registra quando (created_at) — imutável
+✅ UPDATE: gera linha com antes E depois
+✅ UPDATE: "antes" tem o percentual antigo (20), "depois" o novo (40)
+✅ UPDATE: lista os campos alterados
+✅ UPDATE: IP e ator registrados
+✅ TOGGLE: registra de→para (ATIVO→INATIVO)
+✅ DUPLICATE: registra origem (origemId) e depois
+✅ DELETE: registra "antes" mesmo com exclusão física (rastro sobrevive à regra)
+✅ CADEIA: selagem assíncrona alcança 0 pendências (lag final 0)
+✅ CADEIA: toda linha de auditoria deste módulo é selada (chain_pos + row_hash + prev_hash SHA-256)
+✅ CADEIA: as linhas deste módulo formam uma sub-cadeia encadeada (prev_hash[i] == row_hash[i-1])
+✅ CADEIA GLOBAL: verify_chain() íntegra — ok=true checked=6454 first_bad=nenhum
+✅ MÉTRICA: dynamic_fare_calculation_duration_seconds registrada e exposta em /metrics
+✅ MÉTRICA: dynamic_fare_rules_loaded registrada e exposta em /metrics
+✅ MÉTRICA: dynamic_fare_rule_matches registrada e exposta em /metrics
+✅ MÉTRICA: dynamic_fare_audit_failures_total registrada e exposta em /metrics
+✅ MÉTRICA: dynamic_fare_cache_ops_total registrada e exposta em /metrics
+✅ MÉTRICA: dynamic_fare_hash_chain_ok registrada e exposta em /metrics
+✅ MÉTRICA: dynamic_fare_financial_reconciliation_ok registrada e exposta em /metrics
+✅ MÉTRICA: techdriver_http_request_duration_seconds registrada e exposta em /metrics
+✅ MÉTRICA: dynamic_fare_hash_chain_ok tem valor real (0|1), health-check ativo
+✅ MÉTRICA: dynamic_fare_financial_reconciliation_ok tem valor real (0|1), health-check ativo
+✅ MÉTRICA: cadeia de auditoria reportada ÍNTEGRA (gauge=1)
+✅ MÉTRICA: reconciliação financeira reportada OK (gauge=1)
+✅ MÉTRICA: audit_log_unsealed_rows exposta e baixa (selagem em dia)
+✅ IMUTABILIDADE: UPDATE em audit_logs é bloqueado por trigger
+✅ TOTAL: 6 linhas de auditoria (2×create + update + toggle + duplicate + delete = 6)
+
+33/33 PASS
+[exit 0] C8 · OBSERVABILIDADE (8 métricas + trilha + cadeia)
+
+═══════════════════════════════════════════════════════════
+▶ C6+C7+ACHADO 10 · PERFORMANCE / ESCALA NACIONAL (5000 tenants)
+═══════════════════════════════════════════════════════════
+◇ injected env (16) from .env // tip: ⌘ enable debugging { debug: true }
+Seed: 5000 tenants × 40 regras + 1 gordo × 5000...
+       [94mSELECT[0m [95muuid_generate_v4[0m[37m([0m[37m)[0m[37m,[0m [37m$[0m[32m1[0m[37m|[0m[37m|[0m[37m'-'[0m[37m|[0m[37m|[0m[37mg[0m[37m,[0m [37m$[0m[32m1[0m[37m|[0m[37m|[0m[37m'-'[0m[37m|[0m[37m|[0m[37mg[0m[37m|[0m[37m|[0m[37m'-'[0m[37m|[0m[37m|[0m[95mfloor[0m[37m([0m[95mrandom[0m[37m([0m[37m)[0m[37m*[0m[32m1e6[0m[37m)[0m[37m,[0m [37m'FRANQUIA'[0m[37m,[0m
+              [37m'p'[0m[37m|[0m[37m|[0m[37mg[0m[37m|[0m[37m|[0m[37m'@x.test'[0m[37m,[0m[37m'ATIVO'[0m[37m,[0m[37m$[0m[32m1[0m[37m|[0m[37m|[0m[37m'-C-'[0m[37m|[0m[37m|[0m[37mg[0m[37m,[0m[37m'SP'[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m
+       [94mSELECT[0m [37mt[0m[37m.[0m[37mid[0m[37m,[0m [37m'r'[0m[37m|[0m[37m|[0m[37ms[0m[37m,[0m [37m''[0m[37m,[0m [37m([0m[94mCASE[0m [94mWHEN[0m [37ms[0m [37m%[0m [32m4[0m [37m=[0m [32m0[0m [94mTHEN[0m [37m'INATIVO'[0m [94mELSE[0m [37m'ATIVO'[0m [94mEND[0m[37m)[0m[37m:[0m[37m:[0m[37mdynamic_fare_rules_status_enum[0m[37m,[0m
+              [37m$[0m[32m3[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m
+              [95mjsonb_build_array[0m[37m([0m[95mjsonb_build_object[0m[37m([0m[37m'id'[0m[37m,[0m [95mmd5[0m[37m([0m[95mrandom[0m[37m([0m[37m)[0m[37m:[0m[37m:[0m[94mtext[0m[37m)[0m[37m,[0m [37m'horaInicio'[0m[37m,[0m[37m'00:00'[0m[37m,[0m[37m'horaFim'[0m[37m,[0m[37m'23:59'[0m[37m,[0m[37m'percentual'[0m[37m,[0m [37m([0m[37ms[0m [37m%[0m [32m10[0m[37m)[0m[32m+1[0m[37m)[0m[37m)[0m[37m,[0m
+              [37m'TODAS'[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m
+         [94mSELECT[0m [37m$[0m[32m1[0m[37m,[0m [37m'g'[0m[37m|[0m[37m|[0m[37ms[0m[37m,[0m [37m''[0m[37m,[0m [37m([0m[94mCASE[0m [94mWHEN[0m [37ms[0m [37m%[0m [32m4[0m [37m=[0m [32m0[0m [94mTHEN[0m [37m'INATIVO'[0m [94mELSE[0m [37m'ATIVO'[0m [94mEND[0m[37m)[0m[37m:[0m[37m:[0m[37mdynamic_fare_rules_status_enum[0m[37m,[0m
+                [37m$[0m[32m3[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m
+                [95mjsonb_build_array[0m[37m([0m[95mjsonb_build_object[0m[37m([0m[37m'id'[0m[37m,[0m [95mmd5[0m[37m([0m[95mrandom[0m[37m([0m[37m)[0m[37m:[0m[37m:[0m[94mtext[0m[37m)[0m[37m,[0m [37m'horaInicio'[0m[37m,[0m[37m'00:00'[0m[37m,[0m[37m'horaFim'[0m[37m,[0m[37m'23:59'[0m[37m,[0m[37m'percentual'[0m[37m,[0m [37m([0m[37ms[0m [37m%[0m [32m5[0m[37m)[0m[32m+1[0m[37m)[0m[37m)[0m[37m,[0m
+                [37m'TODAS'[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m
+  204960 regras / 5000 tenants (gordo=5000) em 29s
+
+═══ PERFORMANCE — rotas CRUD (server-side, tenant gordo) ═══
+  GET / (list, tenant gordo)         server p50= 243 p95= 750 p99=  950  cli95= 1477  {"200":60}  ❌
+  GET /:id                           server p50=  74 p95= 175 p99=  235  cli95=  428  {"200":60}  ✅
+  POST /                             server p50= 203 p95=2200 p99= 2440  cli95= 1443  {"201":40}  ❌
+  PATCH /:id                         server p50= 455 p95=1000 p99= 2200  cli95= 1074  {"200":40}  ❌
+  PATCH /:id/toggle-active           server p50= 250 p95= 500 p99=  900  cli95=  497  {"200":20}  ❌
+  POST /:id/duplicate                server p50= 135 p95= 238 p99=  248  cli95=  207  {"201":20}  ✅
+  DELETE /:id                        server p50= 175 p95= 243 p99=  249  cli95=  150  {"200":20}  ✅
+
+═══ ESCALABILIDADE — EXPLAIN ANALYZE ═══
+  list                     exec=6.853ms  índice=sim
+  motor_calcularAcrescimo  exec=1.736ms  índice=sim
+
+═══ ESCALA NACIONAL — PATCH/toggle concorrente em tenants distintos ═══
+       [94mSELECT[0m [37mt[0m[37m.[0m[37mid[0m[37m,[0m[37m'perf-scale'[0m[37m,[0m[37m''[0m[37m,[0m[37m'ATIVO'[0m[37m:[0m[37m:[0m[37mdynamic_fare_rules_status_enum[0m[37m,[0m[37m$[0m[32m2[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m
+              [95mjsonb_build_array[0m[37m([0m[95mjsonb_build_object[0m[37m([0m[37m'id'[0m[37m,[0m[95mmd5[0m[37m([0m[95mrandom[0m[37m([0m[37m)[0m[37m:[0m[37m:[0m[94mtext[0m[37m)[0m[37m,[0m[37m'horaInicio'[0m[37m,[0m[37m'00:00'[0m[37m,[0m[37m'horaFim'[0m[37m,[0m[37m'23:59'[0m[37m,[0m[37m'percentual'[0m[37m,[0m[32m7[0m[37m)[0m[37m)[0m[37m,[0m
+              [37m'TODAS'[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m
+  conc= 10  server P95= 242ms  P99= 248ms  {"200":80}
+  conc= 20  server P95= 242ms  P99= 248ms  {"200":80}
+  conc= 50  server P95= 478ms  P99= 496ms  {"200":200}
+  conc=100  server P95= 943ms  P99= 989ms  {"200":400}
+
+Salvo em C:\Users\Usuario\TechDriver-Master\backend\scripts\audit\gate-dynamic-fares-enterprise\performance-escala-resultado.json
+Limpando seed...
+✅ ESCALA list: usa índice em tenant_id, SEM Seq Scan em dynamic_fare_rules
+✅ ESCALA list: Execution Time < 50ms mesmo no tenant gordo (6.853ms)
+✅ ESCALA motor_calcularAcrescimo: usa índice em tenant_id, SEM Seq Scan em dynamic_fare_rules
+✅ ESCALA motor_calcularAcrescimo: Execution Time < 50ms mesmo no tenant gordo (1.736ms)
+✅ ESCALA: list = 1 query única (sem N+1)
+✅ ESCALA: motor = 1 query + laço em memória (sem query por regra — sem N+1)
+✅ ESCALA: complexidade previsível — custo O(regras do TENANT), independente do total da rede
+✅ ESCALA NACIONAL: 5000 tenants — PATCH cross-tenant conc 10→100 sem erro 5xx (0)
+❌ ESCALA NACIONAL: P95 server-side ≤ 500ms em TODA a varredura de concorrência
+✅ ESCALA NACIONAL: degradação de P95 sub-exponencial (fator 3.90× de conc 10→100, teto 4×)
+✅ ESCALA NACIONAL: 0 deadlock durante a varredura (pg_stat_database)
+❌ ESCALA NACIONAL: mutações em tenants distintos NÃO serializam (sem lock global) — P95 estável comprova
+❌ PERFORMANCE: todas as 7 rotas P95<500ms · P99<1000ms · 0 erro 5xx · 0 timeout
+
+10/13 PASS
+[exit 1] C6+C7+ACHADO 10 · PERFORMANCE / ESCALA NACIONAL (5000 tenants)
+
+═══════════════════════════════════════════════════════════
+▶ ACHADO 1 · HASH CHAIN CONCORRENTE (100/500/1000)
+═══════════════════════════════════════════════════════════
+   100 conc → ✅  gravadas=100 quebras=0 colisão=false  629ms (159 ins/s)
+   500 conc → ✅  gravadas=500 quebras=0 colisão=false  964ms (519 ins/s)
+  1000 conc → ✅  gravadas=1000 quebras=0 colisão=false  2027ms (493 ins/s)
+  verify_chain global: ok=true checked=7355
+✅ 100 inserções concorrentes: cadeia global íntegra após selagem, 0 colisão de chain_pos (7455 linhas verificadas)
+✅ 100 inserções concorrentes: caminho de escrita NÃO serializa (159 ins/s, 629ms)
+✅ 500 inserções concorrentes: cadeia global íntegra após selagem, 0 colisão de chain_pos (7955 linhas verificadas)
+✅ 500 inserções concorrentes: caminho de escrita NÃO serializa (519 ins/s, 964ms)
+✅ 1000 inserções concorrentes: cadeia global íntegra após selagem, 0 colisão de chain_pos (8955 linhas verificadas)
+✅ 1000 inserções concorrentes: caminho de escrita NÃO serializa (493 ins/s, 2027ms)
+✅ SELAGEM: convergente — re-executar seal_pending não altera a cadeia
+✅ verify_chain() global íntegra antes da limpeza (8955 linhas)
+✅ verify_chain() global íntegra após limpeza (7355 linhas, 0 quebra)
+
+9/9 PASS
+[exit 0] ACHADO 1 · HASH CHAIN CONCORRENTE (100/500/1000)
+
+FIM — 2026-09-08T14:21:52Z

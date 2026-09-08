@@ -1,12 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { TOKEN_KEY, REFRESH_KEY } from "../services/api";
-import { login as apiLogin, logout as apiLogout, validateMfa as apiValidateMfa, mfaVerifySetupToken as apiMfaVerifySetupToken, me, MeResponse } from "../services/auth.service";
+import { login as apiLogin, logout as apiLogout, validateMfa as apiValidateMfa, mfaVerifySetupToken as apiMfaVerifySetupToken, completePasswordChange as apiCompletePasswordChange, me, MeResponse } from "../services/auth.service";
 
 export interface LoginResult {
   mfaRequired: boolean;
   tempToken?: string;
   /** RN-SEC-005: perfil exige MFA e ainda não configurou — nenhum token foi emitido, use `confirmMfaSetup` com o `tempToken` pra completar o cadastro e só então entrar. */
   mfaSetupRequired?: boolean;
+  /** GATE HR — Configurações > "Forçar Troca de Senha no Primeiro Acesso": nenhum token foi emitido, use `confirmPasswordChange` com o `tempToken`. */
+  passwordChangeRequired?: boolean;
 }
 
 // Em dev, defina VITE_DEV_BYPASS_AUTH=true no .env para acessar sem backend.
@@ -27,6 +29,8 @@ interface AuthContextValue {
   confirmMfa: (tempToken: string, code: string) => Promise<void>;
   /** RN-SEC-005: completa o setup obrigatório de MFA e só então emite os tokens finais. */
   confirmMfaSetup: (tempToken: string, code: string) => Promise<void>;
+  /** GATE HR: completa a troca de senha obrigatória e só então emite os tokens finais. */
+  confirmPasswordChange: (tempToken: string, newPassword: string, confirmPassword: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -66,6 +70,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (response.mfaSetupRequired && response.tempToken) {
       return { mfaRequired: false, mfaSetupRequired: true, tempToken: response.tempToken };
     }
+    // GATE HR: idem — sem tokens finais até confirmPasswordChange.
+    if (response.passwordChangeRequired && response.tempToken) {
+      return { mfaRequired: false, passwordChangeRequired: true, tempToken: response.tempToken };
+    }
     localStorage.setItem(TOKEN_KEY, response.access_token!);
     localStorage.setItem(REFRESH_KEY, response.refresh_token!);
     const profile = await me();
@@ -89,6 +97,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(profile);
   }, []);
 
+  const confirmPasswordChange = useCallback(async (tempToken: string, newPassword: string, confirmPassword: string) => {
+    const response = await apiCompletePasswordChange(tempToken, newPassword, confirmPassword);
+    localStorage.setItem(TOKEN_KEY, response.access_token!);
+    localStorage.setItem(REFRESH_KEY, response.refresh_token!);
+    const profile = await me();
+    setUser(profile);
+  }, []);
+
   const logout = useCallback(async () => {
     if (DEV_BYPASS) { setUser(null); return; }
     await apiLogout();
@@ -96,7 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, login, confirmMfa, confirmMfaSetup, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, login, confirmMfa, confirmMfaSetup, confirmPasswordChange, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -15,6 +15,9 @@ export interface DynamicFareFormValues {
   horarios: FaixaHoraria[];
   aplicacao: TipoAplicacao;
   categoriasIds: string[];
+  prioridade: number;
+  geofenceIds: string[];
+  geoEscopo: 'QUALQUER' | 'ORIGEM' | 'DESTINO' | 'ORIGEM_OU_DESTINO';
 }
 
 export interface DynamicFareFormProps {
@@ -22,6 +25,8 @@ export interface DynamicFareFormProps {
   onSubmit: (form: DynamicFareFormValues) => Promise<void> | void;
   onCancel: () => void;
   submitLabel: string;
+  /** tenant alvo — a Matriz passa a franquia selecionada; franqueado usa o próprio (default). */
+  tenantId?: string;
 }
 
 const DEFAULT_FORM: DynamicFareFormValues = {
@@ -32,6 +37,9 @@ const DEFAULT_FORM: DynamicFareFormValues = {
   horarios: [],
   aplicacao: 'Todas',
   categoriasIds: [],
+  prioridade: 0,
+  geofenceIds: [],
+  geoEscopo: 'QUALQUER',
 };
 
 function formatCurrency(value: number) {
@@ -39,7 +47,7 @@ function formatCurrency(value: number) {
 }
 
 function newHorario(): FaixaHoraria {
-  return { id: `h-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, horaInicio: '06:00', horaFim: '08:00', percentual: 10 };
+  return { id: `h-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, horaInicio: '06:00', horaFim: '08:00', percentual: 10, tipo: 'PERCENTUAL' as const, valorFixo: 0 };
 }
 
 /** Anima a transição de um número (ease-out cubic) para o efeito de contagem no simulador. */
@@ -86,9 +94,9 @@ const SectionHeader = ({ title, description, tooltip }: { title: string; descrip
   </div>
 );
 
-const DynamicFareForm: React.FC<DynamicFareFormProps> = ({ initialValue, onSubmit, onCancel, submitLabel }) => {
+const DynamicFareForm: React.FC<DynamicFareFormProps> = ({ initialValue, onSubmit, onCancel, submitLabel, tenantId: tenantIdProp }) => {
   const { user } = useAuth();
-  const tenantId = user?.tenantId ?? undefined;
+  const tenantId = tenantIdProp ?? user?.tenantId ?? undefined;
 
   const [form, setForm] = useState<DynamicFareFormValues>({ ...DEFAULT_FORM, ...initialValue });
   const [loading, setLoading] = useState(false);
@@ -254,6 +262,34 @@ const DynamicFareForm: React.FC<DynamicFareFormProps> = ({ initialValue, onSubmi
             </select>
           </div>
 
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Prioridade</label>
+            <input
+              type="number" min={0} max={1000} step={1}
+              value={form.prioridade}
+              onChange={(e) => handleChange('prioridade', Math.min(1000, Math.max(0, parseInt(e.target.value, 10) || 0)))}
+              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+            />
+            <p className="text-[11px] text-neutral-500">No modo <b>Prioridade</b> da operação, só a(s) regra(s) de maior prioridade entre as que casam entram no cálculo. No modo <b>Soma</b> (padrão) é ignorado.</p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Escopo geográfico</label>
+            <select
+              value={form.geoEscopo}
+              onChange={(e) => handleChange('geoEscopo', e.target.value as DynamicFareFormValues['geoEscopo'])}
+              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+            >
+              <option value="QUALQUER">Qualquer lugar</option>
+              <option value="ORIGEM">Origem dentro das cercas</option>
+              <option value="DESTINO">Destino dentro das cercas</option>
+              <option value="ORIGEM_OU_DESTINO">Origem OU destino dentro das cercas</option>
+            </select>
+            {form.geoEscopo !== 'QUALQUER' && (
+              <p className="text-[11px] text-amber-400">Vincule as cercas em <b>Cercas Geográficas</b> — sem cerca resolvível a regra não aplica.</p>
+            )}
+          </div>
+
           <div className="space-y-1.5 sm:col-span-2">
             <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Descrição</label>
             <textarea
@@ -332,14 +368,35 @@ const DynamicFareForm: React.FC<DynamicFareFormProps> = ({ initialValue, onSubmi
                 />
               </div>
               <div className="space-y-1.5">
+                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tipo</label>
+                <select
+                  value={horario.tipo ?? 'PERCENTUAL'}
+                  onChange={(e) => updateHorario(horario.id, { tipo: e.target.value as FaixaHoraria['tipo'] })}
+                  className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+                >
+                  <option value="PERCENTUAL">Percentual</option>
+                  <option value="FIXO">Valor fixo</option>
+                  <option value="MISTO">Misto (% + R$)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
                 <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Acréscimo (%)</label>
                 <input
-                  type="number"
-                  min={0}
-                  step="1"
+                  type="number" min={0} max={500} step="1"
+                  disabled={(horario.tipo ?? 'PERCENTUAL') === 'FIXO'}
                   value={horario.percentual}
-                  onChange={(e) => updateHorario(horario.id, { percentual: parseInt(e.target.value, 10) || 0 })}
-                  className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+                  onChange={(e) => updateHorario(horario.id, { percentual: Math.min(500, Math.max(0, parseInt(e.target.value, 10) || 0)) })}
+                  className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500 disabled:opacity-40"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Valor fixo (R$)</label>
+                <input
+                  type="number" min={0} max={1000} step="0.5"
+                  disabled={(horario.tipo ?? 'PERCENTUAL') === 'PERCENTUAL'}
+                  value={horario.valorFixo ?? 0}
+                  onChange={(e) => updateHorario(horario.id, { valorFixo: Math.min(1000, Math.max(0, Number(e.target.value) || 0)) })}
+                  className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500 disabled:opacity-40"
                 />
               </div>
               <div className="flex gap-2">
@@ -360,7 +417,14 @@ const DynamicFareForm: React.FC<DynamicFareFormProps> = ({ initialValue, onSubmi
                   <Trash2 size={15} />
                 </button>
               </div>
-              <p className="text-xs text-neutral-500 sm:col-span-4">Faixa {index + 1}: {horario.horaInicio} às {horario.horaFim} → +{horario.percentual}%</p>
+              <p className="text-xs text-neutral-500 sm:col-span-4">
+                Faixa {index + 1}: {horario.horaInicio} às {horario.horaFim} → {(() => {
+                  const t = horario.tipo ?? 'PERCENTUAL';
+                  if (t === 'FIXO') return `+ R$ ${Number(horario.valorFixo ?? 0).toFixed(2)}`;
+                  if (t === 'MISTO') return `+${horario.percentual}% + R$ ${Number(horario.valorFixo ?? 0).toFixed(2)}`;
+                  return `+${horario.percentual}%`;
+                })()}
+              </p>
             </div>
           ))}
 

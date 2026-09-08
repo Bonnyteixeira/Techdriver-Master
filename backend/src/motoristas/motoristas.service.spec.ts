@@ -44,13 +44,18 @@ const qbMock: any = {
   take: jest.fn(),
   orderBy: jest.fn(),
   select: jest.fn(),
+  addSelect: jest.fn(),
+  limit: jest.fn(),
   getCount: jest.fn(),
   getMany: jest.fn(),
+  getRawMany: jest.fn(),
+  getRawOne: jest.fn(),
   clone: jest.fn(),
 };
 Object.values(qbMock).forEach((fn: any) => {
   if (typeof fn === 'function') fn.mockReturnValue(qbMock);
 });
+qbMock.getRawMany.mockResolvedValue([]);
 
 const mockRepo = {
   createQueryBuilder: jest.fn().mockReturnValue(qbMock),
@@ -640,18 +645,34 @@ describe('MotoristasService', () => {
         .mockResolvedValueOnce(10)  // total
         .mockResolvedValueOnce(6)   // ativos
         .mockResolvedValueOnce(2)   // pendentes
-        .mockResolvedValueOnce(1);  // suspensos
+        .mockResolvedValueOnce(1)   // suspensos
+        .mockResolvedValueOnce(1);  // inativos
+      qbMock.getRawMany.mockResolvedValue([]);
       const result = await service.getStats();
       expect(result.total).toBe(10);
       expect(result.ativos).toBe(6);
       expect(result.pendentes).toBe(2);
       expect(result.suspensos).toBe(1);
+      expect(result.inativos).toBe(1);
+      expect(result.documentacaoVencendo).toEqual([]);
+      expect(result.melhoresAvaliacoes).toEqual([]);
     });
 
     it('filters by tenantId when provided', async () => {
       qbMock.getCount.mockResolvedValue(0);
+      qbMock.getRawMany.mockResolvedValue([]);
       await service.getStats('tenant-x');
       expect(qbMock.andWhere).toHaveBeenCalledWith('m.tenant_id = :tenantId', { tenantId: 'tenant-x' });
+    });
+
+    it('agrega documentação vencendo e melhores avaliações via SQL, sem cap de linhas', async () => {
+      qbMock.getCount.mockResolvedValue(0);
+      qbMock.getRawMany
+        .mockResolvedValueOnce([{ nome: 'Motorista A', cnhExpiry: '2026-10-01' }])
+        .mockResolvedValueOnce([{ nome: 'Motorista B', rating: '4.90' }]);
+      const result = await service.getStats();
+      expect(result.documentacaoVencendo).toEqual([{ nome: 'Motorista A', detalhe: expect.stringContaining('CNH vence em') }]);
+      expect(result.melhoresAvaliacoes).toEqual([{ nome: 'Motorista B', rating: 4.9 }]);
     });
   });
 

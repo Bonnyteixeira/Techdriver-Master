@@ -272,6 +272,11 @@ export class PassageirosService {
     return { data: atividades, meta };
   }
 
+  // GATE IA & INSIGHTS v2 (§1/§2/§11) — `novos`/`recorrentes`/`taxaRetencao`/
+  // `concentracaoPorCidade` (Insights de Passageiros) eram derivados de
+  // `GET /passageiros?limit=500` no navegador — uma franquia com mais de 500
+  // passageiros cadastrados tinha até a TAXA DE RETENÇÃO calculada sobre uma
+  // fração da base, não o total real. Agregado em SQL, sem cap.
   async getStats(requester: RequestingUser, tenantIdParam?: string) {
     const tenantId = scopedTenantId(requester, tenantIdParam);
     const query = this.passageirosRepository
@@ -280,14 +285,29 @@ export class PassageirosService {
 
     if (tenantId) query.andWhere('p.tenant_id = :tenantId', { tenantId });
 
-    const [total, ativos, bloqueados, inativos] = await Promise.all([
+    const [total, ativos, bloqueados, inativos, novos, recorrentes] = await Promise.all([
       query.getCount(),
       query.clone().andWhere('p.status = :s', { s: PassageiroStatus.ATIVO }).getCount(),
       query.clone().andWhere('p.status = :s', { s: PassageiroStatus.BLOQUEADO }).getCount(),
       query.clone().andWhere('p.status = :s', { s: PassageiroStatus.INATIVO }).getCount(),
+      query.clone().andWhere("p.created_at >= date_trunc('month', CURRENT_DATE)").getCount(),
+      query.clone().andWhere('p.total_rides > 1').getCount(),
     ]);
 
-    return { total, ativos, bloqueados, inativos };
+    const concentracaoPorCidadeRaw = await query.clone()
+      .andWhere("p.city IS NOT NULL AND p.city <> ''")
+      .select('p.city', 'cidade')
+      .addSelect('COUNT(*)', 'total')
+      .groupBy('p.city')
+      .orderBy('total', 'DESC')
+      .limit(6)
+      .getRawMany();
+
+    return {
+      total, ativos, bloqueados, inativos, novos, recorrentes,
+      taxaRetencao: total > 0 ? (recorrentes / total) * 100 : 0,
+      concentracaoPorCidade: concentracaoPorCidadeRaw.map((r) => ({ label: r.cidade, value: Number(r.total) })),
+    };
   }
 
   // Perfil mínimo self-service do passageiro logado (GET /passengers/me) —

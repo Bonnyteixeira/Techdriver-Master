@@ -77,12 +77,12 @@ export const StatCardGrande: React.FC<{
     <span className="absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
 
     <div className="relative flex items-start justify-between gap-2">
-      <div
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 group-hover:scale-105"
-        style={{ backgroundColor: `${accent}1A`, color: accent, boxShadow: `0 0 12px ${accent}22` }}
+      <span
+        className="shrink-0 transition-transform duration-200 group-hover:scale-110"
+        style={{ color: accent, filter: `drop-shadow(0 0 8px ${accent}55)` }}
       >
         {icon}
-      </div>
+      </span>
       {trend && (
         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${trend.positivo !== false ? "border-emerald-800/40 bg-emerald-500/10 text-emerald-300" : "border-red-800/40 bg-red-500/10 text-red-300"}`}>
           {trend.positivo !== false ? "+" : ""}{trend.value.toFixed(1)}%

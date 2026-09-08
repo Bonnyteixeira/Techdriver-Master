@@ -1,18 +1,16 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { TenantPaymentProvidersService } from './tenant-payment-providers.service';
 import { TenantPaymentProvider } from './entities/tenant-payment-provider.entity';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { MfaService } from '../auth/mfa.service';
 import { ForbiddenException } from '@nestjs/common';
 import { Role } from '../roles/roles.enum';
 
 const mockRepo = { find: jest.fn(), findOne: jest.fn(), create: jest.fn(), save: jest.fn(), update: jest.fn(), delete: jest.fn() };
 const mockIntegrationsService = { testGateway: jest.fn() };
 const mockAuditLogs = { log: jest.fn() };
-const mockMfaService = { validateCode: jest.fn() };
 
 const master = { sub: 'user-1', role: Role.MASTER_ADMIN, tenantId: null };
 const franqueadoA = { sub: 'a1', role: Role.TENANT_ADMIN, tenantId: 'tenant-1' };
@@ -28,13 +26,11 @@ describe('TenantPaymentProvidersService', () => {
         { provide: getRepositoryToken(TenantPaymentProvider), useValue: mockRepo },
         { provide: IntegrationsService, useValue: mockIntegrationsService },
         { provide: AuditLogsService, useValue: mockAuditLogs },
-        { provide: MfaService, useValue: mockMfaService },
       ],
     }).compile();
 
     service = module.get(TenantPaymentProvidersService);
     jest.clearAllMocks();
-    mockMfaService.validateCode.mockResolvedValue(true); // MFA válido por padrão nos testes que não são sobre MFA
   });
 
   it('create() salva com status INATIVO por padrão e audita', async () => {
@@ -93,9 +89,9 @@ describe('TenantPaymentProvidersService', () => {
       expect(mockIntegrationsService.testGateway).not.toHaveBeenCalled();
     });
 
-    it('franquia A NÃO pode editar gateway da franquia B (mesmo com MFA válido próprio)', async () => {
+    it('franquia A NÃO pode editar gateway da franquia B', async () => {
       mockRepo.findOne.mockResolvedValue({ id: 'tpp-2', tenantId: 'tenant-2' });
-      await expect(service.update('tpp-2', { secretKey: 'x', mfaCode: '123456' } as any, franqueadoA)).rejects.toThrow(ForbiddenException);
+      await expect(service.update('tpp-2', { secretKey: 'x' } as any, franqueadoA)).rejects.toThrow(ForbiddenException);
       expect(mockRepo.update).not.toHaveBeenCalled();
     });
 
@@ -105,25 +101,31 @@ describe('TenantPaymentProvidersService', () => {
     });
   });
 
-  describe('update() — "troca de gateway" exige MFA (P7 — hardening, doc/SECURITY.md §19)', () => {
-    it('atualiza o gateway e audita quando o MFA é válido, sem gravar mfaCode como coluna', async () => {
+  describe('update() — alinhado a criar/excluir: papel de gestão + posse do tenant, sem MFA', () => {
+    it('atualiza o gateway e audita (confirmação de senha é no cliente)', async () => {
       mockRepo.findOne.mockResolvedValue({ id: 'tpp-1', tenantId: 'tenant-1' });
 
-      await service.update('tpp-1', { secretKey: 'nova-chave', mfaCode: '123456' } as any, master);
+      await service.update('tpp-1', { secretKey: 'nova-chave' } as any, master, '1.2.3.4');
 
-      expect(mockMfaService.validateCode).toHaveBeenCalledWith('user-1', '123456');
       expect(mockRepo.update).toHaveBeenCalledWith('tpp-1', { secretKey: 'nova-chave' });
-      expect(mockAuditLogs.log).toHaveBeenCalled();
+      expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'PAYMENT_GATEWAY_EDICAO', resourceId: 'tpp-1', ip: '1.2.3.4' }));
     });
 
-    it('rejeita sem mfaCode, sem nem consultar o gateway', async () => {
-      await expect(service.update('tpp-1', { secretKey: 'x' } as any, master)).rejects.toThrow(UnauthorizedException);
-      expect(mockRepo.findOne).not.toHaveBeenCalled();
+    it('descarta mfaCode legado do corpo sem gravar como coluna', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'tpp-1', tenantId: 'tenant-1' });
+      await service.update('tpp-1', { nome: 'Novo Nome', mfaCode: '123456' } as any, master);
+      expect(mockRepo.update).toHaveBeenCalledWith('tpp-1', { nome: 'Novo Nome' });
     });
 
-    it('rejeita quando o código MFA é inválido', async () => {
-      mockMfaService.validateCode.mockResolvedValue(false);
-      await expect(service.update('tpp-1', { secretKey: 'x', mfaCode: '000000' } as any, master)).rejects.toThrow(UnauthorizedException);
+    it('credencial vazia ou mascarada ("••••••••") não sobrescreve o valor salvo', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'tpp-1', tenantId: 'tenant-1' });
+      await service.update('tpp-1', { ambiente: 'Produção', secretKey: '••••••••', webhookSecret: '' } as any, master);
+      expect(mockRepo.update).toHaveBeenCalledWith('tpp-1', { ambiente: 'Produção' });
+    });
+
+    it('rejeita edição de gateway de outro tenant antes de qualquer escrita', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'tpp-2', tenantId: 'tenant-2' });
+      await expect(service.update('tpp-2', { secretKey: 'x' } as any, franqueadoA)).rejects.toThrow(ForbiddenException);
       expect(mockRepo.update).not.toHaveBeenCalled();
     });
   });
@@ -167,7 +169,7 @@ describe('TenantPaymentProvidersService', () => {
 
     it('update() devolve o registro atualizado sem ecoar as credenciais em texto puro', async () => {
       mockRepo.findOne.mockResolvedValue(providerComSegredos);
-      const result = await service.update('tpp-1', { secretKey: 'nova-chave', mfaCode: '123456' } as any, master);
+      const result = await service.update('tpp-1', { secretKey: 'nova-chave' } as any, master);
       expect(result.secretKey).not.toBe('sk_live_super_secreto');
       expect(result.secretKey).not.toBe('nova-chave');
     });
@@ -181,7 +183,8 @@ describe('TenantPaymentProvidersService', () => {
       // internamente USA a chave real pra testar de verdade...
       expect(mockIntegrationsService.testGateway).toHaveBeenCalledWith('ASAAS', 'sk_live_super_secreto', 'Produção');
       // ...mas NUNCA devolve ela pro chamador HTTP
-      expect(result.secretKey).not.toBe('sk_live_super_secreto');
+      expect(result.provider.secretKey).not.toBe('sk_live_super_secreto');
+      expect(result.teste).toEqual({ valid: true, message: 'ok' });
     });
 
     it('campo mascarado ainda sinaliza "configurado" (não vira undefined/vazio) para a UI mostrar o estado', async () => {
