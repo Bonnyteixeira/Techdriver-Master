@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Plus, Rocket, Trash2, CheckCircle2, LayoutTemplate } from "lucide-react";
+import { Plus, Rocket, Trash2, CheckCircle2, LayoutTemplate, Pencil } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { Input } from "../../../../components/ui/input";
@@ -16,14 +16,15 @@ const ModelosOperacionais: React.FC = () => {
   const [metodosAtivos, setMetodosAtivos] = useState<MetodosConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
   const [nome, setNome] = useState("");
   const [descricao, setDescricao] = useState("");
   const [metodoPrincipal, setMetodoPrincipal] = useState<MetodoDistribuicao>("OFERTA_ABERTA");
   const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
   const [aplicando, setAplicando] = useState<string | null>(null);
 
   const carregar = async () => {
-    setLoading(true);
     const [lista, atual] = await Promise.all([
       modelosOperacionaisService.list(rede.tenantId),
       metodosService.get(rede.tenantId),
@@ -33,23 +34,59 @@ const ModelosOperacionais: React.FC = () => {
     setLoading(false);
   };
 
-  useEffect(() => { void carregar(); }, [rede.tenantId]);
+  useEffect(() => {
+    let ativo = true;
+    void (async () => {
+      const [lista, atual] = await Promise.all([
+        modelosOperacionaisService.list(rede.tenantId),
+        metodosService.get(rede.tenantId),
+      ]);
+      if (!ativo) return;
+      setModelos(lista);
+      setMetodosAtivos(atual);
+      setLoading(false);
+    })();
+    return () => { ativo = false; };
+  }, [rede.tenantId]);
 
   // O modelo "em uso" é sempre derivado comparando a configuração salva do modelo com a
   // configuração ativa de verdade (GET /dispatch/metodos) — não um estado local que
   // sumiria depois do timeout de confirmação, nem um campo "aplicado" desatualizável.
   const ehModeloEmUso = (m: ModeloOperacional) => !!metodosAtivos && JSON.stringify(m.configuracoes) === JSON.stringify(metodosAtivos);
 
-  const criar = async () => {
-    if (!nome.trim()) return;
-    setSalvando(true);
-    const atual = await metodosService.get(rede.tenantId);
-    const configuracoes: MetodosConfig = { ...atual, metodoAtivo: metodoPrincipal };
-    await modelosOperacionaisService.create(rede.tenantId, { nome: nome.trim(), descricao: descricao.trim(), metodoPrincipal, configuracoes });
-    setSalvando(false);
-    setShowForm(false);
+  const abrirNovo = () => {
+    setEditandoId(null); setErro(null);
     setNome(""); setDescricao(""); setMetodoPrincipal("OFERTA_ABERTA");
-    void carregar();
+    setShowForm((v) => !v);
+  };
+
+  const abrirEdicao = (m: ModeloOperacional) => {
+    setEditandoId(m.id); setErro(null);
+    setNome(m.nome); setDescricao(m.descricao ?? ""); setMetodoPrincipal(m.metodoPrincipal);
+    setShowForm(true);
+  };
+
+  const salvar = async () => {
+    if (!nome.trim()) return;
+    setSalvando(true); setErro(null);
+    try {
+      if (editandoId) {
+        const alvo = modelos.find((m) => m.id === editandoId)!;
+        const configuracoes: MetodosConfig = { ...alvo.configuracoes, metodoAtivo: metodoPrincipal };
+        await modelosOperacionaisService.update(rede.tenantId, editandoId, { nome: nome.trim(), descricao: descricao.trim(), metodoPrincipal, configuracoes });
+      } else {
+        const atual = await metodosService.get(rede.tenantId);
+        const configuracoes: MetodosConfig = { ...atual, metodoAtivo: metodoPrincipal };
+        await modelosOperacionaisService.create(rede.tenantId, { nome: nome.trim(), descricao: descricao.trim(), metodoPrincipal, configuracoes });
+      }
+      setShowForm(false); setEditandoId(null);
+      setNome(""); setDescricao(""); setMetodoPrincipal("OFERTA_ABERTA");
+      void carregar();
+    } catch (err: any) {
+      setErro(err?.response?.data?.message ?? err?.message ?? "Não foi possível salvar o modelo.");
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const remover = async (id: string) => {
@@ -70,13 +107,16 @@ const ModelosOperacionais: React.FC = () => {
       <CentralDespachoPageHeader
         title="Modelos Operacionais"
         subtitle="Biblioteca de configurações prontas para aplicar rapidamente."
-        actions={<button onClick={() => setShowForm((v) => !v)} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Modelo</button>}
+        actions={<button onClick={abrirNovo} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Modelo</button>}
       />
       <CentralDespachoTopNav />
       <RedeVisaoBar />
 
       {showForm && (
-        <SectionCard title="Novo Modelo" description="Salva a configuração atual de Métodos de Distribuição com um nome e método principal escolhido.">
+        <SectionCard
+          title={editandoId ? "Editar Modelo" : "Novo Modelo"}
+          description={editandoId ? "Renomeie, ajuste a descrição ou o método principal deste modelo salvo." : "Salva a configuração atual de Métodos de Distribuição com um nome e método principal escolhido."}
+        >
           <div className="grid gap-3.5 sm:grid-cols-2">
             <Input label="Nome *" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Modelo Zona Rural" />
             <div>
@@ -90,9 +130,10 @@ const ModelosOperacionais: React.FC = () => {
             </div>
             <div className="sm:col-span-2"><Textarea label="Descrição" rows={2} value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Para que operação este modelo é indicado?" /></div>
           </div>
+          {erro && <p className="mt-2 text-sm text-red-400">{erro}</p>}
           <div className="mt-4 flex gap-2">
-            <button onClick={() => void criar()} disabled={salvando || !nome.trim()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar Modelo"}</button>
-            <button onClick={() => setShowForm(false)} className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-800">Cancelar</button>
+            <button onClick={() => void salvar()} disabled={salvando || !nome.trim()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : editandoId ? "Salvar Alterações" : "Salvar Modelo"}</button>
+            <button onClick={() => { setShowForm(false); setEditandoId(null); }} className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-800">Cancelar</button>
           </div>
         </SectionCard>
       )}
@@ -113,7 +154,10 @@ const ModelosOperacionais: React.FC = () => {
                 <div className="flex items-start justify-between gap-2">
                   <MetodoBadge metodo={m.metodoPrincipal} />
                   {!m.padrao && (
-                    <button onClick={() => void remover(m.id)} title="Remover" className="text-neutral-500 transition hover:text-red-400"><Trash2 size={15} /></button>
+                    <div className="flex items-center gap-1">
+                      <button onClick={() => abrirEdicao(m)} title="Editar" className="text-neutral-500 transition hover:text-blue-400"><Pencil size={15} /></button>
+                      <button onClick={() => void remover(m.id)} title="Remover" className="text-neutral-500 transition hover:text-red-400"><Trash2 size={15} /></button>
+                    </div>
                   )}
                 </div>
                 <p className="font-semibold text-white">{m.nome}</p>
