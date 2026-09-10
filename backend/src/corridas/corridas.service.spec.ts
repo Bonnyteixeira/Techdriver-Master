@@ -1,7 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { getQueueToken } from '@nestjs/bullmq';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CorridasService } from './corridas.service';
+import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
@@ -20,6 +22,7 @@ import { TenantsService } from '../tenants/tenants.service';
 import { Role } from '../roles/roles.enum';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { DynamicFaresService } from '../dynamic-fares/dynamic-fares.service';
+import { GeofenceRulesService } from '../geofences/geofence-rules.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { EventsGateway } from '../events/events.gateway';
@@ -34,6 +37,7 @@ import { Rating } from '../ratings/entities/rating.entity';
 import { CuponsService } from '../cupons/cupons.service';
 import { SecurityRiskArea } from '../security/entities/security-risk-area.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MetricsService } from '../observability/metrics.service';
 
 const tenantAdmin = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN };
 const otherTenantAdmin = { tenantId: 'tenant-B', role: Role.TENANT_ADMIN };
@@ -143,7 +147,8 @@ const mockPricingEngine = {
 };
 const mockBillingService = { calculateCommission: jest.fn(), calculateCommissionForDriver: jest.fn() };
 const mockTenantsService = { findByIds: jest.fn().mockResolvedValue([]) };
-const mockDispatchService = { resolve: jest.fn(), getGerais: jest.fn() };
+const mockDispatchService = { resolve: jest.fn(), getGerais: jest.fn(), resolveEffectiveDispatchConfig: jest.fn() };
+const mockDispatchFollowUpQueue = { add: jest.fn().mockResolvedValue({}) };
 const mockDynamicFaresService: any = {
   calcularAcrescimoTotal: jest.fn(),
   __fixo: 0,
@@ -171,6 +176,11 @@ const mockSettingsService = { findAll: jest.fn().mockResolvedValue({}) };
 const mockMotoristasService = { somaTempoOnline: jest.fn().mockResolvedValue(0) };
 const mockPaymentsService = { create: jest.fn(), reverterPorCancelamentoCorrida: jest.fn(), reconcileForFinalizedRide: jest.fn().mockResolvedValue(undefined) };
 const mockMarketingService = { aplicarCashbackSeElegivel: jest.fn().mockResolvedValue(undefined) };
+const mockGeofenceRulesService = {
+  assertPermitido: jest.fn().mockResolvedValue(undefined),
+  cercaBloqueadora: jest.fn().mockResolvedValue(null),
+  invalidar: jest.fn(),
+};
 const mockCuponsService = {
   validarParaCorrida: jest.fn().mockResolvedValue({ valido: false, desconto: 0, mensagem: 'Cupom não encontrado' }),
   registrarUsoAtomico: jest.fn().mockResolvedValue({ aplicado: false, motivo: 'não usado neste teste' }),
@@ -180,6 +190,7 @@ const mockCuponsService = {
 // conhece o conceito de área de risco).
 const mockRiskAreaRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockAuditLogsService = { log: jest.fn().mockResolvedValue(undefined) };
+const mockMetricsService = { startDispatchResolve: jest.fn(() => jest.fn()), observeDispatchConvocados: jest.fn(), incDispatchWaveExpanded: jest.fn(), incDispatchAutoCancelled: jest.fn() };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   let service: CorridasService;
@@ -217,6 +228,9 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: PaymentsService, useValue: mockPaymentsService },
         { provide: MarketingService, useValue: mockMarketingService },
         { provide: CuponsService, useValue: mockCuponsService },
+        { provide: GeofenceRulesService, useValue: mockGeofenceRulesService },
+        { provide: getQueueToken(DISPATCH_FOLLOWUP_QUEUE), useValue: mockDispatchFollowUpQueue },
+        { provide: MetricsService, useValue: mockMetricsService },
       ],
     }).compile();
 
@@ -238,8 +252,23 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     mockMotoristasRepo.update.mockResolvedValue({ affected: 1 });
     mockPassageirosRepo.increment.mockResolvedValue({ affected: 1 });
     mockPassageirosRepo.update.mockResolvedValue({ affected: 1 });
-    mockDispatchService.resolve.mockResolvedValue({ metodo: 'PROXIMIDADE', convocados: [] });
+    mockDispatchService.resolve.mockResolvedValue({ metodo: 'PROXIMIDADE', algoritmoAplicado: 'PROXIMIDADE', convocados: [] });
     mockDispatchService.getGerais.mockResolvedValue({ tempoPadraoAceiteSeg: 15 });
+    // Gate Enterprise: janelaAceiteSeg() passou a resolver a cascata
+    // Categoria→Tenant→Rede via resolveEffectiveDispatchConfig() em vez de
+    // ler getGerais() direto — este passthrough dinâmico deriva
+    // tempoAceiteSeg do MESMO mock de getGerais (incl. os
+    // mockResolvedValueOnce espalhados pela suíte), então nenhum dos testes
+    // de janela/expiração precisou ser reescrito individualmente.
+    mockDispatchService.resolveEffectiveDispatchConfig.mockImplementation(async (tenantId: string) => {
+      const gerais = await mockDispatchService.getGerais(tenantId);
+      return {
+        metodo: 'PROXIMIDADE', tempoAceiteSeg: gerais?.tempoPadraoAceiteSeg ?? 15,
+        raioInicialKm: 3, raioMaximoKm: 10, incrementoKm: 1, tempoEntreExpansoesSeg: 10,
+        expandirAutomatico: false, criterioFilaRotativa: 'MAIS_TEMPO_SEM_CORRIDA', origemCascata: 'TENANT',
+      };
+    });
+    mockDispatchFollowUpQueue.add.mockResolvedValue({});
     mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(0); // sem regra ativa por padrão
     mockVeiculosRepo.findOne.mockResolvedValue(null);
     mockServiceCategoriesRepo.find.mockResolvedValue([]);
@@ -2424,6 +2453,158 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         await service.ocultarComoPassageiro('user-passenger-1', 'corrida-1');
         expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', { hiddenByPassengerAt: expect.any(Date) });
       });
+    });
+  });
+
+  // Gate Enterprise Central de Despacho — antes desta implementação, "Raio
+  // Inicial"/"Incremento"/"Tempo Entre Expansões"/"Cancelar Automaticamente
+  // Corridas Expiradas"/"Reencaminhar Recusadas"/"Registrar Histórico de
+  // Distribuição" eram configuráveis na tela mas o motor SEMPRE fazia uma
+  // única tentativa com o raio máximo — nenhuma expansão progressiva,
+  // nenhum cancelamento automático, nenhuma reconvocação bloqueada.
+  describe('processarDispatchFollowUp — expansão progressiva de raio / cancelamento automático (job por corrida)', () => {
+    const cfgExpansivel = {
+      metodo: 'PROXIMIDADE', tempoAceiteSeg: 30, raioInicialKm: 2, raioMaximoKm: 10, incrementoKm: 2,
+      tempoEntreExpansoesSeg: 10, expandirAutomatico: true, criterioFilaRotativa: 'MAIS_TEMPO_SEM_CORRIDA', origemCascata: 'TENANT' as const,
+    };
+
+    it('não faz nada (e não reagenda) se a corrida não existe mais', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(null);
+      await service.processarDispatchFollowUp('corrida-fantasma');
+      expect(mockDispatchService.resolveEffectiveDispatchConfig).not.toHaveBeenCalled();
+      expect(mockDispatchFollowUpQueue.add).not.toHaveBeenCalled();
+    });
+
+    it('não faz nada (e não reagenda) se a corrida já saiu de SOLICITADA/BUSCANDO_MOTORISTA', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.MOTORISTA_ACEITO));
+      await service.processarDispatchFollowUp('corrida-1');
+      expect(mockDispatchService.resolveEffectiveDispatchConfig).not.toHaveBeenCalled();
+      expect(mockDispatchFollowUpQueue.add).not.toHaveBeenCalled();
+    });
+
+    it('cancela automaticamente quando expira e cancelarAutomaticamenteExpiradas=true (default) — reverte pagamento e avisa via WebSocket', async () => {
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { motoristasConvocados: ['d1'] })) // leitura inicial
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.CANCELADA, { pagamentoMetodo: null as any })); // this.findOne(id) pós-cancelamento
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel);
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, cancelarAutomaticamenteExpiradas: true });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '999' }]); // bem além do tempoAceiteSeg (30s)
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'corrida-1' }),
+        expect.objectContaining({ status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO }),
+      );
+      expect(mockEventsGateway.broadcastToRide).toHaveBeenCalledWith('corrida-1', 'ride.cancelled', expect.objectContaining({ corridaId: 'corrida-1' }));
+      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'RIDE_CANCELLED' }));
+      expect(mockDispatchFollowUpQueue.add).not.toHaveBeenCalled(); // corrida terminou — não agenda mais nada
+    });
+
+    it('expirou mas cancelarAutomaticamenteExpiradas=false: NÃO cancela, fica disponível pra atribuição manual, não reagenda', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel);
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, cancelarAutomaticamenteExpiradas: false });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '999' }]);
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+      expect(mockDispatchFollowUpQueue.add).not.toHaveBeenCalled();
+    });
+
+    it('expande o raio (raioInicialKm → +incrementoKm) quando ainda não expirou e expandirAutomatico=true, convoca só os NOVOS e reagenda a próxima onda', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, {
+        raioAtualKm: 2 as any, dispatchWave: 0, motoristasConvocados: ['d-ja-convocado'],
+      }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel);
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, cancelarAutomaticamenteExpiradas: true, reencaminharRecusadas: true, registrarHistoricoDistribuicao: true });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '5' }]); // bem dentro da janela de 30s
+      mockDispatchService.resolve.mockResolvedValueOnce({ metodo: 'PROXIMIDADE', algoritmoAplicado: 'PROXIMIDADE', convocados: ['d-ja-convocado', 'd-novo'] });
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      // raioAtualKm 2 + incrementoKm 2 = 4 (dentro do teto de 10)
+      expect(mockDispatchService.resolve).toHaveBeenCalledWith(expect.objectContaining({ raioAtualKm: 4 }));
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'corrida-1' }),
+        expect.objectContaining({ raioAtualKm: 4, dispatchWave: 1, motoristasConvocados: ['d-ja-convocado', 'd-novo'] }),
+      );
+      // só notifica quem é novo — quem já tinha sido convocado não recebe push de novo.
+      expect(mockNotificationsService.notifyNewRideOffer).not.toHaveBeenCalled(); // sem fcmToken nos mocks, mas motoristasRepo.find precisa ter sido chamado com o novo
+      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'DISPATCH_WAVE_EXPANDED', metadata: expect.objectContaining({ novosConvocados: ['d-novo'] }) }));
+      // ainda não chegou no teto (4 < 10) — reagenda a próxima onda.
+      expect(mockDispatchFollowUpQueue.add).toHaveBeenCalledWith('follow-up', { corridaId: 'corrida-1' }, expect.objectContaining({ delay: 10 * 1000 }));
+    });
+
+    it('reencaminharRecusadas=false: exclui quem já recusou explicitamente da próxima onda', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, {
+        raioAtualKm: 2 as any, motoristasConvocados: [], motoristasRecusaram: ['d-recusou'],
+      }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel);
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, reencaminharRecusadas: false });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '5' }]);
+      mockDispatchService.resolve.mockResolvedValueOnce({ metodo: 'PROXIMIDADE', algoritmoAplicado: 'PROXIMIDADE', convocados: [] });
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockDispatchService.resolve).toHaveBeenCalledWith(expect.objectContaining({ excluirIds: new Set(['d-recusou']) }));
+    });
+
+    it('registrarHistoricoDistribuicao=false: expande mas não grava evento de auditoria da onda', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { raioAtualKm: 2 as any, motoristasConvocados: [] }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel);
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, registrarHistoricoDistribuicao: false });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '5' }]);
+      mockDispatchService.resolve.mockResolvedValueOnce({ metodo: 'PROXIMIDADE', algoritmoAplicado: 'PROXIMIDADE', convocados: ['d-novo'] });
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'DISPATCH_WAVE_EXPANDED' }));
+    });
+
+    it('raio já no teto: não expande de novo, mas reagenda 1 tick final pra checar a expiração', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { raioAtualKm: 10 as any }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel); // raioMaximoKm: 10
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, cancelarAutomaticamenteExpiradas: true });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '20' }]); // 10s restantes até expirar (30-20)
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockDispatchService.resolve).not.toHaveBeenCalled(); // não expande — já no teto
+      expect(mockDispatchFollowUpQueue.add).toHaveBeenCalledWith('follow-up', { corridaId: 'corrida-1' }, expect.objectContaining({ delay: 10 * 1000 }));
+    });
+
+    it('expandirAutomatico=false: nunca expande, só reagenda o tick final de expiração', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { raioAtualKm: 2 as any }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce({ ...cfgExpansivel, expandirAutomatico: false });
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, cancelarAutomaticamenteExpiradas: true });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '5' }]);
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+      expect(mockDispatchFollowUpQueue.add).toHaveBeenCalledWith('follow-up', { corridaId: 'corrida-1' }, expect.objectContaining({ delay: 25 * 1000 }));
+    });
+  });
+
+  // Gate Enterprise — iniciarDespacho() (chamado por create()) agenda o job
+  // de acompanhamento assim que a corrida entra em despacho.
+  describe('iniciarDespacho — agendamento do follow-up de despacho', () => {
+    it('agenda o 1º follow-up com o intervalo de expansão quando há espaço pra expandir', async () => {
+      const dto = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'A', destinoEndereco: 'B' } as any;
+      const saved = { ...dto, id: 'new-1', status: CorridaStatus.SOLICITADA };
+      mockCorridasRepo.create.mockReturnValue(saved);
+      mockCorridasRepo.save.mockResolvedValue(saved);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce({
+        metodo: 'PROXIMIDADE', tempoAceiteSeg: 15, raioInicialKm: 2, raioMaximoKm: 10, incrementoKm: 2,
+        tempoEntreExpansoesSeg: 8, expandirAutomatico: true, criterioFilaRotativa: 'MAIS_TEMPO_SEM_CORRIDA', origemCascata: 'TENANT',
+      });
+
+      await service.create(dto);
+
+      expect(mockDispatchFollowUpQueue.add).toHaveBeenCalledWith('follow-up', { corridaId: 'new-1' }, expect.objectContaining({ delay: 8 * 1000 }));
     });
   });
 });

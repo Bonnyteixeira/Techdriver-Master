@@ -7,6 +7,13 @@ export const NOTIFICATION_CAMPAIGNS_QUEUE = 'notification-campaigns';
 export const CORRIDAS_AGENDADAS_QUEUE = 'corridas-agendadas';
 export const ANALYTICS_ROLLUP_QUEUE = 'analytics-rollup';
 export const HEATMAP_SNAPSHOT_QUEUE = 'heatmap-snapshot';
+// Gate Enterprise Central de Despacho — job de acompanhamento por corrida
+// (não um tick repetível global): cada corrida despachada agenda seu próprio
+// job com `delay`, que se reagenda sozinho (ver
+// CorridasService.processarDispatchFollowUp) até aceitar/cancelar/expirar —
+// expansão progressiva de raio e cancelamento automático coordenados via
+// Redis (sobrevive a restart do backend, diferente de um setTimeout in-process).
+export const DISPATCH_FOLLOWUP_QUEUE = 'dispatch-followup';
 
 // P10 (hardening) — auditoria encontrou três schedulers (royalties,
 // campanhas de notificação, corridas agendadas) rodando via `setInterval`
@@ -49,6 +56,7 @@ export const HEATMAP_SNAPSHOT_QUEUE = 'heatmap-snapshot';
       { name: CORRIDAS_AGENDADAS_QUEUE },
       { name: ANALYTICS_ROLLUP_QUEUE },
       { name: HEATMAP_SNAPSHOT_QUEUE },
+      { name: DISPATCH_FOLLOWUP_QUEUE },
     ),
   ],
   exports: [BullModule],

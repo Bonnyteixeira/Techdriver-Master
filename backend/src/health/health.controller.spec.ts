@@ -3,7 +3,7 @@ import { getDataSourceToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bullmq';
 import { HealthController } from './health.controller';
 import { HEALTH_REDIS_CLIENT } from './health.constants';
-import { ROYALTIES_QUEUE, NOTIFICATION_CAMPAIGNS_QUEUE, CORRIDAS_AGENDADAS_QUEUE } from '../queue/queue.module';
+import { ROYALTIES_QUEUE, NOTIFICATION_CAMPAIGNS_QUEUE, CORRIDAS_AGENDADAS_QUEUE, DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { sendAlert } from '../common/observability/alert-webhook';
 
 jest.mock('../common/observability/alert-webhook', () => ({ sendAlert: jest.fn() }));
@@ -27,6 +27,7 @@ function mockQueue() {
 const mockRoyaltiesQueue = mockQueue();
 const mockNotificationQueue = mockQueue();
 const mockCorridasAgendadasQueue = mockQueue();
+const mockDispatchFollowUpQueue = mockQueue();
 
 describe('HealthController', () => {
   let controller: HealthController;
@@ -40,6 +41,7 @@ describe('HealthController', () => {
         { provide: getQueueToken(ROYALTIES_QUEUE), useValue: mockRoyaltiesQueue },
         { provide: getQueueToken(NOTIFICATION_CAMPAIGNS_QUEUE), useValue: mockNotificationQueue },
         { provide: getQueueToken(CORRIDAS_AGENDADAS_QUEUE), useValue: mockCorridasAgendadasQueue },
+        { provide: getQueueToken(DISPATCH_FOLLOWUP_QUEUE), useValue: mockDispatchFollowUpQueue },
       ],
     }).compile();
 
@@ -50,6 +52,7 @@ describe('HealthController', () => {
     mockRoyaltiesQueue.getJobCounts.mockResolvedValue(zeroCounts);
     mockNotificationQueue.getJobCounts.mockResolvedValue(zeroCounts);
     mockCorridasAgendadasQueue.getJobCounts.mockResolvedValue(zeroCounts);
+    mockDispatchFollowUpQueue.getJobCounts.mockResolvedValue(zeroCounts);
   });
 
   it('retorna status "ok" quando banco, Redis e filas respondem normalmente', async () => {

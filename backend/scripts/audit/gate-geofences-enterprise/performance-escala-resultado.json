@@ -1,0 +1,144 @@
+{
+  "quando": "2026-09-08T22:30:04.331Z",
+  "config": {
+    "TENANTS": 1000,
+    "CERCAS_TENANT": 20,
+    "GORDO_CERCAS": 5000,
+    "REGUA_CONC": 20
+  },
+  "seed": {
+    "tenants": 1000,
+    "totalCercas": 24980,
+    "gordoCercas": 5000,
+    "segundos": 3
+  },
+  "rotas": {
+    "listGordo": {
+      "p50": 240,
+      "p95": 473,
+      "p99": 495,
+      "clienteP95": 710,
+      "amostras": 60,
+      "status": {
+        "200": 60
+      },
+      "ok": true
+    },
+    "findOne": {
+      "p50": 27,
+      "p95": 70,
+      "p99": 94,
+      "clienteP95": 123,
+      "amostras": 60,
+      "status": {
+        "200": 60
+      },
+      "ok": true
+    },
+    "post": {
+      "p50": 250,
+      "p95": 475,
+      "p99": 495,
+      "clienteP95": 459,
+      "amostras": 40,
+      "status": {
+        "201": 40
+      },
+      "ok": true
+    },
+    "patch": {
+      "p50": 333,
+      "p95": 483,
+      "p99": 497,
+      "clienteP95": 416,
+      "amostras": 40,
+      "status": {
+        "200": 40
+      },
+      "ok": true
+    },
+    "toggle": {
+      "p50": 125,
+      "p95": 238,
+      "p99": 248,
+      "clienteP95": 187,
+      "amostras": 20,
+      "status": {
+        "200": 20
+      },
+      "ok": true
+    },
+    "duplicate": {
+      "p50": 156,
+      "p95": 241,
+      "p99": 248,
+      "clienteP95": 171,
+      "amostras": 20,
+      "status": {
+        "201": 20
+      },
+      "ok": true
+    },
+    "del": {
+      "p50": 100,
+      "p95": 235,
+      "p99": 247,
+      "clienteP95": 186,
+      "amostras": 20,
+      "status": {
+        "200": 20
+      },
+      "ok": true
+    }
+  },
+  "explain": {
+    "list": "Limit  (cost=0.29..337.58 rows=250 width=564) (actual time=0.034..0.239 rows=250 loops=1)\n  Buffers: shared hit=67\n  ->  Index Scan using idx_geofences_tenant_created on geofences  (cost=0.29..6792.02 rows=5034 width=564) (actual time=0.033..0.197 rows=250 loops=1)\n        Index Cond: (tenant_id = 'e27581f5-6da8-40f7-85bf-4113406a09df'::uuid)\n        Buffers: shared hit=67\nPlanning:\n  Buffers: shared hit=59\nPlanning Time: 0.751 ms\nExecution Time: 0.289 ms",
+    "list_execMs": 0.289,
+    "motor_regras": "Bitmap Heap Scan on geofences  (cost=97.54..1951.17 rows=3775 width=433) (actual time=0.225..1.587 rows=3750 loops=1)\n  Recheck Cond: ((tenant_id = 'e27581f5-6da8-40f7-85bf-4113406a09df'::uuid) AND (status = 'Ativa'::geofences_status_enum))\n  Heap Blocks: exact=382\n  Buffers: shared hit=386\n  ->  Bitmap Index Scan on idx_geofences_tenant_ativa  (cost=0.00..96.60 rows=3775 width=0) (actual time=0.176..0.176 rows=3828 loops=1)\n        Index Cond: (tenant_id = 'e27581f5-6da8-40f7-85bf-4113406a09df'::uuid)\n        Buffers: shared hit=4\nPlanning Time: 0.138 ms\nExecution Time: 1.795 ms",
+    "motor_regras_execMs": 1.795
+  },
+  "explain100k": {
+    "list": "Limit  (cost=0.29..59.95 rows=250 width=567) (actual time=0.076..0.126 rows=250 loops=1)\n  Buffers: shared hit=21\n  ->  Index Scan using idx_geofences_tenant_created on geofences  (cost=0.29..23777.71 rows=99649 width=567) (actual time=0.075..0.110 rows=250 loops=1)\n        Index Cond: (tenant_id = 'e27581f5-6da8-40f7-85bf-4113406a09df'::uuid)\n        Buffers: shared hit=21\nPlanning:\n  Buffers: shared hit=60\nPlanning Time: 0.535 ms\nExecution Time: 0.155 ms",
+    "motor_regras": "Seq Scan on geofences  (cost=0.00..10383.30 rows=74819 width=436) (actual time=0.009..25.602 rows=75000 loops=1)\n  Filter: ((status = 'Ativa'::geofences_status_enum) AND (tenant_id = 'e27581f5-6da8-40f7-85bf-4113406a09df'::uuid))\n  Rows Removed by Filter: 45020\n  Buffers: shared hit=8583\nPlanning Time: 0.078 ms\nExecution Time: 27.922 ms"
+  },
+  "list100k": {
+    "p50": 120,
+    "p95": 237,
+    "p99": 247,
+    "clienteP95": 301,
+    "amostras": 40,
+    "status": {
+      "200": 40
+    },
+    "ok": true
+  },
+  "escalaNacional": {
+    "tenants": 1000,
+    "sweep": {
+      "10": {
+        "p95": 242,
+        "p99": 248,
+        "status": {
+          "200": 80
+        }
+      },
+      "20": {
+        "p95": 248,
+        "p99": 433,
+        "status": {
+          "200": 80
+        }
+      },
+      "50": {
+        "p95": 921,
+        "p99": 984,
+        "status": {
+          "200": 200
+        }
+      }
+    },
+    "degradacaoReguaFator": 1.02,
+    "linearidadeAcimaRegua": 1.49
+  },
+  "performanceOk": true
+}

@@ -1,6 +1,9 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
+import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
@@ -23,6 +26,7 @@ import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { haversineKm } from '../common/utils/haversine.util';
 import { DynamicFaresService } from '../dynamic-fares/dynamic-fares.service';
+import { GeofenceRulesService } from '../geofences/geofence-rules.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { EventsGateway } from '../events/events.gateway';
@@ -41,6 +45,7 @@ import { Rating, RatingTarget } from '../ratings/entities/rating.entity';
 import { CuponsService } from '../cupons/cupons.service';
 import { SecurityRiskArea, RiskAreaActions } from '../security/entities/security-risk-area.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MetricsService } from '../observability/metrics.service';
 
 // Split 2 — estimativa de velocidade média urbana pra converter distância
 // (haversine, sem roteamento real — mesma técnica já usada em
@@ -169,6 +174,14 @@ function safePage(page: unknown): number {
   return Math.floor(n);
 }
 
+// Gate Cercas Geográficas — normaliza um par lat/lng (que chega como number,
+// string do driver do Postgres, ou null) em Ponto, ou null se incompleto.
+function geoPonto(lat?: number | string | null, lng?: number | string | null): { lat: number; lng: number } | null {
+  const la = lat == null ? NaN : Number(lat);
+  const ln = lng == null ? NaN : Number(lng);
+  return Number.isFinite(la) && Number.isFinite(ln) ? { lat: la, lng: ln } : null;
+}
+
 const OCUPADO_STATUSES = [
   CorridaStatus.MOTORISTA_ACEITO,
   CorridaStatus.MOTORISTA_A_CAMINHO,
@@ -232,6 +245,9 @@ export class CorridasService {
     private readonly paymentsService: PaymentsService,
     private readonly marketingService: MarketingService,
     private readonly cuponsService: CuponsService,
+    private readonly geofenceRulesService: GeofenceRulesService,
+    @InjectQueue(DISPATCH_FOLLOWUP_QUEUE) private readonly dispatchFollowUpQueue: Queue,
+    private readonly metricsService: MetricsService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -973,6 +989,17 @@ export class CorridasService {
       throw new ConflictException(`Não é possível solicitar corridas nesta região no momento — área de risco ativa (${riscoContexto.nomeAreaBloqueio}).`);
     }
 
+    // Gate Cercas Geográficas — Critério 6. As 4 regras operacionais da cerca
+    // eram persistidas mas NUNCA lidas (mesmo padrão do achado de Área de Risco).
+    // `permitirEmbarque=false` numa cerca ATIVA que casa a categoria bloqueia a
+    // ORIGEM; `permitirDesembarque=false` bloqueia o DESTINO. `true` (default de
+    // toda cerca existente) não tem efeito → zero regressão até o operador marcar
+    // uma restrição de propósito. Checado ANTES de reservar pagamento.
+    const origem = geoPonto(dto.origemLat, dto.origemLng);
+    const destino = geoPonto(dto.destinoLat, dto.destinoLng);
+    await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, origem, 'permitirEmbarque');
+    await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, destino, 'permitirDesembarque');
+
     // Cupom (fecha o ciclo funcional — auditoria de certificação 100%
     // produção): validado contra o TENANT/CATEGORIA da própria corrida,
     // nunca o do requester (Matriz pode criar em nome de outro tenant).
@@ -1145,7 +1172,11 @@ export class CorridasService {
   // ser chamado depois da confirmação de pagamento assíncrona (Pix).
   private async iniciarDespacho(corrida: Corrida): Promise<void> {
     try {
-      const ocupados = await this.motoristasOcupados(corrida.tenantId);
+      const cfg = await this.dispatchService.resolveEffectiveDispatchConfig(corrida.tenantId, corrida.categoriaId ?? null);
+      const [ocupados, corridasHoje] = await Promise.all([
+        this.motoristasOcupados(corrida.tenantId),
+        this.corridasHojePorMotorista(corrida.tenantId),
+      ]);
       const { metodo, convocados } = await this.dispatchService.resolve({
         tenantId: corrida.tenantId,
         origemLat: corrida.origemLat,
@@ -1153,16 +1184,152 @@ export class CorridasService {
         categoriaId: corrida.categoriaId,
         serviceOptionIds: corrida.serviceOptionIds,
         ocupados,
+        corridasHojePorMotorista: corridasHoje,
+        raioAtualKm: cfg.raioInicialKm,
       });
       await this.corridasRepository.update(corrida.id, {
         status: convocados.length > 0 ? CorridaStatus.BUSCANDO_MOTORISTA : corrida.status,
         metodoDespacho: metodo,
         motoristasConvocados: convocados,
+        raioAtualKm: cfg.raioInicialKm,
+        dispatchWave: 0,
       });
       await this.notificarMotoristasConvocados(corrida.id, corrida.tenantId, convocados);
+
+      // Gate Enterprise — dispara a cadeia de acompanhamento (expansão
+      // progressiva de raio e/ou cancelamento automático ao expirar). Antes
+      // desta implementação, "Raio Inicial"/"Incremento"/"Tempo Entre
+      // Expansões" eram configuráveis na tela mas nunca aplicados — a busca
+      // sempre era uma única tentativa com o raio máximo. Um job só (não um
+      // setTimeout in-process) sobrevive a restart/deploy do backend.
+      const gerais = await this.dispatchService.getGerais(corrida.tenantId);
+      if (cfg.expandirAutomatico || gerais.cancelarAutomaticamenteExpiradas !== false) {
+        const primeiroTick = cfg.expandirAutomatico && cfg.raioInicialKm < cfg.raioMaximoKm
+          ? cfg.tempoEntreExpansoesSeg
+          : cfg.tempoAceiteSeg;
+        await this.agendarDispatchFollowUp(corrida.id, primeiroTick);
+      }
     } catch (err) {
       this.logger.warn(`Dispatch falhou pra corrida ${corrida.id}, seguindo disponível pra atribuição manual: ${(err as Error).message}`);
     }
+  }
+
+  private async agendarDispatchFollowUp(corridaId: string, delaySeg: number): Promise<void> {
+    try {
+      await this.dispatchFollowUpQueue.add('follow-up', { corridaId }, { delay: Math.max(1, Math.round(delaySeg)) * 1000 });
+    } catch (err) {
+      this.logger.warn(`Falha ao agendar follow-up de despacho pra corrida ${corridaId}: ${(err as Error).message}`);
+    }
+  }
+
+  // Gate Enterprise — executado pelo DispatchFollowUpProcessor a cada tick da
+  // cadeia de uma corrida. Idempotente/autolimitado: para de se reagendar
+  // assim que a corrida sai de SOLICITADA/BUSCANDO_MOTORISTA (aceite manual
+  // ou automático, cancelamento) ou quando não há mais nada a fazer (raio no
+  // teto E cancelamento automático desligado).
+  async processarDispatchFollowUp(corridaId: string): Promise<void> {
+    const corrida = await this.corridasRepository.findOne({ where: { id: corridaId } });
+    if (!corrida || ![CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA].includes(corrida.status)) return;
+
+    const [cfg, gerais] = await Promise.all([
+      this.dispatchService.resolveEffectiveDispatchConfig(corrida.tenantId, corrida.categoriaId ?? null),
+      this.dispatchService.getGerais(corrida.tenantId),
+    ]);
+
+    const elapsed = await this.segundosDesdeCriacao(corridaId);
+    const expirou = elapsed !== null && elapsed >= cfg.tempoAceiteSeg;
+
+    if (expirou) {
+      if (gerais.cancelarAutomaticamenteExpiradas === false) return; // expirou mas fica disponível pra atribuição manual
+      const claim = await this.corridasRepository.update(
+        { id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
+        {
+          status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO,
+          cancelamentoDescricao: 'Nenhum motorista aceitou dentro da janela de despacho configurada.', canceladoAt: new Date(),
+        },
+      );
+      if (claim.affected) {
+        this.metricsService.incDispatchAutoCancelled();
+        const atualizada = await this.findOne(corridaId).catch(() => null);
+        if (atualizada) {
+          await this.reverterPagamento(atualizada).catch((err) => this.logger.warn(`Reversão de pagamento falhou (corrida ${corridaId}): ${(err as Error).message}`));
+          this.eventsGateway.broadcastToRide(corridaId, 'ride.cancelled', { corridaId, motivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO });
+          void this.rideEventsService.registrar({
+            rideId: corridaId, tenantId: corrida.tenantId, event: 'RIDE_CANCELLED',
+            metadata: { motivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO, automatico: true },
+          });
+        }
+      }
+      return;
+    }
+
+    const raioAtualAntes = Number(corrida.raioAtualKm ?? cfg.raioInicialKm);
+    const podeExpandir = cfg.expandirAutomatico && raioAtualAntes < cfg.raioMaximoKm;
+
+    if (podeExpandir) {
+      const novoRaio = Math.min(raioAtualAntes + cfg.incrementoKm, cfg.raioMaximoKm);
+      const [ocupados, corridasHoje] = await Promise.all([
+        this.motoristasOcupados(corrida.tenantId),
+        this.corridasHojePorMotorista(corrida.tenantId),
+      ]);
+      // reencaminharRecusadas=false: motorista que já recusou explicitamente
+      // esta corrida (ver recusar()) nunca é reconvocado numa onda seguinte.
+      const excluirIds = gerais.reencaminharRecusadas === false ? new Set(corrida.motoristasRecusaram ?? []) : undefined;
+
+      const { convocados, metodo } = await this.dispatchService.resolve({
+        tenantId: corrida.tenantId, origemLat: corrida.origemLat, origemLng: corrida.origemLng,
+        categoriaId: corrida.categoriaId, serviceOptionIds: corrida.serviceOptionIds,
+        ocupados, excluirIds, raioAtualKm: novoRaio, corridasHojePorMotorista: corridasHoje,
+      });
+
+      const jaConvocados = new Set(corrida.motoristasConvocados ?? []);
+      const novos = convocados.filter((id) => !jaConvocados.has(id));
+      const todosConvocados = [...jaConvocados, ...novos];
+
+      const claim = await this.corridasRepository.update(
+        { id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
+        {
+          raioAtualKm: novoRaio, dispatchWave: (corrida.dispatchWave ?? 0) + 1, motoristasConvocados: todosConvocados,
+          status: todosConvocados.length > 0 ? CorridaStatus.BUSCANDO_MOTORISTA : corrida.status,
+        },
+      );
+
+      if (claim.affected) {
+        this.metricsService.incDispatchWaveExpanded(metodo);
+        if (gerais.registrarHistoricoDistribuicao !== false) {
+          void this.rideEventsService.registrar({
+            rideId: corridaId, tenantId: corrida.tenantId, event: 'DISPATCH_WAVE_EXPANDED',
+            metadata: { raioAnteriorKm: raioAtualAntes, raioNovoKm: novoRaio, novosConvocados: novos, metodo, onda: (corrida.dispatchWave ?? 0) + 1 },
+          });
+        }
+        if (novos.length > 0) await this.notificarMotoristasConvocados(corridaId, corrida.tenantId, novos);
+      }
+    }
+
+    // Sempre reagenda até a corrida ser aceita/cancelada/expirar de vez —
+    // mesmo já no teto do raio, ainda precisa rodar de novo perto da
+    // expiração pra aplicar cancelarAutomaticamenteExpiradas.
+    const proximoTickSeg = podeExpandir ? cfg.tempoEntreExpansoesSeg : Math.max(1, cfg.tempoAceiteSeg - (elapsed ?? 0));
+    await this.agendarDispatchFollowUp(corridaId, proximoTickSeg);
+  }
+
+  // Gate Enterprise (Fila Rotativa — critério MENOS_CORRIDAS_DIA): contagem
+  // de corridas de hoje por motorista, calculada aqui (não dentro do
+  // DispatchModule — mesmo motivo de `motoristasOcupados`, evita import
+  // circular CorridasModule↔DispatchModule).
+  private async corridasHojePorMotorista(tenantId: string): Promise<Map<string, number>> {
+    const inicioDoDia = new Date();
+    inicioDoDia.setHours(0, 0, 0, 0);
+    const rows = await this.corridasRepository
+      .createQueryBuilder('c')
+      .select('c.motorista_id', 'motoristaId')
+      .addSelect('COUNT(*)', 'total')
+      .where('c.tenant_id = :tenantId', { tenantId })
+      .andWhere('c.motorista_id IS NOT NULL')
+      .andWhere('c.created_at >= :inicio', { inicio: inicioDoDia })
+      .groupBy('c.motorista_id')
+      .getRawMany();
+    return new Map(rows.map((r) => [r.motoristaId, Number(r.total)]));
   }
 
   // Chamado só por WebhooksService quando o Payment de uma corrida com Pix
@@ -1323,9 +1490,14 @@ export class CorridasService {
     return Number(rows[0].elapsed);
   }
 
-  private async janelaAceiteSeg(tenantId: string): Promise<number> {
-    const gerais = await this.dispatchService.getGerais(tenantId);
-    return Number(gerais.tempoPadraoAceiteSeg ?? 15);
+  // Gate Enterprise — antes só lia `gerais.tempoPadraoAceiteSeg`, ignorando
+  // por completo o `tempoAceiteSeg` de uma Regra por Categoria ativa e o
+  // campo específico do método ativo (ambos editáveis, nenhum nunca lido em
+  // runtime) — agora resolve pela MESMA cascata Categoria→Tenant→Rede usada
+  // pelo motor de matching (resolveEffectiveDispatchConfig).
+  private async janelaAceiteSeg(tenantId: string, categoriaId?: string | null): Promise<number> {
+    const cfg = await this.dispatchService.resolveEffectiveDispatchConfig(tenantId, categoriaId ?? null);
+    return cfg.tempoAceiteSeg;
   }
 
   // BR-CORRIDA-EXP-001/002/003 — achado real da auditoria operacional: a
@@ -1385,7 +1557,7 @@ export class CorridasService {
       }
     }
 
-    const tempoAceiteSeg = await this.janelaAceiteSeg(corridaAtual.tenantId);
+    const tempoAceiteSeg = await this.janelaAceiteSeg(corridaAtual.tenantId, corridaAtual.categoriaId);
     const elapsed = await this.segundosDesdeCriacao(id);
     if (elapsed !== null && elapsed > tempoAceiteSeg) {
       // BR-CORRIDA-EXP-004 — não altera status/motorista/fila, só rejeita.
@@ -1450,6 +1622,12 @@ export class CorridasService {
     if (corrida.status !== CorridaStatus.MOTORISTA_CHEGOU) {
       throw new BadRequestException('Corrida não pode ser iniciada no status atual');
     }
+    // Gate Cercas Geográficas — Critério 6: `permitirInicioCorrida=false` numa
+    // cerca ATIVA que cobre a ORIGEM e casa a categoria trava o início da viagem.
+    await this.geofenceRulesService.assertPermitido(
+      corrida.tenantId, corrida.categoriaId ?? null,
+      geoPonto(corrida.origemLat, corrida.origemLng), 'permitirInicioCorrida',
+    );
     // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Área de
     // risco com exigirPin/exigirCodigoEmbarque trava o início da viagem
     // (mesmo passo que cobre "embarque" e "início de viagem" neste fluxo,
@@ -1607,6 +1785,14 @@ export class CorridasService {
     if (corrida.paradas?.some((p) => !p.concluidaAt)) {
       throw new BadRequestException('Todas as paradas precisam ser concluídas antes de finalizar a corrida');
     }
+
+    // Gate Cercas Geográficas — Critério 6: `permitirFinalizacaoCorrida=false`
+    // numa cerca ATIVA que cobre o DESTINO e casa a categoria trava a
+    // finalização (ex.: zona onde não se pode desembarcar/encerrar corrida).
+    await this.geofenceRulesService.assertPermitido(
+      corrida.tenantId, corrida.categoriaId ?? null,
+      geoPonto(corrida.destinoLat, corrida.destinoLng), 'permitirFinalizacaoCorrida',
+    );
 
     // C-05 (hardening): trava atômica de fechamento — o banco arbitra qual
     // requisição fecha a corrida. Antes, N chamadas concorrentes de finalizar()
@@ -2296,7 +2482,7 @@ export class CorridasService {
     // Postgres, nunca corrida.createdAt (TypeORM) vs Date.now(). expiresAt no
     // DTO é derivado do mesmo par (now - elapsed + janela) pro app exibir o
     // contador; some da tela exatamente quando o backend passa a recusar.
-    const tempoAceiteSeg = await this.janelaAceiteSeg(corrida.tenantId);
+    const tempoAceiteSeg = await this.janelaAceiteSeg(corrida.tenantId, corrida.categoriaId);
     const elapsed = await this.segundosDesdeCriacao(corrida.id);
     if (elapsed !== null && elapsed > tempoAceiteSeg) return null;
     const expiresAt = new Date(Date.now() + (tempoAceiteSeg - (elapsed ?? 0)) * 1000);
@@ -2568,16 +2754,22 @@ export class CorridasService {
   // em OFERTA_ABERTA vários motoristas são convocados ao mesmo tempo, recusar
   // só remove ESTE motorista da lista de convocados — os demais continuam
   // podendo aceitar. Sem convocado nenhum sobrando, a corrida volta pra
-  // SOLICITADA (disponível pra atribuição manual), sem inventar um
-  // re-despacho automático que o motor não tem hoje.
+  // SOLICITADA (disponível pra atribuição manual OU pra próxima onda de
+  // expansão automática, se configurada). Gate Enterprise: a recusa agora é
+  // registrada em `motoristasRecusaram` — a próxima onda de expansão
+  // (DispatchFollowUpProcessor) NUNCA reconvoca quem recusou explicitamente
+  // quando `reencaminharRecusadas=false` (antes, essa flag não tinha efeito
+  // nenhum: nem existia onda seguinte, nem existia lista de recusados).
   async recusar(id: string, motoristaId: string): Promise<Corrida> {
     const corrida = await this.findOne(id);
     if (!corrida.motoristasConvocados?.includes(motoristaId)) {
       throw new BadRequestException('Motorista não está convocado para esta corrida');
     }
     const restantes = corrida.motoristasConvocados.filter((mid) => mid !== motoristaId);
+    const recusaram = [...new Set([...(corrida.motoristasRecusaram ?? []), motoristaId])];
     await this.corridasRepository.update(id, {
       motoristasConvocados: restantes,
+      motoristasRecusaram: recusaram,
       status: restantes.length === 0 && corrida.status === CorridaStatus.BUSCANDO_MOTORISTA ? CorridaStatus.SOLICITADA : corrida.status,
     });
     return this.findOne(id);

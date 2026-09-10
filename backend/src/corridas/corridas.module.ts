@@ -11,6 +11,7 @@ import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CorridasAgendadasController } from './corridas-agendadas.controller';
 import { CorridasAgendadasSchedulerService } from './corridas-agendadas-scheduler.service';
 import { CorridasAgendadasProcessor } from './corridas-agendadas.processor';
+import { DispatchFollowUpProcessor } from './dispatch-followup.processor';
 import { OcorrenciasService } from './ocorrencias.service';
 import { OcorrenciasController } from './ocorrencias.controller';
 import { Motorista } from '../motoristas/entities/motorista.entity';
@@ -38,6 +39,7 @@ import { MarketingModule } from '../marketing/marketing.module';
 import { CuponsModule } from '../cupons/cupons.module';
 import { SecurityRiskArea } from '../security/entities/security-risk-area.entity';
 import { HeatmapModule } from '../heatmap/heatmap.module';
+import { GeofencesModule } from '../geofences/geofences.module';
 
 @Module({
   imports: [
@@ -60,6 +62,7 @@ import { HeatmapModule } from '../heatmap/heatmap.module';
     MarketingModule,
     CuponsModule,
     HeatmapModule,
+    GeofencesModule,
   ],
   // 3ª passada (red-team): os sub-controllers vêm ANTES do CorridasController —
   // `GET /corridas/:id` (ParseUUIDPipe) sombreava `GET /corridas/agendadas` e
@@ -67,7 +70,7 @@ import { HeatmapModule } from '../heatmap/heatmap.module';
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
   controllers: [CorridasAgendadasController, OcorrenciasController, CorridasController],
-  providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService],
+  providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor],
   exports: [CorridasService],
 })
 export class CorridasModule {}

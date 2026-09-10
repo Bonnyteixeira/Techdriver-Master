@@ -6,7 +6,7 @@ import Redis from 'ioredis';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { HEALTH_REDIS_CLIENT } from './health.constants';
-import { ROYALTIES_QUEUE, NOTIFICATION_CAMPAIGNS_QUEUE, CORRIDAS_AGENDADAS_QUEUE } from '../queue/queue.module';
+import { ROYALTIES_QUEUE, NOTIFICATION_CAMPAIGNS_QUEUE, CORRIDAS_AGENDADAS_QUEUE, DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { sendAlert } from '../common/observability/alert-webhook';
 
 @ApiTags('Health')
@@ -30,6 +30,7 @@ export class HealthController {
     @InjectQueue(ROYALTIES_QUEUE) private readonly royaltiesQueue: Queue,
     @InjectQueue(NOTIFICATION_CAMPAIGNS_QUEUE) private readonly notificationQueue: Queue,
     @InjectQueue(CORRIDAS_AGENDADAS_QUEUE) private readonly corridasAgendadasQueue: Queue,
+    @InjectQueue(DISPATCH_FOLLOWUP_QUEUE) private readonly dispatchFollowUpQueue: Queue,
   ) {}
 
   // GATE 6 (F-12) — probes separados para Kubernetes.
@@ -124,6 +125,10 @@ export class HealthController {
       royalties: this.royaltiesQueue,
       notificationCampaigns: this.notificationQueue,
       corridasAgendadas: this.corridasAgendadasQueue,
+      // Gate Enterprise Central de Despacho — fila de acompanhamento por
+      // corrida (expansão de raio / cancelamento automático) passa a ser
+      // monitorada como as outras 3 filas já eram.
+      dispatchFollowUp: this.dispatchFollowUpQueue,
     };
     // Certificação de produção (Gestão Operacional — 4ª passada, achado
     // real): as 3 filas eram checadas em SÉRIE (for...of com await) — com

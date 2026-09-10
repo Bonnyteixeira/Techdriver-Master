@@ -8,9 +8,12 @@ import {
 import { CreateDynamicFareRuleDto, UpdateDynamicFareRuleDto } from './dto/dynamic-fare-rule.dto';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { AuditLog } from '../audit-logs/entities/audit-log.entity';
-import { Geofence, GeofenceStatus, GeofenceTipoDesenho } from '../geofences/entities/geofence.entity';
+import { Geofence, GeofenceStatus } from '../geofences/entities/geofence.entity';
 import { MetricsService } from '../observability/metrics.service';
 import { AuditLogsSealerService } from '../audit-logs/audit-logs-sealer.service';
+// Achado 7 (Gate Tarifas Dinâmicas) — geometria ray-casting + haversine, sem
+// PostGIS. Motor único e testado, extraído no Gate Cercas Geográficas.
+import { pontoEmCerca } from '../common/geo/geo.util';
 
 const DIA_POR_INDICE = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
 const CAMPOS_EDITAVEIS = ['nome', 'descricao', 'status', 'dias', 'horarios', 'aplicacao', 'categoriasIds', 'prioridade', 'geofenceIds', 'geoEscopo'] as const;
@@ -24,34 +27,6 @@ function dentroDaJanela(minutoAtual: number, faixa: DynamicFareTimeRange): boole
   const inicio = toMinutes(faixa.horaInicio);
   const fim = toMinutes(faixa.horaFim);
   return inicio <= fim ? minutoAtual >= inicio && minutoAtual < fim : minutoAtual >= inicio || minutoAtual < fim;
-}
-
-// ── Achado 7 — geometria (ray casting + haversine), sem PostGIS ──
-function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const R = 6371;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const s =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(s));
-}
-function pontoEmPoligono(p: { lat: number; lng: number }, poli: { lat: number; lng: number }[]): boolean {
-  if (!poli || poli.length < 3) return false;
-  let dentro = false;
-  for (let i = 0, j = poli.length - 1; i < poli.length; j = i++) {
-    const xi = poli[i].lng, yi = poli[i].lat, xj = poli[j].lng, yj = poli[j].lat;
-    const intersecta = yi > p.lat !== yj > p.lat && p.lng < ((xj - xi) * (p.lat - yi)) / (yj - yi) + xi;
-    if (intersecta) dentro = !dentro;
-  }
-  return dentro;
-}
-function pontoEmCerca(p: { lat: number; lng: number } | null | undefined, g: Geofence): boolean {
-  if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return false;
-  if (g.tipoDesenho === GeofenceTipoDesenho.CIRCULO && g.circuloCentro) {
-    return haversineKm(p, g.circuloCentro) * 1000 <= Number(g.circuloRaioMetros || 0);
-  }
-  return pontoEmPoligono(p, g.poligono || []);
 }
 
 export interface RequestingUser {
@@ -96,7 +71,8 @@ export interface AcrescimoResultado {
 // Achado 3/9 — cache curto do cálculo (bucket de minuto): o mesmo tenant/
 // categoria/geo/minuto produz sempre o mesmo acréscimo. TTL 20s = teto de
 // defasagem. Reduz a carga de banco no caminho quente sem afetar valor.
-const CACHE_TTL_MS = 20_000;
+// Override por env só para harness de gate (DYNAMIC_FARE_CACHE_TTL_MS=0).
+const CACHE_TTL_MS = Number(process.env.DYNAMIC_FARE_CACHE_TTL_MS ?? 20_000);
 
 // Achado 9 — health-check periódico dos gauges de integridade. Tail-verify
 // (custo O(n), n fixo) + reconciliação das corridas das últimas 24h. NÃO é a

@@ -6,29 +6,52 @@ import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
 import { DispatchModel } from './entities/dispatch-model.entity';
 import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
+import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
+import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
 import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { TrackingService } from '../tracking/tracking.service';
+import { MetricsService } from '../observability/metrics.service';
+import { Role } from '../roles/roles.enum';
 
-// P3 (hardening): antes desta implementação, nada no backend consumia os
-// métodos/raio/exceções configurados — CorridasService.create() nunca
-// convocava motorista nenhum. Estes testes travam o comportamento novo do
-// motor de matching real (`resolve()`), método a método.
+// P3 (hardening) + Gate Enterprise Central de Despacho: antes desta
+// implementação, nada no backend consumia os métodos/raio/exceções
+// configurados. Estes testes travam o comportamento do motor de matching
+// real (`resolve()`), método a método, incluindo a cascata Categoria→Tenant
+// →Rede e as exceções operacionais que o Gate encontrou apenas persistidas.
 
 const mockSettingsRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn(), update: jest.fn() };
 const mockRuleRepo = { findOne: jest.fn() };
-const mockModelRepo = { find: jest.fn(), save: jest.fn(), create: jest.fn() };
+const mockModelRepo = { find: jest.fn(), findOne: jest.fn(), save: jest.fn(), create: jest.fn(), delete: jest.fn() };
 const mockMotoristaRepo = { find: jest.fn() };
 const mockVeiculoRepo = { find: jest.fn() };
 const mockDriverServiceOptionRepo = { find: jest.fn() };
+const mockDriverDocumentTypeRepo = { find: jest.fn() };
+const mockDriverDocumentRepo = { find: jest.fn() };
 const mockAudit = { log: jest.fn() };
 const mockTracking = { getDriverPositions: jest.fn() };
+const mockMetrics = { startDispatchResolve: jest.fn(() => jest.fn()), observeDispatchConvocados: jest.fn(), incDispatchWaveExpanded: jest.fn(), incDispatchAutoCancelled: jest.fn() };
 
 const motorista = (id: string, overrides: Partial<Motorista> = {}): Partial<Motorista> => ({
-  id, tenantId: 'tenant-A', status: MotoristaSatus.ATIVO, rating: 4.5, lastRideAt: null, ...overrides,
+  id, tenantId: 'tenant-A', status: MotoristaSatus.ATIVO, rating: 4.5, lastRideAt: null,
+  createdAt: new Date('2026-01-01T00:00:00Z') as any, profilePhotoUrl: 'https://x/photo.jpg' as any,
+  ...overrides,
 });
 
-describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
+// Todo motorista usado em qualquer teste tem, por padrão, 1 veículo ATIVO —
+// `exigeVeiculoAprovado` (default true) exige isso pra qualquer convocação;
+// testes que exercitam esse filtro especificamente sobrescrevem este mock.
+const TODOS_IDS_DE_TESTE = [
+  'd-longe', 'd-perto', 'd-recente', 'd-antigo', 'd-nota-baixa', 'd-nota-alta',
+  'd1', 'd2', 'd3', 'd-ocupado', 'd-livre', 'd-cnh-ok', 'd-cnh-vencida',
+  'd-muito-longe', 'd-tenant-a', 'd-go', 'd-suv', 'd-completo', 'd-parcial',
+  'd-antigo-cadastro', 'd-novo-cadastro', 'd-aleatorio-1', 'd-aleatorio-2',
+  'd-doc-ok', 'd-doc-vencido', 'd-sem-veiculo', 'd-sem-foto', 'd-com-foto',
+  'd-sem-ping', 'd-10km', 'd-8km', 'd-recusou', 'd-nao-recusou', 'd-com-veiculo',
+];
+const veiculosPadrao = () => TODOS_IDS_DE_TESTE.map((id) => ({ motoristaId: id, status: VeiculoStatus.ATIVO }));
+
+describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => {
   let service: DispatchService;
 
   beforeEach(async () => {
@@ -41,8 +64,11 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
         { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
         { provide: getRepositoryToken(Veiculo), useValue: mockVeiculoRepo },
         { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
+        { provide: getRepositoryToken(DriverDocumentType), useValue: mockDriverDocumentTypeRepo },
+        { provide: getRepositoryToken(DriverDocument), useValue: mockDriverDocumentRepo },
         { provide: AuditLogsService, useValue: mockAudit },
         { provide: TrackingService, useValue: mockTracking },
+        { provide: MetricsService, useValue: mockMetrics },
       ],
     }).compile();
 
@@ -52,8 +78,10 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
     mockSettingsRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'settings-1', ...v }));
     mockSettingsRepo.create.mockImplementation((v: any) => v);
     mockRuleRepo.findOne.mockResolvedValue(null); // sem regra de categoria → usa método do tenant
-    mockVeiculoRepo.find.mockResolvedValue([]);
+    mockVeiculoRepo.find.mockResolvedValue(veiculosPadrao());
     mockDriverServiceOptionRepo.find.mockResolvedValue([]);
+    mockDriverDocumentTypeRepo.find.mockResolvedValue([]);
+    mockDriverDocumentRepo.find.mockResolvedValue([]);
   });
 
   it('não convoca ninguém quando nenhum motorista tem ping recente (realidade sem app mobile)', async () => {
@@ -78,15 +106,15 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
     expect(result.convocados).toEqual(expect.arrayContaining(['d-perto']));
   });
 
-  it('FILA_ROTATIVA: convoca quem está há mais tempo sem corrida', async () => {
+  it('FILA_ROTATIVA (MAIS_TEMPO_SEM_CORRIDA, default): convoca quem está há mais tempo sem corrida', async () => {
     mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'FILA_ROTATIVA' } });
     mockTracking.getDriverPositions.mockResolvedValue([
       { driverId: 'd-recente', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
       { driverId: 'd-antigo', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
     ]);
     mockMotoristaRepo.find.mockResolvedValue([
-      motorista('d-recente', { lastRideAt: new Date('2026-07-29T00:00:00Z') }),
-      motorista('d-antigo', { lastRideAt: new Date('2026-01-01T00:00:00Z') }),
+      motorista('d-recente', { lastRideAt: new Date('2026-07-29T00:00:00Z') as any }),
+      motorista('d-antigo', { lastRideAt: new Date('2026-01-01T00:00:00Z') as any }),
     ]);
 
     const result = await service.resolve({ tenantId: 'tenant-A' });
@@ -95,19 +123,83 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
     expect(result.convocados).toEqual(['d-antigo']);
   });
 
-  it('FAVORITO: convoca o motorista com a melhor avaliação (fallback de prioridade)', async () => {
-    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'FAVORITO' } });
+  // Gate Enterprise — os outros 3 critérios de Fila Rotativa eram configuráveis
+  // na tela mas o motor SEMPRE aplicava MAIS_TEMPO_SEM_CORRIDA por baixo,
+  // qualquer que fosse o valor salvo.
+  it('FILA_ROTATIVA (MENOS_CORRIDAS_DIA): convoca quem tem menos corridas hoje', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'FILA_ROTATIVA', filaRotativa: { criterio: 'MENOS_CORRIDAS_DIA' } } });
     mockTracking.getDriverPositions.mockResolvedValue([
-      { driverId: 'd-nota-baixa', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
-      { driverId: 'd-nota-alta', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd2', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1'), motorista('d2')]);
+
+    const result = await service.resolve({
+      tenantId: 'tenant-A',
+      corridasHojePorMotorista: new Map([['d1', 5], ['d2', 1]]),
+    });
+
+    expect(result.convocados).toEqual(['d2']);
+  });
+
+  it('FILA_ROTATIVA (ORDEM_ENTRADA): convoca o motorista com cadastro mais antigo', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'FILA_ROTATIVA', filaRotativa: { criterio: 'ORDEM_ENTRADA' } } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-antigo-cadastro', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd-novo-cadastro', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([
+      motorista('d-antigo-cadastro', { createdAt: new Date('2020-01-01T00:00:00Z') as any }),
+      motorista('d-novo-cadastro', { createdAt: new Date('2026-01-01T00:00:00Z') as any }),
+    ]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(result.convocados).toEqual(['d-antigo-cadastro']);
+  });
+
+  it('FILA_ROTATIVA (ALEATORIO): escolhe sempre dentre os elegíveis (não é sempre o mesmo)', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'FILA_ROTATIVA', filaRotativa: { criterio: 'ALEATORIO' } } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-aleatorio-1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd-aleatorio-2', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-aleatorio-1'), motorista('d-aleatorio-2')]);
+
+    const escolhidos = new Set<string>();
+    for (let i = 0; i < 30; i++) {
+      const result = await service.resolve({ tenantId: 'tenant-A' });
+      expect(['d-aleatorio-1', 'd-aleatorio-2']).toContain(result.convocados[0]);
+      escolhidos.add(result.convocados[0]);
+    }
+    // Com 30 tentativas e 2 candidatos, a chance de nunca variar é ~1 em 5e8 — sinaliza aleatoriedade real.
+    expect(escolhidos.size).toBe(2);
+  });
+
+  // Gate Enterprise — antes, FAVORITO ordenava por avaliação e chamava isso de
+  // "motorista favorito", o que é falso: não existe vínculo de motorista
+  // preferido do passageiro em NENHUMA entidade do produto. Agora cai
+  // IMEDIATAMENTE no algoritmo real configurado em `aposTempoEsgotado`.
+  it('FAVORITO: sem motorista-preferido modelado, cai imediatamente no fallback configurado (aposTempoEsgotado)', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({
+      id: 'settings-1',
+      metodos: { metodoAtivo: 'FAVORITO', favorito: { aposTempoEsgotado: 'PROXIMIDADE' } },
+    });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-nota-baixa', lat: -23.9, lng: -47.0, onlineSinceMinutes: 5 }, // longe
+      { driverId: 'd-nota-alta', lat: -23.501, lng: -46.601, onlineSinceMinutes: 5 }, // perto
     ]);
     mockMotoristaRepo.find.mockResolvedValue([
       motorista('d-nota-baixa', { rating: 3.2 }),
       motorista('d-nota-alta', { rating: 4.9 }),
     ]);
 
-    const result = await service.resolve({ tenantId: 'tenant-A' });
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
 
+    expect(result.metodo).toBe('FAVORITO');
+    expect(result.algoritmoAplicado).toBe('PROXIMIDADE');
+    // PROXIMIDADE escolhe o mais PERTO, não o de melhor avaliação — prova que
+    // não é mais um "sort por rating" disfarçado de FAVORITO.
     expect(result.convocados).toEqual(['d-nota-alta']);
   });
 
@@ -126,10 +218,28 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
     expect(result.convocados).toEqual(expect.arrayContaining(['d1', 'd2']));
   });
 
+  it('INTELIGENTE: combina distância e avaliação numa pontuação — confirmado, não é um stub morto', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'INTELIGENTE' } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd1', lat: -23.501, lng: -46.601, onlineSinceMinutes: 5 }, // perto, nota baixa
+      { driverId: 'd2', lat: -23.9, lng: -47.0, onlineSinceMinutes: 5 }, // longe, nota alta — não deve vencer sozinho
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([
+      motorista('d1', { rating: 3.0 }),
+      motorista('d2', { rating: 5.0 }),
+    ]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.metodo).toBe('INTELIGENTE');
+    expect(result.algoritmoAplicado).toBe('INTELIGENTE');
+    expect(result.convocados).toEqual(['d1']); // proximidade pesa mais (0.6) e domina aqui
+  });
+
   it('exclui motoristas ocupados em outra corrida quando a exceção não permite múltiplas corridas simultâneas', async () => {
     mockTracking.getDriverPositions.mockResolvedValue([
       { driverId: 'd-ocupado', lat: -23.501, lng: -46.601, onlineSinceMinutes: 5 },
-      { driverId: 'd-livre', lat: -23.9, lng: -47.0, onlineSinceMinutes: 5 },
+      { driverId: 'd-livre', lat: -23.502, lng: -46.602, onlineSinceMinutes: 5 },
     ]);
     mockMotoristaRepo.find.mockResolvedValue([motorista('d-ocupado'), motorista('d-livre')]);
 
@@ -139,6 +249,24 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
     });
 
     expect(result.convocados).not.toContain('d-ocupado');
+  });
+
+  // Gate Enterprise — `reencaminharRecusadas=false`: motorista que recusou
+  // explicitamente esta corrida não pode ser reconvocado numa onda seguinte
+  // (ver CorridasService.recusar/motoristasRecusaram).
+  it('excluirIds: não reconvoca quem já recusou explicitamente esta corrida', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-recusou', lat: -23.501, lng: -46.601, onlineSinceMinutes: 5 },
+      { driverId: 'd-nao-recusou', lat: -23.502, lng: -46.602, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-recusou'), motorista('d-nao-recusou')]);
+
+    const result = await service.resolve({
+      tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6,
+      excluirIds: new Set(['d-recusou']),
+    });
+
+    expect(result.convocados).not.toContain('d-recusou');
   });
 
   // M-17: motorista ATIVO com CNH vencida sai da fila quando `exigeCnhValida`
@@ -159,38 +287,244 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
     expect(result.convocados).not.toContain('d-cnh-vencida');
   });
 
-  // M-18: corrida SEM categoria não exige categoria do veículo — comportamento
-  // oficial documentado (rides reais sempre têm categoria). NÃO é bug de Categorias.
+  // Gate Enterprise — `exigeVeiculoAprovado`: cobre o motorista ATIVO cujo
+  // veículo foi desativado DEPOIS da aprovação (CRLV/seguro/vistoria
+  // vencidos) — não redundante com o porteiro de ATIVO (MotoristasService),
+  // que só checa no momento da promoção.
+  it('exigeVeiculoAprovado (default true): exclui motorista sem veículo ATIVO vinculado', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-com-veiculo', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd-sem-veiculo', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-com-veiculo'), motorista('d-sem-veiculo')]);
+    mockVeiculoRepo.find.mockResolvedValue([{ motoristaId: 'd-com-veiculo', status: VeiculoStatus.ATIVO }]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(result.convocados).toContain('d-com-veiculo');
+    expect(result.convocados).not.toContain('d-sem-veiculo');
+  });
+
+  it('exigeVeiculoAprovado=false: não exige veículo ATIVO', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', excecoes: { exigeVeiculoAprovado: false } });
+    mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd-sem-veiculo', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 }]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-sem-veiculo')]);
+    mockVeiculoRepo.find.mockResolvedValue([]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(result.convocados).toContain('d-sem-veiculo');
+  });
+
+  // Gate Enterprise — `exigeDocumentacaoValida`: cobre documento aprovado que
+  // VENCEU depois (tipo com controlarVencimento=true) — não reduplica o
+  // porteiro de "nunca aprovado", impossível pra um ATIVO real.
+  it('exigeDocumentacaoValida (default true): exclui motorista com documento obrigatório vencido', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-doc-ok', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd-doc-vencido', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-doc-ok'), motorista('d-doc-vencido')]);
+    mockDriverDocumentTypeRepo.find.mockResolvedValue([{ id: 'tipo-crlv', tenantId: 'tenant-A', ativo: true, obrigatorio: true, controlarVencimento: true }]);
+    mockDriverDocumentRepo.find.mockResolvedValue([
+      { motoristaId: 'd-doc-ok', tipoDocumentoId: 'tipo-crlv', status: DriverDocumentStatus.APROVADO, validade: new Date(Date.now() + 86400000) },
+      { motoristaId: 'd-doc-vencido', tipoDocumentoId: 'tipo-crlv', status: DriverDocumentStatus.APROVADO, validade: new Date(Date.now() - 86400000) },
+    ]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(result.convocados).toContain('d-doc-ok');
+    expect(result.convocados).not.toContain('d-doc-vencido');
+  });
+
+  it('exigeDocumentacaoValida: tenant sem tipo de documento com controle de vencimento não exige nada (honesto, mesmo espírito de assertDriverEligibility)', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 }]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1')]);
+    mockDriverDocumentTypeRepo.find.mockResolvedValue([]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(result.convocados).toContain('d1');
+  });
+
+  // Gate Enterprise — `permiteCorridaSemFotoAprovada=false` (default):
+  // motorista sem foto de perfil não recebe corrida. Antes, salvo mas nunca
+  // lido — "BUG CRÍTICO" segundo o próprio critério do Gate.
+  it('permiteCorridaSemFotoAprovada=false (default): exclui motorista sem foto de perfil', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-com-foto', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd-sem-foto', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([
+      motorista('d-com-foto'),
+      motorista('d-sem-foto', { profilePhotoUrl: null as any }),
+    ]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(result.convocados).toContain('d-com-foto');
+    expect(result.convocados).not.toContain('d-sem-foto');
+  });
+
+  it('permiteCorridaSemFotoAprovada=true: não exige foto de perfil', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', excecoes: { permiteCorridaSemFotoAprovada: true } });
+    mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd-sem-foto', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 }]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-sem-foto', { profilePhotoUrl: null as any })]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(result.convocados).toContain('d-sem-foto');
+  });
+
+  // Gate Enterprise — `exigeOnline=false`: antes tinha zero efeito (sempre
+  // exigia ping recente independente do valor salvo).
+  it('exigeOnline=false: considera motorista ATIVO mesmo sem ping recente', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', excecoes: { exigeOnline: false } });
+    mockTracking.getDriverPositions.mockResolvedValue([]); // ninguém com ping
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-sem-ping')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A' });
+
+    expect(mockMotoristaRepo.find).toHaveBeenCalled();
+    expect(result.convocados).toContain('d-sem-ping');
+  });
+
   it('M-18: corrida sem categoria convoca motorista mesmo sem match de categoria (comportamento oficial)', async () => {
     mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 }]);
     mockMotoristaRepo.find.mockResolvedValue([motorista('d1')]);
-    mockVeiculoRepo.find.mockResolvedValue([]); // sem veículo com categoria
+    mockVeiculoRepo.find.mockResolvedValue([{ motoristaId: 'd1', status: VeiculoStatus.ATIVO }]); // sem categoria no veículo
 
     const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 }); // sem categoriaId
 
     expect(result.convocados).toContain('d1');
   });
 
-  it('não convoca motorista fora do raio máximo configurado', async () => {
-    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', raio: { raioMaximoKm: 5 } });
+  it('não convoca motorista fora do raio inicial efetivo (1ª onda usa raioInicialKm, não raioMaximoKm)', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', raio: { raioInicialKm: 2, raioMaximoKm: 50 } });
     mockTracking.getDriverPositions.mockResolvedValue([
-      { driverId: 'd-muito-longe', lat: -24.5, lng: -47.6, onlineSinceMinutes: 5 }, // ~140km de distância
+      { driverId: 'd-10km', lat: -23.59, lng: -46.6, onlineSinceMinutes: 5 }, // ~10km
     ]);
-    mockMotoristaRepo.find.mockResolvedValue([motorista('d-muito-longe')]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-10km')]);
 
     const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.convocados).toEqual([]); // 10km > raioInicialKm efetivo (2km)
+  });
+
+  it('raioAtualKm explícito (onda de expansão) substitui o raioInicialKm da 1ª onda', async () => {
+    // FILA_ROTATIVA não tem raioMaximoKm próprio — isola a variável testada
+    // (raio.raioMaximoKm/gerais.raioMaximoPadraoKm, que compõem por MIN, ver
+    // teste dedicado abaixo) do teto method-specific de OFERTA_ABERTA/
+    // PROXIMIDADE (que senão dominaria com seu próprio default de 10km).
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'FILA_ROTATIVA' }, raio: { raioInicialKm: 2, raioMaximoKm: 50 }, gerais: { raioMaximoPadraoKm: 50 } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-10km', lat: -23.59, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-10km')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6, raioAtualKm: 15 });
+
+    expect(result.convocados).toContain('d-10km');
+  });
+
+  it('raioAtualKm explícito nunca ultrapassa o teto (raioMaximoKm) mesmo se o chamador pedir mais', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', raio: { raioMaximoKm: 5 } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-8km', lat: -23.572, lng: -46.6, onlineSinceMinutes: 5 }, // ~8km — dentro dos 999 pedidos, fora do teto de 5
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-8km')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6, raioAtualKm: 999 });
 
     expect(result.convocados).toEqual([]);
   });
 
   it('regra de categoria sobrepõe o método padrão do tenant quando existe e está ativa', async () => {
-    mockRuleRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A', categoriaId: 'cat-1', metodo: 'FAVORITO', ativo: true });
+    mockRuleRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A', categoriaId: 'cat-1', metodo: 'PROXIMIDADE', ativo: true, tempoAceiteSeg: 20, raioInicialKm: 4, raioMaximoKm: 12, expansaoAutomatica: true });
     mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 }]);
     mockMotoristaRepo.find.mockResolvedValue([motorista('d1', { rating: 5 })]);
 
     const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-1' });
 
-    expect(result.metodo).toBe('FAVORITO');
+    expect(result.metodo).toBe('PROXIMIDADE');
+  });
+
+  // Gate Enterprise — Critério 2: cascata completa testada isoladamente pelo
+  // método público resolveEffectiveDispatchConfig, os 4 cenários pedidos.
+  describe('resolveEffectiveDispatchConfig — cascata Categoria → Tenant → Rede', () => {
+    it('categoria configurada e ATIVA: regra da categoria vence (raio/tempo/método)', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', raio: { raioInicialKm: 3, raioMaximoKm: 10 }, gerais: { tempoPadraoAceiteSeg: 15 } });
+      mockRuleRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A', categoriaId: 'cat-1', metodo: 'FILA_ROTATIVA', ativo: true, tempoAceiteSeg: 40, raioInicialKm: 7, raioMaximoKm: 20, expansaoAutomatica: false });
+
+      const cfg = await service.resolveEffectiveDispatchConfig('tenant-A', 'cat-1');
+
+      expect(cfg.metodo).toBe('FILA_ROTATIVA');
+      expect(cfg.tempoAceiteSeg).toBe(40);
+      expect(cfg.raioInicialKm).toBe(7);
+      expect(cfg.raioMaximoKm).toBe(20);
+      expect(cfg.expandirAutomatico).toBe(false);
+      expect(cfg.origemCascata).toBe('CATEGORIA');
+    });
+
+    it('categoria sem configuração própria: cai pro padrão do tenant', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'PROXIMIDADE', proximidade: { raioInicialKm: 6, tempoAceiteSeg: 25 } } });
+      mockRuleRepo.findOne.mockResolvedValue(null);
+
+      const cfg = await service.resolveEffectiveDispatchConfig('tenant-A', 'cat-sem-regra');
+
+      expect(cfg.metodo).toBe('PROXIMIDADE');
+      expect(cfg.tempoAceiteSeg).toBe(25);
+      expect(cfg.raioInicialKm).toBe(6);
+      expect(cfg.origemCascata).toBe('TENANT');
+    });
+
+    it('categoria com regra DESATIVADA (ativo=false): tratada como sem configuração, cai pro tenant', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'PROXIMIDADE' } });
+      // ruleRepo.findOne já filtra `ativo: true` na query real — o mock simula
+      // o Postgres não achando nenhuma linha porque a regra existe mas está inativa.
+      mockRuleRepo.findOne.mockResolvedValue(null);
+
+      const cfg = await service.resolveEffectiveDispatchConfig('tenant-A', 'cat-desativada');
+
+      expect(cfg.metodo).toBe('PROXIMIDADE');
+      expect(cfg.origemCascata).toBe('TENANT');
+    });
+
+    it('categoria removida (id não existe mais): mesmo comportamento de "sem regra", nunca quebra', async () => {
+      // FILA_ROTATIVA não tem tempoAceiteSeg próprio — só assim dá pra
+      // observar isoladamente o fallback de Configurações Gerais (métodos
+      // com tempoAceiteSeg próprio sempre o sobrepõem, mesmo no valor
+      // default, que é uma config tão real quanto qualquer outra).
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'FILA_ROTATIVA' }, gerais: { tempoPadraoAceiteSeg: 33 } });
+      mockRuleRepo.findOne.mockResolvedValue(null);
+
+      const cfg = await service.resolveEffectiveDispatchConfig('tenant-A', 'cat-removida-do-catalogo');
+
+      expect(cfg.tempoAceiteSeg).toBe(33);
+      expect(cfg.origemCascata).toBe('TENANT');
+    });
+
+    it('sem categoria nenhuma (categoriaId ausente): usa direto o tenant, nunca consulta ruleRepo', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue(null);
+
+      const cfg = await service.resolveEffectiveDispatchConfig('tenant-A');
+
+      expect(mockRuleRepo.findOne).not.toHaveBeenCalled();
+      expect(cfg.origemCascata).toBe('TENANT');
+    });
+
+    it('Configurações Gerais e Raio de Atendimento compõem por MIN (Gerais só aperta, nunca afrouxa)', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({
+        id: 'settings-1',
+        raio: { raioInicialKm: 8, raioMaximoKm: 30 },
+        gerais: { raioInicialPadraoKm: 3, raioMaximoPadraoKm: 10 }, // mais apertado que Raio de Atendimento
+      });
+
+      const cfg = await service.resolveEffectiveDispatchConfig('tenant-A');
+
+      expect(cfg.raioInicialKm).toBe(3); // MIN(8, 3)
+      expect(cfg.raioMaximoKm).toBe(10); // MIN(30, 10)
+    });
   });
 
   // Split 2 — Card de Oferta de Corrida: matchDriverCategories()/matchDriverServices().
@@ -264,6 +598,164 @@ describe('DispatchService.resolve — Dispatch Engine (P3)', () => {
 
       expect(mockMotoristaRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tenantId: 'tenant-A' }) }));
       expect(result.convocados).toEqual(['d-tenant-a']);
+    });
+  });
+
+  // Gate Enterprise — Critério 5 (criar/EDITAR/aplicar/remover): antes só
+  // existiam create/delete/aplicar — editar um modelo salvo não tinha
+  // endpoint nenhum.
+  describe('updateModel', () => {
+    it('dono do modelo pode editar nome/descrição/configuracoes', async () => {
+      mockModelRepo.findOne.mockResolvedValue({ id: 'model-a', tenantId: 'tenant-A', nome: 'Antigo', descricao: 'd', metodoPrincipal: 'PROXIMIDADE', configuracoes: {}, padrao: false });
+      mockModelRepo.save.mockImplementation((v: any) => Promise.resolve(v));
+
+      const result = await service.updateModel('model-a', { nome: 'Novo Nome' }, { role: Role.TENANT_ADMIN, tenantId: 'tenant-A', sub: 'u1' });
+
+      expect(result.nome).toBe('Novo Nome');
+    });
+
+    it('rejeita editar modelo de outro tenant (IDOR)', async () => {
+      mockModelRepo.findOne.mockResolvedValue({ id: 'model-b', tenantId: 'tenant-B', configuracoes: {}, padrao: false });
+      await expect(
+        service.updateModel('model-b', { nome: 'x' }, { role: Role.TENANT_ADMIN, tenantId: 'tenant-A', sub: 'u1' }),
+      ).rejects.toThrow('Acesso negado a modelo de outro tenant');
+    });
+
+    it('rejeita editar modelo padrão da plataforma', async () => {
+      mockModelRepo.findOne.mockResolvedValue({ id: 'model-padrao', tenantId: null, configuracoes: {}, padrao: true });
+      await expect(
+        service.updateModel('model-padrao', { nome: 'x' }, { role: Role.MASTER_ADMIN, tenantId: null, sub: 'u1' }),
+      ).rejects.toThrow('não podem ser editados');
+    });
+  });
+
+  // Gate Enterprise — Critério 8: segurança ofensiva.
+  describe('applyModel — IDOR corrigido', () => {
+    it('CRÍTICO (corrigido): franquia não pode aplicar modelo de OUTRA franquia', async () => {
+      mockModelRepo.findOne.mockResolvedValue({ id: 'model-b', tenantId: 'tenant-B', configuracoes: { metodoAtivo: 'PROXIMIDADE' } });
+
+      await expect(
+        service.applyModel('tenant-A', 'model-b', 'user-1', { role: Role.TENANT_ADMIN, tenantId: 'tenant-A', sub: 'user-1' }),
+      ).rejects.toThrow('Acesso negado a modelo de outro tenant');
+    });
+
+    it('franquia PODE aplicar modelo de REDE (tenantId null — biblioteca pública)', async () => {
+      mockModelRepo.findOne.mockResolvedValue({ id: 'model-rede', tenantId: null, configuracoes: { metodoAtivo: 'PROXIMIDADE' } });
+
+      const result = await service.applyModel('tenant-A', 'model-rede', 'user-1', { role: Role.TENANT_ADMIN, tenantId: 'tenant-A', sub: 'user-1' });
+
+      expect(result.metodoAtivo).toBe('PROXIMIDADE');
+    });
+
+    it('franquia PODE aplicar o próprio modelo', async () => {
+      mockModelRepo.findOne.mockResolvedValue({ id: 'model-a', tenantId: 'tenant-A', configuracoes: { metodoAtivo: 'PROXIMIDADE' } });
+
+      const result = await service.applyModel('tenant-A', 'model-a', 'user-1', { role: Role.TENANT_ADMIN, tenantId: 'tenant-A', sub: 'user-1' });
+
+      expect(result.metodoAtivo).toBe('PROXIMIDADE');
+    });
+
+    it('Matriz (ADMIN_ROLES) pode aplicar modelo de qualquer tenant', async () => {
+      mockModelRepo.findOne.mockResolvedValue({ id: 'model-b', tenantId: 'tenant-B', configuracoes: { metodoAtivo: 'PROXIMIDADE' } });
+
+      const result = await service.applyModel('tenant-B', 'model-b', 'admin-1', { role: Role.MASTER_ADMIN, tenantId: null, sub: 'admin-1' });
+
+      expect(result.metodoAtivo).toBe('PROXIMIDADE');
+    });
+  });
+
+  // Gate Enterprise — Critério 1/9: RBAC real dos 3 toggles "Quem pode
+  // utilizar" de Motorista Específico (antes, puramente decorativos).
+  describe('ESPECIFICO — gate de RBAC em updateMetodos/upsertCategoryRule', () => {
+    it('rejeita TENANT_ADMIN configurar ESPECIFICO quando permiteFranquia=false', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { especifico: { permiteFranquia: false } } });
+
+      await expect(
+        service.updateMetodos('tenant-A', { metodoAtivo: 'ESPECIFICO' } as any, 'u1', Role.TENANT_ADMIN),
+      ).rejects.toThrow('Motorista Específico');
+    });
+
+    it('permite MASTER_ADMIN configurar ESPECIFICO independente de permiteFranquia', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { especifico: { permiteFranquia: false, permiteMatriz: true } } });
+
+      await expect(
+        service.updateMetodos(null, { metodoAtivo: 'ESPECIFICO' } as any, 'u1', Role.MASTER_ADMIN),
+      ).resolves.toBeDefined();
+    });
+
+    it('rejeita upsertCategoryRule com metodo=ESPECIFICO quando o papel não é permitido', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { especifico: { permiteFranquia: false } } });
+
+      await expect(
+        service.upsertCategoryRule('tenant-A', { categoriaId: 'c1', metodo: 'ESPECIFICO', tempoAceiteSeg: 15, raioInicialKm: 3, raioMaximoKm: 10, expansaoAutomatica: true, ativo: true }, 'u1', Role.TENANT_ADMIN),
+      ).rejects.toThrow('Motorista Específico');
+    });
+  });
+
+  // Gate Enterprise — portões de segurança não desativáveis (redundantes com
+  // status ATIVO da plataforma inteira).
+  describe('updateExcecoes — portões travados', () => {
+    it('força exigeAprovado/semBloqueiosAdministrativos/semSuspensaoOperacional pra true mesmo se o payload tentar desligar', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', excecoes: {} });
+
+      const resultado = await service.updateExcecoes('tenant-A', {
+        exigeAprovado: false, semBloqueiosAdministrativos: false, semSuspensaoOperacional: false,
+      } as any, 'u1');
+
+      expect(resultado.exigeAprovado).toBe(true);
+      expect(resultado.semBloqueiosAdministrativos).toBe(true);
+      expect(resultado.semSuspensaoOperacional).toBe(true);
+    });
+
+    it('getExcecoes também nunca devolve esses 3 campos como false, mesmo se alguém escreveu direto no banco', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', excecoes: { exigeAprovado: false } });
+
+      const resultado = await service.getExcecoes('tenant-A');
+
+      expect(resultado.exigeAprovado).toBe(true);
+    });
+  });
+
+  // Gate Final Enterprise (2ª passagem) — higienização de chaves de config
+  // legadas removidas do produto (categoriasAplicaveis por método, sub-objeto
+  // `inteligente`, toggles pararAoAtingirMaximo/ignorarIndisponiveis do raio).
+  // Sem isso, um GET devolvendo a chave legada faria o PATCH seguinte (que
+  // reenvia o objeto do GET) tomar 400 no ValidationPipe `forbidNonWhitelisted`.
+  describe('higienização de config legada (Gate Final Enterprise)', () => {
+    it('getMetodos nunca devolve categoriasAplicaveis nem o sub-objeto inteligente, mesmo persistidos', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({
+        id: 'settings-1',
+        metodos: {
+          metodoAtivo: 'PROXIMIDADE',
+          ofertaAberta: { ativo: true, maxMotoristas: 8, categoriasAplicaveis: { tipo: 'ESPECIFICAS', categoriaIds: ['x'] } },
+          proximidade: { raioInicialKm: 4, categoriasAplicaveis: { tipo: 'TODAS', categoriaIds: [] } },
+          inteligente: { categoriasAplicaveis: { tipo: 'TODAS', categoriaIds: [] } },
+        },
+      });
+
+      const r = await service.getMetodos('tenant-A');
+
+      expect(r.metodoAtivo).toBe('PROXIMIDADE');
+      expect(r.ofertaAberta).not.toHaveProperty('categoriasAplicaveis');
+      expect(r.ofertaAberta.maxMotoristas).toBe(8);
+      expect(r.proximidade).not.toHaveProperty('categoriasAplicaveis');
+      expect(r.proximidade.raioInicialKm).toBe(4);
+      expect(r).not.toHaveProperty('inteligente');
+    });
+
+    it('getRaio nunca devolve pararAoAtingirMaximo/ignorarIndisponiveis, mesmo persistidos', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({
+        id: 'settings-1',
+        raio: { raioInicialKm: 2, raioMaximoKm: 12, expandirAteEncontrar: false, pararAoAtingirMaximo: false, ignorarIndisponiveis: false },
+      });
+
+      const r = await service.getRaio('tenant-A');
+
+      expect(r).not.toHaveProperty('pararAoAtingirMaximo');
+      expect(r).not.toHaveProperty('ignorarIndisponiveis');
+      expect(r.raioInicialKm).toBe(2);
+      expect(r.raioMaximoKm).toBe(12);
+      expect(r.expandirAteEncontrar).toBe(false); // `pick` preserva `false` explícito
     });
   });
 });

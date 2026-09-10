@@ -198,6 +198,21 @@ export class Corrida {
   @Column({ name: 'motoristas_convocados', type: 'jsonb', nullable: true })
   motoristasConvocados: string[] | null;
 
+  // Gate Enterprise Central de Despacho — estado da expansão progressiva de
+  // raio (DispatchFollowUpService). raioAtualKm começa no raioInicialKm
+  // efetivo (cascata Categoria→Tenant→Rede) e cresce por incrementoKm a cada
+  // tempoEntreExpansoesSeg até raioMaximoKm; motoristasRecusaram é a lista de
+  // quem recusou EXPLICITAMENTE esta corrida (ver recusar()) — nunca
+  // reconvocado numa onda seguinte quando reencaminharRecusadas=false.
+  @Column({ name: 'raio_atual_km', type: 'decimal', precision: 6, scale: 2, nullable: true, transformer: decimalTransformer })
+  raioAtualKm: number | null;
+
+  @Column({ name: 'motoristas_recusaram', type: 'jsonb', nullable: true })
+  motoristasRecusaram: string[] | null;
+
+  @Column({ name: 'dispatch_wave', type: 'int', default: 0 })
+  dispatchWave: number;
+
   // Serviços Personalizados solicitados pelo passageiro (Split 2 — Card de
   // Oferta de Corrida). Aponta para o mesmo catálogo real já usado no
   // autocadastro do motorista (CustomService/custom_services, ver

@@ -229,6 +229,82 @@ export class MetricsService {
   setDynamicFareReconciliationOk(ok: boolean): void { this.dynamicFareFinancialReconciliationOk.set(ok ? 1 : 0); }
   setAuditLogUnsealed(n: number): void { this.auditLogUnsealed.set(n); }
 
+  // ── Gate Cercas Geográficas — Critério 6/12 (regras operacionais + observabilidade) ──
+  readonly geofenceRuleEvalDuration = new Histogram({
+    name: 'geofence_rule_evaluation_duration_seconds',
+    help: 'Duração da avaliação das regras operacionais de cerca (embarque/desembarque/início/fim de corrida)',
+    buckets: [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1],
+    registers: [this.registry],
+  });
+  readonly geofenceRulesLoaded = new Histogram({
+    name: 'geofence_rules_loaded',
+    help: 'Cercas ATIVAS carregadas por avaliação (tenant + rede)',
+    buckets: [0, 1, 2, 5, 10, 25, 50, 100, 250, 1000],
+    registers: [this.registry],
+  });
+  readonly geofenceActionBlockedTotal = new Counter({
+    name: 'geofence_action_blocked_total',
+    help: 'Ações de corrida bloqueadas por regra de cerca geográfica, por ação',
+    labelNames: ['acao'] as const,
+    registers: [this.registry],
+  });
+  readonly geofenceCacheOpsTotal = new Counter({
+    name: 'geofence_cache_ops_total',
+    help: 'Operações no cache curto de cercas do motor de regras operacionais, por resultado',
+    labelNames: ['op'] as const,
+    registers: [this.registry],
+  });
+  readonly geofenceMutationsTotal = new Counter({
+    name: 'geofence_mutations_total',
+    help: 'Mutações de cerca geográfica registradas na trilha de auditoria, por ação',
+    labelNames: ['action'] as const,
+    registers: [this.registry],
+  });
+  readonly geofenceHashChainOk = new Gauge({
+    name: 'geofence_hash_chain_ok',
+    help: '1 = cadeia de hash de audit_logs íntegra na última verificação (health-check de Cercas Geográficas)',
+    registers: [this.registry],
+  });
+
+  startGeofenceRuleEval(): () => void { return this.geofenceRuleEvalDuration.startTimer(); }
+  observeGeofenceRulesLoaded(n: number): void { this.geofenceRulesLoaded.observe(n); }
+  incGeofenceActionBlocked(acao: string): void { this.geofenceActionBlockedTotal.inc({ acao }); }
+  incGeofenceCacheOp(op: 'hit' | 'miss' | 'bus-in' | 'bus-out'): void { this.geofenceCacheOpsTotal.inc({ op }); }
+  incGeofenceMutation(action: string): void { this.geofenceMutationsTotal.inc({ action }); }
+  setGeofenceHashChainOk(ok: boolean): void { this.geofenceHashChainOk.set(ok ? 1 : 0); }
+
+  // ── Gate Enterprise Central de Despacho — Critério 12 (observabilidade) ──
+  // Antes desta implementação o motor de despacho não emitia NENHUMA métrica
+  // própria — só era possível inferir o comportamento pelos logs de texto.
+  readonly dispatchResolveDuration = new Histogram({
+    name: 'dispatch_resolve_duration_seconds',
+    help: 'Duração de uma chamada ao motor de despacho (DispatchService.resolve)',
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2],
+    registers: [this.registry],
+  });
+  readonly dispatchConvocadosCount = new Histogram({
+    name: 'dispatch_convocados_count',
+    help: 'Quantidade de motoristas convocados por chamada ao motor de despacho',
+    buckets: [0, 1, 2, 3, 5, 10, 20, 50],
+    registers: [this.registry],
+  });
+  readonly dispatchWaveExpandedTotal = new Counter({
+    name: 'dispatch_wave_expanded_total',
+    help: 'Ondas de expansão progressiva de raio aplicadas pelo job de acompanhamento, por método efetivo',
+    labelNames: ['metodo'] as const,
+    registers: [this.registry],
+  });
+  readonly dispatchAutoCancelledTotal = new Counter({
+    name: 'dispatch_auto_cancelled_total',
+    help: 'Corridas canceladas automaticamente por expiração da janela de despacho (cancelarAutomaticamenteExpiradas)',
+    registers: [this.registry],
+  });
+
+  startDispatchResolve(): () => void { return this.dispatchResolveDuration.startTimer(); }
+  observeDispatchConvocados(n: number): void { this.dispatchConvocadosCount.observe(n); }
+  incDispatchWaveExpanded(metodo: string): void { this.dispatchWaveExpandedTotal.inc({ metodo }); }
+  incDispatchAutoCancelled(): void { this.dispatchAutoCancelledTotal.inc(); }
+
   constructor() {
     // Métricas padrão de processo Node (heap, event loop lag, GC) — de graça, via prom-client.
     collectDefaultMetrics({ register: this.registry });

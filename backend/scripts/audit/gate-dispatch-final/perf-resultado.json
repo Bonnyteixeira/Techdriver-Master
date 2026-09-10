@@ -1,0 +1,30 @@
+{
+  "tenantId": "8abc92f3-b3dd-43d4-a2ff-54589b84ddec",
+  "motAtivos": 212,
+  "geradoEm": "2026-09-10T13:04:31.034Z",
+  "concorrenciaMax": 100,
+  "resultados": [
+    {
+      "concorrencia": 200,
+      "wall_s": 4.69,
+      "throughput_rps": 42.7,
+      "p50_ms": 2313.4,
+      "p95_ms": 2334.8,
+      "p99_ms": 2336.1,
+      "max_ms": 2337,
+      "convocados_medio": 0,
+      "erros": 0
+    },
+    {
+      "concorrencia": 1000,
+      "wall_s": 22.33,
+      "throughput_rps": 44.8,
+      "p50_ms": 2234.2,
+      "p95_ms": 2515.3,
+      "p99_ms": 2529.2,
+      "max_ms": 2531.6,
+      "convocados_medio": 0,
+      "erros": 0
+    }
+  ]
+}

@@ -1,16 +1,20 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Repository } from 'typeorm';
 import { DispatchSettings } from './entities/dispatch-settings.entity';
 import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
 import { DispatchModel } from './entities/dispatch-model.entity';
+import { UpdateMetodosDto, UpdateRaioDto, UpdateExcecoesDto, UpdateGeraisDto, UpsertCategoryRuleDto, CreateModelDto, UpdateModelDto, METODOS_VALIDOS } from './dto/dispatch.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
 import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
+import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
+import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
 import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { TrackingService } from '../tracking/tracking.service';
 import { haversineKm } from '../common/utils/haversine.util';
+import { MetricsService } from '../observability/metrics.service';
 
 export interface RequestingUser {
   sub?: string;
@@ -18,21 +22,21 @@ export interface RequestingUser {
   tenantId?: string | null;
 }
 
-const aplicabilidadeVazia = () => ({ tipo: 'TODAS', categoriaIds: [] as string[] });
-
+// Gate Final Enterprise (2ª passagem) — `categoriasAplicaveis` por método e
+// o sub-objeto `inteligente` (que só continha esse campo) foram removidos:
+// nada disso jamais foi lido pelo motor (ver mesclarMetodos/resolve).
 const DEFAULT_METODOS = {
   metodoAtivo: 'OFERTA_ABERTA',
-  ofertaAberta: { ativo: true, categoriasAplicaveis: aplicabilidadeVazia(), maxMotoristas: 10, tempoAceiteSeg: 15, expandirAutomaticamente: true, intervaloExpansaoSeg: 10, raioMaximoKm: 10 },
-  proximidade: { categoriasAplicaveis: aplicabilidadeVazia(), raioInicialKm: 2, tempoAceiteSeg: 15, expandirAutomaticamente: true, incrementoRaioKm: 1, raioMaximoKm: 8 },
-  filaRotativa: { categoriasAplicaveis: aplicabilidadeVazia(), criterio: 'MAIS_TEMPO_SEM_CORRIDA' },
-  favorito: { ativo: false, categoriasAplicaveis: aplicabilidadeVazia(), tempoPrioridadeSeg: 30, aposTempoEsgotado: 'OFERTA_ABERTA' },
-  especifico: { categoriasAplicaveis: aplicabilidadeVazia(), permiteCentralAtendimento: true, permiteFranquia: true, permiteMatriz: true },
-  inteligente: { categoriasAplicaveis: aplicabilidadeVazia() },
+  ofertaAberta: { ativo: true, maxMotoristas: 10, tempoAceiteSeg: 15, expandirAutomaticamente: true, intervaloExpansaoSeg: 10, raioMaximoKm: 10 },
+  proximidade: { raioInicialKm: 2, tempoAceiteSeg: 15, expandirAutomaticamente: true, incrementoRaioKm: 1, raioMaximoKm: 8 },
+  filaRotativa: { criterio: 'MAIS_TEMPO_SEM_CORRIDA' },
+  favorito: { ativo: false, tempoPrioridadeSeg: 30, aposTempoEsgotado: 'OFERTA_ABERTA' },
+  especifico: { permiteFranquia: true, permiteMatriz: true },
 };
 
 const DEFAULT_RAIO = {
   raioInicialKm: 3, raioMaximoKm: 10, incrementoKm: 1, tempoEntreExpansoesSeg: 10,
-  expandirAteEncontrar: true, pararAoAtingirMaximo: true, ignorarIndisponiveis: true,
+  expandirAteEncontrar: true,
 };
 
 const DEFAULT_EXCECOES = {
@@ -46,20 +50,38 @@ const DEFAULT_GERAIS = {
   cancelarAutomaticamenteExpiradas: true, reencaminharRecusadas: true, expandirBuscaAutomaticamente: true, registrarHistoricoDistribuicao: true,
 };
 
-// Mescla com os defaults em todos os níveis — protege contra configs salvas antes da
-// introdução de um campo novo (mesma função do mock original).
+// Portões de segurança que NUNCA podem ser desligados via config de despacho
+// — status ATIVO já é a fonte única de "motorista pode operar" da
+// plataforma inteira (ver comentário em MotoristaSatus). Ver updateExcecoes().
+const EXCECOES_TRAVADAS_EM_TRUE = ['exigeAprovado', 'semBloqueiosAdministrativos', 'semSuspensaoOperacional'] as const;
+
+// Mescla com os defaults campo a campo — protege contra configs salvas antes
+// da introdução de um campo novo E higieniza chaves legadas (Gate Final
+// Enterprise): `pick()` só deixa passar as chaves que o motor de fato usa, de
+// forma que uma linha antiga com `categoriasAplicaveis`/`inteligente`
+// persistidos NUNCA é devolvida ao cliente (senão o PATCH seguinte,
+// reenviando o objeto do GET, tomaria 400 no ValidationPipe `forbidNonWhitelisted`).
+function pick<T extends Record<string, any>>(fonte: Record<string, any> | null | undefined, base: T): T {
+  const out: Record<string, any> = {};
+  for (const chave of Object.keys(base)) out[chave] = fonte?.[chave] ?? base[chave];
+  return out as T;
+}
 function mesclarMetodos(salvo: Record<string, any> | null | undefined): Record<string, any> {
   if (!salvo) return DEFAULT_METODOS;
   return {
     metodoAtivo: salvo.metodoAtivo ?? DEFAULT_METODOS.metodoAtivo,
-    ofertaAberta: { ...DEFAULT_METODOS.ofertaAberta, ...salvo.ofertaAberta, categoriasAplicaveis: salvo.ofertaAberta?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    proximidade: { ...DEFAULT_METODOS.proximidade, ...salvo.proximidade, categoriasAplicaveis: salvo.proximidade?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    filaRotativa: { ...DEFAULT_METODOS.filaRotativa, ...salvo.filaRotativa, categoriasAplicaveis: salvo.filaRotativa?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    favorito: { ...DEFAULT_METODOS.favorito, ...salvo.favorito, categoriasAplicaveis: salvo.favorito?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    especifico: { ...DEFAULT_METODOS.especifico, ...salvo.especifico, categoriasAplicaveis: salvo.especifico?.categoriasAplicaveis ?? aplicabilidadeVazia() },
-    inteligente: { ...DEFAULT_METODOS.inteligente, ...salvo.inteligente, categoriasAplicaveis: salvo.inteligente?.categoriasAplicaveis ?? aplicabilidadeVazia() },
+    ofertaAberta: pick(salvo.ofertaAberta, DEFAULT_METODOS.ofertaAberta),
+    proximidade: pick(salvo.proximidade, DEFAULT_METODOS.proximidade),
+    filaRotativa: pick(salvo.filaRotativa, DEFAULT_METODOS.filaRotativa),
+    favorito: pick(salvo.favorito, DEFAULT_METODOS.favorito),
+    especifico: pick(salvo.especifico, DEFAULT_METODOS.especifico),
   };
 }
+
+const METODO_CHAVE: Record<string, string> = {
+  OFERTA_ABERTA: 'ofertaAberta', PROXIMIDADE: 'proximidade', FILA_ROTATIVA: 'filaRotativa',
+  FAVORITO: 'favorito', ESPECIFICO: 'especifico', INTELIGENTE: 'inteligente',
+};
 
 function modelosPadrao(tenantId: string | null): Partial<DispatchModel>[] {
   const base = (nome: string, descricao: string, metodoPrincipal: string, overrides: Record<string, any> = {}): Partial<DispatchModel> => ({
@@ -106,11 +128,44 @@ export interface DispatchResolveParams {
   /** Motoristas do tenant já em outra corrida ativa (calculado pelo chamador — evita
    * o DispatchModule precisar importar CorridasModule e criar um ciclo de módulos). */
   ocupados?: Set<string>;
+  /** Gate Enterprise: motoristas que já RECUSARAM esta corrida explicitamente
+   * (ver CorridasService.recusar) — nunca reconvocados numa onda de expansão
+   * seguinte quando `reencaminharRecusadas=false`. Mesmo motivo de `ocupados`
+   * ser injetado pelo chamador em vez de consultado aqui. */
+  excluirIds?: Set<string>;
+  /** Gate Enterprise (Fila Rotativa — critério MENOS_CORRIDAS_DIA): contagem de
+   * corridas de hoje por motorista, calculada pelo chamador pelo mesmo motivo
+   * de `ocupados`. Motorista ausente do mapa conta como 0. */
+  corridasHojePorMotorista?: Map<string, number>;
+  /** Raio atual da busca, em km — passado pelo job de expansão progressiva
+   * (DispatchFollowUp). Quando ausente, `resolve()` usa o raioInicialKm
+   * efetivo da cascata Categoria→Tenant→Rede (primeira onda). */
+  raioAtualKm?: number;
 }
 
 export interface DispatchResolveResult {
+  /** Método configurado pela cascata (o que aparece na tela/auditoria). */
   metodo: string;
+  /** Algoritmo REALMENTE usado pra escolher os convocados desta chamada —
+   * só diverge de `metodo` pros dois casos sem modelagem de dado suficiente
+   * (FAVORITO sem motorista-preferido-do-passageiro em nenhuma entidade do
+   * produto, ESPECIFICO sem motorista-solicitado na Corrida): nesses casos
+   * cai imediatamente pro algoritmo real configurado como fallback, nunca
+   * finge uma espera/priorização que não existe. */
+  algoritmoAplicado: string;
   convocados: string[];
+}
+
+export interface EffectiveDispatchConfig {
+  metodo: string;
+  tempoAceiteSeg: number;
+  raioInicialKm: number;
+  raioMaximoKm: number;
+  incrementoKm: number;
+  tempoEntreExpansoesSeg: number;
+  expandirAutomatico: boolean;
+  criterioFilaRotativa: string;
+  origemCascata: 'CATEGORIA' | 'TENANT' | 'REDE';
 }
 
 @Injectable()
@@ -124,39 +179,170 @@ export class DispatchService {
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
     @InjectRepository(Veiculo) private readonly veiculoRepo: Repository<Veiculo>,
     @InjectRepository(DriverServiceOption) private readonly driverServiceOptionRepo: Repository<DriverServiceOption>,
+    @InjectRepository(DriverDocumentType) private readonly driverDocumentTypeRepo: Repository<DriverDocumentType>,
+    @InjectRepository(DriverDocument) private readonly driverDocumentRepo: Repository<DriverDocument>,
     private readonly auditLogsService: AuditLogsService,
     private readonly trackingService: TrackingService,
+    private readonly metricsService: MetricsService,
   ) {}
 
-  // ─── Matching real (P3 — hardening) ─────────────────────────────────────
-  // Antes desta implementação, `metodos`/`raio`/`excecoes`/modelos existiam só
-  // como configuração — nada no fluxo de criação de uma corrida real consultava
-  // isso. `resolve()` é o motor de fato: busca motoristas elegíveis (status
-  // ATIVO + ping recente via TrackingService + sem bloqueio administrativo +
-  // não ocupados em outra corrida), aplica o método configurado pro tenant
-  // (ou pela regra da categoria, se houver) e devolve quem foi convocado —
-  // 1 motorista pros métodos determinísticos (Proximidade/Rodízio/Prioridade/
-  // Específico), N motoristas pra Oferta Aberta/Leilão (o primeiro que aceitar
-  // via `CorridasService.aceitar()` — agora com trava de concorrência real,
-  // ver esse método — leva a corrida).
+  // ─── Cascata efetiva (Gate Enterprise — Critério 2/3) ──────────────────
+  // Categoria → Tenant (método específico + Raio de Atendimento) → Rede
+  // (Configurações Gerais). Fonte ÚNICA usada tanto por resolve() (quem é
+  // convocado) quanto por CorridasService.janelaAceiteSeg (quando a oferta
+  // expira) — antes desta função existir, o tempo de aceite da oferta
+  // SEMPRE usava só `gerais.tempoPadraoAceiteSeg`, ignorando por completo o
+  // `tempoAceiteSeg` da categoria e do método ativo (ambos editáveis nas
+  // telas Regras por Categoria / Métodos de Distribuição, nenhum dos dois
+  // jamais lido em runtime). "Configurações Gerais" e "Raio de Atendimento"
+  // têm campos redundantes (raio inicial/máximo padrão, tempo entre
+  // expansões) — em vez de um dos dois ficar morto por precedência simples,
+  // os dois compõem por MIN: Gerais funciona como TETO de rede que a tela
+  // dedicada de Raio só pode apertar, nunca afrouxar.
+  async resolveEffectiveDispatchConfig(tenantId: string | null, categoriaId?: string | null): Promise<EffectiveDispatchConfig> {
+    const [metodos, raio, gerais] = await Promise.all([this.getMetodos(tenantId), this.getRaio(tenantId), this.getGerais(tenantId)]);
+
+    let metodo = String(metodos.metodoAtivo ?? 'OFERTA_ABERTA');
+    const metodoChave = METODO_CHAVE[metodo] ?? 'ofertaAberta';
+    const metodoCfg: Record<string, any> = (metodos as any)[metodoChave] ?? {};
+
+    let tempoAceiteSeg = Number(gerais.tempoPadraoAceiteSeg ?? 15);
+    let raioInicialKm = Math.min(Number(raio.raioInicialKm ?? 3), Number(gerais.raioInicialPadraoKm ?? 3));
+    let raioMaximoKm = Math.min(Number(raio.raioMaximoKm ?? 10), Number(gerais.raioMaximoPadraoKm ?? 10));
+    let incrementoKm = Number(raio.incrementoKm ?? 1);
+    let tempoEntreExpansoesSeg = Math.min(Number(raio.tempoEntreExpansoesSeg ?? 10), Number(gerais.tempoEntreExpansoesSeg ?? 10));
+    let expandirAutomatico = gerais.expansaoAutomatica !== false && gerais.expandirBuscaAutomaticamente !== false && raio.expandirAteEncontrar !== false;
+    const criterioFilaRotativa = String(metodos.filaRotativa?.criterio ?? 'MAIS_TEMPO_SEM_CORRIDA');
+
+    // Camada método-específico (tenant): cada método tem seus próprios
+    // campos reais na tela de Métodos de Distribuição.
+    if (metodoChave === 'ofertaAberta') {
+      tempoAceiteSeg = Number(metodoCfg.tempoAceiteSeg ?? tempoAceiteSeg);
+      raioMaximoKm = Math.min(raioMaximoKm, Number(metodoCfg.raioMaximoKm ?? raioMaximoKm));
+      tempoEntreExpansoesSeg = Number(metodoCfg.intervaloExpansaoSeg ?? tempoEntreExpansoesSeg);
+      expandirAutomatico = expandirAutomatico && metodoCfg.expandirAutomaticamente !== false;
+    } else if (metodoChave === 'proximidade') {
+      tempoAceiteSeg = Number(metodoCfg.tempoAceiteSeg ?? tempoAceiteSeg);
+      raioInicialKm = Number(metodoCfg.raioInicialKm ?? raioInicialKm);
+      raioMaximoKm = Math.min(raioMaximoKm, Number(metodoCfg.raioMaximoKm ?? raioMaximoKm));
+      incrementoKm = Number(metodoCfg.incrementoRaioKm ?? incrementoKm);
+      expandirAutomatico = expandirAutomatico && metodoCfg.expandirAutomaticamente !== false;
+    } else if (metodoChave === 'favorito') {
+      tempoAceiteSeg = Number(metodoCfg.tempoPrioridadeSeg ?? tempoAceiteSeg);
+    }
+
+    // Camada categoria (mais específica): DispatchCategoryRule, só quando
+    // ATIVA — sobrepõe método/tempo/raio/expansão do tenant inteiro.
+    let origemCascata: 'CATEGORIA' | 'TENANT' | 'REDE' = tenantId ? 'TENANT' : 'REDE';
+    if (categoriaId) {
+      const regra = await this.ruleRepo.findOne({ where: { tenantId: tenantId === null ? IsNull() : tenantId, categoriaId, ativo: true } });
+      if (regra) {
+        metodo = regra.metodo;
+        tempoAceiteSeg = Number(regra.tempoAceiteSeg);
+        raioInicialKm = Number(regra.raioInicialKm);
+        raioMaximoKm = Number(regra.raioMaximoKm);
+        expandirAutomatico = expandirAutomatico && regra.expansaoAutomatica !== false;
+        origemCascata = 'CATEGORIA';
+      }
+    }
+
+    return { metodo, tempoAceiteSeg, raioInicialKm, raioMaximoKm, incrementoKm, tempoEntreExpansoesSeg, expandirAutomatico, criterioFilaRotativa, origemCascata };
+  }
+
+  // ─── Escolha do algoritmo dentro de um conjunto já elegível ────────────
+  private compararDistancia(a: { distanciaKm: number | null }, b: { distanciaKm: number | null }): number {
+    const da = a.distanciaKm ?? Number.POSITIVE_INFINITY;
+    const db = b.distanciaKm ?? Number.POSITIVE_INFINITY;
+    return da - db;
+  }
+
+  private escolherCandidatos(
+    algoritmo: string,
+    elegiveis: { motorista: Motorista; distanciaKm: number | null }[],
+    metodos: Record<string, any>,
+    params: DispatchResolveParams,
+  ): string[] {
+    switch (algoritmo) {
+      case 'FILA_ROTATIVA': {
+        const criterio = String(metodos.filaRotativa?.criterio ?? 'MAIS_TEMPO_SEM_CORRIDA');
+        let escolhido: { motorista: Motorista; distanciaKm: number | null };
+        if (criterio === 'MENOS_CORRIDAS_DIA') {
+          const contagem = params.corridasHojePorMotorista ?? new Map<string, number>();
+          escolhido = [...elegiveis].sort((a, b) => (contagem.get(a.motorista.id) ?? 0) - (contagem.get(b.motorista.id) ?? 0))[0];
+        } else if (criterio === 'ORDEM_ENTRADA') {
+          escolhido = [...elegiveis].sort((a, b) => new Date(a.motorista.createdAt).getTime() - new Date(b.motorista.createdAt).getTime())[0];
+        } else if (criterio === 'ALEATORIO') {
+          escolhido = elegiveis[Math.floor(Math.random() * elegiveis.length)];
+        } else {
+          // MAIS_TEMPO_SEM_CORRIDA (default): prioriza quem está há mais tempo sem corrida (ou nunca rodou).
+          escolhido = [...elegiveis].sort((a, b) => {
+            const aTime = a.motorista.lastRideAt ? new Date(a.motorista.lastRideAt).getTime() : 0;
+            const bTime = b.motorista.lastRideAt ? new Date(b.motorista.lastRideAt).getTime() : 0;
+            return aTime - bTime;
+          })[0];
+        }
+        return [escolhido.motorista.id];
+      }
+      case 'INTELIGENTE': {
+        // Híbrido: normaliza distância e avaliação numa pontuação combinada.
+        const maxDist = Math.max(...elegiveis.map((c) => c.distanciaKm ?? 0), 1);
+        const ordenados = [...elegiveis].sort((a, b) => {
+          const scoreA = (1 - (a.distanciaKm ?? maxDist) / maxDist) * 0.6 + (Number(a.motorista.rating) / 5) * 0.4;
+          const scoreB = (1 - (b.distanciaKm ?? maxDist) / maxDist) * 0.6 + (Number(b.motorista.rating) / 5) * 0.4;
+          return scoreB - scoreA;
+        });
+        return [ordenados[0].motorista.id];
+      }
+      case 'OFERTA_ABERTA': {
+        // Leilão/oferta aberta: convoca os N mais próximos simultaneamente —
+        // a corrida pertence a quem aceitar primeiro (ver aceitar(), com trava
+        // de concorrência real).
+        const max = Number(metodos.ofertaAberta?.maxMotoristas ?? 10);
+        const ordenados = [...elegiveis].sort((a, b) => this.compararDistancia(a, b)).slice(0, max);
+        return ordenados.map((c) => c.motorista.id);
+      }
+      case 'PROXIMIDADE':
+      default: {
+        const ordenados = [...elegiveis].sort((a, b) => this.compararDistancia(a, b));
+        return ordenados.length ? [ordenados[0].motorista.id] : [];
+      }
+    }
+  }
+
+  // ─── Matching real (Gate Enterprise) ────────────────────────────────────
+  // `resolve()` é o motor de fato: busca motoristas elegíveis (status ATIVO +
+  // ping recente via TrackingService, salvo exigeOnline=false + sem bloqueio
+  // administrativo + não ocupados em outra corrida + as 7 exceções
+  // operacionais REALMENTE aplicadas, não só declaradas), aplica o método
+  // efetivo pra cascata Categoria→Tenant→Rede e devolve quem foi convocado.
   // Honestidade: sem app mobile ainda enviando ping real (ver doc/ROADMAP.md),
   // `getDriverPositions` sempre devolve lista vazia hoje — o motor está pronto
   // e é chamado de verdade a cada corrida, mas não "inventa" motorista online
-  // que não existe. `ESPECIFICO`/`FAVORITO` não têm modelagem de motorista
-  // preferido por passageiro ainda — caem no fallback de proximidade,
-  // documentado abaixo, em vez de fingir uma escolha que não existe.
+  // que não existe. FAVORITO/ESPECIFICO não têm modelagem de motorista
+  // preferido/solicitado em NENHUMA entidade do produto — em vez de fabricar
+  // uma substituta (a versão anterior deste método rotulava um "sort por
+  // avaliação" de FAVORITO, o que é simplesmente falso), caem IMEDIATAMENTE
+  // no algoritmo real configurado como fallback (ver `algoritmoAplicado` no
+  // retorno).
   async resolve(params: DispatchResolveParams): Promise<DispatchResolveResult> {
-    const [metodos, raio, excecoes] = await Promise.all([
-      this.getMetodos(params.tenantId),
-      this.getRaio(params.tenantId),
-      this.getExcecoes(params.tenantId),
-    ]);
-
-    let metodo = String(metodos.metodoAtivo ?? 'OFERTA_ABERTA');
-    if (params.categoriaId) {
-      const regra = await this.ruleRepo.findOne({ where: { tenantId: params.tenantId, categoriaId: params.categoriaId, ativo: true } });
-      if (regra) metodo = regra.metodo;
+    const pararTimer = this.metricsService.startDispatchResolve();
+    try {
+      const resultado = await this.resolveSemMetricas(params);
+      this.metricsService.observeDispatchConvocados(resultado.convocados.length);
+      return resultado;
+    } finally {
+      pararTimer();
     }
+  }
+
+  private async resolveSemMetricas(params: DispatchResolveParams): Promise<DispatchResolveResult> {
+    const cfg = await this.resolveEffectiveDispatchConfig(params.tenantId, params.categoriaId);
+    const [excecoes, metodos] = await Promise.all([this.getExcecoes(params.tenantId), this.getMetodos(params.tenantId)]);
+    const metodo = cfg.metodo;
+    // Nunca deixa um raioAtualKm explícito (job de expansão) ultrapassar o
+    // teto efetivo da cascata — defesa em profundidade, mesmo o job já
+    // respeitando raioMaximoKm ao calcular a próxima onda.
+    const raioAtual = Math.min(params.raioAtualKm ?? cfg.raioInicialKm, cfg.raioMaximoKm);
 
     const online = await this.trackingService.getDriverPositions(
       { role: Role.MASTER_ADMIN, tenantId: undefined },
@@ -165,15 +351,24 @@ export class DispatchService {
     const posicaoPorMotorista = new Map(
       online.filter((o) => o.onlineSinceMinutes !== null).map((o) => [o.driverId, o]),
     );
-    if (posicaoPorMotorista.size === 0) {
+
+    const exigeOnline = excecoes.exigeOnline !== false;
+    if (exigeOnline && posicaoPorMotorista.size === 0) {
       this.logger.log(`Dispatch tenant=${params.tenantId}: nenhum motorista com ping recente — sem candidato pra convocar (método ${metodo}).`);
-      return { metodo, convocados: [] };
+      return { metodo, algoritmoAplicado: metodo, convocados: [] };
     }
 
-    const candidatosRepo = await this.motoristaRepo.find({
-      where: { id: In([...posicaoPorMotorista.keys()]), tenantId: params.tenantId, status: In(STATUS_APTOS) },
-    });
+    // exigeOnline=false: não exige ping recente pra ENTRAR na lista (ainda
+    // assim só ATIVO/aprovado/sem bloqueio) — motoristas sem posição
+    // conhecida ficam sem distância calculável (tratados como "dentro do
+    // raio" — ver distanciaKm null abaixo — e no fim da ordenação por
+    // proximidade, nunca excluídos só por falta de GPS).
+    const candidatosRepo = exigeOnline
+      ? await this.motoristaRepo.find({ where: { id: In([...posicaoPorMotorista.keys()]), tenantId: params.tenantId, status: In(STATUS_APTOS) } })
+      : await this.motoristaRepo.find({ where: { tenantId: params.tenantId, status: In(STATUS_APTOS) } });
+
     const ocupados = params.ocupados ?? new Set<string>();
+    const excluidos = params.excluirIds ?? new Set<string>();
     const candidatosIds = candidatosRepo.map((m) => m.id);
 
     // Split 2 — Card de Oferta de Corrida: matchDriverCategories()/
@@ -181,6 +376,7 @@ export class DispatchService {
     // Set por motorista — categoria vem do veículo ATIVO vinculado
     // (Veiculo.serviceCategoryId, mesma coluna preenchida no autocadastro),
     // serviços vêm dos vínculos reais já homologados (driver_service_options).
+    // O mesmo lote de veículos ATIVOS também resolve `exigeVeiculoAprovado`.
     const [veiculosAtivos, servicosVinculados] = candidatosIds.length > 0
       ? await Promise.all([
         this.veiculoRepo.find({ where: { motoristaId: In(candidatosIds), status: VeiculoStatus.ATIVO } }),
@@ -188,94 +384,99 @@ export class DispatchService {
       ])
       : [[], []];
     const categoriasPorMotorista = new Map<string, Set<string>>();
+    const veiculoAtivoPorMotorista = new Set<string>();
     for (const v of veiculosAtivos) {
+      veiculoAtivoPorMotorista.add(v.motoristaId);
       if (!v.serviceCategoryId) continue;
       if (!categoriasPorMotorista.has(v.motoristaId)) categoriasPorMotorista.set(v.motoristaId, new Set());
       categoriasPorMotorista.get(v.motoristaId)!.add(v.serviceCategoryId);
     }
-
-    // M-17: quando a exceção `exigeCnhValida` está ligada (default), motorista
-    // com CNH vencida sai da fila — antes esse flag era só declarativo, sem
-    // efeito. O porteiro de aprovação (M-07) já garante que um ATIVO tem CNH
-    // no momento da aprovação; aqui cobrimos o vencimento posterior.
-    // M-18: `matchDriverCategories` devolve true pra corrida SEM categoria — é
-    // comportamento oficial documentado ("ausência de exigência nunca filtra
-    // ninguém"); rides reais do app sempre têm categoria (a homologação exige
-    // ≥1 categoria ativa). Ver teste dedicado. NÃO é bug do módulo Categorias.
-    const exigeCnhValida = excecoes.exigeCnhValida !== false;
-    const agora = new Date();
-    const elegiveisPorCadastro = new Set(
-      candidatosRepo
-        .filter((m) => !exigeCnhValida || !m.cnhExpiry || new Date(m.cnhExpiry) >= agora)
-        .map((m) => m.id),
-    );
     const servicosPorMotorista = new Map<string, Set<string>>();
     for (const s of servicosVinculados) {
       if (!servicosPorMotorista.has(s.driverId)) servicosPorMotorista.set(s.driverId, new Set());
       servicosPorMotorista.get(s.driverId)!.add(s.serviceOptionId);
     }
 
+    // Exceções Operacionais — Gate Enterprise: as 4 abaixo eram só
+    // persistidas, nunca lidas por nenhum fluxo. `exigeCnhValida` já tinha
+    // sido corrigido num pass anterior (M-17). `exigeAprovado`/
+    // `semBloqueiosAdministrativos`/`semSuspensaoOperacional` continuam
+    // redundantes com — não uma lacuna de — `status IN (ATIVO)` (travadas em
+    // `true` em updateExcecoes(), ver lá o porquê). `permiteCorridaDurantePausa`
+    // segue sem efeito: não existe estado de "pausa programada" em nenhuma
+    // entidade do produto (ver comentário em UpdateExcecoesDto).
+    //
+    // `exigeVeiculoAprovado`: NÃO é redundante com ATIVO apesar de
+    // `assertDriverEligibility` (MotoristasService) já exigir ≥1 veículo
+    // ATIVO pra promover o cadastro — o veículo pode ser desativado DEPOIS
+    // (CRLV/seguro/vistoria vencidos) sem que o motorista deixe de ser ATIVO;
+    // esta exceção cobre esse drift pós-aprovação (mesmo motivo de M-17 pra
+    // CNH). `exigeDocumentacaoValida`: a mesma lógica se aplica — mas ao
+    // documento (não ao veículo): `assertDriverEligibility` só garante os
+    // documentos obrigatórios do tenant (`driver_document_types`) estarem
+    // APROVADOS no momento em que o motorista virou ATIVO; quem controla
+    // vencimento (`controlarVencimento`) pode ter um documento aprovado que
+    // VENCEU depois (ex.: CRLV/seguro anual) sem reprovação automática
+    // nenhuma. `exigeDocumentacaoValida` aqui cobre exatamente esse gap —
+    // não reduplica a checagem de "documento nunca enviado/aprovado" (essa já
+    // é impossível pra um ATIVO real).
+    const exigeCnhValida = excecoes.exigeCnhValida !== false;
+    const exigeVeiculoAprovado = excecoes.exigeVeiculoAprovado !== false;
+    const exigeDocumentacaoValida = excecoes.exigeDocumentacaoValida !== false;
+    const permiteSemFoto = excecoes.permiteCorridaSemFotoAprovada === true;
+    const agora = new Date();
+
+    const comDocumentoVencido = new Set<string>();
+    if (exigeDocumentacaoValida && candidatosIds.length > 0) {
+      const tiposComVencimento = await this.driverDocumentTypeRepo.find({
+        where: { tenantId: params.tenantId, ativo: true, obrigatorio: true, controlarVencimento: true },
+      });
+      if (tiposComVencimento.length > 0) {
+        const docsAprovados = await this.driverDocumentRepo.find({
+          where: { motoristaId: In(candidatosIds), tipoDocumentoId: In(tiposComVencimento.map((t) => t.id)), status: DriverDocumentStatus.APROVADO },
+        });
+        for (const d of docsAprovados) {
+          if (d.validade && new Date(d.validade) < agora) comDocumentoVencido.add(d.motoristaId);
+        }
+      }
+    }
+
     const elegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
-      .filter((m) => elegiveisPorCadastro.has(m.id))
+      .filter((m) => !excluidos.has(m.id))
+      .filter((m) => !exigeCnhValida || !m.cnhExpiry || new Date(m.cnhExpiry) >= agora)
+      .filter((m) => !exigeVeiculoAprovado || veiculoAtivoPorMotorista.has(m.id))
+      .filter((m) => !comDocumentoVencido.has(m.id))
+      .filter((m) => permiteSemFoto || !!m.profilePhotoUrl)
       .filter((m) => matchDriverCategories(categoriasPorMotorista.get(m.id) ?? new Set(), params.categoriaId))
       .filter((m) => matchDriverServices(servicosPorMotorista.get(m.id) ?? new Set(), params.serviceOptionIds))
       .map((m) => {
-        const pos = posicaoPorMotorista.get(m.id)!;
-        const distanciaKm =
-          params.origemLat != null && params.origemLng != null
+        const pos = posicaoPorMotorista.get(m.id);
+        const distanciaKm = pos
+          ? (params.origemLat != null && params.origemLng != null
             ? haversineKm(Number(params.origemLat), Number(params.origemLng), Number(pos.lat), Number(pos.lng))
-            : 0;
+            : 0)
+          : null;
         return { motorista: m, distanciaKm };
       })
-      .filter((c) => c.distanciaKm <= Number(raio.raioMaximoKm ?? 10));
+      .filter((c) => c.distanciaKm === null || c.distanciaKm <= raioAtual);
 
-    if (elegiveis.length === 0) return { metodo, convocados: [] };
+    if (elegiveis.length === 0) return { metodo, algoritmoAplicado: metodo, convocados: [] };
 
-    switch (metodo) {
-      case 'FILA_ROTATIVA': {
-        // Rodízio: prioriza quem está há mais tempo sem corrida (ou nunca rodou).
-        const ordenados = [...elegiveis].sort((a, b) => {
-          const aTime = a.motorista.lastRideAt ? new Date(a.motorista.lastRideAt).getTime() : 0;
-          const bTime = b.motorista.lastRideAt ? new Date(b.motorista.lastRideAt).getTime() : 0;
-          return aTime - bTime;
-        });
-        return { metodo, convocados: [ordenados[0].motorista.id] };
-      }
-      case 'FAVORITO': {
-        // Prioridade: sem motorista preferido modelado ainda, usa a melhor avaliação.
-        const ordenados = [...elegiveis].sort((a, b) => Number(b.motorista.rating) - Number(a.motorista.rating));
-        return { metodo, convocados: [ordenados[0].motorista.id] };
-      }
-      case 'ESPECIFICO': {
-        // Sem vínculo de "motorista específico solicitado" na Corrida ainda —
-        // fallback honesto pro mais próximo, documentado acima.
-        const ordenados = [...elegiveis].sort((a, b) => a.distanciaKm - b.distanciaKm);
-        return { metodo, convocados: [ordenados[0].motorista.id] };
-      }
-      case 'INTELIGENTE': {
-        // Híbrido: normaliza distância e avaliação numa pontuação combinada.
-        const maxDist = Math.max(...elegiveis.map((c) => c.distanciaKm), 1);
-        const ordenados = [...elegiveis].sort((a, b) => {
-          const scoreA = (1 - a.distanciaKm / maxDist) * 0.6 + (Number(a.motorista.rating) / 5) * 0.4;
-          const scoreB = (1 - b.distanciaKm / maxDist) * 0.6 + (Number(b.motorista.rating) / 5) * 0.4;
-          return scoreB - scoreA;
-        });
-        return { metodo, convocados: [ordenados[0].motorista.id] };
-      }
-      case 'OFERTA_ABERTA': {
-        // Leilão/oferta aberta: convoca os N mais próximos simultaneamente —
-        // a corrida pertence a quem aceitar primeiro (ver aceitar(), com trava
-        // de concorrência real).
-        const max = Number(metodos.ofertaAberta?.maxMotoristas ?? 10);
-        const ordenados = [...elegiveis].sort((a, b) => a.distanciaKm - b.distanciaKm).slice(0, max);
-        return { metodo, convocados: ordenados.map((c) => c.motorista.id) };
-      }
-      case 'PROXIMIDADE':
-      default: {
-        const ordenados = [...elegiveis].sort((a, b) => a.distanciaKm - b.distanciaKm);
-        return { metodo, convocados: [ordenados[0].motorista.id] };
-      }
+    let algoritmoAplicado = metodo;
+    if (metodo === 'FAVORITO') {
+      algoritmoAplicado = String(metodos.favorito?.aposTempoEsgotado ?? 'OFERTA_ABERTA');
+    } else if (metodo === 'ESPECIFICO') {
+      // Sem vínculo de "motorista específico solicitado" em nenhuma Corrida
+      // hoje (a atribuição manual real é feita por fora, via aceitar() —
+      // Matriz sempre pode, Franquia quando `especifico.permiteFranquia`,
+      // ver updateMetodos()/upsertCategoryRule()) — resolve() não pode
+      // convocar quem não foi pedido; cai pro comportamento mais
+      // conservador (Proximidade) em vez de fingir uma escolha "específica".
+      algoritmoAplicado = 'PROXIMIDADE';
     }
+
+    const convocados = this.escolherCandidatos(algoritmoAplicado, elegiveis, metodos, params);
+    return { metodo, algoritmoAplicado, convocados };
   }
 
   private audit(tenantId: string | null, userId: string | undefined, action: string, resourceId: string) {
@@ -288,6 +489,33 @@ export class DispatchService {
     return this.settingsRepo.save(this.settingsRepo.create({ tenantId, metodos: null, raio: null, excecoes: null, gerais: null }));
   }
 
+  // Quem pode acionar o método ESPECIFICO (tenta setá-lo como metodoAtivo do
+  // tenant OU como método de uma regra de categoria) — gate real dos 2
+  // toggles "Quem pode utilizar" da tela Métodos de Distribuição (Franquia/
+  // Matriz). Gate Final Enterprise (2ª passagem): removido o 3º toggle
+  // `permiteCentralAtendimento` que existia aqui antes — causa raiz não era
+  // só "SUPPORT_ADMIN sem rota", era que esta função nunca teve um branch
+  // pra essa role em primeiro lugar (mesmo se DISPATCH_ROLES ganhasse
+  // SUPPORT_ADMIN, o ternário abaixo cairia direto no `false`); e mesmo
+  // integrando o branch, SUPPORT_ADMIN não tem entrada nenhuma no menu de
+  // Central de Despacho no frontend nem em nenhuma outra tela de despacho —
+  // não existe caminho de produto real pra essa capacidade. Removido campo,
+  // DTO e UI em vez de inventar uma superfície de autorização nova sem
+  // requisito de produto por trás. `permiteCorridaDurantePausa` reconfirmado
+  // na mesma passagem: sem estado de pausa programada em nenhuma entidade,
+  // segue corretamente sem efeito (ver excecoes/index.tsx).
+  private assertPodeUsarEspecifico(especificoCfg: Record<string, any> | undefined, requesterRole: Role): void {
+    const cfg = especificoCfg ?? DEFAULT_METODOS.especifico;
+    const permitido = MASTER_ROLES.includes(requesterRole)
+      ? cfg.permiteMatriz !== false
+      : [Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE].includes(requesterRole)
+        ? cfg.permiteFranquia !== false
+        : false;
+    if (!permitido) {
+      throw new ForbiddenException('Seu papel não está autorizado a usar o método Motorista Específico (ver Métodos de Distribuição → Quem pode utilizar).');
+    }
+  }
+
   // ─── Métodos de Distribuição ────────────────────────────────────────────
 
   async getMetodos(tenantId: string | null): Promise<Record<string, any>> {
@@ -295,9 +523,12 @@ export class DispatchService {
     return mesclarMetodos(row.metodos);
   }
 
-  async updateMetodos(tenantId: string | null, payload: Record<string, any>, userId?: string): Promise<Record<string, any>> {
+  async updateMetodos(tenantId: string | null, payload: UpdateMetodosDto, userId?: string, requesterRole?: Role): Promise<Record<string, any>> {
     const row = await this.findOrCreateSettings(tenantId);
     const novo = mesclarMetodos({ ...mesclarMetodos(row.metodos), ...payload });
+    if (novo.metodoAtivo === 'ESPECIFICO' && requesterRole) {
+      this.assertPodeUsarEspecifico(novo.especifico, requesterRole);
+    }
     await this.settingsRepo.update(row.id, { metodos: novo as any });
     await this.audit(tenantId, userId, 'DISPATCH_METODOS_EDICAO', row.id);
     return novo;
@@ -307,10 +538,12 @@ export class DispatchService {
 
   async getRaio(tenantId: string | null): Promise<Record<string, any>> {
     const row = await this.findOrCreateSettings(tenantId);
-    return { ...DEFAULT_RAIO, ...row.raio };
+    // `pick` também descarta as chaves legadas removidas neste gate
+    // (pararAoAtingirMaximo/ignorarIndisponiveis) que ainda vivam na linha.
+    return pick(row.raio, DEFAULT_RAIO);
   }
 
-  async updateRaio(tenantId: string | null, payload: Record<string, any>, userId?: string): Promise<Record<string, any>> {
+  async updateRaio(tenantId: string | null, payload: UpdateRaioDto, userId?: string): Promise<Record<string, any>> {
     const row = await this.findOrCreateSettings(tenantId);
     const novo = { ...DEFAULT_RAIO, ...row.raio, ...payload };
     await this.settingsRepo.update(row.id, { raio: novo as any });
@@ -322,12 +555,20 @@ export class DispatchService {
 
   async getExcecoes(tenantId: string | null): Promise<Record<string, any>> {
     const row = await this.findOrCreateSettings(tenantId);
-    return { ...DEFAULT_EXCECOES, ...row.excecoes };
+    const merged = { ...DEFAULT_EXCECOES, ...row.excecoes };
+    for (const chave of EXCECOES_TRAVADAS_EM_TRUE) merged[chave] = true;
+    return merged;
   }
 
-  async updateExcecoes(tenantId: string | null, payload: Record<string, any>, userId?: string): Promise<Record<string, any>> {
+  async updateExcecoes(tenantId: string | null, payload: UpdateExcecoesDto, userId?: string): Promise<Record<string, any>> {
     const row = await this.findOrCreateSettings(tenantId);
-    const novo = { ...DEFAULT_EXCECOES, ...row.excecoes, ...payload };
+    const novo: Record<string, any> = { ...DEFAULT_EXCECOES, ...row.excecoes, ...payload };
+    // Portões de segurança não-desativáveis — ver EXCECOES_TRAVADAS_EM_TRUE.
+    // Uma tentativa de desligar não é rejeitada com 400 (a tela sempre manda
+    // o objeto inteiro de volta no PATCH, inclusive esses 3 campos) — é
+    // silenciosamente forçada de volta a `true`, e o valor persistido reflete
+    // isso (a tela lê de volta o que foi realmente salvo).
+    for (const chave of EXCECOES_TRAVADAS_EM_TRUE) novo[chave] = true;
     await this.settingsRepo.update(row.id, { excecoes: novo as any });
     await this.audit(tenantId, userId, 'DISPATCH_EXCECOES_EDICAO', row.id);
     return novo;
@@ -340,7 +581,7 @@ export class DispatchService {
     return { ...DEFAULT_GERAIS, ...row.gerais };
   }
 
-  async updateGerais(tenantId: string | null, payload: Record<string, any>, userId?: string): Promise<Record<string, any>> {
+  async updateGerais(tenantId: string | null, payload: UpdateGeraisDto, userId?: string): Promise<Record<string, any>> {
     const row = await this.findOrCreateSettings(tenantId);
     const novo = { ...DEFAULT_GERAIS, ...row.gerais, ...payload };
     await this.settingsRepo.update(row.id, { gerais: novo as any });
@@ -361,11 +602,25 @@ export class DispatchService {
     });
   }
 
-  async upsertCategoryRule(tenantId: string | null, dto: { categoriaId: string; metodo: string; tempoAceiteSeg: number; raioInicialKm: number; raioMaximoKm: number; expansaoAutomatica: boolean; ativo: boolean }, userId?: string): Promise<DispatchCategoryRule> {
+  // Gate Enterprise — Critério 8 (IDOR/mass assignment): antes, `dto: any`
+  // era espalhado direto em `.save({...existente, ...dto})` — um `id`/
+  // `tenantId` no corpo sequestrava o save() do TypeORM (upsert por PK) pra
+  // sobrescrever a linha de OUTRO tenant. Agora `dto` é um DTO tipado sem
+  // `id`/`tenantId` (o ValidationPipe global com `forbidNonWhitelisted`
+  // rejeita esses campos com 400 antes mesmo de chegar aqui) e o objeto
+  // gravado é montado campo a campo, nunca por spread direto do payload.
+  async upsertCategoryRule(tenantId: string | null, dto: UpsertCategoryRuleDto, userId?: string, requesterRole?: Role): Promise<DispatchCategoryRule> {
+    if (dto.metodo === 'ESPECIFICO' && requesterRole) {
+      this.assertPodeUsarEspecifico((await this.getMetodos(tenantId)).especifico, requesterRole);
+    }
     const existente = await this.ruleRepo.findOne({ where: { tenantId: tenantId === null ? IsNull() : tenantId, categoriaId: dto.categoriaId } });
+    const campos = {
+      categoriaId: dto.categoriaId, metodo: dto.metodo, tempoAceiteSeg: dto.tempoAceiteSeg,
+      raioInicialKm: dto.raioInicialKm, raioMaximoKm: dto.raioMaximoKm, expansaoAutomatica: dto.expansaoAutomatica, ativo: dto.ativo,
+    };
     const salvo = existente
-      ? await this.ruleRepo.save({ ...existente, ...dto })
-      : await this.ruleRepo.save(this.ruleRepo.create({ ...dto, tenantId }));
+      ? await this.ruleRepo.save({ ...existente, ...campos })
+      : await this.ruleRepo.save(this.ruleRepo.create({ ...campos, tenantId }));
     await this.audit(tenantId, userId, 'DISPATCH_REGRA_CATEGORIA_EDICAO', dto.categoriaId);
     return salvo;
   }
@@ -379,10 +634,41 @@ export class DispatchService {
     return this.modelRepo.save(seeds);
   }
 
-  async createModel(tenantId: string | null, dto: { nome: string; descricao?: string; metodoPrincipal: string; configuracoes: Record<string, any> }, userId?: string): Promise<DispatchModel> {
-    const novo = await this.modelRepo.save(this.modelRepo.create({ ...dto, tenantId, padrao: false }));
+  async createModel(tenantId: string | null, dto: CreateModelDto, userId?: string): Promise<DispatchModel> {
+    if (!METODOS_VALIDOS.includes(dto.metodoPrincipal as any)) throw new BadRequestException('Método principal inválido');
+    // Mesmo cuidado do upsertCategoryRule: campos explícitos, nunca spread
+    // cego de `dto` — `id`/`tenantId`/`padrao` nunca vêm do corpo.
+    const novo = await this.modelRepo.save(this.modelRepo.create({
+      nome: dto.nome, descricao: dto.descricao ?? null, metodoPrincipal: dto.metodoPrincipal, configuracoes: dto.configuracoes,
+      tenantId, padrao: false,
+    }));
     await this.audit(tenantId, userId, 'DISPATCH_MODELO_CRIACAO', novo.id);
     return novo;
+  }
+
+  // Critério 5 do Gate Enterprise — mesma checagem de posse de removeModel
+  // (ADMIN_ROLES bypassa, senão o tenant do requester tem que bater); modelo
+  // padrão não pode ser editado pela mesma razão de não poder ser removido —
+  // é a biblioteca de referência da plataforma, não um rascunho de tenant.
+  async updateModel(id: string, dto: UpdateModelDto, requester: RequestingUser): Promise<DispatchModel> {
+    const modelo = await this.modelRepo.findOne({ where: { id } });
+    if (!modelo) throw new NotFoundException('Modelo não encontrado');
+    if (!ADMIN_ROLES.includes(requester.role) && modelo.tenantId !== (requester.tenantId ?? null)) {
+      throw new ForbiddenException('Acesso negado a modelo de outro tenant');
+    }
+    if (modelo.padrao) throw new ForbiddenException('Modelos padrão da plataforma não podem ser editados.');
+    if (dto.metodoPrincipal === 'ESPECIFICO' || dto.configuracoes?.metodoAtivo === 'ESPECIFICO') {
+      this.assertPodeUsarEspecifico((dto.configuracoes?.especifico ?? modelo.configuracoes?.especifico), requester.role);
+    }
+    const atualizado = await this.modelRepo.save({
+      ...modelo,
+      nome: dto.nome ?? modelo.nome,
+      descricao: dto.descricao ?? modelo.descricao,
+      metodoPrincipal: dto.metodoPrincipal ?? modelo.metodoPrincipal,
+      configuracoes: dto.configuracoes ?? modelo.configuracoes,
+    });
+    await this.audit(modelo.tenantId, requester.sub, 'DISPATCH_MODELO_EDICAO', id);
+    return atualizado;
   }
 
   async removeModel(id: string, requester: RequestingUser): Promise<void> {
@@ -396,10 +682,26 @@ export class DispatchService {
     await this.audit(modelo.tenantId, requester.sub, 'DISPATCH_MODELO_EXCLUSAO', id);
   }
 
-  async applyModel(tenantId: string | null, id: string, userId?: string): Promise<Record<string, any>> {
+  // Gate Enterprise — Critério 8 (IDOR CRÍTICO): antes, applyModel(tenantId,
+  // id, userId) buscava o modelo só por `id`, SEM checar a quem ele
+  // pertence — uma franquia podia aplicar (e assim exfiltrar o conteúdo de)
+  // o modelo salvo de OUTRA franquia só sabendo/adivinhando o UUID, mesmo
+  // sem nunca ter permissão de leitura sobre ele. `removeModel` já fazia
+  // essa checagem (ADMIN_ROLES bypassa, senão `modelo.tenantId` tem que
+  // bater com o tenant do requester); `applyModel` ficou inconsistente e
+  // sem a mesma proteção. Modelos de REDE (tenantId null, inclusive os 5
+  // padrão semeados) continuam aplicáveis por qualquer tenant — são a
+  // biblioteca pública da plataforma, não pertencem a uma franquia.
+  async applyModel(tenantId: string | null, id: string, userId: string | undefined, requester: RequestingUser): Promise<Record<string, any>> {
     const modelo = await this.modelRepo.findOne({ where: { id } });
     if (!modelo) throw new NotFoundException('Modelo não encontrado');
-    const resultado = await this.updateMetodos(tenantId, modelo.configuracoes, userId);
+    if (modelo.tenantId !== null && !ADMIN_ROLES.includes(requester.role) && modelo.tenantId !== (requester.tenantId ?? null)) {
+      throw new ForbiddenException('Acesso negado a modelo de outro tenant');
+    }
+    if (modelo.configuracoes?.metodoAtivo === 'ESPECIFICO') {
+      this.assertPodeUsarEspecifico(modelo.configuracoes?.especifico, requester.role);
+    }
+    const resultado = await this.updateMetodos(tenantId, modelo.configuracoes as UpdateMetodosDto, userId, requester.role);
     await this.audit(tenantId, userId, 'DISPATCH_MODELO_APLICADO', id);
     return resultado;
   }
