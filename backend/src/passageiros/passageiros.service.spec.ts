@@ -168,4 +168,91 @@ describe('PassageirosService — isolamento multi-tenant (RN-QA-010)', () => {
     expect(mockAuditLogsService.findAll).toHaveBeenCalledWith({ tenantId: 'tenant-A', resource: 'passageiro', resourceId: undefined, page: 1, limit: 50 });
     expect(result.data[0]).toEqual(expect.objectContaining({ passageiroNome: 'Maria', tipo: 'BLOQUEIO', descricao: 'Maria bloqueada' }));
   });
+
+  // Remediação Central de Atendimento — auditoria A-C4 (passageiro sintético).
+  describe('findOrCreateAvulso', () => {
+    beforeEach(() => {
+      mockTenantsRepo.findOne.mockResolvedValue({ id: 'tenant-A', status: 'ATIVO' });
+    });
+
+    it('cria passageiro avulso SEM e-mail sintético, SEM User, SEM consentimento LGPD automático', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((x: any) => x);
+      mockRepo.save.mockImplementation(async (x: any) => ({ id: 'pax-avulso', ...x }));
+
+      const pax = await service.findOrCreateAvulso(
+        { tenantId: 'tenant-A', nome: 'Cliente Balcão', telefone: '(11) 98888-7777' },
+        { ...tenantA, sub: 'op-1' } as any,
+      );
+
+      const criado = mockRepo.create.mock.calls[0][0];
+      expect(criado.email).toBeNull();
+      expect(criado.userId).toBeNull();
+      expect(criado.avulso).toBe(true);
+      expect(criado.origemCadastro).toBe('CENTRAL_ATENDIMENTO');
+      expect(criado.phone).toBe('11988887777'); // normalizado
+      expect(mockLgpdService.recordConsent).not.toHaveBeenCalled();
+      expect(mockUsersService.update).not.toHaveBeenCalled();
+      expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'CADASTRO', resource: 'passageiro' }));
+      expect(pax.id).toBe('pax-avulso');
+    });
+
+    it('dedupe por (tenant_id, phone): mesmo telefone no mesmo tenant REUSA o cadastro', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'pax-existente', tenantId: 'tenant-A', name: 'Cliente Balcão', phone: '11988887777' });
+      const pax = await service.findOrCreateAvulso(
+        { tenantId: 'tenant-A', nome: 'Cliente Balcão', telefone: '11988887777' },
+        tenantA as any,
+      );
+      expect(pax.id).toBe('pax-existente');
+      expect(mockRepo.create).not.toHaveBeenCalled();
+      expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('busca o dedupe SEMPRE escopado por tenant_id + phone (nunca dedupe global)', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((x: any) => x);
+      mockRepo.save.mockImplementation(async (x: any) => ({ id: 'p', ...x }));
+      await service.findOrCreateAvulso({ tenantId: 'tenant-A', nome: 'X', telefone: '11999998888' }, tenantA as any);
+      expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { tenantId: 'tenant-A', phone: '11999998888' } });
+    });
+
+    it('telefone com menos de 10 dígitos → BadRequest', async () => {
+      await expect(
+        service.findOrCreateAvulso({ tenantId: 'tenant-A', nome: 'X', telefone: '123' }, tenantA as any),
+      ).rejects.toThrow(/Telefone/i);
+    });
+
+    it('tenant inativo → BadRequest', async () => {
+      mockTenantsRepo.findOne.mockResolvedValue({ id: 'tenant-A', status: 'PENDENTE' });
+      await expect(
+        service.findOrCreateAvulso({ tenantId: 'tenant-A', nome: 'X', telefone: '11988887777' }, tenantA as any),
+      ).rejects.toThrow(/não está ativa/i);
+    });
+
+    // Gate de concorrência real (scripts/audit/gate-central-atendimento/concorrencia.ts)
+    // achou N linhas duplicadas sob corrida simultânea antes desta trava.
+    it('corrida de concorrência (23505 do índice único parcial): reaproveita o vencedor em vez de propagar o erro', async () => {
+      mockRepo.findOne
+        .mockResolvedValueOnce(null) // 1ª checagem: não existe ainda
+        .mockResolvedValueOnce({ id: 'pax-vencedor', tenantId: 'tenant-A', name: 'Cliente Balcão', phone: '11988887777' }); // reusar() após 23505
+      mockRepo.create.mockImplementation((x: any) => x);
+      mockRepo.save.mockRejectedValue({ code: '23505' });
+
+      const pax = await service.findOrCreateAvulso(
+        { tenantId: 'tenant-A', nome: 'Cliente Balcão', telefone: '11988887777' },
+        tenantA as any,
+      );
+      expect(pax.id).toBe('pax-vencedor');
+      expect(mockAuditLogsService.log).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'CADASTRO' }));
+    });
+
+    it('erro de save que NÃO é 23505 propaga normalmente', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((x: any) => x);
+      mockRepo.save.mockRejectedValue(new Error('boom'));
+      await expect(
+        service.findOrCreateAvulso({ tenantId: 'tenant-A', nome: 'X', telefone: '11988887777' }, tenantA as any),
+      ).rejects.toThrow('boom');
+    });
+  });
 });

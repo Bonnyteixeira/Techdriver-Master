@@ -47,7 +47,6 @@ import CANovaSolicitacao from "../modules/central-atendimento/pages/nova-solicit
 import CAEmAtendimento from "../modules/central-atendimento/pages/em-atendimento";
 import CAAgendadas from "../modules/central-atendimento/pages/agendadas";
 import CAClientesFrequentes from "../modules/central-atendimento/pages/clientes-frequentes";
-import CAConvenios from "../modules/central-atendimento/pages/convenios";
 import CAHistorico from "../modules/central-atendimento/pages/historico";
 import CAConfiguracoes from "../modules/central-atendimento/pages/configuracoes";
 
@@ -512,7 +511,6 @@ const Router: React.FC = () => {
         <Route path="central-atendimento/em-atendimento" element={<CAEmAtendimento />} />
         <Route path="central-atendimento/agendadas" element={<CAAgendadas />} />
         <Route path="central-atendimento/clientes-frequentes" element={<CAClientesFrequentes />} />
-        <Route path="central-atendimento/convenios" element={<CAConvenios />} />
         <Route path="central-atendimento/historico" element={<CAHistorico />} />
         <Route path="central-atendimento/configuracoes" element={<CAConfiguracoes />} />
 

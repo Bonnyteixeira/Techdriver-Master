@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { ArrowLeft, Headset, Phone, MessageCircle, Building2 } from "lucide-react";
+import { ArrowLeft, Headset, Phone, MessageCircle } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import { CardGlow } from "../../../components/ui/card-glow";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
-import { CanalAtendimento } from "../../../services/central-atendimento-mock.service";
+import { CanalAtendimento } from "../../../services/central-atendimento.service";
 import { CorridaStatus } from "../../../services/corridas.service";
 
 /** Azul do módulo — acento padrão do "efeito em cores" (mesmo do Dashboard Corporativo). */
@@ -15,7 +15,6 @@ export const ACCENT = "#3C82FF";
 export const CANAL_COR: Record<CanalAtendimento, string> = {
   TELEFONE: "#3C82FF",
   WHATSAPP: "#00C896",
-  CONVENIO: "#A855F7",
 };
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
@@ -26,7 +25,6 @@ const TABS = [
   { label: "Corridas em Atendimento", to: "/central-atendimento/em-atendimento" },
   { label: "Corridas Agendadas", to: "/central-atendimento/agendadas" },
   { label: "Clientes Frequentes", to: "/central-atendimento/clientes-frequentes" },
-  { label: "Convênios", to: "/central-atendimento/convenios" },
   { label: "Histórico de Atendimentos", to: "/central-atendimento/historico" },
   { label: "Configurações", to: "/central-atendimento/configuracoes" },
 ];
@@ -201,7 +199,6 @@ export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: R
 const CANAL_CFG: Record<CanalAtendimento, { label: string; cls: string; icon: React.ReactNode }> = {
   TELEFONE: { label: "Telefone", cls: "text-blue-300 bg-blue-500/10 border-blue-800/40", icon: <Phone size={12} /> },
   WHATSAPP: { label: "WhatsApp", cls: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40", icon: <MessageCircle size={12} /> },
-  CONVENIO: { label: "Convênio", cls: "text-purple-300 bg-purple-500/10 border-purple-800/40", icon: <Building2 size={12} /> },
 };
 export const CanalBadge: React.FC<{ canal: CanalAtendimento }> = ({ canal }) => {
   const cfg = CANAL_CFG[canal];
@@ -295,7 +292,7 @@ export const MotivoDialog: React.FC<{
 
 export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
   const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
+  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

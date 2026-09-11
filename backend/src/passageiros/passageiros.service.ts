@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, ConflictException, ForbiddenException, B
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { createHash, randomInt } from 'crypto';
-import { Passageiro, PassageiroStatus } from './entities/passageiro.entity';
+import { Passageiro, PassageiroStatus, PassageiroOrigemCadastro } from './entities/passageiro.entity';
 import { CreatePassageiroDto } from './dto/create-passageiro.dto';
 import { UpdatePassageiroDto } from './dto/update-passageiro.dto';
 import { RequestPhoneChangeDto, RequestEmailChangeDto, ConfirmOtpDto } from './dto/change-contact.dto';
@@ -161,6 +161,70 @@ export class PassageirosService {
     void this.lgpdService.recordConsent({ userId: saved.id, tenantId: saved.tenantId, termVersion: '1.0' });
     void this.auditLogsService.log({ tenantId: saved.tenantId, userId: requester.sub, action: 'CADASTRO', resource: 'passageiro', resourceId: saved.id, metadata: { descricao: `Passageiro ${saved.name} cadastrado` } });
     return toSafePassageiro(saved);
+  }
+
+  // Passageiro AVULSO da Central de Atendimento (auditoria A-C4). Sem e-mail
+  // sintético, sem User/login, sem consentimento LGPD automático. Dedupe por
+  // (tenant_id, phone): mesmo telefone no mesmo tenant reaproveita o cadastro;
+  // em tenant diferente cria outro. `requester` só é usado para a trilha.
+  async findOrCreateAvulso(
+    params: { tenantId: string; nome: string; telefone: string },
+    requester?: RequestingUser,
+  ): Promise<Passageiro> {
+    const telefone = (params.telefone ?? '').replace(/\D/g, '');
+    if (telefone.length < 10) throw new BadRequestException('Telefone do cliente inválido (mínimo 10 dígitos).');
+    const nome = params.nome?.trim();
+    if (!nome) throw new BadRequestException('Nome do cliente é obrigatório.');
+
+    const tenant = await this.tenantsRepository.findOne({ where: { id: params.tenantId } });
+    if (!tenant) throw new BadRequestException('Operação (tenant) inválida para o cadastro do passageiro avulso.');
+    if (tenant.status !== TenantStatus.ATIVO) throw new BadRequestException('Operação (tenant) não está ativa.');
+
+    const reusar = async (): Promise<Passageiro | null> => {
+      const atual = await this.passageirosRepository.findOne({ where: { tenantId: params.tenantId, phone: telefone } });
+      if (!atual) return null;
+      if (atual.name !== nome) {
+        await this.passageirosRepository.update(atual.id, { name: nome });
+        atual.name = nome;
+      }
+      return atual;
+    };
+
+    const existente = await reusar();
+    if (existente) return existente;
+
+    const referralCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const passageiro = this.passageirosRepository.create({
+      tenantId: params.tenantId,
+      name: nome,
+      email: null,
+      phone: telefone,
+      userId: null,
+      avulso: true,
+      origemCadastro: PassageiroOrigemCadastro.CENTRAL_ATENDIMENTO,
+      status: PassageiroStatus.ATIVO,
+      referralCode,
+    });
+    let saved: Passageiro;
+    try {
+      saved = await this.passageirosRepository.save(passageiro);
+    } catch (err) {
+      // Corrida de concorrência: N atendimentos simultâneos do mesmo telefone.
+      // O índice único parcial uq_passageiros_avulso_tenant_phone (migr.
+      // 1700000150000) deixa só 1 nascer — os perdedores caem aqui e
+      // reaproveitam a linha vencedora (nunca duplicam).
+      if ((err as { code?: string }).code === '23505') {
+        const vencedor = await reusar();
+        if (vencedor) return vencedor;
+      }
+      throw err;
+    }
+    void this.auditLogsService.log({
+      tenantId: saved.tenantId, userId: requester?.sub, action: 'CADASTRO',
+      resource: 'passageiro', resourceId: saved.id,
+      metadata: { descricao: `Passageiro avulso ${saved.name} criado pela Central de Atendimento`, avulso: true, origem: 'CENTRAL_ATENDIMENTO' },
+    });
+    return saved;
   }
 
   // Hardening P-02: nunca aplica o dto cru. tenantId/status/balance/referralCode

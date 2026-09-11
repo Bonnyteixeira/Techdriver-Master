@@ -305,6 +305,38 @@ export class MetricsService {
   incDispatchWaveExpanded(metodo: string): void { this.dispatchWaveExpandedTotal.inc({ metodo }); }
   incDispatchAutoCancelled(): void { this.dispatchAutoCancelledTotal.inc(); }
 
+  // ── Remediação Central de Atendimento (2026-09) — observabilidade ──────
+  // Antes da remediação o módulo era 100% localStorage e não emitia métrica
+  // nenhuma (auditoria Fase 9/10).
+  readonly centralAtendimentoCriadosTotal = new Counter({
+    name: 'central_atendimento_criados_total',
+    help: 'Atendimentos criados pela Central, por canal (telefone/whatsapp) e tipo (imediata/agendada)',
+    labelNames: ['canal', 'tipo'] as const,
+    registers: [this.registry],
+  });
+  readonly clientesFrequentesOpsTotal = new Counter({
+    name: 'central_atendimento_clientes_frequentes_ops_total',
+    help: 'Operações de cadastro de cliente frequente da Central de Atendimento, por tipo',
+    labelNames: ['op'] as const,
+    registers: [this.registry],
+  });
+  readonly centralAtendimentoExportacoesTotal = new Counter({
+    name: 'central_atendimento_exportacoes_csv_total',
+    help: 'Exportações CSV da Central de Atendimento (server-side, auditadas), por recurso',
+    labelNames: ['recurso'] as const,
+    registers: [this.registry],
+  });
+
+  recordCentralAtendimentoCriado(canal: string, tipo: string): void {
+    this.centralAtendimentoCriadosTotal.inc({ canal, tipo });
+  }
+  recordClienteFrequente(op: 'criado' | 'removido'): void {
+    this.clientesFrequentesOpsTotal.inc({ op });
+  }
+  recordCentralAtendimentoExport(recurso: string): void {
+    this.centralAtendimentoExportacoesTotal.inc({ recurso });
+  }
+
   constructor() {
     // Métricas padrão de processo Node (heap, event loop lag, GC) — de graça, via prom-client.
     collectDefaultMetrics({ register: this.registry });

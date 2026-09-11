@@ -8,6 +8,15 @@ export enum PassageiroStatus {
   PENDENTE = 'PENDENTE',
 }
 
+// De onde o cadastro nasceu. CENTRAL_ATENDIMENTO = passageiro avulso criado
+// pela Central (sem conta no app, sem e-mail sintético, sem consentimento LGPD
+// automático — ver PassageirosService.findOrCreateAvulso / auditoria A-C4).
+export enum PassageiroOrigemCadastro {
+  APP = 'APP',
+  PAINEL = 'PAINEL',
+  CENTRAL_ATENDIMENTO = 'CENTRAL_ATENDIMENTO',
+}
+
 @Entity('passageiros')
 export class Passageiro {
   @PrimaryGeneratedColumn('uuid')
@@ -26,8 +35,10 @@ export class Passageiro {
   @Column()
   name: string;
 
-  @Column({ unique: true })
-  email: string;
+  // Passageiro avulso da Central de Atendimento não tem e-mail — o índice
+  // unique permite múltiplos NULL no Postgres.
+  @Column({ unique: true, nullable: true })
+  email: string | null;
 
   @Column({ nullable: true })
   phone: string;
@@ -158,6 +169,14 @@ export class Passageiro {
 
   @Column({ name: 'email_otp_expires_at', type: 'timestamp', nullable: true })
   emailOtpExpiresAt: Date | null;
+
+  @Column({ name: 'origem_cadastro', type: 'enum', enum: PassageiroOrigemCadastro, default: PassageiroOrigemCadastro.APP })
+  origemCadastro: PassageiroOrigemCadastro;
+
+  // true = passageiro de balcão da Central (sem login, sem app). Dedupe por
+  // (tenant_id, phone) em vez do dedupe global de e-mail/telefone.
+  @Column({ default: false })
+  avulso: boolean;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

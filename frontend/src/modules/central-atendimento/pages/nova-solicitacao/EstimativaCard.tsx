@@ -1,72 +1,56 @@
 import React, { useEffect, useState } from "react";
 import { Route, Clock3, Banknote, TrendingUp, Info } from "lucide-react";
-import { ServiceCategory, serviceCategoriesService } from "../../../../services/service-categories.service";
-import { tarifasDinamicasStore, toMinutes } from "../../../tarifas-dinamicas/pages/data";
+import { estimarCorrida, EstimativaCorrida } from "../../../../services/corridas.service";
 import { fmtBRL } from "../../../../lib/utils";
 import { SectionCard } from "../../components/shared";
-
-const DIA_POR_INDICE = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"] as const;
-
-async function adicionalDinamicoAtual(categoriaId: string, tenantId: string | undefined, agora = new Date()): Promise<number> {
-  const diaAtual = DIA_POR_INDICE[agora.getDay()];
-  const minutoAtual = agora.getHours() * 60 + agora.getMinutes();
-  const todas = await tarifasDinamicasStore.list(tenantId);
-  const regras = todas.filter((r) => r.status === "Ativo" && r.dias.includes(diaAtual as any));
-  let total = 0;
-  for (const regra of regras) {
-    if (regra.aplicacao === "Especificas" && !regra.categoriasIds.includes(categoriaId)) continue;
-    for (const faixa of regra.horarios) {
-      const inicio = toMinutes(faixa.horaInicio);
-      const fim = toMinutes(faixa.horaFim);
-      const dentro = inicio <= fim ? minutoAtual >= inicio && minutoAtual < fim : minutoAtual >= inicio || minutoAtual < fim;
-      if (dentro) total += faixa.percentual;
-    }
-  }
-  return total;
-}
+import { EnderecoState } from "./types";
 
 export interface EstimativaCardProps {
-  categoria: ServiceCategory | null;
-  distanciaKm: number | null;
-  duracaoMinutos: number | null;
+  tenantId: string | undefined;
+  categoriaId: string;
+  origem: EnderecoState;
+  destino: EnderecoState;
+  serviceOptionIds?: string[];
   onValorCalculado?: (valor: number | null) => void;
 }
 
-const EstimativaCard: React.FC<EstimativaCardProps> = ({ categoria, distanciaKm, duracaoMinutos, onValorCalculado }) => {
-  const [simulacao, setSimulacao] = useState<{ fare: number; breakdown: { baseFare: number; distanceCharge: number; timeCharge: number; minimumApplied: boolean } } | null>(null);
+// A estimativa é AUTORITATIVA e vem 100% do servidor (POST /corridas/estimar →
+// PricingEngine). Este card só exibe — nunca calcula tarifa nem adicional
+// dinâmico no cliente (auditoria A-A1). O mesmo valor é recalculado no servidor
+// ao registrar o atendimento; divergência exibido×faturado aparece no Histórico.
+const EstimativaCard: React.FC<EstimativaCardProps> = ({ tenantId, categoriaId, origem, destino, serviceOptionIds, onValorCalculado }) => {
+  const [est, setEst] = useState<EstimativaCorrida | null>(null);
   const [loading, setLoading] = useState(false);
-  const [adicionalPercentual, setAdicionalPercentual] = useState(0);
+  const [erro, setErro] = useState(false);
+
+  const pronto = !!tenantId && !!categoriaId && origem.lat != null && origem.lng != null && destino.lat != null && destino.lng != null;
 
   useEffect(() => {
-    if (!categoria) { setAdicionalPercentual(0); return; }
+    if (!pronto) { setEst(null); onValorCalculado?.(null); return; }
     let ativo = true;
-    adicionalDinamicoAtual(categoria.id, categoria.tenantId).then((v) => { if (ativo) setAdicionalPercentual(v); });
-    return () => { ativo = false; };
-  }, [categoria, distanciaKm, duracaoMinutos]);
-
-  useEffect(() => {
-    if (!categoria || distanciaKm == null || duracaoMinutos == null) { setSimulacao(null); return; }
     setLoading(true);
-    serviceCategoriesService.simulate(categoria.id, distanciaKm, duracaoMinutos)
-      .then((r) => setSimulacao(r as any))
-      .catch(() => setSimulacao(null))
-      .finally(() => setLoading(false));
-  }, [categoria, distanciaKm, duracaoMinutos]);
-
-  const valorFinal = simulacao ? simulacao.fare * (1 + adicionalPercentual / 100) : null;
-
-  useEffect(() => {
-    onValorCalculado?.(valorFinal);
+    setErro(false);
+    estimarCorrida({
+      tenantId: tenantId as string,
+      origemLat: origem.lat as number, origemLng: origem.lng as number,
+      destinoLat: destino.lat as number, destinoLng: destino.lng as number,
+      categoriaId,
+      serviceOptionIds,
+    })
+      .then((r) => { if (ativo) { setEst(r); onValorCalculado?.(r.total); } })
+      .catch(() => { if (ativo) { setEst(null); setErro(true); onValorCalculado?.(null); } })
+      .finally(() => { if (ativo) setLoading(false); });
+    return () => { ativo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valorFinal]);
+  }, [pronto, tenantId, categoriaId, origem.lat, origem.lng, destino.lat, destino.lng, JSON.stringify(serviceOptionIds ?? [])]);
 
   return (
-    <SectionCard title="Estimativa Automática" description="Atualizada em tempo real conforme origem, destino e categoria.">
-      {!categoria || distanciaKm == null || duracaoMinutos == null ? (
+    <SectionCard title="Estimativa Automática" description="Calculada pelo servidor (PricingEngine) — inclui tarifa dinâmica e serviços." accent>
+      {!pronto ? (
         <p className="py-6 text-center text-sm text-neutral-500">Selecione origem, destino e categoria para calcular a estimativa.</p>
       ) : loading ? (
         <p className="py-6 text-center text-sm text-neutral-500">Calculando...</p>
-      ) : !simulacao ? (
+      ) : erro || !est ? (
         <p className="py-6 text-center text-sm text-red-400">Não foi possível calcular a estimativa.</p>
       ) : (
         <div className="space-y-3">
@@ -74,37 +58,39 @@ const EstimativaCard: React.FC<EstimativaCardProps> = ({ categoria, distanciaKm,
             <div className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-center">
               <Route size={14} className="mx-auto mb-1 text-[#3C82FF]" />
               <p className="text-xs text-neutral-500">Distância</p>
-              <p className="text-sm font-semibold text-white">{distanciaKm.toFixed(1)} km</p>
+              <p className="text-sm font-semibold text-white">{est.distanciaKm.toFixed(1)} km</p>
             </div>
             <div className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-center">
               <Clock3 size={14} className="mx-auto mb-1 text-[#3C82FF]" />
               <p className="text-xs text-neutral-500">Tempo Estimado</p>
-              <p className="text-sm font-semibold text-white">{duracaoMinutos} min</p>
+              <p className="text-sm font-semibold text-white">{est.tempoMin} min</p>
             </div>
             <div className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-center">
               <Banknote size={14} className="mx-auto mb-1 text-emerald-400" />
-              <p className="text-xs text-neutral-500">Preço Base</p>
-              <p className="text-sm font-semibold text-white">{fmtBRL(simulacao.breakdown.baseFare)}</p>
+              <p className="text-xs text-neutral-500">Tarifa Base</p>
+              <p className="text-sm font-semibold text-white">{fmtBRL(est.tarifaBase)}</p>
             </div>
             <div className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-center">
-              <TrendingUp size={14} className={`mx-auto mb-1 ${adicionalPercentual > 0 ? "text-amber-400" : "text-neutral-600"}`} />
-              <p className="text-xs text-neutral-500">Adicional Dinâmico</p>
-              <p className={`text-sm font-semibold ${adicionalPercentual > 0 ? "text-amber-400" : "text-neutral-500"}`}>{adicionalPercentual > 0 ? `+${adicionalPercentual}%` : "—"}</p>
+              <TrendingUp size={14} className={`mx-auto mb-1 ${est.acrescimoPercentual > 0 || est.acrescimoFixo > 0 ? "text-amber-400" : "text-neutral-600"}`} />
+              <p className="text-xs text-neutral-500">Tarifa Dinâmica</p>
+              <p className={`text-sm font-semibold ${est.acrescimoPercentual > 0 || est.acrescimoFixo > 0 ? "text-amber-400" : "text-neutral-500"}`}>
+                {est.acrescimoPercentual > 0 ? `+${est.acrescimoPercentual}%` : ""}
+                {est.acrescimoFixo > 0 ? ` +${fmtBRL(est.acrescimoFixo)}` : ""}
+                {est.acrescimoPercentual === 0 && est.acrescimoFixo === 0 ? "—" : ""}
+              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-500">
-            <span>Preço por KM: {fmtBRL(categoria.pricePerKm)}</span>
-            <span>Preço por Minuto: {fmtBRL(categoria.pricePerMinute)}</span>
-            {simulacao.breakdown.minimumApplied && <span className="text-amber-400">Tarifa mínima aplicada</span>}
-          </div>
+          {est.totalServicos > 0 && (
+            <p className="text-xs text-neutral-500">Serviços adicionais: {fmtBRL(est.totalServicos)}</p>
+          )}
 
           <div className="flex items-center justify-between rounded-lg border border-[#0055FF]/30 bg-[#0055FF]/10 px-4 py-3">
             <span className="text-sm font-semibold text-neutral-300">Valor Estimado da Corrida</span>
-            <span className="text-2xl font-bold text-white">{fmtBRL(valorFinal ?? 0)}</span>
+            <span className="text-2xl font-bold text-white">{fmtBRL(est.total)}</span>
           </div>
 
-          {adicionalPercentual === 0 && (
+          {est.acrescimoPercentual === 0 && est.acrescimoFixo === 0 && (
             <p className="flex items-center gap-1.5 text-[11px] text-neutral-600"><Info size={12} /> Nenhuma regra de tarifa dinâmica ativa para este horário/categoria no momento.</p>
           )}
         </div>

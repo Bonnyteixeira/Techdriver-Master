@@ -5,14 +5,17 @@ import { Role, ADMIN_ROLES, MASTER_ROLES } from './roles.enum';
 // reintrodução de SUPERVISOR/OPERATOR/FINANCIAL/SUPPORT quebra aqui.
 // GATE 7: + CONTADOR (escritório de contabilidade externo — só aceito nas
 // rotas de leitura de accounting.controller; migr. 1700000124000).
+// Remediação Central de Atendimento (2026-09): + ATTENDANT (operador da Central,
+// escopo de franquia — só aceito no central-atendimento.controller;
+// migr. 1700000149000).
 describe('Role enum — limpeza definitiva (item 1 §10)', () => {
   const CANONICO = [
     'MASTER_ADMIN', 'SUPER_ADMIN', 'FINANCIAL_ADMIN', 'SUPPORT_ADMIN', 'AUDITOR_ADMIN',
-    'TENANT_ADMIN', 'MANAGER', 'FRANCHISEE', 'CONTADOR', 'DRIVER', 'PASSENGER',
+    'TENANT_ADMIN', 'MANAGER', 'FRANCHISEE', 'CONTADOR', 'ATTENDANT', 'DRIVER', 'PASSENGER',
   ];
   const LEGADOS_REMOVIDOS = ['SUPERVISOR', 'OPERATOR', 'FINANCIAL', 'SUPPORT'];
 
-  it('contém exatamente os 11 papéis canônicos', () => {
+  it('contém exatamente os 12 papéis canônicos', () => {
     expect(Object.values(Role).sort()).toEqual([...CANONICO].sort());
   });
 

@@ -150,6 +150,35 @@ export async function aceitarCorrida(id: string, motoristaId: string, veiculoId:
   return data.data as Corrida;
 }
 
+export interface EstimativaCorrida {
+  distanciaKm: number;
+  tempoMin: number;
+  categoria: { id: string; name: string; iconUrl: string | null } | null;
+  tarifaBase: number;
+  totalServicos: number;
+  taxasAdicionais: number;
+  acrescimoPercentual: number;
+  acrescimoFixo: number;
+  total: number;
+  descontoCupom: number;
+  cupomMensagem: string | null;
+}
+
+// Fonte ÚNICA de tarifa (PricingEngine). A Central de Atendimento consome isto —
+// nunca recalcula tarifa/adicional dinâmico no cliente (auditoria A-A1).
+export async function estimarCorrida(payload: {
+  tenantId: string;
+  origemLat: number;
+  origemLng: number;
+  destinoLat: number;
+  destinoLng: number;
+  categoriaId?: string;
+  serviceOptionIds?: string[];
+}): Promise<EstimativaCorrida> {
+  const { data } = await api.post("/corridas/estimar", payload);
+  return data.data as EstimativaCorrida;
+}
+
 // Linha do tempo real do ciclo operacional (backend/src/ride-events) —
 // consumida por VisualizarCorridaModal. `event` usa os mesmos 8 nomes
 // emitidos via WebSocket (ride:<id>): RIDE_ACCEPTED, DRIVER_EN_ROUTE,

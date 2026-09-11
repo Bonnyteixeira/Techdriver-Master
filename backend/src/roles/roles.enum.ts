@@ -13,9 +13,21 @@ export enum Role {
   // leitura do módulo Contabilidade (accounting.controller) — RolesGuard
   // barra em qualquer outro controller por ausência do papel em @Roles().
   CONTADOR = 'CONTADOR',
+  // Remediação Central de Atendimento (2026-09) — papel funcional do OPERADOR
+  // da Central. Escopo de franquia (travado no próprio tenant, como
+  // TENANT_ADMIN/MANAGER): opera a Central de Atendimento (nova solicitação,
+  // fila, agendadas, clientes frequentes, histórico) e NADA MAIS. RolesGuard
+  // barra em qualquer outro controller por ausência do papel em @Roles().
+  ATTENDANT = 'ATTENDANT',
   DRIVER = 'DRIVER',
   PASSENGER = 'PASSENGER',
 }
 
 export const MASTER_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN];
 export const ADMIN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.SUPPORT_ADMIN, Role.AUDITOR_ADMIN];
+
+// Operadores da Central de Atendimento: papéis Matriz (agem em nome de uma
+// franquia via ?tenantId=) + papéis de franquia + o papel dedicado ATTENDANT.
+export const CENTRAL_ATENDIMENTO_ROLES = [
+  Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.SUPPORT_ADMIN, Role.ATTENDANT,
+];

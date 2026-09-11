@@ -71,6 +71,8 @@ import { GeofencesModule } from '../geofences/geofences.module';
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
   controllers: [CorridasAgendadasController, OcorrenciasController, CorridasController],
   providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor],
-  exports: [CorridasService],
+  // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
+  // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
+  exports: [CorridasService, CorridasAgendadasService],
 })
 export class CorridasModule {}
