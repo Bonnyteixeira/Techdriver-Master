@@ -209,6 +209,135 @@ describe('CentralAtendimentoService', () => {
     it('franquia sem tenant vinculado é rejeitada (fail-closed)', async () => {
       await expect(service.dashboard(undefined, { role: Role.TENANT_ADMIN, sub: 'x' } as any)).rejects.toThrow(ForbiddenException);
     });
+
+    it('retorna o shape completo (indicadores, série, canal, categoria) escopado por tenant', async () => {
+      const qbCalls: any[] = [];
+      atendimentosRepo.createQueryBuilder.mockImplementation(() => {
+        const qb = makeQB([], []);
+        qbCalls.push(qb);
+        return qb;
+      });
+      const out = await service.dashboard('tenant-A', franquiaA);
+      expect(out).toMatchObject({
+        periodo: '30 Dias',
+        indicadores: {
+          atendimentosHoje: 0, corridasSolicitadas: 0, corridasEmAndamento: 0, corridasFinalizadas: 0,
+          corridasAgendadas: 0, clientesFrequentes: 0, tempoMedioMinutos: null,
+        },
+        serie: [], solicitacoesPorCanal: [], corridasPorCategoria: [],
+      });
+      // Toda query do agregado real escopa por tenant quando um tenant é passado.
+      expect(qbCalls.every((qb) => qb.andWhere.mock.calls.some((c: any[]) => String(c[0]).includes('tenant_id')))).toBe(true);
+    });
+
+    it('Matriz sem tenantId agrega a REDE inteira (nenhuma query filtra por tenant_id)', async () => {
+      const qbCalls: any[] = [];
+      atendimentosRepo.createQueryBuilder.mockImplementation(() => {
+        const qb = makeQB([], []);
+        qbCalls.push(qb);
+        return qb;
+      });
+      await service.dashboard(undefined, matriz);
+      expect(qbCalls.some((qb) => qb.andWhere.mock.calls.some((c: any[]) => String(c[0]).includes('tenant_id')))).toBe(false);
+    });
+
+    it('período "Hoje" trunca a série por hora; "12 Meses" trunca por mês', async () => {
+      let ultimoTrunc = '';
+      atendimentosRepo.createQueryBuilder.mockImplementation(() => {
+        const qb = makeQB([], []);
+        qb.select = jest.fn((expr: string) => { if (String(expr).includes('date_trunc')) ultimoTrunc = expr; return qb; });
+        return qb;
+      });
+      await service.dashboard('tenant-A', franquiaA, 'Hoje');
+      expect(ultimoTrunc).toContain("date_trunc('hour'");
+
+      await service.dashboard('tenant-A', franquiaA, '12 Meses');
+      expect(ultimoTrunc).toContain("date_trunc('month'");
+    });
+
+    it('mapeia canalRows/categoriaRows/tempoRow/serieRows agregados para o shape de resposta (números coeridos de string p/ number)', async () => {
+      // Todas as chamadas a atendimentosRepo.createQueryBuilder() dentro de dashboard()
+      // compartilham a MESMA query em progresso (base()) — o retorno é o mesmo objeto
+      // fake pra cada um dos métodos terminais (getCount/getRawMany/getRawOne), então
+      // basta um único mock rico o bastante pra servir a todos os call-sites.
+      const qb = makeQB(
+        [{ canal: 'TELEFONE', total: '2' }],
+        [{ categoriaId: 'cat-1', total: '3' }],
+      );
+      qb.getCount = jest.fn().mockResolvedValue(2);
+      qb.getRawMany = jest.fn()
+        .mockResolvedValueOnce([{ canal: 'TELEFONE', total: '2' }])
+        .mockResolvedValueOnce([{ categoriaId: 'cat-1', total: '3' }])
+        .mockResolvedValueOnce([{ bucket: '2026-09-01T00:00:00.000Z', total: '5' }])
+        .mockResolvedValue([]);
+      qb.getRawOne = jest.fn().mockResolvedValue({ minutos: '4.2' });
+      atendimentosRepo.createQueryBuilder.mockReturnValue(qb);
+      categoriasRepo.find.mockResolvedValue([{ id: 'cat-1', name: 'Econômico' }]);
+
+      const out = await service.dashboard('tenant-A', franquiaA);
+      expect(out.indicadores.tempoMedioMinutos).toBe(4.2);
+      expect(out.solicitacoesPorCanal).toEqual([{ canal: 'TELEFONE', total: 2 }]);
+      expect(out.corridasPorCategoria).toEqual([{ categoriaId: 'cat-1', categoria: 'Econômico', total: 3 }]);
+      expect(out.serie[0]).toEqual({ label: expect.any(String), value: 5 });
+    });
+  });
+
+  describe('listarClientesFrequentes / atualizarClienteFrequente / getConfiguracao / atualizarConfiguracao', () => {
+    it('lista clientes com estatísticas de qtd/último atendimento agregadas', async () => {
+      clientesRepo.createQueryBuilder.mockReturnValueOnce(makeQB([{ id: 'c1', nome: 'Ana', telefone: '11999998888' }]));
+      atendimentosRepo.createQueryBuilder.mockReturnValueOnce(
+        makeQB([], [{ telefone: '11999998888', qtd: '3', ultimo: '2026-09-01T00:00:00.000Z' }]),
+      );
+      const out = await service.listarClientesFrequentes('tenant-A', undefined, franquiaA);
+      expect(out).toEqual([expect.objectContaining({ id: 'c1', qtdCorridas: 3, ultimoAtendimento: '2026-09-01T00:00:00.000Z' })]);
+    });
+
+    it('atualizarClienteFrequente aplica só os campos enviados e audita', async () => {
+      clientesRepo.findOne.mockResolvedValue({ id: 'c1', tenantId: 'tenant-A', telefone: '11988887777', nome: 'Old' });
+      clientesRepo.save.mockImplementation(async (x: any) => x);
+      const out = await service.atualizarClienteFrequente('c1', { nome: 'Novo Nome' } as any, franquiaA);
+      expect(out.nome).toBe('Novo Nome');
+      expect(auditLogs.log).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'CLIENTE_FREQUENTE_EDITADO', metadata: { campos: ['nome'] },
+      }));
+    });
+
+    it('atualizarClienteFrequente rejeita telefone já usado por outro cliente do mesmo tenant', async () => {
+      clientesRepo.findOne
+        .mockResolvedValueOnce({ id: 'c1', tenantId: 'tenant-A', telefone: '11988887777', nome: 'A' })
+        .mockResolvedValueOnce({ id: 'c2', tenantId: 'tenant-A', telefone: '11999990000' });
+      await expect(
+        service.atualizarClienteFrequente('c1', { telefone: '11999990000' } as any, franquiaA),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('getConfiguracao cria a configuração default na primeira leitura do tenant', async () => {
+      configRepo.findOne.mockResolvedValue(undefined);
+      const cfg = await service.getConfiguracao('tenant-A', franquiaA);
+      expect(cfg.permitirTelefone).toBe(true);
+      expect(configRepo.save).toHaveBeenCalled();
+    });
+
+    it('atualizarConfiguracao só aplica os 6 campos com efeito real (nunca despachoAutomatico/tempoMaximoAceitacao)', async () => {
+      configRepo.findOne.mockResolvedValue(undefined);
+      const out = await service.atualizarConfiguracao(
+        { tenantId: 'tenant-A', permitirWhatsapp: false, despachoAutomatico: true, tempoMaximoAceitacaoMinutos: 99 } as any,
+        franquiaA,
+      );
+      expect(out.permitirWhatsapp).toBe(false);
+      expect((out as any).despachoAutomatico).toBeUndefined();
+      expect((out as any).tempoMaximoAceitacaoMinutos).toBeUndefined();
+    });
+  });
+
+  describe('exportarCsv — clientes-frequentes', () => {
+    it('exporta clientes frequentes com cabeçalho e linhas corretas', async () => {
+      clientesRepo.createQueryBuilder.mockReturnValueOnce(makeQB([{ id: 'c1', nome: 'Ana', telefone: '11999998888', enderecoPrincipal: 'Rua X', whatsapp: null, ativo: true }]));
+      atendimentosRepo.createQueryBuilder.mockReturnValueOnce(makeQB([], []));
+      const { csv } = await service.exportarCsv({ recurso: 'clientes-frequentes' } as any, franquiaA);
+      expect(csv).toContain('Ana');
+      expect(csv).toContain('Rua X');
+    });
   });
 
   describe('cancelarAtendimento', () => {
