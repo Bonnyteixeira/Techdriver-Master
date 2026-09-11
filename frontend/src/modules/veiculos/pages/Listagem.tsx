@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { bloquearVeiculo, listarVeiculos, removerVeiculo, Veiculo, VeiculoCategoria, VeiculoStatus } from "../../../services/veiculos.service";
 import { listarMotoristas, Motorista } from "../../../services/motoristas.service";
 import { disciplinaVeiculoService } from "../../../services/veiculos-mock.service";
-import { VeiculosPageHeader, VeiculosTopNav, VeiculoStatusBadge, MotivoDialog } from "../components/shared";
+import { VeiculosPageHeader, VeiculosTopNav, VeiculoStatusBadge, MotivoDialog, TableCard } from "../components/shared";
 import { FilterBar, FilterField } from "../../../components/ui/filter-bar";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -159,11 +159,7 @@ const VeiculosListagem: React.FC = () => {
       })()}
 
       {/* TABELA */}
-      <div
-        className="relative overflow-hidden rounded-xl border bg-neutral-950"
-        style={{ borderColor: "#3C82FF33", boxShadow: "0 16px 40px -28px #3C82FF55" }}
-      >
-        <span className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px" style={{ background: "linear-gradient(90deg, transparent, #3C82FF, transparent)" }} />
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -231,7 +227,7 @@ const VeiculosListagem: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
+      </TableCard>
 
       <VisualizarVeiculoModal veiculoId={visualizandoId} onClose={() => setVisualizandoId(null)} />
 

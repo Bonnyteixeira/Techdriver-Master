@@ -41,7 +41,7 @@ const ConfiguracoesVeiculos: React.FC = () => {
       <VeiculosTopNav />
 
       <div className="grid gap-4 xl:grid-cols-3">
-        <SectionCard title="Cadastro">
+        <SectionCard title="Cadastro" accent>
           <div className="space-y-2">
             <CheckRow label="Permitir Cadastro pelo Aplicativo" checked={config.permitirCadastroAplicativo} onChange={(v) => update("permitirCadastroAplicativo", v)} />
             <CheckRow label="Permitir Cadastro Manual" checked={config.permitirCadastroManual} onChange={(v) => update("permitirCadastroManual", v)} />
@@ -49,23 +49,36 @@ const ConfiguracoesVeiculos: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Documentação" helpKey="veiculos.documentacao">
+        <SectionCard title="Documentação" helpKey="veiculos.documentacao" accent>
           <div className="space-y-3">
             <CheckRow label="Controlar Vencimento" checked={config.controlarVencimento} onChange={(v) => update("controlarVencimento", v)} />
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Avisar com Antecedência</label>
               <div className="flex gap-2">
-                {([30, 60, 90] as const).map((d) => (
-                  <button key={d} type="button" onClick={() => update("avisarDias", d)} className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold transition ${config.avisarDias === d ? "border-blue-500 bg-blue-500/10 text-white" : "border-neutral-700 bg-neutral-950 text-neutral-300"}`}>
-                    {d} dias
-                  </button>
-                ))}
+                {([30, 60, 90] as const).map((d) => {
+                  const on = config.avisarDias === d;
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => update("avisarDias", d)}
+                      className="flex-1 rounded-lg border px-3 py-2 text-sm font-semibold transition-all duration-200"
+                      style={
+                        on
+                          ? { borderColor: "#0047DD", background: "linear-gradient(180deg, #1163ff22, #0044dd15)", color: "#fff", boxShadow: "0 0 14px #3C82FF44, inset 0 0 0 1px #3C82FF55" }
+                          : { borderColor: "#404040", background: "#0a0a0a", color: "#a3a3a3" }
+                      }
+                    >
+                      {d} dias
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
         </SectionCard>
 
-        <SectionCard title="Bloqueios">
+        <SectionCard title="Bloqueios" accent>
           <div className="space-y-2">
             <CheckRow label="Bloquear Documento Vencido" checked={config.bloquearDocumentoVencido} onChange={(v) => update("bloquearDocumentoVencido", v)} />
             <CheckRow label="Bloquear Veículo Reprovado" checked={config.bloquearVeiculoReprovado} onChange={(v) => update("bloquearVeiculoReprovado", v)} />

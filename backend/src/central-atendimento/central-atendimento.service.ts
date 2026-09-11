@@ -40,6 +40,21 @@ function onlyDigits(v: string | undefined | null): string {
   return (v ?? '').replace(/\D/g, '');
 }
 
+// GATE 7 FINAL HARDENING (Fase 5) — CSV/Formula Injection. `exportarCsv`
+// despeja campos livres do operador (clienteNome, endereços, observações)
+// direto no CSV; sem isto, um valor começando com =/+/-/@ (ou tab/CR, os
+// vetores clássicos de DDE) abre como fórmula ativa quando outro
+// admin/operador abre o export no Excel/LibreOffice. O escape de aspas do
+// CSV em si não neutraliza isso — é uma camada de sanitização diferente. Só
+// prefixamos com aspas simples (padrão OWASP) quando o primeiro char é um
+// gatilho de fórmula; nunca mexe em números/valores legítimos.
+const CSV_FORMULA_TRIGGERS = new Set(['=', '+', '-', '@', '\t', '\r']);
+function csvFormulaSafe(cell: string | number): string {
+  const raw = String(cell);
+  const safe = CSV_FORMULA_TRIGGERS.has(raw[0]) ? `'${raw}` : raw;
+  return safe.replace(/"/g, '""');
+}
+
 // Escopo de tenant para ESCRITA/LEITURA de recurso concreto: papel Matriz
 // escolhe via `tenantId` (obrigatório aqui — nunca escopo de rede numa
 // escrita), papel de franquia/ATTENDANT trava no próprio tenant do JWT.
@@ -246,6 +261,13 @@ export class CentralAtendimentoService {
         valorFaturado: c?.valorTotal != null ? Number(c.valorTotal) : null,
       };
     });
+    // Rastreabilidade de acesso a PII (nome/telefone de cliente) — Fase 6 do
+    // Gate 7: quem consultou o histórico, quando, de qual tenant e IP.
+    await this.auditLogs.log({
+      tenantId: scoped, userId: requester.sub, action: 'HISTORICO_CONSULTADO',
+      resource: 'atendimentos', ip: requester.ip,
+      metadata: { total, page, limit, filtros: Object.keys(query).filter((k) => (query as any)[k] !== undefined) },
+    });
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
@@ -311,6 +333,14 @@ export class CentralAtendimentoService {
       if (trunc === 'week') return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
       return d.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' });
     };
+
+    // Rastreabilidade de acesso ao dashboard (indicadores agregados, sem PII
+    // individual, mas ainda é leitura operacional sensível) — Fase 6 do Gate 7.
+    await this.auditLogs.log({
+      tenantId: scoped, userId: requester.sub, action: 'DASHBOARD_CONSULTADO',
+      resource: 'central_atendimento_dashboard', ip: requester.ip,
+      metadata: { periodo },
+    });
 
     return {
       periodo,
@@ -479,7 +509,7 @@ export class CentralAtendimentoService {
     }
 
     const csv = [header, ...rows]
-      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';'))
+      .map((r) => r.map((cell) => `"${csvFormulaSafe(cell)}"`).join(';'))
       .join('\n');
 
     await this.auditLogs.log({
@@ -493,11 +523,23 @@ export class CentralAtendimentoService {
 
   // ───────────────────────────── Internos ────────────────────────────────
   private async resolverConfiguracao(tenantId: string): Promise<ConfiguracaoCentralAtendimento> {
-    let cfg = await this.configRepo.findOne({ where: { tenantId } });
-    if (!cfg) {
-      cfg = await this.configRepo.save(this.configRepo.create({ tenantId }));
+    const cfg = await this.configRepo.findOne({ where: { tenantId } });
+    if (cfg) return cfg;
+    try {
+      return await this.configRepo.save(this.configRepo.create({ tenantId }));
+    } catch (err) {
+      // GATE 7 FINAL HARDENING (Fase 4) — achado real de carga: N atendimentos
+      // simultâneos na PRIMEIRA operação de uma franquia nova disputavam a
+      // criação da config default (read-then-write clássico) e todos menos um
+      // caíam em "duplicate key value violates ...pkey" (tenant_id é PK desta
+      // tabela). Mesmo padrão de PassageirosService.findOrCreateAvulso: quem
+      // perdeu a corrida reaproveita a linha do vencedor, nunca propaga o 500.
+      if ((err as { code?: string }).code === '23505') {
+        const vencedora = await this.configRepo.findOne({ where: { tenantId } });
+        if (vencedora) return vencedora;
+      }
+      throw err;
     }
-    return cfg;
   }
 
   private async autoCadastrarClienteFrequente(tenantId: string, dto: CriarAtendimentoDto, passageiroId: string): Promise<void> {

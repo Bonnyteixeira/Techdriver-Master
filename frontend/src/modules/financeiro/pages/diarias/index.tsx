@@ -129,9 +129,9 @@ const Diarias: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <StatTile icon={<Banknote size={18} />} label="Diárias Recebidas" value={loading || !stats ? "—" : fmtBRL(stats.totalRecebido)} accent="text-emerald-400" />
-        <StatTile icon={<Clock3 size={18} />} label="Diárias Pendentes" value={loading || !stats ? "—" : stats.totalPendenteCount} accent="text-amber-400" />
-        <StatTile icon={<Users size={18} />} label="Motoristas Ativos" value={loading ? "—" : motoristas.length} accent="text-[#3C82FF]" />
+        <StatTile icon={<Banknote size={18} />} label="Diárias Recebidas" value={loading || !stats ? "—" : fmtBRL(stats.totalRecebido)} accent="#00C896" />
+        <StatTile icon={<Clock3 size={18} />} label="Diárias Pendentes" value={loading || !stats ? "—" : stats.totalPendenteCount} accent="#F59E0B" />
+        <StatTile icon={<Users size={18} />} label="Motoristas Ativos" value={loading ? "—" : motoristas.length} accent="#3C82FF" />
       </div>
 
       <div className="flex items-center gap-2">

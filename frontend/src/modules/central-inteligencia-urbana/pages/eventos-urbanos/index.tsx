@@ -7,6 +7,7 @@ import {
   urbanIntelligenceService, UrbanEvent, UrbanEventTipo, UrbanEventImpacto, UrbanEventStatus,
 } from "../../../../services/urban-intelligence.service";
 import { CiuPageHeader, CiuTopNav, EmptyState, SectionCard } from "../../components/shared";
+import { TableCard } from "../../../../components/ui/panel";
 
 const TIPO_LABEL: Record<UrbanEventTipo, string> = {
   SHOW: "Show", FEIRA: "Feira", CONGRESSO: "Congresso", EXPOSICAO: "Exposição", ESPORTIVO: "Esportivo", FESTA_REGIONAL: "Festa Regional",
@@ -112,13 +113,13 @@ const EventosUrbanos: React.FC = () => {
       />
       <CiuTopNav />
 
-      <SectionCard title="Eventos Cadastrados" description={`${eventos.length} evento(s).`}>
+      <SectionCard title="Eventos Cadastrados" description={`${eventos.length} evento(s).`} accent>
         {loading ? (
           <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
         ) : eventos.length === 0 ? (
           <EmptyState>Nenhum evento urbano cadastrado.</EmptyState>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-neutral-800">
+          <TableCard className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
                 <tr>
@@ -148,7 +149,7 @@ const EventosUrbanos: React.FC = () => {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableCard>
         )}
       </SectionCard>
 

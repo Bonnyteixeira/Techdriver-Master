@@ -5,7 +5,8 @@ import { fmtBRL } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FinanceiroPageHeader, FinanceiroTopNav, SectionCard, StatTile } from "../../components/shared";
-import MiniBarChart, { BarDatum } from "../../components/MiniBarChart";
+import { BarDatum } from "../../components/MiniBarChart";
+import { TimeSeriesPanel } from "../../../dashboard-corporativo/components/TrendChart";
 
 const ENTRADA_TIPOS: WalletTransaction["type"][] = ["CREDITO", "COMISSAO"];
 type Granularidade = "Fluxo Diário" | "Fluxo Semanal" | "Fluxo Mensal";
@@ -62,15 +63,16 @@ const FluxoCaixa: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<ArrowUpCircle size={18} />} label="Entradas" value={loading ? "—" : fmtBRL(stats?.entradas ?? 0)} accent="text-emerald-400" />
-        <StatTile icon={<ArrowDownCircle size={18} />} label="Saídas" value={loading ? "—" : fmtBRL(stats?.saidas ?? 0)} accent="text-red-400" />
-        <StatTile icon={<PiggyBank size={18} />} label="Saldo Atual" value={loading ? "—" : fmtBRL(stats?.saldoLiquido ?? 0)} accent="text-[#3C82FF]" helpKey="financeiro.saldo_atual" />
-        <StatTile icon={<TrendingUp size={18} />} label="Saldo Projetado (30d)" value={loading ? "—" : fmtBRL(saldoProjetado)} accent="text-purple-400" />
+        <StatTile icon={<ArrowUpCircle size={18} />} label="Entradas" value={loading ? "—" : fmtBRL(stats?.entradas ?? 0)} accent="#00C896" />
+        <StatTile icon={<ArrowDownCircle size={18} />} label="Saídas" value={loading ? "—" : fmtBRL(stats?.saidas ?? 0)} accent="#EF4444" />
+        <StatTile icon={<PiggyBank size={18} />} label="Saldo Atual" value={loading ? "—" : fmtBRL(stats?.saldoLiquido ?? 0)} accent="#3C82FF" helpKey="financeiro.saldo_atual" />
+        <StatTile icon={<TrendingUp size={18} />} label="Saldo Projetado (30d)" value={loading ? "—" : fmtBRL(saldoProjetado)} accent="#A855F7" />
       </div>
 
       <SectionCard
         title="Fluxo de Caixa"
-        description="Variação líquida (entradas − saídas) por período — barras verdes indicam saldo positivo, vermelhas indicam saldo negativo."
+        description="Variação líquida (entradas − saídas) por período."
+        accent
         actions={
           <select
             value={granularidade}
@@ -81,7 +83,9 @@ const FluxoCaixa: React.FC = () => {
           </select>
         }
       >
-        {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={grafico} />}
+        {loading
+          ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
+          : <TimeSeriesPanel data={grafico} color="#3C82FF" formatValue={fmtBRL} rotuloMedia="Média" emptyLabel="Sem movimentação no período." />}
       </SectionCard>
     </div>
   );

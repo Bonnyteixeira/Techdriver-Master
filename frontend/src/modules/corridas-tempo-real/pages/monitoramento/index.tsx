@@ -84,21 +84,26 @@ const CentralMonitoramento: React.FC = () => {
       {/* CONTADORES EM TEMPO REAL */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {[
-          { label: "Motoristas Online", value: motoristasStatus.online, icon: <Wifi size={14} />, cls: "text-sky-400" },
-          { label: "Motoristas Ocupados", value: motoristasStatus.ocupado, icon: <UserCog size={14} />, cls: "text-[#0055FF]" },
-          { label: "Motoristas Offline", value: motoristasStatus.offline, icon: <WifiOff size={14} />, cls: "text-neutral-500" },
-          { label: "Corridas Ativas", value: corridas.length, icon: <RefreshCw size={14} />, cls: "text-emerald-400" },
-          { label: "Chamados Pendentes", value: chamadosPendentes, icon: <AlertOctagon size={14} />, cls: "text-amber-400" },
-        ].map((item) => (
-          <div key={item.label} className="rounded-xl border border-neutral-800 bg-neutral-900 px-3.5 py-2.5">
-            <p className={`flex items-center gap-1.5 text-[11px] uppercase tracking-wide ${item.cls}`}>{item.icon} {item.label}</p>
-            <p className="mt-1 text-xl font-bold text-white">{loading ? "—" : item.value}</p>
-          </div>
-        ))}
+          { label: "Motoristas Online", value: motoristasStatus.online, icon: <Wifi size={14} />, cor: "#38BDF8" },
+          { label: "Motoristas Ocupados", value: motoristasStatus.ocupado, icon: <UserCog size={14} />, cor: "#3C82FF" },
+          { label: "Motoristas Offline", value: motoristasStatus.offline, icon: <WifiOff size={14} />, cor: "#8B96A5" },
+          { label: "Corridas Ativas", value: corridas.length, icon: <RefreshCw size={14} />, cor: "#00C896" },
+          { label: "Chamados Pendentes", value: chamadosPendentes, icon: <AlertOctagon size={14} />, cor: "#F59E0B" },
+        ].map((item) => {
+          const cor = item.cor;
+          return (
+            <div key={item.label} className="group relative overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 px-3.5 py-2.5 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-700">
+              <span className="pointer-events-none absolute -right-4 -top-5 h-14 w-14 rounded-full opacity-25 blur-2xl transition-opacity duration-300 group-hover:opacity-45" style={{ background: cor }} />
+              <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${cor}, transparent)` }} />
+              <p className="relative flex items-center gap-1.5 text-[11px] uppercase tracking-wide" style={{ color: cor }}>{item.icon} {item.label}</p>
+              <p className="relative mt-1 text-xl font-bold text-white">{loading ? "—" : item.value}</p>
+            </div>
+          );
+        })}
       </div>
 
       {/* MAPA AMPLIADO */}
-      <FullscreenMapContainer>
+      <FullscreenMapContainer className="relative h-[70vh] min-h-[420px] overflow-hidden rounded-xl border border-[#3C82FF]/25 bg-neutral-950 shadow-[0_18px_44px_-26px_#3C82FF66]">
         <CorridasFrotaMap apiKey={apiKey} corridas={corridas} selecionadaId={selecionada?.id} onSelect={setSelecionada} />
 
         {/* PAINEL FLUTUANTE */}

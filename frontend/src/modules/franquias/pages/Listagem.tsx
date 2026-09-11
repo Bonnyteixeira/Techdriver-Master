@@ -15,6 +15,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { listFranchises, activateTenant, suspendTenant, blockTenant, deleteTenant } from "../../../services/franchisees.service";
 import type { Tenant, TenantStatus, TenantType } from "../../../services/franchisees.service";
 import { fmtDateTime } from "../../../lib/utils";
+import { CardGlow } from "../../../components/ui/card-glow";
+
+const ACCENT = "#3C82FF";
 
 /* ─────────────────────────── Configuração visual ─────────────────────────── */
 
@@ -305,12 +308,20 @@ const ListagemFranquias: React.FC = () => {
     <div className="space-y-6 px-6 pb-6 pt-2 text-white">
       {/* Cabeçalho */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-neutral-400">Módulo Franquias</p>
-          <h1 className="text-2xl font-bold tracking-tight">Gestão de Franquias</h1>
-          <p className="mt-1 max-w-2xl text-sm text-neutral-400">
-            Controle centralizado de operações e ativação de novas franquias em ambiente multi-tenant.
-          </p>
+        <div className="flex items-start gap-3">
+          <span
+            className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+            style={{ backgroundColor: `${ACCENT}1A`, color: ACCENT, boxShadow: `0 0 16px ${ACCENT}33` }}
+          >
+            <Store size={20} />
+          </span>
+          <div>
+            <p className="text-xs uppercase tracking-[0.2em] text-neutral-400">Módulo Franquias</p>
+            <h1 className="text-2xl font-bold tracking-tight">Gestão de Franquias</h1>
+            <p className="mt-1 max-w-2xl text-sm text-neutral-400">
+              Controle centralizado de operações e ativação de novas franquias em ambiente multi-tenant.
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="icon" title="Atualizar" onClick={() => void carregar()} disabled={loading}>
@@ -336,14 +347,22 @@ const ListagemFranquias: React.FC = () => {
             <button
               key={k.grupo}
               onClick={() => setGrupo(ativo && k.grupo !== "TODAS" ? "TODAS" : k.grupo)}
-              className={`group relative overflow-hidden rounded-xl border p-3 text-left transition-all ${
+              className={`group relative overflow-hidden rounded-xl border p-3 text-left shadow-lg transition-all duration-200 hover:-translate-y-0.5 ${
                 ativo ? "border-neutral-600 bg-neutral-800/60" : "border-neutral-800 bg-neutral-900 hover:border-neutral-700"
               }`}
               aria-pressed={ativo}
             >
+              <span
+                className="pointer-events-none absolute -right-5 -top-6 h-16 w-16 rounded-full blur-2xl transition-opacity duration-300"
+                style={{ background: k.cor, opacity: ativo ? 0.5 : 0.22 }}
+              />
+              <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${k.cor}, transparent)` }} />
               <span className="absolute inset-y-0 left-0 w-1 transition-opacity" style={{ backgroundColor: k.cor, opacity: ativo ? 1 : 0.25 }} />
-              <div className="flex items-center gap-2 pl-1.5">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg" style={{ backgroundColor: `${k.cor}1A`, color: k.cor }}>
+              <div className="relative flex items-center gap-2 pl-1.5">
+                <span
+                  className="flex h-7 w-7 items-center justify-center rounded-lg transition-transform duration-200 group-hover:scale-110"
+                  style={{ backgroundColor: `${k.cor}1A`, color: k.cor, filter: `drop-shadow(0 0 6px ${k.cor}55)` }}
+                >
                   {k.icon}
                 </span>
                 <div className="min-w-0">
@@ -357,7 +376,12 @@ const ListagemFranquias: React.FC = () => {
       </div>
 
       {/* Painel da lista */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900">
+      <div
+        className="relative overflow-hidden rounded-xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950"
+        style={{ boxShadow: `0 16px 40px -28px ${ACCENT}55` }}
+      >
+        <CardGlow accent={ACCENT} />
+        <div className="relative">
         {/* Toolbar */}
         <div className="flex flex-col gap-3 border-b border-neutral-800 p-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
@@ -524,10 +548,15 @@ const ListagemFranquias: React.FC = () => {
                 <div
                   key={f.id}
                   onClick={() => navigate(`/franquias/${f.id}`)}
-                  className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950/40 transition-all hover:border-neutral-600 hover:bg-neutral-900"
+                  className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950/40 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-600 hover:bg-neutral-900"
+                  style={{ boxShadow: `0 16px 40px -30px ${cor}88` }}
                 >
                   <span className="h-1 w-full" style={{ background: `linear-gradient(90deg, ${cor}, ${cor}44)` }} />
-                  <div className="flex items-start gap-4 p-5">
+                  <span
+                    className="pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full opacity-15 blur-2xl transition-opacity duration-300 group-hover:opacity-35"
+                    style={{ background: cor }}
+                  />
+                  <div className="relative flex items-start gap-4 p-5">
                     <AvatarFranquia tenant={f} size={48} />
                     <div className="min-w-0 flex-1 space-y-1">
                       <p className="truncate font-semibold leading-tight text-white">{f.name}</p>
@@ -540,7 +569,7 @@ const ListagemFranquias: React.FC = () => {
                       </div>
                     </div>
                   </div>
-                  <div className="space-y-2 px-5 pb-4 text-xs text-neutral-400">
+                  <div className="relative space-y-2 px-5 pb-4 text-xs text-neutral-400">
                     <p className="flex items-center gap-2">
                       <MapPin size={13} className="shrink-0 text-neutral-500" />
                       {f.city || f.state ? `${f.city ?? "—"}${f.state ? ` — ${f.state}` : ""}` : "Localização não informada"}
@@ -554,7 +583,7 @@ const ListagemFranquias: React.FC = () => {
                       </p>
                     )}
                   </div>
-                  <div className="mt-auto flex items-center justify-between border-t border-neutral-800 px-5 py-3" onClick={(e) => e.stopPropagation()}>
+                  <div className="relative mt-auto flex items-center justify-between border-t border-neutral-800 px-5 py-3" onClick={(e) => e.stopPropagation()}>
                     <span className="text-[11px] text-neutral-500" title={fmtDateTime(f.createdAt)}>Cadastro {tempoRelativo(f.createdAt)}</span>
                     <MenuAcoes f={f} align="end" />
                   </div>
@@ -588,6 +617,7 @@ const ListagemFranquias: React.FC = () => {
             </div>
           </div>
         )}
+        </div>
       </div>
 
       <Dialog open={!!franquiaParaExcluir} onOpenChange={(open) => { if (!open) setFranquiaParaExcluir(null); }}>

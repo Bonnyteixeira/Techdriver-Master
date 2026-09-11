@@ -75,6 +75,7 @@ export const TrendAreaChart: React.FC<{
 }> = ({ data, color, altura = 150, formatValue = (v) => v.toLocaleString("pt-BR"), emptyLabel = "Sem dados para o período selecionado.", ariaLabel }) => {
   const [wrapRef, largura] = useLarguraElemento<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const reduzMovimento = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   // id único por instância — vários cards renderizam o próprio <linearGradient>
   // e não podem colidir. `useId` traz ":" , inválido dentro de url(#...).
   const gradId = `grad-${useId().replace(/:/g, "")}`;
@@ -152,11 +153,23 @@ export const TrendAreaChart: React.FC<{
           className="overflow-visible"
         >
           <defs>
+            {/* preenchimento da área — mais denso no topo, some na base */}
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity="0.32" />
-              <stop offset="55%" stopColor={color} stopOpacity="0.10" />
+              <stop offset="0%" stopColor={color} stopOpacity="0.55" />
+              <stop offset="45%" stopColor={color} stopOpacity="0.16" />
               <stop offset="100%" stopColor={color} stopOpacity="0" />
             </linearGradient>
+            {/* linha: gradiente horizontal com um "sheen" claro no meio */}
+            <linearGradient id={`${gradId}-line`} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={color} />
+              <stop offset="45%" stopColor={color} />
+              <stop offset="63%" stopColor="#ffffff" stopOpacity="0.92" />
+              <stop offset="82%" stopColor={color} />
+              <stop offset="100%" stopColor={color} />
+            </linearGradient>
+            <filter id={`${gradId}-glow`} x="-30%" y="-30%" width="160%" height="160%">
+              <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor={color} floodOpacity="0.7" />
+            </filter>
           </defs>
 
           {/* Grade recessiva */}
@@ -165,10 +178,23 @@ export const TrendAreaChart: React.FC<{
           ))}
 
           <path d={geo.area} fill={`url(#${gradId})`} />
-          <path d={geo.linha} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+          {/* rastro luminoso por baixo + linha nítida com sheen por cima */}
+          <path d={geo.linha} fill="none" stroke={color} strokeOpacity={0.3} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" filter={`url(#${gradId}-glow)`} />
+          <path d={geo.linha} fill="none" stroke={`url(#${gradId}-line)`} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
 
-          {/* Marcador do último ponto — sempre visível, com anel da superfície */}
-          <circle cx={geo.pts[geo.pts.length - 1].x} cy={geo.pts[geo.pts.length - 1].y} r={4} fill={color} stroke={SURFACE} strokeWidth={2} />
+          {/* Ponto luminoso em cada dado */}
+          {geo.pts.map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r={2.4} fill={color} stroke={SURFACE} strokeWidth={1} style={{ filter: `drop-shadow(0 0 4px ${color}bb)` }} />
+          ))}
+
+          {/* Marcador do último ponto — halo pulsante + anel da superfície */}
+          {!reduzMovimento && (
+            <circle cx={geo.pts[geo.pts.length - 1].x} cy={geo.pts[geo.pts.length - 1].y} r={4} fill="none" stroke={color} strokeWidth={1.5} opacity={0.7}>
+              <animate attributeName="r" values="4;12;4" dur="2.4s" repeatCount="indefinite" />
+              <animate attributeName="opacity" values="0.75;0;0.75" dur="2.4s" repeatCount="indefinite" />
+            </circle>
+          )}
+          <circle cx={geo.pts[geo.pts.length - 1].x} cy={geo.pts[geo.pts.length - 1].y} r={5} fill={color} stroke={SURFACE} strokeWidth={2} style={{ filter: `drop-shadow(0 0 8px ${color})` }} />
 
           {/* Crosshair do hover */}
           {ativo && (
@@ -304,10 +330,19 @@ export const TimeSeriesPanel: React.FC<{
             { k: rotuloMedia, v: formatValue(resumo.media), s: "por ponto" },
             { k: "Pico", v: formatValue(resumo.pico), s: resumo.picoLabel },
           ].map((c) => (
-            <div key={c.k} className="rounded-lg border border-neutral-800 bg-neutral-950/60 px-2.5 py-2">
-              <p className="truncate text-[10px] uppercase tracking-[0.1em] text-neutral-500">{c.k}</p>
-              <p className="mt-0.5 truncate text-sm font-bold text-white">{c.v}</p>
-              <p className="truncate text-[10px] text-neutral-600">{c.s}</p>
+            <div
+              key={c.k}
+              className="group relative min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950/60 px-2.5 py-2 transition-colors hover:border-neutral-700"
+            >
+              {/* fio de acento à esquerda + brilho difuso no canto */}
+              <span className="absolute inset-y-0 left-0 w-0.5" style={{ background: color }} />
+              <span
+                className="pointer-events-none absolute -right-4 -top-5 h-12 w-12 rounded-full opacity-20 blur-2xl transition-opacity duration-300 group-hover:opacity-45"
+                style={{ background: color }}
+              />
+              <p className="relative truncate text-[10px] uppercase tracking-[0.1em] text-neutral-500">{c.k}</p>
+              <p className="relative mt-0.5 truncate text-sm font-bold text-white">{c.v}</p>
+              <p className="relative truncate text-[10px] text-neutral-600">{c.s}</p>
             </div>
           ))}
         </div>
@@ -349,10 +384,19 @@ export const RankBarChart: React.FC<{
             onPointerEnter={() => setHover(d.label)}
             onPointerLeave={() => setHover(null)}
           >
-            <span className={`text-right text-xs font-bold tabular-nums ${i === 0 ? "text-white" : "text-neutral-600"}`}>{i + 1}</span>
+            <span
+              className="grid h-5 w-5 place-items-center rounded-md text-[11px] font-bold tabular-nums transition-colors"
+              style={
+                i === 0
+                  ? { color: c, backgroundColor: `${c}1f`, boxShadow: `inset 0 0 0 1px ${c}44` }
+                  : { color: "#737373", backgroundColor: "#26262633" }
+              }
+            >
+              {i + 1}
+            </span>
             <div className="min-w-0">
               <div className="mb-1 flex items-center justify-between gap-3 text-xs">
-                <span className="truncate text-neutral-300">{d.label}</span>
+                <span className={`truncate ${i === 0 ? "font-medium text-white" : "text-neutral-300"}`}>{d.label}</span>
                 <span className="shrink-0 font-semibold tabular-nums text-white">{formatValue(d.value)}</span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800/80">
@@ -360,8 +404,8 @@ export const RankBarChart: React.FC<{
                   className="h-full rounded-full transition-all duration-500"
                   style={{
                     width: `${Math.max(2, (d.value / max) * 100)}%`,
-                    background: `linear-gradient(90deg, ${c}99, ${c})`,
-                    boxShadow: ativo ? `0 0 12px ${c}66` : undefined,
+                    background: `linear-gradient(90deg, ${c}88, ${c})`,
+                    boxShadow: ativo ? `0 0 14px ${c}88` : i === 0 ? `0 0 10px ${c}55` : undefined,
                   }}
                 />
               </div>

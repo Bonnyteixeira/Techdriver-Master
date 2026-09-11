@@ -75,7 +75,7 @@ const CorridasAoVivo: React.FC = () => {
       <RedeVisaoBar permitirTodas={false} />
 
       {/* MAPA */}
-      <FullscreenMapContainer className="relative h-[55vh] min-h-[380px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <FullscreenMapContainer className="relative h-[55vh] min-h-[380px] overflow-hidden rounded-xl border border-[#3C82FF]/25 bg-neutral-950 shadow-[0_18px_44px_-26px_#3C82FF66]">
         {aguardandoFranquia ? (
           <p className="flex h-full items-center justify-center text-sm text-neutral-500">Selecione uma franquia em "Visualização da Rede" para acompanhar o mapa ao vivo.</p>
         ) : (
@@ -89,10 +89,14 @@ const CorridasAoVivo: React.FC = () => {
       </FullscreenMapContainer>
 
       {/* CORRIDAS ATIVAS — abaixo do mapa */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">{loading ? "Carregando..." : `${corridas.length} corridas ativas`}</p>
-        {!loading && corridas.length === 0 && <p className="py-8 text-center text-sm text-neutral-500">Nenhuma corrida ativa no momento.</p>}
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div
+        className="relative overflow-hidden rounded-xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950 p-3"
+        style={{ boxShadow: "0 16px 40px -28px #3C82FF55" }}
+      >
+        <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: "linear-gradient(90deg, transparent, #3C82FF, transparent)" }} />
+        <p className="relative mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">{loading ? "Carregando..." : `${corridas.length} corridas ativas`}</p>
+        {!loading && corridas.length === 0 && <p className="relative py-8 text-center text-sm text-neutral-500">Nenhuma corrida ativa no momento.</p>}
+        <div className="relative grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {corridas.map((c) => {
             const motorista = c.motoristaId ? motoristaPorId.get(c.motoristaId) : null;
             const passageiro = passageiroPorId.get(c.passageiroId);

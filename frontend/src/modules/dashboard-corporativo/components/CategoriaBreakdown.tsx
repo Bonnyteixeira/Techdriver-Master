@@ -3,21 +3,22 @@ import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { CardGlow } from "../../../components/ui/card-glow";
 
 /**
- * "Categorias Mais Utilizadas" — o dado é a COMPOSIÇÃO do volume de corridas
- * entre as categorias de serviço, não uma série no tempo. A forma certa para
- * parte-do-todo com poucos segmentos é um anel (donut) somado a um ranking com
- * participação (%). O anel mostra "quanto cada uma pesa no todo" de relance; o
- * ranking dá o número exato e a ordem.
+ * Composição de um volume entre categorias — parte-do-todo. Um anel (donut) para
+ * a leitura de relance somado a um ranking com participação (%) para o número
+ * exato e a ordem.
  *
- * Paleta categórica validada para superfície escura (skill dataviz — `node
- * validate_palette.js` passa em dark, surface #171717: banda de luminosidade,
- * piso de croma, separação CVD e contraste). Ordem fixa, nunca ciclada; a 7ª
- * categoria em diante vira "Outras". A identidade nunca é só a cor: cada arco
- * tem gap de 2px, e cada linha traz swatch + nome + valor + %.
+ * O anel sempre agrupa as menores em "Outras" (`maxSegmentos`, padrão 6) — um
+ * anel com 15 fatias finas é ilegível. O ranking, com `listaCompleta`, mostra
+ * TODAS as categorias numa lista rolável: assim o card acomoda quantas
+ * categorias existirem hoje e as que forem criadas no futuro sem esconder
+ * nenhuma.
+ *
+ * Paleta categórica validada para superfície escura (skill dataviz). Ordem fixa,
+ * nunca ciclada; da 7ª em diante a cor é o cinza neutro — nessa cauda a
+ * identidade é carregada pelo nome + barra + valor, não pela cor.
  */
 const PALETA = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#9085e9"];
 const COR_OUTRAS = "#6b7280";
-const MAX_SEGMENTOS = 6;
 const SURFACE = "#171717"; // neutral-900 — cor do card e dos gaps entre arcos
 
 // Geometria do anel
@@ -42,27 +43,57 @@ function arco(rOut: number, rIn: number, ini: number, fim: number): string {
   return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rOut} ${rOut} 0 ${grande} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${rIn} ${rIn} 0 ${grande} 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`;
 }
 
+const corDe = (d: BarDatum, i: number) => d.color ?? PALETA[i] ?? COR_OUTRAS;
+
 export const CategoriaBreakdown: React.FC<{
   data: BarDatum[];
   formatValue?: (v: number) => string;
   emptyLabel?: string;
-}> = ({ data, formatValue = (v) => `${v.toLocaleString("pt-BR")} corridas`, emptyLabel = "Sem corridas registradas no período." }) => {
+  /** Substantivo do que está sendo contado ("corridas", "veículos"…). */
+  unidade?: string;
+  /** Quantos segmentos reais o anel mostra antes de agrupar em "Outras". */
+  maxSegmentos?: number;
+  /** Ranking lista TODAS as categorias (rolável) em vez de espelhar o anel. */
+  listaCompleta?: boolean;
+  /** Formata o total (centro do anel + faixa-resumo). Padrão: número + unidade. */
+  formatTotal?: (v: number) => string;
+}> = ({
+  data,
+  formatValue = (v) => `${v.toLocaleString("pt-BR")} corridas`,
+  emptyLabel = "Sem corridas registradas no período.",
+  unidade = "corridas",
+  maxSegmentos = 6,
+  listaCompleta = false,
+  formatTotal,
+}) => {
+  const fmtTotal = formatTotal ?? ((v: number) => v.toLocaleString("pt-BR"));
   const [ativo, setAtivo] = useState<string | null>(null);
   const uid = useId().replace(/:/g, "");
 
-  const { linhas, total } = useMemo(() => {
-    const ordenado = [...data].filter((d) => d.value > 0).sort((a, b) => b.value - a.value);
-    const soma = ordenado.reduce((acc, d) => acc + d.value, 0);
-    if (ordenado.length <= MAX_SEGMENTOS + 1) {
-      return { linhas: ordenado.map((d, i) => ({ ...d, cor: d.color ?? PALETA[i] ?? COR_OUTRAS })) as Linha[], total: soma };
-    }
-    const visiveis = ordenado.slice(0, MAX_SEGMENTOS).map((d, i) => ({ ...d, cor: d.color ?? PALETA[i] }));
-    const resto = ordenado.slice(MAX_SEGMENTOS);
-    const outras = { label: `Outras (${resto.length})`, value: resto.reduce((a, d) => a + d.value, 0), cor: COR_OUTRAS };
-    return { linhas: [...visiveis, outras] as Linha[], total: soma };
-  }, [data]);
+  const ordenado = useMemo<Linha[]>(
+    () => [...data]
+      .filter((d) => d.value > 0)
+      .sort((a, b) => b.value - a.value)
+      .map((d, i) => ({ ...d, cor: corDe(d, i) })),
+    [data],
+  );
+  const total = useMemo(() => ordenado.reduce((acc, d) => acc + d.value, 0), [ordenado]);
 
-  // Arcos: ângulo proporcional ao valor, com folga; um único segmento vira anel cheio.
+  // Segmentos do anel: top N + "Outras" quando passa do limite.
+  const linhas = useMemo<Linha[]>(() => {
+    if (ordenado.length <= maxSegmentos + 1) return ordenado;
+    const visiveis = ordenado.slice(0, maxSegmentos);
+    const resto = ordenado.slice(maxSegmentos);
+    return [
+      ...visiveis,
+      { label: `Outras (${resto.length})`, value: resto.reduce((a, d) => a + d.value, 0), cor: COR_OUTRAS },
+    ];
+  }, [ordenado, maxSegmentos]);
+
+  // Lista do ranking: completa (rolável) ou espelhando o anel.
+  const linhasRanking = listaCompleta ? ordenado : linhas;
+  const rankRolavel = linhasRanking.length > 9;
+
   const arcos = useMemo(() => {
     if (total === 0) return [];
     const gap = linhas.length > 1 ? GAP_ANG : 0;
@@ -78,26 +109,34 @@ export const CategoriaBreakdown: React.FC<{
     });
   }, [linhas, total]);
 
-  if (linhas.length === 0 || total === 0) {
+  if (ordenado.length === 0 || total === 0) {
     return <p className="py-8 text-center text-sm text-neutral-500">{emptyLabel}</p>;
   }
 
-  const lider = linhas[0];
-  const escurece = (label: string) => ativo != null && ativo !== label;
-  const linhaAtiva = ativo ? linhas.find((l) => l.label === ativo) ?? null : null;
-  const corTopo = linhaAtiva?.cor ?? lider.cor;
+  const lider = ordenado[0];
+  const arcLabels = new Set(arcos.map((a) => a.label));
+  // Só escurece arcos quando o item sob o cursor É um arco (categoria da cauda
+  // não some o anel inteiro).
+  const escureceArco = (label: string) => ativo != null && arcLabels.has(ativo) && ativo !== label;
+  const escureceLinha = (label: string) => ativo != null && ativo !== label;
+  const linhaAtiva = ativo ? linhasRanking.find((l) => l.label === ativo) ?? null : null;
+  const corTopo = linhaAtiva && linhaAtiva.cor !== COR_OUTRAS ? linhaAtiva.cor : lider.cor;
+
+  // Fonte do total no centro do anel adaptada ao comprimento do texto formatado
+  // (um "R$ 227.700,00" não pode ter o mesmo corpo que um "18.432").
+  const totalStr = fmtTotal(total);
+  const totalClasse = totalStr.length > 10 ? "text-xs" : totalStr.length > 7 ? "text-[15px]" : totalStr.length > 4 ? "text-xl" : "text-2xl";
 
   return (
     <div
       className="relative overflow-hidden rounded-xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950 p-3.5"
       style={{ boxShadow: `0 16px 40px -26px ${corTopo}66` }}
     >
-      <CardGlow accent={corTopo} secondary={linhas[1]?.cor ?? linhas[0]?.cor} />
-      {/* Glow radial que acompanha a categoria sob o cursor */}
+      <CardGlow accent={corTopo} secondary={ordenado[1]?.cor ?? lider.cor} />
       {linhaAtiva && (
         <span
           className="pointer-events-none absolute inset-0 opacity-30 blur-2xl transition-opacity duration-300"
-          style={{ background: `radial-gradient(circle at 20% 45%, ${linhaAtiva.cor}, transparent 55%)` }}
+          style={{ background: `radial-gradient(circle at 20% 45%, ${corTopo}, transparent 55%)` }}
         />
       )}
 
@@ -105,23 +144,24 @@ export const CategoriaBreakdown: React.FC<{
         {/* Faixa-resumo */}
         <div className="mb-4 grid grid-cols-3 gap-2">
           {[
-            { k: "Total de corridas", v: total.toLocaleString("pt-BR"), s: `${linhas.length} ${linhas.length === 1 ? "categoria" : "categorias"}`, c: "#3987e5" },
-            { k: "Categoria líder", v: lider.label, s: `${((lider.value / total) * 100).toFixed(1)}% do volume`, c: lider.cor },
-            { k: "Volume da líder", v: lider.value.toLocaleString("pt-BR"), s: "corridas no período", c: lider.cor },
+            { k: `Total de ${unidade}`, v: fmtTotal(total), s: `${ordenado.length} ${ordenado.length === 1 ? "categoria" : "categorias"}`, c: "#3987e5" },
+            { k: "Categoria líder", v: lider.label, s: `${((lider.value / total) * 100).toFixed(1)}% do total`, c: lider.cor },
+            { k: "Volume da líder", v: lider.value.toLocaleString("pt-BR"), s: `${unidade} no período`, c: lider.cor },
           ].map((c) => (
-            <div key={c.k} className="relative min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950/60 px-2.5 py-2">
+            <div key={c.k} className="group relative min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950/60 px-2.5 py-2 transition-colors hover:border-neutral-700">
               <span className="absolute inset-y-0 left-0 w-0.5" style={{ background: c.c }} />
-              <p className="truncate text-[10px] uppercase tracking-[0.1em] text-neutral-500">{c.k}</p>
-              <p className="mt-0.5 truncate text-sm font-bold text-white">{c.v}</p>
-              <p className="truncate text-[10px] text-neutral-600">{c.s}</p>
+              <span className="pointer-events-none absolute -right-4 -top-5 h-12 w-12 rounded-full opacity-20 blur-2xl transition-opacity duration-300 group-hover:opacity-45" style={{ background: c.c }} />
+              <p className="relative truncate text-[10px] uppercase tracking-[0.1em] text-neutral-500">{c.k}</p>
+              <p className="relative mt-0.5 truncate text-sm font-bold text-white">{c.v}</p>
+              <p className="relative truncate text-[10px] text-neutral-600">{c.s}</p>
             </div>
           ))}
         </div>
 
-        <div className="grid items-center gap-5 md:grid-cols-[minmax(0,220px)_1fr]">
+        <div className="grid items-start gap-5 md:grid-cols-[minmax(0,220px)_1fr]">
           {/* Anel (donut) */}
-          <div className="relative mx-auto w-full max-w-[220px]">
-            <svg viewBox={`0 0 ${BOX} ${BOX}`} className="w-full overflow-visible" role="img" aria-label={`Participação por categoria — líder ${lider.label} com ${((lider.value / total) * 100).toFixed(1)}%`}>
+          <div className="relative mx-auto aspect-square w-full max-w-[220px] md:sticky md:top-1">
+            <svg viewBox={`0 0 ${BOX} ${BOX}`} className="block h-full w-full overflow-visible" role="img" aria-label={`Participação por categoria — líder ${lider.label} com ${((lider.value / total) * 100).toFixed(1)}%`}>
               <defs>
                 {arcos.map((a, i) => (
                   <linearGradient key={i} id={`cg-${uid}-${i}`} x1="0" y1="0" x2="1" y2="1">
@@ -130,9 +170,7 @@ export const CategoriaBreakdown: React.FC<{
                   </linearGradient>
                 ))}
               </defs>
-              {/* trilho de fundo */}
               <circle cx={CX} cy={CY} r={(R_OUT + R_IN) / 2} fill="none" stroke={SURFACE} strokeWidth={R_OUT - R_IN + 4} />
-              {/* Categoria única (100%): um arco de 0 a 2π degenera — desenha anel cheio */}
               {arcos.length === 1 && (
                 <circle
                   cx={CX} cy={CY} r={(R_OUT + R_IN) / 2}
@@ -144,7 +182,6 @@ export const CategoriaBreakdown: React.FC<{
               )}
               {arcos.length > 1 && arcos.map((a, i) => {
                 const on = ativo === a.label;
-                const dim = escurece(a.label);
                 return (
                   <path
                     key={a.label}
@@ -156,7 +193,7 @@ export const CategoriaBreakdown: React.FC<{
                     style={{
                       transform: on ? `translate(${a.dx * EXPLODE}px, ${a.dy * EXPLODE}px)` : undefined,
                       transformOrigin: "center",
-                      opacity: dim ? 0.3 : 1,
+                      opacity: escureceArco(a.label) ? 0.3 : 1,
                       filter: on ? `drop-shadow(0 0 10px ${a.cor}cc)` : undefined,
                     }}
                     onPointerEnter={() => setAtivo(a.label)}
@@ -168,36 +205,35 @@ export const CategoriaBreakdown: React.FC<{
               })}
             </svg>
 
-            {/* Centro do anel */}
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-[24%] text-center leading-tight">
               {linhaAtiva ? (
                 <>
-                  <span className="max-w-[7rem] truncate text-[11px] font-medium text-neutral-400">{linhaAtiva.label}</span>
-                  <span className="text-2xl font-bold tabular-nums text-white" style={{ textShadow: `0 0 18px ${linhaAtiva.cor}99` }}>
+                  <span className="w-full truncate text-[10px] font-medium text-neutral-400">{linhaAtiva.label}</span>
+                  <span className="text-xl font-bold tabular-nums text-white" style={{ textShadow: `0 0 18px ${corTopo}99` }}>
                     {((linhaAtiva.value / total) * 100).toFixed(1)}%
                   </span>
-                  <span className="text-[10px] tabular-nums text-neutral-500">{linhaAtiva.value.toLocaleString("pt-BR")} corridas</span>
+                  <span className="w-full truncate text-[10px] tabular-nums text-neutral-500">{formatTotal ? formatTotal(linhaAtiva.value) : `${linhaAtiva.value.toLocaleString("pt-BR")} ${unidade}`}</span>
                 </>
               ) : (
                 <>
-                  <span className="text-[10px] uppercase tracking-[0.12em] text-neutral-500">Total</span>
-                  <span className="text-2xl font-bold tabular-nums text-white">{total.toLocaleString("pt-BR")}</span>
-                  <span className="text-[10px] text-neutral-500">corridas no período</span>
+                  <span className="text-[9px] uppercase tracking-[0.12em] text-neutral-500">Total</span>
+                  <span className={`w-full truncate font-bold tabular-nums text-white ${totalClasse}`}>{totalStr}</span>
+                  <span className="text-[9px] text-neutral-500">{unidade} no período</span>
                 </>
               )}
             </div>
           </div>
 
           {/* Ranking */}
-          <div className="space-y-1">
-            {linhas.map((d, i) => {
+          <div className={`space-y-1 ${rankRolavel ? "max-h-[320px] overflow-y-auto pr-1 [scrollbar-width:thin]" : ""}`}>
+            {linhasRanking.map((d, i) => {
               const pct = (d.value / total) * 100;
               const on = ativo === d.label;
               return (
                 <div
                   key={d.label}
                   className="grid cursor-pointer grid-cols-[1.25rem_1fr_auto] items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors"
-                  style={{ backgroundColor: on ? "#ffffff0a" : "transparent", opacity: escurece(d.label) ? 0.45 : 1 }}
+                  style={{ backgroundColor: on ? "#ffffff0a" : "transparent", opacity: escureceLinha(d.label) ? 0.45 : 1 }}
                   onPointerEnter={() => setAtivo(d.label)}
                   onPointerLeave={() => setAtivo(null)}
                 >

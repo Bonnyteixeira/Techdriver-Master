@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileEdit, Shuffle, ShieldX, UploadCloud, UserPlus, XCircle } from "lucide-react";
+import { AlertTriangle, Calendar, Car, CheckCircle2, FileEdit, ListFilter, Shuffle, ShieldX, UploadCloud, UserPlus, XCircle } from "lucide-react";
 import { listarVeiculos, Veiculo } from "../../../../services/veiculos.service";
 import { atividadesVeiculoService, AtividadeVeiculo, TipoAtividadeVeiculo } from "../../../../services/veiculos-mock.service";
-import { VeiculosPageHeader, VeiculosTopNav } from "../../components/shared";
+import { VeiculosPageHeader, VeiculosTopNav, SectionCard } from "../../components/shared";
+import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 
@@ -55,32 +56,33 @@ const HistoricoAtividades: React.FC = () => {
       <VeiculosTopNav />
       <RedeVisaoBar />
 
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">
-        <div className="flex flex-wrap items-end gap-2.5">
-          <div className="w-full space-y-1.5 sm:w-40">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Período</label>
-            <select value={periodo} onChange={(e) => setPeriodo(e.target.value as typeof periodo)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
-              {PERIODOS.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-          </div>
-          <div className="w-full space-y-1.5 sm:w-52">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Tipo de Evento</label>
-            <select value={tipoFiltro} onChange={(e) => setTipoFiltro(e.target.value as typeof tipoFiltro)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
-              <option value="TODOS">Todos</option>
-              {(Object.keys(TIPO_CFG) as TipoAtividadeVeiculo[]).map((t) => <option key={t} value={t}>{TIPO_CFG[t].label}</option>)}
-            </select>
-          </div>
-          <div className="w-full space-y-1.5 sm:w-52">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Veículo</label>
-            <select value={veiculoFiltro} onChange={(e) => setVeiculoFiltro(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
-              <option value="TODOS">Todos</option>
-              {veiculos.map((v) => <option key={v.id} value={v.id}>{v.placa}</option>)}
-            </select>
-          </div>
-        </div>
-      </div>
+      {(() => {
+        const filtroAtivo = periodo !== "Todos" || tipoFiltro !== "TODOS" || veiculoFiltro !== "TODOS";
+        const limpar = () => { setPeriodo("Todos"); setTipoFiltro("TODOS"); setVeiculoFiltro("TODOS"); };
+        return (
+          <FilterBar columns={3} accent="#3C82FF" active={filtroAtivo} onClear={limpar}>
+            <FilterField label="Período" icon={<Calendar size={13} />}>
+              <select value={periodo} onChange={(e) => setPeriodo(e.target.value as typeof periodo)}>
+                {PERIODOS.map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </FilterField>
+            <FilterField label="Tipo de Evento" icon={<ListFilter size={13} />}>
+              <select value={tipoFiltro} onChange={(e) => setTipoFiltro(e.target.value as typeof tipoFiltro)}>
+                <option value="TODOS">Todos</option>
+                {(Object.keys(TIPO_CFG) as TipoAtividadeVeiculo[]).map((t) => <option key={t} value={t}>{TIPO_CFG[t].label}</option>)}
+              </select>
+            </FilterField>
+            <FilterField label="Veículo" icon={<Car size={13} />}>
+              <select value={veiculoFiltro} onChange={(e) => setVeiculoFiltro(e.target.value)}>
+                <option value="TODOS">Todos</option>
+                {veiculos.map((v) => <option key={v.id} value={v.id}>{v.placa}</option>)}
+              </select>
+            </FilterField>
+          </FilterBar>
+        );
+      })()}
 
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
+      <SectionCard title="Linha do Tempo" description="Eventos da frota em ordem cronológica." accent>
         {loading ? (
           <p className="py-10 text-center text-sm text-neutral-500">Carregando histórico...</p>
         ) : filtradas.length === 0 ? (
@@ -105,7 +107,7 @@ const HistoricoAtividades: React.FC = () => {
             })}
           </ol>
         )}
-      </div>
+      </SectionCard>
     </div>
   );
 };

@@ -98,12 +98,26 @@ const Ocorrencias: React.FC = () => {
       <CorridasTopNav />
       <RedeVisaoBar />
 
-      <div className="flex flex-nowrap gap-2 overflow-x-auto">
-        {(["TODOS", "ABERTA", "EM_ANALISE", "RESOLVIDA", "ENCERRADA"] as const).map((s) => (
-          <button key={s} onClick={() => setStatusFiltro(s)} className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition ${statusFiltro === s ? "bg-[#0055FF] text-white" : "bg-neutral-900 text-neutral-300 hover:bg-neutral-800 border border-neutral-800"}`}>
-            {s === "TODOS" ? "Todos" : STATUS_CFG[s].label}
-          </button>
-        ))}
+      <div className="flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-neutral-800/70 bg-neutral-950/50 p-1" style={{ boxShadow: "inset 0 0 0 1px #3C82FF0f" }}>
+        {(["TODOS", "ABERTA", "EM_ANALISE", "RESOLVIDA", "ENCERRADA"] as const).map((s) => {
+          const on = statusFiltro === s;
+          return (
+            <button
+              key={s}
+              onClick={() => setStatusFiltro(s)}
+              aria-pressed={on}
+              className="group relative shrink-0 rounded-full border px-4 py-1.5 text-sm font-semibold transition-all duration-200"
+              style={
+                on
+                  ? { borderColor: "#0047DD", background: "linear-gradient(180deg, #1163ff, #0044dd)", color: "#fff", boxShadow: "0 0 16px #3C82FF66, inset 0 1px 0 #ffffff33" }
+                  : { borderColor: "#404040", background: "#1f1f1fcc", color: "#a3a3a3" }
+              }
+            >
+              {!on && <span className="pointer-events-none absolute inset-0 rounded-full opacity-0 transition-opacity duration-200 group-hover:opacity-100" style={{ boxShadow: "inset 0 0 0 1px #3C82FF66, 0 0 12px #3C82FF33" }} />}
+              <span className="relative">{s === "TODOS" ? "Todos" : STATUS_CFG[s].label}</span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="grid gap-3">
@@ -112,8 +126,14 @@ const Ocorrencias: React.FC = () => {
         ) : filtradas.length === 0 ? (
           <p className="py-10 text-center text-sm text-neutral-400">Nenhuma ocorrência registrada.</p>
         ) : filtradas.map((o) => (
-          <div key={o.id} className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
+          <div
+            key={o.id}
+            className="relative overflow-hidden rounded-xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950 p-4 transition-colors hover:border-neutral-700"
+            style={{ boxShadow: "0 14px 34px -26px #F59E0B55" }}
+          >
+            <span className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-amber-500" />
+            <span className="pointer-events-none absolute -right-8 -top-10 h-24 w-24 rounded-full opacity-[0.12] blur-3xl" style={{ background: "#F59E0B" }} />
+            <div className="relative flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p className="flex items-center gap-1.5 text-sm font-semibold text-white"><AlertOctagon size={14} className="text-amber-400" /> {TIPOS.find((t) => t.value === o.tipo)?.label} — Corrida #{o.corridaCodigo}</p>
                 <p className="mt-0.5 text-xs text-neutral-500">Motorista: {o.motoristaNome ?? "—"} · Passageiro: {o.passageiroNome ?? "—"} · {new Date(o.criadoEm).toLocaleString("pt-BR")}</p>
@@ -122,9 +142,9 @@ const Ocorrencias: React.FC = () => {
                 {(Object.keys(STATUS_CFG) as StatusOcorrencia[]).map((s) => <option key={s} value={s} className="bg-neutral-900 text-white">{STATUS_CFG[s].label}</option>)}
               </select>
             </div>
-            <p className="mt-2.5 text-sm text-neutral-300">{o.descricao}</p>
+            <p className="relative mt-2.5 text-sm text-neutral-300">{o.descricao}</p>
             {o.anexos.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap gap-2">
+              <div className="relative mt-2.5 flex flex-wrap gap-2">
                 {o.anexos.map((a, i) => <img key={i} src={a} alt={`Anexo ${i + 1}`} className="h-16 w-16 rounded-lg border border-neutral-800 object-cover" />)}
               </div>
             )}

@@ -4,6 +4,8 @@ import { listarCorridas, Corrida, CancelamentoMotivo } from "../../../../service
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
 import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
 import { CorridasPageHeader, CorridasTopNav } from "../../components/shared";
+import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
+import { TableCard } from "../../../../components/ui/panel";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 
@@ -74,33 +76,27 @@ const CorridasCanceladas: React.FC = () => {
       <CorridasTopNav />
       <RedeVisaoBar />
 
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">
-        <div className="flex flex-wrap items-end gap-2.5">
-          <div className="w-full space-y-1.5 sm:w-48">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Passageiro</label>
-            <input value={buscaPassageiro} onChange={(e) => setBuscaPassageiro(e.target.value)} placeholder="Buscar..." className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500" />
-          </div>
-          <div className="w-full space-y-1.5 sm:w-48">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Motorista</label>
-            <input value={buscaMotorista} onChange={(e) => setBuscaMotorista(e.target.value)} placeholder="Buscar..." className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500" />
-          </div>
-          <div className="w-full space-y-1.5 sm:w-52">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Motivo</label>
-            <select value={motivoFiltro} onChange={(e) => setMotivoFiltro(e.target.value as typeof motivoFiltro)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
-              <option value="TODOS">Todos</option>
-              {(Object.keys(MOTIVO_LABEL) as CancelamentoMotivo[]).map((m) => <option key={m} value={m}>{MOTIVO_LABEL[m]}</option>)}
-            </select>
-          </div>
-          <div className="w-full space-y-1.5 sm:w-36">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Período</label>
-            <select value={periodo} onChange={(e) => setPeriodo(e.target.value as typeof periodo)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
-              {(["Todos", "Hoje", "7 Dias", "30 Dias"] as const).map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-          </div>
-        </div>
-      </div>
+      <FilterBar columns={4} accent="#3C82FF">
+        <FilterField label="Passageiro" chevron={false}>
+          <input value={buscaPassageiro} onChange={(e) => setBuscaPassageiro(e.target.value)} placeholder="Buscar..." />
+        </FilterField>
+        <FilterField label="Motorista" chevron={false}>
+          <input value={buscaMotorista} onChange={(e) => setBuscaMotorista(e.target.value)} placeholder="Buscar..." />
+        </FilterField>
+        <FilterField label="Motivo">
+          <select value={motivoFiltro} onChange={(e) => setMotivoFiltro(e.target.value as typeof motivoFiltro)}>
+            <option value="TODOS">Todos</option>
+            {(Object.keys(MOTIVO_LABEL) as CancelamentoMotivo[]).map((m) => <option key={m} value={m}>{MOTIVO_LABEL[m]}</option>)}
+          </select>
+        </FilterField>
+        <FilterField label="Período">
+          <select value={periodo} onChange={(e) => setPeriodo(e.target.value as typeof periodo)}>
+            {(["Todos", "Hoje", "7 Dias", "30 Dias"] as const).map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </FilterField>
+      </FilterBar>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -127,7 +123,7 @@ const CorridasCanceladas: React.FC = () => {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableCard>
     </div>
   );
 };

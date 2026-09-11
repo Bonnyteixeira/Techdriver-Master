@@ -152,7 +152,7 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {/* CARD DADOS DO VEÍCULO */}
-      <SectionCard title="Dados do Veículo">
+      <SectionCard title="Dados do Veículo" accent>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Placa" error={errors.placa}>
             <input value={form.placa} onChange={(e) => handleChange("placa", formatPlaca(e.target.value))} className={inputCls} placeholder="ABC1D23" />
@@ -185,7 +185,7 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
       </SectionCard>
 
       {/* CARD CARACTERÍSTICAS */}
-      <SectionCard title="Características">
+      <SectionCard title="Características" accent>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <Field label="Quantidade de Portas">
             <NumberInput decimal={false} value={form.quantidadePortas} onChange={(n) => handleChange("quantidadePortas", n)} className={inputCls} />
@@ -206,7 +206,7 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
       </SectionCard>
 
       {/* CARD MOTORISTA RESPONSÁVEL */}
-      <SectionCard title="Motorista Responsável" description="Busca dinâmica integrada ao módulo Motoristas.">
+      <SectionCard title="Motorista Responsável" description="Busca dinâmica integrada ao módulo Motoristas." accent>
         <div className="space-y-1.5">
           <label className={labelCls}>Selecionar Motorista</label>
           <input
@@ -227,7 +227,7 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
       </SectionCard>
 
       {/* CARD CATEGORIAS PERMITIDAS */}
-      <SectionCard title="Categorias Permitidas" description="Categorias que este veículo está habilitado a operar." helpKey="veiculos.categorias_permitidas">
+      <SectionCard title="Categorias Permitidas" description="Categorias que este veículo está habilitado a operar." helpKey="veiculos.categorias_permitidas" accent>
         <div className="mb-4 max-w-md">
           <label className={labelCls}>Categoria de Corrida (dinâmica)</label>
           <select
@@ -266,7 +266,7 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
       </SectionCard>
 
       {/* CARD UPLOAD DE IMAGENS */}
-      <SectionCard title="Upload de Imagens" description="Envie as fotos do veículo — o preview é exibido automaticamente.">
+      <SectionCard title="Upload de Imagens" description="Envie as fotos do veículo — o preview é exibido automaticamente." accent>
         <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-5">
           <PhotoUpload label="Foto Frontal" value={form.fotoFrontal} onChange={(v) => handleChange("fotoFrontal", v)} />
           <PhotoUpload label="Foto Traseira" value={form.fotoTraseira} onChange={(v) => handleChange("fotoTraseira", v)} />

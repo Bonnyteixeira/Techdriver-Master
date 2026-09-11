@@ -3,7 +3,7 @@ import { CheckCircle2, Eye, RefreshCw, XCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { listarVeiculos } from "../../../../services/veiculos.service";
 import { documentosVeiculoService, DocumentoVeiculoEnviado, StatusDocumentoVeiculo, tiposDocumentoVeiculoService } from "../../../../services/veiculos-mock.service";
-import { VeiculosPageHeader, VeiculosTopNav, MotivoDialog } from "../../components/shared";
+import { VeiculosPageHeader, VeiculosTopNav, MotivoDialog, TableCard } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 
@@ -66,15 +66,29 @@ const Aprovacoes: React.FC = () => {
       <VeiculosTopNav />
       <RedeVisaoBar />
 
-      <div className="flex flex-nowrap gap-2 overflow-x-auto">
-        {FILTROS.map((f) => (
-          <button key={f.value} onClick={() => setFiltro(f.value)} className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition ${filtro === f.value ? "bg-[#0055FF] text-white" : "bg-neutral-900 text-neutral-300 hover:bg-neutral-800 border border-neutral-800"}`}>
-            {f.label}
-          </button>
-        ))}
+      <div className="flex flex-nowrap gap-2 overflow-x-auto rounded-xl border border-neutral-800/70 bg-neutral-950/50 p-1" style={{ boxShadow: "inset 0 0 0 1px #3C82FF0f" }}>
+        {FILTROS.map((f) => {
+          const on = filtro === f.value;
+          return (
+            <button
+              key={f.value}
+              onClick={() => setFiltro(f.value)}
+              aria-pressed={on}
+              className="group relative shrink-0 rounded-full border px-4 py-1.5 text-sm font-semibold transition-all duration-200"
+              style={
+                on
+                  ? { borderColor: "#0047DD", background: "linear-gradient(180deg, #1163ff, #0044dd)", color: "#fff", boxShadow: "0 0 16px #3C82FF66, inset 0 1px 0 #ffffff33" }
+                  : { borderColor: "#404040", background: "#1f1f1fcc", color: "#a3a3a3" }
+              }
+            >
+              {!on && <span className="pointer-events-none absolute inset-0 rounded-full opacity-0 transition-opacity duration-200 group-hover:opacity-100" style={{ boxShadow: "inset 0 0 0 1px #3C82FF66, 0 0 12px #3C82FF33" }} />}
+              <span className="relative">{f.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -115,7 +129,7 @@ const Aprovacoes: React.FC = () => {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableCard>
 
       <Dialog open={!!visualizando} onOpenChange={(open) => !open && setVisualizando(null)}>
         <DialogContent className="max-w-2xl">

@@ -5,6 +5,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { listarCidades, City } from "../../../../services/cities.service";
 import { urbanIntelligenceService, CriticalRoute, MobilidadeAvaliacao } from "../../../../services/urban-intelligence.service";
 import { CiuPageHeader, CiuTopNav, EmptyState, SectionCard } from "../../components/shared";
+import { TableCard } from "../../../../components/ui/panel";
 
 interface FormState {
   nome: string;
@@ -100,7 +101,7 @@ const MobilidadeTransito: React.FC = () => {
       />
       <CiuTopNav />
 
-      <SectionCard title="Avaliação de Trânsito" description="Selecione a cidade para avaliar as rotas críticas cadastradas contra o trânsito atual.">
+      <SectionCard title="Avaliação de Trânsito" description="Selecione a cidade para avaliar as rotas críticas cadastradas contra o trânsito atual." accent>
         <div className="flex flex-wrap items-center gap-2">
           <select value={cidadeSelecionada} onChange={(e) => setCidadeSelecionada(e.target.value)} className="min-w-[220px] rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
             <option value="">Selecione a cidade</option>
@@ -119,7 +120,7 @@ const MobilidadeTransito: React.FC = () => {
           avaliacoes.length === 0 ? (
             <p className="mt-4 text-sm text-neutral-500">Nenhuma rota crítica ativa para esta cidade.</p>
           ) : (
-            <div className="mt-4 overflow-x-auto rounded-xl border border-neutral-800">
+            <TableCard className="mt-4 overflow-x-auto">
               <table className="min-w-full text-left text-sm">
                 <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
                   <tr>
@@ -142,7 +143,7 @@ const MobilidadeTransito: React.FC = () => {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableCard>
           )
         )}
       </SectionCard>

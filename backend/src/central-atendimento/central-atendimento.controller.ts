@@ -45,9 +45,10 @@ export class CentralAtendimentoController {
     @CurrentUser() user: JwtUser,
     @Query('tenantId') tenantId?: string,
     @Query('periodo') periodo?: PeriodoDashboard,
+    @Ip() ip?: string,
   ) {
     if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
-    const data = await this.svc.dashboard(tenantId, toRequester(user), periodo);
+    const data = await this.svc.dashboard(tenantId, toRequester(user, ip), periodo);
     return { success: true, data };
   }
 
@@ -63,9 +64,9 @@ export class CentralAtendimentoController {
 
   @Get('atendimentos')
   @ApiOperation({ summary: 'Histórico / fila de atendimentos (tenant-scoped, com valor faturado real)' })
-  async listarAtendimentos(@Query() query: ListarAtendimentosQueryDto, @CurrentUser() user: JwtUser) {
+  async listarAtendimentos(@Query() query: ListarAtendimentosQueryDto, @CurrentUser() user: JwtUser, @Ip() ip?: string) {
     if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(query.tenantId);
-    const result = await this.svc.listarAtendimentos(query, toRequester(user));
+    const result = await this.svc.listarAtendimentos(query, toRequester(user, ip));
     return { success: true, ...result };
   }
 

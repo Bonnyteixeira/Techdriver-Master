@@ -99,6 +99,12 @@ export const SectionCard: React.FC<{
   );
 };
 
+/* ─── Card de tabela / painel com efeito em cores ─────────────────────── */
+
+// Wrapper genérico dos contêineres de tabela — definido em components/ui/panel
+// e reexportado aqui pra não duplicar (usado por Listagem, Aprovações, etc.).
+export { TableCard } from "../../../components/ui/panel";
+
 /* ─── Tile compacto de estatística ─────────────────────────────────────── */
 
 /** Tile de estatística — mesmo vocabulário visual do StatCardGrande do Dashboard:

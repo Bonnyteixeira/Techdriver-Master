@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { cercasGeograficasService, CercaGeografica, CategoriaUrbana } from "../../../services/cercas-geograficas.service";
 import { useAuth } from "../../../contexts/AuthContext";
 import { CiuPageHeader, CiuTopNav, EmptyState } from "./shared";
+import { PanelCard, TableCard } from "../../../components/ui/panel";
 
 export interface UrbanZoneListProps {
   categoriaUrbana: CategoriaUrbana;
@@ -76,22 +77,24 @@ const UrbanZoneList: React.FC<UrbanZoneListProps> = ({ categoriaUrbana, titulo, 
       />
       <CiuTopNav />
 
-      <div className="relative w-full max-w-md">
-        <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar por nome ou cidade"
-          className="w-full rounded-xl border border-neutral-700 bg-neutral-950 py-2.5 pl-11 pr-4 text-sm text-white outline-none transition focus:border-[#0055FF]"
-        />
-      </div>
+      <PanelCard accent>
+        <div className="relative w-full max-w-md">
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por nome ou cidade"
+            className="w-full rounded-xl border border-neutral-700 bg-neutral-950 py-2.5 pl-11 pr-4 text-sm text-white outline-none transition focus:border-[#0055FF] focus:ring-2 focus:ring-blue-600"
+          />
+        </div>
+      </PanelCard>
 
       {loading ? (
         <p className="text-sm text-neutral-500">Carregando...</p>
       ) : filtradas.length === 0 ? (
         <EmptyState>Nenhum registro encontrado. Clique em "{categoriaUrbana === "ZONA_URBANA" ? "Nova Zona" : "Nova Área"}" para cadastrar o primeiro.</EmptyState>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+        <TableCard>
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
               <tr>
@@ -143,7 +146,7 @@ const UrbanZoneList: React.FC<UrbanZoneListProps> = ({ categoriaUrbana, titulo, 
               ))}
             </tbody>
           </table>
-        </div>
+        </TableCard>
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import React from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import LoginPage from "../pages/login";
 import ProtectedRoute from "../components/ProtectedRoute";
+import ModuleRoute from "../components/ModuleRoute";
 
 /* ======================================================
    LAYOUT GLOBAL
@@ -449,6 +450,17 @@ import PortalExportacoes from "../modules/portal-contabil/pages/Exportacoes";
 import PortalAuditoria from "../modules/portal-contabil/pages/Auditoria";
 
 
+// Espelha CENTRAL_ATENDIMENTO_ROLES (backend/src/roles/roles.enum.ts) — quem
+// pode operar a Central de Atendimento. MASTER_ADMIN/SUPER_ADMIN entram via
+// ADMIN_ROLES dentro do ModuleRoute; listados aqui só por clareza/paridade 1:1
+// com o array do backend.
+const CENTRAL_ATENDIMENTO_ROLES = ["MASTER_ADMIN", "SUPER_ADMIN", "TENANT_ADMIN", "MANAGER", "SUPPORT_ADMIN", "ATTENDANT"];
+
+// Espelha CENTRAL_COMUNICACAO_ROLES (backend/src/roles/roles.enum.ts) — Gate
+// de Auditoria da Central de Comunicação (2026-09, achado ALTO: nenhuma das 7
+// rotas tinha enforcement real, só a Sidebar escondia o link).
+const CENTRAL_COMUNICACAO_ROLES = ["MASTER_ADMIN", "SUPER_ADMIN", "FINANCIAL_ADMIN", "SUPPORT_ADMIN", "AUDITOR_ADMIN", "TENANT_ADMIN", "MANAGER", "FRANCHISEE", "ATTENDANT"];
+
 /* ======================================================
    ROTAS
 ====================================================== */
@@ -506,13 +518,32 @@ const Router: React.FC = () => {
         <Route path="franquias/:id" element={<DetalhesFranquia />} />
 
         {/* ===== CENTRAL DE ATENDIMENTO ===== */}
-        <Route path="central-atendimento" element={<CentralAtendimentoDashboard />} />
-        <Route path="central-atendimento/nova-solicitacao" element={<CANovaSolicitacao />} />
-        <Route path="central-atendimento/em-atendimento" element={<CAEmAtendimento />} />
-        <Route path="central-atendimento/agendadas" element={<CAAgendadas />} />
-        <Route path="central-atendimento/clientes-frequentes" element={<CAClientesFrequentes />} />
-        <Route path="central-atendimento/historico" element={<CAHistorico />} />
-        <Route path="central-atendimento/configuracoes" element={<CAConfiguracoes />} />
+        {/* GATE 7 (A-M4) — ModuleRoute replica no cliente o RBAC + enabledModules
+            + permissões de usuário já reais no backend (ModuleAccessGuard);
+            aqui é só a última milha: nunca deixar a tela chegar a montar/chamar
+            a API pra quem não tem acesso — URL direta, refresh e deep link
+            caem todos no mesmo Navigate fail-closed. */}
+        <Route path="central-atendimento" element={
+          <ModuleRoute moduleId="central-atendimento" allowedRoles={CENTRAL_ATENDIMENTO_ROLES}><CentralAtendimentoDashboard /></ModuleRoute>
+        } />
+        <Route path="central-atendimento/nova-solicitacao" element={
+          <ModuleRoute moduleId="central-atendimento" allowedRoles={CENTRAL_ATENDIMENTO_ROLES}><CANovaSolicitacao /></ModuleRoute>
+        } />
+        <Route path="central-atendimento/em-atendimento" element={
+          <ModuleRoute moduleId="central-atendimento" allowedRoles={CENTRAL_ATENDIMENTO_ROLES}><CAEmAtendimento /></ModuleRoute>
+        } />
+        <Route path="central-atendimento/agendadas" element={
+          <ModuleRoute moduleId="central-atendimento" allowedRoles={CENTRAL_ATENDIMENTO_ROLES}><CAAgendadas /></ModuleRoute>
+        } />
+        <Route path="central-atendimento/clientes-frequentes" element={
+          <ModuleRoute moduleId="central-atendimento" allowedRoles={CENTRAL_ATENDIMENTO_ROLES}><CAClientesFrequentes /></ModuleRoute>
+        } />
+        <Route path="central-atendimento/historico" element={
+          <ModuleRoute moduleId="central-atendimento" allowedRoles={CENTRAL_ATENDIMENTO_ROLES}><CAHistorico /></ModuleRoute>
+        } />
+        <Route path="central-atendimento/configuracoes" element={
+          <ModuleRoute moduleId="central-atendimento" allowedRoles={CENTRAL_ATENDIMENTO_ROLES}><CAConfiguracoes /></ModuleRoute>
+        } />
 
         {/* ===== SERVIÇOS PERSONALIZADOS ===== */}
         <Route path="servicos-personalizados" element={<ServicosDashboard />} />
@@ -765,13 +796,31 @@ const Router: React.FC = () => {
         <Route path="marketplace/auditoria" element={<MarketplaceAuditoria />} />
 
         {/* ===== CENTRAL DE COMUNICAÇÃO ===== */}
-        <Route path="central-comunicacao" element={<CentralComunicacaoDashboard />} />
-        <Route path="central-comunicacao/conversas" element={<CentralComunicacaoConversas />} />
-        <Route path="central-comunicacao/grupos" element={<CentralComunicacaoGrupos />} />
-        <Route path="central-comunicacao/comunicados" element={<CentralComunicacaoComunicados />} />
-        <Route path="central-comunicacao/arquivos" element={<CentralComunicacaoArquivos />} />
-        <Route path="central-comunicacao/historico" element={<CentralComunicacaoHistorico />} />
-        <Route path="central-comunicacao/configuracoes" element={<CentralComunicacaoConfiguracoes />} />
+        {/* Auditoria Central de Comunicação (2026-09) — ModuleRoute replica no
+            cliente o RBAC + enabledModules já reais no backend (mesmo padrão
+            do Gate 7 da Central de Atendimento): nunca deixa a tela montar
+            pra quem não tem acesso, nem por URL direta/refresh/deep link. */}
+        <Route path="central-comunicacao" element={
+          <ModuleRoute moduleId="central-comunicacao" allowedRoles={CENTRAL_COMUNICACAO_ROLES}><CentralComunicacaoDashboard /></ModuleRoute>
+        } />
+        <Route path="central-comunicacao/conversas" element={
+          <ModuleRoute moduleId="central-comunicacao" allowedRoles={CENTRAL_COMUNICACAO_ROLES}><CentralComunicacaoConversas /></ModuleRoute>
+        } />
+        <Route path="central-comunicacao/grupos" element={
+          <ModuleRoute moduleId="central-comunicacao" allowedRoles={CENTRAL_COMUNICACAO_ROLES}><CentralComunicacaoGrupos /></ModuleRoute>
+        } />
+        <Route path="central-comunicacao/comunicados" element={
+          <ModuleRoute moduleId="central-comunicacao" allowedRoles={CENTRAL_COMUNICACAO_ROLES}><CentralComunicacaoComunicados /></ModuleRoute>
+        } />
+        <Route path="central-comunicacao/arquivos" element={
+          <ModuleRoute moduleId="central-comunicacao" allowedRoles={CENTRAL_COMUNICACAO_ROLES}><CentralComunicacaoArquivos /></ModuleRoute>
+        } />
+        <Route path="central-comunicacao/historico" element={
+          <ModuleRoute moduleId="central-comunicacao" allowedRoles={CENTRAL_COMUNICACAO_ROLES}><CentralComunicacaoHistorico /></ModuleRoute>
+        } />
+        <Route path="central-comunicacao/configuracoes" element={
+          <ModuleRoute moduleId="central-comunicacao" allowedRoles={CENTRAL_COMUNICACAO_ROLES}><CentralComunicacaoConfiguracoes /></ModuleRoute>
+        } />
 
         {/* ===== CENTRAL DE DESPACHO ===== */}
         <Route path="central-despacho" element={<CentralDespachoDashboard />} />

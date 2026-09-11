@@ -6,9 +6,9 @@ import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 // Mesmos modelos de gráfico e efeitos do Dashboard Corporativo — reaproveitados
 // (componentes de apresentação puros, sem busca de dados própria).
-import { TimeSeriesPanel, RankBarChart } from "../../dashboard-corporativo/components/TrendChart";
+import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
 import CategoriaBreakdown from "../../dashboard-corporativo/components/CategoriaBreakdown";
-import { SeletorPeriodo } from "../../dashboard-corporativo/components/shared";
+import { CompositionChart } from "../../../components/ui/composition-chart";
 import { BarDatum } from "../../financeiro/components/MiniBarChart";
 
 const PERIODOS = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"] as const;
@@ -52,6 +52,43 @@ function bucketizeCadastros(datas: Date[], filtro: Periodo): { label: string; co
 
 const STATUS_COR: Record<string, string> = { ATIVO: "#00C896", INATIVO: "#6B7280", EM_MANUTENCAO: "#F59E0B", BLOQUEADO: "#EF4444" };
 const STATUS_LABEL: Record<string, string> = { ATIVO: "Ativo", INATIVO: "Inativo", EM_MANUTENCAO: "Em Manutenção", BLOQUEADO: "Bloqueado" };
+
+/** Seletor de período — pílulas sempre numa única linha (rola na horizontal em
+ *  telas estreitas). Efeito em cores: trilho sutil, pílula ativa com gradiente +
+ *  brilho na cor de destaque, inativas acendem a borda no hover. */
+const ACCENT = "#3C82FF";
+const PeriodoPills: React.FC<{ valor: Periodo; onChange: (p: Periodo) => void }> = ({ valor, onChange }) => (
+  <div
+    className="-mx-0.5 flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-neutral-800/70 bg-neutral-950/50 p-1"
+    style={{ boxShadow: `inset 0 0 0 1px ${ACCENT}0f` }}
+  >
+    {PERIODOS.map((p) => {
+      const ativo = valor === p;
+      return (
+        <button
+          key={p}
+          onClick={() => onChange(p)}
+          aria-pressed={ativo}
+          className="group relative shrink-0 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all duration-200"
+          style={
+            ativo
+              ? { borderColor: "#0047DD", background: "linear-gradient(180deg, #1163ff, #0044dd)", color: "#fff", boxShadow: `0 0 16px ${ACCENT}66, inset 0 1px 0 #ffffff33` }
+              : { borderColor: "#404040", background: "#1f1f1fcc", color: "#a3a3a3" }
+          }
+        >
+          {!ativo && (
+            <span
+              className="pointer-events-none absolute inset-0 rounded-lg opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+              style={{ boxShadow: `inset 0 0 0 1px ${ACCENT}66, 0 0 12px ${ACCENT}33` }}
+            />
+          )}
+          <span className="relative">{p}</span>
+        </button>
+      );
+    })}
+  </div>
+);
+
 
 const VeiculosDashboard: React.FC = () => {
   const rede = useRedeVisao();
@@ -147,19 +184,21 @@ const VeiculosDashboard: React.FC = () => {
             title="Cadastros por Período"
             description="Novos veículos cadastrados ao longo do tempo (últimos 100 cadastros carregados)."
             accent
-            actions={<SeletorPeriodo opcoes={PERIODOS.map((p) => ({ value: p, label: p }))} valor={periodo} onChange={(v) => setPeriodo(v as Periodo)} />}
           >
-            {loading
-              ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p>
-              : <TimeSeriesPanel data={cadastrosSerie} color="#3C82FF" rotuloMedia="Média" emptyLabel="Sem cadastros no período." />}
+            <PeriodoPills valor={periodo} onChange={setPeriodo} />
+            <div className="mt-3.5">
+              {loading
+                ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p>
+                : <TimeSeriesPanel data={cadastrosSerie} color="#3C82FF" rotuloMedia="Média" emptyLabel="Sem cadastros no período." />}
+            </div>
           </SectionCard>
         </div>
 
         {/* GRÁFICO 02 — VEÍCULOS POR CATEGORIA */}
-        <SectionCard title="Veículos por Categoria" description="Composição da frota entre as categorias de serviço." accent="#A855F7">
+        <SectionCard title="Veículos por Categoria" description="Composição da frota entre as categorias — o ranking lista todas, inclusive as criadas futuramente." accent="#A855F7">
           {loading
             ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p>
-            : <CategoriaBreakdown data={categoriaSerie} formatValue={(v) => `${v.toLocaleString("pt-BR")} ${v === 1 ? "veículo" : "veículos"}`} emptyLabel="Nenhum veículo cadastrado." />}
+            : <CategoriaBreakdown data={categoriaSerie} unidade="veículos" listaCompleta formatValue={(v) => `${v.toLocaleString("pt-BR")} ${v === 1 ? "veículo" : "veículos"}`} emptyLabel="Nenhum veículo cadastrado." />}
         </SectionCard>
       </div>
 
@@ -167,7 +206,7 @@ const VeiculosDashboard: React.FC = () => {
       <SectionCard title="Status Operacional da Frota" description="Distribuição da frota por situação operacional." accent="#00C896">
         {loading
           ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p>
-          : <RankBarChart data={statusSerie} formatValue={(v) => `${v.toLocaleString("pt-BR")} ${v === 1 ? "veículo" : "veículos"}`} emptyLabel="Nenhum veículo cadastrado." />}
+          : <CompositionChart data={statusSerie} unidade="veículos" legendaTile={(p) => `${p} da frota`} emptyLabel="Nenhum veículo cadastrado." />}
       </SectionCard>
     </div>
   );
