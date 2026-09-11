@@ -326,6 +326,24 @@ export class MetricsService {
     labelNames: ['recurso'] as const,
     registers: [this.registry],
   });
+  readonly centralComunicacaoMensagensTotal = new Counter({
+    name: 'central_comunicacao_mensagens_total',
+    help: 'Mensagens enviadas na Central de Comunicação, por tipo (TEXT/IMAGE/FILE/SYSTEM)',
+    labelNames: ['tipo'] as const,
+    registers: [this.registry],
+  });
+  readonly centralComunicacaoConversasCriadasTotal = new Counter({
+    name: 'central_comunicacao_conversas_criadas_total',
+    help: 'Conversas criadas na Central de Comunicação, por tipo (DIRECT/GROUP/SUPPORT)',
+    labelNames: ['tipo'] as const,
+    registers: [this.registry],
+  });
+  readonly centralComunicacaoUploadsRejeitadosTotal = new Counter({
+    name: 'central_comunicacao_uploads_rejeitados_total',
+    help: 'Anexos de chat rejeitados na validação (tamanho, tipo não reconhecido, antivírus)',
+    labelNames: ['motivo'] as const,
+    registers: [this.registry],
+  });
 
   recordCentralAtendimentoCriado(canal: string, tipo: string): void {
     this.centralAtendimentoCriadosTotal.inc({ canal, tipo });
@@ -335,6 +353,15 @@ export class MetricsService {
   }
   recordCentralAtendimentoExport(recurso: string): void {
     this.centralAtendimentoExportacoesTotal.inc({ recurso });
+  }
+  recordCentralComunicacaoMensagem(tipo: string): void {
+    this.centralComunicacaoMensagensTotal.inc({ tipo });
+  }
+  recordCentralComunicacaoConversaCriada(tipo: string): void {
+    this.centralComunicacaoConversasCriadasTotal.inc({ tipo });
+  }
+  recordCentralComunicacaoUploadRejeitado(motivo: string): void {
+    this.centralComunicacaoUploadsRejeitadosTotal.inc({ motivo });
   }
 
   constructor() {

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Megaphone, Paperclip, Trash2, Download } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
-import { comunicadosService, Comunicado, CategoriaComunicado } from "../../../../services/comunicacao-mock.service";
+import { comunicadosService, Comunicado, CategoriaComunicado } from "../../../../services/central-comunicacao.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";

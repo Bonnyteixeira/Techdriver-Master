@@ -17,15 +17,20 @@ interface JwtPayload { sub: string; email: string; role: string; tenantId?: stri
 // P7/P9 (hardening): CORS aberto (`*`) combinado com `credentials: true` era
 // um achado de segurança real (doc/SECURITY.md §22) — agora usa a mesma
 // allowlist do CORS HTTP.
+//
+// Auditoria Central de Comunicação (2026-09) — achado CRÍTICO: o limite
+// anterior (64KB) foi calibrado pensando só em `content` (texto, já capado em
+// 4000 chars no handler) — mas ESTE é o caminho real que o Composer usa pra
+// anexar imagem/arquivo/áudio (base64 embutido em `fileUrl`, até 8MB
+// documentado na tela Configurações). 64KB de frame Socket.IO rejeitava
+// qualquer anexo de verdade antes mesmo de chegar em handleSend — a feature
+// de anexo do chat estava inteira quebrada em produção. 16MB dá folga pro
+// pior caso (10MB de arquivo × ~4/3 de inflação do base64 + envelope JSON).
 @WebSocketGateway({
   cors: { origin: getAllowedOrigins(), credentials: true },
   namespace: '/chat',
   transports: ['websocket', 'polling'],
-  // Certificação de produção (Gestão Operacional — 3ª passada): mensagens de
-  // texto já são limitadas a 4000 caracteres em código (handleSend) — 64KB
-  // dá folga generosa (~16x o pior caso em UTF-8) e reduz a superfície de
-  // abuso de tamanho de frame vs. o padrão de 1MB do Socket.IO.
-  maxHttpBufferSize: 64 * 1024,
+  maxHttpBufferSize: 16 * 1024 * 1024,
 })
 export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
@@ -56,7 +61,7 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
     if (!payload) { client.disconnect(); return; }
 
     this.metricsService.recordWebsocketConnection('chat');
-    client.data = { userId: payload.sub, tenantId: payload.tenantId, name: payload.name ?? payload.email };
+    client.data = { userId: payload.sub, tenantId: payload.tenantId, role: payload.role, name: payload.name ?? payload.email };
     await client.join(`user:${payload.sub}`);
     if (payload.tenantId) await client.join(`tenant:${payload.tenantId}`);
 
@@ -121,27 +126,34 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
       fileUrl?: string; fileName?: string; type?: 'TEXT' | 'IMAGE' | 'FILE';
     },
   ) {
-    const { userId } = client.data;
+    const { userId, tenantId, role } = client.data;
     await this.assertDentroDoLimite(userId, 'chat.send', 30, 60);
     if (!payload.content?.trim() && !payload.fileUrl) throw new WsException('Mensagem vazia');
     // Certificação de produção (Gestão Operacional — 3ª passada, achado real
-    // — mesma classe de bug do GO-04 revisitada: o limite de 4000 caracteres
-    // já existia no DTO REST (MessagingDto.content, @MaxLength(4000)), mas
-    // chat.send — o caminho de tempo real que os clientes de fato usam —
-    // aceitava content de qualquer tamanho (até o limite de frame do
-    // Socket.IO, 1MB por padrão) direto pro banco (coluna `text`, sem limite)
-    // e pro broadcast de todos os membros da conversa.
+    // — mesma classe de bug do GO-04 revisitada): content de qualquer
+    // tamanho ia direto pro banco (coluna `text`, sem limite) e pro broadcast.
     if (payload.content && payload.content.length > 4000) throw new WsException('Mensagem excede o tamanho máximo (4000 caracteres)');
     if (payload.fileName && payload.fileName.length > 255) throw new WsException('Nome de arquivo excede o tamanho máximo');
-    if (payload.fileUrl && payload.fileUrl.length > 2048) throw new WsException('URL de arquivo excede o tamanho máximo');
-
-    const msg = await this.messagingService.sendMessage(payload.conversationId, userId, {
-      content: payload.content?.trim() || payload.fileName || 'Arquivo',
-      replyToId: payload.replyToId,
-      fileUrl: payload.fileUrl,
-      fileName: payload.fileName,
-      type: payload.type as any,
-    });
+    // O tamanho/segurança real do anexo (magic bytes, antivírus, limite de MB
+    // por tenant) é responsabilidade de MessagingService.sendMessage() — o
+    // MESMO caminho que o REST usa (achado CRÍTICO: nenhum dos dois validava
+    // conteúdo de anexo antes desta correção). ForbiddenException/
+    // BadRequestException do service viram WsException aqui.
+    let msg;
+    try {
+      msg = await this.messagingService.sendMessage(payload.conversationId, userId, {
+        content: payload.content?.trim() || payload.fileName || 'Arquivo',
+        replyToId: payload.replyToId,
+        fileUrl: payload.fileUrl,
+        fileName: payload.fileName,
+        type: payload.type as any,
+      }, { sub: userId, role, tenantId, ip: (client.handshake.address as string) || undefined });
+    } catch (err) {
+      // Rótulo fixo (nunca a mensagem de erro crua) — evita explosão de
+      // cardinalidade no Prometheus com texto livre vindo do usuário/arquivo.
+      if (payload.fileUrl) this.metricsService.recordCentralComunicacaoUploadRejeitado('anexo_invalido');
+      throw new WsException((err as Error).message ?? 'Não foi possível enviar a mensagem');
+    }
 
     this.server.to(`conv:${payload.conversationId}`).emit('chat.message', msg);
     return { success: true, data: msg };

@@ -31,3 +31,16 @@ export const ADMIN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_
 export const CENTRAL_ATENDIMENTO_ROLES = [
   Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.SUPPORT_ADMIN, Role.ATTENDANT,
 ];
+
+// Auditoria Central de Comunicação (2026-09) — `messaging.controller.ts` não
+// tinha NENHUM `@Roles()` antes disto: qualquer papel autenticado, incluindo
+// DRIVER/PASSENGER, conseguia criar conversas/grupos e falar com qualquer
+// funcionário via chamada direta à API. É um canal de comunicação CORPORATIVA
+// (Matriz, franquias, departamentos) — não o canal de suporte do
+// motorista/passageiro (esse, quando existir, é `POST .../conversations/support`,
+// deixado com `@AllowAnyAuthenticated()` de propósito). CONTADOR fica de fora
+// também — seu escopo é só leitura financeira do módulo Contabilidade.
+export const CENTRAL_COMUNICACAO_ROLES = [
+  Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.SUPPORT_ADMIN, Role.AUDITOR_ADMIN,
+  Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE, Role.ATTENDANT,
+];

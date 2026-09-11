@@ -6,7 +6,7 @@ import {
   Contact, ConversationMember, Message,
 } from "../../../../services/messaging.service";
 import { listarTenants, Tenant } from "../../../../services/tenants.service";
-import { configuracoesComunicacaoService, ConfiguracoesComunicacao } from "../../../../services/comunicacao-mock.service";
+import { configuracoesComunicacaoService, ConfiguracoesComunicacao } from "../../../../services/central-comunicacao.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { useMessaging } from "../../../../hooks/useMessaging";
@@ -35,9 +35,10 @@ const Conversas: React.FC = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    Promise.all([getContacts(), listarTenants(), configuracoesComunicacaoService.get()])
+    Promise.all([getContacts(), listarTenants(), configuracoesComunicacaoService.get(rede.tenantId)])
       .then(([c, t, cfg]) => { setContatos(c); setTenants(t); setConfig(cfg); });
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rede.tenantId]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });

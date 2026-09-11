@@ -4,14 +4,19 @@ import { Plus, Users, Sparkles, MessageSquare, UserPlus, Image as ImageIcon } fr
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import {
   getConversations, getContacts, createGroup, updateGroup, addMember,
-  Conversation, Contact,
+  Conversation, Contact, GroupPermissionMode,
 } from "../../../../services/messaging.service";
-import { GRUPOS_PADRAO, getPermissaoGrupo, setPermissaoGrupo, PermissaoGrupo } from "../../../../services/comunicacao-mock.service";
+import { GRUPOS_PADRAO } from "../../../../services/central-comunicacao.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, SectionCard } from "../../components/shared";
 import { iniciais, fileToDataUrl } from "../conversas/utils";
 
-const PERMISSAO_LABEL: Record<PermissaoGrupo, string> = {
+// Auditoria Central de Comunicação (2026-09) — achado CRÍTICO fechado: a
+// permissão do grupo agora é o campo real `Conversation.permissionMode`
+// (persistido no backend, aplicado de verdade em todo envio de mensagem —
+// ver MessagingService.sendMessage()), não mais um overlay em localStorage
+// que só mudava o rótulo do card sem impedir ninguém de escrever.
+const PERMISSAO_LABEL: Record<GroupPermissionMode, string> = {
   TODOS: "Todos podem escrever",
   ADMINS: "Somente Administradores",
   LEITURA: "Somente Leitura",
@@ -31,7 +36,7 @@ const Grupos: React.FC = () => {
   const [descricao, setDescricao] = useState("");
   const [imagem, setImagem] = useState<string | null>(null);
   const [participantes, setParticipantes] = useState<Set<string>>(new Set());
-  const [permissao, setPermissao] = useState<PermissaoGrupo>("TODOS");
+  const [permissao, setPermissao] = useState<GroupPermissionMode>("TODOS");
 
   const carregar = () => {
     setLoading(true);
@@ -63,9 +68,8 @@ const Grupos: React.FC = () => {
 
   const salvarGrupo = async () => {
     if (!nome.trim() || participantes.size === 0) return;
-    const conv = await createGroup({ name: nome.trim(), description: descricao.trim() || undefined, memberIds: Array.from(participantes) });
+    const conv = await createGroup({ name: nome.trim(), description: descricao.trim() || undefined, memberIds: Array.from(participantes), permissionMode: permissao });
     if (imagem) await updateGroup(conv.id, { avatarUrl: imagem });
-    setPermissaoGrupo(conv.id, permissao);
     setModalAberto(false);
     carregar();
   };
@@ -116,7 +120,7 @@ const Grupos: React.FC = () => {
               </div>
             </div>
             {g.description && <p className="mt-2.5 line-clamp-2 text-xs text-neutral-400">{g.description}</p>}
-            <span className="mt-2.5 inline-flex rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-[10px] font-semibold text-neutral-400">{PERMISSAO_LABEL[getPermissaoGrupo(g.id)]}</span>
+            <span className="mt-2.5 inline-flex rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-[10px] font-semibold text-neutral-400">{PERMISSAO_LABEL[g.permissionMode ?? "TODOS"]}</span>
             <div className="mt-3 flex gap-2">
               <button onClick={() => navigate(`/central-comunicacao/conversas?abrir=${g.id}`)} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:border-[#0055FF] hover:text-white">
                 <MessageSquare size={13} /> Abrir Conversa
@@ -157,8 +161,8 @@ const Grupos: React.FC = () => {
 
             <div className="space-y-1">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Permissões</label>
-              <select value={permissao} onChange={(e) => setPermissao(e.target.value as PermissaoGrupo)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
-                {(Object.keys(PERMISSAO_LABEL) as PermissaoGrupo[]).map((p) => <option key={p} value={p}>{PERMISSAO_LABEL[p]}</option>)}
+              <select value={permissao} onChange={(e) => setPermissao(e.target.value as GroupPermissionMode)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                {(Object.keys(PERMISSAO_LABEL) as GroupPermissionMode[]).map((p) => <option key={p} value={p}>{PERMISSAO_LABEL[p]}</option>)}
               </select>
             </div>
 
