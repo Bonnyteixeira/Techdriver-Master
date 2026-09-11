@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Headset, Send, Route, CheckCircle2, CalendarClock, Users, Building2, Clock3 } from "lucide-react";
+import { LayoutDashboard, Headset, Send, Route, CheckCircle2, CalendarClock, Users, Building2, Clock3, Database } from "lucide-react";
 import { listarCorridas, Corrida, CorridaStatus } from "../../../services/corridas.service";
 import { corridasAgendadasService, CorridaAgendada } from "../../../services/corridas-mock.service";
 import { atendimentosService, clientesFrequentesService, conveniosService, AtendimentoManual } from "../../../services/central-atendimento-mock.service";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
-import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard, StatTile } from "../components/shared";
-import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard, StatTile, PeriodoPills, CANAL_COR } from "../components/shared";
+import { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
+import { DonutBreakdown } from "../../../components/ui/donut-breakdown";
 
 type Periodo = "Hoje" | "7 Dias" | "30 Dias" | "90 Dias" | "12 Meses";
 const PERIODOS: Periodo[] = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"];
@@ -68,6 +70,11 @@ const CentralAtendimentoDashboard: React.FC = () => {
     }).finally(() => setLoading(false));
   }, [rede.tenantId]);
 
+  // Os dados são de EXEMPLO enquanto o módulo não tem backend real: o
+  // central-atendimento-mock.service devolve o fallback (registros `demo-`)
+  // quando o tenant ainda não tem nenhum atendimento próprio.
+  const exibindoDemo = atendimentos.length > 0 && String(atendimentos[0].id).startsWith("demo-");
+
   const hoje = useMemo(() => corridas.filter((c) => isHoje(c.createdAt)), [corridas]);
   const atendimentosHoje = useMemo(() => atendimentos.filter((a) => isHoje(a.criadoEm)), [atendimentos]);
 
@@ -90,59 +97,71 @@ const CentralAtendimentoDashboard: React.FC = () => {
   const graficoPeriodo = useMemo(() => atendimentosPorPeriodo(atendimentos, periodo), [atendimentos, periodo]);
 
   const graficoCanal: BarDatum[] = useMemo(() => {
-    const cores: Record<string, string> = { TELEFONE: "#3C82FF", WHATSAPP: "#00C896", CONVENIO: "#A855F7" };
     const labels: Record<string, string> = { TELEFONE: "Telefone", WHATSAPP: "WhatsApp", CONVENIO: "Convênio" };
     const contagem = new Map<string, number>();
     atendimentos.forEach((a) => contagem.set(a.canal, (contagem.get(a.canal) ?? 0) + 1));
-    return Array.from(contagem.entries()).map(([canal, value]) => ({ label: labels[canal] ?? canal, value, color: cores[canal] }));
+    return Array.from(contagem.entries()).map(([canal, value]) => ({ label: labels[canal] ?? canal, value, color: CANAL_COR[canal as keyof typeof CANAL_COR] }));
   }, [atendimentos]);
 
   const graficoCategoria: BarDatum[] = useMemo(() => {
     const contagem = new Map<string, number>();
     atendimentos.forEach((a) => contagem.set(a.categoriaNome, (contagem.get(a.categoriaNome) ?? 0) + 1));
-    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#0055FF" })).sort((a, b) => b.value - a.value);
+    // Sem cor fixa — o donut usa a paleta categórica validada (skill dataviz).
+    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
   }, [atendimentos]);
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <CentralAtendimentoPageHeader title="Dashboard" subtitle="Visão geral da operação da Central de Atendimento." />
+      <CentralAtendimentoPageHeader
+        icon={<LayoutDashboard size={20} />}
+        title="Dashboard"
+        subtitle="Visão geral da operação da Central de Atendimento."
+      />
       <CentralAtendimentoTopNav />
+      {exibindoDemo && (
+        <p className="flex items-center gap-1.5 rounded-lg border border-[#3C82FF]/25 bg-[#3C82FF]/10 px-3 py-2 text-xs text-[#8CB4FF]">
+          <Database size={13} className="shrink-0" />
+          Exibindo <strong className="font-semibold">dados de exemplo</strong> — o módulo ainda não tem backend próprio. Some assim que houver atendimentos reais nesta franquia.
+        </p>
+      )}
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        <StatTile icon={<Headset size={18} />} label="Atendimentos Hoje" value={loading ? "—" : atendimentosHoje.length} accent="text-[#3C82FF]" />
-        <StatTile icon={<Send size={18} />} label="Corridas Solicitadas" value={loading ? "—" : solicitadas} accent="text-amber-400" />
-        <StatTile icon={<Route size={18} />} label="Corridas em Andamento" value={loading ? "—" : emAndamento} accent="text-purple-400" />
-        <StatTile icon={<CheckCircle2 size={18} />} label="Corridas Finalizadas" value={loading ? "—" : finalizadas} accent="text-emerald-400" />
-        <StatTile icon={<CalendarClock size={18} />} label="Corridas Agendadas" value={loading ? "—" : agendadasAtivas} accent="text-sky-400" />
-        <StatTile icon={<Users size={18} />} label="Clientes Frequentes" value={loading ? "—" : clientesFrequentes} accent="text-emerald-400" />
-        <StatTile icon={<Building2 size={18} />} label="Empresas Conveniadas" value={loading ? "—" : conveniosAtivos} accent="text-purple-400" />
-        <StatTile icon={<Clock3 size={18} />} label="Tempo Médio de Atendimento" value={loading ? "—" : tempoMedioMinutos != null ? `${tempoMedioMinutos.toFixed(0)} min` : "—"} accent="text-[#3C82FF]" />
+        <StatTile icon={<Headset size={18} />} label="Atendimentos Hoje" value={loading ? "—" : atendimentosHoje.length} accent="#3C82FF" />
+        <StatTile icon={<Send size={18} />} label="Corridas Solicitadas" value={loading ? "—" : solicitadas} accent="#F59E0B" />
+        <StatTile icon={<Route size={18} />} label="Corridas em Andamento" value={loading ? "—" : emAndamento} accent="#38BDF8" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Corridas Finalizadas" value={loading ? "—" : finalizadas} accent="#00C896" />
+        <StatTile icon={<CalendarClock size={18} />} label="Corridas Agendadas" value={loading ? "—" : agendadasAtivas} accent="#A855F7" />
+        <StatTile icon={<Users size={18} />} label="Clientes Frequentes" value={loading ? "—" : clientesFrequentes} accent="#EC4899" />
+        <StatTile icon={<Building2 size={18} />} label="Empresas Conveniadas" value={loading ? "—" : conveniosAtivos} accent="#8B5CF6" />
+        <StatTile icon={<Clock3 size={18} />} label="Tempo Médio de Atendimento" value={loading ? "—" : tempoMedioMinutos != null ? `${tempoMedioMinutos.toFixed(0)} min` : "—"} accent="#F97316" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <SectionCard
           title="Atendimentos por Período"
-          actions={
-            <select
-              value={periodo}
-              onChange={(e) => setPeriodo(e.target.value as Periodo)}
-              className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-[#0055FF]"
-            >
-              {PERIODOS.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-          }
+          description="Volume de solicitações manuais registradas ao longo do tempo."
+          accent
         >
-          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoPeriodo} formatValue={(v) => `${v} atendimentos`} />}
+          <PeriodoPills opcoes={PERIODOS} valor={periodo} onChange={(v) => setPeriodo(v as Periodo)} />
+          <div className="mt-3.5">
+            {loading
+              ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
+              : <TimeSeriesPanel data={graficoPeriodo} color="#3C82FF" formatValue={(v) => v.toLocaleString("pt-BR")} rotuloMedia="Média" emptyLabel="Sem atendimentos no período." />}
+          </div>
         </SectionCard>
 
-        <SectionCard title="Solicitações por Canal">
-          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoCanal} formatValue={(v) => `${v} solicitações`} />}
+        <SectionCard title="Solicitações por Canal" description="Participação de cada canal no total de atendimentos." accent="#00C896">
+          {loading
+            ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
+            : <DonutBreakdown data={graficoCanal} unidade="solicitações" leaderNoun="Canal" formatValue={(v) => `${v.toLocaleString("pt-BR")} ${v === 1 ? "solicitação" : "solicitações"}`} emptyLabel="Nenhuma solicitação registrada." />}
         </SectionCard>
       </div>
 
-      <SectionCard title="Corridas por Categoria">
-        {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoCategoria} formatValue={(v) => `${v} corridas`} />}
+      <SectionCard title="Corridas por Categoria" description="Distribuição dos atendimentos entre as categorias de serviço." accent="#A855F7">
+        {loading
+          ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
+          : <DonutBreakdown data={graficoCategoria} unidade="corridas" leaderNoun="Categoria" formatValue={(v) => `${v.toLocaleString("pt-BR")} ${v === 1 ? "corrida" : "corridas"}`} emptyLabel="Nenhum atendimento registrado." />}
       </SectionCard>
     </div>
   );

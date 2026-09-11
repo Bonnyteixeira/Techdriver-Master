@@ -5,7 +5,7 @@ import { Switch } from "../../../../components/ui/switch";
 import { conveniosService, Convenio } from "../../../../services/central-atendimento-mock.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, exportarCsv } from "../../components/shared";
+import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, TableCard, exportarCsv } from "../../components/shared";
 
 type FormConvenio = Omit<Convenio, "id" | "criadoEm" | "tenantId">;
 const FORM_VAZIO: FormConvenio = { razaoSocial: "", nomeFantasia: "", cnpj: "", responsavel: "", telefone: "", email: "", observacoes: "", ativo: true };
@@ -47,6 +47,7 @@ const Convenios: React.FC = () => {
   return (
     <div className="space-y-4 p-6 text-white">
       <CentralAtendimentoPageHeader
+        icon={<Building2 size={20} />}
         title="Convênios"
         subtitle="Empresas e instituições que solicitam corridas pela central — apenas identificação, sem forma de pagamento vinculada."
         actions={
@@ -59,7 +60,7 @@ const Convenios: React.FC = () => {
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -92,7 +93,7 @@ const Convenios: React.FC = () => {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableCard>
 
       <Dialog open={modalAberto} onOpenChange={setModalAberto}>
         <DialogContent>

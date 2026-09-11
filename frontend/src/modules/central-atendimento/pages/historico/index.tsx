@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, ClipboardList } from "lucide-react";
 import { listarCorridas, Corrida } from "../../../../services/corridas.service";
 import { corridasAgendadasService, CorridaAgendada } from "../../../../services/corridas-mock.service";
 import { atendimentosService, AtendimentoManual } from "../../../../services/central-atendimento-mock.service";
 import { fmtBRL, fmtDate, fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, CanalBadge, STATUS_ATENDIMENTO_LABEL, exportarCsv } from "../../components/shared";
+import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, CanalBadge, STATUS_ATENDIMENTO_LABEL, TableCard, exportarCsv } from "../../components/shared";
 
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias" | "90 Dias";
 const PAGE_SIZE = 15;
@@ -72,6 +72,7 @@ const HistoricoAtendimentos: React.FC = () => {
   return (
     <div className="space-y-4 p-6 text-white">
       <CentralAtendimentoPageHeader
+        icon={<ClipboardList size={20} />}
         title="Histórico de Atendimentos"
         subtitle="Registro completo de todas as solicitações manuais realizadas."
         actions={<button onClick={() => exportarCsv("historico-atendimentos", header, linhas())} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
@@ -105,7 +106,7 @@ const HistoricoAtendimentos: React.FC = () => {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -148,7 +149,7 @@ const HistoricoAtendimentos: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
+      </TableCard>
     </div>
   );
 };

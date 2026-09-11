@@ -9,6 +9,13 @@
 
 import { ServiceCategory } from "./service-categories.service";
 import { VeiculoCategoria } from "./veiculos.service";
+import { gerarAtendimentoDemo } from "./central-atendimento-demo-seed";
+
+// Enquanto não há backend real do módulo: quando um tenant não tem NENHUM
+// registro próprio, as telas exibem dados de exemplo (gerador puro, não
+// persiste). Some assim que existir 1 registro real. Remover junto com este
+// arquivo quando o backend real entrar.
+const DEMO_FALLBACK = true;
 
 function genId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -69,8 +76,9 @@ export const atendimentosService = {
   async list(tenantId?: string): Promise<AtendimentoManual[]> {
     await delay();
     const all = readList<AtendimentoManual>(KEY_ATENDIMENTOS);
-    return (tenantId ? all.filter((a) => a.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
+    const proprios = tenantId ? all.filter((a) => a.tenantId === tenantId) : all;
+    const lista = proprios.length === 0 && DEMO_FALLBACK ? gerarAtendimentoDemo(tenantId ?? "").atendimentos : proprios;
+    return [...lista].sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
   },
   async registrar(payload: Omit<AtendimentoManual, "id" | "criadoEm">): Promise<AtendimentoManual> {
     await delay();
@@ -111,7 +119,8 @@ export const clientesFrequentesService = {
   async list(tenantId?: string): Promise<ClienteFrequente[]> {
     await delay();
     const all = readList<ClienteFrequente>(KEY_CLIENTES);
-    return tenantId ? all.filter((c) => c.tenantId === tenantId) : all;
+    const proprios = tenantId ? all.filter((c) => c.tenantId === tenantId) : all;
+    return proprios.length === 0 && DEMO_FALLBACK ? gerarAtendimentoDemo(tenantId ?? "").clientes : proprios;
   },
   async buscarPorTelefone(telefone: string): Promise<ClienteFrequente | null> {
     await delay();
@@ -162,7 +171,8 @@ export const conveniosService = {
   async list(tenantId?: string): Promise<Convenio[]> {
     await delay();
     const all = readList<Convenio>(KEY_CONVENIOS);
-    return tenantId ? all.filter((c) => c.tenantId === tenantId) : all;
+    const proprios = tenantId ? all.filter((c) => c.tenantId === tenantId) : all;
+    return proprios.length === 0 && DEMO_FALLBACK ? gerarAtendimentoDemo(tenantId ?? "").convenios : proprios;
   },
   async create(payload: Omit<Convenio, "id" | "criadoEm">): Promise<Convenio> {
     await delay();

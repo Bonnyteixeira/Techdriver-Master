@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, Eye } from "lucide-react";
+import { Download, Eye, Route } from "lucide-react";
 import { listarCorridas, Corrida, CorridaStatus } from "../../../../services/corridas.service";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
 import { atendimentosService, AtendimentoManual } from "../../../../services/central-atendimento-mock.service";
 import { fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, CorridaAtendimentoStatusBadge, STATUS_ATENDIMENTO_LABEL, exportarCsv } from "../../components/shared";
+import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, CorridaAtendimentoStatusBadge, STATUS_ATENDIMENTO_LABEL, TableCard, exportarCsv } from "../../components/shared";
 import VisualizarCorridaModal from "../../../corridas-tempo-real/components/VisualizarCorridaModal";
 
 const ATIVOS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
@@ -81,6 +81,7 @@ const CorridasEmAtendimento: React.FC = () => {
   return (
     <div className="space-y-4 p-6 text-white">
       <CentralAtendimentoPageHeader
+        icon={<Route size={20} />}
         title="Corridas em Atendimento"
         subtitle="Solicitações manuais atualmente em andamento."
         actions={<button onClick={() => exportarCsv("corridas-em-atendimento", header, linhas())} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
@@ -127,7 +128,7 @@ const CorridasEmAtendimento: React.FC = () => {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -181,7 +182,7 @@ const CorridasEmAtendimento: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
+      </TableCard>
 
       <VisualizarCorridaModal corridaId={visualizandoId} onClose={() => setVisualizandoId(null)} />
     </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, SlidersHorizontal } from "lucide-react";
 import { Switch } from "../../../../components/ui/switch";
 import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesAtendimentoService, ConfiguracoesAtendimento } from "../../../../services/central-atendimento-mock.service";
@@ -38,11 +38,11 @@ const ConfiguracoesAtendimentoPage: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <CentralAtendimentoPageHeader title="Configurações" subtitle="Regras gerais do módulo Central de Atendimento." />
+      <CentralAtendimentoPageHeader icon={<SlidersHorizontal size={20} />} title="Configurações" subtitle="Regras gerais do módulo Central de Atendimento." />
       <CentralAtendimentoTopNav />
 
       <div className="grid gap-4 xl:grid-cols-3">
-        <SectionCard title="Atendimento">
+        <SectionCard title="Atendimento" accent>
           <div className="space-y-2">
             <CheckRow label="Permitir Atendimento Telefônico" checked={config.permitirTelefone} onChange={(v) => update("permitirTelefone", v)} />
             <CheckRow label="Permitir Atendimento WhatsApp" checked={config.permitirWhatsapp} onChange={(v) => update("permitirWhatsapp", v)} />
@@ -50,7 +50,7 @@ const ConfiguracoesAtendimentoPage: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Despacho">
+        <SectionCard title="Despacho" accent>
           <div className="space-y-3">
             <div className="flex gap-1.5">
               <button
@@ -75,7 +75,7 @@ const ConfiguracoesAtendimentoPage: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Clientes">
+        <SectionCard title="Clientes" accent>
           <div className="space-y-2">
             <CheckRow label="Cadastro Automático" checked={config.cadastroAutomaticoCliente} onChange={(v) => update("cadastroAutomaticoCliente", v)} />
             <CheckRow label="Histórico de Endereços" checked={config.historicoEnderecos} onChange={(v) => update("historicoEnderecos", v)} />

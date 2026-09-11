@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useJsApiLoader } from "@react-google-maps/api";
-import { CheckCircle2, Save, XCircle, Send, X } from "lucide-react";
+import { CheckCircle2, Save, XCircle, Send, X, PhoneCall } from "lucide-react";
 import { listarPassageiros, criarPassageiro, Passageiro } from "../../../../services/passageiros.service";
 import { listarCorridas, criarCorrida, aceitarCorrida, Corrida } from "../../../../services/corridas.service";
 import { serviceCategoriesService, ServiceCategory } from "../../../../services/service-categories.service";
@@ -198,7 +198,7 @@ const NovaSolicitacao: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <CentralAtendimentoPageHeader title="Nova Solicitação" subtitle="Crie uma corrida completa em poucos segundos." />
+      <CentralAtendimentoPageHeader icon={<PhoneCall size={20} />} title="Nova Solicitação" subtitle="Crie uma corrida completa em poucos segundos." />
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
 

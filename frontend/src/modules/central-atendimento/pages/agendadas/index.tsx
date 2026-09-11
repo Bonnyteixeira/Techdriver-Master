@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, Edit2, Eye, XCircle } from "lucide-react";
+import { Download, Edit2, Eye, XCircle, CalendarClock } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { corridasAgendadasService, CorridaAgendada, StatusAgendamento } from "../../../../services/corridas-mock.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, exportarCsv } from "../../components/shared";
+import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, TableCard, exportarCsv } from "../../components/shared";
 
 const STATUS_CFG: Record<StatusAgendamento, { label: string; cls: string }> = {
   AGENDADA: { label: "Agendada", cls: "text-neutral-300 bg-neutral-800 border-neutral-700" },
@@ -53,6 +53,7 @@ const CentralAgendadas: React.FC = () => {
   return (
     <div className="space-y-4 p-6 text-white">
       <CentralAtendimentoPageHeader
+        icon={<CalendarClock size={20} />}
         title="Corridas Agendadas"
         subtitle="Solicitações programadas para uma data e hora futuras."
         actions={<button onClick={() => exportarCsv("corridas-agendadas", header, linhas())} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
@@ -62,7 +63,7 @@ const CentralAgendadas: React.FC = () => {
 
       {mensagem && <div className="rounded-xl border border-blue-800/40 bg-blue-500/10 px-4 py-2.5 text-sm text-blue-200">{mensagem}</div>}
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -105,7 +106,7 @@ const CentralAgendadas: React.FC = () => {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableCard>
 
       <Dialog open={!!editando} onOpenChange={(o) => !o && setEditando(null)}>
         <DialogContent>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useJsApiLoader } from "@react-google-maps/api";
-import { Download, Plus, Edit2, Trash2, User, Phone } from "lucide-react";
+import { Download, Plus, Edit2, Trash2, User, Phone, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { clientesFrequentesService, atendimentosService, ClienteFrequente, AtendimentoManual } from "../../../../services/central-atendimento-mock.service";
 import { settingsService } from "../../../../services/settings.service";
@@ -8,7 +8,7 @@ import { GOOGLE_MAPS_LIBRARIES } from "../../../../lib/googleMapsLibraries";
 import { fmtDate } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, exportarCsv } from "../../components/shared";
+import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, TableCard, exportarCsv } from "../../components/shared";
 import EnderecoCard from "../nova-solicitacao/EnderecoCard";
 import { EnderecoState, ENDERECO_VAZIO, enderecoCompleto } from "../nova-solicitacao/types";
 
@@ -129,6 +129,7 @@ const ClientesFrequentes: React.FC = () => {
   return (
     <div className="space-y-4 p-6 text-white">
       <CentralAtendimentoPageHeader
+        icon={<Users size={20} />}
         title="Clientes Frequentes"
         subtitle="Cadastro de passageiros recorrentes sem conta no aplicativo."
         actions={
@@ -145,7 +146,7 @@ const ClientesFrequentes: React.FC = () => {
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome ou telefone..." className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -182,7 +183,7 @@ const ClientesFrequentes: React.FC = () => {
             })}
           </tbody>
         </table>
-      </div>
+      </TableCard>
 
       <Dialog open={modalAberto} onOpenChange={setModalAberto}>
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto custom-scrollbar">
