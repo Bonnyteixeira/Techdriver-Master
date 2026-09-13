@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { Setting } from './entities/setting.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
@@ -51,10 +51,20 @@ export class SettingsService {
     if (scope === null && !PAPEIS_CONFIG_GLOBAL.includes(role ?? '')) {
       throw new ForbiddenException('Apenas MASTER_ADMIN ou SUPER_ADMIN podem alterar configurações globais da plataforma.');
     }
+    // Gate 7 (N+1 real, achado da auditoria): antes fazia 1 findOne por chave
+    // dentro do loop — salvar um formulário de 20+ configurações de uma vez
+    // (ex.: Plataforma & Integrações) disparava 20+ SELECTs em série só pra
+    // checar existência. Agora é 1 SELECT batelado (In(keys)) fora do loop;
+    // os writes continuam 1 por chave (são N updates/inserts reais, não N+1).
+    const keys = Object.keys(updates);
+    const existingRows = keys.length
+      ? await this.settingsRepository.find({
+          where: { tenantId: scope === null ? IsNull() : scope, key: In(keys) },
+        })
+      : [];
+    const existingByKey = new Map(existingRows.map((r) => [r.key, r]));
     for (const [key, value] of Object.entries(updates)) {
-      const existing = await this.settingsRepository.findOne({
-        where: { tenantId: scope === null ? IsNull() : scope, key },
-      });
+      const existing = existingByKey.get(key);
       if (existing) {
         await this.settingsRepository.update(existing.id, { value });
       } else {

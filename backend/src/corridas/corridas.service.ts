@@ -80,6 +80,7 @@ const CANCELAMENTO_MOTIVO_LABEL: Record<CancelamentoMotivo, string> = {
   [CancelamentoMotivo.PROBLEMA_TECNICO]: 'Problema técnico',
   [CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO]: 'Motorista não encontrado',
   [CancelamentoMotivo.PASSAGEIRO_AUSENTE]: 'Passageiro ausente',
+  [CancelamentoMotivo.FRANQUIA_SUSPENSA]: 'Franquia suspensa/bloqueada',
 };
 
 // Split 2 — badge "Cliente Frequente" no Card de Oferta de Corrida. Limiar de
@@ -2224,6 +2225,40 @@ export class CorridasService {
       );
     }
     return this.findOne(id);
+  }
+
+  // Gate 7 (Production Readiness): chamado por TenantsService.suspend()/
+  // block() via ModuleRef (evita import circular — CorridasModule já
+  // depende de HeatmapModule/PassageirosModule, que importam TenantsModule).
+  // Cancela toda corrida do tenant que ainda não embarcou o passageiro
+  // (SOLICITADA..MOTORISTA_CHEGOU) — decisão de produto documentada em
+  // TenantsService: EM_ANDAMENTO nunca é interrompida à força (passageiro já
+  // está no veículo), só bloqueia corrida NOVA. Reaproveita cancelar() pra
+  // manter os mesmos efeitos colaterais (reversão de pagamento, WS, evento).
+  async cancelarPendentesDoTenant(tenantId: string, motivo: CancelamentoMotivo): Promise<number> {
+    const pendentes = await this.corridasRepository.find({
+      where: {
+        tenantId,
+        status: In([
+          CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_ACEITO,
+          CorridaStatus.MOTORISTA_A_CAMINHO, CorridaStatus.MOTORISTA_CHEGOU,
+        ]),
+      },
+      select: { id: true },
+    });
+    let canceladas = 0;
+    for (const { id } of pendentes) {
+      try {
+        await this.cancelar(id, motivo, 'Franquia suspensa/bloqueada pela Matriz');
+        canceladas += 1;
+      } catch (err) {
+        // Best-effort: uma corrida que mudou de estado entre o find() e o
+        // cancelar() (ex.: motorista acabou de iniciar) não deve travar as
+        // demais — ela segue seu curso normal (não é um erro real aqui).
+        this.logger.warn(`Não foi possível cancelar corrida ${id} por suspensão de tenant: ${(err as Error).message}`);
+      }
+    }
+    return canceladas;
   }
 
   private async notificarMotoristaCancelamento(corrida: Corrida, motivo: CancelamentoMotivo): Promise<void> {

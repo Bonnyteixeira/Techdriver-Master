@@ -95,6 +95,7 @@ const ConfiguracoesComunicacaoPage: React.FC = () => {
                 <div className="space-y-1.5">
                   <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Tempo de Armazenamento (dias)</label>
                   <NumberInput decimal={false} value={config.tempoArmazenamentoDias} onChange={(n) => update("tempoArmazenamentoDias", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+                  <p className="text-[10px] text-neutral-600">Passado esse prazo, o ANEXO de imagens/arquivos/áudios é arquivado (removido do armazenamento) automaticamente todo dia às 03h — a mensagem e seu texto continuam no Histórico para sempre, só o arquivo pesado é liberado.</p>
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Limite de Arquivos por Conversa</label>

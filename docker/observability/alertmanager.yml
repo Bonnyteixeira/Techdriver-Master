@@ -13,7 +13,7 @@ receivers:
   - name: techdriver-webhook
     webhook_configs:
       # Reaproveita o mesmo canal Slack/Discord já usado por alert-webhook.ts.
-      - url: '${ALERT_WEBHOOK_URL}'
+      - url: '__ALERT_WEBHOOK_URL__'
         send_resolved: true
 
 inhibit_rules:

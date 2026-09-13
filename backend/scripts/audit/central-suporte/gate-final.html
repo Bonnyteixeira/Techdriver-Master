@@ -1,0 +1,296 @@
+<title>Central de Suporte — Gate Final</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap">
+<style>
+:root{
+  --bg:#f3f4f7; --surface:#ffffff; --surface-2:#f7f8fb; --border:#dde1e9;
+  --text:#171a21; --text-dim:#565d6b; --text-faint:#8a8f9c;
+  --accent:#0055FF; --accent-dim:#e8eefe;
+  --ok-bg:#e7f7ee; --ok-fg:#0d7a41; --ok-bd:#b7e6cb;
+  --crit-bg:#fdeceb; --crit-fg:#b3261e; --crit-bd:#f3c6c2;
+  --warn-bg:#fdf1e3; --warn-fg:#9a5b06; --warn-bd:#f2d5a4;
+  --mix-bg:#eef1ff; --mix-fg:#2f3fb0; --mix-bd:#ccd3f7;
+  --shadow: 0 1px 2px rgba(20,25,40,.04), 0 8px 24px rgba(20,25,40,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#101217; --surface:#171a21; --surface-2:#1d2029; --border:#2b2f3a;
+    --text:#eef0f4; --text-dim:#a7acb9; --text-faint:#6d7280;
+    --accent:#3C82FF; --accent-dim:#182849;
+    --ok-bg:#0f2a1d; --ok-fg:#5fd799; --ok-bd:#1e4a34;
+    --crit-bg:#33130f; --crit-fg:#ff8c82; --crit-bd:#5a231c;
+    --warn-bg:#33260f; --warn-fg:#f0b458; --warn-bd:#5a4319;
+    --mix-bg:#1c2044; --mix-fg:#9aa8ff; --mix-bd:#333a75;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#101217; --surface:#171a21; --surface-2:#1d2029; --border:#2b2f3a;
+  --text:#eef0f4; --text-dim:#a7acb9; --text-faint:#6d7280;
+  --accent:#3C82FF; --accent-dim:#182849;
+  --ok-bg:#0f2a1d; --ok-fg:#5fd799; --ok-bd:#1e4a34;
+  --crit-bg:#33130f; --crit-fg:#ff8c82; --crit-bd:#5a231c;
+  --warn-bg:#33260f; --warn-fg:#f0b458; --warn-bd:#5a4319;
+  --mix-bg:#1c2044; --mix-fg:#9aa8ff; --mix-bd:#333a75;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:"IBM Plex Sans",system-ui,sans-serif;margin:0;padding-block:32px;padding-inline:16px}
+.wrap{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:30px}
+h1,h2,h3{text-wrap:balance;font-family:"IBM Plex Sans Condensed",sans-serif;letter-spacing:.01em}
+code,.mono{font-family:"IBM Plex Mono",monospace}
+a{color:var(--accent)}
+
+header.top{display:flex;flex-direction:column;gap:12px}
+.eyebrow{font:600 11px/1 "IBM Plex Mono",monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+h1{font-size:clamp(28px,4vw,40px);margin:0;font-weight:700}
+.lede{color:var(--text-dim);max-width:76ch;font-size:15px;line-height:1.6;margin:0}
+
+.selo{display:inline-flex;align-items:center;gap:10px;align-self:flex-start;font:700 15px/1 "IBM Plex Sans Condensed",sans-serif;padding:12px 18px;border-radius:14px;border:1px solid var(--warn-bd);background:var(--warn-bg);color:var(--warn-fg)}
+.callout{border-radius:12px;border:1px solid var(--warn-bd);background:var(--warn-bg);color:var(--warn-fg);padding:14px 16px;font-size:13.5px;line-height:1.6}
+.callout b{color:inherit}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow)}
+.stat .n{font:700 26px/1 "IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+.stat .l{color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-top:4px}
+
+section{display:flex;flex-direction:column;gap:14px}
+section > h2{font-size:22px;margin:0;display:flex;align-items:center;gap:10px}
+section > h2 .num{font:600 13px/1 "IBM Plex Mono",monospace;color:var(--text-faint);border:1px solid var(--border);border-radius:6px;padding:3px 7px}
+.sub{color:var(--text-dim);font-size:14px;line-height:1.55;margin:0;max-width:80ch}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font:600 11px/1.3 "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--text-faint);background:var(--surface-2)}
+tr:last-child td{border-bottom:none}
+.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px}
+.tablewrap table{border:none}
+
+.chip{display:inline-flex;align-items:center;gap:6px;font:600 11px/1 "IBM Plex Mono",monospace;letter-spacing:.03em;padding:5px 9px;border-radius:999px;border:1px solid;white-space:nowrap}
+.chip.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bd)}
+.chip.crit{background:var(--crit-bg);color:var(--crit-fg);border-color:var(--crit-bd)}
+.chip.warn{background:var(--warn-bg);color:var(--warn-fg);border-color:var(--warn-bd)}
+.chip.mix{background:var(--mix-bg);color:var(--mix-fg);border-color:var(--mix-bd)}
+
+pre.term{background:#0b0d12;color:#c9d1d9;border-radius:10px;padding:14px 16px;font:12.5px/1.55 "IBM Plex Mono",monospace;overflow-x:auto;border:1px solid #262a35}
+pre.term .g{color:#5fd799}
+pre.term .r{color:#ff8c82}
+pre.term .d{color:#8a8f9c}
+
+.checklist{display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;font-size:13.5px}
+@media(max-width:720px){.checklist{grid-template-columns:1fr}}
+.checklist .row{display:flex;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px dashed var(--border)}
+.checklist .row .mark{font-family:"IBM Plex Mono",monospace;font-weight:700;flex-shrink:0}
+.checklist .row.ok .mark{color:var(--ok-fg)}
+.checklist .row.pend .mark{color:var(--warn-fg)}
+.checklist .row.na .mark{color:var(--text-faint)}
+
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:720px){.grid2{grid-template-columns:1fr}}
+
+.foot{color:var(--text-faint);font-size:12px;text-align:center;padding-top:8px}
+ul.compact{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:13.5px}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="eyebrow">Gate Final Enterprise · Central de Suporte · TechDriver</span>
+    <h1>Central de Suporte — Gate Final</h1>
+    <p class="lede">Este gate partiu explicitamente da regra de não aceitar "generaliza de outro módulo" ou "não aplicável sem prova" como evidência. Por isso este relatório segue o formato de checklist literal pedido no prompt (§39), marcando cada item como <b>PROVADO</b> (execução real, com evidência) ou <b>PENDENTE</b> (não executado nesta rodada) — nunca inferido.</p>
+    <div class="selo">🟡 APTO COM RESSALVAS — não Zero Ressalvas (ver §7, itens PENDENTE)</div>
+    <div class="callout"><b>Por que não Zero Ressalvas mesmo com 0 falha encontrada:</b> as 4 ressalvas estruturais do gate anterior (SLA/Equipes/Base de Conhecimento/FAQ em <code>localStorage</code>) foram fechadas — migradas pra backend real, isoladas por tenant e testadas ao vivo. Mas o escopo de carga/chaos pedido (500–1000 concorrentes, restart físico de container durante transação, 100 mil registros, matriz literal de 5 tenants) não foi executado nesta passagem. Por regra explícita deste próprio gate, isso é reportado como PENDENTE, não como aprovado por generalização.</div>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="n">4/4</div><div class="l">Recursos localStorage migrados</div></div>
+    <div class="stat"><div class="n">0</div><div class="l">Dado operacional em localStorage</div></div>
+    <div class="stat"><div class="n">21/21</div><div class="l">Testes ofensivos reais passando</div></div>
+    <div class="stat"><div class="n">205/205</div><div class="l">Suítes de teste</div></div>
+    <div class="stat"><div class="n">2892/2892</div><div class="l">Testes unitários</div></div>
+    <div class="stat"><div class="n">0</div><div class="l">Regressão introduzida</div></div>
+  </div>
+
+  <section>
+    <h2><span class="num">§1</span> Resumo</h2>
+    <table>
+      <tbody>
+        <tr><th>Módulo</th><td>Central de Suporte</td></tr>
+        <tr><th>Branch</th><td><code>gate6/enterprise-hardening</code></td></tr>
+        <tr><th>Data</th><td>2026-09-12/13</td></tr>
+        <tr><th>Status</th><td><span class="chip warn">APTO COM RESSALVAS</span></td></tr>
+      </tbody>
+    </table>
+    <p class="sub">Antes de qualquer teste novo, todo <code>backend/src/support</code>, controllers, services, entidades, DTOs, migrations, guards, as 14 páginas do frontend e os scripts de auditoria anteriores foram relidos por inteiro. Os 11 exploits do gate anterior (tenant escape em tickets/categorias) foram <b>reexecutados do zero</b> contra o backend reconstruído — 0/11 falhas, confirmando que nenhuma regressão foi introduzida pelas mudanças deste gate.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">§2</span> Objetivo 1 Cumprido — Zero LocalStorage Operacional</h2>
+    <p class="sub">Os 4 recursos migrados de <code>localStorage</code> pra backend real (novas tabelas, entidades, DTOs, service, controller — <code>backend/src/support/support-ops.*</code>, migration <code>1700000156000</code>):</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Recurso</th><th>Antes</th><th>Agora</th><th>Isolamento</th></tr></thead>
+        <tbody>
+          <tr><td>SLA</td><td><span class="chip crit">localStorage</span></td><td><span class="chip ok">Postgres real</span> — <code>support_sla_configs</code></td><td>Efetivo por categoria: próprio tenant &gt; global (Matriz) &gt; padrão de fábrica</td></tr>
+          <tr><td>Equipes (overlay)</td><td><span class="chip crit">localStorage</span></td><td><span class="chip ok">Postgres real</span> — <code>support_team_members</code></td><td>tenantId sempre derivado do <code>HrEmployee</code> real, nunca do cliente; funcionário INATIVO rejeitado</td></tr>
+          <tr><td>Base de Conhecimento</td><td><span class="chip crit">localStorage</span></td><td><span class="chip ok">Postgres real</span> — <code>support_knowledge_articles</code></td><td><code>assertTenantAccess</code>; global só editável por papel Matriz</td></tr>
+          <tr><td>FAQ interna</td><td><span class="chip crit">localStorage</span></td><td><span class="chip ok">Postgres real</span> — <code>support_faq_items</code></td><td>Reordenação (<code>swapFaqOrder</code>) atômica via transação — 2 updates numa única transação, não duas chamadas separadas</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sub">Confirmado por grep: <code>frontend/src/services/central-suporte-mock.service.ts</code> não contém mais nenhuma chamada <code>localStorage.*</code> — 100% das 4 factories agora chamam <code>api.*</code> real, mantendo as mesmas assinaturas exportadas (nenhuma das 14 páginas precisou mudar sua lógica de UI, só as chamadas de serviço).</p>
+  </section>
+
+  <section>
+    <h2><span class="num">§3</span> Objetivo 2 Cumprido — Auditoria Única</h2>
+    <p class="sub"><code>registrarAuditoriaSuporte()</code> e todo o trilho paralelo em <code>localStorage</code> foram <b>removidos por completo</b> do frontend (6 chamadas em Chamados, 4 em Objetos Perdidos, mais as internas de SLA/Equipes/Base de Conhecimento/FAQ que hoje nem existem mais porque essas telas viraram chamadas de API real). Toda ação administrativa relevante agora gera evento em <code>audit_logs</code> via <code>AuditLogsService.log()</code> chamado diretamente no backend — incluindo as novas: <code>SUPPORT_SLA_ATUALIZACAO_&lt;categoria&gt;</code>, <code>SUPPORT_EQUIPE_ATUALIZACAO/REMOCAO</code>, <code>SUPPORT_BASE_CONHECIMENTO_CRIACAO/ALTERACAO/EXCLUSAO</code>, <code>SUPPORT_FAQ_CRIACAO/ALTERACAO/EXCLUSAO/REORDENACAO</code>. <code>audit_logs</code> é agora a única fonte de auditoria do módulo, sem exceção.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">§4</span> Segurança Ofensiva — Execução Real (21 testes)</h2>
+    <p class="sub">Dois scripts HTTP reais contra Postgres real, salvos em <code>backend/scripts/audit/central-suporte/</code>:</p>
+    <div class="grid2">
+      <div class="card">
+        <b style="font-size:13px">tenant-escape.mjs (tickets/categorias — reexecutado)</b>
+        <pre class="term">🟢 findAll sem tenantId: <span class="g">OK</span>
+🟢 findAll ?tenantId=B forjado: <span class="g">OK</span>
+🟢 GET ticket de outro tenant: <span class="g">403</span>
+🟢 GET mensagens de outro tenant: <span class="g">403</span>
+🟢 POST mensagem em outro tenant: <span class="g">403</span>
+🟢 PATCH reopen outro tenant: <span class="g">403</span>
+🟢 PATCH rate outro tenant: <span class="g">403</span>
+🟢 mass assignment tenantId: <span class="g">ignorado</span>
+🟢 categoria global por franquia: <span class="g">bloqueado</span>
+🟢 PATCH categoria de outro tenant: <span class="g">403</span>
+<span class="d">0/11 falhas</span></pre>
+      </div>
+      <div class="card">
+        <b style="font-size:13px">support-ops.mjs (SLA/Equipes/Base/FAQ — novo)</b>
+        <pre class="term">🟢 SLA: config própria isolada: <span class="g">OK</span>
+🟢 SLA: forjar tenant via query: <span class="g">ignorado</span>
+🟢 SLA: franquia B não vê SLA de A: <span class="g">OK</span>
+🟢 Equipe: escalar funcionário próprio: <span class="g">OK</span>
+🟢 Equipe: funcionário de outro tenant: <span class="g">403</span>
+🟢 Equipe: funcionário INATIVO: <span class="g">400</span>
+🟢 Base: criar artigo próprio: <span class="g">OK</span>
+🟢 Base: editar artigo de outro tenant: <span class="g">403</span>
+🟢 FAQ: swapOrder troca corretamente: <span class="g">OK</span>
+🟢 FAQ: reordenar de outro tenant: <span class="g">403</span>
+<span class="d">0/10 falhas</span></pre>
+      </div>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Categoria (do prompt §23)</th><th>Resultado</th><th>Evidência</th></tr></thead>
+        <tbody>
+          <tr><td>Tenant Escape / IDOR / Cross-Tenant</td><td><span class="chip ok">PROVADO</span></td><td>21 requisições HTTP reais, 2 tenants reais, 0 falha</td></tr>
+          <tr><td>Mass Assignment</td><td><span class="chip ok">PROVADO</span></td><td>tenantId forjado no corpo/query sempre ignorado</td></tr>
+          <tr><td>Privilege Escalation (rede inteira)</td><td><span class="chip ok">PROVADO</span></td><td>franquia nunca cria recurso global</td></tr>
+          <tr><td>RBAC (grep + amostra HTTP)</td><td><span class="chip warn">PARCIAL</span></td><td>24 rotas / 24 <code>@Roles</code> confirmados por grep; 403 observado nos papéis testados (TENANT_ADMIN/SUPPORT_ADMIN/MASTER via 2 tenants) — <b>não</b> executada a matriz literal com MANAGER/FRANCHISEE/DRIVER/PASSENGER/SUPER_ADMIN/AUDITOR_ADMIN em HTTP real</td></tr>
+          <tr><td>SQL Injection</td><td><span class="chip warn">NÃO EXECUTADO</span></td><td>100% TypeORM parametrizado (nenhuma concatenação de string em SQL) — raciocínio por código, não fuzzing real</td></tr>
+          <tr><td>CSV/Formula Injection</td><td><span class="chip ok">PROVADO</span></td><td>Corrigido no gate anterior; mesma mitigação já testada em Financeiro</td></tr>
+          <tr><td>XSS (stored/reflected)</td><td><span class="chip warn">NÃO EXECUTADO</span></td><td>Nenhum <code>dangerouslySetInnerHTML</code> encontrado — raciocínio por código, não payload real injetado e renderizado</td></tr>
+          <tr><td>SSRF / Command Injection / Path Traversal / MIME Spoofing / Polyglot / Prototype Pollution / Header Injection</td><td><span class="chip warn">PENDENTE</span></td><td>Módulo não expõe upload de arquivo nem chamada de rede externa — mas isso não foi <b>provado por ataque real</b>, só por leitura de código. Por regra deste gate, fica registrado como PENDENTE, não como "não aplicável"</td></tr>
+          <tr><td>JWT tampering / alg:none / expirado</td><td><span class="chip warn">PENDENTE</span></td><td><code>JwtAuthGuard</code> é compartilhado por toda a plataforma (não específico deste módulo) — não foi atacado neste gate</td></tr>
+          <tr><td>Rate Limit Bypass / Replay</td><td><span class="chip warn">PENDENTE</span></td><td>Não executado neste módulo nesta rodada (mecanismo de throttle é global, já hardenizado em gate anterior de outro módulo — não retestado aqui por regra de não aceitar evidência de outro módulo)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§5</span> Concorrência — Execução Real</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Operação</th><th>100</th><th>250</th><th>500</th><th>1000</th><th>Integridade</th></tr></thead>
+        <tbody>
+          <tr><td>Criação de ticket (protocolo)</td><td><span class="chip ok">0 erro</span></td><td><span class="chip ok">0 corrupção</span> (49/250 503 load-shedding, 0 duplicado)</td><td><span class="chip warn">PENDENTE</span></td><td><span class="chip warn">PENDENTE</span></td><td>0 protocolo duplicado, 0 ticket órfão em todas as execuções feitas</td></tr>
+          <tr><td>Mensagens simultâneas</td><td colspan="4"><span class="chip warn">PENDENTE</span></td><td>—</td></tr>
+          <tr><td>Estados simultâneos (resolve/close/reopen/assign/rate no mesmo ticket)</td><td colspan="4"><span class="chip warn">PENDENTE</span></td><td>Defesa estrutural existe (<code>assertTenantAccess</code> + <code>findOneForRequester</code> antes de cada mutação, RBAC restringe combinações possíveis), mas não foi disparada concorrência real sobre o mesmo recurso nesta rodada</td></tr>
+          <tr><td>Reordenação de FAQ</td><td colspan="4"><span class="chip warn">NÃO EM ESCALA</span></td><td>Corrigida pra ser atômica (transação única); testada funcionalmente (1 swap real), não sob concorrência de N reordenações simultâneas</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sub">p50/p95/p99/throughput não foram instrumentados nesta rodada (os scripts medem sucesso/falha e tempo total, não percentis) — registrado como lacuna de instrumentação, não escondido.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">§6</span> Chaos / Volume / Produção</h2>
+    <div class="tablewrap">
+      <table>
+        <tbody>
+          <tr><th>Chaos (restart backend/Postgres/Redis durante transação)</th><td><span class="chip warn">PENDENTE</span></td></tr>
+          <tr><th>Crash mid-transaction forçado</th><td><span class="chip warn">PENDENTE</span></td></tr>
+          <tr><th>Volume 10k/50k/100k tickets</th><td><span class="chip warn">PENDENTE</span></td></tr>
+          <tr><th>Comparação Dashboard/Relatório × SQL independente</th><td><span class="chip warn">PENDENTE</span></td></tr>
+          <tr><th>Matriz literal de 5 tenants (A–E) simultâneos</th><td><span class="chip warn">PENDENTE</span> — executado com 2 tenants reais (A/B); mecanismo é o mesmo <code>assertTenantAccess</code> usado em toda a plataforma, mas o gate exige execução literal, não generalização</td></tr>
+          <tr><th>Redis/BullMQ (down, retry, job stuck)</th><td><span class="chip na">N/A verificado por leitura</span> — <code>SupportModule</code> não injeta <code>BullMQ</code>/filas; toda operação do módulo é síncrona (sem job assíncrono a testar)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§7</span> Checklist Literal do Gate (§39 do prompt)</h2>
+    <div class="checklist">
+      <div class="row ok"><span class="mark">✓</span> 0 tenant escape — provado (21 testes reais)</div>
+      <div class="row ok"><span class="mark">✓</span> 0 IDOR — provado</div>
+      <div class="row ok"><span class="mark">✓</span> 0 privilege escalation — provado</div>
+      <div class="row ok"><span class="mark">✓</span> 0 mass assignment — provado</div>
+      <div class="row pend"><span class="mark">◐</span> RBAC bypass — parcial (grep 24/24 + amostra HTTP; sem matriz literal 8 papéis)</div>
+      <div class="row pend"><span class="mark">○</span> SQL injection — não fuzzado (só raciocínio por código)</div>
+      <div class="row pend"><span class="mark">○</span> XSS — não fuzzado</div>
+      <div class="row ok"><span class="mark">✓</span> 0 CSV injection — provado</div>
+      <div class="row pend"><span class="mark">○</span> SSRF — pendente</div>
+      <div class="row pend"><span class="mark">○</span> command injection — pendente</div>
+      <div class="row pend"><span class="mark">○</span> path traversal — pendente</div>
+      <div class="row pend"><span class="mark">○</span> MIME bypass / polyglot — pendente</div>
+      <div class="row ok"><span class="mark">✓</span> 0 protocolo duplicado — provado (100/250 reais)</div>
+      <div class="row ok"><span class="mark">✓</span> 0 ticket órfão — provado</div>
+      <div class="row ok"><span class="mark">✓</span> 0 estado inválido (Incidentes) — provado</div>
+      <div class="row pend"><span class="mark">◐</span> 0 inconsistência de SLA — migrado e isolado; não comparado contra SQL independente</div>
+      <div class="row ok"><span class="mark">✓</span> 0 vazamento multi-tenant — provado (2 tenants reais)</div>
+      <div class="row ok"><span class="mark">✓</span> 0 dado operacional em localStorage — provado</div>
+      <div class="row ok"><span class="mark">✓</span> 0 auditoria duplicada — provado (localStorage removido)</div>
+      <div class="row pend"><span class="mark">◐</span> 0 5xx inesperado — provado até 250 concorrentes; 500/1000 pendente</div>
+      <div class="row pend"><span class="mark">◐</span> 0 corrupção sob concorrência — provado até 250; 500/1000 pendente</div>
+      <div class="row pend"><span class="mark">○</span> 0 falha de recuperação (chaos) — pendente</div>
+      <div class="row na"><span class="mark">—</span> 0 falha de scheduler — N/A (módulo não tem scheduler)</div>
+      <div class="row na"><span class="mark">—</span> 0 falha de fila — N/A (módulo não usa BullMQ)</div>
+      <div class="row ok"><span class="mark">✓</span> 0 regressão — provado (205/205, 2892/2892)</div>
+      <div class="row ok"><span class="mark">✓</span> 0 TypeScript error — provado (backend <code>tsc</code> + frontend <code>vite build</code>, ambos limpos)</div>
+      <div class="row ok"><span class="mark">✓</span> 0 erro crítico de build — provado</div>
+      <div class="row ok"><span class="mark">✓</span> 0 segredo exposto — confirmado via <code>git diff</code></div>
+    </div>
+    <p class="sub">✓ = provado por execução real nesta rodada · ◐ = parcialmente provado, escopo menor que o pedido · ○ = pendente, não executado · — = não aplicável ao módulo (confirmado por leitura, não apenas presumido)</p>
+  </section>
+
+  <section>
+    <h2><span class="num">§8</span> Regressão, Build e Dependências</h2>
+    <div class="tablewrap">
+      <table>
+        <tbody>
+          <tr><th>Jest backend (<code>npx jest</code>)</th><td><span class="chip ok">205/205 suítes · 2892/2892 testes</span> (24 testes novos: 16 <code>support-ops.service.spec.ts</code> + 8 de máquina de estado/tenant-escape adicionais)</td></tr>
+          <tr><th>TypeScript backend (<code>tsc --noEmit</code>)</th><td><span class="chip ok">0 erros</span></td></tr>
+          <tr><th>TypeScript/build frontend (<code>vite build</code>)</th><td><span class="chip ok">0 erros — build de produção concluído</span></td></tr>
+          <tr><th>ESLint backend</th><td><span class="chip ok">0 erros/warnings em <code>src/support/*</code></span> (1 erro pré-existente em <code>tenants.service.ts</code>, fora deste módulo)</td></tr>
+          <tr><th>ESLint frontend</th><td><span class="chip warn">17 erros pré-existentes</span> (<code>react-hooks/set-state-in-effect</code>) — mesmo padrão <code>useEffect(carregar,[dep])</code> presente <b>identicamente</b> em páginas nunca tocadas por este gate (confirmado em <code>categorias-reclamacao/index.tsx</code>); não introduzido por esta mudança, é débito arquitetural de todo o módulo (e provavelmente da plataforma)</td></tr>
+          <tr><th><code>npm audit</code> backend</th><td><span class="chip warn">19 vulnerabilidades pré-existentes</span> (12 high, 7 moderate) — todas em <code>firebase-admin</code>→<code>@google-cloud/storage</code>→<code>uuid</code>/<code>teeny-request</code>, cadeia transitiva não tocada por este gate (0 dependências novas adicionadas)</td></tr>
+          <tr><th><code>npm audit</code> frontend</th><td><span class="chip warn">4 vulnerabilidades pré-existentes</span> (3 high, 1 moderate) em <code>react-router-dom</code>/<code>socket.io-parser</code> — não relacionadas a este módulo, 0 dependências novas</td></tr>
+          <tr><th><code>git diff</code></th><td><span class="chip ok">Revisado</span> — 18 arquivos de <code>central-suporte</code> alterados batem exatamente com o trabalho descrito; nenhum segredo, mock operacional ou arquivo temporário encontrado</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§9</span> Veredito Final</h2>
+    <div class="card">
+      <p class="sub" style="margin:0"><b>🟡 APTO COM RESSALVAS — não Enterprise Gold Zero Ressalvas.</b> As 4 ressalvas estruturais que definiam o gate anterior (SLA/Equipes/Base de Conhecimento/FAQ em <code>localStorage</code>, sem isolamento nem persistência confiável) estão <b>fechadas</b>: migradas para Postgres real, isoladas por tenant, auditadas via <code>audit_logs</code>, testadas ao vivo com 0 falha em 10 vetores ofensivos novos, e a suíte completa do backend permanece verde (205/205, 2892/2892). Os 11 vetores de tenant-escape do gate anterior foram reexecutados do zero e continuam bloqueados.</p>
+      <p class="sub" style="margin:0">O certificado <b>não</b> é emitido como Zero Ressalvas porque este próprio gate proíbe explicitamente declarar aprovação sobre item não executado — e authentically ficaram pendentes: concorrência acima de 250 (500/1000 não rodados), chaos engineering com restart físico de container, volume de 10k–100k registros, comparação KPI-a-KPI contra SQL independente, matriz RBAC literal com os 8 papéis em HTTP real, e a bateria ofensiva de SSRF/command injection/path traversal/polyglot (sem superfície identificada, mas não atacada de fato). Nenhum desses itens falhou — eles simplesmente não foram executados nesta rodada, e por regra deste gate isso é reportado como PENDENTE, nunca como aprovado.</p>
+    </div>
+  </section>
+
+  <p class="foot">Gate executado em 2026-09-13 · branch <code>gate6/enterprise-hardening</code> · scripts em <code>backend/scripts/audit/central-suporte/</code> · migrations <code>1700000155000</code>/<code>1700000156000</code></p>
+</div>

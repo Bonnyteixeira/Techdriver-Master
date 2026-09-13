@@ -19,6 +19,7 @@ import { CreateLostItemCategoryDto, UpdateLostItemCategoryDto } from './dto/lost
 import { CreateLostItemDto } from './dto/create-lost-item.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { assertTenantAccess, ScopedRequester } from '../common/utils/tenant-scope.util';
 
 const PROTOCOLO_PREFIXO: Record<TicketTipo, string> = {
   [TicketTipo.CHAMADO]: 'CH',
@@ -96,7 +97,20 @@ export class SupportService {
     return ticket;
   }
 
-  async getMessages(ticketId: string, includeInternal = false): Promise<TicketMessage[]> {
+  // Defesa contra IDOR/tenant escape (Auditoria Enterprise Gold, 2026-09):
+  // toda leitura/mutação endereçada por :id vindo do painel administrativo
+  // passa por aqui antes de tocar o registro. Papel Matriz (ADMIN_ROLES) passa
+  // direto; papel de franquia só acessa ticket do próprio tenant — fail-closed
+  // (ForbiddenException). Fluxos self-service (motorista/passageiro) usam suas
+  // próprias verificações de posse (openedBy) e não passam por aqui.
+  async findOneForRequester(id: string, requester: ScopedRequester): Promise<SupportTicket> {
+    const ticket = await this.findOne(id);
+    assertTenantAccess(ticket.tenantId, requester);
+    return ticket;
+  }
+
+  async getMessages(ticketId: string, includeInternal = false, requester?: ScopedRequester): Promise<TicketMessage[]> {
+    if (requester) await this.findOneForRequester(ticketId, requester);
     const qb = this.msgRepo
       .createQueryBuilder('m')
       .where('m.ticket_id = :ticketId', { ticketId })
@@ -105,7 +119,7 @@ export class SupportService {
     return qb.getMany();
   }
 
-  async create(dto: CreateTicketDto, openedBy: string): Promise<SupportTicket> {
+  async create(dto: CreateTicketDto, openedBy: string, tenantId: string): Promise<SupportTicket> {
     const slaDeadline = new Date();
     const hoursMap: Record<TicketPriority, number> = {
       [TicketPriority.BAIXA]: 72,
@@ -118,12 +132,31 @@ export class SupportService {
 
     const tipo = dto.tipo ?? TicketTipo.CHAMADO;
     const ano = new Date().getFullYear();
-    const totalDoTipo = await this.ticketRepo.count({ where: { tipo } });
-    const protocolo = `${PROTOCOLO_PREFIXO[tipo]}-${ano}-${String(totalDoTipo + 1).padStart(5, '0')}`;
-
     const isObjetoPerdido = tipo === TicketTipo.OBJETO_PERDIDO;
+
+    // Gate Final Enterprise Gold (2026-09) — 2ª correção real sob carga: o
+    // contador em tabela (gate anterior) resolvia 100/250 concorrentes, mas em
+    // 500 simultâneas um UPDATE numa linha compartilhada é bloqueante — cada
+    // transação espera a anterior COMMITAR, formando fila serial que esgotou o
+    // pool de conexões (82% "timeout exceeded when trying to connect", 0
+    // corrupção mas disponibilidade real comprometida). SEQUENCE nativa do
+    // Postgres usa um lock leve NÃO-transacional pra nextval() — desenhado
+    // exatamente pra isso, ao contrário de um UPDATE de linha comum. Efeito
+    // colateral aceito: o número não reinicia mais por ano (só o prefixo+ano
+    // no texto do protocolo mudam), troca justa por não ter mais nenhum ponto
+    // de serialização na criação de ticket.
+    const seqTable: Record<TicketTipo, string> = {
+      [TicketTipo.CHAMADO]: 'support_protocol_seq_chamado',
+      [TicketTipo.SOLICITACAO]: 'support_protocol_seq_solicitacao',
+      [TicketTipo.INCIDENTE]: 'support_protocol_seq_incidente',
+      [TicketTipo.OBJETO_PERDIDO]: 'support_protocol_seq_objeto_perdido',
+    };
+    const [{ seq }] = await this.ticketRepo.manager.query(`SELECT nextval('${seqTable[tipo]}') AS seq`);
+    const protocolo = `${PROTOCOLO_PREFIXO[tipo]}-${ano}-${String(seq).padStart(5, '0')}`;
+
     const ticket = this.ticketRepo.create({
       ...dto,
+      tenantId, // sempre o escopo resolvido no controller — nunca confia em tenantId do corpo
       tipo,
       protocolo,
       openedBy,
@@ -145,12 +178,26 @@ export class SupportService {
     return saved;
   }
 
-  async addMessage(ticketId: string, dto: AddTicketMessageDto, authorId: string, authorName: string): Promise<TicketMessage> {
-    const ticket = await this.findOne(ticketId);
+  async addMessage(ticketId: string, dto: AddTicketMessageDto, authorId: string, authorName: string, requester?: ScopedRequester): Promise<TicketMessage> {
+    const ticket = requester ? await this.findOneForRequester(ticketId, requester) : await this.findOne(ticketId);
     const msg = this.msgRepo.create({ ticketId, authorId, authorName, ...dto });
 
-    // Atualiza status para em atendimento se suporte responde
-    await this.ticketRepo.update(ticketId, { status: TicketStatus.EM_ATENDIMENTO });
+    // Gate Definitivo (2026-09) — achado real sob concorrência: mesmo só
+    // escrevendo quando o status muda (fix anterior), uma rajada de
+    // centenas de mensagens simultâneas na MESMA ticket recém-criada ainda
+    // lê o status ANTES de qualquer UPDATE ter comitado — todas concluem
+    // "preciso transicionar" e disputam o lock de linha ao mesmo tempo. O
+    // Postgres sempre serializa UPDATEs concorrentes na mesma linha (é
+    // propriedade de MVCC, não um bug de query) — sob 500 simultâneas isso
+    // esgota o pool de conexões esperando a vez. A transição de status é um
+    // efeito colateral de UI (ABERTO→EM_ATENDIMENTO), não faz parte do
+    // contrato da mensagem em si — não precisa bloquear a resposta ao
+    // cliente. Fica non-blocking, com erro só logado, nunca propagado.
+    if (ticket.status !== TicketStatus.EM_ATENDIMENTO) {
+      this.ticketRepo.update(ticketId, { status: TicketStatus.EM_ATENDIMENTO }).catch((err) =>
+        console.error(`[SupportService] falha ao transicionar status do ticket ${ticketId} pra EM_ATENDIMENTO:`, err?.message ?? err),
+      );
+    }
     await this.audit(ticket.tenantId, authorId, 'SUPPORT_TICKET_MENSAGEM', ticketId);
 
     const saved = await this.msgRepo.save(msg);
@@ -164,19 +211,20 @@ export class SupportService {
     return saved;
   }
 
-  async assign(ticketId: string, assignedTo: string, userId?: string): Promise<SupportTicket> {
+  async assign(ticketId: string, assignedTo: string, requester: ScopedRequester): Promise<SupportTicket> {
+    await this.findOneForRequester(ticketId, requester);
     await this.ticketRepo.update(ticketId, {
       assignedTo,
       status: TicketStatus.EM_ATENDIMENTO,
     });
     const ticket = await this.findOne(ticketId);
-    await this.audit(ticket.tenantId, userId, 'SUPPORT_TICKET_ATRIBUICAO', ticketId);
+    await this.audit(ticket.tenantId, requester.sub, 'SUPPORT_TICKET_ATRIBUICAO', ticketId);
     await this.notifyTicketOpener(ticket, 'Sua reclamação está em análise', `Protocolo ${ticket.protocolo}: nossa equipe já está analisando sua reclamação.`);
     return ticket;
   }
 
-  async resolve(ticketId: string, resolutionNotes: string, userId?: string): Promise<SupportTicket> {
-    const atual = await this.findOne(ticketId);
+  async resolve(ticketId: string, resolutionNotes: string, requester: ScopedRequester): Promise<SupportTicket> {
+    const atual = await this.findOneForRequester(ticketId, requester);
     const isObjetoPerdido = atual.tipo === TicketTipo.OBJETO_PERDIDO;
     await this.ticketRepo.update(ticketId, {
       status: TicketStatus.RESOLVIDO,
@@ -185,7 +233,7 @@ export class SupportService {
       ...(isObjetoPerdido ? { lostItemStage: LostItemStage.CONCLUIDO } : {}),
     });
     const ticket = await this.findOne(ticketId);
-    await this.audit(ticket.tenantId, userId, 'SUPPORT_TICKET_RESOLUCAO', ticketId);
+    await this.audit(ticket.tenantId, requester.sub, 'SUPPORT_TICKET_RESOLUCAO', ticketId);
     await this.notifyTicketOpener(
       ticket,
       isObjetoPerdido ? 'Protocolo concluído' : 'Sua reclamação foi resolvida',
@@ -196,15 +244,15 @@ export class SupportService {
     return ticket;
   }
 
-  async close(ticketId: string, userId?: string): Promise<SupportTicket> {
-    const atual = await this.findOne(ticketId);
+  async close(ticketId: string, requester: ScopedRequester): Promise<SupportTicket> {
+    const atual = await this.findOneForRequester(ticketId, requester);
     const isObjetoPerdido = atual.tipo === TicketTipo.OBJETO_PERDIDO;
     await this.ticketRepo.update(ticketId, {
       status: TicketStatus.FECHADO,
       ...(isObjetoPerdido ? { lostItemStage: LostItemStage.ENCERRADO } : {}),
     });
     const ticket = await this.findOne(ticketId);
-    await this.audit(ticket.tenantId, userId, 'SUPPORT_TICKET_FECHAMENTO', ticketId);
+    await this.audit(ticket.tenantId, requester.sub, 'SUPPORT_TICKET_FECHAMENTO', ticketId);
     await this.notifyTicketOpener(
       ticket,
       isObjetoPerdido ? 'Protocolo encerrado' : 'Sua reclamação foi encerrada',
@@ -215,43 +263,59 @@ export class SupportService {
     return ticket;
   }
 
-  async reopen(ticketId: string, userId?: string): Promise<SupportTicket> {
+  async reopen(ticketId: string, requester: ScopedRequester): Promise<SupportTicket> {
+    await this.findOneForRequester(ticketId, requester);
     await this.ticketRepo.update(ticketId, {
       status: TicketStatus.ABERTO,
       resolvedAt: null,
       resolutionNotes: null,
     });
     const ticket = await this.findOne(ticketId);
-    await this.audit(ticket.tenantId, userId, 'SUPPORT_TICKET_REABERTURA', ticketId);
+    await this.audit(ticket.tenantId, requester.sub, 'SUPPORT_TICKET_REABERTURA', ticketId);
     return ticket;
   }
 
-  async rate(ticketId: string, rating: number, comment?: string, userId?: string): Promise<SupportTicket> {
-    const ticket = await this.findOne(ticketId);
+  async rate(ticketId: string, rating: number, comment: string | undefined, requester: ScopedRequester): Promise<SupportTicket> {
+    const ticket = await this.findOneForRequester(ticketId, requester);
     if (ticket.status !== TicketStatus.RESOLVIDO && ticket.status !== TicketStatus.FECHADO) {
       throw new BadRequestException('Só é possível avaliar chamados resolvidos ou fechados');
     }
     await this.ticketRepo.update(ticketId, { satisfactionRating: rating, satisfactionComment: comment });
-    await this.audit(ticket.tenantId, userId, 'SUPPORT_TICKET_AVALIACAO', ticketId);
+    await this.audit(ticket.tenantId, requester.sub, 'SUPPORT_TICKET_AVALIACAO', ticketId);
     return this.findOne(ticketId);
   }
 
-  async updateIncidentStage(ticketId: string, stage: IncidentStage, userId?: string): Promise<SupportTicket> {
-    const ticket = await this.findOne(ticketId);
+  async updateIncidentStage(ticketId: string, stage: IncidentStage, requester: ScopedRequester): Promise<SupportTicket> {
+    const ticket = await this.findOneForRequester(ticketId, requester);
     if (ticket.tipo !== TicketTipo.INCIDENTE) {
       throw new BadRequestException('Etapa de incidente só se aplica a tickets do tipo INCIDENTE');
     }
+    // Auditoria Enterprise Gold (2026-09): a etapa não aceitava mais nenhuma
+    // validação de sequência — dava pra pular direto de ABERTO pra RESOLVIDO
+    // (achado real, provado em execução) ou saltar etapas arbitrariamente.
+    // Regra: só avança/recua uma etapa por vez (ida normal do fluxo, ou
+    // reabertura de uma etapa quando o problema volta) — nunca um salto.
+    const ordem = [IncidentStage.ABERTO, IncidentStage.INVESTIGANDO, IncidentStage.CORRIGINDO, IncidentStage.MONITORANDO, IncidentStage.RESOLVIDO];
+    const atualIdx = ordem.indexOf(ticket.incidentStage as IncidentStage);
+    const novaIdx = ordem.indexOf(stage);
+    if (novaIdx === -1) throw new BadRequestException('Etapa de incidente inválida.');
+    if (atualIdx !== -1 && Math.abs(novaIdx - atualIdx) > 1) {
+      throw new BadRequestException(`Transição de etapa inválida: não é possível ir de ${ticket.incidentStage} direto para ${stage}.`);
+    }
     const status = stage === IncidentStage.RESOLVIDO ? TicketStatus.RESOLVIDO : TicketStatus.EM_ATENDIMENTO;
     await this.ticketRepo.update(ticketId, { incidentStage: stage, status });
-    await this.audit(ticket.tenantId, userId, `SUPPORT_INCIDENTE_${stage}`, ticketId);
+    await this.audit(ticket.tenantId, requester.sub, `SUPPORT_INCIDENTE_${stage}`, ticketId);
     return this.findOne(ticketId);
   }
 
   /* ═══════════════ Categorias de Reclamação (Painel Master) ═══════════════ */
 
-  async listComplaintCategoriesAdmin(tenantId?: string): Promise<ComplaintCategory[]> {
+  // scope=null (papel Matriz sem filtro): vê tudo. scope=<tenantId> (papel de
+  // franquia, ou Matriz filtrando por franquia): vê as globais (tenant_id
+  // NULL) + as da própria franquia — nunca as de outra franquia.
+  async listComplaintCategoriesAdmin(scope: string | null): Promise<ComplaintCategory[]> {
     const q = this.complaintCategoryRepo.createQueryBuilder('c').orderBy('c.ordem', 'ASC');
-    if (tenantId) q.where('c.tenant_id = :tenantId', { tenantId });
+    if (scope) q.where('(c.tenant_id IS NULL OR c.tenant_id = :tenantId)', { tenantId: scope });
     return q.getMany();
   }
 
@@ -259,16 +323,18 @@ export class SupportService {
     return this.complaintCategoryRepo.save(this.complaintCategoryRepo.create({ ...dto, tenantId }));
   }
 
-  async updateComplaintCategory(id: string, dto: UpdateComplaintCategoryDto): Promise<ComplaintCategory> {
+  async updateComplaintCategory(id: string, dto: UpdateComplaintCategoryDto, requester: ScopedRequester): Promise<ComplaintCategory> {
     const atual = await this.complaintCategoryRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Categoria não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.complaintCategoryRepo.update(id, dto);
     return this.complaintCategoryRepo.findOne({ where: { id } }) as Promise<ComplaintCategory>;
   }
 
-  async removeComplaintCategory(id: string): Promise<void> {
+  async removeComplaintCategory(id: string, requester: ScopedRequester): Promise<void> {
     const atual = await this.complaintCategoryRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Categoria não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.complaintCategoryRepo.delete(id);
   }
 
@@ -277,9 +343,9 @@ export class SupportService {
   // (lost_item_categories em vez de complaint_categories), mesmo motivo de
   // ser editorial (nome exibido no app vem 100% daqui).
 
-  async listLostItemCategoriesAdmin(tenantId?: string): Promise<LostItemCategory[]> {
+  async listLostItemCategoriesAdmin(scope: string | null): Promise<LostItemCategory[]> {
     const q = this.lostItemCategoryRepo.createQueryBuilder('c').orderBy('c.ordem', 'ASC');
-    if (tenantId) q.where('c.tenant_id = :tenantId', { tenantId });
+    if (scope) q.where('(c.tenant_id IS NULL OR c.tenant_id = :tenantId)', { tenantId: scope });
     return q.getMany();
   }
 
@@ -287,16 +353,18 @@ export class SupportService {
     return this.lostItemCategoryRepo.save(this.lostItemCategoryRepo.create({ ...dto, tenantId }));
   }
 
-  async updateLostItemCategory(id: string, dto: UpdateLostItemCategoryDto): Promise<LostItemCategory> {
+  async updateLostItemCategory(id: string, dto: UpdateLostItemCategoryDto, requester: ScopedRequester): Promise<LostItemCategory> {
     const atual = await this.lostItemCategoryRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Categoria não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.lostItemCategoryRepo.update(id, dto);
     return this.lostItemCategoryRepo.findOne({ where: { id } }) as Promise<LostItemCategory>;
   }
 
-  async removeLostItemCategory(id: string): Promise<void> {
+  async removeLostItemCategory(id: string, requester: ScopedRequester): Promise<void> {
     const atual = await this.lostItemCategoryRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Categoria não encontrada');
+    assertTenantAccess(atual.tenantId, requester);
     await this.lostItemCategoryRepo.delete(id);
   }
 
@@ -331,12 +399,11 @@ export class SupportService {
       category: categoria.ticketCategory,
       subcategoria: categoria.nome,
       priority: (dto.prioridade as TicketPriority) ?? TicketPriority.MEDIA,
-      tenantId: motorista.tenantId,
       tipo: TicketTipo.CHAMADO,
       relacionadoTipo: RelacionadoTipo.MOTORISTA,
       relacionadoId: motorista.id,
       anexos: dto.anexos ?? [],
-    }, userId);
+    }, userId, motorista.tenantId);
   }
 
   // BR-COMP-009: só o próprio motorista vê suas reclamações — filtra por
@@ -416,12 +483,11 @@ export class SupportService {
       category: categoria.ticketCategory,
       subcategoria: categoria.nome,
       priority: (dto.prioridade as TicketPriority) ?? TicketPriority.MEDIA,
-      tenantId: passageiro.tenantId,
       tipo: TicketTipo.CHAMADO,
       relacionadoTipo: relacionado.relacionadoTipo,
       relacionadoId: relacionado.relacionadoId,
       anexos: dto.anexos ?? [],
-    }, userId);
+    }, userId, passageiro.tenantId);
   }
 
   // listMyComplaints/getMyComplaint já são genéricos (filtram por
@@ -471,12 +537,11 @@ export class SupportService {
       category: TicketCategory.OPERACIONAL,
       subcategoria: categoria.nome,
       priority: TicketPriority.MEDIA,
-      tenantId: passageiro.tenantId,
       tipo: TicketTipo.OBJETO_PERDIDO,
       relacionadoTipo: RelacionadoTipo.CORRIDA,
       relacionadoId: corrida.id,
       anexos: dto.anexos ?? [],
-    }, userId);
+    }, userId, passageiro.tenantId);
 
     // Notifica o motorista automaticamente (regra explícita do produto — ver
     // Tela Objetos Perdidos, "Quando protocolo criado: Notificar motorista

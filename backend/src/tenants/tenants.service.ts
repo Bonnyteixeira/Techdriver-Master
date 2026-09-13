@@ -1,5 +1,6 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ModuleRef } from '@nestjs/core';
 import { Repository } from 'typeorm';
 import { Tenant, TenantStatus, TenantType } from './entities/tenant.entity';
 import { CreateTenantDto } from './dto/create-tenant.dto';
@@ -9,6 +10,16 @@ import { SiemAction } from '../siem/entities/siem-event.entity';
 import { UsersService } from '../users/users.service';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { CancelamentoMotivo } from '../corridas/entities/corrida.entity';
+// Só o TIPO — um import de valor aqui (`import { CorridasService } from
+// '../corridas/corridas.service'`) quebrou em runtime: cria um ciclo de
+// require() do Node (tenants.service → corridas.service → motoristas.module
+// → ... → tenants novamente) que deixava MotoristasService com uma
+// dependência `undefined` no boot (Nest: "argument at index [13]..."),
+// mesmo sem TenantsModule.imports:[CorridasModule] no grafo do Nest — o
+// problema é do Node/CommonJS, não do Nest. Ver require() tardio dentro de
+// cancelarCorridasPendentes(), resolvido só depois do app já ter bootado.
+import type { CorridasService } from '../corridas/corridas.service';
 
 // Exportada (não só método privado) pra ser reaproveitada por MasterService
 // no onboarding transacional de franquia (P6) sem duplicar a lógica de slug.
@@ -23,6 +34,8 @@ export function generateTenantSlug(name: string): string {
 
 @Injectable()
 export class TenantsService {
+  private readonly logger = new Logger(TenantsService.name);
+
   constructor(
     @InjectRepository(Tenant)
     private readonly tenantsRepository: Repository<Tenant>,
@@ -31,7 +44,38 @@ export class TenantsService {
     private readonly siemService: SiemService,
     private readonly usersService: UsersService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  // Gate 7 (Production Readiness): decisão de produto pra corridas em curso
+  // quando uma franquia é suspensa/bloqueada — BUSCANDO_MOTORISTA (e todo
+  // estágio anterior ao embarque) é cancelado automaticamente, já que nenhum
+  // passageiro está fisicamente no veículo ainda; EM_ANDAMENTO NUNCA é
+  // interrompida à força (deixa terminar normalmente) — só suspend()/block()
+  // já bloqueiam corrida NOVA (tenant fora de ATIVO cai fora do fluxo de
+  // criação). Best-effort: nunca deixa uma falha aqui impedir a suspensão/
+  // bloqueio em si (a ação principal já foi persistida antes desta chamada).
+  private async cancelarCorridasPendentes(tenantId: string, motivo: 'TENANT_SUSPENDED' | 'TENANT_BLOCKED'): Promise<void> {
+    try {
+      // require() tardio (não no topo do arquivo) — ver comentário no import
+      // de tipo acima. Chamado bem depois do boot, quando o cache de módulos
+      // do Node já tem corridas.service.ts completo, sem ciclo.
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { CorridasService } = require('../corridas/corridas.service') as { CorridasService: new (...args: unknown[]) => CorridasService };
+      const corridasService = this.moduleRef.get(CorridasService, { strict: false });
+      const n = await corridasService.cancelarPendentesDoTenant(tenantId, CancelamentoMotivo.FRANQUIA_SUSPENSA);
+      if (n > 0) {
+        void this.auditLogsService.log({
+          tenantId, action: `${motivo}_CORRIDAS_CANCELADAS`,
+          resource: 'corridas', resourceId: tenantId,
+          metadata: { quantidade: n },
+        });
+      }
+    } catch (err) {
+      // Nunca deixa a suspensão/bloqueio falhar por causa disto.
+      this.logger.warn(`Falha ao cancelar corridas pendentes do tenant ${tenantId}: ${(err as Error).message}`);
+    }
+  }
 
   // RN (doc/BUSINESS_RULES.md §4 — "uma cidade = uma franquia"): antes desta
   // checagem, nada no serviço nem no banco impedia cadastrar duas franquias
@@ -251,6 +295,10 @@ export class TenantsService {
     // cosmético pra quem já estava dentro.
     await this.usersService.invalidateRefreshTokensByTenant(id);
     void this.siemService.emit({ tenantId: id, action: SiemAction.TENANT_SUSPENDED, metadata: { reason } });
+    // Gate 7: sem isto, corridas BUSCANDO_MOTORISTA/MOTORISTA_ACEITO/etc. do
+    // tenant continuavam rodando normalmente após a suspensão (achado real
+    // da auditoria enterprise) — best-effort, nunca bloqueia a suspensão.
+    void this.cancelarCorridasPendentes(id, 'TENANT_SUSPENDED');
     return this.findOne(id);
   }
 
@@ -259,6 +307,7 @@ export class TenantsService {
     await this.tenantsRepository.update(id, { status: TenantStatus.BLOQUEADO, suspensionReason: reason });
     await this.usersService.invalidateRefreshTokensByTenant(id);
     void this.siemService.emit({ tenantId: id, action: SiemAction.TENANT_BLOCKED, metadata: { reason } });
+    void this.cancelarCorridasPendentes(id, 'TENANT_BLOCKED');
     return this.findOne(id);
   }
 }

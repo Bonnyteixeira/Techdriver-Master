@@ -1,67 +1,86 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { usePassengerStore } from '../store/passenger.store';
+import { historyService } from '../history/history.service';
+import { mapCorridaToCard, RideCardData } from '../history/history.types';
+import { ratingsService } from '../services/ratings.service';
 
-const DRIVER = {
-  name: 'Carlos Mendes',
-  initial: 'C',
-  rating: 4.8,
-};
-
-const RECEIPT = {
-  origin: 'Shopping Vale Sul',
-  distance: '4,2 km',
-  duration: '17 min',
-};
-
-const TIPS = [
-  { label: 'Nenhuma', value: null },
-  { label: 'R$ 2',   value: 2 },
-  { label: 'R$ 5',   value: 5 },
-  { label: 'R$ 10',  value: 10 },
-];
+// Gate 7 (Production Readiness, achado real corrigido): esta tela rodava com
+// DRIVER/RECEIPT 100% hardcoded ("Carlos Mendes", "Shopping Vale Sul" fixos)
+// e `handleConfirm` nunca chamava nenhuma API — o passageiro via "Avaliação
+// enviada!" mas nada era persistido. Agora busca a corrida real por
+// `corridaId` (historyService.getDetalhe, mesmo GET /corridas/:id já usado
+// no Histórico) e avalia de verdade via ratingsService.avaliarMotorista
+// (POST /ratings, já existia no projeto — só não estava conectado aqui).
+// "Gorjeta" foi removida: não existe nenhum conceito de tip no backend
+// (grep vazio em corridas/payments) — mantê-la seria fingir uma
+// funcionalidade que não existe.
 
 const PAYMENT_LABELS: Record<string, string> = {
-  wallet: 'Carteira TechDriver',
-  pix:    'Pix',
-  card:   'Cartão de crédito',
+  CARTEIRA_DIGITAL: 'Carteira TechDriver',
+  PIX: 'Pix',
+  CARTAO_CREDITO: 'Cartão de crédito',
+  CARTAO_DEBITO: 'Cartão de débito',
+  DINHEIRO: 'Dinheiro',
 };
 
 export default function RideCompletedScreen() {
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const corridaId: string | undefined = route.params?.corridaId;
   const { colors, theme } = useTheme();
-  // Gold: container é authBg (claro/creme), sem ScreenBackground — texto
-  // dourado fica ilegível ali.
   const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
-  const { destination, selectedCategory, selectedPaymentMethod, resetRide } = usePassengerStore();
+  const { resetRide } = usePassengerStore();
 
+  const [ride, setRide] = useState<RideCardData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [rating, setRating] = useState(5);
-  const [tip, setTip] = useState<number | null>(null);
   const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
-  const destAddress = destination?.address ?? 'Aeroporto SJC';
-  const category    = selectedCategory?.name ?? 'TechConfort';
-  const fare        = selectedCategory?.estimatedFare
-    ? `R$ ${selectedCategory.estimatedFare.toFixed(2).replace('.', ',')}`
-    : 'R$ 22,50';
-  const totalFare   = tip
-    ? `R$ ${(parseFloat(fare.replace('R$ ', '').replace(',', '.')) + tip).toFixed(2).replace('.', ',')}`
-    : fare;
-  const payLabel    = PAYMENT_LABELS[selectedPaymentMethod] ?? 'Carteira TechDriver';
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (!corridaId) { setLoading(false); return; }
+      try {
+        const raw = await historyService.getDetalhe(corridaId);
+        if (alive) setRide(mapCorridaToCard(raw));
+      } catch {
+        // Sem dado real: cai no fallback abaixo (nunca mostra ficção no lugar).
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [corridaId]);
 
-  const handleConfirm = () => {
-    setSubmitted(true);
-    setTimeout(() => {
+  const handleConfirm = async () => {
+    if (!corridaId) {
       resetRide();
       navigation.replace(Routes.PASSENGER_HOME);
-    }, 1200);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await ratingsService.avaliarMotorista(corridaId, rating, comment.trim() || undefined);
+    } catch {
+      // Best-effort: mesmo se a avaliação falhar, o passageiro não fica
+      // travado na tela — a corrida já foi finalizada de verdade antes disso.
+    } finally {
+      setSubmitting(false);
+      setSubmitted(true);
+      setTimeout(() => {
+        resetRide();
+        navigation.replace(Routes.PASSENGER_HOME);
+      }, 1200);
+    }
   };
 
   if (submitted) {
@@ -75,6 +94,19 @@ export default function RideCompletedScreen() {
       </SafeAreaView>
     );
   }
+
+  if (loading) {
+    return (
+      <SafeAreaView style={[s.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator color={colors.turquoise} />
+      </SafeAreaView>
+    );
+  }
+
+  const driverName = ride?.motoristaNome ?? 'Motorista';
+  const driverInitial = driverName.charAt(0).toUpperCase();
+  const payLabel = ride?.pagamentoMetodo ? (PAYMENT_LABELS[ride.pagamentoMetodo] ?? ride.pagamentoMetodo) : '—';
+  const totalFare = (ride?.valorTotal ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
   return (
     <SafeAreaView style={s.container}>
@@ -97,7 +129,7 @@ export default function RideCompletedScreen() {
             <View style={s.dotBlue} />
             <View style={{ flex: 1, marginLeft: 10 }}>
               <Text style={s.receiptLabel}>Origem</Text>
-              <Text style={s.receiptValue}>{RECEIPT.origin}</Text>
+              <Text style={s.receiptValue}>{ride?.origemEndereco ?? '—'}</Text>
             </View>
           </View>
           <View style={s.receiptConnector} />
@@ -105,7 +137,7 @@ export default function RideCompletedScreen() {
             <View style={s.dotTurq} />
             <View style={{ flex: 1, marginLeft: 10 }}>
               <Text style={s.receiptLabel}>Destino</Text>
-              <Text style={s.receiptValue}>{destAddress}</Text>
+              <Text style={s.receiptValue}>{ride?.destinoEndereco ?? '—'}</Text>
             </View>
           </View>
 
@@ -113,17 +145,17 @@ export default function RideCompletedScreen() {
 
           <View style={s.statsRow}>
             <View style={s.statItem}>
-              <Text style={s.statValue}>{RECEIPT.distance}</Text>
+              <Text style={s.statValue}>{ride?.km ?? '—'}</Text>
               <Text style={s.statLabel}>Distância</Text>
             </View>
             <View style={s.statSep} />
             <View style={s.statItem}>
-              <Text style={s.statValue}>{RECEIPT.duration}</Text>
+              <Text style={s.statValue}>{ride?.duracaoTexto ?? '—'}</Text>
               <Text style={s.statLabel}>Duração</Text>
             </View>
             <View style={s.statSep} />
             <View style={s.statItem}>
-              <Text style={s.statValue}>{category}</Text>
+              <Text style={s.statValue}>{ride?.categoriaNome ?? '—'}</Text>
               <Text style={s.statLabel}>Categoria</Text>
             </View>
           </View>
@@ -143,14 +175,10 @@ export default function RideCompletedScreen() {
         <View style={s.card}>
           <View style={s.ratingHeader}>
             <View style={s.driverAvatar}>
-              <Text style={s.driverAvatarText}>{DRIVER.initial}</Text>
+              <Text style={s.driverAvatarText}>{driverInitial}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.ratingTitle}>Como foi a corrida com {DRIVER.name}?</Text>
-              <View style={s.driverRatingRow}>
-                <Text style={s.driverStar}>★</Text>
-                <Text style={s.driverRating}> {DRIVER.rating} · motorista avaliado</Text>
-              </View>
+              <Text style={s.ratingTitle}>Como foi a corrida com {driverName}?</Text>
             </View>
           </View>
 
@@ -164,31 +192,6 @@ export default function RideCompletedScreen() {
           <Text style={s.ratingDesc}>
             {rating === 5 ? 'Excelente!' : rating === 4 ? 'Muito bom' : rating === 3 ? 'Ok' : rating === 2 ? 'Regular' : 'Ruim'}
           </Text>
-        </View>
-
-        {/* Tips card */}
-        <View style={s.card}>
-          <Text style={s.cardTitle}>Gorjeta (opcional)</Text>
-          <View style={s.tipsRow}>
-            {TIPS.map((t) => {
-              const sel = tip === t.value;
-              return (
-                <TouchableOpacity
-                  key={String(t.value)}
-                  style={[s.tipBtn, sel && s.tipBtnSel]}
-                  onPress={() => setTip(sel ? null : t.value)}
-                  activeOpacity={0.75}
-                >
-                  <Text style={[s.tipText, sel && s.tipTextSel]}>{t.label}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          {tip !== null && (
-            <Text style={s.tipNote}>
-              Gorjeta de R$ {tip} adicionada ao total
-            </Text>
-          )}
         </View>
 
         {/* Comment */}
@@ -207,14 +210,17 @@ export default function RideCompletedScreen() {
         </View>
 
         {/* Confirm */}
-        <TouchableOpacity style={s.confirmBtn} onPress={handleConfirm} activeOpacity={0.85}>
-          <Text style={s.confirmBtnText}>Confirmar avaliação</Text>
+        <TouchableOpacity style={s.confirmBtn} onPress={handleConfirm} activeOpacity={0.85} disabled={submitting}>
+          {submitting
+            ? <ActivityIndicator color={colors.black} />
+            : <Text style={s.confirmBtnText}>Confirmar avaliação</Text>}
         </TouchableOpacity>
 
         <TouchableOpacity
           style={s.skipBtn}
           onPress={() => { resetRide(); navigation.replace(Routes.PASSENGER_HOME); }}
           activeOpacity={0.7}
+          disabled={submitting}
         >
           <Text style={s.skipBtnText}>Pular avaliação</Text>
         </TouchableOpacity>
@@ -287,24 +293,10 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
   },
   driverAvatarText: { fontSize: 18, fontWeight: '700', color: colors.black },
   ratingTitle: { fontSize: 14, fontWeight: '700', color: textColor, marginBottom: 3 },
-  driverRatingRow: { flexDirection: 'row', alignItems: 'center' },
-  driverStar: { fontSize: 12, color: accentStar },
-  driverRating: { fontSize: 12, color: colors.authTextSecondary },
   starsRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 10 },
   starIcon: { fontSize: 36, color: colors.authBorder },
   starIconFilled: { color: accentStar },
   ratingDesc: { textAlign: 'center', fontSize: 14, fontWeight: '600', color: textColor },
-
-  tipsRow: { flexDirection: 'row', gap: 10 },
-  tipBtn: {
-    flex: 1, paddingVertical: 11, alignItems: 'center',
-    backgroundColor: colors.authBg, borderRadius: 12,
-    borderWidth: 1.5, borderColor: colors.authBorder,
-  },
-  tipBtnSel: { borderColor: colors.turquoise, backgroundColor: colors.turquoise + '12' },
-  tipText: { fontSize: 13, fontWeight: '600', color: colors.authTextSecondary },
-  tipTextSel: { color: accentText },
-  tipNote: { fontSize: 12, color: accentText, marginTop: 10, textAlign: 'center' },
 
   commentInput: {
     backgroundColor: colors.authBg, borderRadius: 12,

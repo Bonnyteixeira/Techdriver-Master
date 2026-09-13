@@ -8,6 +8,7 @@ import { Message, MessageType } from './entities/message.entity';
 import { ConfiguracaoCentralComunicacao } from './entities/configuracao-central-comunicacao.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MetricsService } from '../observability/metrics.service';
+import { StorageService } from '../storage/storage.service';
 import { Role } from '../roles/roles.enum';
 import * as chatAttachment from '../common/validators/safe-chat-attachment.util';
 
@@ -41,6 +42,7 @@ describe('MessagingService', () => {
   let configRepo: any;
   let auditLogs: any;
   let metrics: any;
+  let storage: any;
 
   const franquiaA: Requester = { sub: 'op-A', role: Role.TENANT_ADMIN, tenantId: 'tenant-A', ip: '10.0.0.1' };
   const matriz: Requester = { sub: 'master-1', role: Role.MASTER_ADMIN, tenantId: null };
@@ -75,6 +77,13 @@ describe('MessagingService', () => {
       recordCentralComunicacaoMensagem: jest.fn(), recordCentralComunicacaoConversaCriada: jest.fn(),
       recordCentralComunicacaoUploadRejeitado: jest.fn(),
     };
+    // Default = mesmo comportamento do LocalBase64Provider (padrão real):
+    // devolve a própria data: URL, key=null, provider="local" — zero mudança
+    // de comportamento pros testes que não mexem com storage.
+    storage = {
+      upload: jest.fn(async (input: any) => ({ url: input.dataUrl, key: null, provider: 'local' })),
+      delete: jest.fn().mockResolvedValue(undefined),
+    };
 
     const mod: TestingModule = await Test.createTestingModule({
       providers: [
@@ -85,6 +94,7 @@ describe('MessagingService', () => {
         { provide: getRepositoryToken(ConfiguracaoCentralComunicacao), useValue: configRepo },
         { provide: AuditLogsService, useValue: auditLogs },
         { provide: MetricsService, useValue: metrics },
+        { provide: StorageService, useValue: storage },
       ],
     }).compile();
     service = mod.get(MessagingService);
@@ -479,6 +489,42 @@ describe('MessagingService', () => {
       expect(metrics.recordCentralComunicacaoMensagem).toHaveBeenCalledWith(MessageType.IMAGE);
     });
 
+    it('Gate 8 (Storage Corporativo): entrega o anexo validado ao StorageService com o mimeType extraído da data: URL', async () => {
+      configRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A', permitirImagens: true, permitirArquivos: true, permitirAudios: true, limiteUploadMb: 10, limiteArquivosPorConversa: 500 });
+      await service.sendMessage('conv-1', 'op-A', { content: 'x', type: MessageType.IMAGE, fileUrl: 'data:image/png;base64,QUJD', fileName: 'a.png' } as any, franquiaA);
+      expect(storage.upload).toHaveBeenCalledWith({
+        dataUrl: 'data:image/png;base64,QUJD', fileName: 'a.png', mimeType: 'image/png', folder: 'central-comunicacao',
+      });
+    });
+
+    it('Gate 8: fileUrl sem fileName cai no fallback "arquivo" ao entregar pro StorageService', async () => {
+      configRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A', permitirImagens: true, permitirArquivos: true, permitirAudios: true, limiteUploadMb: 10, limiteArquivosPorConversa: 500 });
+      await service.sendMessage('conv-1', 'op-A', { content: 'x', type: MessageType.FILE, fileUrl: 'data:application/pdf;base64,QUJD' } as any, franquiaA);
+      expect(storage.upload).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'arquivo' }));
+    });
+
+    it('Gate 8: fileUrl que não é uma data: URL reconhecível cai no mimeType fallback e ainda assim é enviado ao storage', async () => {
+      configRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A', permitirImagens: true, permitirArquivos: true, permitirAudios: true, limiteUploadMb: 10, limiteArquivosPorConversa: 500 });
+      await service.sendMessage('conv-1', 'op-A', { content: 'x', type: MessageType.FILE, fileUrl: 'QUJDRA==', fileName: 'a.pdf' } as any, franquiaA);
+      expect(storage.upload).toHaveBeenCalledWith(expect.objectContaining({ mimeType: 'application/octet-stream' }));
+    });
+
+    it('Gate 8: quando o provider ativo devolve uma URL/key/provider diferentes (ex.: "s3"), a mensagem é salva com esses valores', async () => {
+      configRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A', permitirImagens: true, permitirArquivos: true, permitirAudios: true, limiteUploadMb: 10, limiteArquivosPorConversa: 500 });
+      storage.upload.mockResolvedValueOnce({ url: 'https://cdn.techdriver.app/central-comunicacao/x.png', key: 'central-comunicacao/x.png', provider: 's3' });
+      const msg = await service.sendMessage('conv-1', 'op-A', { content: 'x', type: MessageType.IMAGE, fileUrl: 'data:image/png;base64,QUJD', fileName: 'a.png' } as any, franquiaA);
+      expect(msgRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+        fileUrl: 'https://cdn.techdriver.app/central-comunicacao/x.png', storageProvider: 's3', storageKey: 'central-comunicacao/x.png',
+      }));
+      expect(msg.fileUrl).toBe('https://cdn.techdriver.app/central-comunicacao/x.png');
+    });
+
+    it('mensagem de texto pura não chama o StorageService e grava storageProvider/storageKey null', async () => {
+      await service.sendMessage('conv-1', 'op-A', { content: 'oi' } as any, franquiaA);
+      expect(storage.upload).not.toHaveBeenCalled();
+      expect(msgRepo.create).toHaveBeenCalledWith(expect.objectContaining({ storageProvider: null, storageKey: null }));
+    });
+
     it('mensagem de texto pura audita MENSAGEM_ENVIADA (não ARQUIVO_ENVIADO)', async () => {
       await service.sendMessage('conv-1', 'op-A', { content: 'oi' } as any, franquiaA);
       expect(auditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'MENSAGEM_ENVIADA' }));
@@ -525,6 +571,39 @@ describe('MessagingService', () => {
       msgRepo.findOne.mockResolvedValue({ id: 'msg-1', senderId: 'op-A', conversationId: 'conv-1', type: MessageType.IMAGE });
       await service.deleteMessage('msg-1', 'op-A', franquiaA);
       expect(auditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'ARQUIVO_REMOVIDO' }));
+    });
+
+    // Gate 8 (2026-09) — achado ALTO de storage: apagar um anexo só marcava
+    // deletedAt e trocava content — o file_url (base64 embutido) continuava
+    // gravado pra sempre, um vazamento de disco a cada "excluir". Agora o
+    // blob é limpo de fato; a LINHA (auditoria/Histórico) continua existindo.
+    it('deleteMessage de IMAGEM/ARQUIVO limpa fileUrl/fileName (libera espaço) além de content/deletedAt', async () => {
+      msgRepo.findOne.mockResolvedValue({ id: 'msg-1', senderId: 'op-A', conversationId: 'conv-1', type: MessageType.IMAGE, fileUrl: 'data:image/jpeg;base64,AAAA', fileName: 'foto.jpg' });
+      await service.deleteMessage('msg-1', 'op-A', franquiaA);
+      expect(msgRepo.update).toHaveBeenCalledWith('msg-1', expect.objectContaining({
+        deletedAt: expect.any(Date), content: 'Mensagem apagada', fileUrl: null, fileName: null,
+        storageProvider: null, storageKey: null,
+      }));
+    });
+
+    it('Gate 8: deleteMessage de arquivo em "s3" apaga de verdade o objeto no storage externo', async () => {
+      msgRepo.findOne.mockResolvedValue({ id: 'msg-1', senderId: 'op-A', conversationId: 'conv-1', type: MessageType.FILE, fileUrl: 'https://cdn/x.pdf', fileName: 'x.pdf', storageProvider: 's3', storageKey: 'central-comunicacao/x.pdf' });
+      await service.deleteMessage('msg-1', 'op-A', franquiaA);
+      expect(storage.delete).toHaveBeenCalledWith('s3', 'central-comunicacao/x.pdf');
+    });
+
+    it('deleteMessage de mensagem de TEXTO não chama o StorageService', async () => {
+      msgRepo.findOne.mockResolvedValue({ id: 'msg-1', senderId: 'op-A', conversationId: 'conv-1', type: MessageType.TEXT });
+      await service.deleteMessage('msg-1', 'op-A', franquiaA);
+      expect(storage.delete).not.toHaveBeenCalled();
+    });
+
+    it('deleteMessage de mensagem de TEXTO não mexe em fileUrl/fileName (não existem)', async () => {
+      msgRepo.findOne.mockResolvedValue({ id: 'msg-1', senderId: 'op-A', conversationId: 'conv-1', type: MessageType.TEXT });
+      await service.deleteMessage('msg-1', 'op-A', franquiaA);
+      const chamada = msgRepo.update.mock.calls.find((c: any[]) => c[0] === 'msg-1');
+      expect(chamada![1]).not.toHaveProperty('fileUrl');
+      expect(chamada![1]).not.toHaveProperty('fileName');
     });
 
     it('deleteMessage de outro autor → ForbiddenException', async () => {

@@ -36,6 +36,10 @@ export enum CancelamentoMotivo {
   // Estado 05 (Aguardando Passageiro) — motorista esperou o tempo configurado
   // pela franquia (default 5min) e o passageiro não apareceu no embarque.
   PASSAGEIRO_AUSENTE = 'PASSAGEIRO_AUSENTE',
+  // Gate 7 (Production Readiness): franquia suspensa/bloqueada — cancelamento
+  // automático de corridas que ainda não embarcaram o passageiro (ver
+  // CorridasService.cancelarPendentesDoTenant, chamado por TenantsService).
+  FRANQUIA_SUSPENSA = 'FRANQUIA_SUSPENSA',
 }
 
 @Entity('corridas')

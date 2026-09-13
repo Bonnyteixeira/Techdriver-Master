@@ -92,6 +92,17 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
       } else {
         this.onlineCounts.set(userId, remaining);
       }
+      // Gate 8 (2026-09) — achado BAIXO: timers de "digitando" pendentes deste
+      // usuário ficavam no Map até o próprio setTimeout disparar (no máximo
+      // 3s depois) — nunca cresciam sem limite, mas um usuário desconectado
+      // não devia deixar timer nenhum agendado. Limpa na desconexão em vez de
+      // esperar o timer se auto-resolver.
+      for (const [key, timer] of this.typingTimers) {
+        if (key.startsWith(`${userId}:`)) {
+          clearTimeout(timer);
+          this.typingTimers.delete(key);
+        }
+      }
     }
     this.logger.log(`[chat disconnect] user=${userId}`);
   }

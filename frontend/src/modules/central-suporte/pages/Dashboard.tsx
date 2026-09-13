@@ -37,7 +37,7 @@ const CentralSuporteDashboard: React.FC = () => {
     Promise.all([
       supportService.list({ tenantId: rede.tenantId }),
       rede.isMaster ? listarTenants() : Promise.resolve([]),
-      slaConfigService.list(rede.tenantId ?? "toda-rede"),
+      slaConfigService.list(rede.tenantId),
     ]).then(([tk, tn, sla]) => { setTickets(tk); setTenants(tn); setSlaConfigs(sla); }).finally(() => setLoading(false));
   }, [rede.tenantId, rede.isMaster]);
 

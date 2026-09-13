@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import { UserMinus, Users } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { useAuth } from "../../../../contexts/AuthContext";
 import { Switch } from "../../../../components/ui/switch";
 import { departamentosService, Departamento, Funcionario, funcionariosService } from "../../../../services/recursos-humanos-mock.service";
 import { AREAS_SUPORTE, AreaSuporte, EquipeOverlay, equipeSuporteService } from "../../../../services/central-suporte-mock.service";
@@ -10,7 +9,6 @@ import { SectionCard, SuportePageHeader, SuporteTopNav } from "../../components/
 
 const EquipesPage: React.FC = () => {
   const rede = useRedeVisao();
-  const { user } = useAuth();
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
   const [overlay, setOverlay] = useState<EquipeOverlay[]>([]);
@@ -42,20 +40,19 @@ const EquipesPage: React.FC = () => {
 
   const adicionar = async () => {
     if (!adicionarId || !rede.tenantId) return;
-    await equipeSuporteService.upsert(rede.tenantId, adicionarId, areaNova, true, user?.name ?? "Sistema");
+    await equipeSuporteService.upsert(rede.tenantId, adicionarId, areaNova, true);
     setAdicionarId("");
     carregar();
   };
 
   const atualizarArea = async (funcionarioId: string, area: AreaSuporte, disponivel: boolean) => {
     if (!rede.tenantId) return;
-    await equipeSuporteService.upsert(rede.tenantId, funcionarioId, area, disponivel, user?.name ?? "Sistema");
+    await equipeSuporteService.upsert(rede.tenantId, funcionarioId, area, disponivel);
     carregar();
   };
 
   const remover = async (funcionarioId: string) => {
-    if (!rede.tenantId) return;
-    await equipeSuporteService.remove(funcionarioId, rede.tenantId, user?.name ?? "Sistema");
+    await equipeSuporteService.remove(funcionarioId);
     carregar();
   };
 

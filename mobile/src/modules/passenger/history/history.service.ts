@@ -1,7 +1,11 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 
-export type HistoryStatusFilter = 'FINALIZADA' | 'CANCELADA' | undefined;
+// FINALIZADA/CANCELADA cobrem os chips de filtro do Histórico; EM_ANDAMENTO
+// foi adicionado pro card "corrida em andamento" de RidesScreen.tsx — o
+// backend já aceita qualquer CorridaStatus aqui (era só o tipo do mobile que
+// restringia demais).
+export type HistoryStatusFilter = 'FINALIZADA' | 'CANCELADA' | 'EM_ANDAMENTO' | undefined;
 export type HistoryPeriodo = 'hoje' | 'semana' | 'mes' | undefined;
 
 // Mesmos filtros aceitos por GET /corridas/minhas e .../minhas/resumo-periodo

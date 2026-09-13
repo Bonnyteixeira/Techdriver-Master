@@ -10,6 +10,31 @@ import { captureException } from '../observability/sentry';
 // reportados a lugar nenhum. `@Catch()` sem argumento pega tudo; só os erros
 // 5xx (ou não-HTTP) de fato vão pro Sentry — 4xx esperados (validação,
 // não encontrado, RBAC) não poluem o monitoramento de erros reais.
+// OPERAÇÃO ZERO PENDÊNCIAS — META AUDITORIA (achado real, teste de 1000
+// corridas simultâneas): sob rajada de escrita concorrente, esgotar o pool
+// de conexões do `pg` produz um Error cru ("timeout exceeded when trying to
+// connect" / "Connection terminated due to connection timeout") que este
+// filtro — antes desta correção — sempre traduzia como 500 genérico. É a
+// MESMA classe de causa raiz do achado A-3 (login storm), só que num
+// caminho de código que o limitador de argon2 nunca cobriu, porque não
+// tem nada a ver com hash de senha — é esgotamento de pool em QUALQUER
+// endpoint de escrita sob concorrência alta. 275/1000 corridas simultâneas
+// falharam com 500 antes desta correção; ver relatório da Meta Auditoria.
+// Sobrecarga transitória de infraestrutura nunca é "erro do servidor" do
+// ponto de vista do cliente — é "tente de novo": mapeada para 503 aqui,
+// no único lugar por onde toda exceção não tratada do processo passa.
+const POOL_EXHAUSTION_PATTERNS = [
+  /timeout exceeded when trying to connect/i,
+  /connection terminated due to connection timeout/i,
+  /remaining connection slots are reserved/i,
+  /too many clients already/i,
+];
+
+function isPoolExhaustionError(exception: unknown): boolean {
+  const message = exception instanceof Error ? exception.message : String(exception);
+  return POOL_EXHAUSTION_PATTERNS.some((p) => p.test(message));
+}
+
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
@@ -19,7 +44,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
     const isHttpException = exception instanceof HttpException;
-    const status = isHttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
+    const isPoolExhaustion = !isHttpException && isPoolExhaustionError(exception);
+    const status = isHttpException
+      ? exception.getStatus()
+      : isPoolExhaustion
+        ? HttpStatus.SERVICE_UNAVAILABLE
+        : HttpStatus.INTERNAL_SERVER_ERROR;
 
     let message: string | string[];
     let code: string | undefined;
@@ -30,6 +60,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       // opcional — quem lança a exceção decide se o caso vale um code além da
       // mensagem em português; a maioria das exceções não define um.
       code = typeof exceptionResponse === 'object' ? (exceptionResponse as any).code : undefined;
+    } else if (isPoolExhaustion) {
+      message = 'Serviço sob alta demanda no momento — tente novamente em alguns segundos.';
+      code = 'SERVICE_OVERLOADED';
     } else {
       message = 'Erro interno do servidor';
     }

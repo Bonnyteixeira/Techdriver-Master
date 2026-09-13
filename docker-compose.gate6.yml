@@ -14,6 +14,8 @@ services:
 
   # ── PostgreSQL primário — tuning + WAL archiving (F-02, F-10) ──────────────
   postgres:
+    entrypoint:
+      - /usr/local/bin/td-postgres-entrypoint.sh
     command:
       - postgres
       - -c
@@ -23,11 +25,17 @@ services:
       - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - ./docker/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ./docker/td-archive-wal.sh:/usr/local/bin/td-archive-wal.sh:ro
+      - ./docker/postgres-entrypoint.sh:/usr/local/bin/td-postgres-entrypoint.sh:ro
       - ./docker/pg_hba.gate6.conf:/etc/postgresql/pg_hba.conf:ro
       - wal_archive:/var/lib/postgresql/wal_archive
       - db_backups:/var/lib/postgresql/backups
     environment:
       POSTGRES_INITDB_ARGS: "--data-checksums"
+      # OPERAÇÃO ZERO PENDÊNCIAS (2026-09-12) — usado pelo archive_command
+      # (docker/td-archive-wal.sh) pra avisar em caso de conflito de
+      # segmento de WAL. Sem depends_on no alert-inbox de propósito: entrega
+      # é best-effort e nunca pode virar pré-requisito pro Postgres subir.
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/wal-archive}
 
   # ── PostgreSQL standby — streaming replication (F-03) ─────────────────────
   postgres-standby:
@@ -47,6 +55,8 @@ services:
       - -c
       - |
         set -e
+        mkdir -p /var/lib/postgresql/wal_archive
+        chown postgres:postgres /var/lib/postgresql/wal_archive
         if [ ! -s "$$PGDATA/PG_VERSION" ]; then
           echo "standby: fazendo base backup do primário…"
           until pg_isready -h "$$PRIMARY_HOST" -U techdriver; do sleep 2; done
@@ -87,6 +97,13 @@ services:
       RESERVE_POOL_SIZE: '5'
       SERVER_IDLE_TIMEOUT: '300'
       AUTH_TYPE: scram-sha-256
+      LISTEN_PORT: '6432'
+      # Gate 7 (achado real): sem isto, PgBouncer rejeita a conexão do app com
+      # "unsupported startup parameter: statement_timeout" (app.module.ts
+      # define statement_timeout/idle_in_transaction_session_timeout via
+      # DataSource extra — pool_mode=transaction só aceita um startup param
+      # extra por vez sem essa lista).
+      IGNORE_STARTUP_PARAMETERS: 'extra_float_digits,statement_timeout,idle_in_transaction_session_timeout'
     networks:
       - techdriver_network
     healthcheck:
@@ -104,6 +121,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      alert-inbox:
+        condition: service_healthy
     environment:
       TZ: America/Sao_Paulo
       PGHOST: postgres
@@ -114,7 +133,7 @@ services:
       WAL_ARCHIVE_DIR: /var/lib/postgresql/wal_archive
       RETAIN_FULL_DAYS: '30'
       RETAIN_WAL_DAYS: '35'
-      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/backup}
       # OFFSITE_CMD: 'aws s3 sync /var/lib/postgresql/backups s3://td-backups/ --delete'
     volumes:
       - ./scripts/backup:/scripts:ro
@@ -137,6 +156,13 @@ services:
 
   # ── Backend — 2 réplicas atrás do PgBouncer (F-06), sem MFA/business change ─
   backend:
+    # OPERAÇÃO ZERO PENDÊNCIAS — achado real ao validar este overlay (nunca
+    # tinha sido testado): `deploy.replicas: 2` é incompatível com o
+    # `container_name` fixo herdado de docker-compose.yml (Compose recusa o
+    # projeto inteiro — nenhum serviço sobe, não só o backend). `!reset null`
+    # é a forma suportada pelo Compose Spec de remover um valor herdado do
+    # arquivo base num overlay.
+    container_name: !reset null
     environment:
       # F-04: a API conecta como o papel de menor privilégio, via PgBouncer.
       APP_DB_USERNAME: techdriver_app
@@ -148,9 +174,18 @@ services:
       DB_MIGRATION_PASSWORD: ${POSTGRES_PASSWORD:?}
       DB_MIGRATION_HOST: postgres
       DB_MIGRATION_PORT: '5432'
+      # OPERAÇÃO ZERO PENDÊNCIAS (Bloco 5) — eliminados defaults implícitos
+      # do código; ver backend/.env.example para o racional medido de cada um.
+      DB_POOL_MAX: ${DB_POOL_MAX:-30}
+      DB_CONNECT_TIMEOUT_MS: ${DB_CONNECT_TIMEOUT_MS:-5000}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
+      DB_QUERY_TIMEOUT_MS: ${DB_QUERY_TIMEOUT_MS:-30000}
+      UV_THREADPOOL_SIZE: ${UV_THREADPOOL_SIZE:-4}
+      ARGON2_MAX_CONCURRENCY: ${ARGON2_MAX_CONCURRENCY:-3}
+      ARGON2_QUEUE_TIMEOUT_MS: ${ARGON2_QUEUE_TIMEOUT_MS:-8000}
       SENTRY_DSN: ${SENTRY_DSN:-}
       METRICS_TOKEN: ${METRICS_TOKEN:?Defina METRICS_TOKEN no .env}
-      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/backend}
       ALLOW_DEGRADED_OBSERVABILITY: ${ALLOW_DEGRADED_OBSERVABILITY:-false}
       # RLS: mantém bypass ligado até o interceptor estar 100% validado em staging
       DB_RLS_ENFORCED: ${DB_RLS_ENFORCED:-false}
@@ -180,6 +215,31 @@ services:
     networks:
       - techdriver_network
 
+  # ── Alert Inbox (F-11/F-12 — OPERAÇÃO ZERO PENDÊNCIAS) ───────────────────
+  # Mesmo serviço/racional do docker-compose.backup-observability.yml —
+  # destino padrão real de ALERT_WEBHOOK_URL, sem exigir Slack/Discord
+  # configurado manualmente num ambiente novo. Ver aquele arquivo para o
+  # comentário completo.
+  alert-inbox:
+    image: node:20-alpine
+    container_name: techdriver_alert_inbox
+    restart: unless-stopped
+    working_dir: /app
+    environment:
+      PORT: '9099'
+      DATA_DIR: /data
+      ALERT_FORWARD_URL: ${ALERT_FORWARD_URL:-}
+    volumes:
+      - ./scripts/ops/alert-inbox:/app:ro
+      - alert_inbox_data:/data
+    command: ["node", "server.js"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:9099/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [techdriver_network]
+
   # ── Observabilidade (F-11) ──────────────────────────────────────────────
   prometheus:
     image: prom/prometheus:v2.54.1
@@ -204,10 +264,23 @@ services:
     image: prom/alertmanager:v0.27.0
     container_name: techdriver_alertmanager
     restart: unless-stopped
+    depends_on:
+      alert-inbox:
+        condition: service_healthy
     volumes:
-      - ./docker/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./docker/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml.template:ro
     environment:
-      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      # OPERAÇÃO ZERO PENDÊNCIAS: default agora aponta pro alert-inbox real
+      # (serviço acima) em vez do endpoint ".invalid" que só descartava a
+      # entrega — ver docker-compose.backup-observability.yml para a prova
+      # de entrega ponta a ponta feita nesse mesmo mecanismo.
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/alertmanager}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        sed "s#__ALERT_WEBHOOK_URL__#$$ALERT_WEBHOOK_URL#g" /etc/alertmanager/alertmanager.yml.template > /etc/alertmanager/alertmanager.yml
+        exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager
     networks: [techdriver_network]
 
   loki:
@@ -278,3 +351,4 @@ volumes:
   grafana_data:
   caddy_data:
   caddy_config:
+  alert_inbox_data:

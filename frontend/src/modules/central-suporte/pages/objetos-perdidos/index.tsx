@@ -8,7 +8,6 @@ import { fmtDateTime } from "../../../../lib/utils";
 import {
   supportService, SupportTicket, TicketMessage, LostItemStage, LostItemDriverResponse,
 } from "../../../../services/support.service";
-import { registrarAuditoriaSuporte } from "../../../../services/central-suporte-mock.service";
 import {
   EtapaObjetoPerdidoBadge, ETAPA_OBJETO_PERDIDO_LABEL, exportarCsv, METODO_ENTREGA_LABEL, RESPOSTA_MOTORISTA_LABEL,
   SectionCard, StatusChamadoBadge, SuportePageHeader, SuporteTopNav,
@@ -72,7 +71,6 @@ const ObjetosPerdidosPage: React.FC = () => {
     if (atualizado) {
       setTickets((prev) => prev.map((x) => x.id === t.id ? atualizado : x));
       if (selecionado?.id === t.id) setSelecionado(atualizado);
-      registrarAuditoriaSuporte({ tenantId: t.tenantId ?? "", autor: user?.name ?? "Sistema", acao: "Protocolo de objeto perdido assumido", modulo: "Objetos Perdidos", registroAfetado: t.protocolo ?? t.subject });
     }
   };
 
@@ -82,7 +80,6 @@ const ObjetosPerdidosPage: React.FC = () => {
     if (atualizado) {
       setTickets((prev) => prev.map((x) => x.id === selecionado.id ? atualizado : x));
       setSelecionado(atualizado);
-      registrarAuditoriaSuporte({ tenantId: selecionado.tenantId ?? "", autor: user?.name ?? "Sistema", acao: `Transferência para ${novoResponsavel.trim()}`, modulo: "Objetos Perdidos", registroAfetado: selecionado.protocolo ?? selecionado.subject });
     }
     setModalTransferir(false);
     setNovoResponsavel("");
@@ -98,7 +95,6 @@ const ObjetosPerdidosPage: React.FC = () => {
     atualizado = await supportService.close(atualizado.id).catch(() => atualizado);
     setTickets((prev) => prev.map((x) => x.id === t.id ? atualizado : x));
     if (selecionado?.id === t.id) setSelecionado(atualizado);
-    registrarAuditoriaSuporte({ tenantId: t.tenantId ?? "", autor: user?.name ?? "Sistema", acao: "Encerramento de protocolo de objeto perdido", modulo: "Objetos Perdidos", registroAfetado: t.protocolo ?? t.subject });
   };
 
   const concluir = async (t: SupportTicket) => {
@@ -108,7 +104,6 @@ const ObjetosPerdidosPage: React.FC = () => {
     if (atualizado) {
       setTickets((prev) => prev.map((x) => x.id === t.id ? atualizado : x));
       if (selecionado?.id === t.id) setSelecionado(atualizado);
-      registrarAuditoriaSuporte({ tenantId: t.tenantId ?? "", autor: user?.name ?? "Sistema", acao: "Protocolo de objeto perdido marcado como concluído", modulo: "Objetos Perdidos", registroAfetado: t.protocolo ?? t.subject });
     }
   };
 
@@ -117,7 +112,6 @@ const ObjetosPerdidosPage: React.FC = () => {
     if (atualizado) {
       setTickets((prev) => prev.map((x) => x.id === t.id ? atualizado : x));
       if (selecionado?.id === t.id) setSelecionado(atualizado);
-      registrarAuditoriaSuporte({ tenantId: t.tenantId ?? "", autor: user?.name ?? "Sistema", acao: "Reabertura de protocolo de objeto perdido", modulo: "Objetos Perdidos", registroAfetado: t.protocolo ?? t.subject });
     }
   };
 

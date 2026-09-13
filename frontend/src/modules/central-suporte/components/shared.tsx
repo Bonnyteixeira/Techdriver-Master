@@ -194,8 +194,21 @@ export const RatingStars: React.FC<{ value: number; onChange?: (v: number) => vo
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
 
+// Auditoria Enterprise Gold (2026-09) — achado real: assunto/subcategoria de
+// ticket (texto livre do usuário) ia direto pra célula CSV sem neutralizar
+// fórmula. Um assunto como `=HYPERLINK("http://evil.com","clique")` ou
+// `=cmd|'/c calc'!A1` abre incólume no Excel/LibreOffice e executa como
+// fórmula (a aspas do CSV é removida pelo parser antes da avaliação). Mesma
+// mitigação OWASP já usada em financeiro/components/shared.tsx: célula que
+// começa com gatilho de fórmula (=, +, -, @, tab, CR) recebe um apóstrofo na
+// frente, forçando "texto puro".
+const GATILHOS_FORMULA = ['=', '+', '-', '@', '\t', '\r'];
+function neutralizarFormula(valor: string): string {
+  return GATILHOS_FORMULA.some((g) => valor.startsWith(g)) ? `'${valor}` : valor;
+}
+
 export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${neutralizarFormula(String(cell)).replace(/"/g, '""')}"`).join(";")).join("\n");
   const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

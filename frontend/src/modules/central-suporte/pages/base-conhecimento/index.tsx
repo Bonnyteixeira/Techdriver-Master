@@ -3,7 +3,6 @@ import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { useAuth } from "../../../../contexts/AuthContext";
 import {
   ArtigoConhecimento, baseConhecimentoService, CATEGORIAS_CONHECIMENTO, CategoriaConhecimento, StatusArtigo,
 } from "../../../../services/central-suporte-mock.service";
@@ -19,7 +18,6 @@ const FORM_VAZIO = { tenantId: "", titulo: "", categoria: "APLICATIVO" as Catego
 
 const BaseConhecimentoPage: React.FC = () => {
   const rede = useRedeVisao();
-  const { user } = useAuth();
   const [artigos, setArtigos] = useState<ArtigoConhecimento[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
@@ -54,16 +52,16 @@ const BaseConhecimentoPage: React.FC = () => {
     setSalvando(true);
     const tags = form.tags.split(",").map((t) => t.trim()).filter(Boolean);
     if (editando) {
-      await baseConhecimentoService.update(editando.id, { titulo: form.titulo, categoria: form.categoria, conteudo: form.conteudo, tags, status: form.status }, user?.name ?? "Sistema");
+      await baseConhecimentoService.update(editando.id, { titulo: form.titulo, categoria: form.categoria, conteudo: form.conteudo, tags, status: form.status });
     } else {
-      await baseConhecimentoService.create({ tenantId, titulo: form.titulo, categoria: form.categoria, conteudo: form.conteudo, tags, status: form.status, autor: user?.name ?? "Sistema" });
+      await baseConhecimentoService.create({ tenantId, titulo: form.titulo, categoria: form.categoria, conteudo: form.conteudo, tags, status: form.status });
     }
     setSalvando(false);
     setModalAberto(false);
     carregar();
   };
 
-  const remover = async (a: ArtigoConhecimento) => { await baseConhecimentoService.remove(a.id, user?.name ?? "Sistema"); carregar(); };
+  const remover = async (a: ArtigoConhecimento) => { await baseConhecimentoService.remove(a.id); carregar(); };
 
   return (
     <div className="space-y-4 p-6 text-white">

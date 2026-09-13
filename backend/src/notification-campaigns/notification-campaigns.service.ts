@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -32,7 +32,7 @@ function assertTenantAccess(resourceTenantId: string | null | undefined, request
 }
 
 @Injectable()
-export class NotificationCampaignsService {
+export class NotificationCampaignsService implements OnModuleInit {
   private readonly logger = new Logger(NotificationCampaignsService.name);
 
   constructor(
@@ -47,6 +47,32 @@ export class NotificationCampaignsService {
     private readonly auditLogsService: AuditLogsService,
     private readonly configService: ConfigService,
   ) {}
+
+  // AUDITORIA ENTERPRISE GOLD (achado real, reproduzido de propósito) — uma
+  // campanha de envio imediato fica em EM_PROCESSAMENTO entre o INSERT
+  // inicial e o fim de dispatch() (chamada ao FCM + UPDATE final). Se o
+  // processo cair exatamente nessa janela (crash, OOM, `docker restart` —
+  // testado ao vivo: subiu uma linha em EM_PROCESSAMENTO manualmente,
+  // reiniciei o contêiner, a linha continuou presa pra sempre), não existe
+  // NENHUM mecanismo de retomada — diferente de AGENDADA, que tem
+  // findAgendadasVencidas()+scheduler. Reconcilia no boot: qualquer campanha
+  // ainda em EM_PROCESSAMENTO quando o processo sobe só pode ser resquício
+  // de um crash anterior (nenhum request em voo sobrevive a um restart), então
+  // é seguro reprocessar — resolverAudiencia() é sempre recalculado na hora
+  // (não reusa a lista antiga), então não há duplicação de audiência.
+  async onModuleInit(): Promise<void> {
+    const travadas = await this.campaignRepo.find({ where: { status: NotificationCampaignStatus.EM_PROCESSAMENTO } });
+    if (travadas.length === 0) return;
+    this.logger.warn(`${travadas.length} campanha(s) presa(s) em EM_PROCESSAMENTO (resquício de crash anterior) — reprocessando no boot.`);
+    for (const campanha of travadas) {
+      try {
+        await this.dispatchAgendada(campanha);
+        this.logger.log(`Campanha travada "${campanha.titulo}" (${campanha.id}) reprocessada com sucesso.`);
+      } catch (err) {
+        this.logger.error(`Falha ao reprocessar campanha travada ${campanha.id}: ${(err as Error).message}`);
+      }
+    }
+  }
 
   private audit(tenantId: string | null, userId: string | undefined, action: string, resourceId: string) {
     return this.auditLogsService.log({ tenantId: tenantId ?? undefined, userId, action, resource: 'central-notificacoes', resourceId });
@@ -333,6 +359,16 @@ export class NotificationCampaignsService {
     const atual = await this.campaignRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Notificação não encontrada');
     assertTenantAccess(atual.tenantId, requester);
+    // AUDITORIA ENTERPRISE (achado real) — sem esta checagem, era possível
+    // "cancelar" uma campanha já CONCLUIDA (entregue de verdade) só trocando
+    // o status no banco pra CANCELADA, sem desfazer nem refletir o envio
+    // real já ocorrido — quebra a consistência entre o status exibido e o
+    // que de fato aconteceu (Histórico passaria a mostrar como cancelada uma
+    // campanha que os destinatários já receberam). Só se pode cancelar o que
+    // ainda não saiu.
+    if (atual.status !== NotificationCampaignStatus.AGENDADA) {
+      throw new BadRequestException('Só é possível cancelar notificações agendadas que ainda não foram enviadas.');
+    }
     await this.campaignRepo.update(id, { status: NotificationCampaignStatus.CANCELADA });
     await this.audit(atual.tenantId, requester.sub, 'NOTIF_CAMPANHA_CANCELAMENTO', id);
     return this.campaignRepo.findOne({ where: { id } }) as Promise<NotificationCampaign>;
@@ -342,6 +378,15 @@ export class NotificationCampaignsService {
     const original = await this.campaignRepo.findOne({ where: { id } });
     if (!original) throw new NotFoundException('Notificação não encontrada');
     assertTenantAccess(original.tenantId, requester);
+    // AUDITORIA ENTERPRISE (achado real) — sem esta checagem, era possível
+    // reenviar uma campanha AGENDADA (que nunca chegou a sair) ou CANCELADA
+    // (que o operador explicitamente cancelou) — o frontend só mostra o
+    // botão "Reenviar" para CONCLUIDA, mas a API aceitava as três situações
+    // igualmente, disparando um envio real de uma campanha que nunca deveria
+    // ter saído. Reenvio só faz sentido para o que já foi entregue de verdade.
+    if (original.status !== NotificationCampaignStatus.CONCLUIDA) {
+      throw new BadRequestException('Só é possível reenviar notificações já concluídas (entregues anteriormente).');
+    }
 
     const { motoristas, passageiros } = await this.resolverAudiencia(original.tenantId, original.destinatarioTipo, original.criterios);
     const copia = await this.campaignRepo.save(this.campaignRepo.create({

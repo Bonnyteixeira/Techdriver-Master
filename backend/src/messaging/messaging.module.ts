@@ -13,6 +13,9 @@ import { ConfiguracaoCentralComunicacao } from './entities/configuracao-central-
 import { ComunicadosService } from './comunicados.service';
 import { ComunicadosController } from './comunicados.controller';
 import { WsRateLimiterService } from '../common/websocket/ws-rate-limiter.service';
+import { MessagingRetentionSchedulerService } from './messaging-retention.scheduler';
+import { MessagingRetentionProcessor } from './messaging-retention.processor';
+import { StorageModule } from '../storage/storage.module';
 
 @Module({
   imports: [
@@ -22,9 +25,13 @@ import { WsRateLimiterService } from '../common/websocket/ws-rate-limiter.servic
       useFactory: (cfg: ConfigService) => ({ secret: cfg.get('JWT_SECRET') }),
       inject: [ConfigService],
     }),
+    StorageModule,
   ],
   controllers: [MessagingController, ComunicadosController],
-  providers: [MessagingService, MessagingGateway, ComunicadosService, WsRateLimiterService],
-  exports: [MessagingService, MessagingGateway],
+  providers: [
+    MessagingService, MessagingGateway, ComunicadosService, WsRateLimiterService,
+    MessagingRetentionSchedulerService, MessagingRetentionProcessor,
+  ],
+  exports: [MessagingService, MessagingGateway, MessagingRetentionSchedulerService],
 })
 export class MessagingModule {}

@@ -3,6 +3,12 @@ import { Download } from "lucide-react";
 import { listAuditLogs, AuditLogEntry } from "../../services/audit-logs.service";
 import api from "../../services/api";
 import { fmtDateTime } from "../../lib/utils";
+import { useAuth } from "../../contexts/AuthContext";
+
+// GET /users só é permitido pra papéis Matriz (MASTER_ADMIN/SUPER_ADMIN/
+// SUPPORT_ADMIN) — ver backend/src/users/users.controller.ts. Espelhado aqui
+// pra nunca disparar uma requisição fadada ao 403 pra quem não tem acesso.
+const PAPEIS_COM_ACESSO_USERS = ["MASTER_ADMIN", "SUPER_ADMIN", "SUPPORT_ADMIN"];
 
 export interface AuditoriaConsolidadaProps {
   /** Tenant a filtrar. Omitido = todos os tenants (visão Matriz). */
@@ -50,6 +56,7 @@ const AuditoriaConsolidada: React.FC<AuditoriaConsolidadaProps> = ({
   showIp = false,
   limit = 200,
 }) => {
+  const { user } = useAuth();
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [nomesPorId, setNomesPorId] = useState<Record<string, string>>({});
@@ -69,10 +76,13 @@ const AuditoriaConsolidada: React.FC<AuditoriaConsolidadaProps> = ({
   }, [tenantId, resource, limit]);
 
   // Resolução de userId → nome é best-effort: papéis restritos a um tenant
-  // (TENANT_ADMIN, FRANCHISEE, MANAGER) não têm acesso a GET /users, então o
-  // 403 é silenciosamente ignorado e a coluna Autor mostra o id cru — mesmo
-  // comportamento que os adapters anteriores já tinham.
+  // (TENANT_ADMIN, FRANCHISEE, MANAGER) não têm acesso a GET /users — antes
+  // a chamada era disparada de qualquer forma e o 403 apenas silenciado,
+  // gerando ruído real no console (achado do E2E de navegador). Agora nem
+  // dispara: verifica o papel no cliente antes, coluna Autor mostra o id
+  // cru diretamente pra quem não tem acesso, sem requisição fadada ao erro.
   useEffect(() => {
+    if (!user?.role || !PAPEIS_COM_ACESSO_USERS.includes(user.role)) return;
     let cancelado = false;
     api
       .get("/users", { params: { tenantId, limit: 200 } })
@@ -86,7 +96,7 @@ const AuditoriaConsolidada: React.FC<AuditoriaConsolidadaProps> = ({
     return () => {
       cancelado = true;
     };
-  }, [tenantId]);
+  }, [tenantId, user?.role]);
 
   const acaoLabel = (action: string): string => {
     if (typeof actionLabels === "function") return actionLabels(action);

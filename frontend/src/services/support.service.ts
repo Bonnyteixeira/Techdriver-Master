@@ -83,7 +83,8 @@ export const supportService = {
     subject: string; description: string; category?: TicketCategory; priority?: TicketPriority; tenantId?: string;
     tipo?: TicketTipo; subcategoria?: string; relacionadoTipo?: RelacionadoTipo; relacionadoId?: string;
   }): Promise<SupportTicket> {
-    const { data } = await api.post('/support/tickets', payload);
+    const { tenantId, ...body } = payload;
+    const { data } = await api.post('/support/tickets', body, tenantId ? { params: { tenantId } } : undefined);
     return data.data;
   },
 

@@ -3,7 +3,6 @@ import { ArrowDown, ArrowUp, HelpCircle, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { useAuth } from "../../../../contexts/AuthContext";
 import { CATEGORIAS_CONHECIMENTO, CategoriaConhecimento, FaqItem, faqService } from "../../../../services/central-suporte-mock.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav, TenantSelectField } from "../../components/shared";
 
@@ -11,7 +10,6 @@ const FORM_VAZIO = { tenantId: "", pergunta: "", resposta: "", categoria: "APLIC
 
 const FaqPage: React.FC = () => {
   const rede = useRedeVisao();
-  const { user } = useAuth();
   const [itens, setItens] = useState<FaqItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
@@ -33,21 +31,20 @@ const FaqPage: React.FC = () => {
     const tenantId = rede.isMaster ? form.tenantId : rede.tenantId;
     if (!tenantId || !form.pergunta.trim() || !form.resposta.trim()) return;
     setSalvando(true);
-    await faqService.create({ tenantId, pergunta: form.pergunta, resposta: form.resposta, categoria: form.categoria, ordem: itens.length }, user?.name ?? "Sistema");
+    await faqService.create({ tenantId, pergunta: form.pergunta, resposta: form.resposta, categoria: form.categoria });
     setSalvando(false);
     setModalAberto(false);
     carregar();
   };
 
-  const remover = async (i: FaqItem) => { await faqService.remove(i.id, user?.name ?? "Sistema"); carregar(); };
+  const remover = async (i: FaqItem) => { await faqService.remove(i.id); carregar(); };
 
   const mover = async (i: FaqItem, direcao: -1 | 1) => {
     const ordenados = [...itens].sort((a, b) => a.ordem - b.ordem);
     const idx = ordenados.findIndex((x) => x.id === i.id);
     const alvo = ordenados[idx + direcao];
     if (!alvo) return;
-    await faqService.update(i.id, { ordem: alvo.ordem }, user?.name ?? "Sistema");
-    await faqService.update(alvo.id, { ordem: i.ordem }, user?.name ?? "Sistema");
+    await faqService.swapOrder(i.id, alvo.id);
     carregar();
   };
 

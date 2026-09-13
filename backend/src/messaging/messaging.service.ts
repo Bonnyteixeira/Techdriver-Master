@@ -10,6 +10,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MetricsService } from '../observability/metrics.service';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { validateChatAttachment } from '../common/validators/safe-chat-attachment.util';
+import { StorageService } from '../storage/storage.service';
 
 export interface Requester {
   sub: string;
@@ -32,6 +33,7 @@ export class MessagingService {
     @InjectRepository(ConfiguracaoCentralComunicacao) private readonly configRepo: Repository<ConfiguracaoCentralComunicacao>,
     private readonly auditLogs: AuditLogsService,
     private readonly metrics: MetricsService,
+    private readonly storage: StorageService,
   ) {}
 
   // ─── Contatos ─────────────────────────────────────────────────────────────
@@ -325,14 +327,35 @@ export class MessagingService {
       }
     }
 
+    // Gate 8 (2026-09) — Storage Corporativo: SÓ depois de validado (magic
+    // bytes/antivírus/tamanho) o anexo é entregue ao StorageService.
+    // Provider "local" (padrão — sem quebrar compatibilidade atual) devolve a
+    // MESMA data: URL sem tocar em nada; "s3" grava o objeto de verdade num
+    // bucket MinIO/R2/S3 e devolve a URL própria — a linha da mensagem para
+    // de carregar o blob inteiro.
+    let fileUrl = dto.fileUrl;
+    let storageProvider: 'local' | 's3' | null = null;
+    let storageKey: string | null = null;
+    if (dto.fileUrl) {
+      const mimeType = /^data:([^;,]+)/.exec(dto.fileUrl)?.[1] ?? 'application/octet-stream';
+      const stored = await this.storage.upload({
+        dataUrl: dto.fileUrl, fileName: dto.fileName ?? 'arquivo', mimeType, folder: 'central-comunicacao',
+      });
+      fileUrl = stored.url;
+      storageProvider = stored.provider;
+      storageKey = stored.key;
+    }
+
     const msg = await this.msgRepo.save(this.msgRepo.create({
       conversationId: convId,
       senderId,
       content: dto.content,
       replyToId: dto.replyToId,
-      fileUrl: dto.fileUrl,
+      fileUrl,
       fileName: dto.fileName,
       type: tipo,
+      storageProvider,
+      storageKey,
     }));
 
     const preview = dto.content.length > 80 ? dto.content.slice(0, 77) + '…' : dto.content;
@@ -383,8 +406,22 @@ export class MessagingService {
     const msg = await this.msgRepo.findOne({ where: { id: msgId } });
     if (!msg) throw new NotFoundException('Mensagem não encontrada');
     if (msg.senderId !== userId) throw new ForbiddenException('Sem permissão');
-    await this.msgRepo.update(msgId, { deletedAt: new Date(), content: 'Mensagem apagada' });
     const isArquivo = msg.type === MessageType.IMAGE || msg.type === MessageType.FILE;
+    // Gate 8 (2026-09) — achado ALTO de storage: "excluir" um anexo só
+    // marcava deletedAt e trocava `content` — o `file_url` (hoje base64
+    // embutido ou objeto num bucket, até `limiteUploadMb` por mensagem)
+    // continuava gravado pra sempre. O frontend já esconde qualquer render de
+    // fileUrl assim que deletedAt existe (MessageBubble.tsx checa deletedAt
+    // ANTES de fileUrl), então limpar o blob aqui não muda nada visível — só
+    // para de vazar espaço em disco (ou objetos órfãos no bucket) a cada
+    // "excluir anexo". A LINHA da mensagem continua existindo (auditoria/
+    // Histórico preservados), só o conteúdo pesado sai — e o objeto real é
+    // apagado do storage externo quando o provider era "s3".
+    if (isArquivo) await this.storage.delete(msg.storageProvider, msg.storageKey);
+    await this.msgRepo.update(msgId, {
+      deletedAt: new Date(), content: 'Mensagem apagada',
+      ...(isArquivo ? { fileUrl: null, fileName: null, storageProvider: null, storageKey: null } : {}),
+    });
     void this.auditLogs.log({
       tenantId: requester.tenantId ?? undefined, userId, action: isArquivo ? 'ARQUIVO_REMOVIDO' : 'MENSAGEM_REMOVIDA',
       resource: 'messages', resourceId: msgId, ip: requester.ip, metadata: { conversationId: msg.conversationId },

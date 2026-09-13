@@ -221,6 +221,43 @@ describe('MessagingGateway — chat.typing exige participação (achado real)', 
     jest.useRealTimers();
   });
 
+  // Gate 8 (2026-09) — achado BAIXO: desconectar com um "digitando" pendente
+  // não limpava o timer imediatamente, só quando os 3s expirassem sozinhos
+  // (nunca crescia sem limite, mas deixava um setTimeout agendado apontando
+  // pra um socket já desconectado). handleDisconnect agora limpa na hora.
+  it('handleDisconnect limpa timers de "digitando" pendentes do usuário imediatamente', async () => {
+    jest.useFakeTimers();
+    mockMessagingService.isMember.mockResolvedValue(true);
+    const client = makeClient({ userId: 'user-1', name: 'Fulano' });
+
+    await gateway.handleTyping(client, { conversationId: 'conv-1', isTyping: true });
+    await gateway.handleTyping(client, { conversationId: 'conv-2', isTyping: true });
+    expect((gateway as any).typingTimers.size).toBe(2);
+
+    gateway.handleDisconnect(client);
+
+    expect((gateway as any).typingTimers.size).toBe(0);
+    jest.useRealTimers();
+  });
+
+  it('handleDisconnect não mexe em timers de "digitando" de OUTRO usuário', async () => {
+    jest.useFakeTimers();
+    mockMessagingService.isMember.mockResolvedValue(true);
+    const clientA = makeClient({ userId: 'user-a', name: 'A' });
+    const clientB = makeClient({ userId: 'user-b', name: 'B' });
+
+    await gateway.handleTyping(clientA, { conversationId: 'conv-1', isTyping: true });
+    await gateway.handleTyping(clientB, { conversationId: 'conv-1', isTyping: true });
+    expect((gateway as any).typingTimers.size).toBe(2);
+
+    gateway.handleDisconnect(clientA);
+
+    expect((gateway as any).typingTimers.size).toBe(1);
+    expect((gateway as any).typingTimers.has('user-b:conv-1')).toBe(true);
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+  });
+
   // Certificação de produção (Gestão Operacional — 3ª passada, achado
   // explicitamente cobrado: rate limiting por evento de WebSocket).
   describe('rate limiting por evento (achado cobrado — implementado nesta passada)', () => {

@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { IsNull } from 'typeorm';
+import { In, IsNull } from 'typeorm';
 import { SettingsService } from './settings.service';
 import { Setting } from './entities/setting.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -84,7 +84,7 @@ describe('SettingsService', () => {
 
   describe('upsertMany', () => {
     it('atualiza configuração existente (update, não insert)', async () => {
-      mockRepo.findOne.mockResolvedValue({ id: 'cfg-1', key: 'cor_primaria', value: '#000', tenantId: 'tenant-A' });
+      mockRepo.find.mockResolvedValue([{ id: 'cfg-1', key: 'cor_primaria', value: '#000', tenantId: 'tenant-A' }]);
 
       const result = await service.upsertMany('tenant-A', { cor_primaria: '#FF0000' });
 
@@ -125,7 +125,7 @@ describe('SettingsService', () => {
       await service.upsertMany(null, { GOOGLE_MAPS_API_KEY: 'AIzaXXX' }, 'user-1', 'MASTER_ADMIN');
 
       expect(mockRepo.create).toHaveBeenCalledWith({ tenantId: null, key: 'GOOGLE_MAPS_API_KEY', value: 'AIzaXXX' });
-      expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { tenantId: IsNull(), key: 'GOOGLE_MAPS_API_KEY' } });
+      expect(mockRepo.find).toHaveBeenCalledWith({ where: { tenantId: IsNull(), key: In(['GOOGLE_MAPS_API_KEY']) } });
     });
 
     it('SUPER_ADMIN (sem tenantId) também pode salvar configuração global', async () => {
