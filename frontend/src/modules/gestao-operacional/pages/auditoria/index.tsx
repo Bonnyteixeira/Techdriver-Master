@@ -30,6 +30,7 @@ const AuditoriaOperacionalPage: React.FC = () => {
         defaultModuloLabel="Saques"
         exportFileName="auditoria-saques"
         emptyMessage="Nenhum evento de auditoria de saques registrado ainda."
+        accent="#FBBF24"
       />
       <AuditoriaConsolidada
         tenantId={rede.tenantId}
@@ -38,6 +39,7 @@ const AuditoriaOperacionalPage: React.FC = () => {
         defaultModuloLabel="Carteiras"
         exportFileName="auditoria-carteiras-transacoes"
         emptyMessage="Nenhum evento de auditoria de transações de carteira registrado ainda."
+        accent="#0055FF"
       />
       <AuditoriaConsolidada
         tenantId={rede.tenantId}
@@ -46,6 +48,7 @@ const AuditoriaOperacionalPage: React.FC = () => {
         defaultModuloLabel="Carteiras (bloqueio/liberação)"
         exportFileName="auditoria-carteiras-bloqueios"
         emptyMessage="Nenhum bloqueio ou liberação de saldo registrado ainda."
+        accent="#C084FC"
       />
     </div>
   );

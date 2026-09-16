@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, Download } from "lucide-react";
+import { Plus, Pencil, Trash2, Download, Landmark, Receipt, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { CategoriaSelect } from "../../../../components/ui/categoria-select";
 import {
@@ -9,7 +9,7 @@ import {
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
-import { ControladoriaPageHeader, ControladoriaTopNav, AutomaticaBadge, ManualBadge, exportarCsv } from "../../components/shared";
+import { ControladoriaPageHeader, ControladoriaTopNav, StatTile, AutomaticaBadge, ManualBadge, exportarCsv } from "../../components/shared";
 import { useReceitasAutomaticas } from "../../hooks";
 
 interface FormReceita { descricao: string; categoria: CategoriaReceitaManual; centroCustoId: string; valor: string; data: string; observacao: string; }
@@ -72,8 +72,11 @@ const Receitas: React.FC = () => {
 
   const carregando = loading || loadingAuto;
 
+  const totalAutomaticas = automaticas.reduce((s, a) => s + a.valor, 0);
+  const totalManuais = manuais.reduce((s, m) => s + m.valor, 0);
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ControladoriaPageHeader
         title="Receitas"
         subtitle="Receitas automáticas (Financeiro, Pagamentos, Motoristas, Franquias, Corridas) e manuais."
@@ -86,6 +89,12 @@ const Receitas: React.FC = () => {
       />
       <ControladoriaTopNav />
       <RedeVisaoBar />
+
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-3">
+        <StatTile icon={<Landmark size={18} />} label="Receitas Automáticas" value={carregando ? "—" : fmtBRL(totalAutomaticas)} accent="#3C82FF" />
+        <StatTile icon={<Receipt size={18} />} label="Receitas Manuais" value={carregando ? "—" : fmtBRL(totalManuais)} accent="#A855F7" />
+        <StatTile icon={<Wallet size={18} />} label="Total Geral" value={carregando ? "—" : fmtBRL(totalAutomaticas + totalManuais)} accent="#22C55E" />
+      </div>
 
       <div className="flex flex-wrap gap-1.5">
         {(["TODAS", "AUTOMATICA", "MANUAL"] as const).map((f) => (

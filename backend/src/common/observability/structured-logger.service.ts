@@ -1,4 +1,5 @@
 import { ConsoleLogger, LogLevel } from '@nestjs/common';
+import { getRequestId } from './request-context';
 
 // P9 (hardening): "logs estruturados" — cada linha agora é um JSON (timestamp
 // ISO, nível, contexto, mensagem), pronta pra qualquer coletor de log (ELK,
@@ -24,10 +25,19 @@ export class StructuredLogger extends ConsoleLogger {
     // estruturado inútil, sem stack trace nenhum — exatamente o tipo de falha
     // crítica que "nenhuma falha crítica pode ocorrer sem gerar alerta" (Fase 5)
     // não pode deixar passar sem diagnóstico.
+    // Certificação Final de Evidências (Item 7 — Observabilidade): achado
+    // real — este logger nunca incluía o id de correlação, então só o
+    // HttpExceptionFilter (que tem acesso direto ao `request`) conseguia
+    // amarrar um log ao request HTTP que o causou; qualquer outro
+    // this.logger.warn/log/error(...) do resto do app (BullMQ processors
+    // fora do escopo — não têm request, correlacionam via jobId) ficava sem
+    // rastro nenhum ligando-o ao x-request-id devolvido ao cliente.
+    const requestId = getRequestId();
     const linha = {
       timestamp: new Date().toISOString(),
       level: logLevel,
       context: contextoLimpo || undefined,
+      requestId,
       message: message instanceof Error
         ? { name: message.name, message: message.message, stack: message.stack }
         : typeof message === 'string' ? message : JSON.stringify(message),

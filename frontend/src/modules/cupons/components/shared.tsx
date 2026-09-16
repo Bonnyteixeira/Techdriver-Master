@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { StatusCampanha, StatusEventoCalendario } from "../../../services/marketing-mock.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import GlobalHelp from "../../../components/help/GlobalHelp";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -133,14 +134,7 @@ export const StatusEventoBadge: React.FC<{ status: StatusEventoCalendario }> = (
 };
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+// exportarCsv agora vem de utils/csv-export.util.ts (Gate Enterprise Gold
+// Definitivo — a mesma função estava duplicada em 15 módulos; correção real é
+// uma função raiz única, não 15 correções pontuais). Re-exportada logo abaixo
+// dos imports pra nenhum call-site deste módulo precisar mudar o import.

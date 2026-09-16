@@ -61,14 +61,14 @@ const LiquidacaoPage: React.FC = () => {
       {loading || !relatorio ? (
         <p className="py-10 text-center text-neutral-500">Carregando...</p>
       ) : (
-        <SectionCard title={`Fechamento ${fmtData(relatorio.inicio)} — ${fmtData(relatorio.fim)}`}>
+        <SectionCard title={`Fechamento ${fmtData(relatorio.inicio)} — ${fmtData(relatorio.fim)}`} accent="#0055FF">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <StatTile icon={<span />} label="Receita" value={fmtBRL(relatorio.receita)} accent="text-[#0055FF]" />
-            <StatTile icon={<span />} label="Repasses" value={fmtBRL(relatorio.repasses)} accent="text-emerald-400" />
-            <StatTile icon={<span />} label="Saques" value={fmtBRL(relatorio.saques)} accent="text-amber-400" />
-            <StatTile icon={<span />} label="Royalties" value={fmtBRL(relatorio.royalties)} accent="text-purple-400" />
-            <StatTile icon={<span />} label="Assinaturas" value={fmtBRL(relatorio.assinaturas.valor)} sub={`${relatorio.assinaturas.quantidade} assinatura(s)`} accent="text-[#0055FF]" />
-            <StatTile icon={<span />} label="Diárias" value={fmtBRL(relatorio.diarias)} accent="text-emerald-400" />
+            <StatTile icon={<span />} label="Receita" value={fmtBRL(relatorio.receita)} accent="#0055FF" />
+            <StatTile icon={<span />} label="Repasses" value={fmtBRL(relatorio.repasses)} accent="#34D399" />
+            <StatTile icon={<span />} label="Saques" value={fmtBRL(relatorio.saques)} accent="#FBBF24" />
+            <StatTile icon={<span />} label="Royalties" value={fmtBRL(relatorio.royalties)} accent="#C084FC" />
+            <StatTile icon={<span />} label="Assinaturas" value={fmtBRL(relatorio.assinaturas.valor)} sub={`${relatorio.assinaturas.quantidade} assinatura(s)`} accent="#0055FF" />
+            <StatTile icon={<span />} label="Diárias" value={fmtBRL(relatorio.diarias)} accent="#34D399" />
           </div>
         </SectionCard>
       )}

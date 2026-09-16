@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
-  UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
+  UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -42,7 +42,13 @@ export class MotoristasController {
   async findAll(
     @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
-    @Query('status') status?: MotoristaSatus,
+    // Gate adversarial Central Operacional Live (F-03): status inválido
+    // ("'", "1 OR 1=1", etc.) chegava intacto até a query TypeORM contra a
+    // coluna enum — nunca era SQL injection (bind parametrizado), mas
+    // Postgres rejeitava o valor e o QueryFailedError subia como 500 não
+    // capturado. ParseEnumPipe({optional:true}) valida ANTES do service:
+    // ausente passa `undefined`, valor fora do enum vira 400 limpo.
+    @Query('status', new ParseEnumPipe(MotoristaSatus, { optional: true })) status?: MotoristaSatus,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {

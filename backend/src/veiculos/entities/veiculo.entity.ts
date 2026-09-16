@@ -59,6 +59,18 @@ export class Veiculo {
   @Column({ name: 'service_category_id', nullable: true })
   serviceCategoryId: string | null;
 
+  // Missão Enterprise Gold (Serviços Personalizados, achado C —
+  // Elegibilidade) — carroceria real do veículo, distinta de `categoria`
+  // acima (que é FAIXA COMERCIAL: ECONOMICO/CONFORTO/PREMIUM/SUV/VAN/MOTO,
+  // não carroceria). Sem isso, `compatibilidade.veiculosPermitidos`/
+  // `veiculosBloqueados` (que usam vocabulário de carroceria — SEDAN/SUV/
+  // MINIVAN/UTILITARIO/MOTO/COMPACTO) nunca conseguem diferenciar SEDAN de
+  // COMPACTO dentro de ECONOMICO. Nullable de propósito: veículo sem
+  // carroceria informada é um critério não verificável (nunca um bloqueio
+  // silencioso) — ver custom-service-eligibility.ts.
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  carroceria: 'SEDAN' | 'SUV' | 'MINIVAN' | 'UTILITARIO' | 'MOTO' | 'COMPACTO' | null;
+
   @Column({ type: 'enum', enum: VeiculoStatus, default: VeiculoStatus.ATIVO })
   status: VeiculoStatus;
 

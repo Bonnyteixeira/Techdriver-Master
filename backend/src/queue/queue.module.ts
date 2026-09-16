@@ -20,6 +20,12 @@ export const DISPATCH_FOLLOWUP_QUEUE = 'dispatch-followup';
 // mensagem — preserva a promessa de "auditoria completa" do Histórico
 // enquanto resolve o crescimento de armazenamento de anexos antigos.
 export const MESSAGING_RETENTION_QUEUE = 'messaging-retention';
+// Gate Enterprise Gold Definitivo — Marketing & Promoções: gatilhos de
+// calendário/inatividade (SEM_CORRIDA_7D/15D/30D, ANIVERSARIO) não têm
+// corrida nenhuma disparando — precisam de scan diário. Mesmo padrão de
+// royalties (job repetível coordenado via Redis, seguro pra múltiplas
+// réplicas).
+export const MARKETING_AUTO_PROMOTIONS_QUEUE = 'marketing-auto-promotions';
 
 // ver comentário em BullModule.registerQueue abaixo.
 const QUEUE_RETENTION = {
@@ -81,6 +87,7 @@ const QUEUE_RETENTION = {
       { name: HEATMAP_SNAPSHOT_QUEUE, defaultJobOptions: QUEUE_RETENTION },
       { name: DISPATCH_FOLLOWUP_QUEUE, defaultJobOptions: QUEUE_RETENTION },
       { name: MESSAGING_RETENTION_QUEUE, defaultJobOptions: QUEUE_RETENTION },
+      { name: MARKETING_AUTO_PROMOTIONS_QUEUE, defaultJobOptions: QUEUE_RETENTION },
     ),
   ],
   exports: [BullModule],

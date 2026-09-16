@@ -40,7 +40,7 @@ const Auditoria: React.FC = () => {
       {loading && <Loading />}
       {erro && <ErrorBox>{erro}</ErrorBox>}
       {!loading && !erro && (logs.length === 0 ? <Empty>Nenhuma ação registrada ainda.</Empty> : (
-        <Card className="p-0">
+        <Card className="p-0" accent="#F59E0B">
           <ul className="divide-y divide-neutral-800">
             {logs.map((l) => (
               <li key={l.id} className="flex items-center justify-between px-4 py-2.5 text-sm">

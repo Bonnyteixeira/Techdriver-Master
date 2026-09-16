@@ -16,10 +16,15 @@ function formatBRL(value: number | null | undefined): string {
 // (nenhum dos dois tem fonte automática real hoje) e somados ao valor final
 // pelo próprio backend em CorridasService.finalizar().
 export default function RideFinishCard({
-  ride, finalizando, onFinalizar,
+  ride, finalizando, finalizarError, onFinalizar,
 }: {
   ride: RideAcceptedDto;
   finalizando: boolean;
+  // Achado real em teste de dispositivo real (2026-09) — mesmo padrão do
+  // `iniciarError` em WaitingPassengerCard: antes um 400 real aqui (ver
+  // RideLifecycleContainer.handleFinalizar) era engolido em silêncio e o
+  // botão "FINALIZAR CORRIDA" simplesmente parecia não responder.
+  finalizarError?: string | null;
   onFinalizar: (pedagios: number, taxaEspera: number) => void;
 }) {
   const colors = rideFlowColors;
@@ -98,6 +103,8 @@ export default function RideFinishCard({
         </View>
       </View>
 
+      {!!finalizarError && <Text style={s.finalizarErrorText}>{finalizarError}</Text>}
+
       <TouchableOpacity
         style={s.primaryBtn}
         onPress={() => onFinalizar(pedagiosNum, taxaEsperaNum)}
@@ -119,6 +126,7 @@ export default function RideFinishCard({
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
+    finalizarErrorText: { fontSize: 11.5, color: c.error, marginBottom: spacing.xs, textAlign: 'center' },
     card: {
       backgroundColor: c.authSurface, borderRadius: radius.xxl,
       borderWidth: 1, borderColor: c.authBorder, padding: spacing.lg,

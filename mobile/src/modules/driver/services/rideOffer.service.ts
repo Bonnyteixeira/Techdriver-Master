@@ -10,7 +10,11 @@ export const rideOfferService = {
     return data.data;
   },
 
-  async aceitar(offer: Pick<RideOfferDto, 'corridaId' | 'motoristaId' | 'veiculoId'>): Promise<void> {
+  // `confirmarServicos` — Missão Enterprise Gold Final (achado M): só
+  // enviado quando `offer.requerConfirmacaoServicos` for true (o motorista já
+  // confirmou explicitamente na tela de oferta); sem isso, CorridasService
+  // .aceitar() recusa com 400.
+  async aceitar(offer: Pick<RideOfferDto, 'corridaId' | 'motoristaId' | 'veiculoId'>, confirmarServicos?: boolean): Promise<void> {
     // Card 02 — posição real do motorista no momento do aceite, best-effort:
     // nunca atrasa/bloqueia o aceite por causa de permissão de localização.
     const coords = await driverLocationService.getCurrentPositionSafe();
@@ -19,6 +23,7 @@ export const rideOfferService = {
       veiculoId: offer.veiculoId,
       latitude: coords?.latitude,
       longitude: coords?.longitude,
+      confirmarServicos,
     });
   },
 

@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Copy, Send, X } from "lucide-react";
+import { Copy, Send, X, Mail, Clock, CheckCircle2, XCircle } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDateTime } from "../../../../lib/utils";
-import { ContabPageHeader, ContabTopNav } from "../../components/shared";
+import { ContabPageHeader, ContabTopNav, SectionCard, StatTile } from "../../components/shared";
 import { convitesContabeisService, ConviteContabil } from "../../../../services/contabilidade-mock.service";
 
 // GATE 7.3 (R-5) — tela da FRANQUIA para convidar escritórios de contabilidade.
@@ -66,14 +66,24 @@ const Convites: React.FC = () => {
     carregar();
   };
 
+  const pendentes = lista.filter((c) => c.status === "PENDENTE").length;
+  const aceitos = lista.filter((c) => c.status === "ACEITO").length;
+  const encerrados = lista.filter((c) => ["EXPIRADO", "CANCELADO", "RECUSADO"].includes(c.status)).length;
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader title="Convites" subtitle="Convide um escritório de contabilidade para atender esta franquia. O escritório aceita pelo Portal Contábil e passa a enxergar os dados oficiais autorizados." />
       <ContabTopNav />
       <RedeVisaoBar />
 
-      <section className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-        <p className="mb-3 text-sm font-semibold">Novo convite</p>
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<Mail size={18} />} label="Convites Emitidos" value={loading ? "—" : lista.length} accent="#3C82FF" />
+        <StatTile icon={<Clock size={18} />} label="Pendentes" value={loading ? "—" : pendentes} accent="#F59E0B" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Aceitos" value={loading ? "—" : aceitos} accent="#22C55E" />
+        <StatTile icon={<XCircle size={18} />} label="Encerrados" value={loading ? "—" : encerrados} accent="#A3A3A3" />
+      </div>
+
+      <SectionCard title="Novo convite" accent="#3C82FF">
         <form onSubmit={criar} className="grid gap-3 sm:grid-cols-3">
           <input required value={form.cnpj} onChange={(e) => setForm({ ...form, cnpj: e.target.value })} placeholder="CNPJ do escritório"
             className="rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm" />
@@ -95,9 +105,9 @@ const Convites: React.FC = () => {
             </div>
           </div>
         )}
-      </section>
+      </SectionCard>
 
-      <section className="overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-900">
+      <SectionCard title="Convites emitidos" className="overflow-x-auto">
         {loading ? (
           <div className="p-8 text-center text-sm text-neutral-500">Carregando…</div>
         ) : lista.length === 0 ? (
@@ -127,7 +137,7 @@ const Convites: React.FC = () => {
             </tbody>
           </table>
         )}
-      </section>
+      </SectionCard>
     </div>
   );
 };

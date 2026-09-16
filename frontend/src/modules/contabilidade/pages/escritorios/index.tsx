@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Building2, Phone, Mail, MoreVertical, Eye, Pencil, Power, PowerOff, Lock, Unlock, KeyRound, Send, Trash2 } from "lucide-react";
+import { Plus, Building2, Phone, Mail, MoreVertical, Eye, Pencil, Power, PowerOff, Lock, Unlock, KeyRound, Send, Trash2, Users, ShieldCheck } from "lucide-react";
 import { escritoriosContabeisService, EscritorioContabil } from "../../../../services/contabilidade-mock.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { ContabPageHeader, ContabTopNav, StatusEscritorioBadge, StatusAcessoBadge } from "../../components/shared";
+import { ContabPageHeader, ContabTopNav, StatTile, StatusEscritorioBadge, StatusAcessoBadge } from "../../components/shared";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../../components/ui/dropdown-menu";
 
 const Escritorios: React.FC = () => {
@@ -58,8 +58,12 @@ const Escritorios: React.FC = () => {
     carregar();
   };
 
+  const ativos = escritorios.filter((e) => e.status === "ATIVO").length;
+  const comAcesso = escritorios.filter((e) => e.possuiAcesso).length;
+  const bloqueados = escritorios.filter((e) => e.possuiAcesso && e.statusAcesso === "BLOQUEADO").length;
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader
         title="Escritórios Contábeis"
         subtitle="Cadastro dos escritórios de contabilidade que atendem a Matriz e as Franquias."
@@ -67,6 +71,13 @@ const Escritorios: React.FC = () => {
       />
       <ContabTopNav />
       <RedeVisaoBar />
+
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<Building2 size={18} />} label="Escritórios Cadastrados" value={loading ? "—" : escritorios.length} accent="#3C82FF" />
+        <StatTile icon={<Power size={18} />} label="Ativos" value={loading ? "—" : ativos} accent="#22C55E" />
+        <StatTile icon={<Users size={18} />} label="Com Acesso ao Portal" value={loading ? "—" : comAcesso} accent="#A855F7" />
+        <StatTile icon={<ShieldCheck size={18} />} label="Bloqueados" value={loading ? "—" : bloqueados} accent="#EF4444" />
+      </div>
 
       {mensagem && <div className="rounded-xl border border-emerald-800/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300">{mensagem}</div>}
 

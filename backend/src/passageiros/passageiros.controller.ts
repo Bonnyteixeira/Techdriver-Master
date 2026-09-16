@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
-  UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
+  UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
@@ -37,7 +37,11 @@ export class PassageirosController {
   async findAll(
     @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
-    @Query('status') status?: PassageiroStatus,
+    // Gate adversarial Central Operacional Live (F-03): mesmo achado de
+    // motoristas/corridas/veiculos — status inválido virava 500 em vez de
+    // 400. Aplicado aqui por completude (mesmo padrão, mesmo controller
+    // family), mesmo não fazendo parte das 6 chamadas do mapa.
+    @Query('status', new ParseEnumPipe(PassageiroStatus, { optional: true })) status?: PassageiroStatus,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {

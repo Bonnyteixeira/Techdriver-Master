@@ -11,7 +11,7 @@ import { ContabPageHeader, ContabTopNav } from "../../components/shared";
 const Auditoria: React.FC = () => {
   const rede = useRedeVisao();
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader title="Auditoria" subtitle="Histórico de ações do Portal Contábil — gestão de escritórios, permissões, convites e vínculos." />
       <ContabTopNav />
       <RedeVisaoBar />

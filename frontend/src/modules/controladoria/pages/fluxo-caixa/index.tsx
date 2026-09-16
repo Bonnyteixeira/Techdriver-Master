@@ -23,7 +23,7 @@ const FluxoCaixa: React.FC = () => {
   }, [ano, mes, rede.tenantId]);
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ControladoriaPageHeader title="Fluxo de Caixa" subtitle="Regime de caixa — entradas e saídas efetivas. Saldo inicial = saldo acumulado até o início do mês." />
       <ControladoriaTopNav />
       <RedeVisaoBar />
@@ -43,14 +43,14 @@ const FluxoCaixa: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<PiggyBank size={18} />} label="Saldo Inicial" value={loading || !fluxo ? "—" : fmtBRL(fluxo.saldoInicial)} accent="text-neutral-400" />
-        <StatTile icon={<ArrowUpCircle size={18} />} label="Entradas" value={loading || !fluxo ? "—" : fmtBRL(fluxo.entradas)} accent="text-emerald-400" />
-        <StatTile icon={<ArrowDownCircle size={18} />} label="Saídas" value={loading || !fluxo ? "—" : fmtBRL(fluxo.saidas)} accent="text-red-400" />
-        <StatTile icon={<WalletIcon size={18} />} label="Saldo Final" value={loading || !fluxo ? "—" : fmtBRL(fluxo.saldoFinal)} accent={fluxo && fluxo.saldoFinal >= 0 ? "text-emerald-400" : "text-red-400"} />
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<PiggyBank size={18} />} label="Saldo Inicial" value={loading || !fluxo ? "—" : fmtBRL(fluxo.saldoInicial)} accent="#A3A3A3" />
+        <StatTile icon={<ArrowUpCircle size={18} />} label="Entradas" value={loading || !fluxo ? "—" : fmtBRL(fluxo.entradas)} accent="#22C55E" />
+        <StatTile icon={<ArrowDownCircle size={18} />} label="Saídas" value={loading || !fluxo ? "—" : fmtBRL(fluxo.saidas)} accent="#EF4444" />
+        <StatTile icon={<WalletIcon size={18} />} label="Saldo Final" value={loading || !fluxo ? "—" : fmtBRL(fluxo.saldoFinal)} accent={fluxo && fluxo.saldoFinal >= 0 ? "#22C55E" : "#EF4444"} />
       </div>
 
-      <SectionCard title="Composição do Mês" description={`${MESES[mes]} / ${ano}`}>
+      <SectionCard title="Composição do Mês" description={`${MESES[mes]} / ${ano}`} accent="#3C82FF">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

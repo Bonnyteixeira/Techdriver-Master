@@ -9,6 +9,7 @@ import { DriverServiceOption } from '../motoristas/entities/driver-service-optio
 import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
 import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
+import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { MetricsService } from '../observability/metrics.service';
@@ -28,6 +29,7 @@ const mockVeiculoRepo = { find: jest.fn() };
 const mockDriverServiceOptionRepo = { find: jest.fn() };
 const mockDriverDocumentTypeRepo = { find: jest.fn() };
 const mockDriverDocumentRepo = { find: jest.fn() };
+const mockCustomServiceRepo = { find: jest.fn() };
 const mockAudit = { log: jest.fn() };
 const mockTracking = { getDriverPositions: jest.fn() };
 const mockMetrics = { startDispatchResolve: jest.fn(() => jest.fn()), observeDispatchConvocados: jest.fn(), incDispatchWaveExpanded: jest.fn(), incDispatchAutoCancelled: jest.fn() };
@@ -66,6 +68,7 @@ describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => 
         { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
         { provide: getRepositoryToken(DriverDocumentType), useValue: mockDriverDocumentTypeRepo },
         { provide: getRepositoryToken(DriverDocument), useValue: mockDriverDocumentRepo },
+        { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
         { provide: AuditLogsService, useValue: mockAudit },
         { provide: TrackingService, useValue: mockTracking },
         { provide: MetricsService, useValue: mockMetrics },
@@ -82,6 +85,7 @@ describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => 
     mockDriverServiceOptionRepo.find.mockResolvedValue([]);
     mockDriverDocumentTypeRepo.find.mockResolvedValue([]);
     mockDriverDocumentRepo.find.mockResolvedValue([]);
+    mockCustomServiceRepo.find.mockResolvedValue([]);
   });
 
   it('não convoca ninguém quando nenhum motorista tem ping recente (realidade sem app mobile)', async () => {
@@ -598,6 +602,123 @@ describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => 
 
       expect(mockMotoristaRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tenantId: 'tenant-A' }) }));
       expect(result.convocados).toEqual(['d-tenant-a']);
+    });
+  });
+
+  // Gate Final (Achado C/C2) — Elegibilidade real dos Serviços Personalizados.
+  // Antes desta correção nenhum destes critérios era lido em resolve()
+  // (provado ao vivo na auditoria adversarial) — estes testes travam a
+  // execução real do filtro, não apenas a intenção declarada em comentário.
+  describe('resolve() — elegibilidade de Serviços Personalizados (Achado C/C2)', () => {
+    it('avaliacaoMinima: só convoca o motorista com nota suficiente', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd-nota-baixa', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+        { driverId: 'd-nota-alta', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([
+        motorista('d-nota-baixa', { rating: 4.0 as any }),
+        motorista('d-nota-alta', { rating: 4.9 as any }),
+      ]);
+      // matchDriverServices (mecanismo pré-existente, opt-in por motorista)
+      // é ortogonal ao critério NOVO de elegibilidade — os dois motoristas
+      // já oferecem o serviço, então quem decide aqui é só a nota mínima.
+      mockDriverServiceOptionRepo.find.mockResolvedValue([
+        { driverId: 'd-nota-baixa', serviceOptionId: 'srv-premium', active: true },
+        { driverId: 'd-nota-alta', serviceOptionId: 'srv-premium', active: true },
+      ]);
+      mockCustomServiceRepo.find.mockResolvedValue([
+        { id: 'srv-premium', tenantId: 'tenant-A', config: { compatibilidade: { avaliacaoMinima: 4.5 } } },
+      ]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', serviceOptionIds: ['srv-premium'] });
+
+      expect(result.convocados).toEqual(['d-nota-alta']);
+    });
+
+    it('veiculosPermitidos: só convoca motorista com veículo do tipo real correspondente (SUV)', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd-go', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+        { driverId: 'd-suv', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d-go'), motorista('d-suv')]);
+      mockVeiculoRepo.find.mockResolvedValue([
+        { motoristaId: 'd-go', status: VeiculoStatus.ATIVO, categoria: 'ECONOMICO' },
+        { motoristaId: 'd-suv', status: VeiculoStatus.ATIVO, categoria: 'SUV' },
+      ]);
+      mockDriverServiceOptionRepo.find.mockResolvedValue([
+        { driverId: 'd-go', serviceOptionId: 'srv-bagagem', active: true },
+        { driverId: 'd-suv', serviceOptionId: 'srv-bagagem', active: true },
+      ]);
+      mockCustomServiceRepo.find.mockResolvedValue([
+        { id: 'srv-bagagem', tenantId: 'tenant-A', config: { compatibilidade: { veiculosPermitidos: ['SUV'] } } },
+      ]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', serviceOptionIds: ['srv-bagagem'] });
+
+      expect(result.convocados).toEqual(['d-suv']);
+    });
+
+    it('documentacaoObrigatoria do serviço vale mesmo com a exceção geral do tenant desligada', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd-doc-ok', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+        { driverId: 'd-doc-vencido', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d-doc-ok'), motorista('d-doc-vencido')]);
+      // Exceção operacional geral do tenant DESLIGADA — sem isto, o motorista
+      // com documento vencido já seria filtrado pelo mecanismo antigo,
+      // mascarando o teste do requisito NOVO (por serviço).
+      mockSettingsRepo.findOne.mockResolvedValue({ excecoes: { exigeDocumentacaoValida: false } });
+      mockDriverDocumentTypeRepo.find.mockResolvedValue([{ id: 'tipo-crlv' }]);
+      mockDriverDocumentRepo.find.mockResolvedValue([
+        { motoristaId: 'd-doc-vencido', tipoDocumentoId: 'tipo-crlv', status: 'APROVADO', validade: new Date('2020-01-01') },
+      ]);
+      mockDriverServiceOptionRepo.find.mockResolvedValue([
+        { driverId: 'd-doc-ok', serviceOptionId: 'srv-doc', active: true },
+        { driverId: 'd-doc-vencido', serviceOptionId: 'srv-doc', active: true },
+      ]);
+      mockCustomServiceRepo.find.mockResolvedValue([
+        { id: 'srv-doc', tenantId: 'tenant-A', config: { compatibilidade: { documentacaoObrigatoria: true } } },
+      ]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', serviceOptionIds: ['srv-doc'] });
+
+      expect(result.convocados).toEqual(['d-doc-ok']);
+    });
+
+    it('bloquearDespachoIncompativel=false: elegibilidade do serviço vira apenas informativa (não filtra)', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd-nota-baixa', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d-nota-baixa', { rating: 2.0 as any })]);
+      mockDriverServiceOptionRepo.find.mockResolvedValue([
+        { driverId: 'd-nota-baixa', serviceOptionId: 'srv-flex', active: true },
+      ]);
+      mockCustomServiceRepo.find.mockResolvedValue([
+        { id: 'srv-flex', tenantId: 'tenant-A', config: { compatibilidade: { avaliacaoMinima: 4.9 }, regras: { bloquearDespachoIncompativel: false } } },
+      ]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', serviceOptionIds: ['srv-flex'] });
+
+      expect(result.convocados).toEqual(['d-nota-baixa']);
+    });
+
+    it('serviço de OUTRO tenant no id solicitado nunca influencia quem é convocado (defesa em profundidade)', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd-nota-baixa', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d-nota-baixa', { rating: 2.0 as any })]);
+      mockDriverServiceOptionRepo.find.mockResolvedValue([
+        { driverId: 'd-nota-baixa', serviceOptionId: 'srv-de-outro-tenant', active: true },
+      ]);
+      // O repo mockado simula a query real filtrando por tenantId: um id de
+      // serviço de outro tenant não é retornado (Achado A aplicado aqui
+      // também), então nenhum critério de elegibilidade chega a ser avaliado.
+      mockCustomServiceRepo.find.mockResolvedValue([]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', serviceOptionIds: ['srv-de-outro-tenant'] });
+
+      expect(mockCustomServiceRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tenantId: 'tenant-A' }) }));
+      expect(result.convocados).toEqual(['d-nota-baixa']);
     });
   });
 

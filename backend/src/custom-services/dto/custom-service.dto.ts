@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEnum, IsInt, IsUUID, IsObject, IsNumber, Min, MaxLength } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsInt, IsUUID, IsObject, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CustomServiceDisponibilidade, CustomServiceStatus } from '../entities/custom-service.entity';
 import { CustomServiceCategoryStatus } from '../entities/custom-service-category.entity';
@@ -44,6 +44,12 @@ export class UpdateCustomServiceDto {
   @ApiPropertyOptional({ enum: CustomServiceDisponibilidade }) @IsOptional() @IsEnum(CustomServiceDisponibilidade) disponibilidade?: CustomServiceDisponibilidade;
   @ApiPropertyOptional({ enum: CustomServiceStatus }) @IsOptional() @IsEnum(CustomServiceStatus) status?: CustomServiceStatus;
   @ApiPropertyOptional() @IsOptional() @IsObject() config?: Record<string, unknown>;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) utilizacao?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) receita?: number;
+  // Gate Final (Achado E — Mass Assignment): `utilizacao`/`receita` eram
+  // aceitos aqui e qualquer TENANT_ADMIN/MANAGER/FRANCHISEE conseguia
+  // fabricar seus próprios KPIs via PATCH, contaminando Dashboard/
+  // Relatórios da franquia inteira (provado ao vivo). Essas colunas só
+  // deveriam refletir consumo real de corridas — hoje nenhum fluxo interno
+  // as escreve (ver comentário em `CustomService`), então removê-las do
+  // DTO público simplesmente fecha o único vetor de escrita que existia,
+  // sem quebrar nenhum caminho legítimo.
 }

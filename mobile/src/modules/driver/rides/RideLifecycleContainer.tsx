@@ -63,8 +63,13 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
   const [confirmandoChegada, setConfirmandoChegada] = useState(false);
   const [confirmandoParada, setConfirmandoParada] = useState(false);
   const [iniciando, setIniciando] = useState(false);
+  // Missão Enterprise Gold Final (achado M) — antes, um 400 em iniciar()
+  // (ex.: exigirConfirmacaoPassageiro pendente) era engolido em silêncio: o
+  // botão só "resetava" sem explicar nada ao motorista.
+  const [iniciarError, setIniciarError] = useState<string | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [finalizando, setFinalizando] = useState(false);
+  const [finalizarError, setFinalizarError] = useState<string | null>(null);
   const [avaliando, setAvaliando] = useState(false);
   const mapRef = useRef<MapView>(null);
 
@@ -123,11 +128,15 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
 
   const handleIniciar = async () => {
     setIniciando(true);
+    setIniciarError(null);
     try {
       await rideLifecycleService.iniciar(ride.corridaId);
       setRide((r) => ({ ...r, status: 'EM_ANDAMENTO' }));
-    } catch {
-      // idem — sem travar a tela.
+    } catch (err) {
+      // Missão Enterprise Gold Final (achado M) — mensagem real do backend
+      // (ex.: "...exige confirmação do passageiro...") em vez de engolir o
+      // erro em silêncio; sem travar a tela, o motorista pode tentar de novo.
+      setIniciarError((err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Não foi possível iniciar a corrida agora. Tente novamente.');
     } finally {
       setIniciando(false);
     }
@@ -177,16 +186,25 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
 
   const handleFinalizar = async (pedagios: number, taxaEspera: number) => {
     setFinalizando(true);
+    setFinalizarError(null);
     try {
       const corrida = await rideLifecycleService.finalizar(ride.corridaId, {
         distanciaKm: ride.metricas.distanciaCorridaKm ?? 0,
         duracaoMinutos: ride.metricas.tempoCorridaMin ?? 0,
-        valorTotal: ride.financeiro.total ?? 0,
         pedagios, taxaEspera,
       });
       setFinalizedCorrida(corrida);
-    } catch {
-      // idem — motorista pode tentar novamente.
+    } catch (err) {
+      // Achado real em teste de dispositivo real (2026-09) — `valorTotal` era
+      // enviado aqui mas o DTO real (FinalizarCorridaDto, C-09) o proíbe
+      // explicitamente (`class-validator` com whitelist) desde que o backend
+      // passou a sempre recalcular o valor pelo PricingEngine; todo tentativa
+      // real de "Finalizar Corrida" vinha recebendo 400 e o catch vazio
+      // escondia isso do motorista — o botão parecia simplesmente não
+      // responder. Removido o campo, e agora (mesmo padrão do achado M em
+      // handleIniciar acima) qualquer outra falha real fica visível.
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setFinalizarError(typeof message === 'string' ? message : 'Não foi possível finalizar a corrida. Tente novamente.');
     } finally {
       setFinalizando(false);
     }
@@ -262,7 +280,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
         {phase === 'arrived' && <ArrivedCard ride={ride} />}
         {phase === 'waiting' && (
           <WaitingPassengerCard
-            ride={ride} iniciando={iniciando} cancelando={cancelando}
+            ride={ride} iniciando={iniciando} cancelando={cancelando} iniciarError={iniciarError}
             onIniciar={handleIniciar} onCancelarAusencia={handleCancelarAusencia}
           />
         )}
@@ -278,7 +296,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
           <RideInProgressCard ride={ride} onFinalizarAgora={() => setFinishTriggered(true)} />
         )}
         {phase === 'finish' && (
-          <RideFinishCard ride={ride} finalizando={finalizando} onFinalizar={handleFinalizar} />
+          <RideFinishCard ride={ride} finalizando={finalizando} finalizarError={finalizarError} onFinalizar={handleFinalizar} />
         )}
       </View>
 

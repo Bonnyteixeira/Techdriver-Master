@@ -5,6 +5,7 @@ import {
   StatusContrato, StatusCorridaCorporativa, StatusEmpresa, StatusFatura, StatusItem, StatusSolicitacao,
 } from "../../../services/corporativo-mock.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -172,14 +173,6 @@ export const StatusFaturaBadge: React.FC<{ status: StatusFatura }> = ({ status }
 };
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+// Achado real (Gate Enterprise Gold Definitivo): esta cópia local nunca
+// neutralizava CSV/Formula Injection (só escapava aspas). Substituída pela
+// função raiz única (utils/csv-export.util.ts).

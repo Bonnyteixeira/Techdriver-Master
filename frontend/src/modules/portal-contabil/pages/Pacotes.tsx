@@ -57,7 +57,7 @@ const Pacotes: React.FC = () => {
       {loading && <Loading />}
       {erro && <ErrorBox>{erro}</ErrorBox>}
       {!loading && !erro && (lista.length === 0 ? <Empty>Nenhum pacote gerado.</Empty> : (
-        <Card className="overflow-x-auto p-0">
+        <Card className="overflow-x-auto p-0" accent="#A855F7">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-neutral-800 text-left text-xs uppercase text-neutral-500">
               <th className="p-3">Período</th><th className="p-3">Versão</th><th className="p-3">Regime</th><th className="p-3">Hash (SHA-256)</th><th className="p-3">Status</th><th className="p-3">Gerado</th><th className="p-3"></th>

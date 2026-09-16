@@ -91,6 +91,16 @@ export class CreateCorridaDto {
   @IsString()
   observacaoPassageiro?: string;
 
+  // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+  // `solicitarUpload`) — URLs de mídia já enviadas via upload real da
+  // plataforma (nunca recebe binário aqui). Serviço com `solicitarUpload`
+  // exige ao menos 1 item — ver CorridasService.create().
+  @ApiPropertyOptional({ type: [String], description: 'URLs de foto/comprovante já enviados, exigidos por algum serviço com solicitarUpload' })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  anexos?: string[];
+
   // Código do cupom (opcional — POST /cupons/validar já foi chamado antes, na
   // tela de Solicitar Corrida, só pra pré-visualização). Validado de verdade
   // aqui em CorridasService.create() contra o tenant/categoria da corrida —

@@ -49,7 +49,7 @@ const Solicitacoes: React.FC = () => {
     <>
       <PageTitle title="Solicitações" subtitle={`${atual?.nome ?? ""} — peça documentos e informações à franquia e acompanhe o andamento.`} />
       <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
-        <Card>
+        <Card accent="#3C82FF">
           <p className="mb-2 text-sm font-semibold text-white">Nova solicitação</p>
           {!podeCriar && <p className="text-xs text-amber-400">Seu usuário não tem permissão para criar solicitações nesta franquia.</p>}
           <form onSubmit={criar} className="space-y-2">
@@ -73,7 +73,7 @@ const Solicitacoes: React.FC = () => {
           {!loading && !erro && (lista.length === 0 ? <Empty>Nenhuma solicitação.</Empty> : (
             <div className="space-y-2">
               {lista.map((s) => (
-                <Card key={s.id} className={`cursor-pointer ${sel?.id === s.id ? "ring-1 ring-blue-500" : ""}`}>
+                <Card key={s.id} className={`cursor-pointer ${sel?.id === s.id ? "ring-1 ring-blue-500" : ""}`} accent={sel?.id === s.id ? "#3C82FF" : undefined}>
                   <div onClick={() => setSel(sel?.id === s.id ? null : s)}>
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-medium text-white">{s.assunto}</p>

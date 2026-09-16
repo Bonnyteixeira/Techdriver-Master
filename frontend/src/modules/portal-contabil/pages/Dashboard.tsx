@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Banknote, Landmark, TrendingDown, TrendingUp } from "lucide-react";
 import { usePortal } from "../PortalContext";
 import { portalContabilService, DrePortal } from "../../../services/portal-contabil.service";
-import { brl, Card, ErrorBox, Loading, PageTitle, SemFranquia, Badge } from "../ui";
+import { brl, Card, ErrorBox, Loading, PageTitle, SemFranquia, Badge, StatTile } from "../ui";
 
 const Dashboard: React.FC = () => {
   const { atual, ano, mes, carregando: ctxLoad, erro: ctxErro, franquias } = usePortal();
@@ -36,14 +37,14 @@ const Dashboard: React.FC = () => {
       {erro && <ErrorBox>{erro}</ErrorBox>}
       {!loading && dre && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card><p className="text-xs text-neutral-500">Receita bruta</p><p className="mt-1 text-lg font-bold text-white">{brl(dre.receitaBruta)}</p></Card>
-          <Card><p className="text-xs text-neutral-500">Receita líquida</p><p className="mt-1 text-lg font-bold text-white">{brl(dre.receitaLiquida)}</p></Card>
-          <Card><p className="text-xs text-neutral-500">Despesas + custos</p><p className="mt-1 text-lg font-bold text-white">{brl(dre.custos + dre.despesas)}</p></Card>
-          <Card><p className="text-xs text-neutral-500">Resultado operacional</p><p className={`mt-1 text-lg font-bold ${dre.resultadoOperacional >= 0 ? "text-emerald-400" : "text-red-400"}`}>{brl(dre.resultadoOperacional)}</p></Card>
+          <StatTile icon={<Banknote size={18} />} label="Receita Bruta" value={brl(dre.receitaBruta)} accent="#22C55E" />
+          <StatTile icon={<Landmark size={18} />} label="Receita Líquida" value={brl(dre.receitaLiquida)} accent="#A855F7" />
+          <StatTile icon={<TrendingDown size={18} />} label="Despesas + Custos" value={brl(dre.custos + dre.despesas)} accent="#EF4444" />
+          <StatTile icon={<TrendingUp size={18} />} label="Resultado Operacional" value={brl(dre.resultadoOperacional)} accent={dre.resultadoOperacional >= 0 ? "#3C82FF" : "#EF4444"} />
         </div>
       )}
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card>
+      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+        <Card accent={reco ? (reco.ok ? "#22C55E" : "#EF4444") : true}>
           <p className="mb-2 text-sm font-semibold text-white">Conciliação Portal × Controladoria</p>
           {reco ? (
             <p className={`text-sm ${reco.ok ? "text-emerald-400" : "text-red-400"}`}>
@@ -52,7 +53,7 @@ const Dashboard: React.FC = () => {
           ) : <p className="text-sm text-neutral-500">—</p>}
           <p className="mt-2 text-xs text-neutral-600">Os valores exibidos vêm da Controladoria oficial da franquia. O Portal não recalcula nada.</p>
         </Card>
-        <Card>
+        <Card accent="#F59E0B">
           <p className="mb-2 text-sm font-semibold text-white">Períodos recentes</p>
           <div className="flex flex-wrap gap-2">
             {periodos.slice(0, 8).map((p) => (

@@ -20,6 +20,14 @@ import { CancelamentoMotivo } from '../corridas/entities/corrida.entity';
 // problema é do Node/CommonJS, não do Nest. Ver require() tardio dentro de
 // cancelarCorridasPendentes(), resolvido só depois do app já ter bootado.
 import type { CorridasService } from '../corridas/corridas.service';
+// Só o TIPO, mesmo raciocínio do import de CorridasService acima —
+// ReferralsModule não importa TenantsModule (usa Tenant/User só via
+// TypeOrmModule.forFeature), então isto não é estritamente um ciclo de
+// require() hoje, mas TenantsModule é @Global() e carrega muito cedo no boot;
+// resolver via ModuleRef.get(..., {strict:false}) em runtime (mesmo padrão já
+// usado abaixo pra CorridasService) evita depender da ordem de inicialização
+// dos dois módulos.
+import type { ReferralsService } from '../referrals/referrals.service';
 
 // Exportada (não só método privado) pra ser reaproveitada por MasterService
 // no onboarding transacional de franquia (P6) sem duplicar a lógica de slug.
@@ -74,6 +82,23 @@ export class TenantsService {
     } catch (err) {
       // Nunca deixa a suspensão/bloqueio falhar por causa disto.
       this.logger.warn(`Falha ao cancelar corridas pendentes do tenant ${tenantId}: ${(err as Error).message}`);
+    }
+  }
+
+  // require() tardio (não no topo do arquivo) — mesmo raciocínio do
+  // getCorridasService acima: evita qualquer risco de ciclo do Node/CommonJS
+  // entre TenantsModule (@Global()) e ReferralsModule. `moduleRef.get(...)`
+  // lança SÍNCRONO quando o provider não existe no container (ex.: testes
+  // unitários de TenantsService, que não montam ReferralsModule) — devolve
+  // `null` em vez de deixar o throw escapar antes de quem chama conseguir
+  // encadear `.catch()`, mesmo espírito best-effort do resto do arquivo.
+  private getReferralsService(): ReferralsService | null {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { ReferralsService } = require('../referrals/referrals.service') as { ReferralsService: new (...args: unknown[]) => ReferralsService };
+      return this.moduleRef.get(ReferralsService, { strict: false });
+    } catch {
+      return null;
     }
   }
 
@@ -147,9 +172,13 @@ export class TenantsService {
       if (cnpjExistente) throw new ConflictException('Já existe uma operação cadastrada com este CNPJ/documento.');
     }
     await this.assertCidadeUnica(dto.city, dto.state, dto.tenantType);
-    const tenant = this.tenantsRepository.create({ ...dto, slug });
+    // codigoIndicacao é transiente (Indique e Ganhe Franquia→Franquia) — nunca
+    // vira coluna direta, resolvido à parte depois do save (precisa do id novo).
+    const { codigoIndicacao, ...dadosTenant } = dto;
+    const tenant = this.tenantsRepository.create({ ...dadosTenant, slug });
+    let salvo: Tenant;
     try {
-      return await this.tenantsRepository.save(tenant);
+      salvo = await this.tenantsRepository.save(tenant);
     } catch (err: any) {
       if (err.code === '23505' && err.constraint === 'idx_tenants_uma_cidade_uma_franquia') {
         throw new ConflictException(`Já existe uma franquia operando em ${dto.city}/${dto.state} — a plataforma permite apenas uma franquia por cidade.`);
@@ -159,6 +188,19 @@ export class TenantsService {
       }
       throw err;
     }
+    if (codigoIndicacao) {
+      // Best-effort — um typo no código (ou ReferralsService indisponível,
+      // ex.: contexto de teste unitário) não pode travar o cadastro da franquia.
+      let vinculado = false;
+      await this.getReferralsService()?.registrarIndicacaoFranquia(codigoIndicacao, salvo.id).then(
+        () => { vinculado = true; },
+        (err) => this.logger.warn(`Falha ao registrar indicação de franquia (tenant ${salvo.id}): ${(err as Error).message}`),
+      );
+      // registrarIndicacaoFranquia grava referredByTenantId direto no banco —
+      // `salvo` (em memória) ficaria desatualizado sem este refetch.
+      if (vinculado) return this.findOne(salvo.id);
+    }
+    return salvo;
   }
 
   async update(id: string, dto: UpdateTenantDto, requesterId?: string): Promise<Tenant> {
@@ -261,6 +303,14 @@ export class TenantsService {
       resourceId: id,
       metadata: { previousStatus: tenant.status, tenantType: tenant.tenantType, city: tenant.city, state: tenant.state },
     });
+
+    // Indique e Ganhe — Franquia→Franquia: só ATIVO (homologação operacional
+    // real) conta como indicação bem-sucedida — ver referrals.service.ts.
+    // Best-effort: nunca desfaz a ativação em si.
+    void this.getReferralsService()?.avaliarIndicacaoFranquiaSeElegivel(id).catch((err) => {
+      this.logger.warn(`Falha ao avaliar indicação de franquia na ativação do tenant ${id}: ${(err as Error).message}`);
+    });
+
     return this.findOne(id);
   }
 

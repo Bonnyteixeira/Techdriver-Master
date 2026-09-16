@@ -121,7 +121,7 @@ const Relatorios: React.FC = () => {
   const carregando = loading || loadingAuto;
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ControladoriaPageHeader
         title="Relatórios"
         subtitle="Central de relatórios gerenciais — Receitas, Despesas, DRE, Fluxo de Caixa, Indicadores e Centros de Custos."
@@ -132,6 +132,7 @@ const Relatorios: React.FC = () => {
 
       <SectionCard
         title={relatorio.titulo}
+        accent="#3C82FF"
         actions={
           <select value={tipo} onChange={(e) => setTipo(e.target.value as TipoRelatorio)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-[#0055FF]">
             {TIPOS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}

@@ -6,6 +6,7 @@ import { CardGlow } from "../../../components/ui/card-glow";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { CanalAtendimento } from "../../../services/central-atendimento.service";
 import { CorridaStatus } from "../../../services/corridas.service";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 /** Azul do módulo — acento padrão do "efeito em cores" (mesmo do Dashboard Corporativo). */
 export const ACCENT = "#3C82FF";
@@ -289,14 +290,9 @@ export const MotivoDialog: React.FC<{
 };
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
-  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+// Achado real (Gate Enterprise Gold Definitivo — Marketing & Promoções):
+// diferente do que um gate anterior deste módulo registrou, esta cópia local
+// de exportarCsv NUNCA neutralizava CSV/Formula Injection (só escapava
+// aspas) — nome de cliente/assunto de ticket começando com =+-@ abria como
+// fórmula executável no Excel. Substituída pela função raiz única (ver
+// utils/csv-export.util.ts), que neutraliza de verdade.

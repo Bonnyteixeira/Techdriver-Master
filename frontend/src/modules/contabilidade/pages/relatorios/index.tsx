@@ -51,7 +51,7 @@ const Relatorios: React.FC = () => {
   }, [tipo, obrigacoes, folha, documentos]);
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader
         title="Relatórios"
         subtitle="Central de relatórios contábeis, fiscais e de auditoria."
@@ -60,7 +60,7 @@ const Relatorios: React.FC = () => {
       <ContabTopNav />
       <RedeVisaoBar />
 
-      <SectionCard title="Relatório Financeiro" description="Dados financeiros completos (receitas, repasses, royalties) ficam no módulo Financeiro.">
+      <SectionCard title="Relatório Financeiro" description="Dados financeiros completos (receitas, repasses, royalties) ficam no módulo Financeiro." accent="#22C55E">
         <button onClick={() => navigate("/financeiro/relatorios")} className="inline-flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-700">
           Ver Relatórios Financeiros <ArrowUpRight size={14} />
         </button>
@@ -68,6 +68,7 @@ const Relatorios: React.FC = () => {
 
       <SectionCard
         title={relatorio.titulo}
+        accent="#3C82FF"
         actions={
           <select value={tipo} onChange={(e) => setTipo(e.target.value as TipoRelatorio)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-[#0055FF]">
             {TIPOS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}

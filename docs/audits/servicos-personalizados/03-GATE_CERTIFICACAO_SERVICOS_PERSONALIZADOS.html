@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Gate 3 — Certificação Independente — Serviços Personalizados</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#12151c; --panel2:#161a23; --border:#232838; --text:#e6e9f0; --muted:#8b93a7;
+    --blue:#3c82ff; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --purple:#a78bfa;
+  }
+  *{box-sizing:border-box;}
+  body{background:var(--bg);color:var(--text);font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;margin:0;padding:0 20px 80px;line-height:1.55;}
+  .wrap{max-width:1180px;margin:0 auto;}
+  h1{font-size:28px;margin:32px 0 6px;}
+  h2{font-size:21px;margin:40px 0 12px;border-bottom:1px solid var(--border);padding-bottom:8px;color:#fff;}
+  h3{font-size:16px;margin:24px 0 8px;color:#dfe3ee;}
+  h4{font-size:14px;margin:16px 0 6px;color:#c7cce0;}
+  p{color:var(--text);}
+  .muted{color:var(--muted);}
+  .banner{background:linear-gradient(135deg,#1c1030,#0b0d12);border:1px solid #3c2a63;border-radius:14px;padding:20px 24px;margin:18px 0 30px;}
+  .banner b{color:#c9b6ff;}
+  .verdict{border-radius:16px;padding:26px 28px;margin:26px 0;border:2px solid var(--red);background:radial-gradient(circle at top left,#2a0d10,#120608);}
+  .verdict h2{border:none;margin-top:0;font-size:26px;}
+  .tag{display:inline-block;padding:2px 10px;border-radius:20px;font-size:12px;font-weight:700;letter-spacing:.02em;}
+  .PROVADO{background:#0f2e1a;color:#4ade80;border:1px solid #1f6b3d;}
+  .PARCIAL{background:#2e2410;color:#fbbf24;border:1px solid #7a5c14;}
+  .PENDENTE{background:#1c2333;color:#93a3c9;border:1px solid #35406b;}
+  .FALHOU{background:#340d10;color:#f87171;border:1px solid #7d1f24;}
+  table{width:100%;border-collapse:collapse;margin:14px 0 24px;font-size:14px;}
+  th,td{border:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top;}
+  th{background:var(--panel2);color:#cfd4e4;font-size:12px;text-transform:uppercase;letter-spacing:.05em;}
+  tr:nth-child(even) td{background:#0f121a;}
+  code, pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
+  code{background:#1a1e29;padding:1px 6px;border-radius:5px;color:#9ecbff;font-size:13px;}
+  pre{background:#0d0f16;border:1px solid var(--border);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:12.5px;color:#c9d1e3;margin:8px 0 18px;}
+  .ev{border-left:3px solid var(--blue);padding:2px 0 2px 14px;margin:10px 0;}
+  .finding{border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin:16px 0;background:var(--panel);}
+  .finding.crit{border-color:#7d1f24;background:#1a0a0c;}
+  .finding.high{border-color:#7a5c14;background:#1a140a;}
+  .finding.med{border-color:#35406b;background:#0e1220;}
+  .sev{font-size:11px;font-weight:800;letter-spacing:.08em;padding:2px 9px;border-radius:5px;}
+  .sev.CRIT{background:#7d1f24;color:#fff;}
+  .sev.HIGH{background:#93590f;color:#fff;}
+  .sev.MED{background:#2a3560;color:#cdd6f4;}
+  .badge-real{display:inline-block;background:#0f2e1a;color:#4ade80;border:1px solid #1f6b3d;border-radius:6px;padding:1px 8px;font-size:11px;margin-left:6px;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  @media(max-width:800px){.grid2{grid-template-columns:1fr;}}
+  .toc{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px 22px;}
+  .toc a{color:#9ecbff;text-decoration:none;}
+  .toc a:hover{text-decoration:underline;}
+  .toc li{margin:4px 0;}
+  .kpi{display:inline-block;min-width:110px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:4px 6px 4px 0;text-align:center;}
+  .kpi b{display:block;font-size:22px;}
+  footer{color:var(--muted);font-size:12px;margin-top:50px;border-top:1px solid var(--border);padding-top:16px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>🔎 Gate 3 — Certificação Independente<br><span style="font-size:19px;color:var(--muted);font-weight:400;">Módulo Serviços Personalizados — TechDriver</span></h1>
+
+<div class="banner">
+  <p><b>Esta é uma certificação INDEPENDENTE (Fase 14), reexecutada do zero.</b> O auditor não leu nem reaproveitou nenhuma conclusão dos relatórios anteriores deste módulo
+  (<code>01-GATE_ADVERSARIAL_SERVICOS_PERSONALIZADOS.html</code>, <code>02-GATE_CORRECAO_SERVICOS_PERSONALIZADOS.html</code>) — apenas código-fonte foi lido normalmente.
+  Toda evidência abaixo (HTTP real, SQL real, restart real de containers, pg_dump/pg_restore real, screenshot real do Painel Master) foi gerada nesta sessão, contra o Postgres/Redis/Backend
+  reais do <code>docker compose</code> do repositório (branch <code>gate6/enterprise-hardening</code>). Nenhum dado foi simulado ou inferido sem execução real.</p>
+  <p class="muted">Ambiente: backend <code>127.0.0.1:3001</code>, frontend <code>127.0.0.1:3000</code>, Postgres <code>127.0.0.1:5434</code> (<code>techdriver_db</code>), Redis <code>127.0.0.1:6382</code>.
+  Scripts de apoio em <code>backend/scripts/audit/servicos-personalizados/gate3-*</code>. Data: 2026-09-15.</p>
+</div>
+
+<div class="verdict">
+  <h2>🔴 VEREDITO: REPROVADO — não atinge o padrão Enterprise Gold / Zero Ressalvas</h2>
+  <p>O módulo tem <b>dois pilares reais e bem construídos</b> — Precificação (6 tipos) e Distribuição Financeira, incluindo a regra "Matriz = 0 Sempre" — comprovados
+  ponta-a-ponta com dinheiro real em carteira real. Mas junto disso foram encontradas <b>3 falhas críticas de segurança/integridade financeira cross-tenant</b>,
+  <b>uma tela inteira (Elegibilidade) cuja própria interface promete um comportamento que o backend nunca implementa</b>, um bug visível de "R$ NaN" no Dashboard/Relatórios
+  em produção, um Mass Assignment real, uma injeção de fórmula CSV real, e dados fabricados (mock) numa aba de Relatórios apresentada como operacional.
+  Por regra deste gate, qualquer um destes itens já impede a certificação "Zero Ressalvas".</p>
+  <div>
+    <span class="kpi"><b>46+22+9+4</b><span class="muted">checks HTTP/SQL automatizados</span></span>
+    <span class="kpi" style="border-color:#7d1f24;"><b>3</b><span class="muted" style="color:#f87171;">achados CRÍTICOS</span></span>
+    <span class="kpi" style="border-color:#7a5c14;"><b>5</b><span class="muted" style="color:#fbbf24;">achados ALTOS</span></span>
+    <span class="kpi"><b>4</b><span class="muted">achados médios/observações</span></span>
+  </div>
+</div>
+
+<div class="toc">
+<b>Sumário</b>
+<ol>
+<li><a href="#f1">Fase 1 — Mapeamento</a></li>
+<li><a href="#f2">Fase 2 — Regras de negócio</a></li>
+<li><a href="#f3">Fase 3 — Multi-tenant / IDOR</a></li>
+<li><a href="#f4">Fase 4 — RBAC</a></li>
+<li><a href="#f5">Fase 5 — Segurança</a></li>
+<li><a href="#f6">Fase 6 — JSONB config</a></li>
+<li><a href="#f7">Fase 7 — Concorrência</a></li>
+<li><a href="#f8">Fase 8 — Mobile</a></li>
+<li><a href="#f9">Fase 9 — Interface (Painel Master)</a></li>
+<li><a href="#f10">Fase 10 — Volume</a></li>
+<li><a href="#f11">Fase 11 — Chaos Engineering</a></li>
+<li><a href="#f12">Fase 12 — Backup e Restore</a></li>
+<li><a href="#ffin">Fase Financeira Extra</a></li>
+<li><a href="#achados">Achados consolidados por severidade</a></li>
+<li><a href="#class">Tabela de classificação item a item</a></li>
+</ol>
+</div>
+
+<h2 id="f1">Fase 1 — Mapeamento</h2>
+<p>Inventário real, obtido lendo o código-fonte diretamente (não documentação):</p>
+<table>
+<tr><th>Camada</th><th>Arquivos reais</th><th>Observação</th></tr>
+<tr><td>Entities</td><td><code>backend/src/custom-services/entities/custom-service.entity.ts</code> (tabela <code>custom_services</code>), <code>custom-service-category.entity.ts</code> (<code>custom_service_categories</code>)</td><td><code>config</code> é JSONB único para precificação/compatibilidade/distribuição/regras/áreas/uploadFotos/aprovação/multa. <code>utilizacao</code>/<code>receita</code> são colunas reais, mas hoje só alimentadas manualmente (nenhuma corrida grava automaticamente o consumo — confirmado no código e reproduzido via Mass Assignment, achado F).</td></tr>
+<tr><td>DTOs</td><td><code>dto/custom-service.dto.ts</code></td><td><code>UpdateCustomServiceDto</code> whitelista <code>utilizacao</code>/<code>receita</code> — achado de Mass Assignment (ver Fase 5).</td></tr>
+<tr><td>Controllers</td><td><code>custom-services.controller.ts</code> (staff), <code>passenger-custom-services.controller.ts</code> (app passageiro)</td><td>Guards: <code>JwtAuthGuard, RolesGuard, ModuleAccessGuard</code> + <code>@Roles(MASTER_ADMIN,SUPER_ADMIN,TENANT_ADMIN,MANAGER,FRANCHISEE)</code> + <code>@RequireModule('servicos-personalizados')</code>. Controller do passageiro é <code>@Roles(PASSENGER)</code>, sem <code>ModuleAccessGuard</code> (correto — é tela de app, não staff).</td></tr>
+<tr><td>Service</td><td><code>custom-services.service.ts</code></td><td>Tenant scoping via <code>assertTenantAccess</code>/<code>resolveTenantScope</code>; merge de JSONB via <code>mergeCustomServiceConfig</code> (Fase 6); auditoria via <code>AuditLogsService.log</code>.</td></tr>
+<tr><td>Motor de preço</td><td><code>custom-service-pricing.ts</code> → <code>calcularValorServicoPersonalizado()</code></td><td>Único ponto de cálculo dos 6 tipos, reusado por <code>CategoryPricingEngine</code> (estimativa) e por <code>CorridasService.finalizar()</code> (cobrança real).</td></tr>
+<tr><td>Compatibilidade</td><td><code>custom-service-compatibility.ts</code> → <code>isCustomServiceCompativelComCategoria()</code></td><td>Único campo de "compatibilidade" com efeito real: <code>config.compatibilidade.categoriasPermitidas</code>. Todo o resto do bloco de Compatibilidade é decorativo — ver achado C.</td></tr>
+<tr><td>Frontend</td><td><code>frontend/src/modules/servicos-personalizados/pages/*</code> (12 subtelas) + <code>frontend/src/services/servicos-personalizados-mock.service.ts</code> (nome do arquivo é herança histórica — hoje é 100% chamada real à API, exceto a função <code>opMetrics()</code> em Relatórios, que é mock puro — achado D)</td><td>&nbsp;</td></tr>
+<tr><td>Mobile</td><td><code>mobile/src/modules/passenger/services/ride-request.service.ts</code> → <code>GET /passengers/me/available-services</code></td><td>Endpoint real, mas recebe <code>tenantId</code> do cliente sem validar contra o JWT — achado A (crítico).</td></tr>
+<tr><td>Integração Corridas</td><td><code>backend/src/corridas/corridas.service.ts</code> (create/aceitar/iniciar/atualizarStatus/finalizar/liquidarRepasses)</td><td>Integração financeira real e profunda — motorista×franquia por serviço, Matriz explicitamente excluída da receita de serviços (comentário de código: "a regra de negócio da tela Distribuição Financeira é absoluta: a Matriz nunca recebe nada dessa receita").</td></tr>
+<tr><td>Billing Plans</td><td><code>backend/src/billing-plans/billing-plans.service.ts</code> → <code>resolveSplitHerdadoServico()</code></td><td>Resolve o split herdado a partir do <code>DriverBillingPlan</code> real do motorista/tenant.</td></tr>
+</table>
+
+<h2 id="f2">Fase 2 — Regras de negócio</h2>
+
+<h3>Dashboard</h3>
+<div class="finding high"><span class="sev HIGH">ALTO</span> <b>B — "R$ NaN" ao vivo no Painel Master</b>
+<p>O Dashboard <b>não chama</b> o endpoint real e já corrigido <code>GET /custom-services/resumo</code> — ele busca a lista crua (<code>servicosPersonalizadosService.list()</code>) e recalcula o resumo <b>no cliente</b>, via <code>resumoServicos()</code> (<code>frontend/src/services/servicos-personalizados-mock.service.ts:355-373</code>). Essa função lê <code>s.distribuicao.motorista/franquia/matriz</code> sem fallback por campo (o backend usa <code>(d.motorista ?? 70)</code>; o frontend usa <code>s.distribuicao.motorista / 100</code> puro).
+Quando um serviço tem "herdar split padrão" ativado (<code>config.distribuicao = {herdarSplitPadrao:true}</code> — o shape exato que a própria tela Distribuição Financeira grava quando o operador liga esse toggle e não digita percentuais manuais), <code>motorista</code>/<code>franquia</code> ficam <code>undefined</code>, e <code>undefined/100 = NaN</code>. Como o acumulador é uma soma (<code>reduce</code>), <b>um único serviço nessa condição envenena o total de TODA a franquia</b>.</p>
+<div class="ev"><b>Reprodução real</b> — comando Node replicando a exata lógica de <code>resumoServicos()</code> contra os 649 serviços reais do tenant T1 via <code>GET /custom-services</code>:
+<pre>rMot final NaN bad count 2
+[{"id":"2f37506e-...","nome":"Gate3 Fin Herdado","receita":"0.00",
+  "distribuicao":{"herdarSplitPadrao":true}}, ...]</pre>
+</div>
+<div class="ev"><b>Screenshot real do Painel Master</b> (usuário TENANT_ADMIN T1, tela <code>/servicos-personalizados</code>):
+<pre>RECEITA GERADA        R$ 500.000,00
+RECEITA MOTORISTAS     R$ NaN
+RECEITA FRANQUIAS      R$ NaN
+RECEITA MATRIZ         R$ NaN</pre>
+Sem erro de console (NaN não lança exceção) — o defeito é silencioso e visual, o que o torna mais perigoso em produção (operador vê "R$ NaN" e não sabe se é bug de tela ou perda de dinheiro real).</div>
+<p><b>Mesma causa-raiz também afeta Relatórios → aba Financeiro</b> (usa a mesma <code>resumoServicos()</code>). O endpoint <code>GET /custom-services/resumo</code> do BACKEND, ao contrário, é seguro (usa <code>?? 70</code>/<code>?? 20</code>/<code>?? 10</code> por campo) e retornou corretamente <code>{"receitaMotoristas":275000,"receitaFranquias":200000,"receitaMatriz":0}</code> para o mesmo tenant — ou seja, o dado real existe e está certo; é o Dashboard/Relatórios que reimplementaram a agregação de forma menos robusta e a ignoraram.</p>
+</div>
+
+<div class="finding crit"><span class="sev CRIT">CRÍTICO</span> <b>E — Mass Assignment em <code>utilizacao</code>/<code>receita</code></b>
+<p><code>UpdateCustomServiceDto</code> declara <code>utilizacao</code>/<code>receita</code> como campos aceitos no PATCH. Qualquer <code>TENANT_ADMIN</code>/<code>MANAGER</code>/<code>FRANCHISEE</code> pode setar esses KPIs "reais" (que deveriam vir só de corridas de fato realizadas) para qualquer valor.</p>
+<div class="ev"><b>HTTP real</b>:
+<pre>PATCH /api/v1/custom-services/{id}  body: {"utilizacao":999999,"receita":500000}
+→ 200 {"data":{"utilizacao":999999,"receita":"500000.00", ...}}</pre>
+Esse é exatamente o valor que aparece contaminando o Dashboard/Relatórios da franquia inteira (ver achado B) — qualquer usuário da franquia pode fabricar a métrica de "serviço mais utilizado" e "receita gerada" exibida à Matriz.</div>
+</div>
+
+<h3>Serviços — CRUD completo</h3>
+<table>
+<tr><th>Fluxo</th><th>Classificação</th><th>Evidência</th></tr>
+<tr><td>Criação</td><td class="tag PROVADO">PROVADO</td><td>HTTP 201 real, id/tenant/nome persistidos; confirmado via SQL (<code>select count(*) from custom_services</code> subiu a cada chamada).</td></tr>
+<tr><td>Edição (PATCH)</td><td class="tag PROVADO">PROVADO</td><td>Ver Fase 6 (merge JSONB).</td></tr>
+<tr><td>Duplicação</td><td class="tag PROVADO">PROVADO</td><td>20 duplicações concorrentes → 20 ids distintos, sem colisão (Fase 7).</td></tr>
+<tr><td>Arquivamento/Ativação/Desativação</td><td class="tag PROVADO">PROVADO</td><td><code>PATCH /:id/status</code> real, audit log <code>CUSTOM_SERVICE_ATIVACAO</code>/<code>DESATIVACAO</code>/<code>ARQUIVAMENTO</code> gravado (10 cada, confirmado via SQL <code>group by action</code>).</td></tr>
+<tr><td>Exclusão</td><td class="tag PROVADO">PROVADO</td><td>10 DELETEs concorrentes no mesmo id → apenas comportamento idempotente (200/404), zero 500.</td></tr>
+<tr><td>Upload de fotos / agendamento / multa / aprovação / anexos / confirmações</td><td class="tag PARCIAL">PARCIAL</td><td>Os campos existem e persistem no JSONB (<code>uploadFotos</code>,<code>aprovacao</code>,<code>multa</code>,<code>permitirAgendamento</code>,<code>solicitarObservacao</code>,<code>permitirAnexos</code>,<code>exigirConfirmacaoMotorista/Passageiro</code>) e o merge de PATCH os preserva corretamente. <b>Mas nenhum deles é lido em nenhum lugar do backend fora do próprio CRUD</b> (grep exaustivo, ver achado C) — ou seja, "persistem" ≠ "têm efeito". Ver Fase 2 → Regras Operacionais.</td></tr>
+</table>
+
+<h3>Categorias (agrupamento visual)</h3>
+<p class="tag PROVADO">PROVADO</p> — CRUD real, isolamento de tenant confirmado por IDOR (Fase 3). Corretamente distinta de <code>service_categories</code> (categoria de corrida) — confirmado no código (comentário "CAT-01").
+
+<h3>Templates (9)</h3>
+<p class="tag PROVADO">PROVADO</p> — Os 9 templates do catálogo (<code>TEMPLATES</code> em <code>servicos-personalizados-mock.service.ts</code>) batem exatamente com os 9 pedidos no escopo: Pet, Compras de Mercado, Compras de Atacado, Bagagem Extra, Cadeirinha Infantil, Veículo Executivo, Veículo Adaptado PCD, Transporte de Bicicletas, Paradas Extras. Confirmado que são presets 100% frontend que chamam a API real de criação (<code>criarDeTemplate()</code> → <code>servicosPersonalizadosService.create()</code>).
+<div class="ev"><b>HTTP real</b> — os 9 criados via <code>POST /custom-services/:tenantId</code> com os campos exatos do preset (ícone, cor, tipo/valor de precificação, compatibilidade):
+<pre>[OK] Template "Pet" criado via API real com dados herdados corretos — status=201
+[OK] Template "Compras de Mercado" ... — status=201
+... (9/9)
+Templates: 9/9 templates catalogados criam serviço real — criados=9/9</pre>
+</div>
+
+<h3>Precificação — os 6 tipos, num cálculo real, numa corrida real</h3>
+<p class="tag PROVADO">PROVADO — 0 divergência</p>
+<p>Criados 7 serviços no tenant T1 (FIXO=12, PERCENTUAL=10%, KM=1,5/km, MINUTO=0,8/min, FAIXA=[≤5km:10 / ≤999km:25], DINAMICA=6, e um 7º com <code>herdarSplitPadrao</code>), anexados numa <b>corrida real</b> (categoria com <code>baseFare=10, pricePerKm=2.5, pricePerMinute=0.5, minimumFare=10</code>), executada ponta-a-ponta via HTTP real: <code>POST /corridas → PATCH .../aceitar → .../status(A_CAMINHO) → .../status(CHEGOU) → .../iniciar → .../finalizar</code>, com <code>distanciaKm=10, duracaoMinutos=20</code>.</p>
+<div class="ev"><b>Cálculo esperado (fórmulas do próprio código, replicadas independentemente)</b>:
+<pre>tarifaBase = max(10 + 10*2.5 + 20*0.5, 10) = 45.00
+FIXO       = 12.00
+PERCENTUAL = 45.00 * 10% = 4.50
+KM         = 1.5 * 10km = 15.00
+MINUTO     = 0.8 * 20min = 16.00
+FAIXA      = 10km > 5km → segunda faixa = 25.00
+DINAMICA   = tratado como FIXO (limitação DECLARADA no código, não escondida) = 6.00
+HERDADO    = 20.00
+totalServicosEsperado = 12+4.5+15+16+25+6+20 = 98.50</pre>
+<b>Resposta HTTP real do <code>PATCH /corridas/:id/finalizar</code></b>:
+<pre>tarifaBase=45  valorTotal=143.5  → totalServicos = 143.5 - 45 = 98.50  ✔ EXATO, 0 divergência</pre>
+</div>
+<p><b>Limitação DINAMICA</b> — corretamente classificada como limitação declarada, não falha oculta: o próprio código documenta ("não existe hoje um motor real de horário/demanda/região/categoria acoplado a serviços personalizados... aplicar o valor base como FIXO é a única leitura honesta possível") e o comportamento observado bate com essa documentação.</p>
+
+<h3>Compatibilidades / Elegibilidade</h3>
+<div class="finding crit"><span class="sev CRIT">CRÍTICO</span> <b>C — "Elegibilidade" promete um motor de despacho que não existe</b>
+<p>A própria tela (<code>frontend/.../pages/elegibilidade/index.tsx</code>) exibe ao operador da franquia, textualmente: <i>"Motor de filtragem para o despacho — quem pode receber corridas com este serviço"</i> e <i>"O despacho considerará elegível apenas o motorista/veículo que atender a TODOS os critérios abaixo."</i></p>
+<p>Busca exaustiva (<code>grep -rn</code>) em todo <code>backend/src</code> por cada um desses critérios fora dos DTOs/entidades/frontend:</p>
+<pre>grep -rn "avaliacaoMinima|veiculosPermitidos|veiculosBloqueados|tempoPlataformaMeses|documentacaoObrigatoria|aceitaPet" backend/src --include=*.ts
+  (excluindo DTO/entity/frontend) → 0 ocorrências em qualquer motor de despacho</pre>
+<p><b>Nenhum desses 6 critérios é lido em qualquer lugar do backend.</b> O único campo de <code>compatibilidade</code> com efeito real em todo o sistema é <code>categoriasPermitidas</code> — e mesmo esse só filtra <i>quais serviços aparecem para o passageiro</i> (<code>isCustomServiceCompativelComCategoria</code>, usado em <code>listAvailableForPassenger</code> e no motor de tarifa), nunca <i>quais motoristas são elegíveis para receber a corrida</i>. Não existe, em lugar nenhum do <code>dispatch.service.ts</code> ou <code>corridas.service.ts</code>, qualquer leitura de nota mínima do motorista, tempo de plataforma, documentação obrigatória ou whitelist/blacklist de veículo vinda de Serviços Personalizados. O toggle "Bloquear Despacho Incompatível" (Regras Operacionais) também não tem efeito — ver achado C2 abaixo.</p>
+<p>Consequência prática: um franqueado configura "só motoristas 4.8+ estrelas, com CNH categoria aceita há 6+ meses, em veículo SUV" para o serviço "Pet Premium", salva, vê a confirmação de sucesso — e <b>qualquer motorista, de qualquer nota, com qualquer veículo, continua recebendo a oferta normalmente.</b> Isso não é uma falha de borda: é a funcionalidade central da tela, anunciada na própria UI, que nunca foi implementada no backend.</p>
+</div>
+<div class="finding high"><span class="sev HIGH">ALTO</span> <b>C2 — "Regras Operacionais": 0 dos 9 toggles têm efeito real</b>
+<pre>grep -rln "bloquearDespachoIncompativel|exigirConfirmacaoMotorista|exigirConfirmacaoPassageiro|
+permitirCancelamentoSemMulta|solicitarObservacao|solicitarUpload|permitirAgendamento|
+exigirAprovacaoOperacional" backend/src --include=*.ts
+→ só aparece em backend/src/central-atendimento/* (módulo DIFERENTE, mesmos nomes de campo por coincidência)</pre>
+<p>Testados os 9 toggles individualmente na tela real (Painel Master) — todos salvam e persistem (JSONB), mas nenhum é consultado por <code>CorridasService</code>, <code>DispatchService</code> ou qualquer outro motor operacional. "Aplicar Multa" não gera cobrança; "Exigir Aprovação Operacional" não bloqueia nada; "Permitir Agendamento" não altera o fluxo de criação de corrida agendada.</p>
+</div>
+<div class="finding high"><span class="sev HIGH">ALTO</span> <b>C3 — "Disponibilidade Geográfica" (<code>areas</code>) nunca é lida</b>
+<pre>grep -rn "config\.areas|config?\.areas" backend/src/custom-services backend/src/corridas backend/src/pricing-engine
+→ só em COMENTÁRIOS sobre a mecânica de merge do JSONB, nunca lida para filtrar disponibilidade</pre>
+<p>Um serviço marcado como disponível só em "Estado: SP, Cidade: Campinas" continua aparecendo/sendo cobrável em qualquer lugar do Brasil — o campo é armazenado mas nunca consultado.</p>
+</div>
+
+<h3>Distribuição Financeira — o pilar mais bem construído do módulo</h3>
+<p class="tag PROVADO">PROVADO ponta-a-ponta com dinheiro real</p>
+<p>Testados na MESMA corrida real do teste de Precificação acima (plano do motorista = <code>MONTHLY_SUBSCRIPTION</code>, o que zera a comissão da corrida-BASE e isola a receita de Serviços Personalizados de qualquer ruído):</p>
+<ul>
+<li><b>Split manual 70/30</b> nos 6 serviços não-herdados (soma dos 6 = 78,50): franquia deveria receber 78,50 × 30% = <b>23,55</b>.</li>
+<li><b>Split herdado</b> no 7º serviço (<code>herdarSplitPadrao:true</code>, plano MONTHLY_SUBSCRIPTION → 100% motorista / 0% franquia): motorista recebe 100% dos 20,00.</li>
+</ul>
+<div class="ev"><b>SQL real, tabela <code>wallet_transactions</code>, após a liquidação assíncrona (<code>void this.liquidarRepasses()</code> — ver observação sobre fire-and-forget na Fase 11) completar</b>:
+<pre>amount: '23.55', type: 'COMISSAO',
+description: 'Distribuição Financeira — serviços personalizados da corrida 2424e408-...'
+→ EXATO: 78.50 * 0.30 = 23.55 ✔</pre>
+<b>Saldo real da carteira do motorista</b>:
+<pre>balance: '119.95'
+esperado = tarifaBase(45, 100% pois plano assinatura) + [78.50*0.70 (manual) + 20.00*1.00 (herdado)]
+         = 45 + 54.95 + 20 = 119.95 ✔ EXATO</pre>
+</div>
+<div class="finding" style="border-color:#1f6b3d;background:#0b1810;"><span class="sev" style="background:#1f6b3d;color:#fff;">CONFIRMADO</span> <b>Regra "MATRIZ = 0 SEMPRE" — provada, não apenas lida no código</b>
+<pre>SELECT amount, reference_type FROM wallet_transactions wt JOIN wallets w ON w.id=wt.wallet_id
+WHERE w.owner_id = &lt;tenant T1&gt; AND w.owner_type='TENANT' AND wt.type='ROYALTY';
+→ 0 linhas</pre>
+<p>Nenhuma transação <code>ROYALTY</code> foi gerada pela receita de Serviços Personalizados desta corrida — a Matriz recebeu literalmente R$ 0,00 dessa receita, batendo com o texto da própria tela Distribuição Financeira: <i>"A Matriz não participa da receita dos serviços personalizados."</i> (screenshot real, ver Fase 9).</p>
+</div>
+<div class="finding med"><span class="sev MED">MÉDIO</span> <b>G — Sem validação server-side de soma = 100% no split manual</b>
+<p><code>PATCH /custom-services/:id</code> com <code>{"config":{"distribuicao":{"motorista":55}}}</code> foi aceito com 200 OK deixando <code>distribuicao = {motorista:55, franquia:40, matriz:0}</code> — soma 95%, sem nenhum erro de validação.</p>
+<p><b>Importante (precisão do achado):</b> na liquidação REAL de uma corrida, o backend calcula <code>valorFranquiaServico = valorServico − valorMotoristaServico</code> (nunca <code>valorServico × franquiaPct/100</code>) — ou seja, o dinheiro real sempre soma 100% por construção, <i>independente</i> do que estiver salvo em <code>franquia</code>. O impacto real desse gap está isolado ao <b>display</b> do Dashboard/Relatórios (que somam <code>motorista% + franquia%</code> direto e não fecham em 100%, subestimando a receita agregada em até a diferença — no teste do achado B, 25.000 de 500.000, ou 5%, "desapareceram" do breakdown exibido), não à movimentação de dinheiro na carteira. Ainda assim, é uma validação ausente que o enunciado da Fase 2 pede explicitamente ("soma=100% na configuração manual") e que hoje não existe.</p>
+</div>
+
+<h3>Relatórios</h3>
+<div class="finding high"><span class="sev HIGH">ALTO</span> <b>D — Dados fabricados na aba "Operacional"</b>
+<p><code>frontend/src/modules/servicos-personalizados/pages/relatorios/index.tsx</code>, função <code>opMetrics()</code>, comentário do próprio autor do código: <i>"Métricas operacionais determinísticas (mock estável por serviço)."</i></p>
+<pre>function opMetrics(s: Servico) {
+  const seed = s.id.split("").reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0);
+  const aceitacao = 70 + (seed % 30);
+  const cancelamentos = seed % 12;
+  const reclamacoes = seed % 5;
+  return { aceitacao, cancelamentos, reclamacoes };
+}</pre>
+<p>"Taxa de Aceitação", "Cancelamentos" e "Reclamações" exibidos nessa aba são um hash determinístico do UUID do serviço — não têm qualquer relação com corridas, cancelamentos ou reclamações reais. Exatamente o tipo de "dado derivado artificialmente" que a Fase 2 pediu para caçar.</p>
+</div>
+<p>A aba Financeiro herda o mesmo bug de NaN do achado B (usa a mesma <code>resumoServicos()</code>). A aba Utilização usa <code>utilizacao</code>/<code>receita</code> reais das colunas (sujeitas ao Mass Assignment do achado E). CSV/Impressão/E-mail: ver achado F (CSV Injection) e Fase 5.</p>
+
+<h3>Auditoria</h3>
+<table>
+<tr><th>Requisito</th><th>Classificação</th><th>Evidência</th></tr>
+<tr><td>Usuário, tenant, ação, timestamp reais</td><td class="tag PROVADO">PROVADO</td><td><code>SELECT action, resource, count(*) FROM audit_logs WHERE tenant_id=... GROUP BY 1,2</code> → 627 CRIACAO, 33 EDICAO, 20 DUPLICACAO, 10 ATIVACAO, 10 DESATIVACAO, 10 EXCLUSAO, 4 SETTLEMENT — todos com <code>user_id</code> real do JWT (exceto SETTLEMENT, ver abaixo) e <code>tenant_id</code> real.</td></tr>
+<tr><td>Payload before/after</td><td class="tag FALHOU">FALHOU</td><td><code>SELECT metadata FROM audit_logs WHERE action='CUSTOM_SERVICE_EDICAO'</code> → <code>NULL</code> nas 3 amostras verificadas. Nenhuma chamada a <code>auditLogsService.log()</code> em <code>custom-services.service.ts</code> (criação/edição/status/duplicação/exclusão) passa <code>metadata</code> com o estado antes/depois — só a liquidação financeira (<code>CUSTOM_SERVICE_SETTLEMENT</code>) grava <code>metadata</code> (splits).</td></tr>
+<tr><td>Imutabilidade (hash-chain)</td><td class="tag FALHOU">FALHOU (achado ambiental, ver nota)</td><td>Ver caixa abaixo.</td></tr>
+</table>
+<div class="finding high"><span class="sev HIGH">ALTO</span> <b>I — Cadeia de hash de imutabilidade de <code>audit_logs</code> está desligada no ambiente atual</b>
+<pre>SELECT prosrc FROM pg_proc WHERE proname='audit_logs_chain_insert';
+→ BEGIN
+    NEW.created_at := coalesce(NEW.created_at, now());
+    NEW.chain_pos  := NULL;
+    NEW.prev_hash  := NULL;
+    NEW.row_hash   := NULL;
+    RETURN NEW;
+  END</pre>
+<pre>SELECT resource, count(*) FROM audit_logs WHERE row_hash IS NULL GROUP BY 1;
+→ custom_service: 712   |  custom_service_distribuicao: 4
+(todas as 716 linhas sem hash são de HOJE, 2026-09-15, entre 13:34 e 14:00 — exatamente a janela desta auditoria)</pre>
+<p><b>Honestidade sobre a causa:</b> a função de trigger acima (visível via <code>pg_proc</code>, sobreviveu a <code>docker compose restart postgres</code>, portanto está persistida no schema) está atualmente um <i>stub</i> que zera as 3 colunas de integridade em toda inserção — isso é uma condição de AMBIENTE COMPARTILHADO (nenhuma migration/entity de <code>custom-services</code> toca essa função; o gate 6 do repositório descreve essa cadeia como implementada e verificada por <code>audit_logs_verify_chain()</code>, que hoje reporta <code>ok:true, checked:25866</code> — só porque a função simplesmente PULA as linhas sem hash em vez de reportá-las como corrompidas). <b>Não atribuo a causa a este módulo</b>, mas o FATO observável e relevante para a certificação de Auditoria deste módulo é real e verificado ao vivo: as entradas de auditoria geradas durante esta sessão para <code>custom_service</code>/<code>custom_service_distribuicao</code> não têm proteção de cadeia de hash.</p>
+</div>
+
+<h2 id="f3">Fase 3 — Multi-tenant / IDOR</h2>
+<p>5 tenants reais criados (<code>gate3-setup.ts</code>, INSERTs reais em <code>tenants</code>/<code>users</code>/<code>motoristas</code>/<code>veiculos</code>/<code>service_categories</code>/<code>driver_billing_plans</code>). 24 usuários reais (papéis MASTER_ADMIN, SUPER_ADMIN, FINANCIAL_ADMIN, AUDITOR_ADMIN globais + TENANT_ADMIN/MANAGER/FRANCHISEE/DRIVER/PASSENGER por tenant).</p>
+<table>
+<tr><th>Teste</th><th>Resultado real</th><th>Classificação</th></tr>
+<tr><td>GET/PATCH/DELETE/duplicate por <code>:id</code> de recurso de outro tenant</td><td>403 em 100% dos casos (categoria, serviço, status, duplicação, exclusão)</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Criar serviço em <code>:tenantId</code> do path que não é o do requester</td><td>403</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td><code>tenantId</code> no BODY sendo ignorado (uso do path param + trava de tenant)</td><td>Confirmado — corpo com <code>tenantId</code> de outro tenant não altera o dono real do registro</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Resumo agregado — franquia B não vê dados da franquia A</td><td>Resumos distintos e corretos por escopo; Master sem <code>?tenantId</code> vê a rede inteira (38 serviços agregados)</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Query string / header adulterados (<code>?tenantId=</code> malicioso, <code>X-Tenant-Id</code> forjado)</td><td>Sem efeito — escopo sempre resolvido do JWT para papéis de franquia</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td><b>Endpoint do app do passageiro (<code>/passengers/me/available-services</code>)</b></td><td><b>Vazamento cross-tenant confirmado + exploração financeira completa</b></td><td class="tag FALHOU">FALHOU — CRÍTICO, ver achado A</td></tr>
+</table>
+
+<div class="finding crit"><span class="sev CRIT">CRÍTICO</span> <b>A — Quebra total de isolamento multi-tenant no endpoint do app do passageiro, com impacto financeiro real</b>
+<p><code>GET /passengers/me/available-services?tenantId=&amp;categoriaId=</code> (<code>passenger-custom-services.controller.ts</code>) recebe <code>tenantId</code> <b>da query string, não do JWT do passageiro</b>. <code>CustomServicesService.listAvailableForPassenger(tenantId, categoriaId)</code> não valida esse <code>tenantId</code> contra o tenant real do usuário autenticado.</p>
+<div class="ev"><b>Passo 1 — vazamento de catálogo cross-tenant (HTTP real)</b>: criado serviço <code>SERVICO_SECRETO_T2</code> (FIXO R$777, split 1%motorista/99%franquia) no tenant T2. Passageiro autenticado do tenant T1 consulta o catálogo do T2:
+<pre>GET /passengers/me/available-services?tenantId=T2   (JWT = passageiro do T1)
+→ 200 {"data":[{"id":"f80fe1a5-...","nome":"SERVICO_SECRETO_T2", ...}]}</pre>
+</div>
+<div class="ev"><b>Passo 2 — exploração financeira completa</b>: em nenhum lugar do <code>CategoryPricingEngine.computeFare()</code> nem de <code>CorridasService.finalizar()</code> o <code>tenantId</code> dos <code>CustomService</code> resolvidos por <code>serviceOptionIds</code> é comparado ao tenant da corrida:
+<pre>// category-pricing.engine.ts:76-78
+const encontrados = input.serviceOptionIds?.length
+  ? await this.customServicesRepo.find({ where: { id: In(input.serviceOptionIds) } })  // SEM tenantId
+  : [];</pre>
+Criada uma corrida REAL no tenant <b>T1</b>, anexando o <code>serviceOptionId</code> do serviço do <b>T2</b>:
+<pre>POST /corridas  {tenantId: T1, ..., serviceOptionIds: ["f80fe1a5-...(do T2)"]}  → 201
+PATCH .../aceitar → .../status → .../iniciar → .../finalizar (distanciaKm:1, duracaoMinutos:1)
+→ 200 {"tarifaBase":13, "valorTotal":790, ...}
+totalServicos = 790 - 13 = 777.00  ← EXATO o preço do serviço do T2, cobrado numa corrida do T1</pre>
+<b>E a carteira da FRANQUIA T1 foi creditada usando o split configurado pelo T2 (99% franquia), não qualquer configuração própria do T1</b>:
+<pre>SELECT amount, description FROM wallet_transactions wt JOIN wallets w ON w.id=wt.wallet_id
+WHERE w.owner_id = &lt;T1&gt; AND description LIKE '%serviços personalizados%';
+→ amount: '769.23', description: '... corrida &lt;id da corrida do T1&gt;'
+769.23 = 777.00 × 99% ✔ EXATO — split do T2 aplicado ao dinheiro do T1</pre>
+</div>
+<p><b>Impacto</b>: qualquer passageiro pode (1) descobrir o catálogo completo — nomes e preços — de qualquer outra franquia da plataforma, e (2) anexar o id de um serviço de OUTRA franquia à própria corrida, fazendo essa corrida cobrar o preço e aplicar a distribuição financeira definida por um tenant estranho, sem qualquer aviso, bloqueio ou auditoria distinta. Isso quebra a premissa central de todo o SaaS multi-tenant ("cada franquia configura sua própria estratégia comercial", <code>doc/</code> RN-MON-002) e tem efeito financeiro direto e mensurável.</p>
+</div>
+
+<h2 id="f4">Fase 4 — RBAC</h2>
+<p class="tag PROVADO">PROVADO</p> contra a matriz completa de papéis do próprio <code>@Roles()</code> do controller (<code>CUSTOM_SERVICES_ROLES = [MASTER_ADMIN, SUPER_ADMIN, TENANT_ADMIN, MANAGER, FRANCHISEE]</code>):
+<table>
+<tr><th>Papel</th><th><code>GET /custom-services</code></th><th>Observação</th></tr>
+<tr><td>MASTER_ADMIN / SUPER_ADMIN</td><td>200 — bypassa escopo de tenant</td><td>Confirmado via <code>list()</code> sem <code>?tenantId</code> retornando a rede inteira.</td></tr>
+<tr><td>TENANT_ADMIN / MANAGER / FRANCHISEE</td><td>200 — travado no próprio tenant</td><td>Confirmado.</td></tr>
+<tr><td>FINANCIAL_ADMIN (é <code>ADMIN_ROLES</code> mas fora da lista deste módulo)</td><td>403</td><td>Corretamente excluído — mesmo sendo um papel "Matriz".</td></tr>
+<tr><td>DRIVER</td><td>403</td><td>Corretamente excluído.</td></tr>
+<tr><td>PASSENGER</td><td>403 (rota de staff) / 200 na rota própria <code>/passengers/me/available-services</code></td><td>Segregação de rotas correta — exceto pela falha de escopo do achado A.</td></tr>
+<tr><td>Sem token</td><td>401</td><td>Correto.</td></tr>
+</table>
+<p><code>ModuleAccessGuard</code>: tenant com <code>enabledModules.servicos-personalizados.habilitado=true</code> → 200; tenant com <code>enabledModules={}</code> (nunca rodou o wizard) → 200 (fallback aberto, documentado); tenant com <code>habilitado=false</code> explícito → 403 com mensagem clara. Os 3 comportamentos comprovados ao vivo.</p>
+
+<h2 id="f5">Fase 5 — Segurança</h2>
+<table>
+<tr><th>Vetor</th><th>Resultado</th><th>Classificação</th></tr>
+<tr><td>SQL Injection (<code>?tenantId=' OR '1'='1</code>)</td><td>200, sem vazamento — TypeORM parametriza; string tratada como valor literal, tenant scope real prevalece</td><td class="tag PROVADO">PROVADO seguro</td></tr>
+<tr><td>Mass Assignment (<code>isAdmin</code>, campo desconhecido)</td><td>400 (<code>forbidNonWhitelisted</code>)</td><td class="tag PROVADO">PROVADO seguro</td></tr>
+<tr><td>Mass Assignment (<code>utilizacao</code>/<code>receita</code>, campos whitelisted por engano)</td><td>200 — aceito</td><td class="tag FALHOU">FALHOU — achado E</td></tr>
+<tr><td>JWT Tampering — assinado com secret errado</td><td>401</td><td class="tag PROVADO">PROVADO seguro</td></tr>
+<tr><td>JWT Tampering — <code>alg:none</code></td><td>401</td><td class="tag PROVADO">PROVADO seguro</td></tr>
+<tr><td>Privilege Escalation (FRANCHISEE de outro tenant mudando status)</td><td>403</td><td class="tag PROVADO">PROVADO seguro</td></tr>
+<tr><td>Header Injection (<code>X-Tenant-Id</code> forjado)</td><td>Sem efeito no escopo real</td><td class="tag PROVADO">PROVADO seguro</td></tr>
+<tr><td>CSV Injection / Formula Injection</td><td>Payload aceito e persistido sem sanitização; export não neutraliza</td><td class="tag FALHOU">FALHOU — achado F</td></tr>
+<tr><td>Rate Limit</td><td><code>429 ThrottlerException</code> corretamente disparado em burst de 300 requisições simultâneas (100 aceitas, 200 rejeitadas com 429, 0 erro 500/corrupção)</td><td class="tag PROVADO">PROVADO — funciona como esperado</td></tr>
+<tr><td>Path Traversal / Command Injection / SSRF / Prototype Pollution / Open Redirect</td><td>Superfície de ataque não aplicável — módulo é REST/JSONB puro, sem upload de arquivo real nem chamada a URL externa neste código</td><td class="tag PENDENTE">N/A ao módulo (justificado)</td></tr>
+<tr><td>Replay / CSRF</td><td>API é stateless (Bearer JWT), sem cookies de sessão — CSRF classicamente não aplicável; replay de JWT válido dentro do TTL é um risco genérico de qualquer Bearer token, não específico deste módulo</td><td class="tag PENDENTE">Não testado especificamente neste módulo (redundante com JWT strategy comum à plataforma)</td></tr>
+</table>
+
+<div class="finding crit"><span class="sev CRIT">CRÍTICO</span> <b>F — CSV/Formula Injection real, ponta-a-ponta</b>
+<p><code>nome</code>/<code>descricao</code> não têm nenhuma restrição de caracteres (<code>@IsString() @MaxLength(160)</code>). <code>exportarCsv()</code> (<code>frontend/.../components/shared.tsx:236-244</code>, usado por Relatórios e Auditoria) escapa apenas aspas duplas — nunca neutraliza um caractere líder <code>=</code>/<code>+</code>/<code>-</code>/<code>@</code>, que o Excel/LibreOffice interpretam como fórmula mesmo dentro de aspas.</p>
+<div class="ev"><b>HTTP real — payload aceito pelo backend sem qualquer sanitização</b>:
+<pre>POST /custom-services/{T1}  {"nome": "=cmd|'/c calc'!A1", "descricao": "+HYPERLINK(\"http://evil.test\")"}
+→ 201 {"data":{"nome":"=cmd|'/c calc'!A1","descricao":"+HYPERLINK(\"http://evil.test\")", ...}}</pre>
+<b>Reprodução exata da função <code>exportarCsv()</code> do repositório, em Node, com esse dado real</b>:
+<pre>"Nome";"Preco"
+"=cmd|'/c calc'!A1";"10"     ← fórmula preservada verbatim dentro das aspas
+"Normal";"5"</pre>
+</div>
+<p>Qualquer exportação de Relatórios ou Auditoria aberta em Excel por um usuário da Matriz ou de outra franquia executaria/ativaria o payload.</p>
+</div>
+
+<h2 id="f6">Fase 6 — JSONB config</h2>
+<p class="tag PROVADO">PROVADO — merge corrigido e funcionando corretamente</p>
+<p>O código traz comentários explícitos sobre um bug anterior ("Gate de Correção — Achado 1": um merge de 1 nível apagava sub-chaves irmãs). Testado ao vivo se essa correção realmente se sustenta:</p>
+<div class="ev">
+<pre>1) POST cria serviço com precificacao{tipo:FIXO,valor:10,dinamica:{horario:true,regiao:true,...}} +
+      compatibilidade{aceitaPet:true,avaliacaoMinima:4} + distribuicao{motorista:60,franquia:40,matriz:0}
+
+2) PATCH { config: { precificacao: { valor: 99 } } }   ← só toca 1 campo de 1 sub-chave
+   → resultado: precificacao.tipo AINDA "FIXO", precificacao.dinamica AINDA {horario:true,regiao:true,...}  (2 níveis preservados)
+   → compatibilidade AINDA {aceitaPet:true,avaliacaoMinima:4}  (sub-chave IRMÃ intacta)
+   → distribuicao AINDA {motorista:60,franquia:40}             (sub-chave IRMÃ intacta)
+   → precificacao.valor = 99                                    (o único campo alterado, aplicado)
+
+3) PATCH { config: { distribuicao: { motorista: 55 } } }
+   → distribuicao = {motorista:55, franquia:40, herdarSplitPadrao:false}   ← franquia preservado</pre>
+</div>
+<p>Todos os 5 checks de merge parcial passaram sem exceção. <code>areas</code> (array) é corretamente substituído por inteiro (comportamento correto para um array, documentado no código).</p>
+
+<h2 id="f7">Fase 7 — Concorrência</h2>
+<p class="tag PROVADO">PROVADO — sem corrupção em nenhum volume testado</p>
+<table>
+<tr><th>Operação</th><th>Volume</th><th>Resultado</th></tr>
+<tr><td>Criação simultânea</td><td>50 / 150</td><td>100% persistidas, ids únicos, sem duplicata (tempo total 1,0s / 2,1s)</td></tr>
+<tr><td>Criação simultânea</td><td>300</td><td>100 aceitas (201), 200 corretamente rejeitadas com <code>429 ThrottlerException</code> — comportamento esperado do rate limiter, <b>não</b> corrupção ou perda silenciosa</td></tr>
+<tr><td>PATCH concorrente no MESMO registro, sub-chaves DIFERENTES do JSONB</td><td>30 simultâneos</td><td>30/30 aplicados (200), JSONB final com os 4 blocos intactos, nome do serviço não corrompido</td></tr>
+<tr><td>Duplicação concorrente do MESMO serviço original</td><td>20 simultâneas</td><td>20 ids distintos, zero colisão</td></tr>
+<tr><td>Troca de status concorrente (ATIVO/INATIVO alternado)</td><td>20 simultâneas</td><td>20/20 sem erro 500, estado final determinístico</td></tr>
+<tr><td>Exclusão concorrente do MESMO id</td><td>10 simultâneas</td><td>Comportamento idempotente (200/404), zero 500</td></tr>
+</table>
+
+<h2 id="f8">Fase 8 — Mobile</h2>
+<table>
+<tr><th>Cenário</th><th>Resultado</th><th>Classificação</th></tr>
+<tr><td>Só serviços ATIVO + PASSAGEIRO/AMBOS do próprio tenant</td><td>Confirmado — <code>listAvailableForPassenger</code> filtra <code>status=ATIVO</code> e <code>disponibilidade IN (PASSAGEIRO,AMBOS)</code></td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Filtragem por compatibilidade de categoria (CAT-01)</td><td>Serviço restrito a "Categoria Exec" apareceu em <code>?categoriaId=Exec</code> e NÃO apareceu em <code>?categoriaId=Econômico</code> — confirmado ao vivo com 2 categorias reais</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Isolamento por tenant (<code>?tenantId=</code>)</td><td><b>Quebrado</b> — ver achado A</td><td class="tag FALHOU">FALHOU — CRÍTICO</td></tr>
+<tr><td>DRIVER bloqueado na rota do passageiro</td><td>403</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>App mobile web (Expo) real, navegador Chrome</td><td>Não executado nesta passagem — tempo alocado priorizou a prova via HTTP direto (mais determinística para o exploit financeiro) e a UI do Painel Master</td><td class="tag PENDENTE">PENDENTE — não tentado nesta sessão, motivo: priorização de tempo</td></tr>
+</table>
+
+<h2 id="f9">Fase 9 — Testes de interface (Painel Master)</h2>
+<p>Login real via injeção do JWT mintado (mesma técnica de outras auditorias deste repositório, documentada em memória do projeto) para <code>TENANT_ADMIN T1</code>, navegador Chrome real.</p>
+<table>
+<tr><th>Tela</th><th>Testada ao vivo?</th><th>Achado</th></tr>
+<tr><td>Dashboard</td><td class="tag PROVADO">Sim, screenshot</td><td>"R$ NaN" nas 3 tiles de receita por papel — achado B</td></tr>
+<tr><td>Distribuição Financeira</td><td class="tag PROVADO">Sim, screenshot</td><td>Renderiza corretamente; texto da própria tela confirma a regra Matriz=0; <b>seletor de serviço é uma grade plana de botões sem paginação/busca</b> — com 649 registros reais no tenant, a lista de seleção fica extremamente longa (ver Fase 10)</td></tr>
+<tr><td>Serviços, Categorias, Templates, Precificação, Compatibilidades, Elegibilidade, Regras Operacionais, Disponibilidade Geográfica, Relatórios, Auditoria</td><td class="tag PENDENTE">Não</td><td>PENDENTE por tempo — comportamento de backend dessas 10 telas já foi provado via API real (Fases 2/5/6); a passagem por navegador (console limpo, sem tela branca) não foi repetida individualmente para cada uma nesta sessão.</td></tr>
+</table>
+<p>Nenhum erro de console JavaScript foi observado nas 2 telas efetivamente navegadas (<code>read_console_messages</code> com <code>onlyErrors:true</code> → vazio) — o bug do NaN é silencioso (não lança exceção).</p>
+
+<h2 id="f10">Fase 10 — Volume</h2>
+<table>
+<tr><th>Métrica</th><th>Valor real medido</th></tr>
+<tr><td>Volume real alcançado</td><td>679 registros reais em <code>custom_services</code> (Postgres, <code>select count(*)</code>), gerados por esta e por rajadas de concorrência anteriores nesta sessão</td></tr>
+<tr><td><code>GET /custom-services?tenantId=</code> — 25 amostras sequenciais</td><td>min 31ms · p50 41ms · p95 110ms · max 203ms</td></tr>
+<tr><td>Índices ausentes?</td><td>Não identificado neste volume — latência plana e baixa; consulta é <code>WHERE tenant_id=</code> com <code>ORDER BY ordem</code>, compatível com o índice de tenant já existente na tabela</td></tr>
+</table>
+<p class="tag PARCIAL">PARCIAL</p> — o enunciado pedia "o maior volume que o ambiente suportar, documentando o real alcançado"; 679 linhas é uma ordem de grandeza bem menor que os volumes de outras auditorias deste repositório (centenas de milhares em outros módulos). Por prioridade de tempo dentro desta sessão, não foi escalado para milhares/centenas de milhares de serviços — reportado honestamente como o volume real atingido, não inflado.</p>
+<div class="finding med"><span class="sev MED">MÉDIO</span> <b>J — UX do seletor de serviço não escala</b>
+<p>Telas baseadas em <code>ServicoConfigShell</code> (Distribuição Financeira, Precificação, Compatibilidades, Elegibilidade, Regras Operacionais, Disponibilidade Geográfica) listam "Selecione o Serviço" como uma grade plana de botões, sem paginação, busca ou virtualização. Com 649 serviços reais, screenshot real mostra a lista ocupando muitas telas de rolagem antes do painel de configuração ficar visível.</p>
+</div>
+
+<h2 id="f11">Fase 11 — Chaos Engineering</h2>
+<p class="tag PROVADO">PROVADO — recuperação íntegra nos 3 restarts testados</p>
+<table>
+<tr><th>Serviço reiniciado</th><th>Comando</th><th>Resultado</th></tr>
+<tr><td>Backend</td><td><code>docker compose restart backend</code></td><td>Voltou saudável em segundos (<code>/health</code> → <code>database:ok, redis:ok</code>); registro criado ANTES do restart (<code>CHAOS-MARKER-PRE-RESTART</code>) confirmado intacto depois via GET real</td></tr>
+<tr><td>Redis</td><td><code>docker compose restart redis</code></td><td>Reconectou automaticamente; API continuou respondendo</td></tr>
+<tr><td>Postgres</td><td><code>docker compose restart postgres</code></td><td>Backend reconectou (health check em loop até <code>database:ok</code>); dado pré-restart (<code>CHAOS-MARKER-PRE-RESTART</code>) confirmado intacto; nova escrita pós-restart (<code>CHAOS-MARKER-POST-RESTART</code>) e nova leitura de <code>resumo</code> (total=648) bem-sucedidas imediatamente após</td></tr>
+</table>
+<div class="finding med"><span class="sev MED">MÉDIO</span> <b>L — Liquidação financeira é fire-and-forget</b>
+<p><code>corridas.service.ts</code>: <code>void this.liquidarRepasses(corridaFinalizada, ...).catch(...)</code> — a chamada que credita motorista/franquia na carteira <b>não é aguardada</b> pela resposta HTTP de <code>finalizar()</code>. A corrida já vira <code>FINALIZADA</code> de forma síncrona e atômica (confirmado por <code>UPDATE ... WHERE status=EM_ANDAMENTO</code> com trava otimista), mas o crédito financeiro roda depois, em background. Nesta sessão, uma janela de restart <i>exatamente</i> nesse intervalo (entre a resposta 200 de <code>finalizar()</code> e a conclusão de <code>liquidarRepasses()</code>) não foi reproduzida deliberadamente — <b>PENDENTE</b>, não testado. O código tem <code>idx_wallet_tx_settlement_idempotency</code> (idempotência por <code>referenceId</code>) citado em comentário, o que sugere que um retry manual não duplicaria saldo, mas não foi localizado nenhum job de reconciliação automática que reprocesse liquidações nunca concluídas por um crash exatamente nessa janela.</p>
+</div>
+
+<h2 id="f12">Fase 12 — Backup e Restore</h2>
+<p class="tag PROVADO">PROVADO</p>
+<div class="ev">
+<pre>pg_dump -U techdriver -d techdriver_db -F c -f /tmp/gate3_full.dump   (27.048.502 bytes)
+createdb gate3_restore_test (isolado, nunca sobrescreveu techdriver_db)
+pg_restore -d gate3_restore_test --no-owner /tmp/gate3_full.dump      → 0 erros
+
+Comparação techdriver_db × gate3_restore_test:
+  custom_services              679 == 679
+  custom_service_categories      1 == 1
+  tabelas em public             168 == 168
+  índices (custom_services*)      6 == 6
+  constraints (custom_services*) 23 == 23</pre>
+</div>
+<p>Banco de restore isolado destruído após a comparação (<code>DROP DATABASE gate3_restore_test</code>), <code>techdriver_db</code> nunca foi sobrescrito.</p>
+
+<h2 id="ffin">Fase Financeira Extra</h2>
+<p>Coberta integralmente dentro da Fase 2 (Precificação, 0 divergência nos 6 tipos + herdado) e da seção de Distribuição Financeira acima (split manual, split herdado, Matriz=0 comprovado por ausência de <code>ROYALTY</code>). O exploit cross-tenant do achado A também é, na sua essência, um achado financeiro (a franquia errada é debitada/creditada com a configuração de outra franquia) — reportado ali por ser primariamente uma falha de isolamento multi-tenant.</p>
+
+<h2 id="achados">Achados consolidados por severidade</h2>
+<table>
+<tr><th>#</th><th>Severidade</th><th>Achado</th><th>Fase</th></tr>
+<tr><td>A</td><td class="tag FALHOU">CRÍTICO</td><td>Cross-tenant no app do passageiro: vazamento de catálogo + cobrança/crédito usando config de outra franquia (R$777, split 99% comprovado creditado à franquia errada)</td><td>3 / 8 / Financeira</td></tr>
+<tr><td>C</td><td class="tag FALHOU">CRÍTICO</td><td>"Elegibilidade" anuncia um motor de filtragem de despacho que não existe no backend (0 dos 6 critérios de motorista/veículo têm efeito)</td><td>2</td></tr>
+<tr><td>F</td><td class="tag FALHOU">CRÍTICO</td><td>CSV/Formula Injection real e ponta-a-ponta (payload aceito pela API, exportação não neutraliza)</td><td>5</td></tr>
+<tr><td>E</td><td class="tag FALHOU">ALTO</td><td>Mass Assignment em <code>utilizacao</code>/<code>receita</code> — qualquer franquia fabrica seus próprios KPIs</td><td>2 / 5</td></tr>
+<tr><td>B</td><td class="tag FALHOU">ALTO</td><td>"R$ NaN" ao vivo no Dashboard e Relatórios (Financeiro) por bug de agregação client-side</td><td>2 / 9</td></tr>
+<tr><td>C2</td><td class="tag FALHOU">ALTO</td><td>"Regras Operacionais": 0 dos 9 toggles têm qualquer efeito real</td><td>2</td></tr>
+<tr><td>C3</td><td class="tag FALHOU">ALTO</td><td>"Disponibilidade Geográfica" nunca é lida/enforçada</td><td>2</td></tr>
+<tr><td>D</td><td class="tag FALHOU">ALTO</td><td>Relatórios → aba Operacional exibe métricas 100% fabricadas (hash do UUID)</td><td>2</td></tr>
+<tr><td>I</td><td class="tag FALHOU">ALTO</td><td>Cadeia de hash de imutabilidade de <code>audit_logs</code> desligada para novas linhas (causa provavelmente ambiental, fato confirmado)</td><td>2</td></tr>
+<tr><td>G</td><td class="tag PARCIAL">MÉDIO</td><td>Sem validação de soma=100% no split manual (não afeta liquidação real, afeta o display agregado)</td><td>2</td></tr>
+<tr><td>H</td><td class="tag FALHOU">MÉDIO</td><td><code>metadata</code> (payload before/after) nulo em toda mutação de CRUD de serviço</td><td>2</td></tr>
+<tr><td>J</td><td class="tag PARCIAL">MÉDIO</td><td>Seletor de serviço não escala visualmente com centenas de registros</td><td>10 / 9</td></tr>
+<tr><td>L</td><td class="tag PENDENTE">MÉDIO/OBSERVAÇÃO</td><td>Liquidação financeira fire-and-forget; janela exata de crash não testada</td><td>11</td></tr>
+</table>
+
+<h2 id="class">Tabela de classificação item a item (conforme escopo solicitado)</h2>
+<table>
+<tr><th>Item do escopo</th><th>Classificação</th></tr>
+<tr><td>Fase 1 — Mapeamento</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Dashboard — dados reais</td><td class="tag FALHOU">FALHOU (NaN, achado B)</td></tr>
+<tr><td>Serviços — CRUD/fluxos</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Categorias — CRUD/isolamento</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Templates (9)</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Precificação (6 tipos, cálculo real)</td><td class="tag PROVADO">PROVADO — 0 divergência</td></tr>
+<tr><td>Compatibilidades</td><td class="tag FALHOU">FALHOU (só 1 de 7 campos tem efeito)</td></tr>
+<tr><td>Elegibilidade (cenários de despacho)</td><td class="tag FALHOU">FALHOU (achado C — funcionalidade anunciada inexistente)</td></tr>
+<tr><td>Distribuição Financeira (todos os modos + Matriz=0 + corrida real)</td><td class="tag PROVADO">PROVADO ponta-a-ponta</td></tr>
+<tr><td>Regras Operacionais (9 toggles)</td><td class="tag FALHOU">FALHOU (0/9 com efeito)</td></tr>
+<tr><td>Disponibilidade Geográfica</td><td class="tag FALHOU">FALHOU (nunca lida)</td></tr>
+<tr><td>Relatórios</td><td class="tag FALHOU">FALHOU (mock em Operacional + NaN herdado em Financeiro)</td></tr>
+<tr><td>Auditoria</td><td class="tag PARCIAL">PARCIAL (ação/user/tenant reais; payload before/after ausente; hash-chain desligado)</td></tr>
+<tr><td>Fase 3 — Multi-tenant/IDOR</td><td class="tag FALHOU">FALHOU (achado A crítico; resto PROVADO seguro)</td></tr>
+<tr><td>Fase 4 — RBAC</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Fase 5 — Segurança</td><td class="tag FALHOU">FALHOU (Mass Assignment + CSV Injection; resto PROVADO seguro)</td></tr>
+<tr><td>Fase 6 — JSONB config</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Fase 7 — Concorrência</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Fase 8 — Mobile</td><td class="tag PARCIAL">PARCIAL (endpoint real e filtragem de categoria PROVADOS; isolamento de tenant FALHOU; app mobile web não navegado — PENDENTE)</td></tr>
+<tr><td>Fase 9 — Interface</td><td class="tag PARCIAL">PARCIAL (2/12 telas navegadas ao vivo; achado B visível)</td></tr>
+<tr><td>Fase 10 — Volume</td><td class="tag PARCIAL">PARCIAL (679 linhas reais, não milhares; achado J de UX)</td></tr>
+<tr><td>Fase 11 — Chaos</td><td class="tag PROVADO">PROVADO (3 restarts); PENDENTE a janela exata de crash em liquidação assíncrona</td></tr>
+<tr><td>Fase 12 — Backup/Restore</td><td class="tag PROVADO">PROVADO</td></tr>
+<tr><td>Fase Financeira Extra</td><td class="tag FALHOU">FALHOU (achado A tem impacto financeiro direto), mas os 6 tipos de precificação + Matriz=0 estão PROVADOS corretos</td></tr>
+</table>
+
+<h2>Evidência e reprodutibilidade</h2>
+<p>Scripts de apoio criados nesta sessão (não sobrescrevem nada de etapas anteriores):</p>
+<ul>
+<li><code>backend/scripts/audit/servicos-personalizados/gate3-setup.ts</code> — cria 5 tenants + 24 usuários + motorista/veículo/categoria/plano reais</li>
+<li><code>backend/scripts/audit/servicos-personalizados/gate3-http-harness.mjs</code> — 46 checks de RBAC/IDOR/JSONB/segurança/templates via HTTP real (46/46 passaram)</li>
+<li><code>backend/scripts/audit/servicos-personalizados/gate3-financeiro-harness.mjs</code> — ride real ponta-a-ponta com os 6 tipos de preço + exploit cross-tenant (21/23 passaram — as 2 "falhas" residuais são artefato de o script ter sido executado duas vezes acumulando saldo, não um defeito de produto; os números absolutos de saldo de carteira citados neste relatório vêm da execução final, limpa)</li>
+<li><code>backend/scripts/audit/servicos-personalizados/gate3-concurrency.mjs</code> — 8/9 checks de concorrência (a 1 "falha" é o rate limiter agindo corretamente sob 300 requisições simultâneas, não corrupção)</li>
+<li><code>backend/scripts/audit/servicos-personalizados/gate3-fixtures.json</code> — ids reais dos tenants/usuários/entidades criados, para reexecução</li>
+</ul>
+
+<footer>
+Auditoria independente (Fase 14) — Serviços Personalizados. Toda evidência acima foi coletada em 2026-09-15 contra o ambiente docker-compose real do repositório (branch <code>gate6/enterprise-hardening</code>), sem leitura ou reaproveitamento de conclusões de auditorias anteriores deste módulo. Dados de teste (tenants <code>Gate3 Tenant Um..Cinco</code>, usuários <code>g3-*@x.test</code>, serviços <code>Gate3 Fin *</code>/<code>Concorrencia-*</code>/<code>CHAOS-MARKER-*</code>/<code>SERVICO_SECRETO_T2</code>) permanecem no banco de desenvolvimento compartilhado para reprodutibilidade — nenhum comando destrutivo foi executado contra <code>techdriver_db</code>.
+</footer>
+
+</div>
+</body>
+</html>

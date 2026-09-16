@@ -3,6 +3,8 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft, Wallet } from "lucide-react";
 import GlobalHelp from "../../../components/help/GlobalHelp";
 import { CardGlow } from "../../../components/ui/card-glow";
+import { neutralizarFormula } from "../../../utils/csv-export.util";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 const ACCENT = "#3C82FF";
 
@@ -202,26 +204,10 @@ function baixarBlob(blob: Blob, nomeArquivo: string): void {
   URL.revokeObjectURL(url);
 }
 
-// AUDITORIA ENTERPRISE — Central de Notificações (achado real): esta função é
-// compartilhada com o módulo de Financeiro e usada pelo Histórico de
-// Notificações para exportar título/mensagem digitados pelo usuário. Envolver
-// a célula em aspas escapa o DELIMITADOR do CSV, mas nunca protegeu contra
-// CSV/Formula Injection — um título como `=HYPERLINK("http://evil","clique")`
-// ou `=CMD|'/C calc'!A1` passa incólume pela validação de string comum e, uma
-// vez aberto no Excel/LibreOffice, a aspas já foi removida pelo parser antes
-// da fórmula ser avaliada. Mitigação padrão OWASP: qualquer célula que comece
-// com um caractere que dispara interpretação de fórmula (=, +, -, @, tab,
-// CR) recebe um apóstrofo na frente — força "texto puro" na maioria das
-// planilhas sem alterar como o valor aparece pra quem só está lendo os dados.
-const GATILHOS_FORMULA = ['=', '+', '-', '@', '\t', '\r'];
-function neutralizarFormula(valor: string): string {
-  return GATILHOS_FORMULA.some((g) => valor.startsWith(g)) ? `'${valor}` : valor;
-}
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${neutralizarFormula(String(cell)).replace(/"/g, '""')}"`).join(";")).join("\n");
-  baixarBlob(new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" }), `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`);
-}
+// exportarCsv/neutralizarFormula agora vêm de utils/csv-export.util.ts (Gate
+// Enterprise Gold Definitivo — a mesma função estava duplicada em 15 módulos;
+// correção real é uma função raiz única). neutralizarFormula continua
+// reaproveitada aqui embaixo por exportarExcel.
 
 /** Exporta uma tabela HTML reconhecida nativamente pelo Excel (sem depender de bibliotecas com CVEs abertas, como o pacote npm "xlsx"). */
 export function exportarExcel(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {

@@ -183,6 +183,32 @@ export class BillingPlansService {
     return this.applyCommission(plan, valorTotal);
   }
 
+  // Gate de Correção (Achado 3, módulo Serviços Personalizados) — split
+  // Motorista×Franquia HERDADO do modelo operacional, pra quando um serviço
+  // personalizado está configurado com `herdarSplitPadrao` (tela
+  // Distribuição Financeira). Mesma lógica que o frontend já simulava
+  // client-side (`resolverModeloFranquia`/`splitHerdado` em
+  // servicos-personalizados/pages/distribuicao-financeira) — agora espelhada
+  // no backend pra valer no dinheiro real, não só no simulador da tela.
+  // Regra de negócio absoluta: a Matriz nunca participa dessa receita — por
+  // isso o retorno só tem motoristaPct/franquiaPct, nunca um terceiro campo.
+  async resolveSplitHerdadoServico(
+    tenantId: string,
+    driverId?: string | null,
+  ): Promise<{ motoristaPct: number; franquiaPct: number }> {
+    let plan: DriverBillingPlan | null = null;
+    if (driverId) plan = await this.findPlanForDriver(driverId);
+    if (!plan) plan = await this.findActivePlan(tenantId);
+    if (!plan) return { motoristaPct: 100, franquiaPct: 0 };
+
+    if (plan.billingType === BillingType.DAILY_FEE || plan.billingType === BillingType.MONTHLY_SUBSCRIPTION) {
+      return { motoristaPct: 100, franquiaPct: 0 };
+    }
+    // COMMISSION / HYBRID — mesmo clamp defensivo de applyCommission().
+    const franquiaPct = Math.min(Math.max(Number(plan.value) || 0, 0), 100);
+    return { motoristaPct: +(100 - franquiaPct).toFixed(4), franquiaPct: +franquiaPct.toFixed(4) };
+  }
+
   // Tela "Assinaturas" do módulo Financeiro precisa listar todas as assinaturas
   // da rede (ou de uma franquia), não apenas por motorista — a entidade
   // DriverSubscription não tem tenantId próprio, então o filtro é feito via

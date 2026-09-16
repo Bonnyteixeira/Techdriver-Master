@@ -63,9 +63,9 @@ const DiariasPage: React.FC = () => {
 
       {stats && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <StatTile icon={<CheckCircle2 size={16} />} label="Total Recebido" value={fmtBRL(stats.totalRecebido)} accent="text-emerald-400" />
-          <StatTile icon={<Clock3 size={16} />} label="Pendente" value={fmtBRL(stats.totalPendenteValor)} sub={`${stats.totalPendenteCount} diária(s)`} accent="text-amber-400" />
-          <StatTile icon={<AlertTriangle size={16} />} label="Atrasadas" value={diarias.filter((d) => d.status === "ATRASADA").length} accent="text-red-400" />
+          <StatTile icon={<CheckCircle2 size={16} />} label="Total Recebido" value={fmtBRL(stats.totalRecebido)} accent="#34D399" />
+          <StatTile icon={<Clock3 size={16} />} label="Pendente" value={fmtBRL(stats.totalPendenteValor)} sub={`${stats.totalPendenteCount} diária(s)`} accent="#FBBF24" />
+          <StatTile icon={<AlertTriangle size={16} />} label="Atrasadas" value={diarias.filter((d) => d.status === "ATRASADA").length} accent="#F87171" />
         </div>
       )}
 

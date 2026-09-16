@@ -59,10 +59,10 @@ const Pix: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<CheckCircle2 size={18} />} label="PIX Recebidos" value={loading ? "—" : recebidos} accent="text-emerald-400" />
-        <StatTile icon={<Clock3 size={18} />} label="PIX Pendentes" value={loading ? "—" : pendentes} accent="text-blue-400" />
-        <StatTile icon={<XCircle size={18} />} label="PIX Cancelados" value={loading ? "—" : cancelados} accent="text-neutral-400" />
-        <StatTile icon={<AlertTriangle size={18} />} label="PIX Falhados" value={loading ? "—" : falhados} accent="text-red-400" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="PIX Recebidos" value={loading ? "—" : recebidos} accent="#34D399" />
+        <StatTile icon={<Clock3 size={18} />} label="PIX Pendentes" value={loading ? "—" : pendentes} accent="#60A5FA" />
+        <StatTile icon={<XCircle size={18} />} label="PIX Cancelados" value={loading ? "—" : cancelados} accent="#A3A3A3" />
+        <StatTile icon={<AlertTriangle size={18} />} label="PIX Falhados" value={loading ? "—" : falhados} accent="#F87171" />
       </div>
 
       <div className="flex items-center gap-2">

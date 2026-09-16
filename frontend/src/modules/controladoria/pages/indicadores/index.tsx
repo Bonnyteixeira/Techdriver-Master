@@ -24,7 +24,7 @@ const Indicadores: React.FC = () => {
   }, [ano, mes, regime, rede.tenantId]);
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ControladoriaPageHeader title="Indicadores" subtitle="Painel executivo — mesmo período e regime da DRE oficial." />
       <ControladoriaTopNav />
       <RedeVisaoBar />
@@ -51,20 +51,20 @@ const Indicadores: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        <StatTile icon={<Percent size={18} />} label="Margem Líquida" value={loading || !ind ? "—" : `${ind.margemLiquida.toFixed(1)}%`} accent="text-amber-400" helpKey="controladoria.margem_liquida" />
-        <StatTile icon={<Percent size={18} />} label="Margem Operacional" value={loading || !ind ? "—" : `${ind.margemOperacional.toFixed(1)}%`} accent="text-amber-400" />
-        <StatTile icon={<PieChart size={18} />} label="EBITDA" value={loading || !ind ? "—" : fmtBRL(ind.ebitda)} accent="text-purple-400" helpKey="controladoria.ebitda" />
-        <StatTile icon={<TrendingUp size={18} />} label="Resultado Operacional" value={loading || !ind ? "—" : fmtBRL(ind.resultadoOperacional)} accent={ind && ind.resultadoOperacional >= 0 ? "text-emerald-400" : "text-red-400"} helpKey="controladoria.resultado_operacional" />
-        <StatTile icon={<Scale size={18} />} label="Ponto de Equilíbrio" value={loading || !ind ? "—" : fmtBRL(ind.pontoEquilibrio)} accent="text-sky-400" />
-        <StatTile icon={<Ticket size={18} />} label="Ticket Médio" value={loading || !ind ? "—" : fmtBRL(ind.ticketMedio)} accent="text-[#3C82FF]" />
-        <StatTile icon={<Users size={18} />} label="Receita por Motorista" value={loading || !ind ? "—" : fmtBRL(ind.receitaPorMotorista)} accent="text-emerald-400" />
-        <StatTile icon={<Landmark size={18} />} label="Receita Líquida" value={loading || !ind ? "—" : fmtBRL(ind.receitaLiquida)} accent="text-purple-400" />
-        <StatTile icon={<Car size={18} />} label="Corridas Finalizadas" value={loading || !ind ? "—" : ind.corridasFinalizadas} accent="text-sky-400" />
-        <StatTile icon={<Users size={18} />} label="Motoristas Ativos" value={loading || !ind ? "—" : ind.motoristasAtivos} accent="text-emerald-400" />
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 xl:grid-cols-4">
+        <StatTile icon={<Percent size={18} />} label="Margem Líquida" value={loading || !ind ? "—" : `${ind.margemLiquida.toFixed(1)}%`} accent="#F59E0B" helpKey="controladoria.margem_liquida" />
+        <StatTile icon={<Percent size={18} />} label="Margem Operacional" value={loading || !ind ? "—" : `${ind.margemOperacional.toFixed(1)}%`} accent="#F59E0B" />
+        <StatTile icon={<PieChart size={18} />} label="EBITDA" value={loading || !ind ? "—" : fmtBRL(ind.ebitda)} accent="#A855F7" helpKey="controladoria.ebitda" />
+        <StatTile icon={<TrendingUp size={18} />} label="Resultado Operacional" value={loading || !ind ? "—" : fmtBRL(ind.resultadoOperacional)} accent={ind && ind.resultadoOperacional >= 0 ? "#22C55E" : "#EF4444"} helpKey="controladoria.resultado_operacional" />
+        <StatTile icon={<Scale size={18} />} label="Ponto de Equilíbrio" value={loading || !ind ? "—" : fmtBRL(ind.pontoEquilibrio)} accent="#38BDF8" />
+        <StatTile icon={<Ticket size={18} />} label="Ticket Médio" value={loading || !ind ? "—" : fmtBRL(ind.ticketMedio)} accent="#3C82FF" />
+        <StatTile icon={<Users size={18} />} label="Receita por Motorista" value={loading || !ind ? "—" : fmtBRL(ind.receitaPorMotorista)} accent="#22C55E" />
+        <StatTile icon={<Landmark size={18} />} label="Receita Líquida" value={loading || !ind ? "—" : fmtBRL(ind.receitaLiquida)} accent="#A855F7" />
+        <StatTile icon={<Car size={18} />} label="Corridas Finalizadas" value={loading || !ind ? "—" : ind.corridasFinalizadas} accent="#38BDF8" />
+        <StatTile icon={<Users size={18} />} label="Motoristas Ativos" value={loading || !ind ? "—" : ind.motoristasAtivos} accent="#22C55E" />
       </div>
 
-      <SectionCard title="Como estes indicadores são calculados">
+      <SectionCard title="Como estes indicadores são calculados" accent="#3C82FF">
         <p className="text-sm text-neutral-400">
           Todos os valores vêm do mesmo motor de agregação da DRE (backend, SQL), no período <b>{MESES[mes]}/{ano}</b> e regime de <b>{regime}</b>.
           Nenhum é recalculado no navegador — Dashboard, DRE, Indicadores e Relatórios mostram exatamente os mesmos números para o mesmo período/regime.

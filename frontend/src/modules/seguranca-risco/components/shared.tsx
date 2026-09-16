@@ -5,6 +5,7 @@ import {
   EtapaIncidente, ETAPAS_INCIDENTE, NivelRisco, StatusFraude, StatusOcorrencia, StatusPanico,
 } from "../../../services/seguranca-risco-mock.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 /* ─── Seletor de franquia-alvo para cadastros (Matriz escolhe; Franquia é fixo) ── */
 
@@ -180,14 +181,6 @@ export function classificarRisco(pontos: number): NivelRisco {
 }
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+// Achado real (Gate Enterprise Gold Definitivo): esta cópia local nunca
+// neutralizava CSV/Formula Injection (só escapava aspas). Substituída pela
+// função raiz única (utils/csv-export.util.ts).

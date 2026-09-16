@@ -1,10 +1,10 @@
 import {
   Controller, Get, Post, Patch, Body, Param, Query,
-  UseGuards, ParseUUIDPipe, ParseIntPipe, BadRequestException,
+  UseGuards, ParseUUIDPipe, ParseIntPipe, ParseEnumPipe, BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, Min, Max, MaxLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, IsBoolean, Min, Max, MaxLength } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { CorridasService, RequestingUser, scopedTenantId, readScopeOrDeny, MinhasFiltros } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
@@ -31,6 +31,16 @@ class AceitarCorridaDto {
   // nunca bloqueia o aceite por isso).
   @ApiPropertyOptional() @IsOptional() @IsNumber() latitude?: number;
   @ApiPropertyOptional() @IsOptional() @IsNumber() longitude?: number;
+  // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+  // `exigirConfirmacaoMotorista`) — obrigatório e precisa ser `true` quando
+  // algum serviço anexado exige; ver CorridasService.aceitar().
+  @ApiPropertyOptional({ description: 'Obrigatório (true) quando algum serviço anexado exige confirmação do motorista' })
+  @IsOptional() confirmarServicos?: boolean;
+}
+
+class AprovarOperacionalDto {
+  @ApiProperty() @IsBoolean() aprovar: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) motivo?: string;
 }
 
 class MensagemRapidaDto {
@@ -140,7 +150,11 @@ export class CorridasController {
     @Query('tenantId') tenantId?: string,
     @Query('passageiroId') passageiroId?: string,
     @Query('motoristaId') motoristaId?: string,
-    @Query('status') status?: CorridaStatus,
+    // Gate adversarial Central Operacional Live (F-03): status inválido
+    // chegava até a query TypeORM contra a coluna enum e virava 500
+    // (QueryFailedError não capturado), nunca SQL injection (bind
+    // parametrizado). ParseEnumPipe valida antes do service — 400 limpo.
+    @Query('status', new ParseEnumPipe(CorridaStatus, { optional: true })) status?: CorridaStatus,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
@@ -477,8 +491,37 @@ export class CorridasController {
     @Body() dto: AceitarCorridaDto,
     @CurrentUser() user: RequestingUser & { sub: string },
   ) {
-    const data = await this.corrService.aceitar(id, dto.motoristaId, dto.veiculoId, dto.latitude, dto.longitude, user);
+    const data = await this.corrService.aceitar(id, dto.motoristaId, dto.veiculoId, dto.latitude, dto.longitude, user, dto.confirmarServicos);
     return { success: true, message: 'Corrida aceita', data };
+  }
+
+  // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+  // `exigirConfirmacaoPassageiro`) — confirmação real do passageiro antes do
+  // embarque; sem ela, CorridasService.iniciar() (Estado 04) bloqueia.
+  @Patch(':id/confirmar-servico-passageiro')
+  @Roles(Role.PASSENGER, Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Passageiro confirma o(s) serviço(s) anexado(s) que exigem confirmação antes do embarque' })
+  async confirmarServicoPassageiro(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.confirmarServicoPassageiro(id, user);
+    return { success: true, message: 'Serviço confirmado', data };
+  }
+
+  // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+  // `exigirAprovacaoOperacional`) — workflow real PENDENTE→APROVADA/REJEITADA
+  // antes do despacho automático rodar.
+  @Patch(':id/aprovacao-operacional')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Aprova ou rejeita a corrida pendente de aprovação operacional (algum serviço anexado exige)' })
+  async aprovacaoOperacional(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AprovarOperacionalDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.aprovarOperacional(id, dto.aprovar, dto.motivo, user);
+    return { success: true, message: dto.aprovar ? 'Corrida aprovada — despacho liberado' : 'Corrida rejeitada', data };
   }
 
   // Card 02 — Mensagem Rápida (unidirecional, ver CreateCorridaMensagens).

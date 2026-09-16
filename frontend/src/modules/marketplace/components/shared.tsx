@@ -5,6 +5,7 @@ import { StatusItem, StatusPedido } from "../../../services/marketplace-mock.ser
 import { PartnerStatus } from "../../../services/marketplace-partners.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import GlobalHelp from "../../../components/help/GlobalHelp";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -149,14 +150,6 @@ export const StatusPedidoBadge: React.FC<{ status: StatusPedido }> = ({ status }
 );
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+// Achado real (Gate Enterprise Gold Definitivo): esta cópia local nunca
+// neutralizava CSV/Formula Injection (só escapava aspas). Substituída pela
+// função raiz única (utils/csv-export.util.ts).

@@ -11,11 +11,12 @@ import { DriverServiceOption } from '../motoristas/entities/driver-service-optio
 import { DriverDocument } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
 import { Veiculo } from '../veiculos/entities/veiculo.entity';
+import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { TrackingModule } from '../tracking/tracking.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([DispatchSettings, DispatchCategoryRule, DispatchModel, Motorista, Veiculo, DriverServiceOption, DriverDocumentType, DriverDocument]),
+    TypeOrmModule.forFeature([DispatchSettings, DispatchCategoryRule, DispatchModel, Motorista, Veiculo, DriverServiceOption, DriverDocumentType, DriverDocument, CustomService]),
     ServiceCategoriesModule,
     TrackingModule,
   ],

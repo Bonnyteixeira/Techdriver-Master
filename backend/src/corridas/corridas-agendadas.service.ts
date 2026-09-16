@@ -13,6 +13,8 @@ import { TenantsService } from '../tenants/tenants.service';
 import { TenantStatus } from '../tenants/entities/tenant.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { CustomService } from '../custom-services/entities/custom-service.entity';
+import { servicoBloqueiaAgendamento } from '../custom-services/custom-service-operational-rules';
 
 export interface CorridaAgendadaView extends CorridaAgendada {
   passageiroNome: string;
@@ -53,6 +55,8 @@ export class CorridasAgendadasService {
   constructor(
     @InjectRepository(CorridaAgendada)
     private readonly repo: Repository<CorridaAgendada>,
+    @InjectRepository(CustomService)
+    private readonly customServicesRepo: Repository<CustomService>,
     private readonly corridasService: CorridasService,
     private readonly passageirosService: PassageirosService,
     private readonly motoristasService: MotoristasService,
@@ -136,6 +140,20 @@ export class CorridasAgendadasService {
       dto.tenantId, dto.passageiroId, dto.motoristaId, requester,
     );
 
+    // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+    // `permitirAgendamento`) — o toggle vira um bloqueio real aqui: um
+    // serviço com `permitirAgendamento=false` nunca chega a ser anexado a um
+    // agendamento, não só "avisa" na tela. Mesmo cuidado de tenant do
+    // achado A — um serviceOptionId de outro tenant nunca é resolvido.
+    const servicoIds = (dto.serviceOptionIds ?? []).filter((s): s is string => !!s);
+    const servicos = servicoIds.length
+      ? await this.customServicesRepo.find({ where: { id: In(servicoIds), tenantId } })
+      : [];
+    const bloqueado = servicos.find((s) => servicoBloqueiaAgendamento(s));
+    if (bloqueado) {
+      throw new BadRequestException(`O serviço "${bloqueado.nome}" não permite agendamento.`);
+    }
+
     const agendada = await this.repo.save(this.repo.create({
       tenantId,
       passageiroId: dto.passageiroId,
@@ -145,6 +163,9 @@ export class CorridasAgendadasService {
       origem: dto.origem,
       destino: dto.destino,
       categoria: dto.categoria ?? null,
+      serviceOptionIds: servicos.map((s) => s.id),
+      observacao: dto.observacao ?? null,
+      anexos: dto.anexos ?? null,
     }));
 
     void this.auditLogsService.log({
@@ -266,6 +287,9 @@ export class CorridasAgendadasService {
         origemEndereco: agendada.origem,
         destinoEndereco: agendada.destino,
         pagamentoMetodo: PagamentoMetodo.DINHEIRO,
+        serviceOptionIds: agendada.serviceOptionIds ?? undefined,
+        observacaoPassageiro: agendada.observacao ?? undefined,
+        anexos: agendada.anexos ?? undefined,
       });
       await this.repo.update(agendada.id, { corridaId: corrida.id });
     } catch (err) {

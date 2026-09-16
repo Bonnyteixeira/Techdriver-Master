@@ -49,7 +49,7 @@ const Configuracoes: React.FC = () => {
 
   if (!config) {
     return (
-      <div className="space-y-4 p-6 text-white">
+      <div className="space-y-6 p-6 text-white">
         <ContabPageHeader title="Configurações" />
         <ContabTopNav />
         <p className="py-10 text-center text-neutral-500">Carregando...</p>
@@ -58,12 +58,12 @@ const Configuracoes: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader title="Configurações" subtitle="Políticas de segurança, notificações e integrações do módulo." />
       <ContabTopNav />
 
-      <div className="grid gap-4 xl:grid-cols-3">
-        <SectionCard title="Segurança">
+      <div className="grid gap-5 xl:grid-cols-3">
+        <SectionCard title="Segurança" accent="#EF4444">
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Forçar Troca de Senha" descricao="Exige nova senha no primeiro login.">
               <Toggle ativo={config.forcarTrocaSenhaPrimeiroAcesso} onChange={(v) => set("forcarTrocaSenhaPrimeiroAcesso", v)} />
@@ -77,7 +77,7 @@ const Configuracoes: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Notificações">
+        <SectionCard title="Notificações" accent="#3C82FF">
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Enviar Credenciais" descricao="Envia login e senha temporária ao criar acesso.">
               <Toggle ativo={config.enviarCredenciaisPorEmail} onChange={(v) => set("enviarCredenciaisPorEmail", v)} />
@@ -91,7 +91,7 @@ const Configuracoes: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Integrações" description="Estrutura preparada para o futuro — ainda não implementadas.">
+        <SectionCard title="Integrações" description="Estrutura preparada para o futuro — ainda não implementadas." accent="#A855F7">
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Receita Federal" descricao="Envio automático de declarações.">
               <div className="flex items-center gap-2"><Clock size={13} className="text-neutral-600" /> <Toggle ativo={config.integracaoReceitaFederal} onChange={() => {}} disabled /></div>

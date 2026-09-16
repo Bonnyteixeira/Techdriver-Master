@@ -644,6 +644,37 @@ export class WalletsService {
     });
   }
 
+  // Missão Enterprise Gold (Serviços Personalizados, achado C2 — Regras
+  // Operacionais, `aplicarMulta`) — débito real de multa de cancelamento.
+  // Best-effort por natureza (chamado fire-and-forget de
+  // CorridasService.cancelar(), mesmo padrão de reverterPagamento — uma
+  // falha de cobrança nunca desfaz o cancelamento já persistido): debita o
+  // que houver de saldo disponível, nunca deixa a carteira negativa: se o
+  // saldo for insuficiente, cobra o que existe e registra a diferença como
+  // não cobrada (auditável), em vez de lançar exceção que reverteria uma
+  // transação que já não está mais em curso.
+  async debitarSaldoInterno(ownerId: string, amount: number, motivo: string, tenantId: string): Promise<number> {
+    if (!(amount > 0)) return 0;
+    return this.walletRepo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const wallet = await walletRepo.findOne({ where: { ownerId }, lock: { mode: 'pessimistic_write' } });
+      if (!wallet || wallet.tenantId !== tenantId) return 0;
+      const cobrado = Math.min(amount, Number(wallet.balance));
+      if (cobrado <= 0) return 0;
+      const balanceAfter = +(Number(wallet.balance) - cobrado).toFixed(2);
+      await walletRepo.update(wallet.id, { balance: balanceAfter });
+      await manager.getRepository(WalletTransaction).save(manager.getRepository(WalletTransaction).create({
+        walletId: wallet.id, tenantId, type: TransactionType.DEBITO, amount: cobrado, balanceAfter,
+        description: motivo, status: TransactionStatus.CONCLUIDO,
+      }));
+      void this.auditLogsService.log({
+        tenantId, userId: ownerId, action: 'WALLET_MULTA_CANCELAMENTO', resource: 'wallets',
+        resourceId: wallet.id, metadata: { solicitado: amount, cobrado, motivo },
+      });
+      return cobrado;
+    });
+  }
+
   // Menu do Motorista — Carteira. Resolve o motorista a partir do JWT (nunca
   // confia em ownerId/walletId vindo do cliente) e reaproveita
   // resumoCarteiraMotorista()/getTransactions() já existentes — mesmo padrão

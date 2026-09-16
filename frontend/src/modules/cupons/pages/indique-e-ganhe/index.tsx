@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Gift, Plus, Trash2 } from "lucide-react";
+import { Copy, Gift, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import NumberInput from "../../../../components/ui/number-input";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -8,9 +8,68 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { Switch } from "../../../../components/ui/switch";
 import {
   IndiqueGanhe, indiqueGanheService, RECOMPENSAS_INDICACAO, RecompensaIndicacao, REGRAS_INDICACAO, RegraIndicacao,
-  TIPOS_INDICACAO, TipoIndicacao,
+  referralsFranquiaService, ResumoFranquia, TIPOS_INDICACAO, TipoIndicacao,
 } from "../../../../services/marketing-mock.service";
-import { MarketingPageHeader, MarketingTopNav, SectionCard, TenantSelectField } from "../../components/shared";
+import { MarketingPageHeader, MarketingTopNav, SectionCard, StatTile, TenantSelectField } from "../../components/shared";
+
+// Certificação Final de Evidências — Item 6 (Franquia→Franquia precisa de
+// UI?): sim — sem isto, o motor/API (já reais e testados) eram inacessíveis
+// pra qualquer franquia de verdade, só um engenheiro chamando a API direto
+// conseguia ver o próprio código de indicação. Card de autoatendimento:
+// código real, indicações e ganho — reaproveita GET /referrals/franquias/resumo.
+const CardIndiqueGanheFranquia: React.FC<{ tenantId: string }> = ({ tenantId }) => {
+  const [resumo, setResumo] = useState<ResumoFranquia | null>(null);
+  const [copiado, setCopiado] = useState(false);
+
+  useEffect(() => {
+    setResumo(null);
+    referralsFranquiaService.getResumo(tenantId).then(setResumo).catch(() => setResumo(null));
+  }, [tenantId]);
+
+  if (!resumo) return null;
+
+  const copiarCodigo = () => {
+    void navigator.clipboard.writeText(resumo.codigo).then(() => {
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2000);
+    });
+  };
+
+  return (
+    <SectionCard title="Meu Código — Indique uma Franquia" description="Compartilhe com outra franquia no cadastro dela (Matriz > Nova Franquia) e ganhe quando ela for homologada.">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2.5">
+          <span className="font-mono text-lg font-bold tracking-[0.2em] text-white">{resumo.codigo}</span>
+          <button onClick={copiarCodigo} title="Copiar código" className="rounded-md border border-neutral-700 bg-neutral-800 p-1.5 text-neutral-300 transition hover:border-blue-500 hover:text-white">
+            <Copy size={14} />
+          </button>
+          {copiado && <span className="text-xs text-emerald-400">Copiado!</span>}
+        </div>
+        <StatTile icon={<Gift size={16} />} label="Indicações" value={resumo.totalIndicacoes} />
+        <StatTile icon={<Gift size={16} />} label="Bonificadas" value={resumo.bonificadas} accent="text-emerald-400" />
+        <StatTile icon={<Gift size={16} />} label="Ganho Total" value={resumo.ganhoTotal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} accent="text-emerald-400" />
+      </div>
+      {resumo.indicacoes.length > 0 && (
+        <div className="mt-4 overflow-x-auto rounded-lg border border-neutral-800">
+          <table className="min-w-full text-left text-sm">
+            <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
+              <tr><th className="px-4 py-2.5">Franquia Indicada</th><th className="px-4 py-2.5">Status</th><th className="px-4 py-2.5">Valor</th></tr>
+            </thead>
+            <tbody>
+              {resumo.indicacoes.map((i) => (
+                <tr key={i.id} className="border-b border-neutral-800">
+                  <td className="px-4 py-2.5 text-white">{i.franquiaNome}</td>
+                  <td className="px-4 py-2.5 text-neutral-300">{i.status === "BONIFICADO" ? "Bonificada" : i.status === "REJEITADO" ? "Rejeitada" : "Aguardando homologação"}</td>
+                  <td className="px-4 py-2.5 text-neutral-300">{i.valor != null ? Number(i.valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </SectionCard>
+  );
+};
 
 const FORM_VAZIO = {
   tenantId: "", nome: "", tipo: "PASSAGEIRO_PASSAGEIRO" as TipoIndicacao, recompensaTipo: "CUPOM" as RecompensaIndicacao,
@@ -60,6 +119,8 @@ const IndiqueGanhePage: React.FC = () => {
       />
       <MarketingTopNav />
       <RedeVisaoBar />
+
+      {rede.tenantId && <CardIndiqueGanheFranquia tenantId={rede.tenantId} />}
 
       <SectionCard title="Programas de Indicação" description={`${programas.length} programa(s) cadastrado(s).`}>
         {loading ? (

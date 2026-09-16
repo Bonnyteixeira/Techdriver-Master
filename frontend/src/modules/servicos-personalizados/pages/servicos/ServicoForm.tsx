@@ -20,7 +20,7 @@ const DISPONIBILIDADE: { value: DisponibilidadeAlvo; label: string }[] = [
   { value: "AMBOS", label: "Ambos" },
 ];
 
-const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500";
+const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500";
 const labelCls = "mb-1 block text-xs uppercase tracking-[0.15em] text-neutral-400";
 
 const ServicoFormPage: React.FC = () => {

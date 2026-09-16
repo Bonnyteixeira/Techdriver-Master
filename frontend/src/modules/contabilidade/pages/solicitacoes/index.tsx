@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Inbox, Clock, CheckCircle2, Archive } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDateTime } from "../../../../lib/utils";
-import { ContabPageHeader, ContabTopNav } from "../../components/shared";
+import { ContabPageHeader, ContabTopNav, StatTile } from "../../components/shared";
 import { solicitacoesContabeisService, SolicitacaoContabil } from "../../../../services/contabilidade-mock.service";
 
 // GATE 7.3 (R-5) — tela da FRANQUIA para responder às solicitações abertas pelo
@@ -37,11 +38,22 @@ const Solicitacoes: React.FC = () => {
     carregar();
   };
 
+  const emAberto = lista.filter((s) => ["OPEN", "IN_PROGRESS", "WAITING_FRANCHISE"].includes(s.status)).length;
+  const respondidas = lista.filter((s) => s.status === "ANSWERED").length;
+  const concluidas = lista.filter((s) => ["COMPLETED", "CANCELLED"].includes(s.status)).length;
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader title="Solicitações" subtitle="Pedidos de documentos e informações abertos pelos escritórios de contabilidade que atendem esta franquia." />
       <ContabTopNav />
       <RedeVisaoBar />
+
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<Inbox size={18} />} label="Total de Solicitações" value={loading ? "—" : lista.length} accent="#3C82FF" />
+        <StatTile icon={<Clock size={18} />} label="Em Aberto" value={loading ? "—" : emAberto} accent="#F59E0B" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Respondidas" value={loading ? "—" : respondidas} accent="#22C55E" />
+        <StatTile icon={<Archive size={18} />} label="Concluídas" value={loading ? "—" : concluidas} accent="#A3A3A3" />
+      </div>
 
       {loading ? (
         <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-8 text-center text-sm text-neutral-500">Carregando…</div>

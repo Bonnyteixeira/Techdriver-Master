@@ -17,13 +17,26 @@ export interface RideServiceCategoryDto {
   maxWeightKg: number | null;
 }
 
+// Missão Enterprise Gold Final (achado M) — `config.regras` já era enviado
+// pelo backend (getAvailableServices devolve a entidade completa), só não
+// era lido no app. Espelha RegrasConfig em
+// backend/src/custom-services/custom-service-operational-rules.ts.
+export interface CustomServiceRegrasDto {
+  solicitarObservacao?: boolean;
+  solicitarUpload?: boolean;
+  exigirConfirmacaoMotorista?: boolean;
+  exigirConfirmacaoPassageiro?: boolean;
+  exigirAprovacaoOperacional?: boolean;
+  permitirAgendamento?: boolean;
+}
+
 export interface CustomServiceOptionDto {
   id: string;
   nome: string;
   descricao: string | null;
   icone: string;
   cor: string;
-  config: { precificacao?: { tipo?: string; valor?: number } };
+  config: { precificacao?: { tipo?: string; valor?: number }; regras?: CustomServiceRegrasDto };
 }
 
 export interface PlaceSuggestionDto {

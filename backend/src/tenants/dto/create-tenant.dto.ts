@@ -182,4 +182,14 @@ export class CreateTenantDto {
   @MaxLength(2048)
   @Matches(SAFE_ASSET_URL, { message: 'splashUrl deve ser uma URL http(s), data:image ou caminho relativo válido' })
   splashUrl?: string;
+
+  // Indique e Ganhe — Franquia→Franquia: código de outra franquia que indicou
+  // esta. Campo transiente (não é coluna de `tenants`) — TenantsService.create()
+  // resolve o indicador a partir dele e só grava referredByTenantId (nunca o
+  // texto do código em si).
+  @ApiPropertyOptional({ example: 'MATRIZSP01', description: 'Código de indicação de outra franquia (Indique e Ganhe)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  codigoIndicacao?: string;
 }

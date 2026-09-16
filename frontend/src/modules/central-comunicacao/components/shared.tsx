@@ -1,6 +1,7 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -127,27 +128,5 @@ export function labelCargo(role?: string): string {
 }
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
-// Auditoria Central de Comunicação (2026-09) — achado CRÍTICO (mesma classe
-// já corrigida na Central de Atendimento): nomes de conversa/autor/ação vêm
-// de dado controlado por usuário (nome de grupo, nome de contato) e iam pro
-// CSV sem neutralizar =+-@ — um valor começando com um desses abre como
-// fórmula ativa (vetor DDE clássico) quando outro admin abre o export no
-// Excel. O escape de aspas do CSV não neutraliza isso — é uma camada
-// diferente. Prefixo de aspa simples (padrão OWASP) só quando necessário.
-const GATILHO_FORMULA = new Set(["=", "+", "-", "@", "\t", "\r"]);
-function celulaSegura(valor: string | number): string {
-  const bruto = String(valor);
-  const segura = GATILHO_FORMULA.has(bruto[0]) ? `'${bruto}` : bruto;
-  return segura.replace(/"/g, '""');
-}
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${celulaSegura(cell)}"`).join(";")).join("\n");
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+// exportarCsv agora vem de utils/csv-export.util.ts (Gate Enterprise Gold
+// Definitivo — correção da causa raiz, era duplicada em 15 módulos).

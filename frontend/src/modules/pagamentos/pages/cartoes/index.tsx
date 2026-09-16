@@ -53,10 +53,10 @@ const Cartoes: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<CreditCard size={18} />} label="Crédito" value={loading ? "—" : credito} accent="text-[#3C82FF]" />
-        <StatTile icon={<Landmark size={18} />} label="Débito" value={loading ? "—" : debito} accent="text-purple-400" />
-        <StatTile icon={<CheckCircle2 size={18} />} label="Aprovados" value={loading ? "—" : aprovados} accent="text-emerald-400" />
-        <StatTile icon={<XCircle size={18} />} label="Recusados" value={loading ? "—" : recusados} accent="text-red-400" />
+        <StatTile icon={<CreditCard size={18} />} label="Crédito" value={loading ? "—" : credito} accent="#3C82FF" />
+        <StatTile icon={<Landmark size={18} />} label="Débito" value={loading ? "—" : debito} accent="#C084FC" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Aprovados" value={loading ? "—" : aprovados} accent="#34D399" />
+        <StatTile icon={<XCircle size={18} />} label="Recusados" value={loading ? "—" : recusados} accent="#F87171" />
       </div>
 
       <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">

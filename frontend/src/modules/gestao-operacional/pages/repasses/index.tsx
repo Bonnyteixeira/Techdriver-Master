@@ -66,7 +66,7 @@ const RepassesPage: React.FC = () => {
       <GestaoOperacionalTopNav />
       <RedeVisaoBar />
 
-      <SectionCard title="Nova Regra de Repasse" description="Categoria/cidade em branco vale pra todos.">
+      <SectionCard title="Nova Regra de Repasse" description="Categoria/cidade em branco vale pra todos." accent="#0055FF">
         <div className="grid gap-3.5 sm:grid-cols-3">
           <CategoriaEscopoSelect value={categoria} onChange={setCategoria} categorias={categorias} carregando={catLoading} />
           <Input label="Cidade (opcional)" value={cidade} onChange={(e) => setCidade(e.target.value)} placeholder="Ex.: São Paulo" />
@@ -85,7 +85,7 @@ const RepassesPage: React.FC = () => {
         <button onClick={() => void salvar()} disabled={salvando} className="mt-4 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar Regra"}</button>
       </SectionCard>
 
-      <SectionCard title="Regras Configuradas">
+      <SectionCard title="Regras Configuradas" accent="#FBBF24">
         <div className="overflow-x-auto rounded-xl border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="bg-neutral-900 text-xs uppercase tracking-[0.1em] text-neutral-500">
@@ -110,7 +110,7 @@ const RepassesPage: React.FC = () => {
         </div>
       </SectionCard>
 
-      <SectionCard title="Histórico de Repasses" description="Últimas comissões creditadas aos motoristas">
+      <SectionCard title="Histórico de Repasses" description="Últimas comissões creditadas aos motoristas" accent="#34D399">
         <div className="space-y-1.5">
           {historico.length === 0 ? (
             <p className="py-6 text-center text-sm text-neutral-500">Nenhum repasse registrado ainda.</p>

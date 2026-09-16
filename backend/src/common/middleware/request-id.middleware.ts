@@ -1,6 +1,7 @@
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { NextFunction, Request, Response } from 'express';
+import { runWithRequestId } from '../observability/request-context';
 
 // Gate 10.5 (G105-05) — correlação de requisição. Antes, logs estruturados,
 // métricas e o exception filter registravam método/rota/latência mas NENHUM id
@@ -17,6 +18,9 @@ export class RequestIdMiddleware implements NestMiddleware {
     const candidate = Array.isArray(incoming) ? incoming[0] : incoming;
     req.id = candidate && RE_ID.test(candidate) ? candidate : randomUUID();
     res.setHeader('x-request-id', req.id);
-    next();
+    // Certificação Final de Evidências (Item 7): propaga o id pro
+    // AsyncLocalStorage — StructuredLogger passa a incluí-lo em QUALQUER log
+    // estruturado emitido durante este request, não só nas exceções.
+    runWithRequestId(req.id, next);
   }
 }

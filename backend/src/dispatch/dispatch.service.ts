@@ -12,6 +12,8 @@ import { DriverServiceOption } from '../motoristas/entities/driver-service-optio
 import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
 import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
+import { CustomService } from '../custom-services/entities/custom-service.entity';
+import { motoristaAtendeElegibilidade, servicoBloqueiaDespachoIncompativel } from '../custom-services/custom-service-eligibility';
 import { TrackingService } from '../tracking/tracking.service';
 import { haversineKm } from '../common/utils/haversine.util';
 import { MetricsService } from '../observability/metrics.service';
@@ -181,6 +183,7 @@ export class DispatchService {
     @InjectRepository(DriverServiceOption) private readonly driverServiceOptionRepo: Repository<DriverServiceOption>,
     @InjectRepository(DriverDocumentType) private readonly driverDocumentTypeRepo: Repository<DriverDocumentType>,
     @InjectRepository(DriverDocument) private readonly driverDocumentRepo: Repository<DriverDocument>,
+    @InjectRepository(CustomService) private readonly customServiceRepo: Repository<CustomService>,
     private readonly auditLogsService: AuditLogsService,
     private readonly trackingService: TrackingService,
     private readonly metricsService: MetricsService,
@@ -385,12 +388,26 @@ export class DispatchService {
       : [[], []];
     const categoriasPorMotorista = new Map<string, Set<string>>();
     const veiculoAtivoPorMotorista = new Set<string>();
+    const veiculoPorMotorista = new Map<string, Veiculo>();
     for (const v of veiculosAtivos) {
       veiculoAtivoPorMotorista.add(v.motoristaId);
+      if (!veiculoPorMotorista.has(v.motoristaId)) veiculoPorMotorista.set(v.motoristaId, v);
       if (!v.serviceCategoryId) continue;
       if (!categoriasPorMotorista.has(v.motoristaId)) categoriasPorMotorista.set(v.motoristaId, new Set());
       categoriasPorMotorista.get(v.motoristaId)!.add(v.serviceCategoryId);
     }
+
+    // Gate Final (Achado C) — Elegibilidade real dos Serviços Personalizados
+    // solicitados nesta corrida. `tenantId` no `find()` é defesa em
+    // profundidade (mesmo raciocínio do Achado A do motor de tarifa): um id
+    // de serviço de outro tenant nunca deveria influenciar quem é convocado
+    // aqui. Só os serviços com "Bloquear Despacho Incompatível" (Regras
+    // Operacionais) realmente ligado viram filtro obrigatório — ver
+    // `servicoBloqueiaDespachoIncompativel`.
+    const servicosSolicitados = params.serviceOptionIds?.length
+      ? (await this.customServiceRepo.find({ where: { id: In(params.serviceOptionIds), tenantId: params.tenantId } }))
+        .filter((s) => servicoBloqueiaDespachoIncompativel(s))
+      : [];
     const servicosPorMotorista = new Map<string, Set<string>>();
     for (const s of servicosVinculados) {
       if (!servicosPorMotorista.has(s.driverId)) servicosPorMotorista.set(s.driverId, new Set());
@@ -426,8 +443,12 @@ export class DispatchService {
     const permiteSemFoto = excecoes.permiteCorridaSemFotoAprovada === true;
     const agora = new Date();
 
+    // Achado C — `documentacaoObrigatoria` de um Serviço Personalizado vale
+    // mesmo com a exceção operacional geral `exigeDocumentacaoValida`
+    // desligada pro tenant: é um requisito do SERVIÇO, não do tenant.
+    const exigeDocsPorServico = servicosSolicitados.some((s) => (s.config as any)?.compatibilidade?.documentacaoObrigatoria === true);
     const comDocumentoVencido = new Set<string>();
-    if (exigeDocumentacaoValida && candidatosIds.length > 0) {
+    if ((exigeDocumentacaoValida || exigeDocsPorServico) && candidatosIds.length > 0) {
       const tiposComVencimento = await this.driverDocumentTypeRepo.find({
         where: { tenantId: params.tenantId, ativo: true, obrigatorio: true, controlarVencimento: true },
       });
@@ -449,6 +470,9 @@ export class DispatchService {
       .filter((m) => permiteSemFoto || !!m.profilePhotoUrl)
       .filter((m) => matchDriverCategories(categoriasPorMotorista.get(m.id) ?? new Set(), params.categoriaId))
       .filter((m) => matchDriverServices(servicosPorMotorista.get(m.id) ?? new Set(), params.serviceOptionIds))
+      .filter((m) => servicosSolicitados.every((s) =>
+        motoristaAtendeElegibilidade(s, m, veiculoPorMotorista.get(m.id) ?? null, comDocumentoVencido.has(m.id), agora),
+      ))
       .map((m) => {
         const pos = posicaoPorMotorista.get(m.id);
         const distanciaKm = pos

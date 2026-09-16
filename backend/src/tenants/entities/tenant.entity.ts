@@ -35,6 +35,14 @@ export class Tenant {
   @Column({ type: 'enum', enum: TenantStatus, default: TenantStatus.PENDENTE })
   status: TenantStatus;
 
+  // Indique e Ganhe — Franquia→Franquia (ver backend/src/referrals). Mesmo
+  // padrão de Motorista.referralCode/Passageiro.referralCode.
+  @Column({ name: 'referral_code', nullable: true })
+  referralCode: string | null;
+
+  @Column({ name: 'referred_by_tenant_id', nullable: true })
+  referredByTenantId: string | null;
+
   @Column({ nullable: true })
   document: string;
 

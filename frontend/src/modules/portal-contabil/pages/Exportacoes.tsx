@@ -60,7 +60,7 @@ const Exportacoes: React.FC = () => {
     <>
       <PageTitle title="Exportações" subtitle={`${atual?.nome ?? ""} — extrações auditadas e idempotentes. Requisições idênticas retornam o mesmo arquivo.`} />
       {podeCriar && (
-        <Card className="mb-4">
+        <Card className="mb-4" accent="#3C82FF">
           <div className="flex flex-wrap items-center gap-2">
             <select value={modulo} onChange={(e) => setModulo(e.target.value)} className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-sm text-white">
               {MODULOS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
@@ -78,7 +78,7 @@ const Exportacoes: React.FC = () => {
       {loading && <Loading />}
       {erro && <ErrorBox>{erro}</ErrorBox>}
       {!loading && !erro && (lista.length === 0 ? <Empty>Nenhuma exportação.</Empty> : (
-        <Card className="overflow-x-auto p-0">
+        <Card className="overflow-x-auto p-0" accent="#22C55E">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-neutral-800 text-left text-xs uppercase text-neutral-500">
               <th className="p-3">Módulo</th><th className="p-3">Formato</th><th className="p-3">Linhas</th><th className="p-3">Hash</th><th className="p-3">Status</th><th className="p-3">Criada</th><th className="p-3"></th>

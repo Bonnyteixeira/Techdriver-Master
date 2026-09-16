@@ -73,10 +73,10 @@ const Conciliacao: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<CheckCircle2 size={18} />} label="Transações Conciliadas" value={loading ? "—" : conciliadas} accent="text-emerald-400" />
-        <StatTile icon={<Clock3 size={18} />} label="Pendentes" value={loading ? "—" : pendentesForaAmostra} accent="text-neutral-400" />
-        <StatTile icon={<AlertTriangle size={18} />} label="Divergências" value={loading ? "—" : divergencias} accent="text-amber-400" />
-        <StatTile icon={<XCircle size={18} />} label="Falhas" value={loading ? "—" : falhas} accent="text-red-400" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Transações Conciliadas" value={loading ? "—" : conciliadas} accent="#34D399" />
+        <StatTile icon={<Clock3 size={18} />} label="Pendentes" value={loading ? "—" : pendentesForaAmostra} accent="#A3A3A3" />
+        <StatTile icon={<AlertTriangle size={18} />} label="Divergências" value={loading ? "—" : divergencias} accent="#FBBF24" />
+        <StatTile icon={<XCircle size={18} />} label="Falhas" value={loading ? "—" : falhas} accent="#F87171" />
       </div>
 
       <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">

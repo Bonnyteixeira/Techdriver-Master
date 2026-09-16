@@ -227,6 +227,57 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
     });
   });
 
+  // Missão Enterprise Gold (Serviços Personalizados, achado C2 — Regras
+  // Operacionais, aplicarMulta) — débito real de multa de cancelamento.
+  describe('debitarSaldoInterno (Missão Enterprise Gold — multa de cancelamento)', () => {
+    it('debita o valor pedido quando há saldo suficiente e registra a transação DEBITO', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(100, WalletOwnerType.PASSENGER));
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation(async (v: any) => ({ id: 'tx-multa', ...v }));
+
+      const cobrado = await service.debitarSaldoInterno('driver-1', 30, 'Multa de cancelamento — corrida x', 'tenant-A');
+
+      expect(cobrado).toBe(30);
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 70 });
+      // Bug real achado ao vivo (Missão Enterprise Gold, verificação HTTP contra
+      // Postgres real): a 1ª versão desta função não gravava `balanceAfter`,
+      // uma coluna NOT NULL — passava no mock (que não valida constraints de
+      // banco) e só quebrava em runtime real, com "null value in column
+      // balance_after violates not-null constraint". Corrigido e travado aqui.
+      expect(mockTxRepo.save).toHaveBeenCalledWith(expect.objectContaining({ type: TransactionType.DEBITO, amount: 30, balanceAfter: 70 }));
+    });
+
+    it('nunca deixa a carteira negativa — cobra só o que existe quando o saldo é insuficiente', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(10, WalletOwnerType.PASSENGER));
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation(async (v: any) => ({ id: 'tx-multa', ...v }));
+
+      const cobrado = await service.debitarSaldoInterno('driver-1', 30, 'Multa de cancelamento — corrida x', 'tenant-A');
+
+      expect(cobrado).toBe(10);
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 0 });
+      expect(mockTxRepo.save).toHaveBeenCalledWith(expect.objectContaining({ balanceAfter: 0 }));
+    });
+
+    it('nunca lança exceção quando não há carteira ou saldo é zero — retorna 0 (best-effort)', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(null);
+      await expect(service.debitarSaldoInterno('driver-1', 30, 'x', 'tenant-A')).resolves.toBe(0);
+      expect(mockWalletRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('recusa carteira de outro tenant — nunca debita cross-tenant', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(100, WalletOwnerType.PASSENGER));
+      const cobrado = await service.debitarSaldoInterno('driver-1', 30, 'x', 'tenant-OUTRO');
+      expect(cobrado).toBe(0);
+      expect(mockWalletRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('valor <= 0 é no-op', async () => {
+      await expect(service.debitarSaldoInterno('driver-1', 0, 'x', 'tenant-A')).resolves.toBe(0);
+      expect(mockWalletRepo.findOne).not.toHaveBeenCalled();
+    });
+  });
+
   describe('resumoCarteiraMotorista (Gestão Operacional)', () => {
     it('agrega total recebido, total sacado e data do último saque', async () => {
       mockWalletRepo.findOne.mockResolvedValue(makeWallet(300));

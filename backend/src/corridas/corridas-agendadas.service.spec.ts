@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
 import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CorridaAgendada, StatusAgendamento } from './entities/corrida-agendada.entity';
+import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { CorridasService } from './corridas.service';
 import { PagamentoMetodo } from './entities/corrida.entity';
 import { PassageirosService } from '../passageiros/passageiros.service';
@@ -20,6 +21,11 @@ const mockRepo = {
   find: jest.fn(), findOne: jest.fn(), create: jest.fn(), save: jest.fn(), update: jest.fn(),
   createQueryBuilder: jest.fn().mockReturnValue(qbMock),
 };
+// Missão Enterprise Gold (achado C2 — permitirAgendamento) — por padrão
+// nenhum serviceOptionId é enviado nos testes pré-existentes, então este
+// mock nunca é consultado por eles; só os novos testes de permitirAgendamento
+// o configuram.
+const mockCustomServicesRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockCorridasService = { create: jest.fn() };
 const mockPassageirosService = { findOne: jest.fn() };
 const mockMotoristasService = { findOne: jest.fn() };
@@ -37,6 +43,7 @@ describe('CorridasAgendadasService', () => {
       providers: [
         CorridasAgendadasService,
         { provide: getRepositoryToken(CorridaAgendada), useValue: mockRepo },
+        { provide: getRepositoryToken(CustomService), useValue: mockCustomServicesRepo },
         { provide: CorridasService, useValue: mockCorridasService },
         { provide: PassageirosService, useValue: mockPassageirosService },
         { provide: MotoristasService, useValue: mockMotoristasService },
@@ -47,6 +54,7 @@ describe('CorridasAgendadasService', () => {
 
     service = module.get(CorridasAgendadasService);
     jest.clearAllMocks();
+    mockCustomServicesRepo.find.mockResolvedValue([]);
     mockRepo.createQueryBuilder.mockReturnValue(qbMock);
     Object.values(qbMock).forEach((fn: any) => { if (typeof fn === 'function') fn.mockReturnValue(qbMock); });
     // defaults "felizes"
@@ -91,6 +99,26 @@ describe('CorridasAgendadasService', () => {
     const dto = { tenantId: 't2', passageiroId: 'p1', data: '2026-01-01', hora: '08:00', origem: 'A', destino: 'B' } as any;
     await service.create(dto, MASTER as any);
     expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 't2' }));
+  });
+
+  // Missão Enterprise Gold (achado C2 — Regras Operacionais, permitirAgendamento)
+  it('create() — rejeita anexar um serviço com permitirAgendamento=false', async () => {
+    mockCustomServicesRepo.find.mockResolvedValue([{ id: 'srv-1', nome: 'Exclusivo', config: { regras: { permitirAgendamento: false } } }]);
+    const dto = { tenantId: 't1', passageiroId: 'p1', data: '2026-01-01', hora: '08:00', origem: 'A', destino: 'B', serviceOptionIds: ['srv-1'] } as any;
+    await expect(service.create(dto, TA_A as any)).rejects.toBeInstanceOf(BadRequestException);
+    expect(mockRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('create() — aceita e persiste serviceOptionIds/observacao/anexos quando permitirAgendamento não está desligado', async () => {
+    mockCustomServicesRepo.find.mockResolvedValue([{ id: 'srv-1', nome: 'Pet', config: { regras: {} } }]);
+    const dto = {
+      tenantId: 't1', passageiroId: 'p1', data: '2026-01-01', hora: '08:00', origem: 'A', destino: 'B',
+      serviceOptionIds: ['srv-1'], observacao: 'Vou com o cachorro', anexos: ['foto.jpg'],
+    } as any;
+    await service.create(dto, TA_A as any);
+    expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+      serviceOptionIds: ['srv-1'], observacao: 'Vou com o cachorro', anexos: ['foto.jpg'],
+    }));
   });
 
   it('update() — 403 em agendamento de outro tenant, nada é alterado', async () => {
@@ -145,6 +173,21 @@ describe('CorridasAgendadasService', () => {
       tenantId: 't1', passageiroId: 'p1', origemEndereco: 'Rua A', destinoEndereco: 'Rua B', pagamentoMetodo: PagamentoMetodo.DINHEIRO,
     }));
     expect(mockRepo.update).toHaveBeenCalledWith('ag-1', { corridaId: 'corrida-1' });
+  });
+
+  // Missão Enterprise Gold (achado C2 — permitirAgendamento) — os campos
+  // capturados na criação do agendamento (serviceOptionIds/observacao/
+  // anexos) chegam de verdade na Corrida real materializada pelo scheduler.
+  it('dispatch() — repassa serviceOptionIds/observacao/anexos pra Corrida real', async () => {
+    mockRepo.update.mockResolvedValueOnce({ affected: 1 }).mockResolvedValue({ affected: 1 });
+    mockCorridasService.create.mockResolvedValue({ id: 'corrida-1' });
+    await service.dispatch({
+      id: 'ag-1', tenantId: 't1', passageiroId: 'p1', origem: 'Rua A', destino: 'Rua B',
+      serviceOptionIds: ['srv-1'], observacao: 'Levando bagagem extra', anexos: ['nf.jpg'],
+    } as CorridaAgendada);
+    expect(mockCorridasService.create).toHaveBeenCalledWith(expect.objectContaining({
+      serviceOptionIds: ['srv-1'], observacaoPassageiro: 'Levando bagagem extra', anexos: ['nf.jpg'],
+    }));
   });
 
   it('dispatch() — tenant inativo na hora do disparo (transiente): devolve pra fila e propaga', async () => {

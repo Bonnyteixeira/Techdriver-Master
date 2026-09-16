@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Folders, TrendingUp, TrendingDown, Scale } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { centrosCustoService, CentroCusto, receitasManuaisService, ReceitaManual, despesasService, Despesa } from "../../../../services/controladoria-mock.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL } from "../../../../lib/utils";
-import { ControladoriaPageHeader, ControladoriaTopNav } from "../../components/shared";
+import { ControladoriaPageHeader, ControladoriaTopNav, StatTile } from "../../components/shared";
 
 interface FormCentro { nome: string; descricao: string; responsavel: string; }
 const FORM_VAZIO: FormCentro = { nome: "", descricao: "", responsavel: "" };
@@ -54,8 +54,12 @@ const CentrosCusto: React.FC = () => {
     carregar();
   };
 
+  const totalReceitasCentros = Array.from(resultadoPorCentro.values()).reduce((s, r) => s + r.receitas, 0);
+  const totalDespesasCentros = Array.from(resultadoPorCentro.values()).reduce((s, r) => s + r.despesas, 0);
+  const resultadoConsolidado = totalReceitasCentros - totalDespesasCentros;
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ControladoriaPageHeader
         title="Centros de Custos"
         subtitle="Organização financeira por área — Operações, Marketing, Financeiro, RH, Tecnologia..."
@@ -63,6 +67,13 @@ const CentrosCusto: React.FC = () => {
       />
       <ControladoriaTopNav />
       <RedeVisaoBar />
+
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<Folders size={18} />} label="Centros de Custos" value={loading ? "—" : centros.length} accent="#3C82FF" />
+        <StatTile icon={<TrendingUp size={18} />} label="Receitas Totais" value={loading ? "—" : fmtBRL(totalReceitasCentros)} accent="#22C55E" />
+        <StatTile icon={<TrendingDown size={18} />} label="Despesas Totais" value={loading ? "—" : fmtBRL(totalDespesasCentros)} accent="#EF4444" />
+        <StatTile icon={<Scale size={18} />} label="Resultado Consolidado" value={loading ? "—" : fmtBRL(resultadoConsolidado)} accent={resultadoConsolidado >= 0 ? "#22C55E" : "#EF4444"} />
+      </div>
 
       <div className="overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-950">
         <table className="min-w-full text-left text-sm">

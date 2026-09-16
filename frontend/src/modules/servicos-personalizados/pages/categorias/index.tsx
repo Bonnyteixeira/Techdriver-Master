@@ -9,7 +9,7 @@ import {
   categoriasServicoService, CategoriaServico, CORES_SERVICO, ICONES_SERVICO,
 } from "../../../../services/servicos-personalizados-mock.service";
 
-const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500";
+const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500";
 
 const CategoriasServico: React.FC = () => {
   const rede = useRedeVisao();

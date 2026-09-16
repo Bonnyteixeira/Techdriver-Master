@@ -53,7 +53,7 @@ const Configuracoes: React.FC = () => {
 
   if (!config) {
     return (
-      <div className="space-y-4 p-6 text-white">
+      <div className="space-y-6 p-6 text-white">
         <ControladoriaPageHeader title="Configurações" />
         <ControladoriaTopNav />
         <p className="py-10 text-center text-neutral-500">Carregando...</p>
@@ -62,12 +62,12 @@ const Configuracoes: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ControladoriaPageHeader title="Configurações" subtitle="Parâmetros fiscais, financeiros e integrações do módulo." />
       <ControladoriaTopNav />
 
-      <div className="grid gap-4 xl:grid-cols-3">
-        <SectionCard title="Fiscal">
+      <div className="grid gap-5 xl:grid-cols-3">
+        <SectionCard title="Fiscal" accent="#F59E0B">
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Alíquota Padrão" descricao="Usada no cálculo de impostos da DRE.">
               <div className="flex items-center gap-1">
@@ -91,7 +91,7 @@ const Configuracoes: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Financeiro">
+        <SectionCard title="Financeiro" accent="#22C55E">
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Moeda" descricao="Moeda padrão dos relatórios.">
               <select value={config.moeda} onChange={(e) => set("moeda", e.target.value as ConfiguracoesControladoria["moeda"])} className={selectCls}>
@@ -113,7 +113,7 @@ const Configuracoes: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Taxas de Franquia" description="Entram automaticamente como receita da Matriz e despesa do franqueado — igual aos royalties.">
+        <SectionCard title="Taxas de Franquia" description="Entram automaticamente como receita da Matriz e despesa do franqueado — igual aos royalties." accent="#A855F7">
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Taxa de Implantação" descricao="Cobrada da franquia ao aderir à plataforma.">
               <div className="flex items-center gap-1">
@@ -130,7 +130,7 @@ const Configuracoes: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Integrações" description="Ative ou desative a sincronização automática com os demais módulos.">
+        <SectionCard title="Integrações" description="Ative ou desative a sincronização automática com os demais módulos." accent="#3C82FF">
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Financeiro" descricao="Sincronização automática de receitas.">
               <Toggle ativo={config.integracaoFinanceiro} onChange={(v) => set("integracaoFinanceiro", v)} />

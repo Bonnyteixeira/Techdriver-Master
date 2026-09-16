@@ -44,7 +44,7 @@ const Documentos: React.FC = () => {
       {loading && <Loading />}
       {erro && <ErrorBox>{erro}</ErrorBox>}
       {!loading && !erro && (docs.length === 0 ? <Empty>Nenhum documento disponível.</Empty> : (
-        <Card className="overflow-x-auto p-0">
+        <Card className="overflow-x-auto p-0" accent="#3C82FF">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-neutral-800 text-left text-xs uppercase text-neutral-500">
               <th className="p-3">Documento</th><th className="p-3">Categoria</th><th className="p-3">Status</th><th className="p-3">Data</th><th className="p-3"></th>

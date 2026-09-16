@@ -4,7 +4,7 @@ import ServicoConfigShell from "../../components/ServicoConfigShell";
 import { SectionCard } from "../../components/shared";
 import { NivelGeografico, AreaGeografica } from "../../../../services/servicos-personalizados-mock.service";
 
-const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500";
+const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500";
 const NIVEIS: { value: NivelGeografico; label: string }[] = [
   { value: "ESTADO", label: "Estado" },
   { value: "CIDADE", label: "Cidade" },

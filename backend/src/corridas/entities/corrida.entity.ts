@@ -40,6 +40,11 @@ export enum CancelamentoMotivo {
   // automático de corridas que ainda não embarcaram o passageiro (ver
   // CorridasService.cancelarPendentesDoTenant, chamado por TenantsService).
   FRANQUIA_SUSPENSA = 'FRANQUIA_SUSPENSA',
+  // Missão Enterprise Gold Final (achado M) — exigirAprovacaoOperacional
+  // rejeitado por MANAGER/TENANT_ADMIN cancela a corrida automaticamente em
+  // vez de deixá-la presa pra sempre em SOLICITADA (ver
+  // CorridasService.aprovarOperacional).
+  REJEITADA_OPERACIONALMENTE = 'REJEITADA_OPERACIONALMENTE',
 }
 
 @Entity('corridas')
@@ -304,6 +309,50 @@ export class Corrida {
   // nunca afeta a visão do motorista sobre a mesma corrida.
   @Column({ name: 'hidden_by_passenger_at', nullable: true })
   hiddenByPassengerAt: Date | null;
+
+  // Missão Enterprise Gold (achado C2) — Regras Operacionais de Serviços
+  // Personalizados deixando de ser puramente decorativas. Sub-estado real
+  // de confirmação pendente (mesma técnica de waitingStartedAt/
+  // arrivalZoneEnteredAt): setados na criação quando algum serviço anexado
+  // exige, limpos por uma ação real (aceitar() com confirmarServicos=true /
+  // endpoint de confirmação do passageiro).
+  @Column({ name: 'confirmacao_motorista_pendente', default: false })
+  confirmacaoMotoristaPendente: boolean;
+
+  @Column({ name: 'confirmacao_passageiro_pendente', default: false })
+  confirmacaoPassageiroPendente: boolean;
+
+  @Column({ name: 'confirmacao_passageiro_em', nullable: true })
+  confirmacaoPassageiroEm: Date | null;
+
+  // exigirAprovacaoOperacional — workflow real antes do despacho automático
+  // rodar (ver CorridasService.iniciarDespacho).
+  @Column({ name: 'aprovacao_operacional_status', default: 'NAO_REQUERIDA' })
+  aprovacaoOperacionalStatus: 'NAO_REQUERIDA' | 'PENDENTE' | 'APROVADA' | 'REJEITADA';
+
+  @Column({ name: 'aprovacao_operacional_por', nullable: true })
+  aprovacaoOperacionalPor: string | null;
+
+  @Column({ name: 'aprovacao_operacional_em', nullable: true })
+  aprovacaoOperacionalEm: Date | null;
+
+  @Column({ name: 'aprovacao_operacional_motivo', type: 'text', nullable: true })
+  aprovacaoOperacionalMotivo: string | null;
+
+  // solicitarUpload — anexos reais informados pelo passageiro na criação
+  // (URLs já enviadas via upload de mídia da plataforma; este campo só
+  // referencia, nunca recebe binário).
+  @Column({ type: 'jsonb', nullable: true })
+  anexos: string[] | null;
+
+  // aplicarMulta/permitirCancelamentoSemMulta — valor efetivamente cobrado
+  // no cancelamento (0 quando permitirCancelamentoSemMulta zera a multa de
+  // todo serviço anexado), registrado pra auditoria/extrato real.
+  @Column({ name: 'multa_cancelamento_valor', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  multaCancelamentoValor: number | null;
+
+  @Column({ name: 'multa_cancelamento_motivo', type: 'text', nullable: true })
+  multaCancelamentoMotivo: string | null;
 
   // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Resultado da
   // avaliação da(s) SecurityRiskArea que cobrem `origemLat/Lng` NO MOMENTO da

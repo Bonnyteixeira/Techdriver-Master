@@ -43,7 +43,7 @@ const Convite: React.FC = () => {
       {loading && <Loading />}
       {erro && <ErrorBox>{erro}</ErrorBox>}
       {!loading && preview && (
-        <Card className="max-w-lg">
+        <Card className="max-w-lg" accent="#3C82FF">
           <p className="text-sm text-neutral-400">Franquia</p>
           <p className="text-lg font-semibold text-white">{preview.franquia ?? "—"}</p>
           <p className="text-xs text-neutral-500">{preview.cidade ?? ""}</p>

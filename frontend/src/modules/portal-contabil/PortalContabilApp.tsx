@@ -59,7 +59,7 @@ const Shell: React.FC = () => {
             <NavLink
               key={to} to={to} end={end}
               className={({ isActive }) =>
-                `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition ${isActive ? "bg-blue-600 text-white" : "text-neutral-400 hover:bg-neutral-900 hover:text-white"}`}
+                `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold transition-all duration-200 ${isActive ? "bg-[#0055FF] text-white shadow-[0_0_14px_#3C82FFAA]" : "text-neutral-400 hover:bg-neutral-900 hover:text-white"}`}
             >
               <Icon size={16} /> {label}
             </NavLink>

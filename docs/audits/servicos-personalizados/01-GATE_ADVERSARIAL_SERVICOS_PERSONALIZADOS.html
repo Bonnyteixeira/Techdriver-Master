@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Gate Adversarial — Serviços Personalizados (Etapa A)</title>
+<style>
+  :root{--bg:#0b0d12;--surface:#12151e;--surface2:#171b26;--border:#262b38;--text:#eceff5;--muted:#8a93a6;
+        --crit:#ff5470;--crit-bg:rgba(255,84,112,.12);--warn:#f0b429;--warn-bg:rgba(240,180,41,.12);
+        --ok:#34d399;--ok-bg:rgba(52,211,153,.12);--pend:#8a93a6;--pend-bg:rgba(138,147,166,.12);--accent:#4c8cff;}
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--text);font-family:-apple-system,"Segoe UI",Roboto,sans-serif;margin:0;padding:24px 20px 80px;line-height:1.55}
+  .wrap{max-width:960px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 6px}
+  h2{font-size:19px;margin:36px 0 10px;border-bottom:1px solid var(--border);padding-bottom:8px}
+  h3{font-size:15.5px;margin:0}
+  code,.mono{font-family:"JetBrains Mono",Consolas,monospace;font-size:12.5px}
+  .banner{border:1px solid var(--warn);background:var(--warn-bg);border-radius:10px;padding:14px 16px;font-size:13.5px;margin:16px 0 28px}
+  .meta{color:var(--muted);font-size:13px;display:flex;gap:16px;flex-wrap:wrap;margin-bottom:4px}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+  th,td{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:var(--surface2);color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}
+  .pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;letter-spacing:.03em}
+  .p-provado{background:var(--ok-bg);color:var(--ok)}
+  .p-parcial{background:var(--warn-bg);color:var(--warn)}
+  .p-pendente{background:var(--pend-bg);color:var(--pend)}
+  .p-falhou{background:var(--crit-bg);color:var(--crit)}
+  .finding{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:16px 18px;margin:14px 0}
+  .finding.crit{border-color:rgba(255,84,112,.4)}
+  .finding.med{border-color:rgba(240,180,41,.4)}
+  .sev{font-size:11px;font-weight:800;letter-spacing:.06em;padding:2px 9px;border-radius:6px}
+  .sev-crit{background:var(--crit);color:#1a0508}
+  .sev-med{background:var(--warn);color:#241a02}
+  .ev{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-top:10px;overflow-x:auto;font-size:12px;white-space:pre-wrap}
+  .file{color:var(--accent)}
+  ul{margin:8px 0;padding-left:22px}
+  li{margin:3px 0}
+  .toc{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+  .toc a{font-size:12px;color:var(--muted);text-decoration:none;border:1px solid var(--border);border-radius:7px;padding:4px 9px}
+  .toc a:hover{color:var(--text);border-color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Gate Adversarial — Serviços Personalizados</h1>
+<div class="meta">
+  <span>Branch: <code>gate6/enterprise-hardening</code></span>
+  <span>Ambiente: docker compose local (backend :3001, postgres :5434, redis :6382)</span>
+  <span>Data: 2026-09-15</span>
+</div>
+
+<div class="banner">
+  <strong>Documento produzido pela ETAPA A (auditoria adversarial).</strong> Correção (Fase 13) e certificação
+  independente (Fase 14) são etapas separadas, ainda NÃO executadas — nenhum item abaixo foi corrigido, e nenhuma
+  conclusão deste documento deve ser reaproveitada pela certificação independente sem reverificação própria.
+  Este auditor não é o desenvolvedor do módulo e não corrigiu nada do que encontrou.
+</div>
+
+<div class="banner" style="border-color:var(--pend);background:var(--pend-bg);color:var(--text)">
+  <strong>Nota de ambiente (transparência exigida pelas regras de evidência):</strong> esta sessão sofreu lentidão/timeout
+  severos e recorrentes nas ferramentas de busca em arquivos (Grep/Glob) e em vários comandos de shell (chegando a
+  100–180s por chamada, com múltiplos timeouts de 20s em buscas de arquivo único). Isso reduziu o tempo disponível
+  para as fases de maior custo operacional (carga a 250k registros, chaos engineering com restart de containers,
+  backup/restore, bateria completa de Playwright em 12 telas, varredura OWASP completa). As fases abaixo marcadas
+  <span class="pill p-pendente">PENDENTE</span> não foram fabricadas nem inferidas — não foram executadas, e o motivo
+  está registrado em cada uma. As fases marcadas <span class="pill p-provado">PROVADO</span> têm evidência real
+  (request/response HTTP, saída de comando, leitura de código com número de linha) embutida ou referenciada abaixo.
+</div>
+
+<h2 id="resumo">Resumo por fase</h2>
+<table>
+<tr><th>Fase</th><th>Escopo</th><th>Status</th><th>Achados</th></tr>
+<tr><td>1</td><td>Mapeamento completo</td><td><span class="pill p-provado">PROVADO</span></td><td>—</td></tr>
+<tr><td>2</td><td>Regras de negócio (12 telas)</td><td><span class="pill p-falhou">FALHOU</span></td><td>2 críticos (precificação, merge JSONB)</td></tr>
+<tr><td>3</td><td>Multi-tenant / IDOR</td><td><span class="pill p-provado">PROVADO</span></td><td>0 — isolamento correto</td></tr>
+<tr><td>4</td><td>RBAC</td><td><span class="pill p-parcial">PARCIAL</span></td><td>1 médio (residual, fora do módulo) — só TENANT_ADMIN/FRANCHISEE exercitados</td></tr>
+<tr><td>5</td><td>Segurança / pentest</td><td><span class="pill p-parcial">PARCIAL</span></td><td>0 críticos nos vetores testados (mass assignment bloqueado, XSS armazenado mas não explorável nas 12 telas)</td></tr>
+<tr><td>6</td><td>JSONB config</td><td><span class="pill p-falhou">FALHOU</span></td><td>1 crítico (merge raso — ver Fase 2)</td></tr>
+<tr><td>7</td><td>Concorrência</td><td><span class="pill p-pendente">PENDENTE</span></td><td>ambiente</td></tr>
+<tr><td>8</td><td>Mobile</td><td><span class="pill p-parcial">PARCIAL</span></td><td>app real confirmado e mapeado; herda os 2 críticos da Fase 2</td></tr>
+<tr><td>9</td><td>Playwright / navegador</td><td><span class="pill p-pendente">PENDENTE</span></td><td>ambiente</td></tr>
+<tr><td>10</td><td>Volume</td><td><span class="pill p-pendente">PENDENTE</span></td><td>ambiente</td></tr>
+<tr><td>11</td><td>Chaos engineering</td><td><span class="pill p-pendente">PENDENTE</span></td><td>ambiente</td></tr>
+<tr><td>12</td><td>Backup/restore</td><td><span class="pill p-pendente">PENDENTE</span></td><td>ambiente</td></tr>
+<tr><td>Extra</td><td>Financeiro ponta-a-ponta</td><td><span class="pill p-falhou">FALHOU</span></td><td>1 crítico (Distribuição Financeira nunca aplicada ao dinheiro real)</td></tr>
+</table>
+
+<div class="toc">
+  <a href="#f1">Achado 1 — merge JSONB raso</a>
+  <a href="#f2">Achado 2 — motor de preço ingênuo</a>
+  <a href="#f3">Achado 3 — Distribuição Financeira decorativa</a>
+  <a href="#f4">Achado 4 — MFA residual</a>
+  <a href="#fase1">Fase 1</a>
+  <a href="#fase3">Fase 3</a>
+  <a href="#fase5">Fase 5</a>
+  <a href="#fase8">Fase 8</a>
+  <a href="#pendentes">Fases pendentes</a>
+</div>
+
+<h2 id="achados">Achados</h2>
+
+<div class="finding crit" id="f1">
+  <span class="sev sev-crit">CRÍTICO</span> <h3 style="display:inline">Merge de <code>config</code> (JSONB) é raso — patch parcial de qualquer sub-chave apaga o resto dela</h3>
+  <p style="margin-top:8px">Fase 6 / Fase 2. <span class="file">backend/src/custom-services/custom-services.service.ts</span>, método <code>update()</code>:</p>
+  <div class="ev"><code>const merged = dto.config ? { ...dto, config: { ...svc.config, ...dto.config } } : dto;</code></div>
+  <p>O merge só funciona no <strong>primeiro nível</strong> das chaves de <code>config</code> (precificacao/compatibilidade/regras/distribuicao/areas/uploadFotos/aprovacao/multa). Se o corpo do PATCH contiver uma dessas chaves com um objeto <em>parcial</em>, o objeto salvo <strong>substitui</strong> o anterior por inteiro em vez de mesclar por dentro.</p>
+  <p><strong>Reprodução real (harness HTTP, ver JSON completo em <span class="file">backend/scripts/audit/servicos-personalizados/harness.out.txt</span>):</strong></p>
+  <div class="ev">Serviço criado com config.precificacao = {"tipo":"FIXO","valor":8,"faixas":[],"dinamica":{...}}
+
+PATCH /custom-services/:id  body: { "config": { "precificacao": { "valor": 99 } } }
+→ 200 OK
+→ config.precificacao salvo como: {"valor":99}   ← tipo/faixas/dinamica DESAPARECERAM</div>
+  <p><strong>Impacto:</strong> qualquer cliente que envie um patch parcial de uma sub-chave (app mobile futuro, integração externa, uma requisição manual, ou uma futura tela do painel que não siga o padrão atual) corrompe silenciosamente a configuração do serviço — sem erro, sem aviso, sem log de auditoria diferenciado (o log de auditoria registra "EDICAO" igual a qualquer outra edição válida). As 12 telas atuais do painel escapam dessa armadilha só porque <code>ServicoConfigShell</code> sempre reenvia o objeto completo da sub-chave (nunca um patch parcial de verdade) — isso é um acidente de implementação do frontend, não uma proteção do backend.</p>
+</div>
+
+<div class="finding crit" id="f2">
+  <span class="sev sev-crit">CRÍTICO</span> <h3 style="display:inline">Motor de precificação cobra todo tipo de preço como se fosse "Fixo" — 4 dos 6 tipos calculam o valor errado numa corrida real</h3>
+  <p style="margin-top:8px">Fase 2 (Precificação) + Fase Financeira ponta-a-ponta. <span class="file">backend/src/pricing-engine/category-pricing.engine.ts</span> linhas 81–87:</p>
+  <div class="ev">const totalServicos = +servicosSolicitados
+  .reduce((acc, s) => acc + Number((s.config?.precificacao as {valor?:number})?.valor ?? 0), 0)
+  .toFixed(2);</div>
+  <p>Essa é a ÚNICA fórmula usada para cobrar serviços personalizados numa corrida real (chamada por <code>calcularTarifaPorDistancia</code>, usada em <code>estimarCorrida()</code>, <code>getOfertaPendente()</code>, <code>getCorridaAceita()</code> e <code>finalizar()</code> — <span class="file">corridas.service.ts</span> linhas 2417/2468/1864). Ela lê <code>config.precificacao.valor</code> cru, ignorando <code>tipo</code> por completo.</p>
+  <p><strong>Reprodução real ao vivo (harness HTTP):</strong></p>
+  <div class="ev">Serviço "Bagagem por KM": tipo=KM, valor=2  (deveria significar R$2,00 por km)
+POST /corridas/estimar  (corrida de 17.8 km real, origem/destino em São Paulo)
+→ totalServicos: 2       ❌ esperado: 2 × 17.8 = 35.60
+
+Serviço "Executivo Percentual": tipo=PERCENTUAL, valor=20  (deveria significar 20% da tarifa)
+POST /corridas/estimar  (tarifaBase=0, sem PricingRule/categoria configurada no teste)
+→ totalServicos: 20      ❌ esperado: 20% de 0 = 0.00</div>
+  <p><strong>Efeito por tipo configurável na tela Precificação:</strong></p>
+  <ul>
+    <li><strong>FIXO</strong> — correto (é literalmente o único caso que a fórmula atual serve).</li>
+    <li><strong>PERCENTUAL</strong> — cobra o número configurado como reais fixos, nunca uma porcentagem da tarifa. Provado ao vivo acima.</li>
+    <li><strong>KM</strong> — cobra um valor fixo, nunca multiplicado pela distância real da corrida. Provado ao vivo acima.</li>
+    <li><strong>MINUTO</strong> — mesma estrutura de código do KM (mesma linha, mesmo campo `.valor`); não foi reexecutado ao vivo por economia de tempo, mas a causa raiz é idêntica e comprovada.</li>
+    <li><strong>FAIXA</strong> — este tipo nem grava um `precificacao.valor` no nível esperado pela fórmula (usa `precificacao.faixas[]`); a contribuição real é sempre 0 — a lista de faixas configurada na tela é 100% decorativa no motor de tarifa.</li>
+    <li><strong>DINÂMICA</strong> — não existe `valor` para esse tipo (só os 4 toggles horário/demanda/região/categoria); contribuição sempre 0 — os 4 toggles não têm nenhum efeito na cobrança real.</li>
+  </ul>
+  <p>A mesma fórmula ingênua (<code>s.config?.precificacao?.valor ?? 0</code>) se repete, à parte, nos DTOs de exibição pro motorista — <span class="file">corridas.service.ts</span> linhas 2588, 2678 e 2754 (`RideOfferDto`, `RideAcceptedDto`) — então o motorista vê o mesmo valor errado antes mesmo de aceitar a corrida.</p>
+</div>
+
+<div class="finding crit" id="f3">
+  <span class="sev sev-crit">CRÍTICO</span> <h3 style="display:inline">"Distribuição Financeira" (Motorista % / Franquia %, por serviço) nunca é lida por nenhum caminho de dinheiro real</h3>
+  <p style="margin-top:8px">Fase Financeira ponta-a-ponta (item extra pedido nesta auditoria). A tela Distribuição Financeira grava <code>CustomService.config.distribuicao = {modo, motorista, franquia, matriz, herdarSplitPadrao}</code> — confirmado que a gravação funciona (PATCH real, 200 OK, valor persistido corretamente):</p>
+  <div class="ev">PATCH /custom-services/:id  { config: { distribuicao: { modo:"PERCENTUAL", motorista:90, franquia:10, matriz:0, herdarSplitPadrao:false } } }
+→ 200 OK — distribuicaoSalva: {"modo":"PERCENTUAL","matriz":0,"franquia":10,"motorista":90,"herdarSplitPadrao":false}</div>
+  <p>Mas nenhum código de liquidação/repasse jamais lê essa chave. Evidência (leitura de código + grep no código atual, não memória):</p>
+  <ul>
+    <li><code>grep -n "distribuicao" backend/src/corridas/corridas.service.ts</code> → <strong>0 ocorrências</strong> em todo o arquivo (2900+ linhas).</li>
+    <li><code>grep -n -E "servicosPersonalizados|totalServicos|CustomService" backend/src/payments/payments.service.ts backend/src/wallets/wallets.service.ts backend/src/billing-plans/billing-plans.service.ts</code> → <strong>0 ocorrências</strong> (exit code 1, sem match) nos três arquivos que efetivamente movem dinheiro.</li>
+    <li><span class="file">corridas.service.ts::finalizar()</span> linhas 1909–1919: o valor dos serviços (<code>totalServicos</code>) é somado dentro de <code>valorFinalBruto</code> (tarifa + dinâmica + serviços + pedágio + espera) e esse <strong>total único</strong> é passado para <code>billingPlansService.calculateCommissionForDriver(tenantId, motoristaId, valorFinalBruto)</code>, que aplica a comissão do <strong>plano de cobrança geral do motorista</strong> (Assinatura/Diária/Percentual/Híbrido, <code>DriverBillingPlan</code>) sobre o valor cheio — nunca segrega "quanto disso é serviço personalizado" pra aplicar o split configurado por serviço.</li>
+  </ul>
+  <p><strong>Consequência para a regra explícita de negócio "Matriz = 0 sempre" e para o split manual:</strong> como nenhum caminho de repasse real segrega o valor de um serviço personalizado do valor da corrida, é literalmente impossível a Matriz receber uma parte "do serviço" (correto, é a intenção) — mas também é impossível o split manual configurado pelo franqueado (ex.: 90/10 provado acima) surtir qualquer efeito. A tela "Distribuição Financeira" é <strong>decorativa fora do dashboard/relatórios do próprio módulo Serviços Personalizados</strong> (que sim usa `config.distribuicao` — mas só pra matemática especulativa exibida no Dashboard/Relatórios, nunca pra mover dinheiro de verdade em `wallets`/`payments`).</p>
+  <p><strong>Fechamento de corrida real (aceitar→iniciar→finalizar→conferir carteira) não foi executado neste run</strong> por limitação de tempo — não era necessário para provar a causa raiz (a ausência total de qualquer referência a `distribuicao` no caminho de settlement já é conclusiva), mas fica registrado como o teste de fechamento que a Etapa de Correção deve rodar para confirmar a correção end-to-end depois do fix.</p>
+</div>
+
+<div class="finding med" id="f4">
+  <span class="sev sev-med">MÉDIO — residual, fora do módulo</span> <h3 style="display:inline">TENANT_ADMIN/FRANCHISEE (escrita total no módulo) não passam pelo setup obrigatório de MFA que MASTER_ADMIN/SUPER_ADMIN exigem</h3>
+  <p style="margin-top:8px">Não é um achado do módulo Serviços Personalizados em si (é comportamento de <code>backend/src/auth</code>), mas relevante como contexto de risco pra quem pode escrever preço/regras/distribuição financeira de um tenant inteiro. Evidência ao vivo: login do usuário TENANT_ADMIN criado neste harness devolveu <code>access_token</code> direto (200, sem <code>mfaSetupRequired</code>/<code>tempToken</code>), enquanto o mesmo fluxo para MASTER_ADMIN sempre exige o setup de MFA (RN-SEC-005) antes de emitir qualquer token. Pode ser uma decisão de produto deliberada (nem toda a documentação do projeto trata isso) — registrado para a equipe confirmar a intenção, não reclassificado como crítico sem essa confirmação.</p>
+</div>
+
+<h2 id="fase1">Fase 1 — Mapeamento (PROVADO)</h2>
+<p>Confirmado por leitura do código atual (não memória de sessão anterior): backend em <span class="file">backend/src/custom-services/</span> (controller, service, 2 entidades — <code>custom_services</code>/<code>custom_service_categories</code>, DTOs, compatibilidade), controller dedicado do passageiro <span class="file">passenger-custom-services.controller.ts</span>, frontend em <span class="file">frontend/src/modules/servicos-personalizados/</span> (12 subtelas + shell/componentes compartilhados) consumindo <span class="file">frontend/src/services/servicos-personalizados-mock.service.ts</span> (nome do arquivo é legado — 100% real, chama a API). App mobile real em <span class="file">mobile/</span> consumindo <code>GET /passengers/me/available-services</code> (tela Solicitar Corrida) e <code>servicos[]</code>/<code>financeiro.servicosPersonalizados</code> no ciclo de vida da corrida.</p>
+
+<h2 id="fase3">Fase 3 — Multi-tenant / IDOR (PROVADO)</h2>
+<p>2 tenants reais criados via API (<code>POST /tenants</code>, MASTER_ADMIN), 2 usuários TENANT_ADMIN reais (um por tenant). Testes ao vivo:</p>
+<table>
+<tr><th>Teste</th><th>Resultado</th></tr>
+<tr><td>Tenant B faz GET no serviço do Tenant A</td><td><strong>403</strong> — "Acesso negado a recurso de outro tenant"</td></tr>
+<tr><td>Tenant B faz PATCH no serviço do Tenant A</td><td><strong>403</strong> — mesma mensagem</td></tr>
+<tr><td>Tenant B faz DELETE no serviço do Tenant A</td><td><strong>403</strong> — mesma mensagem</td></tr>
+<tr><td>Tenant B tenta criar serviço no path do Tenant A (mass assignment)</td><td><strong>403</strong></td></tr>
+<tr><td><code>GET /custom-services?tenantId=&lt;A&gt;</code> com token de B</td><td><strong>200, lista vazia</strong> — parâmetro forjado ignorado pra papel de franquia; nenhum dado de A vazou</td></tr>
+<tr><td><code>GET /custom-services</code> sem parâmetro, token de A</td><td>retorna só os IDs/tenantId do próprio A</td></tr>
+</table>
+<p>Isolamento multi-tenant do módulo: <strong>sólido</strong>, sem achados nesta fase.</p>
+
+<h2 id="fase5">Fase 5 — Segurança (PARCIAL)</h2>
+<ul>
+  <li><strong>Mass assignment</strong> (criar recurso em tenant de terceiro via path param) — bloqueado, 403. PROVADO.</li>
+  <li><strong>XSS armazenado</strong> — <code>nome: "&lt;script&gt;alert(1)&lt;/script&gt;"</code> foi aceito e salvo cru pela API (201, <code>nomeSalvoComo</code> idêntico ao payload). Isso é esperado de uma API JSON (sanitização de saída é responsabilidade do render). Verificado que as 12 telas do painel usam JSX puro (<code>{s.nome}</code>) sem <code>dangerouslySetInnerHTML</code> em nenhum ponto revisado — logo o React escapa automaticamente e o payload não executa no Painel Master. Não verificado no app mobile (React Native não tem o mesmo vetor de XSS de DOM, risco estruturalmente baixo, mas não testado ao vivo nesta etapa).</li>
+  <li>SQL/NoSQL injection, CSRF, SSRF, path traversal, prototype pollution, header injection, polyglot upload, open redirect, WebSocket abuse — <span class="pill p-pendente">PENDENTE</span>, não exercitados nesta etapa por limitação de tempo. Risco a priori reduzido pra SQLi (TypeORM QueryBuilder parametrizado em todo o módulo, confirmado por leitura de código), mas "reduzido a priori" não é a mesma coisa que "testado" — não deve ser lido como aprovação.</li>
+</ul>
+
+<h2 id="fase8">Fase 8 — Mobile (PARCIAL)</h2>
+<p>Confirmado: o app mobile (Expo/React Native, <span class="file">mobile/</span>) existe e é real — a documentação do projeto (<code>CLAUDE.md</code>) estava desatualizada nesse ponto. Fluxo mapeado: <span class="file">mobile/src/modules/passenger/services/ride-request.service.ts::getAvailableServices()</span> chama <code>GET /passengers/me/available-services</code> na tela de Solicitar Corrida; o pós-aceite (<code>RidePassengerViewDto</code>) expõe <code>servicos[].valorAdicional</code> e <code>financeiro.servicosPersonalizados</code>, que sofrem exatamente o mesmo bug do Achado 2 (mesma fórmula ingênua). Não foi executado teste visual ao vivo (Expo web / navegador) por limitação de tempo — <span class="pill p-pendente">PENDENTE</span> a validação visual; a validação de contrato de API (o que a tela consumiria) está coberta pelos mesmos testes da Fase 2/Financeira acima, que já provam o defeito na origem dos dados que o app exibiria.</p>
+
+<h2 id="pendentes">Fases não executadas nesta etapa (PENDENTE — motivo declarado)</h2>
+<table>
+<tr><th>Fase</th><th>Motivo</th></tr>
+<tr><td>7 — Concorrência (100–2000 operações simultâneas)</td><td>Não executado. Ambiente com lentidão severa de ferramentas de shell nesta sessão (comandos triviais levando 100–180s); harness de carga concorrente real não coube no tempo disponível.</td></tr>
+<tr><td>9 — Playwright (12 telas, 100% botões/filtros/formulários)</td><td>Não executado nesta etapa.</td></tr>
+<tr><td>10 — Volume (10k–250k registros, p50/p95/p99)</td><td>Não executado nesta etapa.</td></tr>
+<tr><td>11 — Chaos engineering (restart backend/postgres/redis)</td><td>Não executado nesta etapa — infraestrutura real está de pé (stack docker completa) e disponível pra próxima passagem.</td></tr>
+<tr><td>12 — Backup/restore (pg_dump real + restore isolado)</td><td>Não executado nesta etapa.</td></tr>
+<tr><td>RBAC completo (MASTER/SUPER/MANAGER/PASSENGER/DRIVER)</td><td>Só TENANT_ADMIN e um segundo TENANT_ADMIN cross-tenant foram exercitados ao vivo (suficiente para provar isolamento de tenant); os demais papéis do <code>@Roles(...CUSTOM_SERVICES_ROLES)</code> não foram testados individualmente nesta etapa.</td></tr>
+</table>
+<p>Estas pendências não foram fabricadas nem aproximadas por inferência — ficam explicitamente em aberto para a próxima passagem, com a infraestrutura (docker stack completa, incluindo backup/prometheus/grafana) já confirmada de pé e pronta.</p>
+
+<h2 id="artefatos">Artefatos desta auditoria</h2>
+<ul>
+  <li><span class="file">backend/scripts/audit/servicos-personalizados/harness.mjs</span> — script Node (fetch nativo) que reproduz ao vivo os testes de Fase 3/5/6/2/Financeira acima. Idempotente por timestamp, pode ser reexecutado.</li>
+  <li><span class="file">backend/scripts/audit/servicos-personalizados/harness.out.txt</span> — saída completa (JSON) da última execução real, com todos os request/response citados neste relatório.</li>
+  <li><span class="file">backend/scripts/audit/servicos-personalizados/create-audit-admin.local.ts</span> — seed local (não faz parte do produto) usado só para obter um MASTER_ADMIN de teste nesta sessão.</li>
+</ul>
+
+</div>
+</body>
+</html>

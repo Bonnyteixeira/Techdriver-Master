@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Corrida } from './entities/corrida.entity';
 import { CorridaMensagem } from './entities/corrida-mensagem.entity';
 import { CorridaAgendada } from './entities/corrida-agendada.entity';
+import { SettlementOutbox } from './entities/settlement-outbox.entity';
 import { Ocorrencia } from './entities/ocorrencia.entity';
 import { Rating } from '../ratings/entities/rating.entity';
 import { CorridasService } from './corridas.service';
@@ -10,6 +11,7 @@ import { CorridasController } from './corridas.controller';
 import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CorridasAgendadasController } from './corridas-agendadas.controller';
 import { CorridasAgendadasSchedulerService } from './corridas-agendadas-scheduler.service';
+import { SettlementOutboxWorkerService } from './settlement-outbox-worker.service';
 import { CorridasAgendadasProcessor } from './corridas-agendadas.processor';
 import { DispatchFollowUpProcessor } from './dispatch-followup.processor';
 import { OcorrenciasService } from './ocorrencias.service';
@@ -40,10 +42,11 @@ import { CuponsModule } from '../cupons/cupons.module';
 import { SecurityRiskArea } from '../security/entities/security-risk-area.entity';
 import { HeatmapModule } from '../heatmap/heatmap.module';
 import { GeofencesModule } from '../geofences/geofences.module';
+import { StorageModule } from '../storage/storage.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox]),
     PricingRulesModule,
     PricingEngineModule,
     BillingPlansModule,
@@ -63,6 +66,7 @@ import { GeofencesModule } from '../geofences/geofences.module';
     CuponsModule,
     HeatmapModule,
     GeofencesModule,
+    StorageModule,
   ],
   // 3ª passada (red-team): os sub-controllers vêm ANTES do CorridasController —
   // `GET /corridas/:id` (ParseUUIDPipe) sombreava `GET /corridas/agendadas` e
@@ -70,7 +74,7 @@ import { GeofencesModule } from '../geofences/geofences.module';
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
   controllers: [CorridasAgendadasController, OcorrenciasController, CorridasController],
-  providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor],
+  providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService],
   // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
   // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
   exports: [CorridasService, CorridasAgendadasService],

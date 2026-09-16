@@ -46,7 +46,7 @@ const Financeiro: React.FC = () => {
       {erro && <ErrorBox>{erro}</ErrorBox>}
 
       {!loading && !erro && aba === "dre" && dre && (
-        <Card>
+        <Card accent="#3C82FF">
           <table className="w-full text-sm">
             <tbody>
               {dre.linhas.map((l, idx) => (
@@ -64,7 +64,7 @@ const Financeiro: React.FC = () => {
 
       {!loading && !erro && aba === "fluxo" && (
         fluxo ? (
-          <Card><table className="w-full text-sm"><tbody>
+          <Card accent="#22C55E"><table className="w-full text-sm"><tbody>
             {Object.entries(fluxo)
               .filter(([, v]) => v == null || typeof v === "number" || typeof v === "string")
               .map(([k, v]) => (
@@ -77,7 +77,7 @@ const Financeiro: React.FC = () => {
 
       {!loading && !erro && aba === "indicadores" && (
         indic ? (
-          <Card><table className="w-full text-sm"><tbody>
+          <Card accent="#A855F7"><table className="w-full text-sm"><tbody>
             {Object.entries(indic).map(([k, v]) => (
               <tr key={k} className="border-b border-neutral-800/60"><td className="py-1.5 capitalize text-neutral-300">{k.replace(/([A-Z])/g, " $1")}</td>
                 <td className="py-1.5 text-right tabular-nums text-neutral-200">{typeof v === "object" ? JSON.stringify(v) : String(v)}</td></tr>
@@ -88,7 +88,7 @@ const Financeiro: React.FC = () => {
 
       {!loading && !erro && aba === "conciliacao" && (
         reco ? (
-          <Card>
+          <Card accent={reco.ok ? "#22C55E" : "#EF4444"}>
             <p className={`text-sm font-semibold ${reco.ok ? "text-emerald-400" : "text-red-400"}`}>
               {reco.ok ? "✓ Portal e Controladoria batem — diferença R$ 0,00" : `⚠ Divergência de ${brl(reco.diferenca)}`}
             </p>

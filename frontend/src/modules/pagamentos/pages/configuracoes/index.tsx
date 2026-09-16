@@ -45,7 +45,7 @@ const ConfiguracoesPagamentosPage: React.FC = () => {
       <PagamentosPageHeader title="Configurações" subtitle="Gateways, regras de processamento e segurança do módulo Pagamentos." />
       <PagamentosTopNav />
 
-      <SectionCard title="Gateway" description="A plataforma processa pagamentos por uma única integração Asaas (não por franquia) — configurada em Plataforma & Integrações › Gateways." helpKey="pagamentos.gateway">
+      <SectionCard title="Gateway" description="A plataforma processa pagamentos por uma única integração Asaas (não por franquia) — configurada em Plataforma & Integrações › Gateways." helpKey="pagamentos.gateway" accent="#0055FF">
         <div className="flex flex-wrap items-center gap-4 rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-3">
           <span className="text-sm font-semibold text-white">Asaas</span>
           <span className="text-xs text-neutral-400">Último webhook recebido: <span className="text-neutral-200">{ultimaConexao ? fmtDateTime(ultimaConexao) : "Nenhum recebido ainda"}</span></span>
@@ -53,7 +53,7 @@ const ConfiguracoesPagamentosPage: React.FC = () => {
       </SectionCard>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <SectionCard title="Processamento">
+        <SectionCard title="Processamento" accent="#FBBF24">
           <div className="space-y-3">
             <CheckRow label="Reprocessamento Automático" checked={config.reprocessamentoAutomatico} onChange={(v) => update("reprocessamentoAutomatico", v)} />
             <div className="space-y-1.5">
@@ -67,7 +67,7 @@ const ConfiguracoesPagamentosPage: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Segurança">
+        <SectionCard title="Segurança" accent="#C084FC">
           <div className="space-y-2">
             <CheckRow label="Logs Completos" checked={config.logsCompletos} onChange={(v) => update("logsCompletos", v)} />
             <CheckRow label="Validação de Webhook" checked={config.validacaoWebhook} onChange={(v) => update("validacaoWebhook", v)} />

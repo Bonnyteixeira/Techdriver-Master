@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
-  UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
+  UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
@@ -41,8 +41,12 @@ export class VeiculosController {
     @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('motoristaId') motoristaId?: string,
-    @Query('categoria') categoria?: VeiculoCategoria,
-    @Query('status') status?: VeiculoStatus,
+    // Gate adversarial Central Operacional Live (F-03): categoria/status
+    // inválidos chegavam até a query TypeORM contra colunas enum e viravam
+    // 500 (QueryFailedError não capturado), nunca SQL injection (bind
+    // parametrizado). ParseEnumPipe valida antes do service — 400 limpo.
+    @Query('categoria', new ParseEnumPipe(VeiculoCategoria, { optional: true })) categoria?: VeiculoCategoria,
+    @Query('status', new ParseEnumPipe(VeiculoStatus, { optional: true })) status?: VeiculoStatus,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {

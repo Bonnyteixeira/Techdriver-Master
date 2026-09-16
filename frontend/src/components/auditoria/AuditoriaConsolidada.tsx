@@ -4,6 +4,8 @@ import { listAuditLogs, AuditLogEntry } from "../../services/audit-logs.service"
 import api from "../../services/api";
 import { fmtDateTime } from "../../lib/utils";
 import { useAuth } from "../../contexts/AuthContext";
+import { CardGlow } from "../ui/card-glow";
+import { exportarCsv } from "../../utils/csv-export.util";
 
 // GET /users só é permitido pra papéis Matriz (MASTER_ADMIN/SUPER_ADMIN/
 // SUPPORT_ADMIN) — ver backend/src/users/users.controller.ts. Espelhado aqui
@@ -26,17 +28,8 @@ export interface AuditoriaConsolidadaProps {
   emptyMessage?: string;
   showIp?: boolean;
   limit?: number;
-}
-
-function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const linhas = [header, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";"));
-  const blob = new Blob([linhas.join("\n")], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${nomeArquivo}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  /** Cor de destaque (CardGlow) na barra de filtros. Omitido = visual neutro. */
+  accent?: string;
 }
 
 /**
@@ -55,6 +48,7 @@ const AuditoriaConsolidada: React.FC<AuditoriaConsolidadaProps> = ({
   emptyMessage = "Nenhum registro de auditoria encontrado.",
   showIp = false,
   limit = 200,
+  accent,
 }) => {
   const { user } = useAuth();
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
@@ -141,7 +135,11 @@ const AuditoriaConsolidada: React.FC<AuditoriaConsolidadaProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-2.5 rounded-xl border border-neutral-800 bg-neutral-900 p-3.5">
+      <div
+        className={`relative flex flex-wrap items-end gap-2.5 overflow-hidden rounded-xl border p-3.5 ${accent ? "border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950" : "border-neutral-800 bg-neutral-900"}`}
+        style={accent ? { boxShadow: `0 14px 34px -22px ${accent}55` } : undefined}
+      >
+        {accent && <CardGlow accent={accent} />}
         <div className="space-y-1">
           <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Autor</label>
           <input

@@ -55,6 +55,7 @@ export interface CreateTenantPayload {
   document?: string;
   stateRegistration?: string;
   municipalRegistration?: string;
+  codigoIndicacao?: string;
   contactEmail: string;
   contactPhone?: string;
   legalRepName?: string;

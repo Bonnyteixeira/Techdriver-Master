@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, Animated, PanResponder, ActivityIndicator,
-  ScrollView, BackHandler,
+  ScrollView, BackHandler, Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
@@ -247,6 +247,13 @@ export default function RideOfferScreen({ offer, onResolved, simulated = false }
   const [secondsLeft, setSecondsLeft] = useState(() => secondsUntil(offer.expiresAt));
   const [submitting, setSubmitting] = useState<'accept' | 'decline' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Missão Enterprise Gold Final (achado M) — Regra Operacional
+  // `exigirConfirmacaoMotorista`: quando `offer.requerConfirmacaoServicos`,
+  // o gesto de deslizar abre esta confirmação em vez de aceitar direto;
+  // `swipeResetKey` remonta o SwipeToAccept (thumb volta pro início) se o
+  // motorista cancelar, já que o gesto sozinho não sabe "desfazer".
+  const [confirmVisible, setConfirmVisible] = useState(false);
+  const [swipeResetKey, setSwipeResetKey] = useState(0);
   const resolvedRef = useRef(false);
   const chime = useNewOfferChime();
 
@@ -304,7 +311,7 @@ export default function RideOfferScreen({ offer, onResolved, simulated = false }
       return;
     }
     try {
-      await rideOfferService.aceitar(offer);
+      await rideOfferService.aceitar(offer, offer.requerConfirmacaoServicos ? true : undefined);
       resolvedRef.current = true;
       chime.stop();
       onResolvedRef.current('accepted');
@@ -343,6 +350,25 @@ export default function RideOfferScreen({ offer, onResolved, simulated = false }
       setError('Não foi possível recusar. Tente novamente.');
       setSubmitting(null);
     }
+  };
+
+  // Missão Enterprise Gold Final (achado M) — o gesto de deslizar SEMPRE
+  // termina com o thumb no fim (SwipeToAccept não sabe se o accept real
+  // aconteceu); quando a corrida exige confirmação, intercepta aqui em vez
+  // de chamar handleAccept direto.
+  const handleSwipeAccept = () => {
+    if (offer.requerConfirmacaoServicos) { setConfirmVisible(true); return; }
+    void handleAccept();
+  };
+
+  const handleConfirmarEAceitar = () => {
+    setConfirmVisible(false);
+    void handleAccept();
+  };
+
+  const handleCancelarConfirmacao = () => {
+    setConfirmVisible(false);
+    setSwipeResetKey((k) => k + 1);
   };
 
   const urgent = secondsLeft <= 5;
@@ -515,11 +541,38 @@ export default function RideOfferScreen({ offer, onResolved, simulated = false }
               {submitting === 'decline' ? <ActivityIndicator color={colors.textSecondary} size="small" /> : <Text style={styles.declineBtnText}>Recusar</Text>}
             </TouchableOpacity>
             <View style={styles.acceptWrap}>
-              <SwipeToAccept colors={colors} submitting={submitting === 'accept'} onAccept={handleAccept} />
+              <SwipeToAccept key={swipeResetKey} colors={colors} submitting={submitting === 'accept'} onAccept={handleSwipeAccept} />
             </View>
           </SafeAreaView>
         </View>
       </ScreenBackground>
+
+      {/* Missão Enterprise Gold Final (achado M) — exigirConfirmacaoMotorista:
+          confirmação explícita ANTES de aceitar, listando os serviços
+          adicionais que o motorista está se comprometendo a executar. */}
+      <Modal visible={confirmVisible} animationType="fade" transparent onRequestClose={handleCancelarConfirmacao}>
+        <View style={styles.confirmOverlay}>
+          <View style={styles.confirmCard}>
+            <Text style={styles.confirmTitle}>Confirmar serviços adicionais</Text>
+            <Text style={styles.confirmBody}>Você confirma que executará os serviços adicionais desta corrida?</Text>
+            {offer.servicos.length > 0 && (
+              <View style={styles.confirmServicesList}>
+                {offer.servicos.map((sv) => (
+                  <Text key={sv.id} style={styles.confirmServiceItem}>• {sv.nome}</Text>
+                ))}
+              </View>
+            )}
+            <View style={styles.confirmActions}>
+              <TouchableOpacity style={styles.confirmCancelBtn} onPress={handleCancelarConfirmacao} activeOpacity={0.8}>
+                <Text style={styles.confirmCancelText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.confirmAcceptBtn} onPress={handleConfirmarEAceitar} activeOpacity={0.8}>
+                <Text style={styles.confirmAcceptText}>Confirmar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -634,6 +687,24 @@ function createStyles(c: ThemeColors) {
     },
     declineBtnText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.bold, color: c.text },
     acceptWrap: { flex: 1 },
+
+    confirmOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', paddingHorizontal: 28 },
+    confirmCard: {
+      backgroundColor: c.card, borderRadius: radius.xl, borderWidth: 1, borderColor: c.cardBorder,
+      padding: spacing.lg,
+    },
+    confirmTitle: { fontSize: typography.fontSize.md, fontWeight: typography.fontWeight.extraBold, color: c.text, marginBottom: 6 },
+    confirmBody: { fontSize: typography.fontSize.sm, color: c.textSecondary, marginBottom: 12 },
+    confirmServicesList: { marginBottom: 16, gap: 2 },
+    confirmServiceItem: { fontSize: 12.5, color: c.text },
+    confirmActions: { flexDirection: 'row', gap: spacing.sm },
+    confirmCancelBtn: {
+      flex: 1, borderRadius: radius.md, paddingVertical: 13, alignItems: 'center',
+      borderWidth: 1, borderColor: c.cardBorder,
+    },
+    confirmCancelText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semiBold, color: c.text },
+    confirmAcceptBtn: { flex: 1, borderRadius: radius.md, paddingVertical: 13, alignItems: 'center', backgroundColor: c.primary },
+    confirmAcceptText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.bold, color: c.textInverse },
   });
 }
 

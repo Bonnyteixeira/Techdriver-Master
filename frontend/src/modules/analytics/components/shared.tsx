@@ -2,6 +2,7 @@ import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import GlobalHelp from "../../../components/help/GlobalHelp";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -117,15 +118,8 @@ function baixarBlob(blob: Blob, nomeArquivo: string): void {
   URL.revokeObjectURL(url);
 }
 
-// Gate 10 (G10-05) — neutraliza CSV / Formula Injection: uma célula que começa
-// com = + - @ (ou TAB/CR) é interpretada como fórmula por Excel/Sheets/LibreOffice.
-// Nomes de motorista/passageiro/cidade/motivo vêm de dados de origem que um
-// usuário controla, então prefixamos com aspa simples antes de exportar.
-function sanitizarCelulaCsv(cell: string | number): string {
-  const s = String(cell ?? "");
-  const perigosa = /^[=+\-@\t\r]/.test(s);
-  return (perigosa ? `'${s}` : s).replace(/"/g, '""');
-}
+// exportarCsv agora vem de utils/csv-export.util.ts (Gate Enterprise Gold
+// Definitivo — correção da causa raiz, era duplicada em 15 módulos).
 
 // Gate 10 (G10-06) — escapa HTML na exportação "Excel" (que é uma tabela HTML):
 // sem isso, uma célula com `<script>`/`</td>` corrompe o arquivo e vira XSS se
@@ -134,11 +128,6 @@ function escaparHtml(cell: string | number): string {
   return String(cell ?? "").replace(/[&<>"']/g, (c) => (
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string
   ));
-}
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${sanitizarCelulaCsv(cell)}"`).join(";")).join("\n");
-  baixarBlob(new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" }), `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`);
 }
 
 /** Exporta uma tabela HTML reconhecida nativamente pelo Excel (sem depender de bibliotecas com CVEs abertas, como o pacote npm "xlsx"). */

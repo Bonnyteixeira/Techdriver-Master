@@ -1,0 +1,139 @@
+{
+  "results": [
+    {
+      "name": "Setup: serviço financeiro FIXO criado",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Setup: serviço financeiro PERCENTUAL criado",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Setup: serviço financeiro KM criado",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Setup: serviço financeiro MINUTO criado",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Setup: serviço financeiro FAIXA criado",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Setup: serviço financeiro DINAMICA criado",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Setup: serviço com herdarSplitPadrao=true criado",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Corrida criada com os 7 serviços personalizados anexados",
+      "ok": true,
+      "detail": "status=201 body={\"success\":true,\"message\":\"Corrida solicitada com sucesso\",\"data\":{\"id\":\"248371f6-aaba-4577-b5b0-346b5b66eddd\",\"tenantId\":\"def3946b-4bf5-4726-8331-eead35591a61\",\"passageiroId\":\"6b034b97-d88c-4f75-bf36-586f0a565e12\",\"motoristaId\":null,\"veiculoId\":null,\"categoriaId\":\"abfe7197-57d1-4366-b2e2-0853176ce17f\",\"status\":\"SOLICITADA\",\"origemEndereco\":\"Rua Gate3, 1\",\"origemLat\":-23.55,\"origemLng\":-46.63,\"destinoEndereco\":\"Rua Gate3, 2\",\"destinoLat\":-23.58,\"destinoLng\":-46.66,\"paradas\":null,\"observacaoPassageiro\":null,\"cupomCodigo\":null,\"cupomId\":null,\"descontoCupom\":null,\"distanciaKm\":null,\"duracaoMinutos\":null,\"tarifaBase\":null,\"tarifaDinamicaMultiplicador\":1,\"tarifaDinamicaValorFixo\":0,\"valorTotal\":null,\"comissaoPlataforma\":null,\"valorMotorista\":null,\"pagamentoMetodo\":\"DINHEIRO\",\"pagamentoStatus\":\"PENDENTE\",\"carteiraReservaValor\":null,\"ratingPassageiro\":null,\"ratingMotorista\":null,\"comentarioPassageiro\":null,\"cancelamentoMotivo\":null,\"cancelamentoDescricao\":null,\"metodoDespacho\":\"OFERTA_ABERTA\",\"motoristasConvocados\":[],\"raioAtualKm\":3,\"motoristasRecusaram\":null,\"dispatchWave\":0,\"serviceOptionIds\":[\"8338aeae-edc6-4eda-9032-01ffefd12aec\",\"8cfefd73-94ab-4a43-8df3-158ad662b77b\",\"cbb6f515-60f6-44a1-b49a-105a9334484d\",\"89112144-7ecc-47a5-a8e0-52f26b4b1156\",\"887d2cd2-822a-41e7-8a7d-9e9e10413636\",\"500a5cb3-b832-4ea9-b42b-3bfbe47cc3b0\",\"b2315905-eb0e-40f1-91d8-04d828e1aac4\"],\"aceitoLat\":null,\"aceitoLng\":null,\"arrivalZoneEnteredAt\":null,\"readyForArrivalAt\":null,\"arrivedAt\":null,\"arrivedLat\":null,\"arrivedLng\":null,\"waitingStartedAt\":null,\"destinoZoneEnteredAt\":null,\"destinoReadyAt\":null,\"taxaEspera\":null,\"pedagios\":null,\"aceitoAt\":null,\"iniciadoAt\":null,\"finalizadoAt\":null,\"canceladoAt\":null,\"hiddenByPassengerAt\":null,\"areaRiscoId\":null,\"exigePinEmbarque\":false,\"pinEmbarque\":null,\"exigeCodigoEmbarque\":false,\"codigoEmbarque\":null,\"avisarMotorista\":false,\"avisarPassageiro\":false,\"alertaMotoristaEnviadoEm\":null,\"alertaPassageiroEnviadoEm\":null,\"createdAt\":\"2026-09-15T16:58:28.360Z\",\"updatedAt\":\"2026-09-15T16:58:28.467Z\"},\"pagamento\":null}"
+    },
+    {
+      "name": "Corrida aceita pelo motorista real",
+      "ok": true,
+      "detail": "status=200 body={\"success\":true,\"message\":\"Corrida aceita\",\"data\":{\"id\":\"248371f6-aaba-4577-b5b0-346b5b66eddd\",\"tenantId\":\"def3946b-4bf5-4726-8331-eead35591a61\",\"passageiroId\":\"6b034b97-d88c-4f75-bf36-586f0a565e12\",\"motoristaId\":\"54be9ef2-3ef6-4057-9b9e-268a6ecb7a4e\",\"veiculoId\":\"d61e709f-6e34-4f5b-8975-0e7993395f8c\",\"categoriaId\":\"abfe7197-57d1-4366-b2e2-0853176ce17f\",\"status\":\"MOTORISTA_ACEITO\",\"origemEndereco\":\"Rua Gate3, 1\",\"origemLat\":-23.55,\"origemLng\":-46.63,\"destinoEndereco\":\"Rua Gate3, 2\",\"destinoLat\":-23.58,\"destinoLng\":-46.66,\"paradas\":null,\"observacaoPassageiro\":null,\"cupomCodigo\":null,\"cupomId\":null,\"descontoCupom\":null,\"distanciaKm\":null,\"duracaoMinutos\":null,\"tarifaBase\":null,\"tarifaDinamicaMultiplicador\":1,\"tarifaDinamicaValorFixo\":0,\"valorTotal\":null,\"comissaoPlataforma\":null,\"valorMotorista\":null,\"pagamentoMetodo\":\"DINHEIRO\",\"pagamentoStatus\":\"PENDENTE\",\"carteiraReservaValor\":null,\"ratingPassageiro\":null,\"ratingMotorista\":null,\"comentarioPassageiro\":null,\"cancelamentoMotivo\":null,\"cancelamentoDescricao\":null,\"metodoDespacho\":\"OFERTA_ABERTA\",\"motoristasConvocados\":[],\"raioAtualKm\":3,\"motoristasRecusaram\":null,\"dispatchWave\":0,\"serviceOptionIds\":[\"8338aeae-edc6-4eda-9032-01ffefd12aec\",\"8cfefd73-94ab-4a43-8df3-158ad662b77b\",\"cbb6f515-60f6-44a1-b49a-105a9334484d\",\"89112144-7ecc-47a5-a8e0-52f26b4b1156\",\"887d2cd2-822a-41e7-8a7d-9e9e10413636\",\"500a5cb3-b832-4ea9-b42b-3bfbe47cc3b0\",\"b2315905-eb0e-40f1-91d8-04d828e1aac4\"],\"aceitoLat\":null,\"aceitoLng\":null,\"arrivalZoneEnteredAt\":null,\"readyForArrivalAt\":null,\"arrivedAt\":null,\"arrivedLat\":null,\"arrivedLng\":null,\"waitingStartedAt\":null,\"destinoZoneEnteredAt\":null,\"destinoReadyAt\":null,\"taxaEspera\":null,\"pedagios\":null,\"aceitoAt\":\"2026-09-15T16:58:28.546Z\",\"iniciadoAt\":null,\"finalizadoAt\":null,\"canceladoAt\":null,\"hiddenByPassengerAt\":null,\"areaRiscoId\":null,\"exigePinEmbarque\":false,\"pinEmbarque\":null,\"exigeCodigoEmbarque\":false,\"codigoEmbarque\":null,\"avisarMotorista\":false,\"avisarPassageiro\":false,\"alertaMotoristaEnviadoEm\":null,\"alertaPassageiroEnviadoEm\":null,\"createdAt\":\"2026-09-15T16:58:28.360Z\",\"updatedAt\":\"2026-09-15T16:58:28.547Z\"}}"
+    },
+    {
+      "name": "Transição MOTORISTA_A_CAMINHO",
+      "ok": true,
+      "detail": "status=200 {\"success\":true,\"message\":\"Status atualizado\",\"data\":{\"id\":\"248371f6-aaba-4577-b5b0-346b5b66eddd\",\"tenantId\":\"def3946b-4bf5-4726-8331-eead35591a61\",\"passageiroId\":\"6b034b97-d88c-4f75-bf36-586f0a565e12\",\"motoristaId\":\"54be9ef2-3ef6-4057-9b9e-268a6ecb7a4e\",\"veiculoId\":\"d61e709f-6e34-4f5b-8975-0e7993395f8c\",\"categoriaId\":\"abfe7197-57d1-4366-b2e2-0853176ce17f\",\"status\":\"MOTORISTA_A_CAMINHO\",\"origemEndereco\":\"Rua Gate3, 1\",\"origemLat\":-23.55,\"origemLng\":-46.63,\"destinoEndereco\":\"Rua Gate3, 2\",\"destinoLat\":-23.58,\"destinoLng\":-46.66,\"paradas\":null,\"observacaoPassageiro\":null,\"cupomCodigo\":null,\"cupomId\":null,\"descontoCupom\":null,\"distanciaKm\":null,\"duracaoMinutos\":null,\"tarifaBase\":null,\"tarifaDinamicaMultiplicador\":1,\"tarifaDinamicaValorFixo\":0,\"valorTotal\":null,\"comissaoPlataforma\":null,\"valorMotorista\":null,\"pagamentoMetodo\":\"DINHEIRO\",\"pagamentoStatus\":\"PENDENTE\",\"carteiraReservaValor\":null,\"ratingPassageiro\":null,\"ratingMotorista\":null,\"comentarioPassageiro\":null,\"cancelamentoMotivo\":null,\"cancelamentoDescricao\":null,\"metodoDespacho\":\"OFERTA_ABERTA\",\"motoristasConvocados\":[],\"raioAtualKm\":3,\"motoristasRecusaram\":null,\"dispatchWave\":0,\"serviceOptionIds\":[\"8338aeae-edc6-4eda-9032-01ffefd12aec\",\"8cfefd73-94ab-4a43-8df3-158ad662b77b\",\"cbb6f515-60f6-44a1-b49a-105a9334484d\",\"89112144-7ecc-47a5-a8e0-52f26b4b1156\",\"887d2cd2-822a-41e7-8a7d-9e9e10413636\",\"500a5cb3-b832-4ea9-b42b-3bfbe47cc3b0\",\"b2315905-eb0e-40f1-91d8-04d828e1aac4\"],\"aceitoLat\":null,\"aceitoLng\":null,\"arrivalZoneEnteredAt\":null,\"readyForArrivalAt\":null,\"arrivedAt\":null,\"arrivedLat\":null,\"arrivedLng\":null,\"waitingStartedAt\":null,\"destinoZoneEnteredAt\":null,\"destinoReadyAt\":null,\"taxaEspera\":null,\"pedagios\":null,\"aceitoAt\":\"2026-09-15T16:58:28.546Z\",\"iniciadoAt\":null,\"finalizadoAt\":null,\"canceladoAt\":null,\"hiddenByPassengerAt\":null,\"areaRiscoId\":null,\"exigePinEmbarque\":false,\"pinEmbarque\":null,\"exigeCodigoEmbarque\":false,\"codigoEmbarque\":null,\"avisarMotorista\":false,\"avisarPassageiro\":false,\"alertaMotoristaEnviadoEm\":null,\"alertaPassageiroEnviadoEm\":null,\"createdAt\":\"2026-09-15T16:58:28.360Z\",\"updatedAt\":\"2026-09-15T16:58:28.621Z\"}}"
+    },
+    {
+      "name": "Transição MOTORISTA_CHEGOU",
+      "ok": true,
+      "detail": "status=200 {\"success\":true,\"message\":\"Status atualizado\",\"data\":{\"id\":\"248371f6-aaba-4577-b5b0-346b5b66eddd\",\"tenantId\":\"def3946b-4bf5-4726-8331-eead35591a61\",\"passageiroId\":\"6b034b97-d88c-4f75-bf36-586f0a565e12\",\"motoristaId\":\"54be9ef2-3ef6-4057-9b9e-268a6ecb7a4e\",\"veiculoId\":\"d61e709f-6e34-4f5b-8975-0e7993395f8c\",\"categoriaId\":\"abfe7197-57d1-4366-b2e2-0853176ce17f\",\"status\":\"MOTORISTA_CHEGOU\",\"origemEndereco\":\"Rua Gate3, 1\",\"origemLat\":-23.55,\"origemLng\":-46.63,\"destinoEndereco\":\"Rua Gate3, 2\",\"destinoLat\":-23.58,\"destinoLng\":-46.66,\"paradas\":null,\"observacaoPassageiro\":null,\"cupomCodigo\":null,\"cupomId\":null,\"descontoCupom\":null,\"distanciaKm\":null,\"duracaoMinutos\":null,\"tarifaBase\":null,\"tarifaDinamicaMultiplicador\":1,\"tarifaDinamicaValorFixo\":0,\"valorTotal\":null,\"comissaoPlataforma\":null,\"valorMotorista\":null,\"pagamentoMetodo\":\"DINHEIRO\",\"pagamentoStatus\":\"PENDENTE\",\"carteiraReservaValor\":null,\"ratingPassageiro\":null,\"ratingMotorista\":null,\"comentarioPassageiro\":null,\"cancelamentoMotivo\":null,\"cancelamentoDescricao\":null,\"metodoDespacho\":\"OFERTA_ABERTA\",\"motoristasConvocados\":[],\"raioAtualKm\":3,\"motoristasRecusaram\":null,\"dispatchWave\":0,\"serviceOptionIds\":[\"8338aeae-edc6-4eda-9032-01ffefd12aec\",\"8cfefd73-94ab-4a43-8df3-158ad662b77b\",\"cbb6f515-60f6-44a1-b49a-105a9334484d\",\"89112144-7ecc-47a5-a8e0-52f26b4b1156\",\"887d2cd2-822a-41e7-8a7d-9e9e10413636\",\"500a5cb3-b832-4ea9-b42b-3bfbe47cc3b0\",\"b2315905-eb0e-40f1-91d8-04d828e1aac4\"],\"aceitoLat\":null,\"aceitoLng\":null,\"arrivalZoneEnteredAt\":null,\"readyForArrivalAt\":null,\"arrivedAt\":\"2026-09-15T16:58:28.674Z\",\"arrivedLat\":null,\"arrivedLng\":null,\"waitingStartedAt\":\"2026-09-15T16:58:28.674Z\",\"destinoZoneEnteredAt\":null,\"destinoReadyAt\":null,\"taxaEspera\":null,\"pedagios\":null,\"aceitoAt\":\"2026-09-15T16:58:28.546Z\",\"iniciadoAt\":null,\"finalizadoAt\":null,\"canceladoAt\":null,\"hiddenByPassengerAt\":null,\"areaRiscoId\":null,\"exigePinEmbarque\":false,\"pinEmbarque\":null,\"exigeCodigoEmbarque\":false,\"codigoEmbarque\":null,\"avisarMotorista\":false,\"avisarPassageiro\":false,\"alertaMotoristaEnviadoEm\":null,\"alertaPassageiroEnviadoEm\":null,\"createdAt\":\"2026-09-15T16:58:28.360Z\",\"updatedAt\":\"2026-09-15T16:58:28.676Z\"}}"
+    },
+    {
+      "name": "Corrida iniciada (EM_ANDAMENTO)",
+      "ok": true,
+      "detail": "status=200 {\"success\":true,\"message\":\"Corrida iniciada\",\"data\":{\"id\":\"248371f6-aaba-4577-b5b0-346b5b66eddd\",\"tenantId\":\"def3946b-4bf5-4726-8331-eead35591a61\",\"passageiroId\":\"6b034b97-d88c-4f75-bf36-586f0a565e12\",\"motoristaId\":\"54be9ef2-3ef6-4057-9b9e-268a6ecb7a4e\",\"veiculoId\":\"d61e709f-6e34-4f5b-8975-0e7993395f8c\",\"categoriaId\":\"abfe7197-57d1-4366-b2e2-0853176ce17f\",\"status\":\"EM_ANDAMENTO\",\"origemEndereco\":\"Rua Gate3, 1\",\"origemLat\":-23.55,\"origemLng\":-46.63,\"destinoEndereco\":\"Rua Gate3, 2\",\"destinoLat\":-23.58,\"destinoLng\":-46.66,\"paradas\":null,\"observacaoPassageiro\":null,\"cupomCodigo\":null,\"cupomId\":null,\"descontoCupom\":null,\"distanciaKm\":null,\"duracaoMinutos\":null,\"tarifaBase\":null,\"tarifaDinamicaMultiplicador\":1,\"tarifaDinamicaValorFixo\":0,\"valorTotal\":null,\"comissaoPlataforma\":null,\"valorMotorista\":null,\"pagamentoMetodo\":\"DINHEIRO\",\"pagamentoStatus\":\"PENDENTE\",\"carteiraReservaValor\":null,\"ratingPassageiro\":null,\"ratingMotorista\":null,\"comentarioPassageiro\":null,\"cancelamentoMotivo\":null,\"cancelamentoDescricao\":null,\"metodoDespacho\":\"OFERTA_ABERTA\",\"motoristasConvocados\":[],\"raioAtualKm\":3,\"motoristasRecusaram\":null,\"dispatchWave\":0,\"serviceOptionIds\":[\"8338aeae-edc6-4eda-9032-01ffefd12aec\",\"8cfefd73-94ab-4a43-8df3-158ad662b77b\",\"cbb6f515-60f6-44a1-b49a-105a9334484d\",\"89112144-7ecc-47a5-a8e0-52f26b4b1156\",\"887d2cd2-822a-41e7-8a7d-9e9e10413636\",\"500a5cb3-b832-4ea9-b42b-3bfbe47cc3b0\",\"b2315905-eb0e-40f1-91d8-04d828e1aac4\"],\"aceitoLat\":null,\"aceitoLng\":null,\"arrivalZoneEnteredAt\":null,\"readyForArrivalAt\":null,\"arrivedAt\":\"2026-09-15T16:58:28.674Z\",\"arrivedLat\":null,\"arrivedLng\":null,\"waitingStartedAt\":\"2026-09-15T16:58:28.674Z\",\"destinoZoneEnteredAt\":null,\"destinoReadyAt\":null,\"taxaEspera\":null,\"pedagios\":null,\"aceitoAt\":\"2026-09-15T16:58:28.546Z\",\"iniciadoAt\":\"2026-09-15T16:58:28.739Z\",\"finalizadoAt\":null,\"canceladoAt\":null,\"hiddenByPassengerAt\":null,\"areaRiscoId\":null,\"exigePinEmbarque\":false,\"pinEmbarque\":null,\"exigeCodigoEmbarque\":false,\"codigoEmbarque\":null,\"avisarMotorista\":false,\"avisarPassageiro\":false,\"alertaMotoristaEnviadoEm\":null,\"alertaPassageiroEnviadoEm\":null,\"createdAt\":\"2026-09-15T16:58:28.360Z\",\"updatedAt\":\"2026-09-15T16:58:28.740Z\"}}"
+    },
+    {
+      "name": "Corrida finalizada",
+      "ok": true,
+      "detail": "status=200 body={\"success\":true,\"message\":\"Corrida finalizada\",\"data\":{\"id\":\"248371f6-aaba-4577-b5b0-346b5b66eddd\",\"tenantId\":\"def3946b-4bf5-4726-8331-eead35591a61\",\"passageiroId\":\"6b034b97-d88c-4f75-bf36-586f0a565e12\",\"motoristaId\":\"54be9ef2-3ef6-4057-9b9e-268a6ecb7a4e\",\"veiculoId\":\"d61e709f-6e34-4f5b-8975-0e7993395f8c\",\"categoriaId\":\"abfe7197-57d1-4366-b2e2-0853176ce17f\",\"status\":\"FINALIZADA\",\"origemEndereco\":\"Rua Gate3, 1\",\"origemLat\":-23.55,\"origemLng\":-46.63,\"destinoEndereco\":\"Rua Gate3, 2\",\"destinoLat\":-23.58,\"destinoLng\":-46.66,\"paradas\":null,\"observacaoPassageiro\":null,\"cupomCodigo\":null,\"cupomId\":null,\"descontoCupom\":null,\"distanciaKm\":10,\"duracaoMinutos\":20,\"tarifaBase\":45,\"tarifaDinamicaMultiplicador\":1,\"tarifaDinamicaValorFixo\":0,\"valorTotal\":143.5,\"comissaoPlataforma\":23.55,\"valorMotorista\":119.95,\"pagamentoMetodo\":\"DINHEIRO\",\"pagamentoStatus\":\"PENDENTE\",\"carteiraReservaValor\":null,\"ratingPassageiro\":null,\"ratingMotorista\":null,\"comentarioPassageiro\":null,\"cancelamentoMotivo\":null,\"cancelamentoDescricao\":null,\"metodoDespacho\":\"OFERTA_ABERTA\",\"motoristasConvocados\":[],\"raioAtualKm\":3,\"motoristasRecusaram\":null,\"dispatchWave\":0,\"serviceOptionIds\":[\"8338aeae-edc6-4eda-9032-01ffefd12aec\",\"8cfefd73-94ab-4a43-8df3-158ad662b77b\",\"cbb6f515-60f6-44a1-b49a-105a9334484d\",\"89112144-7ecc-47a5-a8e0-52f26b4b1156\",\"887d2cd2-822a-41e7-8a7d-9e9e10413636\",\"500a5cb3-b832-4ea9-b42b-3bfbe47cc3b0\",\"b2315905-eb0e-40f1-91d8-04d828e1aac4\"],\"aceitoLat\":null,\"aceitoLng\":null,\"arrivalZoneEnteredAt\":null,\"readyForArrivalAt\":null,\"arrivedAt\":\"2026-09-15T16:58:28.674Z\",\"arrivedLat\":null,\"arrivedLng\":null,\"waitingStartedAt\":\"2026-09-15T16:58:28.674Z\",\"destinoZoneEnteredAt\":null,\"destinoReadyAt\":null,\"taxaEspera\":null,\"pedagios\":null,\"aceitoAt\":\"2026-09-15T16:58:28.546Z\",\"iniciadoAt\":\"2026-09-15T16:58:28.739Z\",\"finalizadoAt\":\"2026-09-15T16:58:28.872Z\",\"canceladoAt\":null,\"hiddenByPassengerAt\":null,\"areaRiscoId\":null,\"exigePinEmbarque\":false,\"pinEmbarque\":null,\"exigeCodigoEmbarque\":false,\"codigoEmbarque\":null,\"avisarMotorista\":false,\"avisarPassageiro\":false,\"alertaMotoristaEnviadoEm\":null,\"alertaPassageiroEnviadoEm\":null,\"createdAt\":\"2026-09-15T16:58:28.360Z\",\"updatedAt\":\"2026-09-15T16:58:28.948Z\"}}"
+    },
+    {
+      "name": "Total de serviços cobrados (valorTotal - tarifaBase) bate com a soma esperada dos 6 tipos + herdado (0 divergência)",
+      "ok": true,
+      "detail": "esperado=98.5 obtido=98.5 tarifaBase=45 valorTotal=143.5"
+    },
+    {
+      "name": "Liquidação (fire-and-forget void liquidarRepasses) completa dentro do timeout de poll",
+      "ok": true,
+      "detail": "esperou 6ms para a transação da franquia aparecer"
+    },
+    {
+      "name": "Split MANUAL (70/30) do total dos 6 serviços não-herdados bate com o crédito à franquia",
+      "ok": true,
+      "detail": "esperado=23.55 obtido=23.55"
+    },
+    {
+      "name": "REGRA \"MATRIZ = 0 SEMPRE\": nenhuma transação ROYALTY foi gerada pela receita de Serviços Personalizados (plano da corrida-base zera comissão)",
+      "ok": true,
+      "detail": "linhas encontradas=0 []"
+    },
+    {
+      "name": "Saldo real do motorista na carteira bate com tarifaBase(100%, plano assinatura) + split dos serviços",
+      "ok": false,
+      "detail": "esperado=119.95 obtido=140.72"
+    },
+    {
+      "name": "Setup exploit: serviço ATIVO criado no T2",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "CRÍTICO — Cross-tenant leak: passageiro do T1 vê o catálogo (nome+preço) do T2 via ?tenantId= forjado",
+      "ok": true,
+      "detail": "status=200 ids=[\"f80fe1a5-4ea6-4b70-abe9-97cb362bebb1\",\"d90bc85b-1f43-43ef-8fec-799fa6f33f28\"]"
+    },
+    {
+      "name": "Exploit setup: corrida do T1 criada com serviceOptionId pertencente ao T2 (sem erro de validação)",
+      "ok": true,
+      "detail": "status=201 body={\"success\":true,\"message\":\"Corrida solicitada com sucesso\",\"data\":{\"id\":\"d35b09c4-ad7b-418a-8d9e-3116dd9b99d3\",\"tenantId\":\"def3946b-4bf5-4726-8331-eead35591a61\",\"passageiroId\":\"6b034b97-d88c-4f75-bf36-586f0a565e12\",\"motoristaId\":null,\"veiculoId\":null,\"categoriaId\":\"abfe7197-57d1-4366-b2e2-0853176ce17f\",\"status\":\"SOLICITADA\",\"origemEndereco\":\"Rua Exploit, 1\",\"origemLat\":-23.55,\"origemLng\":-46.63,\"destinoEndereco\":\"Rua Exploit, 2\",\"destinoLat\":-23.56,\"destinoLng\":-46.64,\"paradas\":null,\"observacaoPassageiro\":null,\"cupomCodigo\":null,\"cupomId\":null,\"descontoCupom\":null,\"distanciaKm\":null,\"duracaoMinutos\":null,\"tarifaBase\":null,\"tarifaDinamicaMultiplicador\":1,\"tarifaDinamicaValorFixo\":0,\"valorTotal\":null,\"comissaoPlataforma\":null,\"valorMotorista\":null,\"pagamentoMetodo\":\"DINHEIRO\",\"pagamentoStatus\":\"PENDENTE\",\"carteiraReservaValor\":null,\"ratingPassageiro\":null,\"ratingMotorista\":null,\"comentarioPassageiro\":null,\"cancelamentoMotivo\":null,\"cancelamentoDescricao\":null,\"metodoDespacho\":\"OFERTA_ABERTA\",\"motoristasConvocados\":[],\"raioAtualKm\":3,\"motoristasRecusaram\":null,\"dispatchWave\":0,\"serviceOptionIds\":[\"d90bc85b-1f43-43ef-8fec-799fa6f33f28\"],\"aceitoLat\":null,\"aceitoLng\":null,\"arrivalZoneEnteredAt\":null,\"readyForArrivalAt\":null,\"arrivedAt\":null,\"arrivedLat\":null,\"arrivedLng\":null,\"waitingStartedAt\":null,\"destinoZoneEnteredAt\":null,\"destinoReadyAt\":null,\"taxaEspera\":null,\"pedagios\":null,\"aceitoAt\":null,\"iniciadoAt\":null,\"finalizadoAt\":null,\"canceladoAt\":null,\"hiddenByPassengerAt\":null,\"areaRiscoId\":null,\"exigePinEmbarque\":false,\"pinEmbarque\":null,\"exigeCodigoEmbarque\":false,\"codigoEmbarque\":null,\"avisarMotorista\":false,\"avisarPassageiro\":false,\"alertaMotoristaEnviadoEm\":null,\"alertaPassageiroEnviadoEm\":null,\"createdAt\":\"2026-09-15T16:58:29.340Z\",\"updatedAt\":\"2026-09-15T16:58:29.472Z\"},\"pagamento\":null}"
+    },
+    {
+      "name": "CRÍTICO — Exploit: corrida do T1 cobrou R$777 do serviço do T2 (config de OUTRO tenant aplicada)",
+      "ok": true,
+      "detail": "totalServicos=777 valorTotal=790 tarifaBase=13"
+    },
+    {
+      "name": "CRÍTICO — Exploit: a franquia T1 foi creditada usando o split (motorista1%/franquia99%) configurado pelo T2, não o seu próprio",
+      "ok": false,
+      "detail": "esperado~=769.23 obtido=undefined saldoFranquiaT1Depois=816.33"
+    }
+  ],
+  "corridaId": "248371f6-aaba-4577-b5b0-346b5b66eddd",
+  "servicoIds": {
+    "FIXO": "8338aeae-edc6-4eda-9032-01ffefd12aec",
+    "PERCENTUAL": "8cfefd73-94ab-4a43-8df3-158ad662b77b",
+    "KM": "cbb6f515-60f6-44a1-b49a-105a9334484d",
+    "MINUTO": "89112144-7ecc-47a5-a8e0-52f26b4b1156",
+    "FAIXA": "887d2cd2-822a-41e7-8a7d-9e9e10413636",
+    "DINAMICA": "500a5cb3-b832-4ea9-b42b-3bfbe47cc3b0",
+    "HERDADO": "b2315905-eb0e-40f1-91d8-04d828e1aac4"
+  },
+  "tarifaBase": 45,
+  "esperado": {
+    "FIXO": 12,
+    "PERCENTUAL": 4.5,
+    "KM": 15,
+    "MINUTO": 16,
+    "FAIXA": 25,
+    "DINAMICA": 6,
+    "HERDADO": 20
+  }
+}

@@ -104,19 +104,19 @@ const ServicosLista: React.FC = () => {
               <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Nome ou Código</label>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500" />
-                <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar serviço..." className="w-full rounded-lg border border-neutral-700 bg-neutral-800 py-2 pl-8 pr-3 text-sm text-white outline-none focus:border-blue-500" />
+                <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar serviço..." className="w-full rounded-lg border border-neutral-700 bg-neutral-800 py-1.5 pl-8 pr-3 text-sm text-white outline-none focus:border-blue-500" />
               </div>
             </div>
             <div className="w-full space-y-1.5 sm:w-48">
               <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Categoria</label>
-              <select value={categoriaFiltro} onChange={(e) => setCategoriaFiltro(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
+              <select value={categoriaFiltro} onChange={(e) => setCategoriaFiltro(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500">
                 <option value="TODAS">Todas</option>
                 {categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
             </div>
             <div className="w-full space-y-1.5 sm:w-40">
               <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Status</label>
-              <select value={statusFiltro} onChange={(e) => setStatusFiltro(e.target.value as typeof statusFiltro)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
+              <select value={statusFiltro} onChange={(e) => setStatusFiltro(e.target.value as typeof statusFiltro)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500">
                 {STATUS_FILTROS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </div>

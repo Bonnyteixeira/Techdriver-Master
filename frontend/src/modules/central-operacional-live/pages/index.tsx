@@ -75,8 +75,16 @@ const CentralOperacionalLive: React.FC = () => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
   }, []);
 
+  // Gate adversarial Central Operacional Live (F-01): motoristas/veículos/
+  // passageiros exigem MASTER_ADMIN/SUPER_ADMIN/TENANT_ADMIN/MANAGER — FRANCHISEE
+  // fica de fora desses 3 (mas tem acesso a corridas/geofences/tracking). Um
+  // único 403 aqui derrubava o Promise.all inteiro e nenhum painel carregava,
+  // sem erro visível. Promise.allSettled degrada painel a painel: quem falhar
+  // fica com a última lista conhecida (vazia no 1º load) e o resto da tela
+  // funciona normalmente — nunca mais uma tela inteiramente em branco por
+  // causa de UM papel sem acesso a UMA das 6 fontes de dado.
   const carregar = () => {
-    Promise.all([
+    Promise.allSettled([
       listarMotoristas({ tenantId: rede.tenantId, limit: 300 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 300 }),
       listarVeiculos({ tenantId: rede.tenantId, limit: 300 }),
@@ -84,7 +92,12 @@ const CentralOperacionalLive: React.FC = () => {
       cercasGeograficasService.list(rede.tenantId),
       listarPosicoesMotoristas(rede.tenantId),
     ]).then(([m, p, v, c, cer, pos]) => {
-      setMotoristas(m.data); setPassageiros(p.data); setVeiculos(v.data); setCorridas(c.data); setCercas(cer); setPosicoes(pos);
+      if (m.status === "fulfilled") setMotoristas(m.value.data);
+      if (p.status === "fulfilled") setPassageiros(p.value.data);
+      if (v.status === "fulfilled") setVeiculos(v.value.data);
+      if (c.status === "fulfilled") setCorridas(c.value.data);
+      if (cer.status === "fulfilled") setCercas(cer.value);
+      if (pos.status === "fulfilled") setPosicoes(pos.value);
     });
   };
 

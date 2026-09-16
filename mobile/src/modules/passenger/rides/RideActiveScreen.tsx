@@ -88,6 +88,7 @@ export default function RideActiveScreen() {
   const [status, setStatus] = useState<RideStatusDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const navigatedRef = useRef(false);
 
@@ -158,6 +159,23 @@ export default function RideActiveScreen() {
     }
   };
 
+  // Missão Enterprise Gold Final (achado M) — Regra Operacional
+  // `exigirConfirmacaoPassageiro`: sem isto, `iniciar()` (Estado 04, embarque)
+  // fica bloqueado pra sempre pro motorista, e o app não tinha NENHUMA tela
+  // pra resolver isso (ver CorridasService.confirmarServicoPassageiro).
+  const handleConfirmarServicos = async () => {
+    if (!corridaId || confirming) return;
+    setConfirming(true);
+    try {
+      await rideRequestService.confirmarServicoPassageiro(corridaId);
+      setStatus((st) => (st ? { ...st, confirmacaoPassageiroPendente: false } : st));
+    } catch {
+      // rede instável — o card continua visível, passageiro pode tentar de novo
+    } finally {
+      setConfirming(false);
+    }
+  };
+
   const statusAtual = status?.status ?? view?.status ?? 'MOTORISTA_ACEITO';
   const podeCancel = CANCELABLE_STATUSES.has(statusAtual);
   const statusLabel = STATUS_LABEL[statusAtual] ?? 'Em corrida';
@@ -218,6 +236,23 @@ export default function RideActiveScreen() {
             <Text style={s.routeText} numberOfLines={1}>{view?.destinoEndereco ?? '—'}</Text>
           </View>
         </View>
+
+        {!!status?.confirmacaoPassageiroPendente && (
+          <View style={s.confirmCard}>
+            <Text style={s.confirmTitle}>Confirmação dos serviços contratados</Text>
+            <Text style={s.confirmHint}>Confirme os serviços adicionais desta corrida antes de embarcar — a viagem só pode começar depois disso.</Text>
+            {!!view?.servicos?.length && (
+              <View style={s.confirmServicesList}>
+                {view.servicos.map((sv) => (
+                  <Text key={sv.id} style={s.confirmServiceItem}>• {sv.nome}</Text>
+                ))}
+              </View>
+            )}
+            <TouchableOpacity style={s.confirmBtn} onPress={handleConfirmarServicos} disabled={confirming} activeOpacity={0.85}>
+              {confirming ? <ActivityIndicator color={colors.black} /> : <Text style={s.confirmBtnText}>Confirmar Serviços</Text>}
+            </TouchableOpacity>
+          </View>
+        )}
 
         {!!view?.financeiro && (
           <Text style={s.fareText}>Valor estimado: {fmtBRL(view.financeiro.total)}</Text>
@@ -307,6 +342,17 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
     routeText: { fontSize: 13, color: colors.text, fontWeight: '500', flex: 1 },
 
     fareText: { fontSize: 12.5, color: colors.authTextSecondary, marginBottom: 14 },
+
+    confirmCard: {
+      backgroundColor: colors.turquoise + '12', borderRadius: 12, borderWidth: 1, borderColor: colors.turquoise + '40',
+      padding: 14, marginBottom: 14,
+    },
+    confirmTitle: { fontSize: 14, fontWeight: '700', color: colors.text, marginBottom: 4 },
+    confirmHint: { fontSize: 12, color: colors.authTextSecondary, marginBottom: 10 },
+    confirmServicesList: { marginBottom: 12 },
+    confirmServiceItem: { fontSize: 12.5, color: colors.text, marginBottom: 2 },
+    confirmBtn: { backgroundColor: colors.turquoise, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+    confirmBtnText: { fontSize: 13.5, fontWeight: '700', color: colors.black },
 
     sosRow: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'center',

@@ -9,7 +9,12 @@ export type AuthUser = {
   phone: string;
   role: UserRole;
   avatarUrl?: string;
-  franchiseId?: string;
+  // Achado real em teste de dispositivo (2026-09) — o backend sempre devolve
+  // `tenantId` (nunca `franchiseId`, que não existe na resposta real e
+  // nunca foi lido em lugar nenhum do app). É a fonte de verdade real da
+  // franquia da CONTA logada — ver AuthContext (sincroniza com useAppStore
+  // .tenantId no login/boot).
+  tenantId?: string | null;
   driverStatus?: 'under_review' | 'approved' | 'rejected' | 'blocked';
   biometricEnabled?: boolean;
   lastBiometricLoginAt?: string | null;

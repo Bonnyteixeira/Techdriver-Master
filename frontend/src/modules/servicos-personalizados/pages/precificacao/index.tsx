@@ -5,7 +5,7 @@ import NumberInput from "../../../../components/ui/number-input";
 import { SectionCard, Toggle } from "../../components/shared";
 import { TipoPreco, LABEL_PRECO } from "../../../../services/servicos-personalizados-mock.service";
 
-const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500";
+const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500";
 const TIPOS: TipoPreco[] = ["FIXO", "PERCENTUAL", "KM", "MINUTO", "FAIXA", "DINAMICA"];
 
 const PrecificacaoPage: React.FC = () => (

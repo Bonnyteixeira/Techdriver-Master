@@ -4,6 +4,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CustomServicesService } from './custom-services.service';
 import { CustomService } from './entities/custom-service.entity';
 import { CustomServiceCategory } from './entities/custom-service-category.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
 
@@ -16,6 +17,7 @@ const matriz = { sub: 'u3', role: Role.MASTER_ADMIN, tenantId: null };
 
 const mockRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn((x: any) => x), update: jest.fn(), delete: jest.fn(), createQueryBuilder: jest.fn() };
 const mockCategoryRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn((x: any) => x), update: jest.fn(), delete: jest.fn() };
+const mockTenantRepo = { findOne: jest.fn() };
 const mockAudit = { log: jest.fn() };
 
 describe('CustomServicesService — isolamento multi-tenant (RN-QA-010)', () => {
@@ -27,6 +29,7 @@ describe('CustomServicesService — isolamento multi-tenant (RN-QA-010)', () => 
         CustomServicesService,
         { provide: getRepositoryToken(CustomService), useValue: mockRepo },
         { provide: getRepositoryToken(CustomServiceCategory), useValue: mockCategoryRepo },
+        { provide: getRepositoryToken(Tenant), useValue: mockTenantRepo },
         { provide: AuditLogsService, useValue: mockAudit },
       ],
     }).compile();
@@ -34,6 +37,7 @@ describe('CustomServicesService — isolamento multi-tenant (RN-QA-010)', () => 
     service = module.get<CustomServicesService>(CustomServicesService);
     jest.clearAllMocks();
     mockRepo.update.mockResolvedValue({ affected: 1 });
+    mockTenantRepo.findOne.mockResolvedValue(null);
   });
 
   it('create nega criação em tenant diferente do requester', async () => {
@@ -100,6 +104,64 @@ describe('CustomServicesService — isolamento multi-tenant (RN-QA-010)', () => 
       mockRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
       await service.list(matriz as any);
       expect(qb.where).not.toHaveBeenCalled();
+    });
+  });
+
+  // Missão Enterprise Gold Final (achado J) — busca paginada real pro
+  // seletor "Selecione o Serviço" (ServicoConfigShell/Distribuição
+  // Financeira). Mesmo isolamento multi-tenant de TD-A04, nunca confiando
+  // num `?tenantId=` de fora nem num `limit` absurdo vindo da query string.
+  describe('search — busca paginada real (achado J)', () => {
+    const buildPaginatedQB = (rows: any[], total: number) => {
+      const qb: any = {};
+      ['where', 'andWhere', 'orderBy'].forEach((m) => (qb[m] = jest.fn().mockReturnValue(qb)));
+      qb.take = jest.fn().mockReturnValue(qb);
+      qb.skip = jest.fn().mockReturnValue(qb);
+      qb.getManyAndCount = jest.fn().mockResolvedValue([rows, total]);
+      return qb;
+    };
+
+    it('trava no próprio tenant da franquia, ignorando ?tenantId de outra (mesma regra de list())', async () => {
+      const qb = buildPaginatedQB([{ id: 's1', tenantId: 'tenant-A' }], 1);
+      mockRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+      await service.search(franquiaA as any, 'tenant-B', {});
+      expect(qb.andWhere).toHaveBeenCalledWith('s.tenant_id = :tenantId', { tenantId: 'tenant-A' });
+    });
+
+    it('aplica ILIKE por nome só quando "q" é informado', async () => {
+      const qb = buildPaginatedQB([], 0);
+      mockRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+      await service.search(matriz as any, undefined, { q: 'Pet' });
+      expect(qb.andWhere).toHaveBeenCalledWith('s.nome ILIKE :q', { q: '%Pet%' });
+    });
+
+    it('sem "q", não filtra por nome', async () => {
+      const qb = buildPaginatedQB([], 0);
+      mockRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+      await service.search(matriz as any, undefined, {});
+      expect(qb.andWhere).not.toHaveBeenCalledWith(expect.stringContaining('nome ILIKE'), expect.anything());
+    });
+
+    it('limit é travado num teto (nunca confia num valor vindo da query string)', async () => {
+      const qb = buildPaginatedQB([], 0);
+      mockRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+      await service.search(matriz as any, undefined, { limit: 999999 });
+      expect(qb.take).toHaveBeenCalledWith(100);
+    });
+
+    it('limit/offset ausentes caem no default (30/0)', async () => {
+      const qb = buildPaginatedQB([], 0);
+      mockRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+      await service.search(matriz as any, undefined, {});
+      expect(qb.take).toHaveBeenCalledWith(30);
+      expect(qb.skip).toHaveBeenCalledWith(0);
+    });
+
+    it('devolve {data, total} reais (COUNT do Postgres, não o tamanho da página)', async () => {
+      const qb = buildPaginatedQB([{ id: 's1' }, { id: 's2' }], 137);
+      mockRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+      const result = await service.search(matriz as any, undefined, {});
+      expect(result).toEqual({ data: [{ id: 's1' }, { id: 's2' }], total: 137 });
     });
   });
 

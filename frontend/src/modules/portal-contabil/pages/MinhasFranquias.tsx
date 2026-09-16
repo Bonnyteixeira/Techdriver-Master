@@ -20,7 +20,7 @@ const MinhasFranquias: React.FC = () => {
             const modulos = Object.entries(f.permissoes ?? {}).filter(([, v]) => Object.values(v).some(Boolean));
             const ativa = atual?.tenantId === f.tenantId;
             return (
-              <Card key={f.tenantId} className={ativa ? "ring-1 ring-blue-500" : ""}>
+              <Card key={f.tenantId} className={ativa ? "ring-1 ring-blue-500" : ""} accent={ativa ? "#3C82FF" : undefined}>
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="font-semibold text-white">{f.nome}</p>

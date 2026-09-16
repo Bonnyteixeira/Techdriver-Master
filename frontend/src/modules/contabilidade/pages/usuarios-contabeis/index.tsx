@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, User } from "lucide-react";
+import { Plus, Pencil, Trash2, User, Users, UserCheck, Building2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import {
   usuariosContabeisService, UsuarioContabil, StatusUsuarioContabil,
@@ -9,7 +9,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
-import { ContabPageHeader, ContabTopNav, formatTelefone } from "../../components/shared";
+import { ContabPageHeader, ContabTopNav, StatTile, formatTelefone } from "../../components/shared";
 
 interface FormUsuario { escritorioId: string; nome: string; cargo: string; email: string; telefone: string; status: StatusUsuarioContabil; }
 const FORM_VAZIO: FormUsuario = { escritorioId: "", nome: "", cargo: "", email: "", telefone: "", status: "ATIVO" };
@@ -56,8 +56,10 @@ const UsuariosContabeis: React.FC = () => {
     carregar();
   };
 
+  const ativos = usuarios.filter((u) => u.status === "ATIVO").length;
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader
         title="Usuários Contábeis"
         subtitle="Equipe de contadores, analistas e auxiliares de cada escritório."
@@ -65,6 +67,13 @@ const UsuariosContabeis: React.FC = () => {
       />
       <ContabTopNav />
       <RedeVisaoBar />
+
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<Users size={18} />} label="Usuários Contábeis" value={loading ? "—" : usuarios.length} accent="#3C82FF" />
+        <StatTile icon={<UserCheck size={18} />} label="Ativos" value={loading ? "—" : ativos} accent="#22C55E" />
+        <StatTile icon={<User size={18} />} label="Inativos" value={loading ? "—" : usuarios.length - ativos} accent="#A3A3A3" />
+        <StatTile icon={<Building2 size={18} />} label="Escritórios Vinculados" value={loading ? "—" : escritorios.length} accent="#A855F7" />
+      </div>
 
       {escritorios.length === 0 && !loading && (
         <div className="rounded-xl border border-amber-800/40 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-300">Cadastre um Escritório Contábil antes de adicionar usuários.</div>

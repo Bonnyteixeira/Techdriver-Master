@@ -320,7 +320,7 @@ describe('CorridasController', () => {
 
       const result = await controller.aceitar('c1', { motoristaId: 'm1', veiculoId: 'v1' } as any, { ...requester, sub: 'user-1' } as any);
 
-      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', undefined, undefined, expect.objectContaining({ sub: 'user-1' }));
+      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', undefined, undefined, expect.objectContaining({ sub: 'user-1' }), undefined);
       expect(result).toEqual({
         success: true,
         message: 'Corrida aceita',
@@ -334,7 +334,7 @@ describe('CorridasController', () => {
 
       await controller.aceitar('c1', { motoristaId: 'm1', veiculoId: 'v1', latitude: -21.14, longitude: -48.98 } as any, { ...requester, sub: 'user-1' } as any);
 
-      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', -21.14, -48.98, expect.objectContaining({ sub: 'user-1' }));
+      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', -21.14, -48.98, expect.objectContaining({ sub: 'user-1' }), undefined);
     });
   });
 

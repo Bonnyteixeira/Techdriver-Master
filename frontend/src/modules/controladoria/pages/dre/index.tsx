@@ -70,7 +70,7 @@ const Dre: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ControladoriaPageHeader title="DRE Gerencial" subtitle="Demonstrativo de Resultado — agregado no backend em SQL, reconciliado com os módulos de origem." helpKey="controladoria.dre" />
       <ControladoriaTopNav />
       <RedeVisaoBar />
@@ -114,7 +114,7 @@ const Dre: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Demonstrativo de Resultado" description={`${MESES[mes]} / ${ano} — regime de ${regime}${rede.franquiaSelecionadaNome ? ` — ${rede.franquiaSelecionadaNome}` : dre?.escopo === "REDE" ? " — Rede consolidada" : ""}`}>
+      <SectionCard title="Demonstrativo de Resultado" description={`${MESES[mes]} / ${ano} — regime de ${regime}${rede.franquiaSelecionadaNome ? ` — ${rede.franquiaSelecionadaNome}` : dre?.escopo === "REDE" ? " — Rede consolidada" : ""}`} accent="#3C82FF">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
@@ -162,7 +162,7 @@ const Dre: React.FC = () => {
         </div>
       </SectionCard>
 
-      <SectionCard title="Despesas Manuais do Mês" description={`${MESES[mes]} / ${ano}. ${despesasPeriodo.length} lançamento(s).`}>
+      <SectionCard title="Despesas Manuais do Mês" description={`${MESES[mes]} / ${ano}. ${despesasPeriodo.length} lançamento(s).`} accent="#EF4444">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

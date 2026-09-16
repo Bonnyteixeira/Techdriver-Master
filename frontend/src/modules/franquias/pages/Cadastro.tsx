@@ -349,6 +349,7 @@ type FormState = {
   cnpj: string;
   inscricaoEstadual: string;
   inscricaoMunicipal: string;
+  codigoIndicacao: string;
   responsavelNome: string;
   responsavelCPF: string;
   responsavelRG: string;
@@ -441,6 +442,7 @@ const initialState: FormState = {
   unitType: "",
   razaoSocial: "",
   nomeFantasia: "",
+  codigoIndicacao: "",
   cnpj: "",
   inscricaoEstadual: "",
   inscricaoMunicipal: "",
@@ -1008,6 +1010,7 @@ const CadastroFranquia: React.FC = () => {
         document: form.cnpj,
         stateRegistration: form.inscricaoEstadual || undefined,
         municipalRegistration: form.inscricaoMunicipal || undefined,
+        codigoIndicacao: form.codigoIndicacao || undefined,
         contactEmail: form.responsavelEmail,
         contactPhone: form.responsavelTelefone,
         legalRepName: form.responsavelNome,
@@ -1292,6 +1295,12 @@ const CadastroFranquia: React.FC = () => {
             <Input label="CNPJ" value={form.cnpj} onChange={(event) => handleCNPJ(event.target.value)} placeholder="00.000.000/0000-00" required />
             <Input label="Inscrição Estadual" value={form.inscricaoEstadual} onChange={(event) => handleChange("inscricaoEstadual", event.target.value)} />
             <Input label="Inscrição Municipal" value={form.inscricaoMunicipal} onChange={(event) => handleChange("inscricaoMunicipal", event.target.value)} />
+            <Input
+              label="Código de Indicação (opcional)"
+              value={form.codigoIndicacao}
+              onChange={(event) => handleChange("codigoIndicacao", event.target.value.toUpperCase())}
+              placeholder="Código de outra franquia que indicou esta"
+            />
           </div>
         )}
 
