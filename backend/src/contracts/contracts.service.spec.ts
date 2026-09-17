@@ -4,12 +4,20 @@ import { ContractsService } from './contracts.service';
 import { Contract, ContractStatus } from './entities/contract.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
+const mockQueryBuilder = {
+  where: jest.fn().mockReturnThis(),
+  andWhere: jest.fn().mockReturnThis(),
+  getMany: jest.fn(),
+};
+
 const mockRepo = {
   create: jest.fn(),
   save: jest.fn(),
+  find: jest.fn(),
   findOne: jest.fn(),
   update: jest.fn(),
   delete: jest.fn(),
+  createQueryBuilder: jest.fn(() => mockQueryBuilder),
 };
 
 const mockAuditLogsService = { log: jest.fn() };
@@ -28,6 +36,33 @@ describe('ContractsService — auditoria (Fase 2 item 6)', () => {
 
     service = module.get<ContractsService>(ContractsService);
     jest.clearAllMocks();
+  });
+
+  // Achado real (Auditoria Enterprise Platinum, Fase 4): findAll() sem teto
+  // devolvia a tabela inteira sem paginação — reproduzido ao vivo estourando
+  // o statement_timeout do Postgres a 1M de linhas (1 tenant). Regressão
+  // permanente pro teto de segurança de 1000 linhas.
+  it('findAll() limita o resultado a 1000 linhas (teto de segurança)', async () => {
+    mockRepo.find.mockResolvedValue([]);
+    await service.findAll();
+    expect(mockRepo.find).toHaveBeenCalledWith(expect.objectContaining({ take: 1000 }));
+  });
+
+  it('findAll() combina os filtros de tenantId, contractType e status quando informados', async () => {
+    mockRepo.find.mockResolvedValue([]);
+    await service.findAll({ tenantId: 't1', contractType: 'FRANQUIA', status: ContractStatus.ATIVO });
+    expect(mockRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { tenantId: 't1', contractType: 'FRANQUIA', status: ContractStatus.ATIVO } }),
+    );
+  });
+
+  it('checkExpiring() filtra contratos ATIVO com expires_at dentro da janela', async () => {
+    mockQueryBuilder.getMany.mockResolvedValue([{ id: 'c-1' }]);
+    const result = await service.checkExpiring(30);
+    expect(mockRepo.createQueryBuilder).toHaveBeenCalledWith('c');
+    expect(mockQueryBuilder.where).toHaveBeenCalledWith('c.status = :status', { status: ContractStatus.ATIVO });
+    expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('c.expires_at IS NOT NULL');
+    expect(result).toEqual([{ id: 'c-1' }]);
   });
 
   it('create() grava auditoria CONTRACT_CRIACAO com o tenant do contrato', async () => {

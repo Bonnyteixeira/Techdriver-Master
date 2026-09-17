@@ -1,0 +1,74 @@
+[
+  {
+    "usuarios_simultaneos": 5000,
+    "wall_s": 214.64,
+    "total_requisicoes": 22152,
+    "tps": 103.2,
+    "erros_5xx_ou_conexao": 18102,
+    "amostra_erros": [
+      "GET /contracts -> 0",
+      "GET /contracts -> 0",
+      "GET /contracts -> 0",
+      "GET /contracts -> 0",
+      "GET /contracts -> 0"
+    ],
+    "por_operacao": {
+      "GET /contracts": {
+        "n": 5000,
+        "p50": 25902.5,
+        "p95": 127530.2,
+        "p99": 181112.9,
+        "max": 193855.5
+      },
+      "GET /contracts/expiring": {
+        "n": 5000,
+        "p50": 23388.1,
+        "p95": 31790.6,
+        "p99": 192274.4,
+        "max": 194361
+      },
+      "GET /juridico-documentos": {
+        "n": 5000,
+        "p50": 20460.8,
+        "p95": 31289.2,
+        "p99": 31313.7,
+        "max": 90153.5
+      },
+      "POST /contracts": {
+        "n": 5000,
+        "p50": 14557.8,
+        "p95": 22686.2,
+        "p99": 22715,
+        "max": 91571.1
+      },
+      "PATCH /contracts/:id": {
+        "n": 538,
+        "p50": 4109.5,
+        "p95": 12966.5,
+        "p99": 14121.4,
+        "max": 14405.3
+      },
+      "PATCH /contracts/:id/sign": {
+        "n": 538,
+        "p50": 3848,
+        "p95": 12813.6,
+        "p99": 14095.5,
+        "max": 14654.6
+      },
+      "POST /contracts/:id/renew": {
+        "n": 538,
+        "p50": 4016,
+        "p95": 15308.8,
+        "p99": 16574.5,
+        "max": 16891.5
+      },
+      "DELETE /contracts/:id": {
+        "n": 538,
+        "p50": 2510.8,
+        "p95": 12162.7,
+        "p99": 13386,
+        "max": 14046
+      }
+    }
+  }
+]

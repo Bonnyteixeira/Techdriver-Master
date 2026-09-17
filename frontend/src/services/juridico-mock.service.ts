@@ -301,7 +301,15 @@ export const autorizacoesService = {
   },
 };
 
-/* ─── Assinaturas (estrutura preparada p/ assinatura eletrônica) ─────────── */
+/* ─── Assinaturas ─────────────────────────────────────────────────────────
+   Checklist de status de assinatura — NÃO é um motor de assinatura eletrônica
+   embutido (sem integração com Clicksign/D4Sign/DocuSign; nada é "enviado"
+   pela plataforma). Decisão registrada na auditoria Enterprise Platinum
+   (2026-09): nenhum doc/ do produto especifica assinatura eletrônica como
+   requisito, e a integração real exigiria criar conta em provedor pago de
+   terceiro — fora da alçada de execução autônoma. Escopo atual (rastreio
+   manual de status) é considerado completo e íntegro para o que está
+   contratado hoje; reavaliar apenas mediante decisão comercial explícita. */
 
 export type StatusAssinatura = "AGUARDANDO" | "ASSINADO" | "RECUSADO" | "CANCELADO";
 

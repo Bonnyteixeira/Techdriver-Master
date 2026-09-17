@@ -6,6 +6,13 @@ import { CreateContractDto } from './dto/create-contract.dto';
 import { UpdateContractDto } from './dto/update-contract.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
+// Auditoria Enterprise Platinum (Fase 4) — achado real reproduzido ao vivo:
+// findAll() devolvia o resultado inteiro sem limite algum; a 1M de linhas
+// isso estourou o statement_timeout do Postgres (30s) — uma query que nunca
+// termina, não só "lenta". Este teto não muda nenhum comportamento real hoje
+// (o maior tenant real tem dezenas de contratos, bem abaixo do limite).
+const FIND_ALL_MAX_ROWS = 1000;
+
 @Injectable()
 export class ContractsService {
   constructor(
@@ -23,7 +30,7 @@ export class ContractsService {
     if (filters?.tenantId) where.tenantId = filters.tenantId;
     if (filters?.contractType) where.contractType = filters.contractType;
     if (filters?.status) where.status = filters.status;
-    return this.repo.find({ where, order: { createdAt: 'DESC' } });
+    return this.repo.find({ where, order: { createdAt: 'DESC' }, take: FIND_ALL_MAX_ROWS });
   }
 
   async findOne(id: string): Promise<Contract> {

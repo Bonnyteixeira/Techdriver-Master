@@ -6,6 +6,11 @@ import { CreateJuridicoDocumentoDto } from './dto/create-juridico-documento.dto'
 import { UpdateJuridicoDocumentoDto } from './dto/update-juridico-documento.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
+// Auditoria Enterprise Platinum (Fase 4) — mesmo achado do ContractsService:
+// teto de segurança para não devolver resultado ilimitado (e não estourar o
+// statement_timeout a volumes grandes). Não muda comportamento real hoje.
+const FIND_ALL_MAX_ROWS = 1000;
+
 @Injectable()
 export class JuridicoDocumentosService {
   constructor(
@@ -18,7 +23,7 @@ export class JuridicoDocumentosService {
     const where: Record<string, unknown> = {};
     if (tenantId) where.tenantId = tenantId;
     if (tipo) where.tipo = tipo;
-    return this.repo.find({ where, order: { createdAt: 'DESC' } });
+    return this.repo.find({ where, order: { createdAt: 'DESC' }, take: FIND_ALL_MAX_ROWS });
   }
 
   async findOne(id: string): Promise<JuridicoDocumento> {
