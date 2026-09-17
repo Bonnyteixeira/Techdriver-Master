@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Building2, Building, Users, Car, DollarSign, FileWarning, FileCheck2, AlarmClock, Sparkles,
+  LayoutGrid, List as ListIcon,
 } from "lucide-react";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -10,7 +11,8 @@ import {
 } from "../../../services/corporativo-mock.service";
 import { analisarCorporativo } from "../engine/rules";
 import { InsightCorporativo } from "../engine/types";
-import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { BarDatum } from "../../financeiro/components/MiniBarChart";
+import CorporativoBarChart from "../components/CorporativoBarChart";
 import { fmtBRL } from "../../../lib/utils";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatTile } from "../components/shared";
 
@@ -35,6 +37,7 @@ const CorporativoDashboard: React.FC = () => {
   const [faturas, setFaturas] = useState<Fatura[]>([]);
   const [centrosCusto, setCentrosCusto] = useState<CentroCusto[]>([]);
   const [cidadeFiltro, setCidadeFiltro] = useState("");
+  const [visaoInsights, setVisaoInsights] = useState<"cards" | "lista">("cards");
 
   useEffect(() => {
     setLoading(true);
@@ -118,39 +121,80 @@ const CorporativoDashboard: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<Building2 size={18} />} label="Empresas Ativas" value={loading ? "—" : empresasAtivas} accent="text-emerald-400" />
-        <StatTile icon={<Building size={18} />} label="Empresas Inativas" value={loading ? "—" : empresasInativas} accent="text-neutral-300" />
-        <StatTile icon={<Users size={18} />} label="Funcionários Cadastrados" value={loading ? "—" : funcionarios.length} accent="text-[#3C82FF]" />
-        <StatTile icon={<Car size={18} />} label="Corridas Corporativas" value={loading ? "—" : corridasCorporativasTotal} accent="text-purple-400" />
-        <StatTile icon={<DollarSign size={18} />} label="Faturamento do Mês" value={loading ? "—" : fmtBRL(faturamentoMes)} accent="text-emerald-400" />
-        <StatTile icon={<FileWarning size={18} />} label="Faturas Pendentes" value={loading ? "—" : faturasPendentes} accent="text-red-400" />
-        <StatTile icon={<FileCheck2 size={18} />} label="Contratos Ativos" value={loading ? "—" : contratosAtivos} accent="text-emerald-400" />
-        <StatTile icon={<AlarmClock size={18} />} label="Contratos Vencendo" value={loading ? "—" : contratosVencendo} accent="text-amber-400" />
+        <StatTile icon={<Building2 size={18} />} label="Empresas Ativas" value={loading ? "—" : empresasAtivas} accent="#34D399" />
+        <StatTile icon={<Building size={18} />} label="Empresas Inativas" value={loading ? "—" : empresasInativas} accent="#A3A3A3" />
+        <StatTile icon={<Users size={18} />} label="Funcionários Cadastrados" value={loading ? "—" : funcionarios.length} accent="#3C82FF" />
+        <StatTile icon={<Car size={18} />} label="Corridas Corporativas" value={loading ? "—" : corridasCorporativasTotal} accent="#C084FC" />
+        <StatTile icon={<DollarSign size={18} />} label="Faturamento do Mês" value={loading ? "—" : fmtBRL(faturamentoMes)} accent="#34D399" />
+        <StatTile icon={<FileWarning size={18} />} label="Faturas Pendentes" value={loading ? "—" : faturasPendentes} accent="#F87171" />
+        <StatTile icon={<FileCheck2 size={18} />} label="Contratos Ativos" value={loading ? "—" : contratosAtivos} accent="#34D399" />
+        <StatTile icon={<AlarmClock size={18} />} label="Contratos Vencendo" value={loading ? "—" : contratosVencendo} accent="#FBBF24" />
       </div>
 
       {insights.length > 0 && (
-        <SectionCard title="Inteligência Corporativa" description="Recomendações geradas automaticamente a partir dos dados do módulo (motor analítico — sem chatbot).">
-          <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-            {insights.slice(0, 9).map((ins) => (
-              <div key={ins.id} className={`rounded-lg border p-3 ${PRIORIDADE_COR[ins.prioridade]}`}>
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide"><Sparkles size={12} /> {ins.prioridade}</div>
-                <p className="mt-1 text-sm font-semibold text-white">{ins.titulo}</p>
-                <p className="mt-0.5 text-xs text-neutral-300">{ins.descricao}</p>
-              </div>
-            ))}
-          </div>
+        <SectionCard
+          title="Inteligência Corporativa"
+          description="Recomendações geradas automaticamente a partir dos dados do módulo (motor analítico — sem chatbot)."
+          accent="#C084FC"
+          actions={(
+            <div className="flex overflow-hidden rounded-lg border border-neutral-700">
+              <button
+                onClick={() => setVisaoInsights("cards")}
+                title="Ver como cards"
+                aria-pressed={visaoInsights === "cards"}
+                className={`px-2 py-1.5 transition ${visaoInsights === "cards" ? "bg-[#0055FF] text-white" : "bg-neutral-950 text-neutral-400 hover:bg-neutral-800"}`}
+              >
+                <LayoutGrid size={15} />
+              </button>
+              <button
+                onClick={() => setVisaoInsights("lista")}
+                title="Ver como lista"
+                aria-pressed={visaoInsights === "lista"}
+                className={`px-2 py-1.5 transition ${visaoInsights === "lista" ? "bg-[#0055FF] text-white" : "bg-neutral-950 text-neutral-400 hover:bg-neutral-800"}`}
+              >
+                <ListIcon size={15} />
+              </button>
+            </div>
+          )}
+        >
+          {visaoInsights === "cards" ? (
+            <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+              {insights.slice(0, 9).map((ins) => (
+                <div key={ins.id} className={`rounded-lg border p-3 ${PRIORIDADE_COR[ins.prioridade]}`}>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide"><Sparkles size={12} /> {ins.prioridade}</div>
+                  <p className="mt-1 text-sm font-semibold text-white">{ins.titulo}</p>
+                  <p className="mt-0.5 text-xs text-neutral-300">{ins.descricao}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {insights.slice(0, 9).map((ins) => (
+                <div key={ins.id} className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 ${PRIORIDADE_COR[ins.prioridade]}`}>
+                  <Sparkles size={14} className="mt-0.5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <p className="truncate text-sm font-semibold text-white">{ins.titulo}</p>
+                      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide">{ins.prioridade}</span>
+                    </div>
+                    <p className="text-xs text-neutral-300">{ins.descricao}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </SectionCard>
       )}
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <SectionCard title="Empresas por Cidade">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoEmpresasCidade} formatValue={(v) => `${v}`} />}</SectionCard>
-        <SectionCard title="Corridas por Empresa">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoCorridasEmpresa} formatValue={(v) => `${v}`} />}</SectionCard>
+        <SectionCard title="Empresas por Cidade" accent="#0055FF">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <CorporativoBarChart data={graficoEmpresasCidade} formatValue={(v) => `${v}`} />}</SectionCard>
+        <SectionCard title="Corridas por Empresa" accent="#A855F7">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <CorporativoBarChart data={graficoCorridasEmpresa} formatValue={(v) => `${v}`} />}</SectionCard>
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
-        <SectionCard title="Faturamento por Empresa">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoFaturamentoEmpresa} />}</SectionCard>
-        <SectionCard title="Utilização por Centro de Custo">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoUtilizacaoCentroCusto} formatValue={(v) => `${v} corridas`} />}</SectionCard>
+        <SectionCard title="Faturamento por Empresa" accent="#00C896">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <CorporativoBarChart data={graficoFaturamentoEmpresa} />}</SectionCard>
+        <SectionCard title="Utilização por Centro de Custo" accent="#F59E0B">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <CorporativoBarChart data={graficoUtilizacaoCentroCusto} formatValue={(v) => `${v} corridas`} />}</SectionCard>
       </div>
-      <SectionCard title="Receita Mensal">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoReceitaMensal} />}</SectionCard>
+      <SectionCard title="Receita Mensal" accent="#0055FF">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <CorporativoBarChart data={graficoReceitaMensal} />}</SectionCard>
     </div>
   );
 };

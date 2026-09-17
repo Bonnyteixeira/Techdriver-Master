@@ -8,7 +8,8 @@ import {
   CentroCusto, centrosCustoService, CorridaCorporativa, corridasCorporativasService, Empresa, empresasService,
   Fatura, faturasService, FuncionarioCorporativo, funcionariosCorporativosService,
 } from "../../../../services/corporativo-mock.service";
-import MiniBarChart, { BarDatum } from "../../../financeiro/components/MiniBarChart";
+import { BarDatum } from "../../../financeiro/components/MiniBarChart";
+import CorporativoBarChart from "../../components/CorporativoBarChart";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatTile } from "../../components/shared";
 
 const RelatoriosPage: React.FC = () => {
@@ -86,24 +87,24 @@ const RelatoriosPage: React.FC = () => {
 
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Operacionais</p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<span />} label="Corridas" value={loading ? "—" : corridas.length} accent="text-[#3C82FF]" />
-        <StatTile icon={<span />} label="Funcionários" value={loading ? "—" : funcionarios.length} accent="text-neutral-300" />
-        <StatTile icon={<span />} label="Centros de Custo" value={loading ? "—" : centrosCusto.length} accent="text-purple-400" />
-        <StatTile icon={<span />} label="Utilização Média" value={loading ? "—" : taxaUtilizacao != null ? `${taxaUtilizacao.toFixed(1)} corridas/func.` : "—"} accent="text-amber-400" />
+        <StatTile icon={<span />} label="Corridas" value={loading ? "—" : corridas.length} accent="#3C82FF" />
+        <StatTile icon={<span />} label="Funcionários" value={loading ? "—" : funcionarios.length} accent="#A3A3A3" />
+        <StatTile icon={<span />} label="Centros de Custo" value={loading ? "—" : centrosCusto.length} accent="#C084FC" />
+        <StatTile icon={<span />} label="Utilização Média" value={loading ? "—" : taxaUtilizacao != null ? `${taxaUtilizacao.toFixed(1)} corridas/func.` : "—"} accent="#FBBF24" />
       </div>
-      <SectionCard title="Utilização por Centro de Custo">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoUtilizacao} formatValue={(v) => `${v} corridas`} />}</SectionCard>
+      <SectionCard title="Utilização por Centro de Custo" accent="#F59E0B">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <CorporativoBarChart data={graficoUtilizacao} formatValue={(v) => `${v} corridas`} />}</SectionCard>
 
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Financeiros</p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<span />} label="Receita" value={loading ? "—" : fmtBRL(receitaTotal)} accent="text-emerald-400" />
-        <StatTile icon={<span />} label="Faturamento Pago" value={loading ? "—" : fmtBRL(faturamentoPago)} accent="text-[#3C82FF]" />
-        <StatTile icon={<span />} label="Inadimplência" value={loading ? "—" : fmtBRL(inadimplencia)} accent="text-red-400" />
-        <StatTile icon={<span />} label="Empresas" value={loading ? "—" : empresas.length} accent="text-purple-400" />
+        <StatTile icon={<span />} label="Receita" value={loading ? "—" : fmtBRL(receitaTotal)} accent="#34D399" />
+        <StatTile icon={<span />} label="Faturamento Pago" value={loading ? "—" : fmtBRL(faturamentoPago)} accent="#3C82FF" />
+        <StatTile icon={<span />} label="Inadimplência" value={loading ? "—" : fmtBRL(inadimplencia)} accent="#F87171" />
+        <StatTile icon={<span />} label="Empresas" value={loading ? "—" : empresas.length} accent="#C084FC" />
       </div>
 
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Executivos</p>
       <div className="grid gap-4 xl:grid-cols-2">
-        <SectionCard title="Ranking de Empresas — Maior Utilização">
+        <SectionCard title="Ranking de Empresas — Maior Utilização" accent="#0055FF">
           <div className="space-y-1.5">
             {rankingEmpresasUtilizacao.map((r, idx) => (
               <div key={r.nome} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm">
@@ -114,7 +115,7 @@ const RelatoriosPage: React.FC = () => {
             {rankingEmpresasUtilizacao.length === 0 && <p className="py-4 text-center text-sm text-neutral-500">Sem dados suficientes.</p>}
           </div>
         </SectionCard>
-        <SectionCard title="Ranking de Empresas — Maior Receita">
+        <SectionCard title="Ranking de Empresas — Maior Receita" accent="#34D399">
           <div className="space-y-1.5">
             {rankingEmpresasReceita.map((r, idx) => (
               <div key={r.nome} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm">

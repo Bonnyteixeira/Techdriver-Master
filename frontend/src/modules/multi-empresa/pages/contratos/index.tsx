@@ -100,7 +100,7 @@ const ContratosPage: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Contratos" description={`${filtrados.length} contrato(s) encontrado(s).`}>
+      <SectionCard title="Contratos" description={`${filtrados.length} contrato(s) encontrado(s).`} accent="#FBBF24">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

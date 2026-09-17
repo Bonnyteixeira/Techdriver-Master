@@ -140,7 +140,7 @@ const EmpresasPage: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Empresas" description={`${filtradas.length} empresa(s) encontrada(s).`}>
+      <SectionCard title="Empresas" description={`${filtradas.length} empresa(s) encontrada(s).`} accent="#0055FF">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
@@ -274,9 +274,9 @@ const EmpresasPage: React.FC = () => {
           <DialogHeader><DialogTitle>Portal Corporativo — {portalEmpresa?.nomeFantasia}</DialogTitle></DialogHeader>
           <p className="text-xs text-neutral-500">Visão somente-leitura do que a empresa vê no próprio portal (sem acesso à administração da TechDriver).</p>
           <div className="space-y-3">
-            <SectionCard title="Funcionários" className="p-3"><p className="text-sm text-neutral-300">{portalFuncionarios.length} funcionário(s) cadastrado(s)</p></SectionCard>
-            <SectionCard title="Corridas" className="p-3"><p className="text-sm text-neutral-300">{portalCorridas.length} corrida(s) registrada(s)</p></SectionCard>
-            <SectionCard title="Faturas" className="p-3">
+            <SectionCard title="Funcionários" className="p-3" accent="#3C82FF"><p className="text-sm text-neutral-300">{portalFuncionarios.length} funcionário(s) cadastrado(s)</p></SectionCard>
+            <SectionCard title="Corridas" className="p-3" accent="#C084FC"><p className="text-sm text-neutral-300">{portalCorridas.length} corrida(s) registrada(s)</p></SectionCard>
+            <SectionCard title="Faturas" className="p-3" accent="#34D399">
               <div className="space-y-1.5">
                 {portalFaturas.slice(0, 5).map((f) => (
                   <div key={f.id} className="flex items-center justify-between text-xs text-neutral-400"><span>{f.numero}</span><span>{fmtBRL(f.valor)} · {fmtDateTime(f.createdAt)}</span></div>
@@ -284,8 +284,8 @@ const EmpresasPage: React.FC = () => {
                 {portalFaturas.length === 0 && <p className="text-sm text-neutral-500">Nenhuma fatura.</p>}
               </div>
             </SectionCard>
-            <SectionCard title="Contratos" className="p-3"><p className="text-sm text-neutral-300">{portalContratos.length} contrato(s)</p></SectionCard>
-            <SectionCard title="Centros de Custo" className="p-3"><p className="text-sm text-neutral-300">{portalCentrosCusto.length} centro(s) de custo</p></SectionCard>
+            <SectionCard title="Contratos" className="p-3" accent="#FBBF24"><p className="text-sm text-neutral-300">{portalContratos.length} contrato(s)</p></SectionCard>
+            <SectionCard title="Centros de Custo" className="p-3" accent="#F59E0B"><p className="text-sm text-neutral-300">{portalCentrosCusto.length} centro(s) de custo</p></SectionCard>
           </div>
         </DialogContent>
       </Dialog>

@@ -63,7 +63,7 @@ const AssinaturasPage: React.FC = () => {
       <MarketplaceTopNav />
       <RedeVisaoBar />
 
-      <SectionCard title="Planos" description={`${assinaturas.length} plano(s) cadastrado(s).`}>
+      <SectionCard title="Planos" description={`${assinaturas.length} plano(s) cadastrado(s).`} accent="#C084FC">
         {loading ? (
           <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
         ) : assinaturas.length === 0 ? (

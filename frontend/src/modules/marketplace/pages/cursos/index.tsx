@@ -61,7 +61,7 @@ const CursosPage: React.FC = () => {
       <MarketplaceTopNav />
       <RedeVisaoBar />
 
-      <SectionCard title="Cursos" description={`${cursos.length} curso(s) cadastrado(s).`}>
+      <SectionCard title="Cursos" description={`${cursos.length} curso(s) cadastrado(s).`} accent="#22C55E">
         {loading ? (
           <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
         ) : cursos.length === 0 ? (

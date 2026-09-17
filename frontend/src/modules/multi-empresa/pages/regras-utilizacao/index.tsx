@@ -81,7 +81,7 @@ const RegrasUtilizacaoPage: React.FC = () => {
       ) : (
         <>
           <div className="grid gap-4 xl:grid-cols-2">
-            <SectionCard title="Permissões" description="Categorias de serviço liberadas para essa empresa.">
+            <SectionCard title="Permissões" description="Categorias de serviço liberadas para essa empresa." accent="#34D399">
               <div className="space-y-2">
                 {(Object.keys(PERMISSOES_LABEL) as (keyof PermissoesUtilizacao)[]).map((chave) => (
                   <label key={chave} className="flex items-center justify-between gap-3 rounded-lg border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-300">
@@ -92,7 +92,7 @@ const RegrasUtilizacaoPage: React.FC = () => {
               </div>
             </SectionCard>
 
-            <SectionCard title="Restrições" description="Horários, dias e limite financeiro mensal.">
+            <SectionCard title="Restrições" description="Horários, dias e limite financeiro mensal." accent="#FBBF24">
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="space-y-1.5">
