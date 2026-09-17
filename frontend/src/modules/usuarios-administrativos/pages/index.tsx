@@ -279,8 +279,9 @@ const UsuariosAdministrativos: React.FC = () => {
                 <div className="space-y-1.5">
                   <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Papel *</label>
                   <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
-                    {ROLES_ADMINISTRATIVOS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                    {ROLES_ADMINISTRATIVOS.filter((r) => r.value !== "MASTER_ADMIN" || meuRole === "MASTER_ADMIN" || form.role === "MASTER_ADMIN").map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                   </select>
+                  {meuRole !== "MASTER_ADMIN" && <p className="mt-1 text-xs text-neutral-500">Só um Admin Master pode conceder o papel de Admin Master.</p>}
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Franquia</label>

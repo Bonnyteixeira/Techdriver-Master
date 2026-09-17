@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { verifyPassword } from '../common/utils/password.util';
@@ -111,6 +111,56 @@ describe('UsersService', () => {
       expect(result.passwordHash).toBeUndefined();
     });
 
+    // Achado real (Auditoria Enterprise Platinum): .save() devolve o mesmo
+    // objeto em memória, ignorando `select: false` da entidade — só
+    // passwordHash era removido da resposta, os outros campos sensíveis não.
+    it('não retorna mfaSecret/refreshToken/resetPasswordToken/resetPasswordExpiry na resposta', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      const user: any = {
+        id: 'new-1', email: 'new@td.com', passwordHash: HASH,
+        mfaSecret: 'segredo-totp', refreshToken: 'hash-refresh',
+        resetPasswordToken: 'token-reset', resetPasswordExpiry: new Date(),
+      };
+      mockRepo.create.mockReturnValue(user);
+      mockRepo.save.mockResolvedValue(user);
+
+      const result = await service.create({ email: 'new@td.com', password: PASSWORD, name: 'U', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' } as any);
+
+      expect(result.mfaSecret).toBeUndefined();
+      expect(result.refreshToken).toBeUndefined();
+      expect(result.resetPasswordToken).toBeUndefined();
+      expect(result.resetPasswordExpiry).toBeUndefined();
+    });
+
+    // Achado real (Auditoria Enterprise Platinum): reproduzido ao vivo — um
+    // ator SUPER_ADMIN conseguia criar uma conta MASTER_ADMIN livremente,
+    // apesar de só MASTER_ADMIN poder excluir usuário (assimetria que o
+    // próprio código já reconhecia como hierarquia real, TD-A12).
+    it('bloqueia SUPER_ADMIN de criar uma conta MASTER_ADMIN', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(
+        service.create(
+          { email: 'novo-master@td.com', password: PASSWORD, name: 'Tentativa', role: Role.MASTER_ADMIN } as any,
+          { sub: 'ator-1', role: Role.SUPER_ADMIN },
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('permite MASTER_ADMIN criar outra conta MASTER_ADMIN', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      const user: any = { id: 'new-1', email: 'novo-master@td.com', role: Role.MASTER_ADMIN };
+      mockRepo.create.mockReturnValue(user);
+      mockRepo.save.mockResolvedValue(user);
+
+      await expect(
+        service.create(
+          { email: 'novo-master@td.com', password: PASSWORD, name: 'OK', role: Role.MASTER_ADMIN } as any,
+          { sub: 'ator-1', role: Role.MASTER_ADMIN },
+        ),
+      ).resolves.toBeDefined();
+    });
+
     it('envia e-mail de boas-vindas com as credenciais quando sendWelcomeEmail=true (ex.: admin de franquia)', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       const user: any = { id: 'new-1', email: 'franquia@td.com', passwordHash: HASH };
@@ -184,11 +234,34 @@ describe('UsersService', () => {
       mockRepo.findOne
         .mockResolvedValueOnce(makeUser({ role: Role.TENANT_ADMIN }))
         .mockResolvedValueOnce(makeUser({ role: Role.MASTER_ADMIN }));
-      await service.update('user-1', { role: Role.MASTER_ADMIN } as any, { sub: 'admin-1' });
+      await service.update('user-1', { role: Role.MASTER_ADMIN } as any, { sub: 'admin-1', role: Role.MASTER_ADMIN });
       expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({
         action: 'USER_ROLE_CHANGED',
         metadata: expect.objectContaining({ diff: { role: { de: Role.TENANT_ADMIN, para: Role.MASTER_ADMIN } } }),
       }));
+    });
+
+    // Achado real (Auditoria Enterprise Platinum): reproduzido ao vivo —
+    // update() bloqueia SUPER_ADMIN promovendo alguém a MASTER_ADMIN.
+    it('bloqueia SUPER_ADMIN de promover um usuário a MASTER_ADMIN', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(makeUser({ role: Role.TENANT_ADMIN }));
+      await expect(
+        service.update('user-1', { role: Role.MASTER_ADMIN } as any, { sub: 'ator-1', role: Role.SUPER_ADMIN }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    // O formulário de edição sempre reenvia o role atual, mesmo sem
+    // alterá-lo — editar outro campo (ex.: telefone) de uma conta que JÁ
+    // era MASTER_ADMIN não pode travar por causa disso.
+    it('permite SUPER_ADMIN editar outros campos de uma conta que já era MASTER_ADMIN, sem mudar o papel', async () => {
+      mockRepo.findOne
+        .mockResolvedValueOnce(makeUser({ role: Role.MASTER_ADMIN }))
+        .mockResolvedValueOnce(makeUser({ role: Role.MASTER_ADMIN, phone: '11999999999' }));
+      await expect(
+        service.update('user-1', { role: Role.MASTER_ADMIN, phone: '11999999999' } as any, { sub: 'ator-1', role: Role.SUPER_ADMIN }),
+      ).resolves.toBeDefined();
+      expect(mockRepo.update).toHaveBeenCalled();
     });
 
     it('create audita USER_CREATED', async () => {
@@ -298,6 +371,110 @@ describe('UsersService', () => {
         expect.stringContaining('tenant_id'),
         { tenantId: 'tenant-A' },
       );
+    });
+  });
+
+  describe('findByIds', () => {
+    it('retorna vazio sem consultar o banco quando a lista é vazia', async () => {
+      const result = await service.findByIds([]);
+      expect(result).toEqual([]);
+      expect(mockRepo.createQueryBuilder).not.toHaveBeenCalled();
+    });
+
+    it('busca por múltiplos ids, deduplicando', async () => {
+      mockQueryBuilder.getMany.mockResolvedValue([makeUser({ id: 'u1' }), makeUser({ id: 'u2' })]);
+      const result = await service.findByIds(['u1', 'u2', 'u1']);
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith('user.id IN (:...ids)', { ids: ['u1', 'u2'] });
+      expect(result).toHaveLength(2);
+    });
+  });
+
+  describe('invalidateRefreshTokensByTenant', () => {
+    it('zera o refreshToken de todos os usuários do tenant', async () => {
+      const qb = { update: jest.fn().mockReturnThis(), set: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), execute: jest.fn().mockResolvedValue({}) };
+      mockRepo.createQueryBuilder.mockReturnValueOnce(qb as any);
+      await service.invalidateRefreshTokensByTenant('tenant-A');
+      expect(qb.set).toHaveBeenCalledWith({ refreshToken: null });
+      expect(qb.where).toHaveBeenCalledWith('tenant_id = :tenantId', { tenantId: 'tenant-A' });
+    });
+  });
+
+  describe('findByEmail', () => {
+    it('busca por e-mail incluindo passwordHash/refreshToken (login)', async () => {
+      mockQueryBuilder.getOne.mockResolvedValue(makeUser());
+      const result = await service.findByEmail('test@td.com');
+      expect(mockQueryBuilder.addSelect).toHaveBeenCalledWith(['user.passwordHash', 'user.refreshToken']);
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith('user.email = :email', { email: 'test@td.com' });
+      expect(result).toBeDefined();
+    });
+  });
+
+  describe('findByResetToken', () => {
+    it('busca por token de reset incluindo os campos sensíveis', async () => {
+      mockQueryBuilder.getOne.mockResolvedValue(makeUser());
+      await service.findByResetToken('token-123');
+      expect(mockQueryBuilder.addSelect).toHaveBeenCalledWith(['user.resetPasswordToken', 'user.resetPasswordExpiry']);
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith('user.reset_password_token = :token', { token: 'token-123' });
+    });
+  });
+
+  describe('métodos de persistência dedicados (nunca expostos via PATCH genérico)', () => {
+    it('updatePasswordHash grava o hash informado', async () => {
+      await service.updatePasswordHash('user-1', 'novo-hash');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { passwordHash: 'novo-hash' });
+    });
+
+    it('setMustChangePassword grava a flag informada', async () => {
+      await service.setMustChangePassword('user-1', true);
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { mustChangePassword: true });
+    });
+
+    it('bumpTokenVersion incrementa e devolve o novo valor', async () => {
+      (mockRepo as any).increment = jest.fn().mockResolvedValue({});
+      mockRepo.findOne.mockResolvedValue({ id: 'user-1', tokenVersion: 3 });
+      const result = await service.bumpTokenVersion('user-1');
+      expect((mockRepo as any).increment).toHaveBeenCalledWith({ id: 'user-1' }, 'tokenVersion', 1);
+      expect(result).toBe(3);
+    });
+
+    it('updatePreferredLanguage persiste e retorna o usuário', async () => {
+      mockRepo.findOne.mockResolvedValue(makeUser({ preferredLanguage: 'en-US' } as any));
+      const result = await service.updatePreferredLanguage('user-1', 'en-US');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { preferredLanguage: 'en-US' });
+      expect((result as any).preferredLanguage).toBe('en-US');
+    });
+
+    it('setBiometricEnabled grava o deviceId ao ativar', async () => {
+      await service.setBiometricEnabled('user-1', true, 'device-abc');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: true, lastDeviceId: 'device-abc' });
+    });
+
+    it('setBiometricEnabled limpa o lastDeviceId ao desativar, mesmo se um deviceId for passado', async () => {
+      await service.setBiometricEnabled('user-1', false, 'device-abc');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: false, lastDeviceId: null });
+    });
+
+    it('registerBiometricLogin grava o horário e o deviceId', async () => {
+      await service.registerBiometricLogin('user-1', 'device-abc');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', expect.objectContaining({ lastDeviceId: 'device-abc', lastBiometricLoginAt: expect.any(Date) }));
+    });
+
+    it('storeResetToken grava token e expiração', async () => {
+      const expiry = new Date();
+      await service.storeResetToken('user-1', 'token-123', expiry);
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { resetPasswordToken: 'token-123', resetPasswordExpiry: expiry });
+    });
+
+    it('clearResetToken limpa token e expiração', async () => {
+      await service.clearResetToken('user-1');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { resetPasswordToken: null, resetPasswordExpiry: null });
+    });
+
+    it('updateStatus altera o status e retorna o usuário atualizado', async () => {
+      mockRepo.findOne.mockResolvedValue(makeUser({ status: UserStatus.BLOQUEADO }));
+      const result = await service.updateStatus('user-1', UserStatus.BLOQUEADO);
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { status: UserStatus.BLOQUEADO });
+      expect(result.status).toBe(UserStatus.BLOQUEADO);
     });
   });
 });

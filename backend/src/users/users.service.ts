@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
@@ -93,7 +93,22 @@ export class UsersService {
       .getOne();
   }
 
+  // Achado real (Auditoria Enterprise Platinum): o próprio TD-A12 já marcava
+  // troca de papel como "vetor de escalação de privilégio" e adicionou a
+  // trilha de auditoria, mas nunca chegou a restringir QUEM pode atribuir
+  // MASTER_ADMIN — reproduzido ao vivo, um SUPER_ADMIN criava (ou promovia)
+  // livremente uma conta MASTER_ADMIN, apesar de só MASTER_ADMIN poder
+  // excluir usuário (@Roles(Role.MASTER_ADMIN) no DELETE) — a mesma
+  // assimetria que o código já reconhece como hierarquia real, só que só
+  // aplicada num sentido.
+  private validarAtribuicaoDeRole(roleAlvo: Role | undefined, ator?: AtorAdmin): void {
+    if (roleAlvo === Role.MASTER_ADMIN && ator?.role !== Role.MASTER_ADMIN) {
+      throw new ForbiddenException('Somente um Admin Master pode conceder o papel de Admin Master.');
+    }
+  }
+
   async create(dto: CreateUserDto, ator?: AtorAdmin): Promise<User> {
+    this.validarAtribuicaoDeRole(dto.role, ator);
     const existing = await this.usersRepository.findOne({ where: { email: dto.email } });
     if (existing) throw new ConflictException('E-mail já cadastrado');
     const passwordHash = await hashPassword(dto.password);
@@ -110,12 +125,29 @@ export class UsersService {
       void this.emailService.credenciaisFuncionario(dto.email, dto.name, dto.email, dto.password, loginUrl);
     }
 
+    // Achado real (Auditoria Enterprise Platinum): .save() devolve o mesmo
+    // objeto em memória, ignorando `select: false` da entidade (isso só vale
+    // pra find/findOne) — passwordHash já era removido manualmente, mas
+    // mfaSecret/refreshToken/resetPasswordToken/resetPasswordExpiry não eram
+    // (sempre null na criação hoje, mas inconsistente com o próprio padrão
+    // já usado aqui — sem essa remoção, qualquer campo que passe a ser
+    // preenchido na criação no futuro vazaria na resposta).
     delete saved.passwordHash;
+    delete (saved as Partial<User>).mfaSecret;
+    delete (saved as Partial<User>).refreshToken;
+    delete (saved as Partial<User>).resetPasswordToken;
+    delete (saved as Partial<User>).resetPasswordExpiry;
     return saved;
   }
 
   async update(id: string, dto: UpdateUserDto, ator?: AtorAdmin): Promise<User> {
     const antes = await this.findOne(id);
+    // Só valida numa promoção de verdade (role mudando PRA MASTER_ADMIN) —
+    // o formulário de edição sempre reenvia o role atual mesmo sem alterá-lo,
+    // então bloquear em cima do valor bruto do DTO impediria um SUPER_ADMIN
+    // de editar qualquer outro campo (telefone, status) de uma conta que já
+    // era MASTER_ADMIN antes da edição.
+    if (dto.role !== antes.role) this.validarAtribuicaoDeRole(dto.role, ator);
     await this.usersRepository.update(id, dto);
     const depois = await this.findOne(id);
 

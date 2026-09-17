@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AdminCargo } from './entities/admin-cargo.entity';
+import { User } from '../users/entities/user.entity';
 import { CreateAdminCargoDto, UpdateAdminCargoDto } from './dto/admin-cargo.dto';
 
 @Injectable()
@@ -9,6 +10,8 @@ export class AdminCargosService {
   constructor(
     @InjectRepository(AdminCargo)
     private readonly repo: Repository<AdminCargo>,
+    @InjectRepository(User)
+    private readonly usersRepo: Repository<User>,
   ) {}
 
   async list(tenantId?: string): Promise<AdminCargo[]> {
@@ -29,12 +32,22 @@ export class AdminCargosService {
 
   async update(id: string, dto: UpdateAdminCargoDto): Promise<AdminCargo> {
     await this.findOne(id);
-    await this.repo.update(id, { ...dto });
+    const { id: _ignoredId, tenantId: _ignoredTenantId, ...safeDto } = dto as UpdateAdminCargoDto & { id?: unknown; tenantId?: unknown };
+    await this.repo.update(id, safeDto);
     return this.findOne(id);
   }
 
+  // Achado real (Auditoria Enterprise Platinum): não havia FK nem checagem
+  // nenhuma entre users.cargo_id e admin_cargos — excluir um cargo em uso
+  // deixava usuários com cargoId apontando para um registro inexistente
+  // (reproduzido ao vivo). O frontend já esperava esse bloqueio (mensagem
+  // de erro pronta pra isso, nunca disparada de verdade); agora dispara.
   async remove(id: string): Promise<void> {
     await this.findOne(id);
+    const emUso = await this.usersRepo.count({ where: { cargoId: id } });
+    if (emUso > 0) {
+      throw new ConflictException(`Não é possível excluir: ${emUso} usuário(s) ainda usam este cargo.`);
+    }
     await this.repo.delete(id);
   }
 
