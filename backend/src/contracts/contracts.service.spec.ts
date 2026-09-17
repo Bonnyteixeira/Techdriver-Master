@@ -54,6 +54,23 @@ describe('ContractsService — auditoria (Fase 2 item 6)', () => {
     );
   });
 
+  // Auditoria Enterprise Gold Definitiva (Jurídico & Contratos) — achado real,
+  // reproduzido ao vivo: PATCH /contracts/:id com tenantId no corpo movia o
+  // contrato de dono de verdade. Trava o comportamento corrigido mesmo se
+  // alguém chamar o service direto (defesa em profundidade, não só o DTO).
+  it('update() nunca move o contrato de tenant, mesmo se tenantId vier no payload', async () => {
+    const contract = { id: 'c-1', tenantId: 'tenant-A', title: 'Old' };
+    mockRepo.findOne.mockResolvedValue(contract);
+    mockRepo.save.mockImplementation((c: any) => Promise.resolve(c));
+
+    const saved = await service.update('c-1', { tenantId: 'tenant-B', title: 'New' } as any, 'user-1');
+
+    expect(saved.tenantId).toBe('tenant-A');
+    expect(mockAuditLogsService.log).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: 'tenant-A' }),
+    );
+  });
+
   it('sign() grava CONTRACT_ASSINATURA', async () => {
     const contract = { id: 'c-1', tenantId: 'tenant-A', status: ContractStatus.PENDENTE_ASSINATURA };
     mockRepo.findOne.mockResolvedValue(contract);

@@ -1,9 +1,29 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft, UploadCloud, FileCheck2, X } from "lucide-react";
-import { StatusVencimento, StatusAssinatura } from "../../../services/juridico-mock.service";
+import { StatusVencimento, StatusAssinatura, configuracoesJuridicoService } from "../../../services/juridico-mock.service";
 import GlobalHelp from "../../../components/help/GlobalHelp";
 export { exportarCsv } from "../../../utils/csv-export.util";
+
+// Auditoria Enterprise Gold Definitiva (Jurídico & Contratos) — achado real:
+// calcularStatusVencimento() sempre usou 90 dias fixo; a tela Configurações
+// salvava os toggles de alerta mas nada nunca lia de volta. Este hook busca
+// a configuração real do tenant uma vez por página e devolve a janela
+// (a mais ampla habilitada) pra passar em calcularStatusVencimento(data, janela).
+// 90 como fallback enquanto carrega — mesmo default de sempre, sem regressão
+// visual até a config real chegar.
+export function useJanelaVencimentoDias(tenantId: string | undefined): number {
+  const [janela, setJanela] = useState(90);
+  useEffect(() => {
+    if (!tenantId) return;
+    let cancelado = false;
+    configuracoesJuridicoService.get(tenantId).then((cfg) => {
+      if (!cancelado) setJanela(configuracoesJuridicoService.janelaVencimentoDias(cfg));
+    }).catch(() => {});
+    return () => { cancelado = true; };
+  }, [tenantId]);
+  return janela;
+}
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 

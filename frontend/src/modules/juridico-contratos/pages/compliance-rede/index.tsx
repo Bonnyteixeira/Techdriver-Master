@@ -6,10 +6,11 @@ import {
 } from "../../../../services/juridico-mock.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { JuridicoPageHeader, JuridicoTopNav, SectionCard, SituacaoComplianceBadge, situacaoDeStatus, exportarCsv } from "../../components/shared";
+import { JuridicoPageHeader, JuridicoTopNav, SectionCard, SituacaoComplianceBadge, situacaoDeStatus, exportarCsv, useJanelaVencimentoDias } from "../../components/shared";
 
 const ComplianceRede: React.FC = () => {
   const rede = useRedeVisao();
+  const janela = useJanelaVencimentoDias(rede.tenantId);
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [licencas, setLicencas] = useState<Licenca[]>([]);
   const [autorizacoes, setAutorizacoes] = useState<Autorizacao[]>([]);
@@ -35,9 +36,9 @@ const ComplianceRede: React.FC = () => {
     const cLicencas = licencas.filter((l) => l.tenantId === t.id);
     const cAutorizacoes = autorizacoes.filter((a) => a.tenantId === t.id);
     const statusList: StatusVencimento[] = [
-      ...cContratos.map((c) => calcularStatusVencimento(c.dataFinal)),
-      ...cLicencas.map((l) => calcularStatusVencimento(l.dataValidade)),
-      ...cAutorizacoes.map((a) => calcularStatusVencimento(a.validade)),
+      ...cContratos.map((c) => calcularStatusVencimento(c.dataFinal, janela)),
+      ...cLicencas.map((l) => calcularStatusVencimento(l.dataValidade, janela)),
+      ...cAutorizacoes.map((a) => calcularStatusVencimento(a.validade, janela)),
     ];
     return {
       tenantId: t.id, nome: t.name,
@@ -46,7 +47,7 @@ const ComplianceRede: React.FC = () => {
       vencidos: statusList.filter((s) => s === "VENCIDO").length,
       situacao: situacaoDeStatus(statusList),
     };
-  }), [tenantsAlvo, contratos, licencas, autorizacoes]);
+  }), [tenantsAlvo, contratos, licencas, autorizacoes, janela]);
 
   const exportar = () => {
     const header = ["Franquia", "Contratos", "Licenças", "Autorizações", "Vencendo", "Vencidos", "Situação"];

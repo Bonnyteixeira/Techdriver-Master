@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Contract, ContractStatus } from './entities/contract.entity';
 import { CreateContractDto } from './dto/create-contract.dto';
+import { UpdateContractDto } from './dto/update-contract.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 @Injectable()
@@ -38,9 +39,15 @@ export class ContractsService {
     return saved;
   }
 
-  async update(id: string, dto: Partial<CreateContractDto>, userId?: string): Promise<Contract> {
+  async update(id: string, dto: UpdateContractDto, userId?: string): Promise<Contract> {
     const contract = await this.findOne(id);
-    Object.assign(contract, dto);
+    // Defesa em profundidade — mesmo achado/correção de MarketingService: o
+    // whitelist do ValidationPipe (UpdateContractDto já omite tenantId) barra
+    // isto na borda HTTP, mas o service nunca deveria depender só do DTO pra
+    // garantir que uma edição não move o contrato de tenant. `id`/`tenantId`
+    // nunca são mutáveis via update, mesmo que alguém chame o service direto.
+    const { id: _ignoredId, tenantId: _ignoredTenantId, ...safeDto } = dto as UpdateContractDto & { id?: unknown; tenantId?: unknown };
+    Object.assign(contract, safeDto);
     const saved = await this.repo.save(contract);
     await this.audit(saved.tenantId, userId, 'CONTRACT_EDICAO', id);
     return saved;

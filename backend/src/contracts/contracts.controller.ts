@@ -2,6 +2,7 @@ import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Pa
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { ContractsService } from './contracts.service';
 import { CreateContractDto } from './dto/create-contract.dto';
+import { UpdateContractDto } from './dto/update-contract.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -75,7 +76,7 @@ export class ContractsController {
   @Patch(':id')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Atualizar contrato' })
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: Partial<CreateContractDto>, @CurrentUser('sub') userId?: string) {
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateContractDto, @CurrentUser('sub') userId?: string) {
     const data = await this.svc.update(id, dto, userId);
     return { success: true, message: 'Contrato atualizado', data };
   }

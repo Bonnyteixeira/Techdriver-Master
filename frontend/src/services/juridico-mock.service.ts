@@ -2,11 +2,20 @@
 // rede — contratos, licenças, autorizações, procurações, termos e políticas.
 // "Contratos" tem entidade própria (backend/src/contracts). As outras 6
 // sub-telas (licenças, autorizações, assinaturas, documentos, procurações,
-// termos) agora usam uma entidade genérica só delas (backend/src/juridico-documentos
+// termos) usam uma entidade genérica só delas (backend/src/juridico-documentos
 // — GET/POST/PATCH/DELETE /juridico-documentos, campos específicos de cada
-// tipo dentro de `metadata` jsonb); a auditoria dessas 6 já é gravada pelo
-// backend (AuditLogsService), então os serviços abaixo não chamam mais
-// `registrarAuditoria` local para elas (só `contratosService` ainda chama).
+// tipo dentro de `metadata` jsonb). Toda ação de escrita das 7 sub-telas já é
+// gravada pela trilha oficial (audit_logs, via AuditLogsService nos
+// controllers) — a tela "Auditoria" do módulo lê essa trilha real (componente
+// compartilhado AuditoriaConsolidada), não um log local.
+//
+// Auditoria Enterprise Gold Definitiva (Jurídico & Contratos) — achado real:
+// este arquivo tinha um SEGUNDO log de auditoria, paralelo, em localStorage
+// (`auditoriaJuridicaService`/`registrarAuditoria`) que `contratosService`
+// ainda chamava a cada criação/edição/exclusão. Nenhuma tela nunca leu esse
+// log — a tela "Auditoria" sempre usou a trilha real. Código morto removido:
+// escrevia em `localStorage` (não sincroniza entre dispositivos/usuários, não
+// é imutável, não aparece em lugar nenhum) só pra nunca ser lido.
 import api from "./api";
 
 interface JuridicoDocumentoRow {
@@ -47,22 +56,6 @@ async function removerJuridicoDocumento(id: string): Promise<void> {
   await api.delete(`/juridico-documentos/${id}`);
 }
 
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function readList<T>(key: string): T[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
-}
-
-function writeList<T>(key: string, list: T[]): void {
-  localStorage.setItem(key, JSON.stringify(list));
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
-
 /* ─── Status automático por vencimento (compartilhado) ──────────────────── */
 
 export type StatusVencimento = "ATIVO" | "VENCENDO" | "VENCIDO";
@@ -79,39 +72,6 @@ export function calcularStatusVencimento(dataFinal: string | null | undefined, j
   return "ATIVO";
 }
 
-/* ─── Auditoria (log global do módulo) ───────────────────────────────────── */
-
-export type AcaoAuditoria = "Criação" | "Edição" | "Download" | "Visualização" | "Exclusão" | "Assinatura";
-
-export interface LogAuditoriaJuridica {
-  id: string;
-  tenantId: string;
-  dataHora: string;
-  autor: string;
-  acao: AcaoAuditoria;
-  modulo: string;
-  registroAfetado: string;
-}
-
-const KEY_AUDITORIA = "techdriver-juridico-auditoria";
-
-function registrarAuditoria(entry: Omit<LogAuditoriaJuridica, "id" | "dataHora">): void {
-  const novo: LogAuditoriaJuridica = { ...entry, id: genId("audit"), dataHora: new Date().toISOString() };
-  const all = readList<LogAuditoriaJuridica>(KEY_AUDITORIA);
-  all.unshift(novo);
-  writeList(KEY_AUDITORIA, all.slice(0, 500));
-}
-
-export const auditoriaJuridicaService = {
-  async list(tenantId?: string): Promise<LogAuditoriaJuridica[]> {
-    await delay();
-    const all = readList<LogAuditoriaJuridica>(KEY_AUDITORIA);
-    return (tenantId ? all.filter((a) => a.tenantId === tenantId) : all)
-      .sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime());
-  },
-  registrar: registrarAuditoria,
-};
-
 /* ─── Contratos ───────────────────────────────────────────────────────────── */
 
 export const TIPOS_CONTRATO = [
@@ -122,9 +82,23 @@ export type TipoContrato = typeof TIPOS_CONTRATO[number];
 export const VINCULACOES = ["Matriz", "Franquia", "Motorista", "Funcionário", "Fornecedor", "Parceiro"] as const;
 export type Vinculacao = typeof VINCULACOES[number];
 
+// Auditoria Enterprise Gold Definitiva (Jurídico & Contratos) — achado real:
+// o ciclo de vida real do contrato (backend/src/contracts, ContractStatus) só
+// existia no banco — a tela mostrava só o status DERIVADO da data de vencimento
+// (Ativo/Vencendo/Vencido), nunca o status de verdade (Rascunho/Pendente de
+// Assinatura/Ativo/Vencido/Cancelado/Renovado), e os endpoints reais de
+// assinar/renovar/mudar status (que já existiam, com RBAC e auditoria)
+// nunca eram chamados por nenhuma tela.
+export type StatusContrato = "RASCUNHO" | "PENDENTE_ASSINATURA" | "ATIVO" | "VENCIDO" | "CANCELADO" | "RENOVADO";
+export const STATUS_CONTRATO_LABEL: Record<StatusContrato, string> = {
+  RASCUNHO: "Rascunho", PENDENTE_ASSINATURA: "Pendente de Assinatura", ATIVO: "Ativo",
+  VENCIDO: "Vencido", CANCELADO: "Cancelado", RENOVADO: "Renovado (substituído)",
+};
+
 export interface Contrato {
   id: string;
   tenantId: string;
+  status: StatusContrato;
   titulo: string;
   tipoContrato: TipoContrato;
   numeroContrato?: string;
@@ -150,7 +124,7 @@ export interface Contrato {
 
 function contratoFromApi(row: any): Contrato {
   return {
-    id: row.id, tenantId: row.tenantId ?? "", titulo: row.title, tipoContrato: row.contractType,
+    id: row.id, tenantId: row.tenantId ?? "", status: row.status ?? "RASCUNHO", titulo: row.title, tipoContrato: row.contractType,
     numeroContrato: row.numeroContrato ?? undefined, categoria: row.categoria ?? undefined, responsavel: row.responsavel ?? undefined,
     contratanteNome: row.contratanteNome ?? "", contratadoNome: row.contratadoNome,
     cpfCnpj: row.cpfCnpj ?? undefined, telefone: row.telefone ?? undefined, email: row.email ?? undefined,
@@ -182,23 +156,36 @@ export const contratosService = {
     const { data } = await api.get("/contracts", { params: { tenantId } });
     return (data.data ?? []).map(contratoFromApi);
   },
-  async create(payload: Omit<Contrato, "id" | "criadoEm">, autor = "Sistema"): Promise<Contrato> {
+  async create(payload: Omit<Contrato, "id" | "criadoEm" | "status">): Promise<Contrato> {
     const { data } = await api.post("/contracts", { ...contratoToApi(payload), tenantId: payload.tenantId, status: "ATIVO" });
-    const novo = contratoFromApi(data.data);
-    registrarAuditoria({ tenantId: novo.tenantId, autor, acao: "Criação", modulo: "Contratos", registroAfetado: novo.titulo });
-    return novo;
+    return contratoFromApi(data.data);
   },
-  async update(id: string, payload: Partial<Contrato>, autor = "Sistema"): Promise<Contrato | null> {
+  async update(id: string, payload: Partial<Contrato>): Promise<Contrato | null> {
     const { data } = await api.patch(`/contracts/${id}`, contratoToApi(payload));
-    const atualizado = contratoFromApi(data.data);
-    registrarAuditoria({ tenantId: atualizado.tenantId, autor, acao: "Edição", modulo: "Contratos", registroAfetado: atualizado.titulo });
-    return atualizado;
+    return contratoFromApi(data.data);
   },
-  async remove(id: string, autor = "Sistema"): Promise<void> {
-    const { data } = await api.get(`/contracts/${id}`);
-    const alvo = contratoFromApi(data.data);
+  async remove(id: string): Promise<void> {
     await api.delete(`/contracts/${id}`);
-    registrarAuditoria({ tenantId: alvo.tenantId, autor, acao: "Exclusão", modulo: "Contratos", registroAfetado: alvo.titulo });
+  },
+  // Ciclo de vida real do contrato — endpoints já existiam no backend
+  // (RBAC + auditoria reais), nunca eram consumidos por nenhuma tela.
+  async sign(id: string): Promise<Contrato> {
+    const { data } = await api.patch(`/contracts/${id}/sign`);
+    return contratoFromApi(data.data);
+  },
+  async renew(id: string, novaDataFinal: string): Promise<Contrato> {
+    const { data } = await api.post(`/contracts/${id}/renew`, { expiresAt: novaDataFinal });
+    return contratoFromApi(data.data);
+  },
+  async updateStatus(id: string, status: StatusContrato): Promise<Contrato> {
+    const { data } = await api.patch(`/contracts/${id}/status`, { status });
+    return contratoFromApi(data.data);
+  },
+  // Rede toda (MASTER_ADMIN/SUPER_ADMIN/FINANCIAL_ADMIN) — endpoint real que
+  // nunca tinha consumo nenhum na UI.
+  async expiring(days = 30): Promise<Contrato[]> {
+    const { data } = await api.get("/contracts/expiring", { params: { days } });
+    return (data.data ?? []).map(contratoFromApi);
   },
 };
 
@@ -512,6 +499,11 @@ export const termosPoliticasService = {
 };
 
 /* ─── Configurações do módulo ────────────────────────────────────────────── */
+// Auditoria Enterprise Gold Definitiva (Jurídico & Contratos) — achado real:
+// esta tela era 100% localStorage, sem RBAC, sem multi-tenant, sem efeito
+// nenhum em calcularStatusVencimento(). Agora real: backend/src/juridico-documentos
+// (GET/PATCH /juridico-configuracoes, por tenant) — e a janela de alerta
+// configurada aqui passa a valer de verdade (ver useJanelaVencimentoDias).
 
 export interface ConfiguracoesJuridico {
   alerta90Dias: boolean;
@@ -519,39 +511,38 @@ export interface ConfiguracoesJuridico {
   alerta30Dias: boolean;
   alerta15Dias: boolean;
   alerta7Dias: boolean;
-  uploadTamanhoMaximoMB: number;
+  uploadTamanhoMaximoMb: number;
   uploadTiposPermitidos: string;
   retencaoArquivosDias: number;
 }
 
-const DEFAULT_CONFIG_JUR: ConfiguracoesJuridico = {
-  alerta90Dias: true, alerta60Dias: true, alerta30Dias: true, alerta15Dias: true, alerta7Dias: true,
-  uploadTamanhoMaximoMB: 20,
-  uploadTiposPermitidos: "PDF, DOCX, XLSX, ZIP, PNG, JPG",
-  retencaoArquivosDias: 1825,
-};
-
-const KEY_CONFIG_JUR = "techdriver-juridico-configuracoes";
+function configFromApi(row: any): ConfiguracoesJuridico {
+  return {
+    alerta90Dias: row.alerta90Dias, alerta60Dias: row.alerta60Dias, alerta30Dias: row.alerta30Dias,
+    alerta15Dias: row.alerta15Dias, alerta7Dias: row.alerta7Dias,
+    uploadTamanhoMaximoMb: row.uploadTamanhoMaximoMb, uploadTiposPermitidos: row.uploadTiposPermitidos,
+    retencaoArquivosDias: row.retencaoArquivosDias,
+  };
+}
 
 export const configuracoesJuridicoService = {
-  async get(): Promise<ConfiguracoesJuridico> {
-    await delay();
-    const raw = localStorage.getItem(KEY_CONFIG_JUR);
-    if (!raw) {
-      localStorage.setItem(KEY_CONFIG_JUR, JSON.stringify(DEFAULT_CONFIG_JUR));
-      return DEFAULT_CONFIG_JUR;
-    }
-    try {
-      return { ...DEFAULT_CONFIG_JUR, ...JSON.parse(raw) } as ConfiguracoesJuridico;
-    } catch {
-      return DEFAULT_CONFIG_JUR;
-    }
+  async get(tenantId: string): Promise<ConfiguracoesJuridico> {
+    const { data } = await api.get("/juridico-configuracoes", { params: { tenantId } });
+    return configFromApi(data.data);
   },
-  async update(payload: Partial<ConfiguracoesJuridico>): Promise<ConfiguracoesJuridico> {
-    await delay();
-    const atual = await this.get();
-    const atualizado = { ...atual, ...payload };
-    localStorage.setItem(KEY_CONFIG_JUR, JSON.stringify(atualizado));
-    return atualizado;
+  async update(tenantId: string, payload: Partial<ConfiguracoesJuridico>): Promise<ConfiguracoesJuridico> {
+    const { data } = await api.patch("/juridico-configuracoes", payload, { params: { tenantId } });
+    return configFromApi(data.data);
+  },
+  // Janela real usada por calcularStatusVencimento — a mais ampla das
+  // habilitadas (mesmo cálculo do backend, exposto aqui pra telas que já têm
+  // a config carregada e não precisam de outra chamada de API).
+  janelaVencimentoDias(cfg: ConfiguracoesJuridico): number {
+    if (cfg.alerta90Dias) return 90;
+    if (cfg.alerta60Dias) return 60;
+    if (cfg.alerta30Dias) return 30;
+    if (cfg.alerta15Dias) return 15;
+    if (cfg.alerta7Dias) return 7;
+    return 0;
   },
 };

@@ -5,7 +5,7 @@ import { procuracoesService, Procuracao, calcularStatusVencimento } from "../../
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
-import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatusVencimentoBadge, UploadArea, exportarCsv } from "../../components/shared";
+import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatusVencimentoBadge, UploadArea, exportarCsv, useJanelaVencimentoDias } from "../../components/shared";
 
 interface FormProcuracao {
   titulo: string; outorgante: string; outorgado: string; dataInicial: string; dataFinal: string;
@@ -15,6 +15,7 @@ const FORM_VAZIO: FormProcuracao = { titulo: "", outorgante: "", outorgado: "", 
 
 const Procuracoes: React.FC = () => {
   const rede = useRedeVisao();
+  const janela = useJanelaVencimentoDias(rede.tenantId);
   const [procuracoes, setProcuracoes] = useState<Procuracao[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
@@ -46,7 +47,7 @@ const Procuracoes: React.FC = () => {
 
   const exportar = () => {
     const header = ["Título", "Outorgante", "Outorgado", "Início", "Fim", "Status"];
-    const rows = procuracoes.map((p) => [p.titulo, p.outorgante, p.outorgado, fmtDate(p.dataInicial), fmtDate(p.dataFinal), calcularStatusVencimento(p.dataFinal)]);
+    const rows = procuracoes.map((p) => [p.titulo, p.outorgante, p.outorgado, fmtDate(p.dataInicial), fmtDate(p.dataFinal), calcularStatusVencimento(p.dataFinal, janela)]);
     exportarCsv("procuracoes-juridico", header, rows);
   };
 
@@ -82,7 +83,7 @@ const Procuracoes: React.FC = () => {
                   <td className="px-4 py-2.5 align-middle text-neutral-400">{p.outorgante}</td>
                   <td className="px-4 py-2.5 align-middle text-neutral-400">{p.outorgado}</td>
                   <td className="px-4 py-2.5 align-middle text-neutral-400">{fmtDate(p.dataInicial)} – {fmtDate(p.dataFinal)}</td>
-                  <td className="px-4 py-2.5 align-middle"><StatusVencimentoBadge status={calcularStatusVencimento(p.dataFinal)} /></td>
+                  <td className="px-4 py-2.5 align-middle"><StatusVencimentoBadge status={calcularStatusVencimento(p.dataFinal, janela)} /></td>
                   <td className="px-4 py-2.5 align-middle">
                     <button onClick={() => void remover(p)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-red-500 hover:text-white"><Trash2 size={14} /></button>
                   </td>

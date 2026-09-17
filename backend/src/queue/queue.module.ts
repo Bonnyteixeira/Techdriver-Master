@@ -26,6 +26,11 @@ export const MESSAGING_RETENTION_QUEUE = 'messaging-retention';
 // royalties (job repetível coordenado via Redis, seguro pra múltiplas
 // réplicas).
 export const MARKETING_AUTO_PROMOTIONS_QUEUE = 'marketing-auto-promotions';
+// Auditoria Enterprise Gold Definitiva (Jurídico & Contratos) — achado real:
+// "retenção de arquivos" na tela Configurações sempre existiu como coluna
+// (protótipo local), mas nenhum job jamais a lia. Mesmo padrão de
+// messaging-retention: arquiva o arquivo (base64), nunca apaga o registro.
+export const JURIDICO_RETENTION_QUEUE = 'juridico-retention';
 
 // ver comentário em BullModule.registerQueue abaixo.
 const QUEUE_RETENTION = {
@@ -88,6 +93,7 @@ const QUEUE_RETENTION = {
       { name: DISPATCH_FOLLOWUP_QUEUE, defaultJobOptions: QUEUE_RETENTION },
       { name: MESSAGING_RETENTION_QUEUE, defaultJobOptions: QUEUE_RETENTION },
       { name: MARKETING_AUTO_PROMOTIONS_QUEUE, defaultJobOptions: QUEUE_RETENTION },
+      { name: JURIDICO_RETENTION_QUEUE, defaultJobOptions: QUEUE_RETENTION },
     ),
   ],
   exports: [BullModule],

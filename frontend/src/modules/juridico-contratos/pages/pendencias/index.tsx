@@ -7,12 +7,13 @@ import {
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
-import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatTile, StatusVencimentoBadge, exportarCsv } from "../../components/shared";
+import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatTile, StatusVencimentoBadge, exportarCsv, useJanelaVencimentoDias } from "../../components/shared";
 
 interface Pendencia { origem: string; titulo: string; vencimento: string; status: "VENCENDO" | "VENCIDO"; }
 
 const Pendencias: React.FC = () => {
   const rede = useRedeVisao();
+  const janela = useJanelaVencimentoDias(rede.tenantId);
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [licencas, setLicencas] = useState<Licenca[]>([]);
   const [autorizacoes, setAutorizacoes] = useState<Autorizacao[]>([]);
@@ -30,19 +31,19 @@ const Pendencias: React.FC = () => {
   const pendencias = useMemo<Pendencia[]>(() => {
     const lista: Pendencia[] = [];
     contratos.forEach((c) => {
-      const status = calcularStatusVencimento(c.dataFinal);
+      const status = calcularStatusVencimento(c.dataFinal, janela);
       if (status === "VENCENDO" || status === "VENCIDO") lista.push({ origem: "Contrato", titulo: c.titulo, vencimento: c.dataFinal, status });
     });
     licencas.forEach((l) => {
-      const status = calcularStatusVencimento(l.dataValidade);
+      const status = calcularStatusVencimento(l.dataValidade, janela);
       if (status === "VENCENDO" || status === "VENCIDO") lista.push({ origem: "Licença", titulo: l.nome, vencimento: l.dataValidade, status });
     });
     autorizacoes.forEach((a) => {
-      const status = calcularStatusVencimento(a.validade);
+      const status = calcularStatusVencimento(a.validade, janela);
       if (status === "VENCENDO" || status === "VENCIDO") lista.push({ origem: "Autorização", titulo: a.nome, vencimento: a.validade, status });
     });
     return lista.sort((a, b) => new Date(a.vencimento).getTime() - new Date(b.vencimento).getTime());
-  }, [contratos, licencas, autorizacoes]);
+  }, [contratos, licencas, autorizacoes, janela]);
 
   const vencendo = pendencias.filter((p) => p.status === "VENCENDO").length;
   const vencidos = pendencias.filter((p) => p.status === "VENCIDO").length;
