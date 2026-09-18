@@ -35,6 +35,7 @@ const OcorrenciasPage: React.FC = () => {
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
+  const [detalhe, setDetalhe] = useState<Ocorrencia | null>(null);
 
   const [filtroTipo, setFiltroTipo] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
@@ -93,6 +94,7 @@ const OcorrenciasPage: React.FC = () => {
   const mudarStatus = async (id: string, status: StatusOcorrencia) => {
     await ocorrenciasService.updateStatus(id, status, user?.name ?? "Sistema");
     carregar();
+    setDetalhe((d) => (d && d.id === id ? { ...d, status } : d));
   };
 
   const exportar = () => {
@@ -140,7 +142,7 @@ const OcorrenciasPage: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Ocorrências" description={`${filtradas.length} registro(s) encontrado(s).`}>
+      <SectionCard title="Ocorrências" description={`${filtradas.length} registro(s) encontrado(s).`} accent="#0055FF">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
@@ -159,18 +161,13 @@ const OcorrenciasPage: React.FC = () => {
               ) : filtradas.length === 0 ? (
                 <tr><td colSpan={6} className="px-4 py-10 text-center text-neutral-400">Nenhuma ocorrência registrada.</td></tr>
               ) : filtradas.map((o) => (
-                <tr key={o.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
+                <tr key={o.id} onClick={() => setDetalhe(o)} className="cursor-pointer border-b border-neutral-800 transition hover:bg-neutral-900/60">
                   <td className="px-4 py-2.5 align-middle font-semibold text-white">{o.numero}</td>
                   <td className="px-4 py-2.5 align-middle text-neutral-300">{TIPOS_OCORRENCIA.find((t) => t.value === o.tipo)?.label}</td>
                   <td className="px-4 py-2.5 align-middle text-neutral-400">{fmtDateTime(o.createdAt)}</td>
                   <td className="px-4 py-2.5 align-middle text-neutral-400">{o.bairro ? `${o.bairro}, ` : ""}{o.cidade}</td>
                   <td className="px-4 py-2.5 align-middle max-w-xs truncate text-neutral-300" title={o.resumo}>{o.resumo}</td>
-                  <td className="px-4 py-2.5 align-middle">
-                    <select value={o.status} onChange={(e) => void mudarStatus(o.id, e.target.value as StatusOcorrencia)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-white outline-none focus:border-blue-500">
-                      {STATUS_OPCOES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                    </select>
-                    <div className="mt-1"><StatusOcorrenciaBadge status={o.status} /></div>
-                  </td>
+                  <td className="px-4 py-2.5 align-middle"><StatusOcorrenciaBadge status={o.status} /></td>
                 </tr>
               ))}
             </tbody>
@@ -286,6 +283,55 @@ const OcorrenciasPage: React.FC = () => {
           <DialogFooter>
             <button type="button" onClick={() => setModalAberto(false)} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 transition">Cancelar</button>
             <button type="button" disabled={!form.resumo.trim() || salvando} onClick={() => void salvar()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition disabled:opacity-50">{salvando ? "Salvando..." : "Registrar Ocorrência"}</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!detalhe} onOpenChange={(v) => { if (!v) setDetalhe(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>Ocorrência {detalhe?.numero}</DialogTitle></DialogHeader>
+          {detalhe && (
+            <div className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Tipo</p>
+                  <p className="text-neutral-200">{TIPOS_OCORRENCIA.find((t) => t.value === detalhe.tipo)?.label}</p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Data/Hora</p>
+                  <p className="text-neutral-200">{fmtDateTime(detalhe.createdAt)}</p>
+                </div>
+                <div className="col-span-2">
+                  <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Local</p>
+                  <p className="text-neutral-200">{detalhe.endereco ? `${detalhe.endereco}, ` : ""}{detalhe.bairro ? `${detalhe.bairro}, ` : ""}{detalhe.cidade}</p>
+                </div>
+              </div>
+              <div>
+                <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Resumo</p>
+                <p className="text-neutral-200">{detalhe.resumo}</p>
+              </div>
+              {detalhe.descricao && (
+                <div>
+                  <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Descrição</p>
+                  <p className="text-neutral-300">{detalhe.descricao}</p>
+                </div>
+              )}
+              {detalhe.providencias && (
+                <div>
+                  <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Providências</p>
+                  <p className="text-neutral-300">{detalhe.providencias}</p>
+                </div>
+              )}
+              <div className="space-y-1.5 border-t border-neutral-800 pt-3">
+                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Status</label>
+                <select value={detalhe.status} onChange={(e) => void mudarStatus(detalhe.id, e.target.value as StatusOcorrencia)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                  {STATUS_OPCOES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <button type="button" onClick={() => setDetalhe(null)} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 transition">Fechar</button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

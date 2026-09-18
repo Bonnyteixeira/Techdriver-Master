@@ -4,6 +4,9 @@ import { ExternalLink, MapPin, TrendingUp, Users } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { mapaCalorService, FranquiaHeatStats, HeatmapTotais, PERIODOS, PeriodoFiltro, TIPOS_VISUALIZACAO, TipoVisualizacao } from "../../../../services/mapa-calor.service";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import AnalyticsBarChart from "../../components/AnalyticsBarChart";
+
+const PALETA_FRANQUIAS = ["#3C82FF", "#00C896", "#C084FC", "#FBBF24", "#38BDF8", "#FB7185", "#A855F7", "#34D399"];
 
 const TOTAIS_ZERO: HeatmapTotais = { corridas: 0, finalizadas: 0, canceladas: 0, motoristasEnvolvidos: 0, passageirosEnvolvidos: 0, regioesAtivas: 0 };
 
@@ -45,6 +48,10 @@ const GeograficoAnalyticsPage: React.FC = () => {
   // Gate 10 (G10-03): ranking exibido = o que o backend já devolve ordenado
   // (getHeatmapData ordena `franquias` por corridas desc). Sem `.sort()` aqui.
   const top = useMemo(() => franquias.slice(0, 8), [franquias]);
+  const topChart = useMemo(
+    () => top.map((f, i) => ({ label: f.nome, value: f.corridas, color: PALETA_FRANQUIAS[i % PALETA_FRANQUIAS.length] })),
+    [top],
+  );
 
   return (
     <div className="space-y-4 p-6 text-white">
@@ -92,28 +99,18 @@ const GeograficoAnalyticsPage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<TrendingUp size={18} />} label="Corridas no Período" value={loading ? "—" : resumo.corridas.toLocaleString("pt-BR")} accent="text-[#3C82FF]" />
-        <StatTile icon={<Users size={18} />} label="Passageiros Envolvidos" value={loading ? "—" : resumo.passageirosEnvolvidos.toLocaleString("pt-BR")} accent="text-purple-400" />
-        <StatTile icon={<Users size={18} />} label="Motoristas Envolvidos" value={loading ? "—" : resumo.motoristasEnvolvidos.toLocaleString("pt-BR")} accent="text-sky-400" />
-        <StatTile icon={<MapPin size={18} />} label="Regiões Ativas" value={loading ? "—" : resumo.regioesAtivas} accent="text-amber-400" />
+        <StatTile icon={<TrendingUp size={18} />} label="Corridas no Período" value={loading ? "—" : resumo.corridas.toLocaleString("pt-BR")} accent="#3C82FF" />
+        <StatTile icon={<Users size={18} />} label="Passageiros Envolvidos" value={loading ? "—" : resumo.passageirosEnvolvidos.toLocaleString("pt-BR")} accent="#C084FC" />
+        <StatTile icon={<Users size={18} />} label="Motoristas Envolvidos" value={loading ? "—" : resumo.motoristasEnvolvidos.toLocaleString("pt-BR")} accent="#38BDF8" />
+        <StatTile icon={<MapPin size={18} />} label="Regiões Ativas" value={loading ? "—" : resumo.regioesAtivas} accent="#FBBF24" />
       </div>
 
-      <SectionCard title="Regiões de Crescimento" description={`Ranking de franquias por volume de demanda no período. ${diaMaisMovimentado ? `Dia mais movimentado: ${diaMaisMovimentado}.` : ""}`}>
-        <div className="flex flex-wrap gap-2">
-          {loading ? (
-            <p className="py-4 text-sm text-neutral-500">Carregando...</p>
-          ) : top.length === 0 ? (
-            <p className="py-4 text-sm text-neutral-500">Nenhuma corrida com coordenadas para o filtro selecionado.</p>
-          ) : (
-            top.map((f, idx) => (
-              <div key={f.tenantId} className="inline-flex items-center gap-2 rounded-full border border-neutral-800 bg-neutral-950 px-3.5 py-2 text-xs">
-                <span className="text-neutral-500">{idx + 1}º</span>
-                <span className="text-neutral-200">{f.nome}</span>
-                <span className="font-semibold text-white">{f.corridas.toLocaleString("pt-BR")}</span>
-              </div>
-            ))
-          )}
-        </div>
+      <SectionCard title="Regiões de Crescimento" description={`Ranking de franquias por volume de demanda no período. ${diaMaisMovimentado ? `Dia mais movimentado: ${diaMaisMovimentado}.` : ""}`} accent="#0055FF">
+        {loading ? (
+          <p className="py-4 text-sm text-neutral-500">Carregando...</p>
+        ) : (
+          <AnalyticsBarChart data={topChart} formatValue={(v) => v.toLocaleString("pt-BR")} emptyLabel="Nenhuma corrida com coordenadas para o filtro selecionado." />
+        )}
       </SectionCard>
     </div>
   );

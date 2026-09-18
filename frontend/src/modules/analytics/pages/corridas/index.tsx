@@ -6,7 +6,7 @@ import { getCorridasReal, CorridasRealData } from "../../../../services/analytic
 import { corridasAgendadasService } from "../../../../services/corridas-mock.service";
 import { corridasCorporativasService } from "../../../../services/corporativo-mock.service";
 import { servicosPersonalizadosService, resumoServicos } from "../../../../services/servicos-personalizados-mock.service";
-import MiniBarChart from "../../../financeiro/components/MiniBarChart";
+import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
 
 interface Extras {
@@ -46,21 +46,21 @@ const CorridasAnalyticsPage: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <StatTile icon={<Car size={18} />} label="Total de Corridas" value={loading ? "—" : dados!.total} accent="text-[#3C82FF]" />
-        <StatTile icon={<CheckCircle2 size={18} />} label="Concluídas" value={loading ? "—" : dados!.concluidas} accent="text-emerald-400" />
-        <StatTile icon={<XCircle size={18} />} label="Canceladas" value={loading ? "—" : dados!.canceladas} accent="text-rose-400" />
-        <StatTile icon={<CalendarClock size={18} />} label="Agendadas" value={loading ? "—" : extras!.agendadas} accent="text-amber-400" />
-        <StatTile icon={<Briefcase size={18} />} label="Corporativas" value={loading ? "—" : extras!.corporativas} accent="text-purple-400" />
-        <StatTile icon={<Gift size={18} />} label="Com Serviços Personalizados" value={loading ? "—" : extras!.comServicosPersonalizados} accent="text-sky-400" />
+        <StatTile icon={<Car size={18} />} label="Total de Corridas" value={loading ? "—" : dados!.total} accent="#3C82FF" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Concluídas" value={loading ? "—" : dados!.concluidas} accent="#34D399" />
+        <StatTile icon={<XCircle size={18} />} label="Canceladas" value={loading ? "—" : dados!.canceladas} accent="#FB7185" />
+        <StatTile icon={<CalendarClock size={18} />} label="Agendadas" value={loading ? "—" : extras!.agendadas} accent="#FBBF24" />
+        <StatTile icon={<Briefcase size={18} />} label="Corporativas" value={loading ? "—" : extras!.corporativas} accent="#C084FC" />
+        <StatTile icon={<Gift size={18} />} label="Com Serviços Personalizados" value={loading ? "—" : extras!.comServicosPersonalizados} accent="#38BDF8" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <SectionCard title="Corridas por Horário">{loading ? <Carregando /> : <MiniBarChart data={dados!.porHorario} formatValue={(v) => `${v}`} />}</SectionCard>
-        <SectionCard title="Corridas por Dia da Semana">{loading ? <Carregando /> : <MiniBarChart data={dados!.porDiaSemana} formatValue={(v) => `${v}`} />}</SectionCard>
+        <SectionCard title="Corridas por Horário" accent="#0055FF">{loading ? <Carregando /> : <AnalyticsBarChart data={dados!.porHorario} formatValue={(v) => `${v}`} />}</SectionCard>
+        <SectionCard title="Corridas por Dia da Semana" accent="#A855F7">{loading ? <Carregando /> : <AnalyticsBarChart data={dados!.porDiaSemana} formatValue={(v) => `${v}`} />}</SectionCard>
       </div>
 
-      <SectionCard title="Corridas por Forma de Pagamento">
-        {loading ? <Carregando /> : <MiniBarChart data={dados!.porFormaPagamento} formatValue={(v) => `${v}`} />}
+      <SectionCard title="Corridas por Forma de Pagamento" accent="#00C896">
+        {loading ? <Carregando /> : <AnalyticsBarChart data={dados!.porFormaPagamento} formatValue={(v) => `${v}`} />}
       </SectionCard>
     </div>
   );

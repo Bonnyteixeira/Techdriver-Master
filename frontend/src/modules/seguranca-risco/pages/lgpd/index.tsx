@@ -97,7 +97,7 @@ const LgpdPage: React.FC = () => {
       <SegurancaTopNav />
 
       {mostrarForm && (
-        <SectionCard title="Nova Solicitação" description="Registre uma solicitação recebida de um titular (usuário administrativo, motorista ou passageiro) por outro canal — telefone, e-mail, etc.">
+        <SectionCard title="Nova Solicitação" description="Registre uma solicitação recebida de um titular (usuário administrativo, motorista ou passageiro) por outro canal — telefone, e-mail, etc." accent="#A855F7">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">ID do Titular</label>
@@ -122,12 +122,12 @@ const LgpdPage: React.FC = () => {
       )}
 
       {exportado && (
-        <SectionCard title="Dados Exportados" description={`Solicitação ${exportado.id} — portabilidade concluída.`} actions={<button onClick={() => setExportado(null)} className="text-xs text-neutral-400 hover:text-white">Fechar</button>}>
+        <SectionCard title="Dados Exportados" description={`Solicitação ${exportado.id} — portabilidade concluída.`} actions={<button onClick={() => setExportado(null)} className="text-xs text-neutral-400 hover:text-white">Fechar</button>} accent="#34D399">
           <pre className="max-h-96 overflow-auto rounded-lg border border-neutral-800 bg-neutral-950 p-3 text-xs text-neutral-300">{exportado.json}</pre>
         </SectionCard>
       )}
 
-      <SectionCard title="Solicitações Registradas">
+      <SectionCard title="Solicitações Registradas" accent="#0055FF">
         {loading ? (
           <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
         ) : pedidos.length === 0 ? (

@@ -55,7 +55,7 @@ const RegrasSegurancaPage: React.FC = () => {
       ) : (
         <>
           <div className="grid gap-4 xl:grid-cols-2">
-            <SectionCard title="Verificação">
+            <SectionCard title="Verificação" accent="#0055FF">
               <div className="space-y-2">
                 <CheckRow label="Exigir Selfie do Motorista" checked={regra.exigirSelfieMotorista} onChange={(v) => update("exigirSelfieMotorista", v)} />
                 <CheckRow label="Exigir Selfie do Passageiro" checked={regra.exigirSelfiePassageiro} onChange={(v) => update("exigirSelfiePassageiro", v)} />
@@ -63,7 +63,7 @@ const RegrasSegurancaPage: React.FC = () => {
               </div>
             </SectionCard>
 
-            <SectionCard title="Embarque">
+            <SectionCard title="Embarque" accent="#38BDF8">
               <div className="space-y-2">
                 <CheckRow label="PIN de Embarque" checked={regra.pinEmbarque} onChange={(v) => update("pinEmbarque", v)} />
                 <CheckRow label="PIN de Desembarque" checked={regra.pinDesembarque} onChange={(v) => update("pinDesembarque", v)} />
@@ -71,7 +71,7 @@ const RegrasSegurancaPage: React.FC = () => {
               </div>
             </SectionCard>
 
-            <SectionCard title="Monitoramento e Bloqueio" className="xl:col-span-2">
+            <SectionCard title="Monitoramento e Bloqueio" className="xl:col-span-2" accent="#F97316">
               <div className="grid gap-2 sm:grid-cols-3">
                 <CheckRow label="Monitoramento Automático" checked={regra.monitoramentoAutomatico} onChange={(v) => update("monitoramentoAutomatico", v)} />
                 <CheckRow label="Alerta de Área de Risco" checked={regra.alertaAreaRisco} onChange={(v) => update("alertaAreaRisco", v)} />
@@ -79,7 +79,7 @@ const RegrasSegurancaPage: React.FC = () => {
               </div>
             </SectionCard>
 
-            <SectionCard title="Central SOS (App Motorista)" className="xl:col-span-2" description="Números do card 'Falar com a Central' e limite de contatos de emergência que o motorista pode cadastrar.">
+            <SectionCard title="Central SOS (App Motorista)" className="xl:col-span-2" description="Números do card 'Falar com a Central' e limite de contatos de emergência que o motorista pode cadastrar." accent="#FB7185">
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Telefone da Central</label>

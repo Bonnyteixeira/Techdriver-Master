@@ -3,7 +3,7 @@ import { Gift, DollarSign, Star, Percent } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getServicosPersonalizadosAnalytics, ServicosPersonalizadosAnalyticsData } from "../../../../services/analytics-mock.service";
-import MiniBarChart from "../../../financeiro/components/MiniBarChart";
+import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
 
@@ -24,14 +24,14 @@ const ServicosPersonalizadosAnalyticsPage: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<Gift size={18} />} label="Serviços Contratados" value={loading ? "—" : dados!.contratados} accent="text-[#3C82FF]" />
-        <StatTile icon={<DollarSign size={18} />} label="Receita dos Serviços" value={loading ? "—" : fmtBRL(dados!.receitaTotal)} accent="text-emerald-400" />
-        <StatTile icon={<Star size={18} />} label="Mais Utilizado" value={loading ? "—" : (dados!.maisUtilizado ?? "—")} accent="text-amber-400" />
-        <StatTile icon={<Percent size={18} />} label="Taxa de Utilização" value={loading ? "—" : `${dados!.taxaUtilizacao}%`} accent="text-sky-400" />
+        <StatTile icon={<Gift size={18} />} label="Serviços Contratados" value={loading ? "—" : dados!.contratados} accent="#3C82FF" />
+        <StatTile icon={<DollarSign size={18} />} label="Receita dos Serviços" value={loading ? "—" : fmtBRL(dados!.receitaTotal)} accent="#34D399" />
+        <StatTile icon={<Star size={18} />} label="Mais Utilizado" value={loading ? "—" : (dados!.maisUtilizado ?? "—")} accent="#FBBF24" />
+        <StatTile icon={<Percent size={18} />} label="Taxa de Utilização" value={loading ? "—" : `${dados!.taxaUtilizacao}%`} accent="#38BDF8" />
       </div>
 
-      <SectionCard title="Receita por Serviço">
-        {loading ? <Carregando /> : <MiniBarChart data={dados!.receitaPorServico} />}
+      <SectionCard title="Receita por Serviço" accent="#0055FF">
+        {loading ? <Carregando /> : <AnalyticsBarChart data={dados!.receitaPorServico} />}
       </SectionCard>
     </div>
   );

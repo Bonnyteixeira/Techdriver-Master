@@ -62,10 +62,10 @@ const MonitoramentoPage: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<Radar size={18} />} label="Corridas Ativas" value={loading ? "—" : corridasAtivas.length} accent="text-[#0055FF]" />
-        <StatTile icon={<Siren size={18} />} label="Pânico em Aberto" value={loading ? "—" : panicosAbertos.length} accent="text-red-400" />
-        <StatTile icon={<ShieldAlert size={18} />} label="Incidentes Abertos" value={loading ? "—" : incidentesAbertos} accent="text-orange-400" />
-        <StatTile icon={<Ban size={18} />} label="Bloqueios Ativos" value={loading ? "—" : bloqueiosAtivos} accent="text-neutral-300" />
+        <StatTile icon={<Radar size={18} />} label="Corridas Ativas" value={loading ? "—" : corridasAtivas.length} accent="#0055FF" />
+        <StatTile icon={<Siren size={18} />} label="Pânico em Aberto" value={loading ? "—" : panicosAbertos.length} accent="#FB7185" />
+        <StatTile icon={<ShieldAlert size={18} />} label="Incidentes Abertos" value={loading ? "—" : incidentesAbertos} accent="#F97316" />
+        <StatTile icon={<Ban size={18} />} label="Bloqueios Ativos" value={loading ? "—" : bloqueiosAtivos} accent="#A3A3A3" />
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900 p-3">
@@ -85,7 +85,7 @@ const MonitoramentoPage: React.FC = () => {
         ))}
       </div>
 
-      <SectionCard title="Mapa Operacional" className="p-0" description={undefined}>
+      <SectionCard title="Mapa Operacional" className="p-0" description={undefined} accent="#0055FF">
         <FullscreenMapContainer className="relative h-[75vh] min-h-[500px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
           <RiscoMonitoramentoMap apiKey={apiKey} corridas={mapCorridas} panicos={mapPanicos} ocorrencias={mapOcorrencias} areasRisco={areasRisco.filter((a) => a.ativo)} camadas={camadas} />
         </FullscreenMapContainer>

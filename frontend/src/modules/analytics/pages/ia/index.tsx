@@ -26,17 +26,18 @@ const IaOperacionalPage: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <StatTile icon={<Car size={18} />} label="Corridas Analisadas" value={loading || !dados ? "—" : dados.corridas.total} accent="text-[#3C82FF]" />
-        <StatTile icon={<DollarSign size={18} />} label="Receita Total" value={loading || !dados ? "—" : fmtBRL(dados.corridas.receitaTotal)} accent="text-emerald-400" />
-        <StatTile icon={<Receipt size={18} />} label="Ticket Médio" value={loading || !dados ? "—" : fmtBRL(dados.corridas.ticketMedio)} accent="text-amber-400" />
-        <StatTile icon={<Percent size={18} />} label="Taxa de Cancelamento" value={loading || !dados ? "—" : `${dados.corridas.taxaCancelamento.toFixed(1)}%`} accent="text-rose-400" />
-        <StatTile icon={<Users size={18} />} label="Motoristas Ativos" value={loading || !dados ? "—" : `${dados.motoristas.ativos}/${dados.motoristas.total}`} accent="text-sky-400" />
-        <StatTile icon={<TrendingUp size={18} />} label="Avaliação Média" value={loading || !dados ? "—" : dados.motoristas.avaliacaoMedia.toFixed(1)} accent="text-purple-400" />
+        <StatTile icon={<Car size={18} />} label="Corridas Analisadas" value={loading || !dados ? "—" : dados.corridas.total} accent="#3C82FF" />
+        <StatTile icon={<DollarSign size={18} />} label="Receita Total" value={loading || !dados ? "—" : fmtBRL(dados.corridas.receitaTotal)} accent="#34D399" />
+        <StatTile icon={<Receipt size={18} />} label="Ticket Médio" value={loading || !dados ? "—" : fmtBRL(dados.corridas.ticketMedio)} accent="#FBBF24" />
+        <StatTile icon={<Percent size={18} />} label="Taxa de Cancelamento" value={loading || !dados ? "—" : `${dados.corridas.taxaCancelamento.toFixed(1)}%`} accent="#FB7185" />
+        <StatTile icon={<Users size={18} />} label="Motoristas Ativos" value={loading || !dados ? "—" : `${dados.motoristas.ativos}/${dados.motoristas.total}`} accent="#38BDF8" />
+        <StatTile icon={<TrendingUp size={18} />} label="Avaliação Média" value={loading || !dados ? "—" : dados.motoristas.avaliacaoMedia.toFixed(1)} accent="#C084FC" />
       </div>
 
       <SectionCard
         title="Recomendações da IA"
         description="Geradas por regra de negócio sobre os indicadores acima (taxa de cancelamento, % de motoristas ativos, avaliação média) — mesma engine analítica do módulo de IA (backend/src/ai), não é um chat."
+        accent="#C084FC"
       >
         {loading || !dados ? (
           <p className="py-8 text-center text-sm text-neutral-500">Analisando dados...</p>
@@ -58,10 +59,11 @@ const IaOperacionalPage: React.FC = () => {
       <SectionCard
         title="Uso da IA na Plataforma"
         description="Quantidade de análises automatizadas já realizadas pelos outros módulos de IA — Score de Risco (Segurança) e Precificação Dinâmica — sempre registradas em log auditável (GET /ai/logs)."
+        accent="#0055FF"
       >
         <div className="grid grid-cols-2 gap-3">
-          <StatTile icon={<Shield size={18} />} label="Análises de Fraude" value={loading || !dados ? "—" : dados.ia.analisesFraude} accent="text-red-400" />
-          <StatTile icon={<LineChart size={18} />} label="Análises de Precificação" value={loading || !dados ? "—" : dados.ia.analisesPrecificacao} accent="text-sky-400" />
+          <StatTile icon={<Shield size={18} />} label="Análises de Fraude" value={loading || !dados ? "—" : dados.ia.analisesFraude} accent="#F87171" />
+          <StatTile icon={<LineChart size={18} />} label="Análises de Precificação" value={loading || !dados ? "—" : dados.ia.analisesPrecificacao} accent="#38BDF8" />
         </div>
       </SectionCard>
 

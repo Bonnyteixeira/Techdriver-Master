@@ -37,6 +37,8 @@ const ExportacoesPage: React.FC = () => {
     });
   };
 
+  const ACCENTS = ["#0055FF", "#34D399", "#C084FC", "#FBBF24"];
+
   const relatorios: RelatorioDef[] = executivo && financeiro ? [
     {
       titulo: "Relatório Executivo",
@@ -81,8 +83,8 @@ const ExportacoesPage: React.FC = () => {
 
       {loading ? (
         <p className="py-8 text-center text-sm text-neutral-500">Carregando relatórios...</p>
-      ) : relatorios.map((r) => (
-        <SectionCard key={r.arquivo} title={r.titulo} description={r.descricao}>
+      ) : relatorios.map((r, i) => (
+        <SectionCard key={r.arquivo} title={r.titulo} description={r.descricao} accent={ACCENTS[i % ACCENTS.length]}>
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => { exportarCsv(r.arquivo, r.header, r.rows); registrar(r.titulo, "CSV"); }}
