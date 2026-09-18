@@ -68,7 +68,7 @@ export class TenantsService {
       // require() tardio (não no topo do arquivo) — ver comentário no import
       // de tipo acima. Chamado bem depois do boot, quando o cache de módulos
       // do Node já tem corridas.service.ts completo, sem ciclo.
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { CorridasService } = require('../corridas/corridas.service') as { CorridasService: new (...args: unknown[]) => CorridasService };
       const corridasService = this.moduleRef.get(CorridasService, { strict: false });
       const n = await corridasService.cancelarPendentesDoTenant(tenantId, CancelamentoMotivo.FRANQUIA_SUSPENSA);
@@ -94,7 +94,7 @@ export class TenantsService {
   // encadear `.catch()`, mesmo espírito best-effort do resto do arquivo.
   private getReferralsService(): ReferralsService | null {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { ReferralsService } = require('../referrals/referrals.service') as { ReferralsService: new (...args: unknown[]) => ReferralsService };
       return this.moduleRef.get(ReferralsService, { strict: false });
     } catch {

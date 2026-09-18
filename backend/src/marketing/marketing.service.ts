@@ -221,7 +221,7 @@ export class MarketingService {
 
       const inicio = `${campanha.periodoInicio} 00:00:00`;
       const fim = `${campanha.periodoFim} 23:59:59`;
-      let progresso = 0;
+      let progresso: number;
       if (campanha.metaTipo === DriverBonusGoalType.META_CORRIDAS || campanha.metaTipo === DriverBonusGoalType.META_FATURAMENTO) {
         const row = await this.driverBonusRewardRepo.manager.query(
           `select count(*)::int as corridas, coalesce(sum(valor_motorista),0)::float as faturamento

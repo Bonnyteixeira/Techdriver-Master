@@ -1,5 +1,9 @@
-# Logs
-logs
+# Logs de execução (ex.: backend/logs/, não confundir com pastas de
+# código-fonte que por acaso se chamem "logs" — ver frontend/src/modules/
+# pagamentos/pages/logs/, que ficou fora do git por causa deste padrão
+# genérico não-ancorado até a Auditoria Enterprise Platinum notar via CI).
+/logs
+/backend/logs
 *.log
 npm-debug.log*
 yarn-debug.log*
