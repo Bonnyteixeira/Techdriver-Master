@@ -46,14 +46,14 @@ export default function ConfirmPaymentScreen() {
     tenantId, passageiroId,
     origin, destination, stops,
     categoriaId, category, serviceOptionIds, services,
-    estimate, notes, cupomCodigo, couponDesconto,
+    estimate, notes, anexos, cupomCodigo, couponDesconto,
     selectedPayment: initialPayment, paymentMethods, walletBalance,
   }: {
     tenantId: string; passageiroId: string;
     origin: LocalPoint; destination: LocalPoint; stops: LocalPoint[];
     categoriaId: string; category: { id: string; name: string } | null;
     serviceOptionIds: string[]; services: CustomServiceOptionDto[];
-    estimate: RideEstimateDto | null; notes?: string; cupomCodigo?: string; couponDesconto: number;
+    estimate: RideEstimateDto | null; notes?: string; anexos?: string[]; cupomCodigo?: string; couponDesconto: number;
     selectedPayment: RidePaymentMethod; paymentMethods: { aceitaDinheiro: boolean; cards: { id: string; brand: string | null; last4: string | null }[] } | null;
     walletBalance: number | null;
   } = route.params;
@@ -149,6 +149,7 @@ export default function ConfirmPaymentScreen() {
         categoriaId, serviceOptionIds,
         pagamentoMetodo: selectedPayment,
         observacaoPassageiro: notes,
+        anexos,
         cupomCodigo,
       });
 

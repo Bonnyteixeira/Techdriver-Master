@@ -9,7 +9,7 @@ import { CitiesService } from '../cities/cities.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EventsGateway } from '../events/events.gateway';
 import { GeofencesService } from '../geofences/geofences.service';
-import { CorridasService } from '../corridas/corridas.service';
+import { HeatmapService } from '../heatmap/heatmap.service';
 import { MapsService } from '../tracking/maps.service';
 import { AiService } from '../ai/ai.service';
 import { WeatherService } from './weather.service';
@@ -45,7 +45,7 @@ describe('UrbanIntelligenceService', () => {
   let eventsGateway: { broadcastToTenant: jest.Mock; broadcastGlobal: jest.Mock };
   let mapsService: { getRoute: jest.Mock };
   let citiesService: { findByIds: jest.Mock; findOne: jest.Mock };
-  let corridasService: { getHeatmapData: jest.Mock };
+  let heatmapService: { getHeatmap: jest.Mock };
   let aiService: { getInsights: jest.Mock };
   let geofencesService: { list: jest.Mock };
   let weatherService: { getForCity: jest.Mock };
@@ -57,7 +57,7 @@ describe('UrbanIntelligenceService', () => {
     eventsGateway = { broadcastToTenant: jest.fn(), broadcastGlobal: jest.fn() };
     mapsService = { getRoute: jest.fn() };
     citiesService = { findByIds: jest.fn().mockResolvedValue([]), findOne: jest.fn().mockResolvedValue({ id: 'city-1', name: 'Cidade Teste', state: 'SP' }) };
-    corridasService = { getHeatmapData: jest.fn().mockResolvedValue({ points: [], franquias: [], diaMaisMovimentado: null }) };
+    heatmapService = { getHeatmap: jest.fn().mockResolvedValue({ points: [], franquias: [], diaMaisMovimentado: null }) };
     aiService = { getInsights: jest.fn().mockResolvedValue({ corridas: { total: 0, taxaCancelamento: 0 }, insights: [] }) };
     geofencesService = { list: jest.fn().mockResolvedValue([]) };
     weatherService = { getForCity: jest.fn().mockResolvedValue(null) };
@@ -72,7 +72,7 @@ describe('UrbanIntelligenceService', () => {
         { provide: AuditLogsService, useValue: { log: jest.fn() } },
         { provide: EventsGateway, useValue: eventsGateway },
         { provide: GeofencesService, useValue: geofencesService },
-        { provide: CorridasService, useValue: corridasService },
+        { provide: HeatmapService, useValue: heatmapService },
         { provide: MapsService, useValue: mapsService },
         { provide: AiService, useValue: aiService },
         { provide: WeatherService, useValue: weatherService },
@@ -320,7 +320,7 @@ describe('UrbanIntelligenceService', () => {
           { lat: -23.0, lng: -46.0 }, { lat: -23.0, lng: -45.9 }, { lat: -22.9, lng: -45.9 }, { lat: -22.9, lng: -46.0 },
         ] },
       ]);
-      corridasService.getHeatmapData.mockResolvedValue({
+      heatmapService.getHeatmap.mockResolvedValue({
         points: [
           { lat: -23.55, lng: -46.63 }, // dentro do círculo (centro exato)
           { lat: -22.95, lng: -45.95 }, // dentro do polígono
@@ -342,7 +342,7 @@ describe('UrbanIntelligenceService', () => {
       geofencesService.list.mockResolvedValue([
         { id: 'z1', nome: 'Zona Vazia', cidadeNome: 'SP/SP', cor: '#fff', status: 'Ativa', tipoDesenho: 'CIRCULO', circuloCentro: { lat: 0, lng: 0 }, circuloRaioMetros: 100 },
       ]);
-      corridasService.getHeatmapData.mockResolvedValue({ points: [] });
+      heatmapService.getHeatmap.mockResolvedValue({ points: [] });
 
       const result = await service.getZonasComMovimento(franquiaA);
       expect(result[0].corridasRecentes).toBe(0);
@@ -358,7 +358,7 @@ describe('UrbanIntelligenceService', () => {
         { id: 'z1', nome: 'Zona Ativa', cidadeNome: 'SP/SP', cor: '#fff', status: 'Ativa', tipoDesenho: 'CIRCULO', circuloCentro: { lat: 0, lng: 0 }, circuloRaioMetros: 100 },
         { id: 'z2', nome: 'Zona Desativada', cidadeNome: 'SP/SP', cor: '#000', status: 'Inativa', tipoDesenho: 'CIRCULO', circuloCentro: { lat: 1, lng: 1 }, circuloRaioMetros: 100 },
       ]);
-      corridasService.getHeatmapData.mockResolvedValue({ points: [] });
+      heatmapService.getHeatmap.mockResolvedValue({ points: [] });
 
       const result = await service.getZonasComMovimento(franquiaA);
       expect(result).toHaveLength(1);
@@ -369,7 +369,10 @@ describe('UrbanIntelligenceService', () => {
   describe('getDashboard', () => {
     it('compõe heatmap + eventos + clima sem quebrar quando não há cidade de referência', async () => {
       const data = await service.getDashboard(franquiaA);
-      expect(corridasService.getHeatmapData).toHaveBeenCalledWith({ tenantId: 'tenant-A' });
+      // Gate Final — delega ao HeatmapService Enterprise; o escopo de tenant é
+      // resolvido server-side (passa o `user` do JWT + tenantIdParam), não um
+      // tenantId pré-mastigado.
+      expect(heatmapService.getHeatmap).toHaveBeenCalledWith(expect.objectContaining({ user: franquiaA }));
       expect(weatherService.getForCity).not.toHaveBeenCalled();
       expect(data.climaOperacional).toBeNull();
     });
@@ -386,7 +389,7 @@ describe('UrbanIntelligenceService', () => {
     });
 
     it('degrada com segurança quando o heatmap de corridas falha', async () => {
-      corridasService.getHeatmapData.mockRejectedValue(new Error('timeout no banco'));
+      heatmapService.getHeatmap.mockRejectedValue(new Error('timeout no banco'));
       const data = await service.getDashboard(franquiaA);
       expect(data.areasMovimentadas).toEqual([]);
       expect(data.corridasAmostraHeatmap).toBe(0);

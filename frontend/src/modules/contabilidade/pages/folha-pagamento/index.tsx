@@ -110,7 +110,7 @@ const FolhaPagamento: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader
         title="Folha de Pagamento"
         subtitle="Processamento da folha de pagamento com base nos funcionários reais do Recursos Humanos."
@@ -124,11 +124,11 @@ const FolhaPagamento: React.FC = () => {
         <div className="rounded-xl border border-amber-800/40 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-300">Cadastre funcionários no módulo Recursos Humanos antes de processar a folha.</div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<Users size={18} />} label="Funcionários" value={loading ? "—" : funcionarios.length} accent="text-[#3C82FF]" />
-        <StatTile icon={<Wallet size={18} />} label="Lançamentos" value={loading ? "—" : lancamentos.length} accent="text-emerald-400" />
-        <StatTile icon={<Landmark size={18} />} label="Total Líquido" value={loading ? "—" : fmtBRL(totalLiquido)} accent="text-[#3C82FF]" />
-        <StatTile icon={<CheckCircle2 size={18} />} label="Pendentes / Pagas" value={loading ? "—" : `${pendentes} / ${pagas}`} accent="text-amber-400" />
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<Users size={18} />} label="Funcionários" value={loading ? "—" : funcionarios.length} accent="#3C82FF" />
+        <StatTile icon={<Wallet size={18} />} label="Lançamentos" value={loading ? "—" : lancamentos.length} accent="#22C55E" />
+        <StatTile icon={<Landmark size={18} />} label="Total Líquido" value={loading ? "—" : fmtBRL(totalLiquido)} accent="#A855F7" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Pendentes / Pagas" value={loading ? "—" : `${pendentes} / ${pagas}`} accent="#F59E0B" />
       </div>
 
       <div className="flex items-start gap-2.5 rounded-xl border border-blue-800/40 bg-blue-500/10 px-4 py-3 text-xs text-blue-200">
@@ -136,7 +136,7 @@ const FolhaPagamento: React.FC = () => {
         <p>Controle de férias ainda não é modelado no módulo Recursos Humanos — assim que existir, aparecerá aqui automaticamente.</p>
       </div>
 
-      <SectionCard title="Lançamentos de Folha" description="Processamento por funcionário e competência.">
+      <SectionCard title="Lançamentos de Folha" description="Processamento por funcionário e competência." accent="#3C82FF">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

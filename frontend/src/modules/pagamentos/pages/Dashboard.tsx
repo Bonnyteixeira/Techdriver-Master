@@ -5,7 +5,9 @@ import { fmtBRL } from "../../../lib/utils";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { PagamentosPageHeader, PagamentosTopNav, SectionCard, StatTile, METODO_LABEL } from "../components/shared";
-import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
+import { DonutBreakdown } from "../../../components/ui/donut-breakdown";
 
 type Periodo = "Hoje" | "7 Dias" | "30 Dias" | "90 Dias" | "12 Meses";
 const PERIODOS: Periodo[] = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"];
@@ -71,7 +73,7 @@ const PagamentosDashboard: React.FC = () => {
   const graficoMetodo: BarDatum[] = useMemo(() => {
     const soma = new Map<string, number>();
     aprovados.forEach((p) => soma.set(p.method, (soma.get(p.method) ?? 0) + Number(p.amount)));
-    return Array.from(soma.entries()).map(([m, value]) => ({ label: METODO_LABEL[m] ?? m, value, color: "#3C82FF" })).sort((a, b) => b.value - a.value);
+    return Array.from(soma.entries()).map(([m, value]) => ({ label: METODO_LABEL[m] ?? m, value })).sort((a, b) => b.value - a.value);
   }, [aprovados]);
 
   const graficoStatus: BarDatum[] = useMemo(() => {
@@ -89,39 +91,40 @@ const PagamentosDashboard: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        <StatTile icon={<Activity size={18} />} label="Transações Hoje" value={loading ? "—" : hoje.length} accent="text-[#3C82FF]" />
-        <StatTile icon={<Banknote size={18} />} label="Volume Processado" value={loading ? "—" : fmtBRL(volumeProcessado)} accent="text-emerald-400" />
-        <StatTile icon={<QrCode size={18} />} label="PIX Processados" value={loading ? "—" : pixProcessados} accent="text-purple-400" helpKey="pagamentos.pix" />
-        <StatTile icon={<CreditCard size={18} />} label="Cartões Processados" value={loading ? "—" : cartoesProcessados} accent="text-sky-400" helpKey="pagamentos.cartoes" />
-        <StatTile icon={<FileText size={18} />} label="Boletos Processados" value={loading ? "—" : boletosPagos} accent="text-amber-400" />
-        <StatTile icon={<AlertTriangle size={18} />} label="Falhas de Pagamento" value={loading ? "—" : falhas} accent="text-red-400" />
-        <StatTile icon={<Undo2 size={18} />} label="Reembolsos" value={loading ? "—" : reembolsos} accent="text-amber-400" />
-        <StatTile icon={<Percent size={18} />} label="Taxa de Aprovação" value={loading ? "—" : `${taxaAprovacao.toFixed(1)}%`} accent="text-emerald-400" />
+        <StatTile icon={<Activity size={18} />} label="Transações Hoje" value={loading ? "—" : hoje.length} accent="#3C82FF" />
+        <StatTile icon={<Banknote size={18} />} label="Volume Processado" value={loading ? "—" : fmtBRL(volumeProcessado)} accent="#34D399" />
+        <StatTile icon={<QrCode size={18} />} label="PIX Processados" value={loading ? "—" : pixProcessados} accent="#C084FC" helpKey="pagamentos.pix" />
+        <StatTile icon={<CreditCard size={18} />} label="Cartões Processados" value={loading ? "—" : cartoesProcessados} accent="#38BDF8" helpKey="pagamentos.cartoes" />
+        <StatTile icon={<FileText size={18} />} label="Boletos Processados" value={loading ? "—" : boletosPagos} accent="#FBBF24" />
+        <StatTile icon={<AlertTriangle size={18} />} label="Falhas de Pagamento" value={loading ? "—" : falhas} accent="#F87171" />
+        <StatTile icon={<Undo2 size={18} />} label="Reembolsos" value={loading ? "—" : reembolsos} accent="#FBBF24" />
+        <StatTile icon={<Percent size={18} />} label="Taxa de Aprovação" value={loading ? "—" : `${taxaAprovacao.toFixed(1)}%`} accent="#34D399" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <SectionCard
           title="Transações por Período"
+          accent="#3C82FF"
           actions={
             <select
               value={periodo}
               onChange={(e) => setPeriodo(e.target.value as Periodo)}
-              className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-[#0055FF]"
+              className="relative rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-[#0055FF]"
             >
               {PERIODOS.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
           }
         >
-          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoPeriodo} formatValue={(v) => `${v} transações`} />}
+          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <TimeSeriesPanel data={graficoPeriodo} color="#3C82FF" formatValue={(v) => `${v} transações`} emptyLabel="Sem transações no período." />}
         </SectionCard>
 
-        <SectionCard title="Volume por Meio de Pagamento">
-          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoMetodo} />}
+        <SectionCard title="Volume por Meio de Pagamento" accent="#34D399">
+          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <DonutBreakdown data={graficoMetodo} unidade="volume" leaderNoun="Método" formatValue={fmtBRL} formatTotal={fmtBRL} emptyLabel="Sem volume aprovado no período." />}
         </SectionCard>
       </div>
 
-      <SectionCard title="Status das Transações">
-        {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoStatus} formatValue={(v) => `${v} transações`} />}
+      <SectionCard title="Status das Transações" accent="#A855F7">
+        {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <DonutBreakdown data={graficoStatus} unidade="transações" leaderNoun="Status" formatValue={(v) => `${v} transações`} emptyLabel="Sem transações no período." />}
       </SectionCard>
     </div>
   );

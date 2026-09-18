@@ -9,6 +9,7 @@ import { PagamentosPageHeader, PagamentosTopNav, SectionCard, METODO_LABEL, Moti
 
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias" | "90 Dias";
 const PAGE_SIZE = 10;
+const ELEGIVEIS_PAGE_SIZE = 8;
 
 const Reembolsos: React.FC = () => {
   const rede = useRedeVisao();
@@ -22,6 +23,7 @@ const Reembolsos: React.FC = () => {
   const [usuarioFiltro, setUsuarioFiltro] = useState("TODOS");
   const [metodoFiltro, setMetodoFiltro] = useState<Payment["method"] | "TODOS">("TODOS");
   const [pagina, setPagina] = useState(1);
+  const [paginaElegiveis, setPaginaElegiveis] = useState(1);
 
   const carregar = () => {
     setLoading(true);
@@ -35,7 +37,10 @@ const Reembolsos: React.FC = () => {
 
   const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);
 
-  const elegiveis = useMemo(() => pagamentos.filter((p) => p.status === "APROVADO").slice(0, 8), [pagamentos]);
+  const elegiveis = useMemo(() => pagamentos.filter((p) => p.status === "APROVADO"), [pagamentos]);
+  const totalPaginasElegiveis = Math.max(1, Math.ceil(elegiveis.length / ELEGIVEIS_PAGE_SIZE));
+  const paginaElegiveisSegura = Math.min(paginaElegiveis, totalPaginasElegiveis);
+  const elegiveisPageItems = elegiveis.slice((paginaElegiveisSegura - 1) * ELEGIVEIS_PAGE_SIZE, paginaElegiveisSegura * ELEGIVEIS_PAGE_SIZE);
 
   const concluidos = useMemo(() => {
     const agora = new Date();
@@ -90,25 +95,37 @@ const Reembolsos: React.FC = () => {
         <p>O reembolso é processado imediatamente pelo gateway assim que solicitado — não há fila de análise manual (Em Análise/Recusado) no backend atual.</p>
       </div>
 
-      <SectionCard title="Elegíveis para Reembolso" description="Pagamentos aprovados que podem ser estornados.">
+      <SectionCard title="Elegíveis para Reembolso" description="Pagamentos aprovados que podem ser estornados." accent="#FBBF24">
         {loading ? (
           <p className="py-4 text-center text-sm text-neutral-500">Carregando...</p>
         ) : elegiveis.length === 0 ? (
           <p className="py-4 text-center text-sm text-neutral-400">Nenhum pagamento elegível no momento.</p>
         ) : (
-          <div className="space-y-2">
-            {elegiveis.map((p) => (
-              <div key={p.id} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950 px-3.5 py-2.5">
-                <div>
-                  <p className="font-mono text-xs text-neutral-400">#{p.id.slice(0, 8).toUpperCase()}</p>
-                  <p className="text-sm text-white">{passageiroPorId.get(p.passengerId)?.name ?? "—"} · {fmtBRL(Number(p.amount))}</p>
+          <>
+            <div className="space-y-2">
+              {elegiveisPageItems.map((p) => (
+                <div key={p.id} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950 px-3.5 py-2.5">
+                  <div>
+                    <p className="font-mono text-xs text-neutral-400">#{p.id.slice(0, 8).toUpperCase()}</p>
+                    <p className="text-sm text-white">{passageiroPorId.get(p.passengerId)?.name ?? "—"} · {fmtBRL(Number(p.amount))}</p>
+                  </div>
+                  <button onClick={() => setSolicitandoId(p.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-800/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20">
+                    <Undo2 size={13} /> Solicitar Reembolso
+                  </button>
                 </div>
-                <button onClick={() => setSolicitandoId(p.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-800/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20">
-                  <Undo2 size={13} /> Solicitar Reembolso
-                </button>
+              ))}
+            </div>
+
+            {totalPaginasElegiveis > 1 && (
+              <div className="mt-3 flex items-center justify-between text-xs text-neutral-400">
+                <span>Página {paginaElegiveisSegura} de {totalPaginasElegiveis} · {elegiveis.length} elegíveis</span>
+                <div className="flex gap-1.5">
+                  <button onClick={() => setPaginaElegiveis((p) => Math.max(1, p - 1))} disabled={paginaElegiveisSegura === 1} className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40">Anterior</button>
+                  <button onClick={() => setPaginaElegiveis((p) => Math.min(totalPaginasElegiveis, p + 1))} disabled={paginaElegiveisSegura === totalPaginasElegiveis} className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40">Próxima</button>
+                </div>
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
       </SectionCard>
 

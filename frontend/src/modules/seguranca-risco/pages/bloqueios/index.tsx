@@ -120,7 +120,7 @@ const BloqueiosPage: React.FC = () => {
         <button onClick={exportar} className="ml-auto rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800">Exportar</button>
       </div>
 
-      <SectionCard title="Bloqueios" description={`${filtrados.length} registro(s) encontrado(s).`}>
+      <SectionCard title="Bloqueios" description={`${filtrados.length} registro(s) encontrado(s).`} accent="#F97316">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

@@ -99,6 +99,15 @@ export class Motorista {
   @Column({ name: 'total_rides', default: 0 })
   totalRides: number;
 
+  // Missão Enterprise Gold (Serviços Personalizados, achado C —
+  // Elegibilidade) — `compatibilidade.aceitaPet` era só informativo na
+  // tela; vira preferência real do motorista, editável no próprio perfil.
+  // Default true: motorista já cadastrado antes desta migration não é
+  // silenciosamente excluído de nenhuma corrida que já aceitava — muda de
+  // comportamento só quem desmarcar a opção depois.
+  @Column({ name: 'aceita_pet', default: true })
+  aceitaPet: boolean;
+
   // Preenchido por CorridasService.finalizar() — última corrida concluída
   // pelo motorista.
   @Column({ name: 'last_ride_at', type: 'timestamp', nullable: true })

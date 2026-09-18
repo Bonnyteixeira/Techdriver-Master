@@ -1,0 +1,212 @@
+<title>Central Operacional Live — Gate Adversarial</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#f3f4f7; --surface:#ffffff; --surface-2:#f7f8fb; --border:#dde1e9;
+  --text:#171a21; --text-dim:#565d6b; --text-faint:#8a8f9c;
+  --accent:#0055FF; --accent-dim:#e8eefe;
+  --ok-bg:#e7f7ee; --ok-fg:#0d7a41; --ok-bd:#b7e6cb;
+  --crit-bg:#fdeceb; --crit-fg:#b3261e; --crit-bd:#f3c6c2;
+  --warn-bg:#fdf1e3; --warn-fg:#9a5b06; --warn-bd:#f2d5a4;
+  --mix-bg:#eef1ff; --mix-fg:#2f3fb0; --mix-bd:#ccd3f7;
+  --shadow: 0 1px 2px rgba(20,25,40,.04), 0 8px 24px rgba(20,25,40,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#101217; --surface:#171a21; --surface-2:#1d2029; --border:#2b2f3a;
+    --text:#eef0f4; --text-dim:#a7acb9; --text-faint:#6d7280;
+    --accent:#3C82FF; --accent-dim:#182849;
+    --ok-bg:#0f2a1d; --ok-fg:#5fd799; --ok-bd:#1e4a34;
+    --crit-bg:#33130f; --crit-fg:#ff8c82; --crit-bd:#5a231c;
+    --warn-bg:#33260f; --warn-fg:#f0b458; --warn-bd:#5a4319;
+    --mix-bg:#1c2044; --mix-fg:#9aa8ff; --mix-bd:#333a75;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#101217; --surface:#171a21; --surface-2:#1d2029; --border:#2b2f3a;
+  --text:#eef0f4; --text-dim:#a7acb9; --text-faint:#6d7280;
+  --accent:#3C82FF; --accent-dim:#182849;
+  --ok-bg:#0f2a1d; --ok-fg:#5fd799; --ok-bd:#1e4a34;
+  --crit-bg:#33130f; --crit-fg:#ff8c82; --crit-bd:#5a231c;
+  --warn-bg:#33260f; --warn-fg:#f0b458; --warn-bd:#5a4319;
+  --mix-bg:#1c2044; --mix-fg:#9aa8ff; --mix-bd:#333a75;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:"IBM Plex Sans",system-ui,sans-serif;margin:0;padding-block:32px;padding-inline:16px}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:30px}
+h1,h2,h3{text-wrap:balance;font-family:"IBM Plex Sans Condensed",sans-serif;letter-spacing:.01em}
+code,.mono{font-family:"IBM Plex Mono",monospace}
+a{color:var(--accent)}
+header.top{display:flex;flex-direction:column;gap:12px}
+.eyebrow{font:600 11px/1 "IBM Plex Mono",monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+h1{font-size:clamp(28px,4vw,42px);margin:0;font-weight:700}
+.lede{color:var(--text-dim);max-width:84ch;font-size:15px;line-height:1.6;margin:0}
+.selo{display:inline-flex;align-items:center;gap:10px;align-self:flex-start;font:700 17px/1 "IBM Plex Sans Condensed",sans-serif;padding:14px 20px;border-radius:14px;border:1px solid var(--warn-bd);background:var(--warn-bg);color:var(--warn-fg)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow)}
+.stat .n{font:700 22px/1 "IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+.stat .l{color:var(--text-faint);font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;margin-top:4px}
+section{display:flex;flex-direction:column;gap:14px}
+section > h2{font-size:21px;margin:0;display:flex;align-items:center;gap:10px}
+section > h2 .num{font:600 13px/1 "IBM Plex Mono",monospace;color:var(--text-faint);border:1px solid var(--border);border-radius:6px;padding:3px 7px}
+.sub{color:var(--text-dim);font-size:13.5px;line-height:1.55;margin:0;max-width:88ch}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:8px 9px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font:600 10.5px/1.3 "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.05em;color:var(--text-faint);background:var(--surface-2)}
+tr:last-child td{border-bottom:none}
+.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px}
+.tablewrap table{border:none;min-width:640px}
+.chip{display:inline-flex;align-items:center;gap:6px;font:600 10.5px/1 "IBM Plex Mono",monospace;letter-spacing:.03em;padding:5px 9px;border-radius:999px;border:1px solid;white-space:nowrap}
+.chip.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bd)}
+.chip.crit{background:var(--crit-bg);color:var(--crit-fg);border-color:var(--crit-bd)}
+.chip.warn{background:var(--warn-bg);color:var(--warn-fg);border-color:var(--warn-bd)}
+.chip.mix{background:var(--mix-bg);color:var(--mix-fg);border-color:var(--mix-bd)}
+.finding{border:1px solid var(--border);border-left:3px solid var(--crit-fg);border-radius:10px;background:var(--surface);padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.finding .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.finding .id{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--text-faint);font-weight:600}
+.finding h4{margin:0;font-size:14.5px;font-weight:700;flex:1;min-width:200px}
+.finding p{margin:0;font-size:13.5px;color:var(--text-dim);line-height:1.6}
+.finding .ev{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--text-dim);overflow-x:auto;white-space:pre}
+pre.term{background:#0b0d12;color:#c9d1d9;border-radius:10px;padding:14px 16px;font:12px/1.55 "IBM Plex Mono",monospace;overflow-x:auto;border:1px solid #262a35}
+pre.term .g{color:#5fd799} pre.term .r{color:#ff8c82} pre.term .d{color:#8a8f9c}
+.checklist{display:grid;grid-template-columns:1fr 1fr;gap:5px 20px;font-size:13px}
+@media(max-width:720px){.checklist{grid-template-columns:1fr}}
+.checklist .row{display:flex;align-items:baseline;gap:8px;padding:4px 0;border-bottom:1px dashed var(--border)}
+.checklist .row .mark{font-family:"IBM Plex Mono",monospace;font-weight:700;flex-shrink:0}
+.checklist .row.done .mark{color:var(--ok-fg)}
+.checklist .row.pend .mark{color:var(--warn-fg)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:720px){.grid2{grid-template-columns:1fr}}
+.foot{color:var(--text-faint);font-size:12px;text-align:center;padding-top:8px}
+.callout{border:1px solid var(--border);background:var(--surface-2);border-radius:12px;padding:14px 16px;font-size:13.5px;color:var(--text-dim);line-height:1.6}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="eyebrow">Gate Adversarial · Central Operacional Live · TechDriver</span>
+    <h1>Central Operacional Live</h1>
+    <p class="lede">Auditoria adversarial contra o backend/frontend reais — 5 tenants, tokens forjados localmente e revalidados contra o banco, ataques HTTP e WebSocket ao vivo. Branch <code>gate6/enterprise-hardening</code> · Data: 2026-09-13. Primeira passagem: 3 achados reais confirmados por execução, 8 fases provadas com evidência, 5 fases ainda pendentes de execução nesta rodada.</p>
+    <div class="selo">🟡 APTO COM RESSALVAS — 3 achados reais + 5 fases pendentes</div>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="n">3</div><div class="l">achados reais confirmados</div></div>
+    <div class="stat"><div class="n">2</div><div class="l">falsos-positivos do próprio harness, descartados</div></div>
+    <div class="stat"><div class="n">1000</div><div class="l">GPS + corridas concorrentes, 0 corrupção</div></div>
+    <div class="stat"><div class="n">12/12</div><div class="l">ataques WebSocket bloqueados</div></div>
+    <div class="stat"><div class="n">15/16</div><div class="l">multi-tenant/IDOR provados</div></div>
+    <div class="stat"><div class="n">8/15</div><div class="l">fases com evidência real</div></div>
+  </div>
+
+  <section>
+    <h2><span class="num">§1</span>Resumo Executivo</h2>
+    <p class="sub">O módulo é 100% leitura (nenhuma das 6 chamadas que a tela faz é POST/PATCH/PUT) e não usa mock em lugar nenhum. O isolamento multi-tenant, o IDOR por ID direto e a camada WebSocket (autenticação, rooms, rate limit, coordenadas) resistiram a ataque real. Os 3 problemas encontrados não são vazamento de dado entre tenants — são robustez: um papel inteiro (FRANCHISEE) pode não conseguir carregar a tela, dois formatos de entrada mal validados derrubam a API com 500 em vez de responder de forma limpa.</p>
+    <p class="sub"><b>Nota de método, registrada por transparência:</b> duas suspeitas de falha CRÍTICA nesta auditoria (4 variantes de JWT adulterado "aceitas" pelo WebSocket; GPS/corridas "travando" a 401/20 sucessos sob concorrência) foram <b>descartadas após investigação</b> — a primeira porque meu próprio script media o evento errado (Socket.IO sempre completa o handshake de transporte antes do `handleConnection` validar o token; refeito o teste, os 4 ataques são rejeitados); a segunda porque os logins de teste vinham todos do mesmo IP e caíam no rate-limit correto de `/auth/login` — trocando para tokens assinados localmente com o segredo real do container (mesma validação de `sub`/role/tenant contra o banco a cada request), 1000/1000 GPS e até 1000 corridas concorrentes passaram sem corrupção. Nenhuma das duas vira achado — ambas eram bug do harness de teste, não do produto.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">§2</span>Achados Reais (3)</h2>
+    <div class="finding">
+      <div class="top"><span class="id">F-01</span><h4>FRANCHISEE pode não conseguir abrir a tela — Promise.all sem .catch</h4><span class="chip crit">ROBUSTEZ</span></div>
+      <p><code>GET /motoristas</code>, <code>GET /veiculos</code> e <code>GET /passageiros</code> restringem a <code>MASTER_ADMIN/SUPER_ADMIN/TENANT_ADMIN/MANAGER</code> — <b>sem FRANCHISEE</b> — enquanto <code>GET /tracking/drivers/positions</code> e <code>GET /geofences</code> incluem FRANCHISEE. A tela usa <code>Promise.all([...]).then(...)</code> sem <code>.catch()</code> em <code>pages/index.tsx</code>: um único 403 rejeita a promise inteira e nenhum <code>setState</code> roda — mapa fica vazio pra sempre, sem erro visível.</p>
+      <div class="ev">FRANCHISEE(A) → GET motoristas (próprio tenant)  → 403
+FRANCHISEE(A) → GET passageiros (próprio tenant) → 403
+FRANCHISEE(A) → GET veiculos (próprio tenant)    → 403
+FRANCHISEE(A) → GET corridas/geofences/tracking  → 200</div>
+      <p><b>Correção sugerida:</b> incluir <code>Role.FRANCHISEE</code> em <code>MOTORISTA_MGMT_ROLES</code>/<code>VEICULO_ROLES</code>/<code>PASSAGEIRO_ROLES</code> (se for intenção de produto que franquia veja isso) <i>ou</i> adicionar <code>.catch()</code> por chamada em <code>carregar()</code> pra degradar com painéis parciais em vez de tela em branco. Depende de decisão de produto: franquia deveria ver a lista de motoristas/veículos/passageiros da própria operação?</p>
+    </div>
+    <div class="finding">
+      <div class="top"><span class="id">F-02</span><h4>PASSENGER sem registro <code>passageiros</code> vinculado → 500 em GET /corridas</h4><span class="chip crit">ROBUSTEZ</span></div>
+      <p><code>CorridasService.findAll</code> resolve <code>passageiroId = passageiro?.id ?? '__nenhum__'</code> quando o papel é PASSENGER — mas a coluna <code>corridas.passageiro_id</code> é <code>uuid</code>, e <code>'__nenhum__'</code> não é um UUID válido. Postgres rejeita o filtro com <code>invalid input syntax for type uuid</code>, não capturado, vira 500.</p>
+      <div class="ev">QueryFailedError: invalid input syntax for type uuid: "__nenhum__"
+  at CorridasService.findAll (corridas.service.js:213)</div>
+      <p><b>Correção sugerida:</b> trocar o sentinela por um curto-circuito explícito (<code>if (!passageiro) return {data:[],meta:...}</code>) em vez de um valor de filtro inválido — mesmo padrão fail-closed já usado 3 linhas abaixo pro caso "sem tenant". Cenário real: usuário com role PASSENGER provisionado antes do perfil <code>passageiros</code> terminar de ser criado.</p>
+    </div>
+    <div class="finding">
+      <div class="top"><span class="id">F-03</span><h4><code>status</code>/<code>categoria</code> malformado → 500 (cast de enum), não injeção</h4><span class="chip warn">VALIDAÇÃO</span></div>
+      <p>Fuzzing de 8 payloads type-SQLi contra <code>?status=</code> (motoristas/corridas) e <code>?categoria=</code> (veículos): <b>nenhum</b> executou SQL arbitrário (a query é 100% parametrizada) — mas todos os 24 disparos viraram <b>500</b> (<code>invalid input value for enum ..._status_enum</code>), nunca um 400 limpo. Mesma classe de bug já corrigida para <code>tenantId</code> via <code>assertValidTenantIdParam</code> (ver <code>common/utils/tenant-scope.util.ts</code>), nunca estendida a estes dois parâmetros.</p>
+      <div class="ev">GET /motoristas?status='  → 500 QueryFailedError
+GET /corridas?status=admin'--  → 500 QueryFailedError
+GET /veiculos?categoria=1 OR 1=1  → 500 QueryFailedError</div>
+      <p><b>Correção sugerida:</b> validar <code>status</code>/<code>categoria</code> com <code>@IsEnum()</code> no DTO de query (ou um <code>ParseEnumPipe</code>), igual já existe em outros parâmetros enum do mesmo controller.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§3</span>Fases Provadas com Evidência Real (8/15)</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Fase</th><th>O que foi atacado</th><th>Resultado</th></tr></thead>
+        <tbody>
+          <tr><td>1 — Mapeamento</td><td>Controllers/services/DTOs/gateway/entities dos 6 endpoints reais consumidos pela tela (motoristas, passageiros, veículos, corridas, geofences, tracking) + <code>events.gateway.ts</code> (único WS relevante)</td><td><span class="chip ok">COMPLETO</span></td></tr>
+          <tr><td>2 — Multi-tenant</td><td>5 tenants reais, TENANT_ADMIN(A) e FRANCHISEE(A) tentando ler dado de B nos 6 endpoints via <code>?tenantId=</code> forjado</td><td><span class="chip ok">15/16 PROVADO</span></td></tr>
+          <tr><td>3 — IDOR</td><td>GET direto por :id de motorista/veículo/passageiro/corrida/geofence/tracking de outro tenant; DRIVER lendo tracking; PASSENGER forjando passageiroId de outro</td><td><span class="chip ok">7/7 bloqueado</span></td></tr>
+          <tr><td>4 — Mass assignment</td><td>Grep confirma zero POST/PATCH/PUT no módulo — 100% leitura</td><td><span class="chip mix">N/A comprovado</span></td></tr>
+          <tr><td>5 — WebSocket adversarial</td><td>JWT adulterado/alg:none/vazio/lixo, vazamento cross-tenant de sala <code>:ops</code>, room hijacking, injeção de GPS por motorista alheio, coordenadas inválidas, rate limit (driver.location.update e ride.join), payload 200KB, flood de 2000 eventos</td><td><span class="chip ok">12/12 PROVADO</span></td></tr>
+          <tr><td>6 — GPS em escala</td><td>100/500/1000 motoristas reais postando posição simultaneamente</td><td><span class="chip ok">1000/1000, 0 perda/troca</span></td></tr>
+          <tr><td>7 — Concorrência de corridas</td><td>100/500/1000 passageiros criando corrida ao mesmo tempo, com p50/p95/p99</td><td><span class="chip ok">994-1000/1000, 0 corrupção</span></td></tr>
+          <tr><td>10 — Segurança (parcial)</td><td>SQLi real (achou F-03), XSS armazenado + grep de <code>dangerouslySetInnerHTML</code>; 8 classes (CSV/SSRF/cmd/path/redirect/MIME/polyglot/pollution/header) provadas N/A por inspeção de código dos 6 endpoints e 4 componentes</td><td><span class="chip warn">2/3 + 8 N/A</span></td></tr>
+          <tr><td>15 — Grep de código</td><td>TODO/FIXME/HACK/MOCK/FAKE/DUMMY/TEMP nos 5 arquivos do módulo + tracking/geofences/events no backend</td><td><span class="chip ok">0 ocorrência real</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§4</span>Fases Pendentes (5/15)</h2>
+    <p class="sub">Não executadas nesta passagem por orçamento de tempo desta sessão — não são "limitação de ambiente" (nenhuma delas foi tentada e abandonada); ficam explicitamente como PENDENTE, não como aprovadas por omissão.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Fase</th><th>Escopo que falta</th></tr></thead>
+        <tbody>
+          <tr><td>8 — Mapa (Playwright)</td><td>Abrir /central-operacional-live num navegador real, validar renderização de marcadores/clusters/cercas/hotspots e os filtros da Fase 8 com 100-5000 pins simultâneos</td></tr>
+          <tr><td>9 — Hotspots vs SQL</td><td>O bucketing (Alta ≤30min/Média ≤6h/Baixa ≤24h) é calculado 100% client-side sobre o mesmo payload de <code>corridas</code> já provado isolado por tenant (Fase 2) — não existe um endpoint de agregação backend separado pra comparar. Lido o código da regra (determinística, sem query própria); não foi gerada massa de corridas com timestamps controlados pra provar os 3 buckets um a um</td></tr>
+          <tr><td>11 — Chaos Engineering</td><td>Restart de backend/Postgres/Redis durante operação real em andamento (GPS/corrida no ar) — não executado nesta passagem</td></tr>
+          <tr><td>12 — Volume</td><td>10k/50k/100k registros com Dashboard/filtros/paginação medidos — Fase 6/7 provou até 1000 concorrentes, não o volume acumulado maior</td></tr>
+          <tr><td>13 — Backup e Restore</td><td><code>pg_dump</code> real + restore em ambiente isolado comparando contagens — não executado nesta passagem</td></tr>
+          <tr><td>14 — E2E completo</td><td>Todos os perfis × todos os filtros × todos os cliques × modais × cenários de erro em navegador real — depende da Fase 8</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§5</span>Checklist Final</h2>
+    <div class="checklist">
+      <div class="row done"><span class="mark">✓</span> Mapeamento completo da superfície real</div>
+      <div class="row done"><span class="mark">✓</span> 5 tenants reais criados e atacados</div>
+      <div class="row done"><span class="mark">✓</span> Multi-tenant: TENANT_ADMIN/FRANCHISEE (15/16)</div>
+      <div class="row done"><span class="mark">✓</span> IDOR direto por :id (7/7 bloqueado)</div>
+      <div class="row done"><span class="mark">✓</span> Mass assignment — N/A comprovado (módulo é leitura)</div>
+      <div class="row done"><span class="mark">✓</span> WebSocket: JWT/room hijack/injeção/coordenadas (12/12)</div>
+      <div class="row done"><span class="mark">✓</span> Rate limit WS real (driver.location.update, ride.join)</div>
+      <div class="row done"><span class="mark">✓</span> Flood 2000 eventos — gateway sobrevive</div>
+      <div class="row done"><span class="mark">✓</span> GPS 1000 motoristas simultâneos — 0 perda/troca</div>
+      <div class="row done"><span class="mark">✓</span> 1000 corridas concorrentes — 0 corrupção, p50/p95/p99 medidos</div>
+      <div class="row done"><span class="mark">✓</span> SQL Injection — fuzzing real, 0 execução (achou F-03, não é injeção)</div>
+      <div class="row done"><span class="mark">✓</span> XSS armazenado + grep dangerouslySetInnerHTML</div>
+      <div class="row done"><span class="mark">✓</span> 8 classes de ataque provadas N/A por inspeção de código</div>
+      <div class="row done"><span class="mark">✓</span> Grep TODO/FIXME/MOCK/HACK — 0 real</div>
+      <div class="row pend"><span class="mark">○</span> Playwright E2E (mapa, filtros, 100-5000 pins)</div>
+      <div class="row pend"><span class="mark">○</span> Hotspots — massa controlada vs os 3 buckets</div>
+      <div class="row pend"><span class="mark">○</span> Chaos Engineering (restart durante operação real)</div>
+      <div class="row pend"><span class="mark">○</span> Volume 10k/50k/100k acumulado</div>
+      <div class="row pend"><span class="mark">○</span> Backup e Restore</div>
+      <div class="row pend"><span class="mark">○</span> E2E completo (todos os perfis/cliques/modais)</div>
+      <div class="row pend"><span class="mark">○</span> F-01/F-02/F-03 — reportados, ainda NÃO corrigidos</div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§6</span>Veredito</h2>
+    <div class="card">
+      <p class="sub" style="margin:0"><b>🟡 APTO COM RESSALVAS.</b> Isolamento multi-tenant, IDOR e a camada WebSocket (autenticação, rooms, rate limit, coordenadas, flood) resistiram a ataque real e ficam provados nesta passagem. 3 achados reais de robustez ficam abertos (nenhum é vazamento de dado entre tenants) e 6 das 15 fases do prompt original — mapa em navegador, hotspots com massa controlada, chaos engineering, volume acumulado, backup/restore e E2E completo — continuam PENDENTE, não fabricadas como aprovadas. Não emito Enterprise Gold enquanto qualquer item permanecer PENDENTE, por regra do próprio prompt desta auditoria.</p>
+    </div>
+    <div class="callout">Próximo passo sugerido: um "Gate Definitivo" fechando as 3 correções + as 6 fases pendentes, mesmo padrão de duas passagens já usado no Gate da Central de Suporte.</div>
+  </section>
+
+  <p class="foot">Gate executado em 2026-09-13 · branch <code>gate6/enterprise-hardening</code> · scripts em <code>backend/scripts/audit/central-operacional-live/</code></p>
+</div>

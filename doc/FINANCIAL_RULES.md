@@ -286,6 +286,28 @@ Registra:
 
 ---
 
+## 15.1. CONTROLADORIA — ESCOPO DO V1 (decisão formal, 2026-09)
+
+O motor de Controladoria implementado (`backend/src/controladoria` —
+agregação SQL server-side, DRE gerencial, fluxo de caixa, indicadores,
+consolidação Matriz↔Franquias com eliminações intercompany, reconciliação
+com a origem, períodos contábeis com fechamento/reabertura auditados) cobre
+integralmente a "Estrutura Oficial" da DRE descrita na seção 15.
+
+As seguintes construções contábeis **NÃO fazem parte do V1** e sua ausência
+**não compromete** a integridade da DRE, do fluxo de caixa, da reconciliação
+nem do fechamento (todos reconciliam contra os módulos de origem sem elas):
+
+| Feature | Situação | Justificativa |
+|---|---|---|
+| Plano de contas hierárquico | Fora do V1 | A DRE gerencial usa linhas fixas rastreáveis à origem; não há requisito de razão contábil formal / partidas dobradas no modelo de negócio atual. |
+| Contas a receber (aging) | Fora do V1 | A receita da plataforma é reconhecida quando a liquidação ocorre na carteira (evento real); não há venda a prazo com carteira de recebíveis. |
+| Provisões / competência de provisão | Fora do V1 | Não há passivos provisionáveis modelados (13º, férias, contingências) no domínio atual. |
+| Rateio avançado de centro de custo (por % / direcionador) | Fora do V1 | Centro de custo é atribuído 1:1 por lançamento; rateio proporcional pode entrar quando houver demanda real. |
+
+Se qualquer uma passar a ser necessária, deve ser modelada com migration +
+teste de reconciliação, **nunca** improvisada no frontend.
+
 ## 16. FECHAMENTO FINANCEIRO
 
 Períodos:

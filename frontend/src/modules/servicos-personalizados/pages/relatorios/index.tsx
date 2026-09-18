@@ -17,15 +17,6 @@ const ABAS: { value: Aba; label: string }[] = [
   { value: "OPERACIONAL", label: "Operacional" },
 ];
 
-// Métricas operacionais determinísticas (mock estável por serviço).
-function opMetrics(s: Servico) {
-  const seed = s.id.split("").reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0);
-  const aceitacao = 70 + (seed % 30);
-  const cancelamentos = seed % 12;
-  const reclamacoes = seed % 5;
-  return { aceitacao, cancelamentos, reclamacoes };
-}
-
 const RelatoriosPage: React.FC = () => {
   const rede = useRedeVisao();
   const { toast } = useToast();
@@ -43,8 +34,8 @@ const RelatoriosPage: React.FC = () => {
   const receitaPorServico: BarDatum[] = useMemo(() => [...servicos].sort((a, b) => b.receita - a.receita).slice(0, 8).map((s) => ({ label: s.nome, value: s.receita, color: s.cor })), [servicos]);
 
   const exportar = () => {
-    exportarCsv(`relatorio-${aba.toLowerCase()}`, ["Serviço", "Utilização", "Receita", "Aceitação", "Cancelamentos", "Reclamações"],
-      servicos.map((s) => { const o = opMetrics(s); return [s.nome, s.utilizacao, s.receita, `${o.aceitacao}%`, o.cancelamentos, o.reclamacoes]; }));
+    exportarCsv(`relatorio-${aba.toLowerCase()}`, ["Serviço", "Utilização", "Receita"],
+      servicos.map((s) => [s.nome, s.utilizacao, s.receita]));
     toast({ variant: "success", title: "Relatório exportado" });
   };
 
@@ -101,24 +92,33 @@ const RelatoriosPage: React.FC = () => {
           <SectionCard title="Receita por Serviço"><MiniBarChart data={receitaPorServico} emptyLabel="Sem receita registrada." /></SectionCard>
         </>
       ) : (
-        <SectionCard title="Desempenho Operacional" description="Aceitação, cancelamentos e reclamações por serviço.">
+        <SectionCard title="Desempenho Operacional" description="Corridas registradas por serviço.">
+          {/* Gate Final (Achado D) — "Taxa de Aceitação"/"Cancelamentos"/
+              "Reclamações" mostravam um hash determinístico do UUID do
+              serviço, sem qualquer relação com dados reais (nenhuma corrida
+              é individualmente "aceita" ou "cancelada" por serviço — o que
+              existe é a corrida inteira, e ela não registra hoje quais
+              serviços personalizados carregava pra fins de reconciliação
+              operacional pós-corrida). Removido em vez de mantido fabricado;
+              a única métrica com coluna real na tabela (`utilizacao`)
+              continua exibida. */}
+          <div className="mb-3 rounded-lg border border-amber-800/40 bg-amber-500/5 p-3 text-xs text-amber-200/80">
+            Taxa de aceitação, cancelamentos e reclamações por serviço ainda não são rastreados individualmente pela plataforma — removidos desta tela para não exibir números fabricados. Disponível hoje apenas a contagem real de corridas por serviço.
+          </div>
           <div className="overflow-hidden rounded-lg border border-neutral-800">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
-                <tr><th className="px-4 py-2.5">Serviço</th><th className="px-4 py-2.5">Taxa de Aceitação</th><th className="px-4 py-2.5">Cancelamentos</th><th className="px-4 py-2.5">Reclamações</th><th className="px-4 py-2.5">Corridas</th></tr>
+                <tr><th className="px-4 py-2.5">Serviço</th><th className="px-4 py-2.5">Corridas</th></tr>
               </thead>
               <tbody>
                 {servicos.length === 0 ? (
-                  <tr><td colSpan={5} className="px-4 py-8 text-center text-neutral-400">Nenhum serviço cadastrado.</td></tr>
-                ) : servicos.map((s) => { const o = opMetrics(s); return (
+                  <tr><td colSpan={2} className="px-4 py-8 text-center text-neutral-400">Nenhum serviço cadastrado.</td></tr>
+                ) : servicos.map((s) => (
                   <tr key={s.id} className="border-t border-neutral-800">
                     <td className="px-4 py-2.5 font-semibold text-white">{s.nome}</td>
-                    <td className="px-4 py-2.5 text-emerald-300">{o.aceitacao}%</td>
-                    <td className="px-4 py-2.5 text-amber-300">{o.cancelamentos}</td>
-                    <td className="px-4 py-2.5 text-rose-300">{o.reclamacoes}</td>
                     <td className="px-4 py-2.5 text-neutral-300">{s.utilizacao}</td>
                   </tr>
-                ); })}
+                ))}
               </tbody>
             </table>
           </div>

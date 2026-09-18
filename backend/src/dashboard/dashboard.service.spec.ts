@@ -260,6 +260,30 @@ describe('DashboardService (engine de agregação)', () => {
     ]);
   });
 
+  it('getCategoriasMaisUtilizadas: threada período (recorte por finalizado_at), cidade e modelo como bind params', async () => {
+    queryRouter = () => [];
+    await service.getCategoriasMaisUtilizadas('t1', { periodo: '30D', cidade: ' Recife ', modelo: 'FRANQUIA' });
+    const { sql, params } = calls[0];
+    expect(sql).toMatch(/JOIN tenants t ON t\.id = c\.tenant_id AND t\.deleted_at IS NULL/);
+    expect(sql).toMatch(/c\.finalizado_at >= \$2/);
+    expect(sql).toMatch(/t\.tenant_type::text = \$4/);
+    // $1 tenant, $2 data de corte ~30 dias atrás, $3 cidade (trim), $4 modelo
+    expect(params[0]).toBe('t1');
+    const desde: Date = params[1];
+    const diffDias = Math.round((Date.now() - desde.getTime()) / 86_400_000);
+    expect(diffDias).toBeGreaterThanOrEqual(29);
+    expect(diffDias).toBeLessThanOrEqual(31);
+    expect(params[2]).toBe('Recife');
+    expect(params[3]).toBe('FRANQUIA');
+    expect(calls.every((c) => !c.sql.includes('Recife'))).toBe(true);
+  });
+
+  it('getCategoriasMaisUtilizadas: modelo fora do enum é ignorado (equivale a "todos")', async () => {
+    queryRouter = () => [];
+    await service.getCategoriasMaisUtilizadas('t1', { modelo: 'ZZZ' });
+    expect(calls[0].params[3]).toBeNull();
+  });
+
   // ─── ESCOPO MULTI-TENANT (Etapa — regra oficial de governança) ────────────
   describe('multi-tenant: tenantId threada em toda query como parâmetro', () => {
     it('getExecutivo(tenantId): o id vai como parâmetro de bind, nunca interpolado', async () => {
@@ -366,7 +390,7 @@ describe('DashboardService (engine de agregação)', () => {
 
     it('Matriz vê "Nova Franquia Cadastrada"; franquia não', async () => {
       queryRouter = (sql) => {
-        if (/FROM tenants WHERE deleted_at IS NULL ORDER BY created_at/.test(sql)) return [{ id: 't1', name: 'Franquia Nova', created_at: '2026-02-01T00:00:00Z' }];
+        if (/SELECT id, name, created_at FROM tenants/.test(sql)) return [{ id: 't1', name: 'Franquia Nova', created_at: '2026-02-01T00:00:00Z' }];
         return [];
       };
       const master = await service.getAtividades(undefined, true);
@@ -375,6 +399,26 @@ describe('DashboardService (engine de agregação)', () => {
       calls.length = 0;
       const franquia = await service.getAtividades('t1', false);
       expect(franquia.some((i) => i.tipo === 'FRANQUIA')).toBe(false);
+    });
+
+    it('aplica dataInicial/dataFinal como filtro em todas as sub-consultas', async () => {
+      queryRouter = () => [];
+      const di = new Date('2026-01-01T00:00:00Z');
+      const df = new Date('2026-01-31T23:59:59Z');
+      await service.getAtividades('t1', false, di, df);
+      expect(calls.length).toBeGreaterThan(0);
+      calls.forEach((c) => {
+        expect(c.sql).toMatch(/timestamptz IS NULL OR/);
+        expect(c.params).toEqual(expect.arrayContaining([di, df]));
+      });
+    });
+
+    it('sem dataInicial/dataFinal mantém o comportamento histórico (bounds nulos)', async () => {
+      queryRouter = () => [];
+      await service.getAtividades('t1', false);
+      calls.forEach((c) => {
+        expect(c.params).toEqual(expect.arrayContaining([null]));
+      });
     });
   });
 

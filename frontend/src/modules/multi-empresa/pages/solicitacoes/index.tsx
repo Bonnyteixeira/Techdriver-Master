@@ -87,7 +87,7 @@ const SolicitacoesPage: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Solicitações" description={`${filtrados.length} solicitação(ões) encontrada(s).`}>
+      <SectionCard title="Solicitações" description={`${filtrados.length} solicitação(ões) encontrada(s).`} accent="#38BDF8">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

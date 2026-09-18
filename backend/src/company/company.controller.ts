@@ -80,8 +80,8 @@ export class CompanyController {
   }
 
   @Delete('social-links/:id')
-  async removeSocialLink(@Param('id', ParseUUIDPipe) id: string) {
-    await this.svc.removeSocialLink(id);
+  async removeSocialLink(@CurrentUser() user: RequestingUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.svc.removeSocialLink(id, user);
     return { success: true, message: 'Link removido.' };
   }
 

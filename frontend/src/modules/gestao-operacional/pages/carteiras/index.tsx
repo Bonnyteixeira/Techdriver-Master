@@ -82,22 +82,22 @@ const CarteirasPage: React.FC = () => {
       <RedeVisaoBar />
 
       {resumoMatriz && (
-        <SectionCard title="Carteira Matriz">
+        <SectionCard title="Carteira Matriz" accent="#C084FC">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <StatTile icon={<Landmark size={16} />} label="Receita Plataforma" value={fmtBRL(resumoMatriz.receitaPlataforma)} accent="text-[#0055FF]" />
-            <StatTile icon={<Landmark size={16} />} label="Royalties" value={fmtBRL(resumoMatriz.royalties)} accent="text-emerald-400" />
-            <StatTile icon={<Landmark size={16} />} label="Mensalidades" value={fmtBRL(resumoMatriz.mensalidades)} accent="text-purple-400" />
+            <StatTile icon={<Landmark size={16} />} label="Receita Plataforma" value={fmtBRL(resumoMatriz.receitaPlataforma)} accent="#0055FF" />
+            <StatTile icon={<Landmark size={16} />} label="Royalties" value={fmtBRL(resumoMatriz.royalties)} accent="#34D399" />
+            <StatTile icon={<Landmark size={16} />} label="Mensalidades" value={fmtBRL(resumoMatriz.mensalidades)} accent="#C084FC" />
           </div>
         </SectionCard>
       )}
 
       {resumoFranquia && (
-        <SectionCard title="Carteira Franquia">
+        <SectionCard title="Carteira Franquia" accent="#FBBF24">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatTile icon={<Building2 size={16} />} label="Saldo" value={fmtBRL(resumoFranquia.saldo)} accent="text-[#0055FF]" />
-            <StatTile icon={<Building2 size={16} />} label="Receita Total" value={fmtBRL(resumoFranquia.receitaTotal)} accent="text-emerald-400" />
-            <StatTile icon={<Building2 size={16} />} label="Repasses" value={fmtBRL(resumoFranquia.repasses)} accent="text-amber-400" />
-            <StatTile icon={<Building2 size={16} />} label="Royalties Pagos" value={fmtBRL(resumoFranquia.royalties)} accent="text-purple-400" />
+            <StatTile icon={<Building2 size={16} />} label="Saldo" value={fmtBRL(resumoFranquia.saldo)} accent="#0055FF" />
+            <StatTile icon={<Building2 size={16} />} label="Receita Total" value={fmtBRL(resumoFranquia.receitaTotal)} accent="#34D399" />
+            <StatTile icon={<Building2 size={16} />} label="Repasses" value={fmtBRL(resumoFranquia.repasses)} accent="#FBBF24" />
+            <StatTile icon={<Building2 size={16} />} label="Royalties Pagos" value={fmtBRL(resumoFranquia.royalties)} accent="#C084FC" />
           </div>
         </SectionCard>
       )}
@@ -125,6 +125,7 @@ const CarteirasPage: React.FC = () => {
 
         <SectionCard
           title={selecionado ? `Carteira de ${selecionado.name}` : "Selecione um motorista"}
+          accent={resumo ? "#34D399" : undefined}
           actions={resumo && (
             <div className="flex gap-2">
               <button onClick={() => abrirModal("AJUSTAR")} className="flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 hover:bg-neutral-700"><SlidersHorizontal size={13} /> Ajustar</button>
@@ -139,10 +140,10 @@ const CarteirasPage: React.FC = () => {
             <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <StatTile icon={<WalletIcon size={16} />} label="Saldo Disponível" value={fmtBRL(resumo.wallet.balance)} accent="text-emerald-400" />
-              <StatTile icon={<Lock size={16} />} label="Saldo Bloqueado" value={fmtBRL(resumo.wallet.balanceBlocked)} accent="text-amber-400" />
-              <StatTile icon={<WalletIcon size={16} />} label="Total Recebido" value={fmtBRL(resumo.totalRecebido)} accent="text-[#0055FF]" />
-              <StatTile icon={<WalletIcon size={16} />} label="Total Sacado" value={fmtBRL(resumo.totalSacado)} accent="text-purple-400" />
+              <StatTile icon={<WalletIcon size={16} />} label="Saldo Disponível" value={fmtBRL(resumo.wallet.balance)} accent="#34D399" />
+              <StatTile icon={<Lock size={16} />} label="Saldo Bloqueado" value={fmtBRL(resumo.wallet.balanceBlocked)} accent="#FBBF24" />
+              <StatTile icon={<WalletIcon size={16} />} label="Total Recebido" value={fmtBRL(resumo.totalRecebido)} accent="#0055FF" />
+              <StatTile icon={<WalletIcon size={16} />} label="Total Sacado" value={fmtBRL(resumo.totalSacado)} accent="#C084FC" />
               <StatTile icon={<WalletIcon size={16} />} label="Último Saque" value={fmtData(resumo.ultimoSaque)} />
               <StatTile icon={<WalletIcon size={16} />} label="Chave Pix" value={resumo.wallet.pixKey ?? "—"} />
             </div>

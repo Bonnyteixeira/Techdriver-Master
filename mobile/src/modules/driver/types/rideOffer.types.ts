@@ -77,6 +77,11 @@ export interface RideOfferDto {
   // popula ainda); a tela só mostra a seção quando não vazio.
   paradas: { endereco: string }[];
   observacao: string | null;
+  // Missão Enterprise Gold Final (achado M) — true quando algum serviço
+  // anexado tem `exigirConfirmacaoMotorista` ligado; o app precisa exibir
+  // uma confirmação ANTES de aceitar e mandar `confirmarServicos: true`
+  // (ver CorridasService.aceitar, backend/src/corridas/dto/ride-offer.dto.ts).
+  requerConfirmacaoServicos: boolean;
   formaPagamento: RideOfferPagamentoMetodo | null;
   tipoCorrida: 'URBANA' | 'INTERMUNICIPAL' | 'INTERESTADUAL';
   metricas: RideOfferMetricsDto;

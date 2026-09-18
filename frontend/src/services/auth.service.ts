@@ -6,6 +6,11 @@ export interface LoginResponse {
   mfaRequired?: boolean;
   tempToken?: string;
   mfaSetupRequired?: boolean;
+  /** GATE HR — "Forçar Troca de Senha no Primeiro Acesso" (Configurações do
+   * tenant). Igual a mfaSetupRequired: nenhum token final foi emitido ainda,
+   * use `completePasswordChange` com o `tempToken` pra trocar a senha e
+   * receber os tokens de verdade. */
+  passwordChangeRequired?: boolean;
   user?: {
     id: string;
     name: string;
@@ -57,6 +62,13 @@ export async function mfaSetupStart(tempToken: string): Promise<MfaSetupResponse
 
 export async function mfaVerifySetupToken(tempToken: string, code: string): Promise<LoginResponse> {
   const { data } = await api.post("/auth/mfa/verify-setup-token", { tempToken, code });
+  return data.data as LoginResponse;
+}
+
+// GATE HR — espelha mfaVerifySetupToken: troca de senha obrigatória no
+// primeiro acesso (Configurações > Segurança > "Forçar Troca de Senha").
+export async function completePasswordChange(tempToken: string, newPassword: string, confirmPassword: string): Promise<LoginResponse> {
+  const { data } = await api.post("/auth/complete-password-change", { tempToken, newPassword, confirmPassword });
   return data.data as LoginResponse;
 }
 

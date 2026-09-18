@@ -1,6 +1,7 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { DispatchService } from './dispatch.service';
+import { UpdateMetodosDto, UpdateRaioDto, UpdateExcecoesDto, UpdateGeraisDto, UpsertCategoryRuleDto, CreateModelDto, UpdateModelDto } from './dto/dispatch.dto';
 import { ServiceCategoriesService } from '../service-categories/service-categories.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -48,8 +49,8 @@ export class DispatchController {
 
   @Patch('metodos')
   @ApiQuery({ name: 'tenantId', required: false })
-  async updateMetodos(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
-    const data = await this.svc.updateMetodos(this.resolveScope(user, tenantId), dto, user.sub);
+  async updateMetodos(@CurrentUser() user: { role: Role; tenantId?: string | null; sub: string }, @Body() dto: UpdateMetodosDto, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.updateMetodos(this.resolveScope(user, tenantId), dto, user.sub, user.role);
     return { success: true, message: 'Configurações salvas', data };
   }
 
@@ -64,7 +65,7 @@ export class DispatchController {
 
   @Patch('raio')
   @ApiQuery({ name: 'tenantId', required: false })
-  async updateRaio(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+  async updateRaio(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: UpdateRaioDto, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.updateRaio(this.resolveScope(user, tenantId), dto, user.sub);
     return { success: true, message: 'Configurações salvas', data };
   }
@@ -80,7 +81,7 @@ export class DispatchController {
 
   @Patch('excecoes')
   @ApiQuery({ name: 'tenantId', required: false })
-  async updateExcecoes(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+  async updateExcecoes(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: UpdateExcecoesDto, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.updateExcecoes(this.resolveScope(user, tenantId), dto, user.sub);
     return { success: true, message: 'Configurações salvas', data };
   }
@@ -96,7 +97,7 @@ export class DispatchController {
 
   @Patch('gerais')
   @ApiQuery({ name: 'tenantId', required: false })
-  async updateGerais(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+  async updateGerais(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: UpdateGeraisDto, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.updateGerais(this.resolveScope(user, tenantId), dto, user.sub);
     return { success: true, message: 'Configurações salvas', data };
   }
@@ -114,8 +115,8 @@ export class DispatchController {
 
   @Patch('categorias/regras')
   @ApiQuery({ name: 'tenantId', required: false })
-  async upsertCategoryRule(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
-    const data = await this.svc.upsertCategoryRule(this.resolveScope(user, tenantId), dto, user.sub);
+  async upsertCategoryRule(@CurrentUser() user: { role: Role; tenantId?: string | null; sub: string }, @Body() dto: UpsertCategoryRuleDto, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.upsertCategoryRule(this.resolveScope(user, tenantId), dto, user.sub, user.role);
     return { success: true, message: 'Regra atualizada', data };
   }
 
@@ -130,21 +131,33 @@ export class DispatchController {
 
   @Post('modelos')
   @ApiQuery({ name: 'tenantId', required: false })
-  async createModel(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: any, @Query('tenantId') tenantId?: string) {
+  async createModel(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Body() dto: CreateModelDto, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.createModel(this.resolveScope(user, tenantId), dto, user.sub);
     return { success: true, message: 'Modelo criado com sucesso', data };
   }
 
+  // Critério 5 do Gate Enterprise — antes só existiam create/delete/aplicar.
+  @Patch('modelos/:id')
+  async updateModel(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateModelDto, @CurrentUser() user: { role: Role; tenantId?: string | null; sub: string }) {
+    const data = await this.svc.updateModel(id, dto, user);
+    return { success: true, message: 'Modelo atualizado', data };
+  }
+
   @Delete('modelos/:id')
-  async removeModel(@Param('id') id: string, @CurrentUser() user: { role: string; tenantId?: string | null; sub: string }) {
+  async removeModel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { role: Role; tenantId?: string | null; sub: string }) {
     await this.svc.removeModel(id, user as any);
     return { success: true, message: 'Modelo removido' };
   }
 
+  // Gate Enterprise — Critério 8 (IDOR crítico corrigido): antes só
+  // repassava tenantId+id ao service, sem o requester completo — o service
+  // aplicava QUALQUER modelo de QUALQUER tenant sem checar posse (ver
+  // DispatchService.applyModel). Agora o requester completo (role+tenantId)
+  // é passado, mesma checagem já usada em removeModel.
   @Post('modelos/:id/aplicar')
   @ApiQuery({ name: 'tenantId', required: false })
-  async applyModel(@CurrentUser() user: { role: string; tenantId?: string | null; sub: string }, @Param('id') id: string, @Query('tenantId') tenantId?: string) {
-    const data = await this.svc.applyModel(this.resolveScope(user, tenantId), id, user.sub);
+  async applyModel(@CurrentUser() user: { role: Role; tenantId?: string | null; sub: string }, @Param('id', ParseUUIDPipe) id: string, @Query('tenantId') tenantId?: string) {
+    const data = await this.svc.applyModel(this.resolveScope(user, tenantId), id, user.sub, user);
     return { success: true, message: 'Modelo aplicado com sucesso', data };
   }
 }

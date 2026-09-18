@@ -1,10 +1,7 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { CorporateService, RequestingUser } from './corporate.service';
-import { CompanyDto, ContractDto, CostCenterDto, EmployeeDto, UsageRuleDto, RideRequestDto, RideDto, InvoiceDto } from './dto/corporate.dto';
-import { CorporateRequestStatus } from './entities/corporate-ride-request.entity';
-import { CorporateRideStatus } from './entities/corporate-ride.entity';
-import { CorporateInvoiceStatus } from './entities/corporate-invoice.entity';
+import { CompanyDto, ContractDto, CostCenterDto, EmployeeDto, UsageRuleDto, RideRequestDto, RideDto, InvoiceDto, ChangeStatusDto } from './dto/corporate.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -128,8 +125,8 @@ export class CorporateController {
   }
 
   @Patch('ride-requests/:id/status')
-  async updateRequestStatus(@Param('id') id: string, @Body('status') status: CorporateRequestStatus, @CurrentUser() user: RequestingUser) {
-    return { success: true, message: 'Status atualizado', data: await this.svc.updateRequestStatus(id, status, user) };
+  async updateRequestStatus(@Param('id') id: string, @Body() body: ChangeStatusDto, @CurrentUser() user: RequestingUser) {
+    return { success: true, message: 'Status atualizado', data: await this.svc.updateRequestStatus(id, body.status, user) };
   }
 
   // ─── Corridas Corporativas ──────────────────────────────────────────────
@@ -142,8 +139,8 @@ export class CorporateController {
   }
 
   @Patch('rides/:id/status')
-  async updateRideStatus(@Param('id') id: string, @Body('status') status: CorporateRideStatus, @CurrentUser() user: RequestingUser) {
-    return { success: true, message: 'Status atualizado', data: await this.svc.updateRideStatus(id, status, user) };
+  async updateRideStatus(@Param('id') id: string, @Body() body: ChangeStatusDto, @CurrentUser() user: RequestingUser) {
+    return { success: true, message: 'Status atualizado', data: await this.svc.updateRideStatus(id, body.status, user) };
   }
 
   // ─── Faturamento ────────────────────────────────────────────────────────
@@ -156,7 +153,7 @@ export class CorporateController {
   }
 
   @Patch('invoices/:id/status')
-  async updateInvoiceStatus(@Param('id') id: string, @Body('status') status: CorporateInvoiceStatus, @CurrentUser() user: RequestingUser) {
-    return { success: true, message: 'Status atualizado', data: await this.svc.updateInvoiceStatus(id, status, user) };
+  async updateInvoiceStatus(@Param('id') id: string, @Body() body: ChangeStatusDto, @CurrentUser() user: RequestingUser) {
+    return { success: true, message: 'Status atualizado', data: await this.svc.updateInvoiceStatus(id, body.status, user) };
   }
 }

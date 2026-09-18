@@ -15,6 +15,23 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 // decisão de autorização; um token forjado no máximo cria seu próprio balde
 // isolado, nunca rouba nem esvazia o de outro usuário real (cuja assinatura
 // é verificada normalmente pelo JwtAuthGuard, que roda depois deste guard).
+//
+// Certificação de produção (Financeiro — Go-Live Gate, achado crítico
+// confirmado ao vivo com k6): o fallback por IP usava `req.ips[0]` — o
+// PRIMEIRO (mais à esquerda) endereço da cadeia X-Forwarded-For, que é
+// justamente a parte que o cliente escreve por conta própria. Um proxy
+// confiável (nginx com `trust proxy` configurado, ver main.ts) só ANEXA seu
+// próprio IP observado ao FINAL da cadeia — nunca valida nem apaga o que o
+// cliente já tinha escrito antes disso. Um atacante sem JWT nenhum (exatamente
+// o caso de login/webhook, os dois alvos mais sensíveis a rate limit) girava
+// um X-Forwarded-For fake a cada requisição e cada uma caía num balde de
+// rate-limit novo — throttle nunca disparava. Provado com 1610 requisições
+// reais via k6 (0 bloqueadas) contra um grupo de controle sem o header
+// (82% bloqueadas no mesmo período). `req.ip` do Express já resolve
+// corretamente o limite de confiança configurado em `trust proxy` — pega o
+// endereço mais à DIREITA fora da janela de hops confiáveis, que é
+// exatamente o que o proxy confiável observou de verdade (não forjável pelo
+// cliente), nunca a entrada mais à esquerda que o cliente escreveu.
 function extractUserIdFromBearer(authHeader: string | undefined): string | null {
   if (!authHeader?.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
@@ -34,6 +51,6 @@ export class PerUserThrottlerGuard extends ThrottlerGuard {
   protected async getTracker(req: Record<string, any>): Promise<string> {
     const userId = extractUserIdFromBearer(req.headers?.authorization);
     if (userId) return `user:${userId}`;
-    return `ip:${req.ips?.length ? req.ips[0] : req.ip}`;
+    return `ip:${req.ip}`;
   }
 }

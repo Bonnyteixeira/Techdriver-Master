@@ -35,6 +35,25 @@ describe('UsersController', () => {
     jest.clearAllMocks();
   });
 
+  describe('updateMyLanguage', () => {
+    it('atualiza o idioma quando ele está ativo na plataforma', async () => {
+      mockLanguagesService.listActive.mockResolvedValue([{ codigo: 'pt-BR' }, { codigo: 'en-US' }]);
+      mockUsersService.updatePreferredLanguage.mockResolvedValue({ id: 'u1', preferredLanguage: 'en-US' });
+
+      const result = await controller.updateMyLanguage('u1', { language: 'en-US' });
+
+      expect(mockUsersService.updatePreferredLanguage).toHaveBeenCalledWith('u1', 'en-US');
+      expect(result).toEqual({ success: true, message: 'Idioma atualizado', data: { id: 'u1', preferredLanguage: 'en-US' } });
+    });
+
+    it('rejeita idioma que não está ativo na plataforma', async () => {
+      mockLanguagesService.listActive.mockResolvedValue([{ codigo: 'pt-BR' }]);
+
+      await expect(controller.updateMyLanguage('u1', { language: 'fr-FR' })).rejects.toThrow('não está disponível na plataforma');
+      expect(mockUsersService.updatePreferredLanguage).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateMyTheme', () => {
     it('atualiza o tema do usuário logado e envelopa com mensagem de sucesso', async () => {
       mockUsersService.updatePreferredTheme.mockResolvedValue({ id: 'u1', preferredTheme: 'gold' });

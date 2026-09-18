@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { listarCorridas, estatisticasCorridas, Corrida } from "../../../services/corridas.service";
-import { listarMotoristas, Motorista } from "../../../services/motoristas.service";
-import { listarPassageiros, Passageiro } from "../../../services/passageiros.service";
+import { useVisibilidadeModulos } from "../../../hooks/useVisibilidadeModulos";
+import { estatisticasCorridas, motoristasRanking } from "../../../services/corridas.service";
+import { estatisticasMotoristas } from "../../../services/motoristas.service";
+import { estatisticasPassageiros } from "../../../services/passageiros.service";
 import { listarVeiculos } from "../../../services/veiculos.service";
 import { listarCidades, City } from "../../../services/cities.service";
-import {
-  despesasService, receitasManuaisService, configuracoesControladoriaService, Despesa, ReceitaManual,
-} from "../../../services/controladoria-mock.service";
+import { controladoriaMotorService } from "../../../services/controladoria.service";
 import { useReceitasAutomaticas } from "../../controladoria/hooks";
-import { calcularDRE, somaDespesasValidas } from "../../controladoria/calc";
 import {
   licencasService, contratosService, autorizacoesService, calcularStatusVencimento, Contrato, Licenca, Autorizacao,
 } from "../../../services/juridico-mock.service";
@@ -40,47 +38,94 @@ function nomeTenant(tenantId: string, isMaster: boolean, tenants: TenantRef[]): 
   return tenants.find((t) => t.id === tenantId)?.name ?? "Franquia";
 }
 
+// GATE IA & INSIGHTS (§16/§17) — a antiga tela de Configurações tinha 10
+// toggles de "módulos monitorados" em localStorage que não filtravam nada de
+// verdade (todo hook buscava tudo, sempre). A fonte real de "esse domínio
+// está habilitado para este tenant?" já existe e já é aplicada em todo o
+// resto da plataforma: `Tenant.enabledModules`, a mesma que a Sidebar usa via
+// `useVisibilidadeModulos`. Cada domínio do motor passa a checar essa fonte
+// única — Matriz continua sempre vendo tudo (mesmo bypass de
+// `useVisibilidadeModulos`), franquia sem o módulo habilitado não vê stat,
+// insight, alerta nem oportunidade nenhuma daquele domínio (nem "zero
+// calculado" nem erro — o domínio simplesmente não se aplica). A busca em si
+// continua acontecendo (o dado é sempre do próprio tenant, nunca de outro —
+// não é fronteira de segurança, é enforcement de entitlement de produto;
+// vários domínios nem têm gate de módulo próprio no backend, ex. Controladoria
+// de propósito, então a busca teria sucesso mesmo desabilitado); só a
+// EXPOSIÇÃO do resultado (stats/analise/loading) respeita a habilitação —
+// deliberadamente sem `if` condicional dentro do efeito, pra não cair no
+// padrão de setState condicional dentro de useEffect.
+function useDominioHabilitado(...moduleIds: string[]): boolean {
+  const podeVer = useVisibilidadeModulos();
+  return moduleIds.some((moduleId) => podeVer({ moduleId }));
+}
+
+// Algumas regras em rules.ts emitem um insight "está tudo bem" mesmo com stats
+// zeradas (ex.: analisarPassageiros sempre comenta a taxa de retenção,
+// analisarJuridico sempre comenta ausência de pendência) — correto quando o
+// domínio foi buscado e genuinamente não tem nada, mas enganoso quando o
+// domínio nem deveria aparecer por não estar habilitado pro tenant. Por isso a
+// análise (nunca as stats cruas, que continuam refletindo o que foi buscado)
+// é explicitamente zerada quando desabilitado.
+const ANALISE_VAZIA: Analise = { insights: [], alertas: [], oportunidades: [] };
+
+const STATS_OPERACIONAL_VAZIAS: OperacionalStats = {
+  totalCorridas: 0, finalizadas: 0, canceladas: 0, taxaCancelamento: 0, receitaTotal: 0,
+  enderecoTopo: null, horaPico: null, tempoMedioAceiteMin: null,
+  demandaPorHora: [], demandaPorEndereco: [], corridasPorDia: [], demandaPorCategoriaFrota: [],
+};
+const STATS_FINANCEIRO_VAZIAS: FinanceiroStats = {
+  receitaMes: 0, despesaMes: 0, receitaMesAnterior: 0, despesaMesAnterior: 0,
+  lucroOperacional: 0, lucroOperacionalAnterior: 0, margemLiquida: 0, margemLiquidaAnterior: 0, fluxoCaixa: 0,
+};
+const STATS_COMERCIAL_VAZIAS: ComercialStats = { franquias: [], cidadesInativas: [] };
+const STATS_MOTORISTAS_VAZIAS: MotoristasStats = { total: 0, ativos: 0, inativos: 0, documentacaoVencendo: [], melhoresAvaliacoes: [], maiorCancelamento: [] };
+const STATS_PASSAGEIROS_VAZIAS: PassageirosStats = { total: 0, ativos: 0, inativos: 0, novos: 0, recorrentes: 0, taxaRetencao: 0, concentracaoPorCidade: [], horariosPreferenciais: [] };
+const STATS_JURIDICO_VAZIAS: JuridicoStats = { licencasAtivas: 0, licencasVencendo: 0, contratosVencendo: 0, pendencias: [], franquiasIrregulares: [] };
+
 /* ══════════════════════════ OPERACIONAL ═══════════════════════════════════ */
 
+// GATE IA & INSIGHTS v2 (§1/§2/§11) — achado real de escalabilidade/correção:
+// esse hook buscava as 500 corridas MAIS RECENTES (`ORDER BY created_at DESC`
+// no backend) e computava demanda-por-hora/endereço/dia e tempo-médio-de-
+// aceite reduzindo esse array no navegador. Numa franquia com mais de ~70
+// corridas/dia isso já deixa de cobrir os últimos 7 dias inteiros — o gráfico
+// "Corridas por Dia (últimos 7 dias)" ficava silenciosamente errado pra
+// qualquer franquia de porte médio/grande, sem nenhum aviso. As 4 agregações
+// agora vêm prontas de `GET /corridas/stats` (SQL, `GROUP BY`, sem cap de
+// linhas — ver `CorridasService.getStats`) — o hook não busca mais a lista
+// crua de corridas.
 export function useOperacionalInsights(tenantId: string | undefined) {
-  const [corridas, setCorridas] = useState<Corrida[]>([]);
-  const [statsBase, setStatsBase] = useState({ total: 0, finalizadas: 0, canceladas: 0, receitaTotal: 0 });
+  const habilitado = useDominioHabilitado("corridas");
+  const [statsBase, setStatsBase] = useState({
+    total: 0, finalizadas: 0, canceladas: 0, receitaTotal: 0,
+    demandaPorHora: [] as Serie[], demandaPorEndereco: [] as Serie[], corridasPorDia: [] as Serie[],
+    tempoMedioAceiteMin: null as number | null,
+  });
   const [categoriasFrota, setCategoriasFrota] = useState<Serie[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState(false);
 
   useEffect(() => {
     setLoading(true);
+    setErro(false);
     Promise.all([
-      listarCorridas({ tenantId, limit: 500 }),
       estatisticasCorridas(tenantId),
       listarVeiculos({ tenantId, limit: 300 }),
-    ]).then(([corrRes, stats, veicRes]) => {
-      setCorridas(corrRes.data);
-      setStatsBase({ total: stats.total, finalizadas: stats.finalizadas, canceladas: stats.canceladas, receitaTotal: stats.receitaTotal });
+    ]).then(([stats, veicRes]) => {
+      setStatsBase({
+        total: stats.total, finalizadas: stats.finalizadas, canceladas: stats.canceladas, receitaTotal: stats.receitaTotal,
+        demandaPorHora: stats.demandaPorHora ?? [], demandaPorEndereco: stats.demandaPorEndereco ?? [],
+        corridasPorDia: stats.corridasPorDia ?? [], tempoMedioAceiteMin: stats.tempoMedioAceiteMin ?? null,
+      });
       setCategoriasFrota(contarPor(veicRes.data, (v) => v.categoria));
-    }).finally(() => setLoading(false));
+    }).catch(() => setErro(true)).finally(() => setLoading(false));
   }, [tenantId]);
 
   const stats: OperacionalStats = useMemo(() => {
     const taxaCancelamento = statsBase.total > 0 ? (statsBase.canceladas / statsBase.total) * 100 : 0;
-
-    const porEndereco = contarPor(corridas.filter((c) => c.origemEndereco), (c) => c.origemEndereco);
-    const porHora = contarPor(corridas, (c) => String(new Date(c.createdAt).getHours()));
-    const porDiaMapa = new Map<string, number>();
-    const hoje = new Date();
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(hoje); d.setDate(hoje.getDate() - i);
-      porDiaMapa.set(d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }), 0);
-    }
-    corridas.forEach((c) => {
-      const label = new Date(c.createdAt).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
-      if (porDiaMapa.has(label)) porDiaMapa.set(label, (porDiaMapa.get(label) ?? 0) + 1);
-    });
-
-    const aceites = corridas.filter((c) => c.aceitoAt);
-    const tempoMedioAceiteMin = aceites.length > 0
-      ? aceites.reduce((s, c) => s + (new Date(c.aceitoAt!).getTime() - new Date(c.createdAt).getTime()), 0) / aceites.length / 60000
-      : null;
+    const enderecoTopo = [...statsBase.demandaPorEndereco].sort((a, b) => b.value - a.value)[0] ?? null;
+    const horaTopo = [...statsBase.demandaPorHora].sort((a, b) => b.value - a.value)[0] ?? null;
 
     return {
       totalCorridas: statsBase.total,
@@ -88,81 +133,81 @@ export function useOperacionalInsights(tenantId: string | undefined) {
       canceladas: statsBase.canceladas,
       taxaCancelamento,
       receitaTotal: statsBase.receitaTotal,
-      enderecoTopo: porEndereco[0] ?? null,
-      horaPico: porHora[0] ? { label: porHora[0].label, value: porHora[0].value } : null,
-      tempoMedioAceiteMin,
-      demandaPorHora: porHora,
-      demandaPorEndereco: porEndereco.slice(0, 8),
-      corridasPorDia: Array.from(porDiaMapa.entries()).map(([label, value]) => ({ label, value })),
+      enderecoTopo,
+      horaPico: horaTopo,
+      tempoMedioAceiteMin: statsBase.tempoMedioAceiteMin,
+      demandaPorHora: statsBase.demandaPorHora,
+      demandaPorEndereco: statsBase.demandaPorEndereco,
+      corridasPorDia: statsBase.corridasPorDia,
       demandaPorCategoriaFrota: categoriasFrota,
     };
-  }, [corridas, statsBase, categoriasFrota]);
+  }, [statsBase, categoriasFrota]);
 
-  const analise: Analise = useMemo(() => analisarOperacional(stats), [stats]);
+  const analise: Analise = useMemo(() => (habilitado ? analisarOperacional(stats) : ANALISE_VAZIA), [stats, habilitado]);
 
-  return { stats, analise, loading };
+  return { stats: habilitado ? stats : STATS_OPERACIONAL_VAZIAS, analise, loading: habilitado && loading, erro: habilitado && erro, habilitado };
 }
 
 /* ══════════════════════════ FINANCEIRO ═════════════════════════════════════ */
 
-export function useFinanceiroInsights(tenantId: string | undefined, isMaster: boolean, tenants: TenantRef[]) {
-  const { receitas: receitasAuto, despesas: despesasAuto, loading: loadingAuto } = useReceitasAutomaticas(tenantId, isMaster, tenants);
-  const [receitasManuais, setReceitasManuais] = useState<ReceitaManual[]>([]);
-  const [despesasManuais, setDespesasManuais] = useState<Despesa[]>([]);
-  const [aliquota, setAliquota] = useState(8);
+export function useFinanceiroInsights(tenantId: string | undefined, _isMaster: boolean, _tenants: TenantRef[]) {
+  // GATE 3 (§39/§50): IA & Insights consome o MESMO motor de DRE do backend
+  // (Controladoria) — não recalcula DRE no navegador nem lê alíquota de
+  // localStorage. Fonte única da verdade.
+  const habilitado = useDominioHabilitado("controladoria");
+  const [stats, setStats] = useState<FinanceiroStats>({
+    receitaMes: 0, despesaMes: 0, receitaMesAnterior: 0, despesaMesAnterior: 0,
+    lucroOperacional: 0, lucroOperacionalAnterior: 0, margemLiquida: 0, margemLiquidaAnterior: 0, fluxoCaixa: 0,
+  });
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState(false);
 
   useEffect(() => {
     setLoading(true);
+    setErro(false);
+    const agora = new Date();
+    const ant = new Date(agora.getFullYear(), agora.getMonth() - 1, 1);
+    // GATE IA & INSIGHTS (§19) — falha de rede/permissão no DRE oficial não pode
+    // virar "receita zero" silenciosamente (o mês pode até ter dado zero de
+    // verdade, mas isso o backend já devolve como 200 com valores 0 — um catch
+    // aqui só acontece em erro real, e precisa ficar visível como erro).
     Promise.all([
-      receitasManuaisService.list(tenantId),
-      despesasService.list(tenantId),
-      configuracoesControladoriaService.get(),
-    ]).then(([rm, dm, cfg]) => { setReceitasManuais(rm); setDespesasManuais(dm); setAliquota(cfg.aliquotaPadrao); }).finally(() => setLoading(false));
+      controladoriaMotorService.dre(agora.getFullYear(), agora.getMonth() + 1, "competencia", tenantId),
+      controladoriaMotorService.dre(ant.getFullYear(), ant.getMonth() + 1, "competencia", tenantId),
+      controladoriaMotorService.fluxoCaixa(agora.getFullYear(), agora.getMonth() + 1, tenantId),
+    ]).then(([dre, dreAnt, fluxo]) => {
+      setStats({
+        receitaMes: dre?.receitaBruta ?? 0,
+        despesaMes: (dre?.custos ?? 0) + (dre?.despesas ?? 0) + (dre?.deducoes ?? 0),
+        receitaMesAnterior: dreAnt?.receitaBruta ?? 0,
+        despesaMesAnterior: (dreAnt?.custos ?? 0) + (dreAnt?.despesas ?? 0) + (dreAnt?.deducoes ?? 0),
+        lucroOperacional: dre?.resultadoOperacional ?? 0,
+        lucroOperacionalAnterior: dreAnt?.resultadoOperacional ?? 0,
+        margemLiquida: dre?.margemLiquida ?? 0,
+        margemLiquidaAnterior: dreAnt?.margemLiquida ?? 0,
+        fluxoCaixa: fluxo ? fluxo.entradas - fluxo.saidas : (dre?.resultadoOperacional ?? 0),
+      });
+    }).catch(() => setErro(true)).finally(() => setLoading(false));
   }, [tenantId]);
 
-  const stats: FinanceiroStats = useMemo(() => {
-    const receitaDoMes = (offset: number) =>
-      receitasAuto.filter((r) => noMes(r.data, offset)).reduce((s, r) => s + r.valor, 0)
-      + receitasManuais.filter((r) => noMes(r.data, offset)).reduce((s, r) => s + r.valor, 0);
+  const analise: Analise = useMemo(() => (habilitado ? analisarFinanceiro(stats) : ANALISE_VAZIA), [stats, habilitado]);
 
-    const despesaDoMes = (offset: number) =>
-      somaDespesasValidas(despesasManuais.filter((d) => noMes(`${d.competencia}-01`, offset)))
-      + despesasAuto.filter((d) => noMes(d.data, offset)).reduce((s, d) => s + d.valor, 0);
-
-    const receitaMes = receitaDoMes(0);
-    const despesaMes = despesaDoMes(0);
-    const receitaMesAnterior = receitaDoMes(1);
-    const despesaMesAnterior = despesaDoMes(1);
-
-    const dre = calcularDRE(receitaMes, aliquota, despesaMes);
-    const dreAnterior = calcularDRE(receitaMesAnterior, aliquota, despesaMesAnterior);
-
-    return {
-      receitaMes, despesaMes, receitaMesAnterior, despesaMesAnterior,
-      lucroOperacional: dre.lucroOperacional,
-      lucroOperacionalAnterior: dreAnterior.lucroOperacional,
-      margemLiquida: dre.margemLiquida,
-      margemLiquidaAnterior: dreAnterior.margemLiquida,
-      fluxoCaixa: receitaMes - despesaMes,
-    };
-  }, [receitasAuto, despesasAuto, receitasManuais, despesasManuais, aliquota]);
-
-  const analise: Analise = useMemo(() => analisarFinanceiro(stats), [stats]);
-
-  return { stats, analise, loading: loading || loadingAuto };
+  return { stats: habilitado ? stats : STATS_FINANCEIRO_VAZIAS, analise, loading: habilitado && loading, erro: habilitado && erro, habilitado };
 }
 
 /* ══════════════════════════ COMERCIAL ══════════════════════════════════════ */
 
 export function useComercialInsights(tenantId: string | undefined, isMaster: boolean, tenants: TenantRef[]) {
-  const { receitas: receitasAuto, loading: loadingAuto } = useReceitasAutomaticas(tenantId, isMaster, tenants);
+  const habilitado = useDominioHabilitado("financeiro");
+  const { receitas: receitasAuto, loading: loadingAuto, erro: erroAuto } = useReceitasAutomaticas(tenantId, isMaster, tenants);
   const [cidadesInativas, setCidadesInativas] = useState<City[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState(false);
 
   useEffect(() => {
     setLoading(true);
-    listarCidades({ tenantId, status: "INATIVA" }).then(setCidadesInativas).catch(() => setCidadesInativas([])).finally(() => setLoading(false));
+    setErro(false);
+    listarCidades({ tenantId, status: "INATIVA" }).then(setCidadesInativas).catch(() => setErro(true)).finally(() => setLoading(false));
   }, [tenantId]);
 
   const stats: ComercialStats = useMemo(() => {
@@ -186,113 +231,109 @@ export function useComercialInsights(tenantId: string | undefined, isMaster: boo
     };
   }, [receitasAuto, cidadesInativas, isMaster, tenants]);
 
-  const analise: Analise = useMemo(() => analisarComercial(stats), [stats]);
+  const analise: Analise = useMemo(() => (habilitado ? analisarComercial(stats) : ANALISE_VAZIA), [stats, habilitado]);
 
-  return { stats, analise, loading: loading || loadingAuto };
+  return { stats: habilitado ? stats : STATS_COMERCIAL_VAZIAS, analise, loading: habilitado && (loading || loadingAuto), erro: habilitado && (erro || erroAuto), habilitado };
 }
 
 /* ══════════════════════════ MOTORISTAS ═════════════════════════════════════ */
 
+// GATE IA & INSIGHTS v2 (§1/§2/§11) — total/ativos/inativos, documentação
+// vencendo, melhores avaliações e maior cancelamento eram todos derivados de
+// `GET /motoristas?limit=500` + `GET /corridas?limit=500` no navegador — uma
+// franquia com mais de 500 motoristas ou mais de 500 corridas recentes tinha
+// TODOS esses números incorretos (inclusive o "total" de motoristas exibido).
+// Agora vêm prontos de `/motoristas/stats` e `/corridas/motoristas-ranking`
+// (agregação SQL, sem cap de linhas).
 export function useMotoristasInsights(tenantId: string | undefined) {
-  const [motoristas, setMotoristas] = useState<Motorista[]>([]);
-  const [corridas, setCorridas] = useState<Corrida[]>([]);
+  const habilitado = useDominioHabilitado("motoristas");
+  const [stats, setStats] = useState<MotoristasStats>({
+    total: 0, ativos: 0, inativos: 0, documentacaoVencendo: [], melhoresAvaliacoes: [], maiorCancelamento: [],
+  });
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState(false);
 
   useEffect(() => {
     setLoading(true);
+    setErro(false);
     Promise.all([
-      listarMotoristas({ tenantId, limit: 500 }),
-      listarCorridas({ tenantId, limit: 500 }),
-    ]).then(([motRes, corrRes]) => { setMotoristas(motRes.data); setCorridas(corrRes.data); }).finally(() => setLoading(false));
+      estatisticasMotoristas(tenantId),
+      motoristasRanking(tenantId),
+    ]).then(([motStats, ranking]) => {
+      setStats({
+        total: motStats.total, ativos: motStats.ativos, inativos: motStats.inativos ?? 0,
+        documentacaoVencendo: motStats.documentacaoVencendo ?? [],
+        melhoresAvaliacoes: motStats.melhoresAvaliacoes ?? [],
+        maiorCancelamento: ranking,
+      });
+    }).catch(() => setErro(true)).finally(() => setLoading(false));
   }, [tenantId]);
 
-  const stats: MotoristasStats = useMemo(() => {
-    const ativos = motoristas.filter((m) => m.status === "ATIVO").length;
-    const inativos = motoristas.filter((m) => m.status === "INATIVO").length;
+  const analise: Analise = useMemo(() => (habilitado ? analisarMotoristas(stats) : ANALISE_VAZIA), [stats, habilitado]);
 
-    const documentacaoVencendo = motoristas
-      .filter((m) => calcularStatusVencimento(m.cnhExpiry) !== "ATIVO")
-      .map((m) => ({ nome: m.name, detalhe: m.cnhExpiry ? `CNH vence em ${new Date(m.cnhExpiry).toLocaleDateString("pt-BR")}` : "CNH sem data cadastrada" }));
-
-    const melhoresAvaliacoes = [...motoristas]
-      .filter((m) => m.rating > 0)
-      .sort((a, b) => b.rating - a.rating)
-      .slice(0, 5)
-      .map((m) => ({ nome: m.name, rating: m.rating }));
-
-    const porMotorista = new Map<string, { total: number; canceladas: number }>();
-    corridas.forEach((c) => {
-      if (!c.motoristaId) return;
-      const atual = porMotorista.get(c.motoristaId) ?? { total: 0, canceladas: 0 };
-      atual.total += 1;
-      if (c.cancelamentoMotivo === "MOTORISTA_CANCELOU") atual.canceladas += 1;
-      porMotorista.set(c.motoristaId, atual);
-    });
-    const maiorCancelamento = Array.from(porMotorista.entries())
-      .filter(([, v]) => v.total >= 3)
-      .map(([motoristaId, v]) => ({
-        nome: motoristas.find((m) => m.id === motoristaId)?.name ?? "Motorista",
-        taxa: (v.canceladas / v.total) * 100,
-      }))
-      .sort((a, b) => b.taxa - a.taxa)
-      .slice(0, 5);
-
-    return { total: motoristas.length, ativos, inativos, documentacaoVencendo, melhoresAvaliacoes, maiorCancelamento };
-  }, [motoristas, corridas]);
-
-  const analise: Analise = useMemo(() => analisarMotoristas(stats), [stats]);
-
-  return { stats, analise, loading };
+  return { stats: habilitado ? stats : STATS_MOTORISTAS_VAZIAS, analise, loading: habilitado && loading, erro: habilitado && erro, habilitado };
 }
 
 /* ══════════════════════════ PASSAGEIROS ════════════════════════════════════ */
 
+// GATE IA & INSIGHTS v2 (§1/§2/§11) — todos os números desta tela vinham de
+// `GET /passageiros?limit=500` + `GET /corridas?limit=500` reduzidos no
+// navegador; numa franquia grande até a TAXA DE RETENÇÃO era calculada sobre
+// uma fração da base real, não o total. Agora vem de `/passageiros/stats`
+// (agregação SQL) + `demandaPorHora` de `/corridas/stats` (mesma agregação
+// por hora já usada em Insights Operacionais — "horário preferencial do
+// passageiro" e "horário de pico da operação" são o mesmo dado, uma fonte só).
 export function usePassageirosInsights(tenantId: string | undefined) {
-  const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
-  const [corridas, setCorridas] = useState<Corrida[]>([]);
+  const habilitado = useDominioHabilitado("passageiros");
+  const [stats, setStats] = useState<PassageirosStats>({
+    total: 0, ativos: 0, inativos: 0, novos: 0, recorrentes: 0, taxaRetencao: 0,
+    concentracaoPorCidade: [], horariosPreferenciais: [],
+  });
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState(false);
 
   useEffect(() => {
     setLoading(true);
+    setErro(false);
     Promise.all([
-      listarPassageiros({ tenantId, limit: 500 }),
-      listarCorridas({ tenantId, limit: 500 }),
-    ]).then(([paxRes, corrRes]) => { setPassageiros(paxRes.data); setCorridas(corrRes.data); }).finally(() => setLoading(false));
+      estatisticasPassageiros(tenantId),
+      estatisticasCorridas(tenantId),
+    ]).then(([paxStats, corrStats]) => {
+      setStats({
+        total: paxStats.total, ativos: paxStats.ativos, inativos: paxStats.inativos,
+        novos: paxStats.novos ?? 0, recorrentes: paxStats.recorrentes ?? 0, taxaRetencao: paxStats.taxaRetencao ?? 0,
+        concentracaoPorCidade: paxStats.concentracaoPorCidade ?? [],
+        // "Preferenciais" = os horários com mais corridas, não os 6 primeiros do
+        // dia — demandaPorHora vem ordenado cronologicamente (0h→23h) do
+        // backend, então reordena por volume antes de cortar o top 6.
+        horariosPreferenciais: [...(corrStats.demandaPorHora ?? [])].sort((a, b) => b.value - a.value).slice(0, 6),
+      });
+    }).catch(() => setErro(true)).finally(() => setLoading(false));
   }, [tenantId]);
 
-  const stats: PassageirosStats = useMemo(() => {
-    const ativos = passageiros.filter((p) => p.status === "ATIVO").length;
-    const inativos = passageiros.filter((p) => p.status === "INATIVO").length;
-    const novos = passageiros.filter((p) => noMes(p.createdAt, 0)).length;
-    const recorrentes = passageiros.filter((p) => p.totalRides > 1).length;
-    const taxaRetencao = passageiros.length > 0 ? (recorrentes / passageiros.length) * 100 : 0;
+  const analise: Analise = useMemo(() => (habilitado ? analisarPassageiros(stats) : ANALISE_VAZIA), [stats, habilitado]);
 
-    const concentracaoPorCidade = contarPor(passageiros.filter((p) => p.city), (p) => p.city as string).slice(0, 6);
-    const horariosPreferenciais = contarPor(corridas, (c) => String(new Date(c.createdAt).getHours())).slice(0, 6);
-
-    return { total: passageiros.length, ativos, inativos, novos, recorrentes, taxaRetencao, concentracaoPorCidade, horariosPreferenciais };
-  }, [passageiros, corridas]);
-
-  const analise: Analise = useMemo(() => analisarPassageiros(stats), [stats]);
-
-  return { stats, analise, loading };
+  return { stats: habilitado ? stats : STATS_PASSAGEIROS_VAZIAS, analise, loading: habilitado && loading, erro: habilitado && erro, habilitado };
 }
 
 /* ══════════════════════════ JURÍDICO ═══════════════════════════════════════ */
 
 export function useJuridicoInsights(tenantId: string | undefined, isMaster: boolean, tenants: TenantRef[]) {
+  const habilitado = useDominioHabilitado("juridico-contratos");
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [licencas, setLicencas] = useState<Licenca[]>([]);
   const [autorizacoes, setAutorizacoes] = useState<Autorizacao[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState(false);
 
   useEffect(() => {
     setLoading(true);
+    setErro(false);
     Promise.all([
       contratosService.list(tenantId),
       licencasService.list(tenantId),
       autorizacoesService.list(tenantId),
-    ]).then(([c, l, a]) => { setContratos(c); setLicencas(l); setAutorizacoes(a); }).finally(() => setLoading(false));
+    ]).then(([c, l, a]) => { setContratos(c); setLicencas(l); setAutorizacoes(a); }).catch(() => setErro(true)).finally(() => setLoading(false));
   }, [tenantId]);
 
   const stats: JuridicoStats = useMemo(() => {
@@ -327,7 +368,7 @@ export function useJuridicoInsights(tenantId: string | undefined, isMaster: bool
     return { licencasAtivas, licencasVencendo, contratosVencendo, pendencias, franquiasIrregulares };
   }, [contratos, licencas, autorizacoes, isMaster, tenantId, tenants]);
 
-  const analise: Analise = useMemo(() => analisarJuridico(stats), [stats]);
+  const analise: Analise = useMemo(() => (habilitado ? analisarJuridico(stats) : ANALISE_VAZIA), [stats, habilitado]);
 
-  return { stats, analise, loading };
+  return { stats: habilitado ? stats : STATS_JURIDICO_VAZIAS, analise, loading: habilitado && loading, erro: habilitado && erro, habilitado };
 }

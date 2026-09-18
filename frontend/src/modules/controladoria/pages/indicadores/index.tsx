@@ -1,92 +1,74 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Percent, PieChart, TrendingUp, Scale, Ticket, Car, Users, Building2 } from "lucide-react";
-import { estatisticasCorridas, CorridasStats } from "../../../../services/corridas.service";
-import { listarMotoristas } from "../../../../services/motoristas.service";
-import { receitasManuaisService, ReceitaManual, despesasService, Despesa, centrosCustoService, CentroCusto, configuracoesControladoriaService } from "../../../../services/controladoria-mock.service";
+import React, { useEffect, useState } from "react";
+import { Percent, PieChart, TrendingUp, Scale, Ticket, Car, Users, Landmark } from "lucide-react";
+import { controladoriaMotorService, IndicadoresResultado, RegimeContabil } from "../../../../services/controladoria.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL } from "../../../../lib/utils";
 import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatTile } from "../../components/shared";
-import { useReceitasAutomaticas } from "../../hooks";
-import { calcularDRE, somaDespesasValidas } from "../../calc";
-import MiniBarChart, { BarDatum } from "../../../financeiro/components/MiniBarChart";
+
+const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
 const Indicadores: React.FC = () => {
   const rede = useRedeVisao();
-  const { receitas: automaticas, despesas: despesasAuto, loading: loadingAuto } = useReceitasAutomaticas(rede.tenantId, rede.isMaster, rede.tenants);
-  const [manuais, setManuais] = useState<ReceitaManual[]>([]);
-  const [despesas, setDespesas] = useState<Despesa[]>([]);
-  const [centros, setCentros] = useState<CentroCusto[]>([]);
-  const [stats, setStats] = useState<CorridasStats | null>(null);
-  const [motoristasAtivos, setMotoristasAtivos] = useState(0);
-  const [aliquota, setAliquota] = useState(8);
+  const agora = new Date();
+  const [mes, setMes] = useState(agora.getMonth());
+  const [ano, setAno] = useState(agora.getFullYear());
+  const [regime, setRegime] = useState<RegimeContabil>("competencia");
+  const [ind, setInd] = useState<IndicadoresResultado | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([
-      receitasManuaisService.list(rede.tenantId),
-      despesasService.list(rede.tenantId),
-      centrosCustoService.list(rede.tenantId),
-      estatisticasCorridas(rede.tenantId),
-      listarMotoristas({ tenantId: rede.tenantId, status: "ATIVO", limit: 1 }),
-      configuracoesControladoriaService.get(),
-    ]).then(([r, d, c, st, mot, cfg]) => { setManuais(r); setDespesas(d); setCentros(c); setStats(st); setMotoristasAtivos(mot.meta.total); setAliquota(cfg.aliquotaPadrao); }).finally(() => setLoading(false));
-  }, [rede.tenantId]);
-
-  const receitaBrutaTotal = automaticas.reduce((s, r) => s + r.valor, 0) + manuais.reduce((s, r) => s + r.valor, 0);
-  const custosTotal = somaDespesasValidas(despesas) + despesasAuto.reduce((s, d) => s + d.valor, 0);
-  const dre = calcularDRE(receitaBrutaTotal, aliquota, custosTotal);
-
-  const ticketMedio = stats && stats.finalizadas > 0 ? stats.receitaTotal / stats.finalizadas : 0;
-  const receitaPorMotorista = motoristasAtivos > 0 ? receitaBrutaTotal / motoristasAtivos : 0;
-  const receitaPorCorrida = stats && stats.finalizadas > 0 ? receitaBrutaTotal / stats.finalizadas : 0;
-  const pontoEquilibrio = custosTotal;
-
-  const graficoFranquias: BarDatum[] = useMemo(() => {
-    if (!rede.isMaster || rede.tenantId) return [];
-    const mapa = new Map<string, number>();
-    automaticas.forEach((r) => { const nome = rede.tenants.find((t) => t.id === r.tenantId)?.name ?? "Franquia"; mapa.set(nome, (mapa.get(nome) ?? 0) + r.valor); });
-    return Array.from(mapa.entries()).map(([label, value]) => ({ label, value, color: "#A855F7" })).sort((a, b) => b.value - a.value).slice(0, 10);
-  }, [automaticas, rede.isMaster, rede.tenantId, rede.tenants]);
-
-  const graficoDespesaCentro: BarDatum[] = useMemo(() => {
-    const nomeCentro = new Map(centros.map((c) => [c.id, c.nome]));
-    const mapa = new Map<string, number>();
-    despesas.filter((d) => d.status !== "CANCELADO").forEach((d) => {
-      const nome = (d.centroCustoId && nomeCentro.get(d.centroCustoId)) ?? "Sem Centro de Custo";
-      mapa.set(nome, (mapa.get(nome) ?? 0) + d.valor);
-    });
-    return Array.from(mapa.entries()).map(([label, value]) => ({ label, value, color: "#EF4444" })).sort((a, b) => b.value - a.value);
-  }, [despesas, centros]);
-
-  const carregando = loading || loadingAuto;
+    controladoriaMotorService.indicadores(ano, mes + 1, regime, rede.tenantId)
+      .then(setInd).finally(() => setLoading(false));
+  }, [ano, mes, regime, rede.tenantId]);
 
   return (
-    <div className="space-y-4 p-6 text-white">
-      <ControladoriaPageHeader title="Indicadores" subtitle="Painel executivo de indicadores financeiros e operacionais." />
+    <div className="space-y-6 p-6 text-white">
+      <ControladoriaPageHeader title="Indicadores" subtitle="Painel executivo — mesmo período e regime da DRE oficial." />
       <ControladoriaTopNav />
       <RedeVisaoBar />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        <StatTile icon={<Percent size={18} />} label="Margem Líquida" value={carregando ? "—" : `${dre.margemLiquida.toFixed(1)}%`} accent="text-amber-400" helpKey="controladoria.margem_liquida" />
-        <StatTile icon={<PieChart size={18} />} label="EBITDA" value={carregando ? "—" : fmtBRL(dre.ebitda)} accent="text-purple-400" helpKey="controladoria.ebitda" />
-        <StatTile icon={<TrendingUp size={18} />} label="Resultado Operacional" value={carregando ? "—" : fmtBRL(dre.lucroOperacional)} accent={dre.lucroOperacional >= 0 ? "text-emerald-400" : "text-red-400"} helpKey="controladoria.resultado_operacional" />
-        <StatTile icon={<Scale size={18} />} label="Ponto de Equilíbrio" value={carregando ? "—" : fmtBRL(pontoEquilibrio)} accent="text-sky-400" />
-        <StatTile icon={<Ticket size={18} />} label="Ticket Médio" value={carregando ? "—" : fmtBRL(ticketMedio)} accent="text-[#3C82FF]" />
-        <StatTile icon={<Users size={18} />} label="Receita por Motorista" value={carregando ? "—" : fmtBRL(receitaPorMotorista)} accent="text-emerald-400" />
-        <StatTile icon={<Car size={18} />} label="Receita por Corrida" value={carregando ? "—" : fmtBRL(receitaPorCorrida)} accent="text-sky-400" />
-        <StatTile icon={<Building2 size={18} />} label="Despesas por Centro" value={carregando ? "—" : fmtBRL(custosTotal)} accent="text-red-400" />
+      <div className="flex flex-wrap items-end gap-2.5 rounded-xl border border-neutral-800 bg-neutral-900 p-3.5">
+        <div className="space-y-1">
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Mês</label>
+          <select value={mes} onChange={(e) => setMes(Number(e.target.value))} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
+            {MESES.map((m, i) => <option key={m} value={i}>{m}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Ano</label>
+          <select value={ano} onChange={(e) => setAno(Number(e.target.value))} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
+            {[agora.getFullYear(), agora.getFullYear() - 1, agora.getFullYear() - 2].map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Regime</label>
+          <select value={regime} onChange={(e) => setRegime(e.target.value as RegimeContabil)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
+            <option value="competencia">Competência</option>
+            <option value="caixa">Caixa</option>
+          </select>
+        </div>
       </div>
 
-      {rede.isMaster && !rede.tenantId && (
-        <SectionCard title="Receita por Franquia">
-          {carregando ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoFranquias} />}
-        </SectionCard>
-      )}
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 xl:grid-cols-4">
+        <StatTile icon={<Percent size={18} />} label="Margem Líquida" value={loading || !ind ? "—" : `${ind.margemLiquida.toFixed(1)}%`} accent="#F59E0B" helpKey="controladoria.margem_liquida" />
+        <StatTile icon={<Percent size={18} />} label="Margem Operacional" value={loading || !ind ? "—" : `${ind.margemOperacional.toFixed(1)}%`} accent="#F59E0B" />
+        <StatTile icon={<PieChart size={18} />} label="EBITDA" value={loading || !ind ? "—" : fmtBRL(ind.ebitda)} accent="#A855F7" helpKey="controladoria.ebitda" />
+        <StatTile icon={<TrendingUp size={18} />} label="Resultado Operacional" value={loading || !ind ? "—" : fmtBRL(ind.resultadoOperacional)} accent={ind && ind.resultadoOperacional >= 0 ? "#22C55E" : "#EF4444"} helpKey="controladoria.resultado_operacional" />
+        <StatTile icon={<Scale size={18} />} label="Ponto de Equilíbrio" value={loading || !ind ? "—" : fmtBRL(ind.pontoEquilibrio)} accent="#38BDF8" />
+        <StatTile icon={<Ticket size={18} />} label="Ticket Médio" value={loading || !ind ? "—" : fmtBRL(ind.ticketMedio)} accent="#3C82FF" />
+        <StatTile icon={<Users size={18} />} label="Receita por Motorista" value={loading || !ind ? "—" : fmtBRL(ind.receitaPorMotorista)} accent="#22C55E" />
+        <StatTile icon={<Landmark size={18} />} label="Receita Líquida" value={loading || !ind ? "—" : fmtBRL(ind.receitaLiquida)} accent="#A855F7" />
+        <StatTile icon={<Car size={18} />} label="Corridas Finalizadas" value={loading || !ind ? "—" : ind.corridasFinalizadas} accent="#38BDF8" />
+        <StatTile icon={<Users size={18} />} label="Motoristas Ativos" value={loading || !ind ? "—" : ind.motoristasAtivos} accent="#22C55E" />
+      </div>
 
-      <SectionCard title="Despesas por Centro de Custo">
-        {carregando ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoDespesaCentro} />}
+      <SectionCard title="Como estes indicadores são calculados" accent="#3C82FF">
+        <p className="text-sm text-neutral-400">
+          Todos os valores vêm do mesmo motor de agregação da DRE (backend, SQL), no período <b>{MESES[mes]}/{ano}</b> e regime de <b>{regime}</b>.
+          Nenhum é recalculado no navegador — Dashboard, DRE, Indicadores e Relatórios mostram exatamente os mesmos números para o mesmo período/regime.
+        </p>
       </SectionCard>
     </div>
   );

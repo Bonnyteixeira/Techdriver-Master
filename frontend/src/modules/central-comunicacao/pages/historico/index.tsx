@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Download } from "lucide-react";
-import { getConversations, getMessages, getContacts, Conversation, Message, Contact, MessageType } from "../../../../services/messaging.service";
+import { getConversations, getContacts, buscarMensagens, Conversation, Contact, MessageType, MensagemComContexto } from "../../../../services/messaging.service";
 import { fmtDateTime } from "../../../../lib/utils";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, exportarCsv } from "../../components/shared";
 import { isAudioDataUrl } from "../conversas/utils";
@@ -11,15 +11,24 @@ const PAGE_SIZE = 15;
 
 const TIPO_LABEL: Record<MessageType, string> = { TEXT: "Texto", IMAGE: "Imagem", FILE: "Arquivo", SYSTEM: "Sistema" };
 
-function acaoDe(m: Message): string {
+function acaoDe(m: MensagemComContexto): string {
   if (m.type === "SYSTEM") return m.content;
   if (m.type === "IMAGE") return "Imagem compartilhada";
   if (m.type === "FILE") return isAudioDataUrl(m.fileUrl) ? "Áudio enviado" : "Arquivo compartilhado";
   return "Mensagem enviada";
 }
 
+// Auditoria Central de Comunicação (2026-09) — achado ALTO: esta tela buscava
+// até 200 mensagens de CADA conversa do usuário (todas de uma vez) e filtrava
+// + paginava no navegador — uma franquia com centenas de conversas carregava
+// dezenas de milhares de mensagens só pra mostrar 15 por página. Agora
+// GET /messaging/messages/search faz o filtro/paginação de verdade no
+// Postgres (WHERE + LIMIT/OFFSET), a própria auditoria "completa" que a tela
+// promete no subtítulo.
 const Historico: React.FC = () => {
-  const [mensagens, setMensagens] = useState<{ msg: Message; conv: Conversation }[]>([]);
+  const [mensagens, setMensagens] = useState<MensagemComContexto[]>([]);
+  const [totalPaginas, setTotalPaginas] = useState(1);
+  const [totalRegistros, setTotalRegistros] = useState(0);
   const [contatos, setContatos] = useState<Contact[]>([]);
   const [conversas, setConversas] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -31,47 +40,52 @@ const Historico: React.FC = () => {
   const [pagina, setPagina] = useState(1);
 
   useEffect(() => {
-    setLoading(true);
-    Promise.all([getConversations(), getContacts()]).then(async ([convs, cont]) => {
+    Promise.all([getConversations(), getContacts()]).then(([convs, cont]) => {
       setConversas(convs);
       setContatos(cont);
-      const resultados = await Promise.all(convs.map((c) => getMessages(c.id, 1, 200).then((r) => r.data.map((msg) => ({ msg, conv: c }))).catch(() => [])));
-      const todas = resultados.flat().sort((a, b) => new Date(b.msg.createdAt).getTime() - new Date(a.msg.createdAt).getTime());
-      setMensagens(todas);
-    }).finally(() => setLoading(false));
+    });
   }, []);
 
-  const contatoPorId = useMemo(() => new Map(contatos.map((c) => [c.id, c])), [contatos]);
+  useEffect(() => {
+    setLoading(true);
+    buscarMensagens({
+      usuarioId: usuarioFiltro !== "TODOS" ? usuarioFiltro : undefined,
+      conversaId: grupoFiltro !== "TODOS" ? grupoFiltro : undefined,
+      tipo: tipoFiltro !== "TODOS" ? tipoFiltro : undefined,
+      periodo,
+      page: pagina,
+      limit: PAGE_SIZE,
+    })
+      .then(({ data, meta }) => {
+        setMensagens(data);
+        setTotalPaginas(meta.totalPages);
+        setTotalRegistros(meta.total);
+      })
+      .finally(() => setLoading(false));
+  }, [usuarioFiltro, grupoFiltro, periodo, tipoFiltro, pagina]);
 
-  const filtrados = useMemo(() => {
-    const agora = new Date();
-    const limiteDias: Record<Periodo, number | null> = { "Todos": null, "Hoje": 1, "7 Dias": 7, "30 Dias": 30, "90 Dias": 90 };
-    return mensagens.filter(({ msg, conv }) => {
-      if (usuarioFiltro !== "TODOS" && msg.senderId !== usuarioFiltro) return false;
-      if (grupoFiltro !== "TODOS" && conv.id !== grupoFiltro) return false;
-      if (tipoFiltro !== "TODOS" && msg.type !== tipoFiltro) return false;
-      const dias = limiteDias[periodo];
-      if (dias != null) {
-        const limite = new Date(agora); limite.setDate(agora.getDate() - dias);
-        if (new Date(msg.createdAt) < limite) return false;
-      }
-      return true;
+  const contatoPorId = new Map(contatos.map((c) => [c.id, c]));
+
+  const exportar = async () => {
+    // Exporta o filtro atual inteiro (não só a página visível) — mesma regra
+    // de paginação do servidor, limit alto o bastante pra um export completo.
+    const { data } = await buscarMensagens({
+      usuarioId: usuarioFiltro !== "TODOS" ? usuarioFiltro : undefined,
+      conversaId: grupoFiltro !== "TODOS" ? grupoFiltro : undefined,
+      tipo: tipoFiltro !== "TODOS" ? tipoFiltro : undefined,
+      periodo, page: 1, limit: 100,
     });
-  }, [mensagens, usuarioFiltro, grupoFiltro, tipoFiltro, periodo]);
-
-  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / PAGE_SIZE));
-  const paginaSegura = Math.min(pagina, totalPaginas);
-  const pageItems = filtrados.slice((paginaSegura - 1) * PAGE_SIZE, paginaSegura * PAGE_SIZE);
-
-  const linhasExport = () => filtrados.map(({ msg, conv }) => [fmtDateTime(msg.createdAt), contatoPorId.get(msg.senderId)?.name ?? "—", acaoDe(msg), conv.name ?? conv.otherMember?.name ?? "Conversa", TIPO_LABEL[msg.type]]);
-  const header = ["Data", "Usuário", "Ação", "Destino", "Tipo"];
+    const header = ["Data", "Usuário", "Ação", "Destino", "Tipo"];
+    const linhas = data.map((m) => [fmtDateTime(m.createdAt), contatoPorId.get(m.senderId)?.name ?? m.senderName ?? "—", acaoDe(m), m.conversaNome ?? "Conversa", TIPO_LABEL[m.type]]);
+    exportarCsv("historico-comunicacao", header, linhas);
+  };
 
   return (
     <div className="space-y-4 p-6 text-white">
       <CentralComunicacaoPageHeader
         title="Histórico"
         subtitle="Auditoria completa da comunicação corporativa."
-        actions={<button onClick={() => exportarCsv("historico-comunicacao", header, linhasExport())} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
+        actions={<button onClick={() => void exportar()} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>}
       />
       <CentralComunicacaoTopNav />
 
@@ -124,26 +138,26 @@ const Historico: React.FC = () => {
           <tbody>
             {loading ? (
               <tr><td colSpan={5} className="px-4 py-10 text-center text-neutral-500">Carregando histórico...</td></tr>
-            ) : pageItems.length === 0 ? (
+            ) : mensagens.length === 0 ? (
               <tr><td colSpan={5} className="px-4 py-10 text-center text-neutral-400">Nenhum registro encontrado.</td></tr>
-            ) : pageItems.map(({ msg, conv }) => (
-              <tr key={msg.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
-                <td className="px-4 py-2.5 align-middle text-neutral-400">{fmtDateTime(msg.createdAt)}</td>
-                <td className="px-4 py-2.5 align-middle text-white">{contatoPorId.get(msg.senderId)?.name ?? "—"}</td>
-                <td className="px-4 py-2.5 align-middle text-neutral-300">{acaoDe(msg)}</td>
-                <td className="px-4 py-2.5 align-middle text-neutral-400">{conv.name ?? conv.otherMember?.name ?? "Conversa"}</td>
-                <td className="px-4 py-2.5 align-middle text-neutral-400">{TIPO_LABEL[msg.type]}</td>
+            ) : mensagens.map((m) => (
+              <tr key={m.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
+                <td className="px-4 py-2.5 align-middle text-neutral-400">{fmtDateTime(m.createdAt)}</td>
+                <td className="px-4 py-2.5 align-middle text-white">{contatoPorId.get(m.senderId)?.name ?? m.senderName ?? "—"}</td>
+                <td className="px-4 py-2.5 align-middle text-neutral-300">{acaoDe(m)}</td>
+                <td className="px-4 py-2.5 align-middle text-neutral-400">{m.conversaNome ?? "Conversa"}</td>
+                <td className="px-4 py-2.5 align-middle text-neutral-400">{TIPO_LABEL[m.type]}</td>
               </tr>
             ))}
           </tbody>
         </table>
 
-        {!loading && filtrados.length > 0 && (
+        {!loading && totalRegistros > 0 && (
           <div className="flex items-center justify-between border-t border-neutral-800 bg-neutral-900 px-4 py-2.5 text-xs text-neutral-400">
-            <span>Página {paginaSegura} de {totalPaginas} · {filtrados.length} registros</span>
+            <span>Página {pagina} de {totalPaginas} · {totalRegistros} registros</span>
             <div className="flex gap-1.5">
-              <button onClick={() => setPagina((p) => Math.max(1, p - 1))} disabled={paginaSegura === 1} className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40">Anterior</button>
-              <button onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))} disabled={paginaSegura === totalPaginas} className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40">Próxima</button>
+              <button onClick={() => setPagina((p) => Math.max(1, p - 1))} disabled={pagina === 1} className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40">Anterior</button>
+              <button onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))} disabled={pagina === totalPaginas} className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1 text-neutral-300 transition hover:border-blue-500 disabled:opacity-40">Próxima</button>
             </div>
           </div>
         )}

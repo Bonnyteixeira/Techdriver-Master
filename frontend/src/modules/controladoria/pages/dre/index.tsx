@@ -1,99 +1,77 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Receipt } from "lucide-react";
+import { Receipt, Lock, LockOpen, CheckCircle2, AlertTriangle } from "lucide-react";
+import { despesasService, Despesa, centrosCustoService, CentroCusto } from "../../../../services/controladoria-mock.service";
 import {
-  receitasManuaisService, ReceitaManual, despesasService, Despesa, configuracoesControladoriaService,
-  centrosCustoService, CentroCusto,
-} from "../../../../services/controladoria-mock.service";
+  controladoriaMotorService, DreResultado, RegimeContabil, PeriodoContabil,
+} from "../../../../services/controladoria.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
-import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatusDespesaBadge, AutomaticaBadge } from "../../components/shared";
-import { useReceitasAutomaticas } from "../../hooks";
-import { somaDespesasValidas } from "../../calc";
+import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatusDespesaBadge } from "../../components/shared";
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
-
-interface LinhaConta { conta: string; valor: number; indent?: boolean; destaque?: boolean; negativo?: boolean; }
 
 const Dre: React.FC = () => {
   const rede = useRedeVisao();
   const agora = new Date();
   const [mes, setMes] = useState(agora.getMonth());
   const [ano, setAno] = useState(agora.getFullYear());
-  const { receitas: automaticas, despesas: despesasAutoTodas, loading: loadingAuto } = useReceitasAutomaticas(rede.tenantId, rede.isMaster, rede.tenants);
-  const [manuais, setManuais] = useState<ReceitaManual[]>([]);
+  const [regime, setRegime] = useState<RegimeContabil>("competencia");
+
+  const [dre, setDre] = useState<DreResultado | null>(null);
+  const [reco, setReco] = useState<{ status: "RECONCILIADO" | "DIVERGENTE"; itens: any[] } | null>(null);
+  const [periodo, setPeriodo] = useState<PeriodoContabil | null>(null);
   const [despesas, setDespesas] = useState<Despesa[]>([]);
   const [centros, setCentros] = useState<CentroCusto[]>([]);
-  const [aliquota, setAliquota] = useState(8);
   const [loading, setLoading] = useState(true);
+  const [acao, setAcao] = useState(false);
 
-  useEffect(() => {
+  const competencia = `${ano}-${String(mes + 1).padStart(2, "0")}`;
+
+  const carregar = () => {
     setLoading(true);
-    Promise.all([receitasManuaisService.list(rede.tenantId), despesasService.list(rede.tenantId), centrosCustoService.list(rede.tenantId), configuracoesControladoriaService.get()])
-      .then(([r, d, c, cfg]) => { setManuais(r); setDespesas(d); setCentros(c); setAliquota(cfg.aliquotaPadrao); })
-      .finally(() => setLoading(false));
-  }, [rede.tenantId]);
+    Promise.all([
+      controladoriaMotorService.dre(ano, mes + 1, regime, rede.tenantId),
+      controladoriaMotorService.reconciliacao(ano, mes + 1, regime, rede.tenantId).catch(() => null),
+      controladoriaMotorService.listPeriodos(rede.tenantId).catch(() => []),
+      despesasService.list(rede.tenantId),
+      centrosCustoService.list(rede.tenantId),
+    ]).then(([d, rc, periodos, desp, c]) => {
+      setDre(d);
+      setReco(rc);
+      setPeriodo(periodos.find((p) => p.ano === ano && p.mes === mes + 1 && (p.tenantId ?? null) === (rede.tenantId ?? null)) ?? null);
+      setDespesas(desp);
+      setCentros(c);
+    }).finally(() => setLoading(false));
+  };
 
-  const noPeriodo = (iso: string) => { const d = new Date(iso); return d.getMonth() === mes && d.getFullYear() === ano; };
+  useEffect(carregar, [ano, mes, regime, rede.tenantId]);
 
-  const receitasAutoPeriodo = useMemo(() => automaticas.filter((r) => noPeriodo(r.data)), [automaticas, mes, ano]);
-  const receitasManuaisPeriodo = useMemo(() => manuais.filter((r) => noPeriodo(r.data)), [manuais, mes, ano]);
-  const despesasPeriodo = useMemo(() => despesas.filter((d) => d.competencia === `${ano}-${String(mes + 1).padStart(2, "0")}`), [despesas, mes, ano]);
-  const despesasAutoPeriodo = useMemo(() => despesasAutoTodas.filter((d) => noPeriodo(d.data)), [despesasAutoTodas, mes, ano]);
-
-  const receitaPorCategoria = useMemo(() => {
-    const mapa = new Map<string, number>();
-    receitasAutoPeriodo.forEach((r) => mapa.set(r.categoria, (mapa.get(r.categoria) ?? 0) + r.valor));
-    const outras = receitasManuaisPeriodo.reduce((s, r) => s + r.valor, 0);
-    if (outras > 0) mapa.set("Outras Receitas", (mapa.get("Outras Receitas") ?? 0) + outras);
-    return mapa;
-  }, [receitasAutoPeriodo, receitasManuaisPeriodo]);
-
-  const receitaBruta = Array.from(receitaPorCategoria.values()).reduce((s, v) => s + v, 0);
-  const impostos = receitaBruta * (aliquota / 100);
-  const receitaLiquida = receitaBruta - impostos;
-
-  const custosPorCategoria = useMemo(() => {
-    const mapa = new Map<string, number>();
-    despesasPeriodo.filter((d) => d.status !== "CANCELADO").forEach((d) => mapa.set(d.categoria, (mapa.get(d.categoria) ?? 0) + d.valor));
-    despesasAutoPeriodo.forEach((d) => mapa.set(d.categoria, (mapa.get(d.categoria) ?? 0) + d.valor));
-    return mapa;
-  }, [despesasPeriodo, despesasAutoPeriodo]);
-
-  const custosOperacionais = somaDespesasValidas(despesasPeriodo) + despesasAutoPeriodo.reduce((s, d) => s + d.valor, 0);
-  const lucroOperacional = receitaLiquida - custosOperacionais;
-  const ebitda = lucroOperacional;
-  const lucroLiquido = lucroOperacional;
-
-  const linhas: LinhaConta[] = [
-    ...Array.from(receitaPorCategoria.entries()).map(([conta, valor]) => ({ conta, valor, indent: true })),
-    { conta: "TOTAL RECEITA BRUTA", valor: receitaBruta, destaque: true },
-    { conta: `(-) Impostos (${aliquota}%)`, valor: impostos, negativo: true },
-    { conta: "RECEITA LÍQUIDA", valor: receitaLiquida, destaque: true },
-    ...Array.from(custosPorCategoria.entries()).map(([conta, valor]) => ({ conta: `(-) ${conta}`, valor, indent: true, negativo: true })),
-    { conta: "(-) TOTAL CUSTOS OPERACIONAIS", valor: custosOperacionais, negativo: true },
-    { conta: "LUCRO OPERACIONAL", valor: lucroOperacional, destaque: true },
-    { conta: "EBITDA", valor: ebitda, destaque: true },
-    { conta: "LUCRO LÍQUIDO", valor: lucroLiquido, destaque: true },
-  ];
-
+  const despesasPeriodo = useMemo(
+    () => despesas.filter((d) => (d.competencia ?? "").slice(0, 7) === competencia),
+    [despesas, competencia],
+  );
   const nomeCentro = useMemo(() => new Map(centros.map((c) => [c.id, c.nome])), [centros]);
-  const despesasOrdenadas = useMemo(() => {
-    const manuais = despesasPeriodo.map((d) => ({
-      id: d.id, descricao: d.descricao, categoria: d.categoria, centro: (d.centroCustoId && nomeCentro.get(d.centroCustoId)) ?? "—",
-      fornecedor: d.fornecedor || "—", vencimento: fmtDate(d.vencimento), valor: d.valor, status: <StatusDespesaBadge status={d.status} />,
-    }));
-    const automaticas = despesasAutoPeriodo.map((d) => ({
-      id: d.id, descricao: d.descricao, categoria: d.categoria, centro: "—", fornecedor: "—", vencimento: "—", valor: d.valor, status: <AutomaticaBadge />,
-    }));
-    return [...manuais, ...automaticas].sort((a, b) => b.valor - a.valor);
-  }, [despesasPeriodo, despesasAutoPeriodo, nomeCentro]);
 
-  const carregando = loading || loadingAuto;
+  const fechado = periodo?.status === "FECHADO";
+
+  const fechar = async () => {
+    if (!confirm(`Fechar ${MESES[mes]}/${ano}? Lançamentos nesse mês ficarão travados até uma reabertura autorizada.`)) return;
+    setAcao(true);
+    try { await controladoriaMotorService.fecharPeriodo(ano, mes + 1, rede.tenantId ?? null); carregar(); }
+    finally { setAcao(false); }
+  };
+  const reabrir = async () => {
+    const motivo = prompt("Motivo da reabertura (obrigatório):");
+    if (!motivo?.trim() || !periodo) return;
+    setAcao(true);
+    try { await controladoriaMotorService.reabrirPeriodo(periodo.id, motivo.trim()); carregar(); }
+    finally { setAcao(false); }
+  };
 
   return (
-    <div className="space-y-4 p-6 text-white">
-      <ControladoriaPageHeader title="DRE Gerencial" subtitle="Demonstrativo de Resultado do Exercício — visão gerencial, atualizada automaticamente." helpKey="controladoria.dre" />
+    <div className="space-y-6 p-6 text-white">
+      <ControladoriaPageHeader title="DRE Gerencial" subtitle="Demonstrativo de Resultado — agregado no backend em SQL, reconciliado com os módulos de origem." helpKey="controladoria.dre" />
       <ControladoriaTopNav />
       <RedeVisaoBar />
 
@@ -110,70 +88,106 @@ const Dre: React.FC = () => {
             {[agora.getFullYear(), agora.getFullYear() - 1, agora.getFullYear() - 2].map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </div>
+        <div className="space-y-1">
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Regime</label>
+          <select value={regime} onChange={(e) => setRegime(e.target.value as RegimeContabil)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
+            <option value="competencia">Competência</option>
+            <option value="caixa">Caixa</option>
+          </select>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          {reco && (
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${reco.status === "RECONCILIADO" ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"}`}>
+              {reco.status === "RECONCILIADO" ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+              {reco.status === "RECONCILIADO" ? "Reconciliado com a origem" : "Divergência de reconciliação"}
+            </span>
+          )}
+          {fechado ? (
+            <button onClick={reabrir} disabled={acao} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-700 bg-amber-900/30 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-900/50 disabled:opacity-50">
+              <LockOpen size={13} /> Período Fechado — Reabrir
+            </button>
+          ) : (
+            <button onClick={fechar} disabled={acao} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-200 hover:bg-neutral-700 disabled:opacity-50">
+              <Lock size={13} /> Fechar Período
+            </button>
+          )}
+        </div>
       </div>
 
-      <SectionCard title="Demonstrativo de Resultado" description={`${MESES[mes]} / ${ano}${rede.franquiaSelecionadaNome ? ` — ${rede.franquiaSelecionadaNome}` : ""}`}>
+      <SectionCard title="Demonstrativo de Resultado" description={`${MESES[mes]} / ${ano} — regime de ${regime}${rede.franquiaSelecionadaNome ? ` — ${rede.franquiaSelecionadaNome}` : dre?.escopo === "REDE" ? " — Rede consolidada" : ""}`} accent="#3C82FF">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
-              <tr><th className="px-4 py-2.5">Conta</th><th className="px-4 py-2.5 text-right">Valor</th><th className="px-4 py-2.5 text-right">Participação %</th></tr>
+              <tr><th className="px-4 py-2.5">Conta</th><th className="px-4 py-2.5">Origem</th><th className="px-4 py-2.5 text-right">Valor</th><th className="px-4 py-2.5 text-right">Part. %</th></tr>
             </thead>
             <tbody>
-              {carregando ? (
-                <tr><td colSpan={3} className="px-4 py-8 text-center text-neutral-500">Carregando...</td></tr>
-              ) : linhas.map((l, i) => (
-                <tr key={i} className={`border-b border-neutral-800 ${l.destaque ? "bg-neutral-900/80" : ""}`}>
-                  <td className={`px-4 py-2.5 ${l.destaque ? "font-bold text-white" : l.indent ? "pl-8 text-neutral-400" : "text-neutral-300"}`}>{l.conta}</td>
-                  <td className={`px-4 py-2.5 text-right font-mono ${l.destaque ? "font-bold" : ""} ${l.negativo ? "text-red-400" : l.destaque && l.valor < 0 ? "text-red-400" : l.destaque ? "text-emerald-400" : "text-neutral-300"}`}>
-                    {l.negativo ? "− " : ""}{fmtBRL(Math.abs(l.valor))}
-                  </td>
-                  <td className="px-4 py-2.5 text-right text-neutral-500">{receitaBruta > 0 ? `${((Math.abs(l.valor) / receitaBruta) * 100).toFixed(1)}%` : "—"}</td>
-                </tr>
-              ))}
+              {loading || !dre ? (
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-neutral-500">Carregando...</td></tr>
+              ) : (
+                <>
+                  {dre.linhas.map((l, i) => (
+                    <tr key={i} className="border-b border-neutral-800">
+                      <td className={`px-4 py-2.5 ${l.grupo === "RECEITA" ? "text-neutral-300" : "pl-8 text-neutral-400"}`}>{l.conta}</td>
+                      <td className="px-4 py-2.5 text-xs text-neutral-600">{l.origem ?? "—"}</td>
+                      <td className={`px-4 py-2.5 text-right font-mono ${l.valor < 0 ? "text-red-400" : "text-neutral-300"}`}>{l.valor < 0 ? "− " : ""}{fmtBRL(Math.abs(l.valor))}</td>
+                      <td className="px-4 py-2.5 text-right text-neutral-500">{dre.receitaBruta > 0 ? `${((Math.abs(l.valor) / dre.receitaBruta) * 100).toFixed(1)}%` : "—"}</td>
+                    </tr>
+                  ))}
+                  {[
+                    { c: "RECEITA BRUTA", v: dre.receitaBruta },
+                    { c: `(-) Deduções (impostos ${dre.aliquotaImpostos}% + estornos)`, v: -dre.deducoes },
+                    { c: "RECEITA LÍQUIDA", v: dre.receitaLiquida },
+                    { c: "(-) Custos operacionais", v: -dre.custos },
+                    { c: "(-) Despesas operacionais", v: -dre.despesas },
+                    { c: "RESULTADO OPERACIONAL", v: dre.resultadoOperacional },
+                    { c: "EBITDA", v: dre.ebitda },
+                    { c: "LUCRO LÍQUIDO", v: dre.lucroLiquido },
+                  ].map((l, i) => (
+                    <tr key={`t${i}`} className="border-b border-neutral-800 bg-neutral-900/80">
+                      <td className="px-4 py-2.5 font-bold text-white">{l.c}</td>
+                      <td className="px-4 py-2.5" />
+                      <td className={`px-4 py-2.5 text-right font-mono font-bold ${l.v < 0 ? "text-red-400" : "text-emerald-400"}`}>{l.v < 0 ? "− " : ""}{fmtBRL(Math.abs(l.v))}</td>
+                      <td className="px-4 py-2.5 text-right text-neutral-500">{dre.receitaBruta > 0 ? `${((Math.abs(l.v) / dre.receitaBruta) * 100).toFixed(1)}%` : "—"}</td>
+                    </tr>
+                  ))}
+                  <tr className="bg-neutral-900/40">
+                    <td colSpan={4} className="px-4 py-2 text-xs text-neutral-500">
+                      Margem bruta {dre.margemBruta.toFixed(1)}% · Margem operacional {dre.margemOperacional.toFixed(1)}% · Margem líquida {dre.margemLiquida.toFixed(1)}%
+                    </td>
+                  </tr>
+                </>
+              )}
             </tbody>
           </table>
         </div>
       </SectionCard>
 
-      <SectionCard title="Despesas do Mês" description={`Detalhamento individual — ${MESES[mes]} / ${ano}. ${despesasOrdenadas.length} lançamento(s).`}>
+      <SectionCard title="Despesas Manuais do Mês" description={`${MESES[mes]} / ${ano}. ${despesasPeriodo.length} lançamento(s).`} accent="#EF4444">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
               <tr>
-                <th className="px-4 py-2.5">Despesa</th>
-                <th className="px-4 py-2.5">Categoria</th>
-                <th className="px-4 py-2.5">Centro de Custo</th>
-                <th className="px-4 py-2.5">Fornecedor</th>
-                <th className="px-4 py-2.5">Vencimento</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">Valor</th>
+                <th className="px-4 py-2.5">Despesa</th><th className="px-4 py-2.5">Categoria</th><th className="px-4 py-2.5">Centro de Custo</th>
+                <th className="px-4 py-2.5">Fornecedor</th><th className="px-4 py-2.5">Vencimento</th><th className="px-4 py-2.5">Status</th><th className="px-4 py-2.5 text-right">Valor</th>
               </tr>
             </thead>
             <tbody>
-              {carregando ? (
+              {loading ? (
                 <tr><td colSpan={7} className="px-4 py-8 text-center text-neutral-500">Carregando...</td></tr>
-              ) : despesasOrdenadas.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-neutral-400">Nenhuma despesa lançada neste período.</td></tr>
-              ) : despesasOrdenadas.map((d) => (
+              ) : despesasPeriodo.length === 0 ? (
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-neutral-400">Nenhuma despesa manual neste período.</td></tr>
+              ) : [...despesasPeriodo].sort((a, b) => b.valor - a.valor).map((d) => (
                 <tr key={d.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
                   <td className="px-4 py-2.5 align-middle"><span className="flex items-center gap-1.5 font-semibold text-white"><Receipt size={13} className="text-neutral-500" /> {d.descricao}</span></td>
                   <td className="px-4 py-2.5 align-middle text-neutral-400">{d.categoria}</td>
-                  <td className="px-4 py-2.5 align-middle text-neutral-400">{d.centro}</td>
-                  <td className="px-4 py-2.5 align-middle text-neutral-400">{d.fornecedor}</td>
-                  <td className="px-4 py-2.5 align-middle text-neutral-400">{d.vencimento}</td>
-                  <td className="px-4 py-2.5 align-middle">{d.status}</td>
+                  <td className="px-4 py-2.5 align-middle text-neutral-400">{(d.centroCustoId && nomeCentro.get(d.centroCustoId)) ?? "—"}</td>
+                  <td className="px-4 py-2.5 align-middle text-neutral-400">{d.fornecedor || "—"}</td>
+                  <td className="px-4 py-2.5 align-middle text-neutral-400">{fmtDate(d.vencimento)}</td>
+                  <td className="px-4 py-2.5 align-middle"><StatusDespesaBadge status={d.status} /></td>
                   <td className="px-4 py-2.5 align-middle text-right font-mono font-semibold text-red-400">{fmtBRL(d.valor)}</td>
                 </tr>
               ))}
             </tbody>
-            {despesasOrdenadas.length > 0 && (
-              <tfoot>
-                <tr className="bg-neutral-900/80">
-                  <td colSpan={6} className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-[0.15em] text-neutral-400">Total do Período</td>
-                  <td className="px-4 py-2.5 text-right font-mono font-bold text-red-400">{fmtBRL(custosOperacionais)}</td>
-                </tr>
-              </tfoot>
-            )}
           </table>
         </div>
       </SectionCard>

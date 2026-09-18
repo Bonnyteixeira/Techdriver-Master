@@ -1,0 +1,143 @@
+{
+  "quando": "2026-09-08T15:06:02.303Z",
+  "config": {
+    "TENANTS": 5000,
+    "REGRAS_TENANT": 40,
+    "GORDO_REGRAS": 5000
+  },
+  "seed": {
+    "tenants": 5000,
+    "totalRegras": 204960,
+    "gordoRegras": 5000,
+    "segundos": 24
+  },
+  "rotas": {
+    "listGordo": {
+      "p50": 82,
+      "p95": 229,
+      "p99": 246,
+      "clienteP95": 724,
+      "amostras": 60,
+      "status": {
+        "200": 60
+      },
+      "ok": true
+    },
+    "findOne": {
+      "p50": 26,
+      "p95": 50,
+      "p99": 90,
+      "clienteP95": 166,
+      "amostras": 60,
+      "status": {
+        "200": 60
+      },
+      "ok": true
+    },
+    "post": {
+      "p50": 107,
+      "p95": 236,
+      "p99": 247,
+      "clienteP95": 276,
+      "amostras": 40,
+      "status": {
+        "201": 40
+      },
+      "ok": true
+    },
+    "patch": {
+      "p50": 171,
+      "p95": 242,
+      "p99": 248,
+      "clienteP95": 261,
+      "amostras": 40,
+      "status": {
+        "200": 40
+      },
+      "ok": true
+    },
+    "toggle": {
+      "p50": 135,
+      "p95": 238,
+      "p99": 248,
+      "clienteP95": 204,
+      "amostras": 20,
+      "status": {
+        "200": 20
+      },
+      "ok": true
+    },
+    "duplicate": {
+      "p50": 143,
+      "p95": 239,
+      "p99": 248,
+      "clienteP95": 205,
+      "amostras": 20,
+      "status": {
+        "201": 20
+      },
+      "ok": true
+    },
+    "del": {
+      "p50": 135,
+      "p95": 238,
+      "p99": 248,
+      "clienteP95": 173,
+      "amostras": 20,
+      "status": {
+        "200": 20
+      },
+      "ok": true
+    }
+  },
+  "explain": {
+    "list": "Sort  (cost=8220.39..8232.49 rows=4842 width=310) (actual time=6.555..7.077 rows=5040 loops=1)\n  Sort Key: created_at DESC\n  Sort Method: quicksort  Memory: 1890kB\n  Buffers: shared hit=272\n  ->  Bitmap Heap Scan on dynamic_fare_rules  (cost=93.82..7924.03 rows=4842 width=310) (actual time=0.394..2.332 rows=5040 loops=1)\n        Recheck Cond: (tenant_id = 'fbbe3231-8dd2-4778-94f8-11f4a3633f6e'::uuid)\n        Heap Blocks: exact=267\n        Buffers: shared hit=272\n        ->  Bitmap Index Scan on idx_dynamic_fare_rules_tenant_id  (cost=0.00..92.61 rows=4842 width=0) (actual time=0.322..0.323 rows=5107 loops=1)\n              Index Cond: (tenant_id = 'fbbe3231-8dd2-4778-94f8-11f4a3633f6e'::uuid)\n              Buffers: shared hit=5\nPlanning:\n  Buffers: shared hit=30\nPlanning Time: 0.648 ms\nExecution Time: 7.539 ms",
+    "list_execMs": 7.539,
+    "motor_calcularAcrescimo": "Bitmap Heap Scan on dynamic_fare_rules  (cost=64.50..6942.64 rows=3640 width=310) (actual time=0.275..2.335 rows=3750 loops=1)\n  Recheck Cond: ((tenant_id = 'fbbe3231-8dd2-4778-94f8-11f4a3633f6e'::uuid) AND (status = 'ATIVO'::dynamic_fare_rules_status_enum))\n  Filter: (aplicacao = ANY ('{TODAS,ESPECIFICAS}'::dynamic_fare_rules_aplicacao_enum[]))\n  Heap Blocks: exact=257\n  Buffers: shared hit=261\n  ->  Bitmap Index Scan on idx_dynamic_fare_rules_tenant_ativo  (cost=0.00..63.59 rows=3640 width=0) (actual time=0.215..0.216 rows=3817 loops=1)\n        Index Cond: (tenant_id = 'fbbe3231-8dd2-4778-94f8-11f4a3633f6e'::uuid)\n        Buffers: shared hit=4\nPlanning:\n  Buffers: shared hit=3\nPlanning Time: 0.202 ms\nExecution Time: 2.699 ms",
+    "motor_calcularAcrescimo_execMs": 2.699
+  },
+  "escalaNacional": {
+    "tenants": 5000,
+    "sweep": {
+      "10": {
+        "p95": 235,
+        "p99": 247,
+        "status": {
+          "200": 80
+        },
+        "deadlocksAcum": 0
+      },
+      "20": {
+        "p95": 248,
+        "p99": 433,
+        "status": {
+          "200": 80
+        },
+        "deadlocksAcum": 0
+      },
+      "50": {
+        "p95": 868,
+        "p99": 974,
+        "status": {
+          "200": 200
+        },
+        "deadlocksAcum": 0
+      },
+      "100": {
+        "p95": 949,
+        "p99": 990,
+        "status": {
+          "200": 400
+        },
+        "deadlocksAcum": 0
+      }
+    },
+    "deadlocksTotais": 0,
+    "degradacaoFator": 4.04,
+    "degradacaoReguaFator": 1.06,
+    "fatorLatenciaAcimaRegua": 3.83,
+    "linearidadeAcimaRegua": 0.77,
+    "reguaConc": 20
+  },
+  "performanceOk": true
+}

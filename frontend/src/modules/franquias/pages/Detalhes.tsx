@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Loader2, Save } from "lucide-react";
+import { ArrowLeft, Loader2, Save, Store } from "lucide-react";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -264,9 +264,14 @@ const DetalhesFranquia: React.FC = () => {
             <ArrowLeft size={16} /> Voltar
           </Button>
         </div>
-        <div className="space-y-2 text-center sm:text-left">
-          <p className="text-sm uppercase tracking-[0.24em] text-neutral-400">Detalhes da Franquia</p>
-          <h1 className="text-2xl font-bold">{franquia.name}</h1>
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: "#3C82FF1A", color: "#3C82FF", boxShadow: "0 0 16px #3C82FF33" }}>
+            <Store size={20} />
+          </span>
+          <div className="space-y-1 text-center sm:text-left">
+            <p className="text-sm uppercase tracking-[0.24em] text-neutral-400">Detalhes da Franquia</p>
+            <h1 className="text-2xl font-bold">{franquia.name}</h1>
+          </div>
         </div>
         <div className="flex flex-wrap gap-3">
           {franquia.status !== "ATIVO" && (
@@ -302,12 +307,14 @@ const DetalhesFranquia: React.FC = () => {
       )}
 
       <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
-        <Card className="border-neutral-800">
-          <CardHeader>
+        <Card className="relative overflow-hidden border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950" style={{ boxShadow: "0 16px 40px -28px #3C82FF55" }}>
+          <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: "linear-gradient(90deg, transparent, #3C82FF, transparent)" }} />
+          <span className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full opacity-15 blur-3xl" style={{ background: "#3C82FF" }} />
+          <CardHeader className="relative">
             <CardTitle>Visão Geral</CardTitle>
             <CardDescription>Dados cadastrais e identidade da operação.</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
+          <CardContent className="relative grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <p className="text-sm text-neutral-400">Status</p>
               <Badge variant={STATUS_VARIANT[franquia.status]}>{STATUS_LABEL[franquia.status]}</Badge>
@@ -328,11 +335,13 @@ const DetalhesFranquia: React.FC = () => {
           </CardContent>
         </Card>
 
-        <Card className="border-neutral-800 bg-neutral-950/50">
-          <CardHeader>
+        <Card className="relative overflow-hidden border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950" style={{ boxShadow: "0 16px 40px -28px #3C82FF55" }}>
+          <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: "linear-gradient(90deg, transparent, #3C82FF, transparent)" }} />
+          <span className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full opacity-[0.12] blur-3xl" style={{ background: "#3C82FF" }} />
+          <CardHeader className="relative">
             <CardTitle>Contato</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="relative space-y-4">
             <div className="space-y-1">
               <p className="text-xs uppercase tracking-[0.24em] text-neutral-400">Empresa</p>
               <p className="font-semibold">{franquia.document || "Documento não informado"}</p>

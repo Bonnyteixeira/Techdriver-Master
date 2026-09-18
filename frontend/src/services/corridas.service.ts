@@ -91,11 +91,38 @@ export interface CorridasStats {
   finalizadas: number;
   canceladas: number;
   receitaTotal: number;
+  // GATE IA & INSIGHTS v2 — agregações reais em SQL (sem cap de linhas), ver
+  // CorridasService.getStats no backend. Opcionais só porque outros
+  // consumidores mais antigos de /corridas/stats não os leem.
+  demandaPorHora?: { label: string; value: number }[];
+  demandaPorEndereco?: { label: string; value: number }[];
+  corridasPorDia?: { label: string; value: number }[];
+  tempoMedioAceiteMin?: number | null;
 }
 
 export async function estatisticasCorridas(tenantId?: string): Promise<CorridasStats> {
   const { data } = await api.get("/corridas/stats", { params: { tenantId } });
   return data.data as CorridasStats;
+}
+
+export async function motoristasRanking(tenantId?: string): Promise<{ nome: string; taxa: number }[]> {
+  const { data } = await api.get("/corridas/motoristas-ranking", { params: { tenantId } });
+  return data.data as { nome: string; taxa: number }[];
+}
+
+export interface TendenciaOperacional {
+  janelaDias: 30 | 90 | 180;
+  serie: { data: string; valor: number }[];
+  totalAtual: number;
+  totalAnterior: number;
+  variacaoVolumePct: number | null;
+  taxaCancelamentoAtual: number;
+  variacaoCancelamentoPP: number | null;
+}
+
+export async function tendenciaOperacional(tenantId: string | undefined, dias: 30 | 90 | 180): Promise<TendenciaOperacional> {
+  const { data } = await api.get("/corridas/tendencia", { params: { tenantId, dias } });
+  return data.data as TendenciaOperacional;
 }
 
 export async function cancelarCorrida(id: string, motivo: CancelamentoMotivo, descricao?: string): Promise<Corrida> {
@@ -121,6 +148,35 @@ export async function criarCorrida(payload: {
 export async function aceitarCorrida(id: string, motoristaId: string, veiculoId: string): Promise<Corrida> {
   const { data } = await api.patch(`/corridas/${id}/aceitar`, { motoristaId, veiculoId });
   return data.data as Corrida;
+}
+
+export interface EstimativaCorrida {
+  distanciaKm: number;
+  tempoMin: number;
+  categoria: { id: string; name: string; iconUrl: string | null } | null;
+  tarifaBase: number;
+  totalServicos: number;
+  taxasAdicionais: number;
+  acrescimoPercentual: number;
+  acrescimoFixo: number;
+  total: number;
+  descontoCupom: number;
+  cupomMensagem: string | null;
+}
+
+// Fonte ÚNICA de tarifa (PricingEngine). A Central de Atendimento consome isto —
+// nunca recalcula tarifa/adicional dinâmico no cliente (auditoria A-A1).
+export async function estimarCorrida(payload: {
+  tenantId: string;
+  origemLat: number;
+  origemLng: number;
+  destinoLat: number;
+  destinoLng: number;
+  categoriaId?: string;
+  serviceOptionIds?: string[];
+}): Promise<EstimativaCorrida> {
+  const { data } = await api.post("/corridas/estimar", payload);
+  return data.data as EstimativaCorrida;
 }
 
 // Linha do tempo real do ciclo operacional (backend/src/ride-events) —

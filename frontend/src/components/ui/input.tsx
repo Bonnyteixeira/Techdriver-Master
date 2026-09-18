@@ -14,11 +14,14 @@ const inputClasses = (icon?: React.ReactNode, error?: string, className?: string
   cn(
     'flex h-9 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1 text-sm text-white shadow-sm',
     'placeholder:text-neutral-500',
-    'focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent',
-    'disabled:cursor-not-allowed disabled:opacity-50',
+    'transition-[color,background-color,border-color,box-shadow] duration-150 ease-out',
+    'hover:border-neutral-600',
+    'focus:outline-none focus:border-blue-500 focus:bg-neutral-800/60 focus:ring-4 focus:ring-blue-500/20',
+    'focus:shadow-[0_0_16px_rgba(37,99,235,0.28)]',
+    'disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-neutral-700',
     'file:border-0 file:bg-transparent file:text-sm file:font-medium',
     icon && 'pl-9',
-    error && 'border-red-600 focus:ring-red-600',
+    error && 'border-red-600 focus:border-red-500 focus:ring-red-500/20 focus:shadow-[0_0_16px_rgba(220,38,38,0.28)]',
     className,
   );
 

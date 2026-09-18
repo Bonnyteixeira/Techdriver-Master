@@ -8,7 +8,7 @@ import { UrbanIntelligenceController } from './urban-intelligence.controller';
 import { WeatherService } from './weather.service';
 import { CitiesModule } from '../cities/cities.module';
 import { GeofencesModule } from '../geofences/geofences.module';
-import { CorridasModule } from '../corridas/corridas.module';
+import { HeatmapModule } from '../heatmap/heatmap.module';
 import { TrackingModule } from '../tracking/tracking.module';
 import { AiModule } from '../ai/ai.module';
 import { SettingsModule } from '../settings/settings.module';
@@ -19,7 +19,7 @@ import { EventsModule } from '../events/events.module';
     TypeOrmModule.forFeature([StrategicPoint, UrbanEvent, CriticalRoute]),
     CitiesModule,
     GeofencesModule,
-    CorridasModule,
+    HeatmapModule,
     TrackingModule,
     AiModule,
     SettingsModule,

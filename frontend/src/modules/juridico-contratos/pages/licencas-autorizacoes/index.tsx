@@ -9,7 +9,7 @@ import {
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
-import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatusVencimentoBadge, UploadArea, exportarCsv } from "../../components/shared";
+import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatusVencimentoBadge, UploadArea, exportarCsv, useJanelaVencimentoDias } from "../../components/shared";
 
 const TIPOS_LICENCA = ["Alvará de Funcionamento", "Licença Ambiental", "Licença Sanitária", "Corpo de Bombeiros", "Licença Municipal", "Outros"];
 const ESTADOS_BR = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
@@ -34,6 +34,7 @@ type Aba = "LICENCAS" | "AUTORIZACOES";
 
 const LicencasAutorizacoes: React.FC = () => {
   const rede = useRedeVisao();
+  const janela = useJanelaVencimentoDias(rede.tenantId);
   const [aba, setAba] = useState<Aba>("LICENCAS");
   const [licencas, setLicencas] = useState<Licenca[]>([]);
   const [autorizacoes, setAutorizacoes] = useState<Autorizacao[]>([]);
@@ -110,11 +111,11 @@ const LicencasAutorizacoes: React.FC = () => {
   const exportar = () => {
     if (aba === "LICENCAS") {
       const header = ["Nome", "Tipo", "Órgão Emissor", "Cidade/UF", "Validade", "Status"];
-      const rows = licencas.map((l) => [l.nome, l.tipo, l.orgaoEmissor, `${l.cidade}/${l.estado}`, fmtDate(l.dataValidade), calcularStatusVencimento(l.dataValidade)]);
+      const rows = licencas.map((l) => [l.nome, l.tipo, l.orgaoEmissor, `${l.cidade}/${l.estado}`, fmtDate(l.dataValidade), calcularStatusVencimento(l.dataValidade, janela)]);
       exportarCsv("licencas-juridico", header, rows);
     } else {
       const header = ["Nome", "Número", "Órgão Emissor", "Validade", "Status"];
-      const rows = autorizacoes.map((a) => [a.nome, a.numero ?? "—", a.orgaoEmissor, fmtDate(a.validade), calcularStatusVencimento(a.validade)]);
+      const rows = autorizacoes.map((a) => [a.nome, a.numero ?? "—", a.orgaoEmissor, fmtDate(a.validade), calcularStatusVencimento(a.validade, janela)]);
       exportarCsv("autorizacoes-juridico", header, rows);
     }
   };
@@ -161,7 +162,7 @@ const LicencasAutorizacoes: React.FC = () => {
                     <td className="px-4 py-2.5 align-middle text-neutral-400">{l.orgaoEmissor}</td>
                     <td className="px-4 py-2.5 align-middle text-neutral-400">{l.cidade}/{l.estado}</td>
                     <td className="px-4 py-2.5 align-middle text-neutral-400">{fmtDate(l.dataValidade)}</td>
-                    <td className="px-4 py-2.5 align-middle"><StatusVencimentoBadge status={calcularStatusVencimento(l.dataValidade)} /></td>
+                    <td className="px-4 py-2.5 align-middle"><StatusVencimentoBadge status={calcularStatusVencimento(l.dataValidade, janela)} /></td>
                     <td className="px-4 py-2.5 align-middle">
                       <div className="flex gap-1.5">
                         <button onClick={() => abrirEdicaoLicenca(l)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white"><Pencil size={14} /></button>
@@ -192,7 +193,7 @@ const LicencasAutorizacoes: React.FC = () => {
                     <td className="px-4 py-2.5 align-middle text-neutral-400">{a.numero ?? "—"}</td>
                     <td className="px-4 py-2.5 align-middle text-neutral-400">{a.orgaoEmissor}</td>
                     <td className="px-4 py-2.5 align-middle text-neutral-400">{fmtDate(a.validade)}</td>
-                    <td className="px-4 py-2.5 align-middle"><StatusVencimentoBadge status={calcularStatusVencimento(a.validade)} /></td>
+                    <td className="px-4 py-2.5 align-middle"><StatusVencimentoBadge status={calcularStatusVencimento(a.validade, janela)} /></td>
                     <td className="px-4 py-2.5 align-middle">
                       <div className="flex gap-1.5">
                         <button onClick={() => abrirEdicaoAutorizacao(a)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white"><Pencil size={14} /></button>

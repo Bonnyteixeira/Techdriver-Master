@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Upload, Eye, Download, Share2, Trash2, FileText } from "lucide-react";
+import { Upload, Eye, Download, Share2, Trash2, FileText, Files, Clock, CheckCircle2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { CategoriaSelect } from "../../../../components/ui/categoria-select";
 import {
@@ -9,7 +9,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDateTime } from "../../../../lib/utils";
-import { ContabPageHeader, ContabTopNav, StatusDocumentoBadge, lerArquivoComoDataUrl } from "../../components/shared";
+import { ContabPageHeader, ContabTopNav, StatTile, StatusDocumentoBadge, lerArquivoComoDataUrl } from "../../components/shared";
 
 interface FormUpload { nome: string; categoria: CategoriaDocumento; arquivo: File | null; }
 const FORM_VAZIO: FormUpload = { nome: "", categoria: "Outros", arquivo: null };
@@ -92,8 +92,11 @@ const Documentos: React.FC = () => {
 
   const tamanhoLegivel = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
+  const pendentes = documentos.filter((d) => d.status === "PENDENTE").length;
+  const processados = documentos.filter((d) => d.status === "ENVIADO" || d.status === "PROCESSADO").length;
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader
         title="Documentos Contábeis"
         subtitle="Biblioteca central de documentos da Matriz e das Franquias."
@@ -101,6 +104,13 @@ const Documentos: React.FC = () => {
       />
       <ContabTopNav />
       <RedeVisaoBar />
+
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<Files size={18} />} label="Total de Documentos" value={loading ? "—" : documentos.length} accent="#3C82FF" />
+        <StatTile icon={<Clock size={18} />} label="Pendentes" value={loading ? "—" : pendentes} accent="#F59E0B" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Enviados / Processados" value={loading ? "—" : processados} accent="#22C55E" />
+        <StatTile icon={<FileText size={18} />} label="Categorias" value={loading ? "—" : CATEGORIAS_DOCUMENTO.length} accent="#A855F7" />
+      </div>
 
       {mensagem && <div className="rounded-xl border border-blue-800/40 bg-blue-500/10 px-4 py-2.5 text-sm text-blue-200">{mensagem}</div>}
 

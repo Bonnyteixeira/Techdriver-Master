@@ -137,7 +137,15 @@ export default function RideTrackingScreen() {
 
   const convocados = corrida?.motoristasConvocados?.length ?? 0;
   const buscando = !corrida || corrida.status === 'SOLICITADA' || corrida.status === 'BUSCANDO_MOTORISTA';
-  const semMotoristaEncontrado = !!corrida && corrida.status === 'SOLICITADA' && corrida.motoristasConvocados != null && convocados === 0;
+  // Missão Enterprise Gold Final (achado M) — Regra Operacional
+  // `exigirAprovacaoOperacional`: enquanto pendente, iniciarDespacho() nunca
+  // roda o motor automático (ver CorridasService), então `motoristasConvocados`
+  // fica vazio pra sempre até um MANAGER/TENANT_ADMIN aprovar pelo Painel
+  // Master. Sem este estado dedicado, a tela mostraria "Nenhum motorista
+  // encontrado" indefinidamente — mentindo sobre o motivo real da espera.
+  const aguardandoAprovacaoOperacional = corrida?.aprovacaoOperacionalStatus === 'PENDENTE';
+  const semMotoristaEncontrado = !aguardandoAprovacaoOperacional
+    && !!corrida && corrida.status === 'SOLICITADA' && corrida.motoristasConvocados != null && convocados === 0;
 
   const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] });
   const opacity = pulse.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0.5, 0.15, 0] });
@@ -146,8 +154,12 @@ export default function RideTrackingScreen() {
     <ScreenBackground>
       <SafeAreaView style={s.container}>
         <View style={s.header}>
-          <Text style={s.title}>Procurando seu motorista</Text>
-          <Text style={s.subtitle}>Estamos localizando o melhor motorista para sua viagem.</Text>
+          <Text style={s.title}>{aguardandoAprovacaoOperacional ? 'Aguardando aprovação' : 'Procurando seu motorista'}</Text>
+          <Text style={s.subtitle}>
+            {aguardandoAprovacaoOperacional
+              ? 'Um dos serviços desta corrida precisa de aprovação da operação antes de buscarmos um motorista.'
+              : 'Estamos localizando o melhor motorista para sua viagem.'}
+          </Text>
         </View>
 
         <View style={s.radarWrap}>
@@ -168,10 +180,17 @@ export default function RideTrackingScreen() {
         <View style={s.stepsCard}>
           <Step label="Corrida criada" state="done" styles={s} />
           <Step label="Pagamento validado" state="done" styles={s} />
-          <Step label="Procurando motorista" state={buscando ? 'active' : 'done'} styles={s} />
+          <Step
+            label={aguardandoAprovacaoOperacional ? 'Aprovação operacional' : 'Procurando motorista'}
+            state={aguardandoAprovacaoOperacional ? 'active' : buscando ? 'active' : 'done'}
+            styles={s}
+          />
           <Step label="Aguardando aceite" state={convocados > 0 ? 'active' : 'pending'} styles={s} />
         </View>
 
+        {aguardandoAprovacaoOperacional && (
+          <Text style={s.warnText}>A busca por motorista só começa depois que a operação aprovar esta corrida. Você pode cancelar quando quiser.</Text>
+        )}
         {semMotoristaEncontrado && (
           <Text style={s.warnText}>Nenhum motorista encontrado por perto ainda. Continuamos tentando — você pode cancelar quando quiser.</Text>
         )}

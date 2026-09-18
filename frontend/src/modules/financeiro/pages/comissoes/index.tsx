@@ -72,12 +72,12 @@ const Comissoes: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile icon={<CalendarDays size={18} />} label="Comissão do Dia" value={loading ? "—" : fmtBRL(comDia)} accent="text-emerald-400" />
-        <StatTile icon={<CalendarRange size={18} />} label="Comissão da Semana" value={loading ? "—" : fmtBRL(comSemana)} accent="text-[#3C82FF]" />
-        <StatTile icon={<Calendar size={18} />} label="Comissão do Mês" value={loading ? "—" : fmtBRL(comMes)} accent="text-purple-400" />
+        <StatTile icon={<CalendarDays size={18} />} label="Comissão do Dia" value={loading ? "—" : fmtBRL(comDia)} accent="#00C896" />
+        <StatTile icon={<CalendarRange size={18} />} label="Comissão da Semana" value={loading ? "—" : fmtBRL(comSemana)} accent="#3C82FF" />
+        <StatTile icon={<Calendar size={18} />} label="Comissão do Mês" value={loading ? "—" : fmtBRL(comMes)} accent="#A855F7" />
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <div className="relative overflow-hidden rounded-xl border border-[#3C82FF]/25 bg-neutral-950 shadow-[0_16px_40px_-28px_#3C82FF55]">
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>

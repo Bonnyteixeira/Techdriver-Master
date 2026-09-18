@@ -14,6 +14,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EmailService } from '../email/email.service';
 import { CreateFranchiseOnboardingDto } from './dto/create-franchise-onboarding.dto';
 import { sanitizeProviderSecrets } from '../payment-providers/utils/sanitize-provider.util';
+import { ReferralsService } from '../referrals/referrals.service';
 
 // P6 (hardening) — achado da auditoria: o wizard de franquia (frontend,
 // `Cadastro.tsx` `ativarFranquia`) orquestrava ~6 chamadas HTTP sequenciais
@@ -39,6 +40,7 @@ export class MasterService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly auditLogsService: AuditLogsService,
     private readonly emailService: EmailService,
+    private readonly referralsService: ReferralsService,
   ) {}
 
   async onboardFranchise(dto: CreateFranchiseOnboardingDto, requesterId?: string): Promise<{
@@ -161,6 +163,19 @@ export class MasterService {
     void this.emailService
       .franquiaCriada(dto.admin.email, dto.admin.name, result.tenant.name, dto.admin.email, dto.admin.password, painelUrl)
       .catch((err: Error) => this.logger.warn(`Falha ao enviar e-mail de boas-vindas ao admin da franquia ${result.tenant.id}: ${err.message}`));
+
+    // Certificação Final de Evidências (Item 6) — achado real: este é o
+    // fluxo REAL de criação de franquia usado pelo wizard do Painel Master
+    // (Cadastro.tsx → onboardFranchise), diferente de TenantsService.create()
+    // (usado só por integrações diretas via API). O suporte a
+    // `codigoIndicacao` (Indique e Ganhe Franquia→Franquia) já existia em
+    // CreateTenantDto e era validado aqui via `tenant: CreateTenantDto`
+    // aninhado, mas nunca era de fato consumido — o wizard real nunca
+    // registrava a indicação. Mesmo espírito best-effort do e-mail acima:
+    // roda depois do commit, nunca desfaz a franquia já criada.
+    void this.referralsService.registrarIndicacaoFranquia(dto.tenant.codigoIndicacao, result.tenant.id).catch((err: Error) => {
+      this.logger.warn(`Falha ao registrar indicação de franquia (tenant ${result.tenant.id}): ${err.message}`);
+    });
 
     const { adminPassword: _adminPassword, ...publicResult } = result as any;
     // Certificação de produção (2ª passada — achado irmão de FIN-03): este

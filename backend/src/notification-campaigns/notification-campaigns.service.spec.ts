@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { NotificationCampaignsService } from './notification-campaigns.service';
 import { NotificationTemplate } from './entities/notification-template.entity';
 import { NotificationSegment } from './entities/notification-segment.entity';
@@ -23,7 +23,7 @@ const matriz = { sub: 'u3', role: Role.MASTER_ADMIN, tenantId: null };
 
 const mockTemplateRepo = { findOne: jest.fn(), delete: jest.fn() };
 const mockSegmentRepo = { findOne: jest.fn(), delete: jest.fn() };
-const mockCampaignRepo = { findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn() };
+const mockCampaignRepo = { findOne: jest.fn(), find: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn() };
 const mockMotoristaRepo = {};
 const mockPassageiroRepo = {};
 const mockTenantRepo = { findOne: jest.fn() };
@@ -55,8 +55,46 @@ describe('NotificationCampaignsService — isolamento multi-tenant (RN-QA-012)',
     service = module.get<NotificationCampaignsService>(NotificationCampaignsService);
     jest.clearAllMocks();
     mockCampaignRepo.update.mockResolvedValue({ affected: 1 });
+    mockCampaignRepo.find.mockResolvedValue([]);
     mockFcmService.sendToMultiple.mockResolvedValue({ successCount: 0, failureCount: 0 });
     mockNotificationsService.create.mockResolvedValue(undefined);
+  });
+
+  // AUDITORIA ENTERPRISE GOLD (achado real, reproduzido ao vivo: subi uma
+  // linha em EM_PROCESSAMENTO manualmente, reiniciei o contêiner do backend,
+  // a linha ficou presa pra sempre — sem esta correção, nenhum crash no meio
+  // do dispatch() de um envio imediato jamais se recupera sozinho).
+  describe('onModuleInit — reconciliação de campanhas travadas em EM_PROCESSAMENTO', () => {
+    beforeEach(() => {
+      jest.spyOn(service, 'resolverAudiencia').mockResolvedValue({ motoristas: [], passageiros: [] });
+    });
+
+    it('reprocessa campanhas encontradas travadas no boot', async () => {
+      const travada = { id: 'travada1', tenantId: 'tenant-A', titulo: 'Travada', destinatarioTipo: NotificationDestinatarioTipo.TODOS_USUARIOS, criterios: null, status: NotificationCampaignStatus.EM_PROCESSAMENTO };
+      mockCampaignRepo.find.mockResolvedValue([travada]);
+      await service.onModuleInit();
+      expect(mockCampaignRepo.find).toHaveBeenCalledWith({ where: { status: NotificationCampaignStatus.EM_PROCESSAMENTO } });
+      expect(mockFcmService.sendToMultiple).toHaveBeenCalled();
+      expect(mockCampaignRepo.update).toHaveBeenCalledWith('travada1', expect.objectContaining({ status: NotificationCampaignStatus.CONCLUIDA }));
+    });
+
+    it('não faz nada quando não há campanhas travadas', async () => {
+      mockCampaignRepo.find.mockResolvedValue([]);
+      await service.onModuleInit();
+      expect(mockFcmService.sendToMultiple).not.toHaveBeenCalled();
+    });
+
+    it('uma falha ao reprocessar uma campanha não impede o reprocessamento das demais', async () => {
+      // findOne não é chamado neste caminho (dispatchAgendada->dispatch usa
+      // só o objeto já carregado por find()) — não mockar aqui de propósito,
+      // pra não deixar valores "once" não consumidos vazarem pro próximo teste.
+      const a = { id: 'a', tenantId: 't1', titulo: 'A', destinatarioTipo: NotificationDestinatarioTipo.TODOS_USUARIOS, criterios: null, status: NotificationCampaignStatus.EM_PROCESSAMENTO };
+      const b = { id: 'b', tenantId: 't2', titulo: 'B', destinatarioTipo: NotificationDestinatarioTipo.TODOS_USUARIOS, criterios: null, status: NotificationCampaignStatus.EM_PROCESSAMENTO };
+      mockCampaignRepo.find.mockResolvedValue([a, b]);
+      mockFcmService.sendToMultiple.mockRejectedValueOnce(new Error('falha simulada')).mockResolvedValueOnce({ successCount: 0, failureCount: 0 });
+      await expect(service.onModuleInit()).resolves.not.toThrow();
+      expect(mockFcmService.sendToMultiple).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('removeTemplate nega remoção de modelo de outro tenant', async () => {
@@ -80,6 +118,42 @@ describe('NotificationCampaignsService — isolamento multi-tenant (RN-QA-012)',
     await expect(service.cancelarCampaign('camp1', franquiaB)).rejects.toThrow(ForbiddenException);
     expect(mockCampaignRepo.update).not.toHaveBeenCalled();
   });
+
+  // AUDITORIA ENTERPRISE (achado real, execução ao vivo contra a API):
+  // cancelarCampaign não checava o status atual — uma campanha CONCLUIDA
+  // (já entregue de verdade aos destinatários) podia ser "cancelada" só
+  // trocando o status no banco, sem nenhum efeito no envio já ocorrido.
+  // Confirmado: POST .../cancelar numa CONCLUIDA respondia 201 e virava
+  // CANCELADA. Corrigido: só AGENDADA pode ser cancelada.
+  it.each([NotificationCampaignStatus.CONCLUIDA, NotificationCampaignStatus.CANCELADA, NotificationCampaignStatus.EM_PROCESSAMENTO])(
+    'cancelarCampaign rejeita campanha com status %s (só AGENDADA pode ser cancelada)',
+    async (status) => {
+      mockCampaignRepo.findOne.mockResolvedValue({ id: 'camp1', tenantId: 'tenant-A', status });
+      await expect(service.cancelarCampaign('camp1', franquiaA)).rejects.toThrow(BadRequestException);
+      expect(mockCampaignRepo.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('cancelarCampaign permite quando o status é AGENDADA', async () => {
+    mockCampaignRepo.findOne.mockResolvedValue({ id: 'camp1', tenantId: 'tenant-A', status: NotificationCampaignStatus.AGENDADA });
+    await expect(service.cancelarCampaign('camp1', franquiaA)).resolves.not.toThrow();
+    expect(mockCampaignRepo.update).toHaveBeenCalledWith('camp1', { status: NotificationCampaignStatus.CANCELADA });
+  });
+
+  // AUDITORIA ENTERPRISE (achado real): reenviarCampaign não checava o
+  // status original — era possível reenviar uma campanha AGENDADA (nunca
+  // chegou a sair) ou CANCELADA (cancelada de propósito), disparando um
+  // envio real que nunca deveria ter acontecido. O frontend só mostra o
+  // botão "Reenviar" para CONCLUIDA — a API aceitava as três igualmente.
+  it.each([NotificationCampaignStatus.AGENDADA, NotificationCampaignStatus.CANCELADA, NotificationCampaignStatus.EM_PROCESSAMENTO])(
+    'reenviarCampaign rejeita campanha com status %s (só CONCLUIDA pode ser reenviada)',
+    async (status) => {
+      mockCampaignRepo.findOne.mockResolvedValue({ id: 'camp1', tenantId: 'tenant-A', status, destinatarioTipo: NotificationDestinatarioTipo.TODOS_USUARIOS, criterios: null });
+      await expect(service.reenviarCampaign('camp1', franquiaA)).rejects.toThrow(BadRequestException);
+      expect(mockFcmService.sendToMultiple).not.toHaveBeenCalled();
+      expect(mockCampaignRepo.save).not.toHaveBeenCalled();
+    },
+  );
 
   it('updateCampaign nega edição de campanha de outro tenant', async () => {
     mockCampaignRepo.findOne.mockResolvedValue({ id: 'camp1', tenantId: 'tenant-A', status: NotificationCampaignStatus.AGENDADA });

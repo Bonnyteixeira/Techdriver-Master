@@ -65,12 +65,12 @@ const ComissoesPage: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile icon={<DollarSign size={18} />} label="Comissões Geradas" value={loading ? "—" : fmtBRL(geradas)} accent="text-[#3C82FF]" />
-        <StatTile icon={<CheckCircle2 size={18} />} label="Comissões Pagas" value={loading ? "—" : fmtBRL(pagas)} accent="text-emerald-400" />
-        <StatTile icon={<DollarSign size={18} />} label="Comissões Pendentes" value={loading ? "—" : fmtBRL(pendentes)} accent="text-amber-400" />
+        <StatTile icon={<DollarSign size={18} />} label="Comissões Geradas" value={loading ? "—" : fmtBRL(geradas)} accent="#3C82FF" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Comissões Pagas" value={loading ? "—" : fmtBRL(pagas)} accent="#34D399" />
+        <StatTile icon={<DollarSign size={18} />} label="Comissões Pendentes" value={loading ? "—" : fmtBRL(pendentes)} accent="#FBBF24" />
       </div>
 
-      <SectionCard title="Comissões" description={`${comissoes.length} registro(s) cadastrado(s).`} helpKey="marketplace.comissoes">
+      <SectionCard title="Comissões" description={`${comissoes.length} registro(s) cadastrado(s).`} helpKey="marketplace.comissoes" accent="#F59E0B">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

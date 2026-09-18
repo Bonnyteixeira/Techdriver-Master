@@ -72,6 +72,33 @@ class DocumentoDto {
   arquivoNome?: string;
 }
 
+// Auditoria Central de Comunicação (2026-09) — achado MÉDIO: o decorator
+// sempre lia `arquivoNome`, hardcoded — em CreateComunicadoDto.anexoUrl o
+// campo real é `anexoNome`, então o bloqueio de extensão nunca rodava de
+// fato (silenciosamente). `fileNameField` parametriza isso; default
+// preserva o comportamento de todo chamador existente (11 DTOs).
+class DtoComNomeDeArquivoCustomizado {
+  @IsSafeFileBase64({ fileNameField: 'anexoNome' })
+  anexoUrl?: string;
+
+  anexoNome?: string;
+}
+
+describe('IsSafeFileBase64 — fileNameField customizável (achado MÉDIO)', () => {
+  it('lê o nome do arquivo do campo indicado em fileNameField, não do hardcoded "arquivoNome"', async () => {
+    const dto = Object.assign(new DtoComNomeDeArquivoCustomizado(), { anexoUrl: PDF_B64, anexoNome: 'virus.exe' });
+    const errors = await validate(dto);
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors[0].constraints?.isSafeFileBase64).toMatch(/não permitida/i);
+  });
+
+  it('sem fileNameField (default "arquivoNome"), um campo chamado diferente nunca é lido — só magic bytes/antivírus valem', async () => {
+    const dto = Object.assign(new DocumentoDto(), { arquivoBase64: PDF_B64 }); // sem arquivoNome
+    const errors = await validate(dto);
+    expect(errors).toHaveLength(0); // extensão nunca é checada (undefined), mas o PDF em si é válido
+  });
+});
+
 describe('IsSafeFileBase64 decorator — integração com antivírus (pendência P4)', () => {
   let scanBufferSpy: jest.SpiedFunction<typeof clamavClient.scanBuffer>;
 

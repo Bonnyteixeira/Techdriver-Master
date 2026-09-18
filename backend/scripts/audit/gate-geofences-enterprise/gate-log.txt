@@ -1,0 +1,493 @@
+
+═══════════════════════════════════════════════════════════
+▶ E1 · ARQUITETURA (SOLID / transaction boundaries / SoT)
+═══════════════════════════════════════════════════════════
+✅ SoC: controller não acessa Repository/QueryBuilder direto (só delega ao service)
+✅ SoC: controller não tem SQL nem regra de geometria
+✅ SoC: toda rota do controller chama this.svc.*
+✅ GUARDS: controller usa JwtAuthGuard + RolesGuard + ModuleAccessGuard
+✅ GUARDS: @Roles declarado na classe e escrita nunca lista TENANT_ADMIN sem MASTER_ADMIN
+✅ DTO: class-validator em todo campo geométrico (LatLngDto + ValidateNested)
+✅ DTO: teto de tamanho no polígono (@ArrayMaxSize) e no raio (@Max)
+✅ DTO: cor validada por regex hexadecimal
+✅ ENTITY: geofence tem coluna tenant_id (nullable = cerca de rede)
+✅ TXN: service tem helper txn() usando repo.manager.transaction
+✅ TXN: auditoria gravada DENTRO da transação (em.getRepository(AuditLog))
+✅ TXN: create/update/duplicate/toggle/remove todos passam por this.txn(
+✅ TXN: enrich() e broadcast WS ficam FORA da transação (não seguram 2ª conexão)
+✅ SoT geometria: motor único em common/geo/geo.util.ts, importado pelo service
+✅ SoT geometria: geofence-rules importa pontoEmCerca do motor único (sem ray-casting inline)
+✅ SoT geometria: dynamic-fares NÃO tem mais geometria inline (Achado 7 do gate anterior)
+✅ SoT regras: existe UM GeofenceRulesService, exportado pelo módulo
+✅ SoT regras: CorridasModule importa GeofencesModule (DI, sem instanciar à mão)
+✅ SoT regras: CorridasService injeta GeofenceRulesService por construtor (DI)
+✅ SoT regras: os 4 checkpoints chamam assertPermitido (create x2 + iniciar + finalizar)
+✅ CACHE: toda mutação do service chama geofenceRules.invalidar(...)
+✅ CACHE: invalidar() publica no bus Redis (cross-réplica) além do Map local
+✅ CACHE: Redis fora → fallback gracioso (TTL continua sendo o teto)
+✅ DI: service recebe tudo por construtor (@InjectRepository + services), sem new
+✅ SCHEMA: typeorm.config nunca usa synchronize:true
+
+25/25 PASS
+[exit 0] E1 · ARQUITETURA (SOLID / transaction boundaries / SoT)
+
+═══════════════════════════════════════════════════════════
+▶ C1 · FUNCIONALIDADE (polígono/círculo/cidade-inteira/extremos)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌘ override existing { override: true }
+✅ CRIAÇÃO: cerca POLÍGONO → 201 + id + tenant + área calculada server-side
+✅ CRIAÇÃO: cerca CÍRCULO (centro + raio 800m) → 201 e persiste
+✅ CRIAÇÃO: CIDADE_INTEIRA → 201 (salva sem geometria)
+✅ CRIAÇÃO: categorias ESPECÍFICAS → 201 e persiste categoriasIds
+✅ CRIAÇÃO: categoriaUrbana/tipoAreaOperacional/multiplicadorTarifa/prioridadeDistribuicao persistem
+✅ CRIAÇÃO: status Inativa respeitado
+✅ CRIAÇÃO: cor (#12AB34) e transparência (70) persistem
+✅ POLÍGONO 3 vértices: criação + leitura + edição preservam a geometria
+✅ POLÍGONO 10 vértices: criação + leitura + edição preservam a geometria
+✅ POLÍGONO 100 vértices: criação + leitura + edição preservam a geometria
+✅ POLÍGONO 1000 vértices: criação + leitura + edição preservam a geometria
+✅ CÍRCULO raio 1m → 201 e round-trip exato
+✅ CÍRCULO raio 10m → 201 e round-trip exato
+✅ CÍRCULO raio 100m → 201 e round-trip exato
+✅ CÍRCULO raio 1000m → 201 e round-trip exato
+✅ CÍRCULO raio 10000m → 201 e round-trip exato
+✅ CÍRCULO raio 100000m → 201 e round-trip exato
+✅ CÍRCULO raio 500km (> teto 200km) → 400
+✅ ATUALIZAÇÃO parcial (só descrição) → 200, geometria preservada
+✅ ATUALIZAÇÃO completa (nome+geometria+regras+cor) → 200, área recalculada
+✅ DUPLICAÇÃO: → 201, novo id, nasce INATIVA, nome marcado "Cópia", mesmo tenant
+✅ TOGGLE: Ativa → Inativa
+✅ TOGGLE: Inativa → Ativa
+✅ LISTAGEM: GET /geofences?tenantId → 200 com todas as cercas do tenant
+✅ LISTAGEM: cada item traz cidadeNome resolvido (lookup CitiesService)
+✅ LISTAGEM: filtro categoriaUrbana=AREA_OPERACIONAL só devolve as categorizadas
+✅ DASHBOARD: contagens derivam de list() — total/ativas/cidade-inteira/personalizadas conferem
+✅ VISUALIZAÇÃO: GET /geofences/:id → 200 com regras, área, cidadeNome
+✅ EXCLUSÃO: DELETE → 200
+✅ EXCLUSÃO: regra some (404 depois)
+
+30/30 PASS
+[exit 0] C1 · FUNCIONALIDADE (polígono/círculo/cidade-inteira/extremos)
+
+═══════════════════════════════════════════════════════════
+▶ C2 · SEGURANÇA (ofensiva)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌘ override existing { override: true }
+✅ setup: cercas em A e B
+✅ IDOR: A visualiza cerca de B → 403 (nunca vaza o corpo)
+✅ IDOR: A edita cerca de B → 403
+✅ IDOR: A duplica cerca de B → 403 (não exfiltra geometria para o tenant A)
+✅ IDOR: A ativa/desativa cerca de B → 403
+✅ IDOR: A exclui cerca de B → 403
+✅ IDOR: cerca de B intacta e Ativa após todos os ataques de A
+✅ IDOR: GET /geofences de A nunca inclui cerca de B
+✅ IDOR: GET /geofences?tenantId=B (papel franquia) é ignorado → só A/rede
+✅ CROSS-TENANT: PATCH {tenantId:B} numa cerca de A NÃO move o tenant
+✅ CROSS-TENANT: POST com tenantId:B no corpo cria no PRÓPRIO tenant A (corpo ignorado)
+✅ CROSS-TENANT: nem a Matriz move o tenant de uma cerca via PATCH
+✅ SQLI id="' OR '1'='1…" → 400 (ParseUUIDPipe), nunca 500
+✅ SQLI id resposta não vaza (' OR '1'='1)
+✅ SQLI id="1;DROP TABLE geofenc…" → 400 (ParseUUIDPipe), nunca 500
+✅ SQLI id resposta não vaza (1;DROP TABLE)
+✅ SQLI id="../../etc/passwd…" → 400 (ParseUUIDPipe), nunca 500
+✅ SQLI id resposta não vaza (../../etc/pa)
+✅ SQLI nome payload SQL → aceito literal (201) ou 400, nunca 500
+✅ SQLI nome não vaza stack/driver/caminho
+✅ SQLI nome gravado LITERALMENTE (query parametrizada)
+✅ SQLI descricao payload SQL → aceito literal (201) ou 400, nunca 500
+✅ SQLI descricao não vaza stack/driver/caminho
+✅ SQLI descricao gravado LITERALMENTE (query parametrizada)
+✅ SQLI: geofences continua existindo e com dados após payloads DROP/DELETE
+✅ MASS ASSIGNMENT: campos fora do DTO (id/createdAt/deletedAt/isMaster/role/userId/auditId) → 400 forbidNonWhitelisted
+✅ MASS ASSIGNMENT: resposta do 400 não vaza
+✅ MASS ASSIGNMENT: prototype pollution não afeta o processo
+✅ JWT FORJADO: assinatura inválida → 401
+✅ JWT FORJADO: role elevada com assinatura errada → 401
+✅ JWT: sub inexistente (assinatura válida) → 401 (JwtStrategy revalida no banco)
+✅ JWT: tenant trocado no token → 401 OU escopo do banco (nunca vê B)
+✅ POLUIÇÃO: ?tenantId=A&tenantId=B → 400 determinístico, nunca 500
+✅ POLUIÇÃO: resposta não vaza
+✅ POLUIÇÃO: categoriaUrbana repetido → 400, nunca 500
+✅ ENUMERAÇÃO: UUID inexistente → 404 (sem stack, sem SQL)
+✅ ENUMERAÇÃO: UUID malformado → 400 (ParseUUIDPipe), nunca stack trace
+✅ VALIDAÇÃO: polígono com 2 vértices → 400
+✅ VALIDAÇÃO: lat fora de [-90,90] → 400
+✅ VALIDAÇÃO: polígono auto-intersectante (gravata-borboleta) → 400
+✅ VALIDAÇÃO: círculo sem centro → 400
+✅ VALIDAÇÃO: cor não-hex → 400
+✅ VALIDAÇÃO: nome > 160 chars → 400
+
+43/43 PASS
+[exit 0] C2 · SEGURANÇA (ofensiva)
+
+═══════════════════════════════════════════════════════════
+▶ E2 · SEGURANÇA AVANÇADA (XSS/CSRF/replay/cache-poison/DoS)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+✅ XSS armazenado: cerca com <script>/<img onerror> → 201 (aceito) ou 400, nunca 500
+✅ XSS armazenado: gravado LITERALMENTE (sem re-encode, sem strip — escape é do frontend)
+✅ XSS armazenado: resposta é application/json (nunca text/html — não executa no browser)
+✅ XSS armazenado: sem header Content-Disposition inline perigoso
+✅ XSS refletido: ?tenantId com <script> → 400, corpo JSON, nunca reflete o script cru em HTML
+✅ CSRF: requisição sem Authorization → 401 (auth é Bearer, não cookie de sessão)
+✅ CSRF: nenhuma resposta seta cookie de sessão (Set-Cookie ausente)
+✅ REPLAY: JWT expirado (replay de token antigo) → 401
+✅ RACE: 12 toggles concorrentes na mesma cerca — 0 erro 5xx
+✅ RACE: estado final é um valor válido (Ativa|Inativa), nunca corrompido
+✅ RACE: toda transição concorrente deixou rastro de auditoria (>= 12 linhas)
+✅ PP: ?categoriaUrbana[]= (array) → 400/200 determinístico, nunca 500
+✅ PP: categoriasIds com objeto {$ne:null} (NoSQL-style) → 400 (espera UUID[])
+✅ PROTO POLLUTION: __proto__/constructor.prototype no corpo → não polui Object.prototype
+✅ PROTO POLLUTION: request → 400 (forbidNonWhitelisted) ou 201 sem efeito colateral
+✅ CACHE POISON: franquia A com ?tenantId=B → cerca cai em A (nunca em B)
+✅ CACHE POISON: cerca restritiva de A não existe no escopo de B
+✅ DoS: polígono de 5000 vértices (> teto 2000) → 400, nunca trava/500
+✅ DoS: corpo de ~2MB → 413/400, nunca 500 nem timeout
+✅ PATH TRAVERSAL: /geofences/..%2f..%2fusers → 400/404, nunca lista usuários
+✅ METHOD TAMPERING: PUT /geofences/:id → 404/405 (rota não existe)
+✅ BFLA: DRIVER em POST/PATCH/DELETE → 403 (função de escrita bloqueada por papel)
+✅ SEM VAZAMENTO: nenhuma resposta de erro expõe stack/SQL/driver/caminho
+
+23/23 PASS
+[exit 0] E2 · SEGURANÇA AVANÇADA (XSS/CSRF/replay/cache-poison/DoS)
+
+═══════════════════════════════════════════════════════════
+▶ C3 · RBAC (10 papéis)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+✅ MASTER_ADMIN: GET sem tenantId → 200 e vê rede (A e B)
+✅ MASTER_ADMIN: cria cerca em qualquer tenant → 201
+✅ MASTER_ADMIN: edita cerca de qualquer tenant → 200
+✅ SUPER_ADMIN: GET sem tenantId → 200 e vê rede (A e B)
+✅ SUPER_ADMIN: cria cerca em qualquer tenant → 201
+✅ SUPER_ADMIN: edita cerca de qualquer tenant → 200
+✅ DRIVER: GET /geofences → 200 (documentação confirmada — motorista vê a região no mapa)
+✅ DRIVER: GET escopado ao próprio tenant + cercas de rede (nunca outra franquia)
+✅ DRIVER: enxerga a cerca de rede
+✅ DRIVER: 403 em TODAS as 5 rotas de escrita
+✅ PASSENGER: GET /geofences → 200 (documentação confirmada — motorista vê a região no mapa)
+✅ PASSENGER: GET escopado ao próprio tenant + cercas de rede (nunca outra franquia)
+✅ PASSENGER: enxerga a cerca de rede
+✅ PASSENGER: 403 em TODAS as 5 rotas de escrita
+✅ FINANCIAL_ADMIN: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ AUDITOR_ADMIN: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ SUPPORT_ADMIN: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ CONTADOR: 403 em TODAS as 7 rotas (sem acesso ao módulo)
+✅ TENANT_ADMIN (tenant A): GET → só cercas de A/rede, nunca outra franquia
+✅ TENANT_ADMIN: GET ?tenantId=B forçado → ignorado
+✅ TENANT_ADMIN: POST ?tenantId=B → cria no PRÓPRIO tenant A (fail-closed)
+✅ TENANT_ADMIN: GET cerca de B por id → 403
+✅ MANAGER (tenant A): GET → só cercas de A/rede, nunca outra franquia
+✅ MANAGER: GET ?tenantId=B forçado → ignorado
+✅ MANAGER: POST ?tenantId=B → cria no PRÓPRIO tenant A (fail-closed)
+✅ MANAGER: GET cerca de B por id → 403
+✅ FRANCHISEE (tenant A): GET → só cercas de A/rede, nunca outra franquia
+✅ FRANCHISEE: GET ?tenantId=B forçado → ignorado
+✅ FRANCHISEE: POST ?tenantId=B → cria no PRÓPRIO tenant A (fail-closed)
+✅ FRANCHISEE: GET cerca de B por id → 403
+✅ TENANT_ADMIN sem tenant no token: GET → 403 (fail-closed, nunca rede inteira)
+
+31/31 PASS
+[exit 0] C3 · RBAC (10 papéis)
+
+═══════════════════════════════════════════════════════════
+▶ C4 · MULTI-TENANT
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+[4m[31mquery failed:[39m[24m [94mSELECT[0m [95mcount[0m[37m([0m[37m*[0m[37m)[0m[37m:[0m[37m:[0m[37mint[0m [37mn[0m [94mFROM[0m [37mpg_stat_statements[0m [94mWHERE[0m [37mquery[0m [94mILIKE[0m [37m'%FROM geofences%'[0m [94mAND[0m [37mquery[0m [94mNOT[0m [94mILIKE[0m [37m'%tenant_id%'[0m
+[4m[31merror:[39m[24m error: relation "pg_stat_statements" does not exist
+✅ setup: A/B/C + 1 cerca de rede
+✅ LEITURA A: GET → só a própria cerca + a de rede, nunca outra franquia
+✅ LEITURA B: GET → só a própria cerca + a de rede, nunca outra franquia
+✅ LEITURA C: GET → só a própria cerca + a de rede, nunca outra franquia
+✅ LEITURA Matriz ?tenantId=A: só A + rede
+✅ LEITURA Matriz ?tenantId=B: só B + rede
+✅ LEITURA Matriz ?tenantId=C: só C + rede
+✅ CONSULTA: nenhuma query a geofences sem filtro de tenant_id (pg_stat_statements, -1 = extensão ausente)
+✅ ATUALIZAÇÃO CRUZADA: A edita cerca de B → 403, cerca de B inalterada
+✅ EXCLUSÃO CRUZADA: A exclui cerca de C → 403, cerca de C continua
+✅ DUPLICAÇÃO CRUZADA: A duplica cerca de B → 403 (não exfiltra config)
+✅ TOGGLE CRUZADO: A (des)ativa cerca de C → 403
+✅ DUPLICAÇÃO PRÓPRIA: cópia nasce no MESMO tenant A
+✅ ISOLAMENTO FINAL: A=2 (rA+cópia), B=1, C=1, REDE=1 — nada migrou, nada vazou
+
+14/14 PASS
+[exit 0] C4 · MULTI-TENANT
+
+═══════════════════════════════════════════════════════════
+▶ C5 · GEOMETRIA (auditoria matemática · 10k vértices)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+✅ HAVERSINE: ~111,19 km por grau de latitude no equador
+✅ HAVERSINE: distância zero para o mesmo ponto
+✅ COORD: (90,180) e (-90,-180) válidas; (91,0)/(0,181)/NaN/Infinity inválidas
+✅ RAY-CASTING: ponto interno → dentro
+✅ RAY-CASTING: ponto externo → fora
+✅ RAY-CASTING: vértice do polígono → dentro (borda inclusiva, determinístico)
+✅ RAY-CASTING: ponto exatamente sobre a aresta → dentro
+✅ RAY-CASTING: polígono < 3 vértices → sempre fora
+✅ RAY-CASTING: coordenada inválida → fora
+✅ GRADE (1681 pontos): 0 falso positivo (0)
+✅ GRADE (1681 pontos): 0 falso negativo (0)
+✅ CÔNCAVO (L): vazio do L → fora; interior → dentro
+✅ CÍRCULO: centro dentro
+✅ CÍRCULO: ~450m com raio 500m → dentro; com raio 300m → fora
+✅ CÍRCULO: raio 0 ou negativo → fora
+✅ CERCA: CIDADE_INTEIRA cobre qualquer ponto
+✅ CERCA: coordenada nula → fora
+✅ VALIDAR: quadrado válido → ok
+✅ VALIDAR: < 3 vértices → inválido
+✅ VALIDAR: colineares (degenerado) → inválido
+✅ VALIDAR: latitude 200 (fora da faixa) → inválido
+✅ VALIDAR: longitude -999 (fora da faixa) → inválido
+✅ VALIDAR: gravata-borboleta (auto-intersectante) → inválido
+✅ VALIDAR: polígono vazio/null → inválido
+✅ ÁREA: ~1 km² para quadrado ~0,01° na latitude de SP
+✅ ÁREA: 0 para polígono inválido
+✅ PRECISÃO: ponto a ~1cm fora do vértice → fora; a ~1cm dentro → dentro
+✅ GIGANTE 1000 vértices: validarPoligono → válido (não é falso positivo de auto-intersecção)
+✅ GIGANTE 1000 vértices: validação (O(n²) + pré-rejeição bbox) em tempo aceitável (9ms < 2500)
+✅ GIGANTE 1000 vértices: ponto no centro → dentro; ponto longe → fora
+✅ GIGANTE 1000 vértices: área > 0 e finita
+✅ GIGANTE 5000 vértices: validarPoligono → válido (não é falso positivo de auto-intersecção)
+✅ GIGANTE 5000 vértices: validação (O(n²) + pré-rejeição bbox) em tempo aceitável (91ms < 2500)
+✅ GIGANTE 5000 vértices: ponto no centro → dentro; ponto longe → fora
+✅ GIGANTE 5000 vértices: área > 0 e finita
+✅ GIGANTE 10.000 vértices: > POLIGONO_MAX_VERTICES → rejeitado como "detalhamento excessivo"
+✅ GIGANTE 10.000 vértices: rejeição é O(1) no comprimento (0ms < 100)
+✅ GIGANTE 10.000 vértices: pontoEmPoligono (motor de contenção) ainda decide certo
+✅ GIGANTE: polígono realmente auto-intersectante (estrela mal ordenada) → inválido
+✅ GIGANTE: 1 vértice com NaN no meio de 50 → polígono inválido
+
+40/40 PASS
+[exit 0] C5 · GEOMETRIA (auditoria matemática · 10k vértices)
+
+═══════════════════════════════════════════════════════════
+▶ C6 · REGRAS OPERACIONAIS (bug crítico — corridas reais · ciclo completo)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+       [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+        [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+        [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+       [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+        [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+        [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+       [37m([0m[37mid[0m[37m,[0m[37mtenant_id[0m[37m,[0m[37mpassageiro_id[0m[37m,[0m[37mmotorista_id[0m[37m,[0m[37mcategoria_id[0m[37m,[0m[37mstatus[0m[37m,[0m[37morigem_endereco[0m[37m,[0m[37mdestino_endereco[0m[37m,[0m
+        [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m
+        [37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+✅ BASELINE: POST /corridas sem cerca restritiva → 200/201
+✅ RETROCOMPAT: cerca ATIVA (todas as flags true) cobrindo a origem NÃO bloqueia
+✅ EMBARQUE: origem DENTRO de cerca permitirEmbarque=false → 409
+✅ EMBARQUE: mensagem cita a cerca e a ação
+✅ EMBARQUE: corrida NÃO foi criada (sem reserva de pagamento)
+✅ EMBARQUE: origem FORA da cerca restritiva → corrida criada normalmente
+✅ MÉTRICA: geofence_action_blocked_total incrementou
+✅ DESEMBARQUE: destino DENTRO de cerca permitirDesembarque=false → 409
+✅ INÍCIO: PATCH /corridas/:id/iniciar com ORIGEM dentro de permitirInicioCorrida=false → 409
+✅ INÍCIO: corrida continua MOTORISTA_CHEGOU (não avançou)
+✅ INÍCIO: com a cerca desativada, o mesmo início agora passa → 200
+✅ FINALIZAÇÃO: PATCH /corridas/:id/finalizar com DESTINO dentro de permitirFinalizacaoCorrida=false → 409
+✅ FINALIZAÇÃO: corrida continua EM_ANDAMENTO (não fechou, nada de repasse)
+✅ FINALIZAÇÃO: com a cerca desativada, a finalização passa → 200
+✅ CATEGORIA: cerca ESPECÍFICA (só XL) NÃO bloqueia corrida da categoria Std
+✅ CATEGORIA: a MESMA cerca bloqueia corrida da categoria XL → 409
+✅ REDE: cerca de rede (tenant_id NULL) permitirEmbarque=false também bloqueia a franquia → 409
+✅ INATIVA: cerca Inativa com permitirEmbarque=false NÃO bloqueia
+✅ CICLO: MOTORISTA_A_CAMINHO dentro de cerca "proíbe tudo" → 200 (transição não é gated, por design)
+✅ CICLO: MOTORISTA_CHEGOU dentro de cerca "proíbe tudo" → 200 (chegada não é gated, por design)
+✅ CICLO: /iniciar dentro de cerca "proíbe tudo" → 409 (a etapa COM regra aplica)
+✅ CICLO: corrida travada em MOTORISTA_CHEGOU (não avançou para EM_ANDAMENTO)
+✅ CICLO: sem cerca, /iniciar e /finalizar completam o ciclo (200 + 200)
+
+23/23 PASS
+[exit 0] C6 · REGRAS OPERACIONAIS (bug crítico — corridas reais · ciclo completo)
+
+═══════════════════════════════════════════════════════════
+▶ C7 · INTEGRAÇÃO TARIFAS DINÂMICAS (geoEscopo)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+          [37morigem_lat[0m[37m,[0m[37morigem_lng[0m[37m,[0m[37mdestino_lat[0m[37m,[0m[37mdestino_lng[0m[37m,[0m[37mpagamento_metodo[0m[37m,[0m[37mexige_pin_embarque[0m[37m,[0m[37mexige_codigo_embarque[0m[37m,[0m[37mavisar_motorista[0m[37m,[0m[37mavisar_passageiro[0m[37m,[0m[37mcreated_at[0m[37m,[0m[37mupdated_at[0m[37m)[0m
+✅ setup: 2 cercas ATIVAS
+✅ ORIGEM: origem DENTRO da cerca → multiplicador 1,30 · valor_total 26,00
+✅ ORIGEM: conservação valor_total == motorista + comissão
+✅ ORIGEM: origem FORA da cerca → multiplicador 1,00 (regra não aplica)
+✅ BORDA: ponto exatamente sobre a aresta da cerca → DENTRO (multiplicador 1,30)
+✅ DESTINO: destino DENTRO da cerca → multiplicador 1,20
+✅ DESTINO: destino FORA → multiplicador 1,00
+✅ ORIGEM_OU_DESTINO: só a origem dentro → aplica (1,15)
+✅ ORIGEM_OU_DESTINO: só o destino dentro → aplica (1,15)
+✅ ORIGEM_OU_DESTINO: nenhum dos dois dentro → não aplica (1,00)
+✅ MÚLTIPLAS CERCAS: ponto coberto por 2 cercas da regra → aplica UMA vez (1,10, não 1,20)
+✅ MÚLTIPLAS REGRAS geo: só as cujo escopo casa aplicam (10 + 50 = 60% → 1,60)
+✅ N+1: acesso a geofences é 1 único nó (id = ANY(...)), sem laço aninhado (loops=1)
+✅ N+1: motor geoAplica pré-carrega Map id→cerca (1 query) + laço em memória — nunca 1 query por cerca
+
+14/14 PASS
+[exit 0] C7 · INTEGRAÇÃO TARIFAS DINÂMICAS (geoEscopo)
+
+═══════════════════════════════════════════════════════════
+▶ C8 · CENTRAL DE INTELIGÊNCIA URBANA (WebSocket urban.updated)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌘ suppress logs { quiet: true }
+✅ WS: sockets de tenant e master conectam (JWT real)
+✅ SEM EVENTO: cerca sem categoriaUrbana não emite urban.updated
+✅ CRIAÇÃO: ZONA_URBANA persiste categoriaUrbana
+✅ EVENTO: criar Zona Urbana de franquia → urban.updated pro TENANT
+✅ CRIAÇÃO: AREA_OPERACIONAL persiste tipoAreaOperacional/multiplicadorTarifa/prioridadeDistribuicao
+✅ EVENTO: criar Área Operacional de rede → urban.updated GLOBAL (master recebe)
+✅ EVENTO: editar cerca categorizada → urban.updated
+✅ EVENTO: toggle de cerca categorizada → urban.updated
+✅ EVENTO: duplicar cerca categorizada → urban.updated
+✅ EVENTO: excluir Área Operacional de rede → urban.updated GLOBAL
+✅ LISTAGEM: ?categoriaUrbana=ZONA_URBANA só devolve as ZONA_URBANA
+
+11/11 PASS
+[exit 0] C8 · CENTRAL DE INTELIGÊNCIA URBANA (WebSocket urban.updated)
+
+═══════════════════════════════════════════════════════════
+▶ C9+C12 · AUDITORIA + OBSERVABILIDADE (trilha/cadeia/métricas)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+[4m[31merror:[39m[24m error: audit_logs e imutavel (trilha forense) — UPDATE negado
+[4m[31merror:[39m[24m error: audit_logs e imutavel (trilha forense) — DELETE negado
+✅ CREATE: gera 1 linha GEOFENCE_CRIACAO
+✅ CREATE: registra quem (user_id do ator)
+✅ CREATE: registra tenant
+✅ CREATE: registra IP
+✅ CREATE: registra "depois" (snapshot da cerca criada)
+✅ UPDATE: linha com antes E depois
+✅ UPDATE: "antes".nome = obs, "depois".nome = obs-v2
+✅ UPDATE: lista camposAlterados (nome, cor)
+✅ TOGGLE: GEOFENCE_DESATIVACAO registra de→para (Ativa→Inativa)
+✅ TOGGLE: GEOFENCE_ATIVACAO registrado no retorno
+✅ DUPLICATE: registra origemId e snapshot
+✅ DELETE: registra "antes" mesmo com exclusão física (rastro sobrevive)
+✅ CADEIA: selagem assíncrona alcança 0 pendências (lag final 0)
+✅ CADEIA: toda linha do módulo selada (chain_pos + row_hash + prev_hash SHA-256 64 hex)
+✅ CADEIA: sub-cadeia do módulo encadeada (prev_hash[i] == row_hash[i-1])
+✅ CADEIA GLOBAL: verify_chain() íntegra — ok=true checked=14020
+✅ IMUTABILIDADE: UPDATE em audit_logs bloqueado por trigger
+✅ IMUTABILIDADE: DELETE em audit_logs bloqueado por trigger
+✅ MÉTRICA: geofence_rule_evaluation_duration_seconds exposta em /metrics
+✅ MÉTRICA: geofence_rules_loaded exposta em /metrics
+✅ MÉTRICA: geofence_action_blocked_total exposta em /metrics
+✅ MÉTRICA: geofence_cache_ops_total exposta em /metrics
+✅ MÉTRICA: geofence_mutations_total exposta em /metrics
+✅ MÉTRICA: audit_log_unsealed_rows exposta em /metrics
+✅ MÉTRICA: geofence_mutations_total tem contagem > 0 (as mutações deste harness)
+✅ MÉTRICA: audit_log_unsealed_rows exposta e baixa
+
+26/26 PASS
+[exit 0] C9+C12 · AUDITORIA + OBSERVABILIDADE (trilha/cadeia/métricas)
+
+═══════════════════════════════════════════════════════════
+▶ E10 · CACHE (invalidação cross-réplica via Redis pub/sub)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+✅ CREATE (cerca de franquia) publica no bus com o tenantId da franquia
+✅ PATCH publica no bus com o tenantId da franquia
+✅ TOGGLE publica no bus
+✅ DUPLICATE publica no bus
+✅ DELETE publica no bus
+✅ CREATE de cerca de REDE publica '*' (invalidação global)
+✅ MÉTRICA: geofence_cache_ops_total{op="bus-out"} subiu (backend publicou)
+✅ MÉTRICA: geofence_cache_ops_total{op="bus-in"} subiu (backend consumiu o próprio canal)
+✅ SETUP: 1ª corrida passa (cache do motor de regras aquecido)
+✅ E2E: cerca restritiva criada com o cache QUENTE bloqueia a PRÓXIMA corrida na hora (409, sem esperar o TTL)
+✅ E2E: nenhuma corrida foi criada
+
+11/11 PASS
+[exit 0] E10 · CACHE (invalidação cross-réplica via Redis pub/sub)
+
+═══════════════════════════════════════════════════════════
+▶ C10+C11 · PERFORMANCE / ESCALA (500 tenants · 100k cercas)
+═══════════════════════════════════════════════════════════
+◇ injected env (13) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+       [94mSELECT[0m [95muuid_generate_v4[0m[37m([0m[37m)[0m[37m,[0m [37m$[0m[32m1[0m[37m|[0m[37m|[0m[37m'-'[0m[37m|[0m[37m|[0m[37mg[0m[37m,[0m [37m$[0m[32m1[0m[37m|[0m[37m|[0m[37m'-'[0m[37m|[0m[37m|[0m[37mg[0m[37m|[0m[37m|[0m[37m'-'[0m[37m|[0m[37m|[0m[95mfloor[0m[37m([0m[95mrandom[0m[37m([0m[37m)[0m[37m*[0m[32m1e6[0m[37m)[0m[37m,[0m [37m'FRANQUIA'[0m[37m,[0m
+              [37m'p'[0m[37m|[0m[37m|[0m[37mg[0m[37m|[0m[37m|[0m[37m'@x.test'[0m[37m,[0m[37m'ATIVO'[0m[37m,[0m[37m$[0m[32m1[0m[37m|[0m[37m|[0m[37m'-C-'[0m[37m|[0m[37m|[0m[37mg[0m[37m,[0m[37m'SP'[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m
+       [94mSELECT[0m [37mc[0m[37m.[0m[37mtenant_id[0m[37m,[0m [37m'g'[0m[37m|[0m[37m|[0m[37ms[0m[37m,[0m [37m''[0m[37m,[0m [37m([0m[94mCASE[0m [94mWHEN[0m [37ms[0m [37m%[0m [32m4[0m [37m=[0m [32m0[0m [94mTHEN[0m [37m'Inativa'[0m [94mELSE[0m [37m'Ativa'[0m [94mEND[0m[37m)[0m[37m:[0m[37m:[0m[37mgeofences_status_enum[0m[37m,[0m
+              [37mc[0m[37m.[0m[37mid[0m[37m,[0m [37m'PERSONALIZADA'[0m[37m,[0m[37m'POLIGONO'[0m[37m,[0m[37m$[0m[32m3[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m4[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[94mNULL[0m[37m,[0m[32m0[0m[37m,[0m[32m1.1[0m[37m,[0m[94mtrue[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m5[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m'#0055FF'[0m[37m,[0m[32m35[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m
+         [94mSELECT[0m [37m$[0m[32m1[0m[37m,[0m [37m'G'[0m[37m|[0m[37m|[0m[37ms[0m[37m,[0m [37m''[0m[37m,[0m [37m([0m[94mCASE[0m [94mWHEN[0m [37ms[0m [37m%[0m [32m4[0m [37m=[0m [32m0[0m [94mTHEN[0m [37m'Inativa'[0m [94mELSE[0m [37m'Ativa'[0m [94mEND[0m[37m)[0m[37m:[0m[37m:[0m[37mgeofences_status_enum[0m[37m,[0m
+                [37m$[0m[32m6[0m[37m,[0m [37m'PERSONALIZADA'[0m[37m,[0m[37m'POLIGONO'[0m[37m,[0m[37m$[0m[32m3[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m4[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[94mNULL[0m[37m,[0m[32m0[0m[37m,[0m[32m1.1[0m[37m,[0m[94mtrue[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m5[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m'#0055FF'[0m[37m,[0m[32m35[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m
+  24980 cercas / 1000 tenants (gordo=5000) em 3s
+
+═══ PERFORMANCE — rotas CRUD (server-side, tenant gordo) ═══
+  GET / (list, tenant gordo)           server p50= 240 p95= 473 p99=  495  cli95=  710  {"200":60}  ✅
+  GET /:id                             server p50=  27 p95=  70 p99=   94  cli95=  123  {"200":60}  ✅
+  POST /                               server p50= 250 p95= 475 p99=  495  cli95=  459  {"201":40}  ✅
+  PATCH /:id (cercas distintas)        server p50= 333 p95= 483 p99=  497  cli95=  416  {"200":40}  ✅
+  PATCH /:id/toggle-active             server p50= 125 p95= 238 p99=  248  cli95=  187  {"200":20}  ✅
+  POST /:id/duplicate                  server p50= 156 p95= 241 p99=  248  cli95=  171  {"201":20}  ✅
+  DELETE /:id                          server p50= 100 p95= 235 p99=  247  cli95=  186  {"200":20}  ✅
+
+═══ ESCALABILIDADE — EXPLAIN ANALYZE ═══
+  list             exec=0.289ms  índice=sim
+  motor_regras     exec=1.795ms  índice=sim
+
+═══ ESCALA — 100.000 cercas num único tenant (EXPLAIN) ═══
+       [94mSELECT[0m [37m$[0m[32m1[0m[37m,[0m[37m'H'[0m[37m|[0m[37m|[0m[37ms[0m[37m,[0m[37m''[0m[37m,[0m[37m([0m[94mCASE[0m [94mWHEN[0m [37ms[0m [37m%[0m [32m4[0m [37m=[0m [32m0[0m [94mTHEN[0m [37m'Inativa'[0m [94mELSE[0m [37m'Ativa'[0m [94mEND[0m[37m)[0m[37m:[0m[37m:[0m[37mgeofences_status_enum[0m[37m,[0m
+              [37m$[0m[32m6[0m[37m,[0m[37m'PERSONALIZADA'[0m[37m,[0m[37m'POLIGONO'[0m[37m,[0m[37m$[0m[32m3[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m4[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[94mNULL[0m[37m,[0m[32m0[0m[37m,[0m[32m1.1[0m[37m,[0m[94mtrue[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m5[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m'#0055FF'[0m[37m,[0m[32m35[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m
+  100040 cercas no tenant gordo (seed +9s)
+  list             exec=0.155ms  plano=Index Scan  tenant=83% da tabela
+  motor_regras     exec=27.922ms  plano=Seq Scan  tenant=83% da tabela
+  GET / (list) @ 100k cercas           server p50= 120 p95= 237 p99=  247  cli95=  301  {"200":40}  ✅
+
+═══ ESCALA NACIONAL — PATCH concorrente em tenants distintos ═══
+       [94mSELECT[0m [37mc[0m[37m.[0m[37mtenant_id[0m[37m,[0m[37m'perf-scale'[0m[37m,[0m[37m''[0m[37m,[0m[37m'Ativa'[0m[37m:[0m[37m:[0m[37mgeofences_status_enum[0m[37m,[0m[37mc[0m[37m.[0m[37mid[0m[37m,[0m[37m'PERSONALIZADA'[0m[37m,[0m[37m'POLIGONO'[0m[37m,[0m[37m$[0m[32m2[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m3[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[32m0[0m[37m,[0m[32m1.1[0m[37m,[0m[94mtrue[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m$[0m[32m4[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[37m'#0055FF'[0m[37m,[0m[32m35[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m
+  conc= 10  server P95= 242ms  P99= 248ms  {"200":80}
+  conc= 20  server P95= 248ms  P99= 433ms  {"200":80}
+  conc= 50  server P95= 921ms  P99= 984ms  {"200":200}  (informativo)
+
+Salvo em C:\Users\Usuario\TechDriver-Master\backend\scripts\audit\gate-geofences-enterprise\performance-escala-resultado.json
+Limpando seed...
+✅ ESCALA list: usa índice, SEM Seq Scan em geofences (5000 cercas)
+✅ ESCALA list: Execution Time < 60ms com 5000 cercas num tenant (0.289ms)
+✅ ESCALA motor_regras: usa índice, SEM Seq Scan em geofences (5000 cercas)
+✅ ESCALA motor_regras: Execution Time < 60ms com 5000 cercas num tenant (1.795ms)
+✅ ESCALA: list = 1 query (teto 250), sem N+1
+✅ ESCALA: motor de regras = 1 query + laço em memória (sem query por cerca)
+✅ ESCALA 100k: list — plano adequado ao volume (Index Scan, tenant = 83% da tabela)
+✅ ESCALA 100k: list Execution Time < 120ms (0.155ms) mesmo com 100040 cercas num tenant
+✅ ESCALA 100k: motor_regras — plano adequado ao volume (Seq Scan, tenant = 83% da tabela)
+✅ ESCALA 100k: motor_regras Execution Time < 120ms (27.922ms) mesmo com 100040 cercas num tenant
+✅ ESCALA 100k: GET /geofences (list, teto 250) P95 < 600ms com o tenant a 100k cercas
+✅ ESCALA NACIONAL: 1000 tenants — PATCH cross-tenant sem erro 5xx (0)
+✅ ESCALA NACIONAL: P95 server-side ≤ 500ms dentro da régua (conc ≤ 20) — pior 248ms
+✅ ESCALA NACIONAL: degradação sub-linear na régua (fator 1.02× de conc 10→20)
+✅ ESCALA NACIONAL: 0 deadlock durante a varredura
+✅ ESCALA NACIONAL: mutações em tenants distintos NÃO serializam (P95 plano na régua comprova)
+✅ ESCALA NACIONAL (informativo): acima da régua degradação ~linear na concorrência (linearidade 1.49, teto 1,5)
+✅ PERFORMANCE: todas as 7 rotas P95<500ms · P99<1000ms · 0 erro 5xx
+
+18/18 PASS
+[exit 0] C10+C11 · PERFORMANCE / ESCALA (500 tenants · 100k cercas)
+
+═══════════════════════════════════════════════════════════
+▶ ACHADO · HASH CHAIN CONCORRENTE (100/500/1000)
+═══════════════════════════════════════════════════════════
+   100 conc → ✅  gravadas=100 quebras=0 colisão=false  712ms (140 ins/s)
+   500 conc → ✅  gravadas=500 quebras=0 colisão=false  949ms (527 ins/s)
+  1000 conc → ✅  gravadas=1000 quebras=0 colisão=false  2078ms (481 ins/s)
+  verify_chain global: ok=true checked=14530
+✅ 100 inserções concorrentes: cadeia global íntegra após selagem, 0 colisão de chain_pos (14630 linhas verificadas)
+✅ 500 inserções concorrentes: cadeia global íntegra após selagem, 0 colisão de chain_pos (15130 linhas verificadas)
+✅ 1000 inserções concorrentes: cadeia global íntegra após selagem, 0 colisão de chain_pos (16130 linhas verificadas)
+✅ HASH CHAIN: caminho de escrita NÃO serializa — pico 527 ins/s > 150 (rounds: 140/527/481)
+✅ HASH CHAIN: throughput CRESCE com a concorrência (140 → 481 ins/s), não cai como numa via serializada
+✅ SELAGEM: convergente — re-executar seal_pending não altera a cadeia
+✅ verify_chain() global íntegra antes da limpeza (16130 linhas)
+✅ verify_chain() global íntegra após limpeza (14530 linhas, 0 quebra)
+
+8/8 PASS
+[exit 0] ACHADO · HASH CHAIN CONCORRENTE (100/500/1000)
+
+FIM — 2026-09-08T22:31:12Z

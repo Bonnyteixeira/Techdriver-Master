@@ -5,6 +5,11 @@ import { Corrida } from '../corridas/entities/corrida.entity';
 import { MotoristasService } from '../motoristas/motoristas.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { TrackingService } from '../tracking/tracking.service';
+import { ControladoriaAggregationService } from '../controladoria/controladoria-aggregation.service';
+import { ControladoriaSnapshotService } from '../controladoria/controladoria-snapshot.service';
+import { AnalyticsRollupService } from './analytics-rollup.service';
+import { AnalyticsLiveSnapshotService } from './analytics-live-snapshot.service';
+import { ReadReplicaService } from '../common/database/read-replica.service';
 import { Role } from '../roles/roles.enum';
 
 // Chamada interna server-side (não vem de um requester HTTP autenticado): o
@@ -41,136 +46,169 @@ export class AnalyticsService {
     private readonly motoristasService: MotoristasService,
     private readonly passageirosService: PassageirosService,
     private readonly trackingService: TrackingService,
+    private readonly controladoriaAgg: ControladoriaAggregationService,
+    private readonly controladoriaSnapshot: ControladoriaSnapshotService,
+    private readonly rollup: AnalyticsRollupService,
+    private readonly liveSnapshot: AnalyticsLiveSnapshotService,
+    private readonly replica: ReadReplicaService,
   ) {}
 
   private get db() {
     return this.corridaRepo.manager;
   }
 
-  async getExecutivo(tenantId: string | undefined, isMaster: boolean) {
-    const [motStats, passStats, online, totaisRow, esperaRow, duracaoRow, porHora, porDia, receitaDia, formasPagamento, comparativoMensal, porCidade, porFranquia] = await Promise.all([
-      this.motoristasService.getStats(tenantId),
-      this.passageirosService.getStats(INTERNAL_REQUESTER, tenantId),
-      this.trackingService.getDriversOnline(INTERNAL_REQUESTER, tenantId),
-      this.db.query(
-        `SELECT
-           COUNT(*)::int as total,
-           COUNT(*) FILTER (WHERE created_at::date = CURRENT_DATE)::int as hoje,
-           COUNT(*) FILTER (WHERE date_trunc('month', created_at) = date_trunc('month', now()))::int as mes,
-           COUNT(*) FILTER (WHERE status = 'CANCELADA')::int as canceladas,
-           COUNT(*) FILTER (WHERE status = 'FINALIZADA')::int as finalizadas
-         FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1)`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT AVG(EXTRACT(EPOCH FROM (aceito_at - created_at)) / 60) as media
-         FROM corridas WHERE aceito_at IS NOT NULL AND ($1::uuid IS NULL OR tenant_id = $1)
-           AND EXTRACT(EPOCH FROM (aceito_at - created_at)) / 60 BETWEEN 0 AND 60`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT AVG(duracao_minutos) as media FROM corridas
-         WHERE status = 'FINALIZADA' AND duracao_minutos > 0 AND ($1::uuid IS NULL OR tenant_id = $1)`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT EXTRACT(HOUR FROM created_at)::text || 'h' as label, COUNT(*) as value
-         FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT to_char(created_at, 'DD/MM') as label, COUNT(*) as value FROM corridas
-         WHERE created_at >= now() - interval '14 days' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1, date_trunc('day', created_at) ORDER BY date_trunc('day', created_at)`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT to_char(created_at, 'DD/MM') as label, COALESCE(SUM(amount),0) as value FROM payments
-         WHERE status = 'APROVADO' AND created_at >= now() - interval '14 days' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1, date_trunc('day', created_at) ORDER BY date_trunc('day', created_at)`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT method as label, COUNT(*) as value FROM payments WHERE ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT to_char(created_at, 'Mon/YY') as label, COALESCE(SUM(amount),0) as value FROM payments
-         WHERE status = 'APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1, date_trunc('month', created_at) ORDER BY date_trunc('month', created_at) DESC LIMIT 6`,
-        [tenantId ?? null],
-      ),
-      isMaster ? this.db.query(
-        `SELECT COALESCE(c.name, 'Não identificada') as label, COALESCE(SUM(p.amount),0) as value
-         FROM payments p LEFT JOIN cities c ON c.tenant_id = p.tenant_id
-         WHERE p.status = 'APROVADO' GROUP BY 1`,
-      ) : Promise.resolve([]),
-      isMaster ? this.db.query(
-        `SELECT t.name as label, COALESCE(SUM(p.amount),0) as value FROM payments p JOIN tenants t ON t.id = p.tenant_id
-         WHERE p.status = 'APROVADO' GROUP BY 1`,
-      ) : Promise.resolve([]),
-    ]);
+  // FASE 6 — leituras de dashboard na réplica (fallback master sem DB_REPLICA_HOST)
+  private get read() {
+    return this.replica;
+  }
 
-    const totais = totaisRow[0] ?? {};
-    const receitaRow = await this.db.query(
-      `SELECT COALESCE(SUM(amount),0) as bruta, COALESCE(SUM(platform_fee),0) as liquida FROM payments
-       WHERE status = 'APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1)`,
-      [tenantId ?? null],
+  private hoje(): string {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  // Gate 12.1 — o "dia corrente" NÃO é mais lido ao vivo nos dashboards
+  // críticos: vem de analytics_live_snapshot (job a cada 30s). 1 leitura
+  // indexada (franquia) ou 1 SUM sobre ~500 linhas (rede), + os contadores
+  // operacionais (motoristas ativos/online, passageiros ativos) que antes
+  // vinham de fan-out para 3 services.
+  private async hojeAoVivo(tenantId?: string) {
+    return this.liveSnapshot.get(tenantId);
+  }
+
+  // Recompute AO VIVO do dia corrente, direto de corridas/payments. NÃO usado
+  // no caminho quente — é a referência de reconciliação: os harnesses conferem
+  // que analytics_live_snapshot bate EXATAMENTE com isto.
+  async hojeAoVivoDireto(tenantId?: string) {
+    const [cor] = await this.db.query(
+      `SELECT
+         COUNT(*)::int total,
+         COUNT(*) FILTER (WHERE status='FINALIZADA')::int fin,
+         COUNT(*) FILTER (WHERE status='CANCELADA')::int can,
+         COUNT(*) FILTER (WHERE status NOT IN ('SOLICITADA','BUSCANDO_MOTORISTA'))::int aceitas,
+         COUNT(*) FILTER (WHERE motorista_id IS NOT NULL)::int com_mot,
+         COALESCE(SUM(EXTRACT(EPOCH FROM (aceito_at - created_at))/60)
+           FILTER (WHERE aceito_at IS NOT NULL AND EXTRACT(EPOCH FROM (aceito_at - created_at))/60 BETWEEN 0 AND 60),0) espera_soma,
+         COUNT(*) FILTER (WHERE aceito_at IS NOT NULL AND EXTRACT(EPOCH FROM (aceito_at - created_at))/60 BETWEEN 0 AND 60)::int espera_cnt,
+         COALESCE(SUM(EXTRACT(EPOCH FROM (iniciado_at - aceito_at))/60)
+           FILTER (WHERE aceito_at IS NOT NULL AND iniciado_at IS NOT NULL AND EXTRACT(EPOCH FROM (iniciado_at - aceito_at))/60 BETWEEN 0 AND 60),0) embarque_soma,
+         COUNT(*) FILTER (WHERE aceito_at IS NOT NULL AND iniciado_at IS NOT NULL AND EXTRACT(EPOCH FROM (iniciado_at - aceito_at))/60 BETWEEN 0 AND 60)::int embarque_cnt,
+         COALESCE(SUM(duracao_minutos) FILTER (WHERE status='FINALIZADA' AND duracao_minutos > 0),0) viagem_soma,
+         COUNT(*) FILTER (WHERE status='FINALIZADA' AND duracao_minutos > 0)::int viagem_cnt
+       FROM corridas WHERE created_at >= $1::date AND ($2::uuid IS NULL OR tenant_id = $2)`,
+      [this.hoje(), tenantId ?? null],
     );
-    const receitaBruta = Number(receitaRow[0]?.bruta ?? 0);
-    const receitaLiquida = Number(receitaRow[0]?.liquida ?? 0);
-    const total = Number(totais.total ?? 0);
-    const canceladas = Number(totais.canceladas ?? 0);
-    const finalizadas = Number(totais.finalizadas ?? 0);
-
+    const [statusRows, horaRows, motivoRows, metodoRows, pay, formaRows] = await Promise.all([
+      this.db.query(`SELECT status::text s, COUNT(*)::int n FROM corridas WHERE created_at >= $1::date AND ($2::uuid IS NULL OR tenant_id = $2) GROUP BY 1`, [this.hoje(), tenantId ?? null]),
+      this.db.query(`SELECT EXTRACT(HOUR FROM created_at)::int h, COUNT(*)::int total, COUNT(*) FILTER (WHERE aceito_at IS NOT NULL)::int aceitas FROM corridas WHERE created_at >= $1::date AND ($2::uuid IS NULL OR tenant_id = $2) GROUP BY 1`, [this.hoje(), tenantId ?? null]),
+      this.db.query(`SELECT cancelamento_motivo::text m, COUNT(*)::int n FROM corridas WHERE status='CANCELADA' AND cancelamento_motivo IS NOT NULL AND created_at >= $1::date AND ($2::uuid IS NULL OR tenant_id = $2) GROUP BY 1`, [this.hoje(), tenantId ?? null]),
+      this.db.query(`SELECT pagamento_metodo::text m, COUNT(*)::int n FROM corridas WHERE pagamento_metodo IS NOT NULL AND created_at >= $1::date AND ($2::uuid IS NULL OR tenant_id = $2) GROUP BY 1`, [this.hoje(), tenantId ?? null]),
+      this.db.query(`SELECT COALESCE(SUM(amount),0) bruta, COALESCE(SUM(platform_fee),0) liquida FROM payments WHERE status='APROVADO' AND created_at >= $1::date AND ($2::uuid IS NULL OR tenant_id = $2)`, [this.hoje(), tenantId ?? null]),
+      this.db.query(`SELECT method::text m, COUNT(*)::int n FROM payments WHERE created_at >= $1::date AND ($2::uuid IS NULL OR tenant_id = $2) GROUP BY 1`, [this.hoje(), tenantId ?? null]),
+    ]);
+    const obj = (rows: any[], k = 'm', v = 'n') => Object.fromEntries(rows.map((r) => [r[k], Number(r[v])]));
+    const porHora: Record<string, { total: number; aceitas: number }> = {};
+    for (const r of horaRows) porHora[r.h] = { total: Number(r.total), aceitas: Number(r.aceitas) };
     return {
-      corridasHoje: Number(totais.hoje ?? 0),
-      corridasMes: Number(totais.mes ?? 0),
-      motoristasAtivos: motStats.ativos,
-      motoristasOnline: online.length,
-      passageirosAtivos: passStats.ativos,
-      receitaBruta,
-      receitaLiquida,
-      ticketMedio: finalizadas ? receitaBruta / finalizadas : 0,
-      taxaAceitacao: total ? ((total - canceladas) / total) * 100 : 0,
-      taxaCancelamento: total ? (canceladas / total) * 100 : 0,
-      tempoMedioEspera: Number(esperaRow[0]?.media ?? 0),
-      tempoMedioCorrida: Number(duracaoRow[0]?.media ?? 0),
-      corridasPorHora: toBarData(porHora, CORES.azul, 24),
-      corridasPorDia: toBarData(porDia, CORES.azul, 14),
-      receitaPorDia: toBarData(receitaDia, CORES.verde, 14),
-      receitaPorCidade: toBarData(porCidade, CORES.verde, 8),
-      receitaPorFranquia: toBarData(porFranquia, CORES.roxo, 8),
-      formasPagamento: toBarData(formasPagamento, CORES.ciano, 6),
-      comparativoMensal: toBarData(comparativoMensal, CORES.azul, 6),
+      total: Number(cor?.total ?? 0), finalizadas: Number(cor?.fin ?? 0), canceladas: Number(cor?.can ?? 0),
+      aceitas: Number(cor?.aceitas ?? 0), comMotorista: Number(cor?.com_mot ?? 0),
+      receitaBruta: Number(pay?.[0]?.bruta ?? 0), receitaLiquida: Number(pay?.[0]?.liquida ?? 0),
+      esperaSoma: Number(cor?.espera_soma ?? 0), esperaCount: Number(cor?.espera_cnt ?? 0),
+      embarqueSoma: Number(cor?.embarque_soma ?? 0), embarqueCount: Number(cor?.embarque_cnt ?? 0),
+      viagemSoma: Number(cor?.viagem_soma ?? 0), viagemCount: Number(cor?.viagem_cnt ?? 0),
+      porStatus: obj(statusRows, 's', 'n'), porHora,
+      cancelamentoMotivos: obj(motivoRows), porMetodoCorrida: obj(metodoRows), porFormaPagamento: obj(formaRows),
     };
   }
 
-  async getOperacional(tenantId?: string) {
-    const [statusRows, esperaRow, embarqueRow, duracaoRow, porHoraTotal, porHoraAceitas, motivoRows] = await Promise.all([
-      this.db.query(
-        `SELECT status, COUNT(*)::int as value FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1) GROUP BY status`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT AVG(EXTRACT(EPOCH FROM (aceito_at - created_at)) / 60) as media FROM corridas
-         WHERE aceito_at IS NOT NULL AND ($1::uuid IS NULL OR tenant_id = $1) AND EXTRACT(EPOCH FROM (aceito_at - created_at)) / 60 BETWEEN 0 AND 60`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT AVG(EXTRACT(EPOCH FROM (iniciado_at - aceito_at)) / 60) as media FROM corridas
-         WHERE aceito_at IS NOT NULL AND iniciado_at IS NOT NULL AND ($1::uuid IS NULL OR tenant_id = $1) AND EXTRACT(EPOCH FROM (iniciado_at - aceito_at)) / 60 BETWEEN 0 AND 60`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT AVG(duracao_minutos) as media FROM corridas WHERE status = 'FINALIZADA' AND duracao_minutos > 0 AND ($1::uuid IS NULL OR tenant_id = $1)`,
-        [tenantId ?? null],
-      ),
-      this.db.query(`SELECT EXTRACT(HOUR FROM created_at)::int as hora, COUNT(*)::int as value FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`, [tenantId ?? null]),
-      this.db.query(`SELECT EXTRACT(HOUR FROM created_at)::int as hora, COUNT(*)::int as value FROM corridas WHERE aceito_at IS NOT NULL AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`, [tenantId ?? null]),
-      this.db.query(
-        `SELECT cancelamento_motivo as label, COUNT(*)::int as value FROM corridas
-         WHERE status = 'CANCELADA' AND cancelamento_motivo IS NOT NULL AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
-        [tenantId ?? null],
-      ),
+  private mescla(a: Record<string, number> = {}, b: Record<string, number> = {}): Record<string, number> {
+    const out = { ...a };
+    for (const [k, v] of Object.entries(b)) out[k] = (out[k] ?? 0) + Number(v);
+    return out;
+  }
+
+  // Gate 12.1 — ROLLUP (histórico) + LIVE SNAPSHOT (dia corrente + contadores).
+  // ZERO fan-out: motoristas ativos/online e passageiros ativos vêm do
+  // analytics_live_snapshot, não mais de MotoristasService/PassageirosService/
+  // TrackingService. Nenhum full scan, nenhum COUNT(*), nenhuma chamada cruzada.
+  async getExecutivo(tenantId: string | undefined, isMaster: boolean) {
+    const [hist, hoje, cidadeFranquia] = await Promise.all([
+      this.rollup.somaHistorico(tenantId),
+      this.hojeAoVivo(tenantId),
+      isMaster ? this.receitaCidadeFranquiaDoRollup() : Promise.resolve({ cidade: [], franquia: [] }),
     ]);
+    const mes = { total: hist.mesTotal, finalizadas: hist.mesFinalizadas, canceladas: hist.mesCanceladas };
+
+    const total = hist.total + hoje.total;
+    const finalizadas = hist.finalizadas + hoje.finalizadas;
+    const canceladas = hist.canceladas + hoje.canceladas;
+    const aceitas = hist.aceitas + hoje.aceitas;
+    const receitaBruta = hist.receitaBruta + hoje.receitaBruta;
+    const receitaLiquida = hist.receitaLiquida + hoje.receitaLiquida;
+    const esperaCount = hist.esperaCount + hoje.esperaCount;
+    const viagemCount = hist.viagemCount + hoje.viagemCount;
+
+    const diaHojeLabel = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    const mesHojeLabel = new Date().toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }).replace('.', '').replace(/^\w/, (c) => c.toUpperCase());
+
+    const porHora = this.mesclaHora(hist.porHora, hoje.porHora);
+
+    return {
+      corridasHoje: hoje.total,
+      corridasMes: mes.total + hoje.total,
+      motoristasAtivos: hoje.motoristasAtivos,
+      motoristasOnline: hoje.motoristasOnline,
+      passageirosAtivos: hoje.passageirosAtivos,
+      receitaBruta,
+      receitaLiquida,
+      ticketMedio: finalizadas ? receitaBruta / finalizadas : 0,
+      taxaAceitacao: total ? (aceitas / total) * 100 : 0,
+      taxaCancelamento: total ? (canceladas / total) * 100 : 0,
+      tempoMedioEspera: esperaCount ? (hist.esperaSoma + hoje.esperaSoma) / esperaCount : 0,
+      tempoMedioCorrida: viagemCount ? (hist.viagemSoma + hoje.viagemSoma) / viagemCount : 0,
+      corridasPorHora: toBarData(Object.entries(porHora).map(([h, v]) => ({ label: `${h}h`, value: v.total })), CORES.azul, 24),
+      corridasPorDia: toBarData([...hist.corridasPorDia.map((d) => ({ label: d.dia, value: d.total })), { label: diaHojeLabel, value: hoje.total }], CORES.azul, 14),
+      receitaPorDia: toBarData([...hist.receitaPorDia.map((d) => ({ label: d.dia, value: d.valor })), { label: diaHojeLabel, value: hoje.receitaBruta }], CORES.verde, 14),
+      receitaPorCidade: toBarData(cidadeFranquia.cidade, CORES.verde, 8),
+      receitaPorFranquia: toBarData(cidadeFranquia.franquia, CORES.roxo, 8),
+      formasPagamento: toBarData(Object.entries(this.mescla(hist.porFormaPagamento, hoje.porFormaPagamento)).map(([label, value]) => ({ label, value })), CORES.ciano, 6),
+      comparativoMensal: toBarData([...hist.receitaPorMes.map((m) => ({ label: m.mes, value: m.valor })), { label: mesHojeLabel, value: hoje.receitaBruta }].reduce((acc: { label: string; value: number }[], cur) => {
+        const ex = acc.find((a) => a.label === cur.label);
+        if (ex) ex.value += cur.value; else acc.push({ ...cur });
+        return acc;
+      }, []), CORES.azul, 6),
+    };
+  }
+
+  private mesclaHora(a: Record<string, { total: number; aceitas: number }> = {}, b: Record<string, { total: number; aceitas: number }> = {}): Record<string, { total: number; aceitas: number }> {
+    const out: Record<string, { total: number; aceitas: number }> = {};
+    for (const [k, v] of Object.entries(a)) out[k] = { total: v.total, aceitas: v.aceitas };
+    for (const [k, v] of Object.entries(b)) out[k] = { total: (out[k]?.total ?? 0) + v.total, aceitas: (out[k]?.aceitas ?? 0) + v.aceitas };
+    return out;
+  }
+
+  // receita por cidade / por franquia (rede) — do rollup + join a cities/tenants.
+  private async receitaCidadeFranquiaDoRollup(): Promise<{ cidade: { label: string; value: number }[]; franquia: { label: string; value: number }[] }> {
+    const hoje = this.hoje();
+    const [cidade, franquia] = await Promise.all([
+      this.read.query(
+        `SELECT COALESCE(c.name, 'Não identificada') label, COALESCE(SUM(r.receita_bruta),0) value
+         FROM analytics_rollup_diario r LEFT JOIN cities c ON c.tenant_id = r.tenant_id
+         WHERE r.dia < $1::date GROUP BY 1`, [hoje]),
+      this.read.query(
+        `SELECT t.name label, COALESCE(SUM(r.receita_bruta),0) value
+         FROM analytics_rollup_diario r JOIN tenants t ON t.id = r.tenant_id
+         WHERE r.dia < $1::date GROUP BY 1`, [hoje]),
+    ]);
+    return {
+      cidade: cidade.map((x: any) => ({ label: x.label, value: Number(x.value) })),
+      franquia: franquia.map((x: any) => ({ label: x.label, value: Number(x.value) })),
+    };
+  }
+
+  // Gate 11 — ROLLUP + DIA ATUAL.
+  async getOperacional(tenantId?: string) {
+    const [hist, hoje] = await Promise.all([this.rollup.somaHistorico(tenantId), this.hojeAoVivo(tenantId)]);
 
     const STATUS_LABEL: Record<string, string> = {
       SOLICITADA: 'Solicitada', BUSCANDO_MOTORISTA: 'Buscando Motorista', MOTORISTA_ACEITO: 'Motorista Aceito',
@@ -181,46 +219,51 @@ export class AnalyticsService {
       PROBLEMA_TECNICO: 'Problema técnico', MOTORISTA_NAO_ENCONTRADO: 'Motorista não encontrado',
     };
 
-    const statusMap = new Map(statusRows.map((r: any) => [r.status, Number(r.value)]));
-    const total = statusRows.reduce((acc: number, r: any) => acc + Number(r.value), 0);
-    const canceladas = Number(statusMap.get('CANCELADA') ?? 0);
-    const finalizadas = Number(statusMap.get('FINALIZADA') ?? 0);
-    const aceitas = statusRows.reduce((acc: number, r: any) => acc + (r.status !== 'SOLICITADA' && r.status !== 'BUSCANDO_MOTORISTA' ? Number(r.value) : 0), 0);
+    const porStatus = this.mescla(hist.porStatus, hoje.porStatus);
+    const total = Object.values(porStatus).reduce((a, b) => a + b, 0);
+    const canceladas = hist.canceladas + hoje.canceladas;
+    const finalizadas = hist.finalizadas + hoje.finalizadas;
+    const aceitas = hist.aceitas + hoje.aceitas;
+    const esperaCount = hist.esperaCount + hoje.esperaCount;
+    const embarqueCount = hist.embarqueCount + hoje.embarqueCount;
+    const viagemCount = hist.viagemCount + hoje.viagemCount;
 
-    const totalPorHora = new Map<number, number>(porHoraTotal.map((r: any) => [r.hora, Number(r.value)]));
-    const aceitasPorHora = new Map<number, number>(porHoraAceitas.map((r: any) => [r.hora, Number(r.value)]));
-    const aceitacaoPorHora: BarDatum[] = Array.from({ length: 24 }).map((_, h) => {
-      const t = Number(totalPorHora.get(h) ?? 0);
-      const a = Number(aceitasPorHora.get(h) ?? 0);
-      return { label: `${h}h`, value: t ? Math.round((a / t) * 100) : 0, color: CORES.azul };
-    }).filter((d) => (totalPorHora.get(Number(d.label.replace('h', ''))) ?? 0) > 0);
+    const porHora = this.mesclaHora(hist.porHora, hoje.porHora);
+    const aceitacaoPorHora: BarDatum[] = Object.entries(porHora)
+      .map(([h, v]) => ({ label: `${h}h`, value: v.total ? Math.round((v.aceitas / v.total) * 100) : 0, color: CORES.azul, _t: v.total }))
+      .filter((d) => d._t > 0)
+      .sort((a, b) => Number(a.label.replace('h', '')) - Number(b.label.replace('h', '')))
+      .map(({ _t, ...rest }) => rest);
 
     return {
       solicitadas: total,
       aceitas,
       concluidas: finalizadas,
       canceladas,
-      tempoAtendimento: Number(esperaRow[0]?.media ?? 0),
-      tempoEspera: Number(embarqueRow[0]?.media ?? 0),
-      tempoMedioViagem: Number(duracaoRow[0]?.media ?? 0),
-      fluxoOperacional: toBarData(statusRows.map((r: any) => ({ label: STATUS_LABEL[r.status] ?? r.status, value: r.value })), CORES.azul, 8),
+      tempoAtendimento: esperaCount ? (hist.esperaSoma + hoje.esperaSoma) / esperaCount : 0,
+      tempoEspera: embarqueCount ? (hist.embarqueSoma + hoje.embarqueSoma) / embarqueCount : 0,
+      tempoMedioViagem: viagemCount ? (hist.viagemSoma + hoje.viagemSoma) / viagemCount : 0,
+      fluxoOperacional: toBarData(Object.entries(porStatus).map(([s, v]) => ({ label: STATUS_LABEL[s] ?? s, value: v })), CORES.azul, 8),
       aceitacaoPorHora,
-      cancelamentosPorMotivo: toBarData(motivoRows.map((r: any) => ({ label: MOTIVO_LABEL[r.label] ?? r.label, value: r.value })), CORES.rosa, 6),
+      cancelamentosPorMotivo: toBarData(Object.entries(this.mescla(hist.cancelamentoMotivos, hoje.cancelamentoMotivos)).map(([m, v]) => ({ label: MOTIVO_LABEL[m] ?? m, value: v })), CORES.rosa, 6),
     };
   }
 
+  // Gate 11 — rankings e taxas de motorista são por-motorista (não cabem no
+  // rollup diário) → janela de 90 dias (performance recente da frota), que evita
+  // varredura da tabela `corridas` inteira em escala nacional.
   async getMotoristas(tenantId?: string) {
     const [motStats, online, topFaturamento, topCorridas, topAvaliacoes, avaliacaoRow, aceitacaoRow] = await Promise.all([
       this.motoristasService.getStats(tenantId),
       this.trackingService.getDriversOnline(INTERNAL_REQUESTER, tenantId),
       this.db.query(
         `SELECT m.name as label, COALESCE(SUM(c.valor_motorista),0) as value FROM corridas c JOIN motoristas m ON m.id = c.motorista_id
-         WHERE c.status = 'FINALIZADA' AND ($1::uuid IS NULL OR c.tenant_id = $1) GROUP BY m.id, m.name ORDER BY value DESC LIMIT 8`,
+         WHERE c.status = 'FINALIZADA' AND c.created_at >= now() - interval '90 days' AND ($1::uuid IS NULL OR c.tenant_id = $1) GROUP BY m.id, m.name ORDER BY value DESC LIMIT 8`,
         [tenantId ?? null],
       ),
       this.db.query(
         `SELECT m.name as label, COUNT(*)::int as value FROM corridas c JOIN motoristas m ON m.id = c.motorista_id
-         WHERE c.status = 'FINALIZADA' AND ($1::uuid IS NULL OR c.tenant_id = $1) GROUP BY m.id, m.name ORDER BY value DESC LIMIT 8`,
+         WHERE c.status = 'FINALIZADA' AND c.created_at >= now() - interval '90 days' AND ($1::uuid IS NULL OR c.tenant_id = $1) GROUP BY m.id, m.name ORDER BY value DESC LIMIT 8`,
         [tenantId ?? null],
       ),
       this.db.query(
@@ -233,7 +276,7 @@ export class AnalyticsService {
       ),
       this.db.query(
         `SELECT COUNT(*)::int as total, COUNT(*) FILTER (WHERE status = 'CANCELADA')::int as canceladas
-         FROM corridas WHERE motorista_id IS NOT NULL AND ($1::uuid IS NULL OR tenant_id = $1)`,
+         FROM corridas WHERE motorista_id IS NOT NULL AND created_at >= now() - interval '90 days' AND ($1::uuid IS NULL OR tenant_id = $1)`,
         [tenantId ?? null],
       ),
     ]);
@@ -254,16 +297,18 @@ export class AnalyticsService {
     };
   }
 
+  // Gate 11 — ticketMedio (receita/finalizadas) vem do ROLLUP + hoje.
+  // frequenciaUso é por-passageiro (não cabe no rollup diário) → janela de 90
+  // dias, que é o comportamento de "recência de uso" que a tela quer.
   async getPassageiros(tenantId?: string) {
-    const [passStats, ticketRow, crescimentoRows, faixaRows] = await Promise.all([
+    const [passStats, hist, hoje, crescimentoRows, faixaRows, novosRow] = await Promise.all([
       this.passageirosService.getStats(INTERNAL_REQUESTER, tenantId),
-      this.db.query(
-        `SELECT AVG(valor_total) as media FROM corridas WHERE status = 'FINALIZADA' AND ($1::uuid IS NULL OR tenant_id = $1)`,
-        [tenantId ?? null],
-      ),
+      this.rollup.somaHistorico(tenantId),
+      this.hojeAoVivo(tenantId),
       this.db.query(
         `SELECT to_char(created_at, 'Mon/YY') as label, COUNT(*) as value FROM passageiros
-         WHERE deleted_at IS NULL AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1, date_trunc('month', created_at) ORDER BY date_trunc('month', created_at) DESC LIMIT 6`,
+         WHERE deleted_at IS NULL AND created_at >= now() - interval '7 months' AND ($1::uuid IS NULL OR tenant_id = $1)
+         GROUP BY 1, date_trunc('month', created_at) ORDER BY date_trunc('month', created_at) DESC LIMIT 6`,
         [tenantId ?? null],
       ),
       this.db.query(
@@ -274,42 +319,63 @@ export class AnalyticsService {
            ELSE '16+ corridas' END as label, COUNT(*)::int as value
          FROM (
            SELECT passageiro_id, COUNT(*) as qtd FROM corridas
-           WHERE status = 'FINALIZADA' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY passageiro_id
+           WHERE status = 'FINALIZADA' AND created_at >= now() - interval '90 days' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY passageiro_id
          ) x GROUP BY 1`,
+        [tenantId ?? null],
+      ),
+      this.db.query(
+        `SELECT COUNT(*)::int as total FROM passageiros WHERE deleted_at IS NULL AND date_trunc('month', created_at) = date_trunc('month', now()) AND ($1::uuid IS NULL OR tenant_id = $1)`,
         [tenantId ?? null],
       ),
     ]);
 
-    const novosRow = await this.db.query(
-      `SELECT COUNT(*)::int as total FROM passageiros WHERE deleted_at IS NULL AND date_trunc('month', created_at) = date_trunc('month', now()) AND ($1::uuid IS NULL OR tenant_id = $1)`,
-      [tenantId ?? null],
-    );
-
+    const finalizadas = hist.finalizadas + hoje.finalizadas;
+    const receita = hist.receitaBruta + hoje.receitaBruta;
     return {
       ativos: passStats.ativos,
       novosCadastros: Number(novosRow[0]?.total ?? 0),
       inativos: passStats.total - passStats.ativos,
-      ticketMedio: Number(ticketRow[0]?.media ?? 0),
+      ticketMedio: finalizadas ? receita / finalizadas : 0,
       crescimentoBase: toBarData(crescimentoRows, CORES.azul, 6),
       frequenciaUso: toBarData(faixaRows, CORES.roxo, 4),
     };
   }
 
+  // Gate 12.1 — SÓ 2 leituras: a lista de tenants + o rollup por franquia
+  // (GROUP BY sobre ~dias × tenants). "Hoje" e os contadores de motoristas/
+  // passageiros ATIVOS por franquia vêm do analytics_live_snapshot (1 linha/
+  // tenant, sem COUNT em `motoristas`/`passageiros`/`corridas`).
   async getFranquias() {
-    const [tenants, corridasPorFranquia, motoristasPorFranquia, passageirosPorFranquia, receitaPorFranquia] = await Promise.all([
-      this.db.query(`SELECT id, name FROM tenants WHERE deleted_at IS NULL`),
-      this.db.query(`SELECT t.name as label, COUNT(c.id)::int as value FROM tenants t LEFT JOIN corridas c ON c.tenant_id = t.id WHERE t.deleted_at IS NULL GROUP BY t.id, t.name`),
-      this.db.query(`SELECT t.name as label, COUNT(m.id)::int as value FROM tenants t LEFT JOIN motoristas m ON m.tenant_id = t.id AND m.deleted_at IS NULL WHERE t.deleted_at IS NULL GROUP BY t.id, t.name`),
-      this.db.query(`SELECT t.name as label, COUNT(p.id)::int as value FROM tenants t LEFT JOIN passageiros p ON p.tenant_id = t.id AND p.deleted_at IS NULL WHERE t.deleted_at IS NULL GROUP BY t.id, t.name`),
-      this.db.query(`SELECT t.name as label, COALESCE(SUM(pg.amount),0) as value FROM tenants t LEFT JOIN payments pg ON pg.tenant_id = t.id AND pg.status = 'APROVADO' WHERE t.deleted_at IS NULL GROUP BY t.id, t.name`),
+    const [tenants, franqRollup, live] = await Promise.all([
+      this.read.query(`SELECT id, name FROM tenants WHERE deleted_at IS NULL`),
+      this.rollup.porFranquia(),
+      this.read.query(
+        `SELECT tenant_id tid, corridas_total corridas, receita_bruta receita, dia,
+                motoristas_ativos mot, passageiros_ativos pax
+         FROM analytics_live_snapshot`),
     ]);
+    const hoje = this.hoje();
+    const nome = new Map<string, string>(tenants.map((t: any) => [t.id, t.name]));
+    const acc = new Map<string, { corridas: number; receita: number }>();
+    for (const r of franqRollup) acc.set(r.tenantId, { corridas: Number(r.corridas), receita: Number(r.receitaBruta) });
+    const motPorTenant = new Map<string, number>();
+    const paxPorTenant = new Map<string, number>();
+    for (const h of live) {
+      motPorTenant.set(h.tid, Number(h.mot ?? 0));
+      paxPorTenant.set(h.tid, Number(h.pax ?? 0));
+      if (String(h.dia).slice(0, 10) !== hoje) continue; // linha de ontem não conta como "hoje"
+      const cur = acc.get(h.tid) ?? { corridas: 0, receita: 0 };
+      acc.set(h.tid, { corridas: cur.corridas + Number(h.corridas ?? 0), receita: cur.receita + Number(h.receita ?? 0) });
+    }
+    const receitaPorFranquia = [...acc].map(([tid, v]) => ({ label: nome.get(tid) ?? 'Franquia removida', value: v.receita }));
+    const corridasPorFranquia = [...acc].map(([tid, v]) => ({ label: nome.get(tid) ?? 'Franquia removida', value: v.corridas }));
 
     return {
       franquiasAtivas: tenants.length,
       receitaPorFranquia: toBarData(receitaPorFranquia, CORES.verde, 10),
       corridasPorFranquia: toBarData(corridasPorFranquia, CORES.azul, 10),
-      motoristasPorFranquia: toBarData(motoristasPorFranquia, CORES.ciano, 10),
-      passageirosPorFranquia: toBarData(passageirosPorFranquia, CORES.roxo, 10),
+      motoristasPorFranquia: toBarData(tenants.map((t: any) => ({ label: t.name, value: motPorTenant.get(t.id) ?? 0 })), CORES.ciano, 10),
+      passageirosPorFranquia: toBarData(tenants.map((t: any) => ({ label: t.name, value: paxPorTenant.get(t.id) ?? 0 })), CORES.roxo, 10),
     };
   }
 
@@ -320,81 +386,105 @@ export class AnalyticsService {
     const motoristas = new Map(franquias.motoristasPorFranquia.map((d) => [d.label, d.value]));
     const passageiros = new Map(franquias.passageirosPorFranquia.map((d) => [d.label, d.value]));
     const nomes = new Set([...receita.keys(), ...corridas.keys(), ...motoristas.keys(), ...passageiros.keys()]);
-    return Array.from(nomes).map((nome) => ({
-      nome,
-      corridas: corridas.get(nome) ?? 0,
-      receita: receita.get(nome) ?? 0,
-      motoristas: motoristas.get(nome) ?? 0,
-      passageiros: passageiros.get(nome) ?? 0,
-    }));
+    // Gate 10 (G10-08): o ranking é decidido AQUI (backend é a autoridade),
+    // não por um `.sort()` no frontend que poderia ser adulterado. Receita
+    // desc, corridas desc como desempate, nome asc como último critério estável.
+    return Array.from(nomes)
+      .map((nome) => ({
+        nome,
+        corridas: corridas.get(nome) ?? 0,
+        receita: receita.get(nome) ?? 0,
+        motoristas: motoristas.get(nome) ?? 0,
+        passageiros: passageiros.get(nome) ?? 0,
+      }))
+      .sort((a, b) => b.receita - a.receita || b.corridas - a.corridas || a.nome.localeCompare(b.nome));
   }
 
   // Só a fatia com dado real (Corporativo, Marketing, Marketplace, Serviços
   // Personalizados, Segurança continuam fora — sem entidade própria ainda).
-  async getFinanceiroReal(tenantId?: string) {
-    const [receitaRow, receitaMensal, receitaPorFranquia, receitaPorCidade] = await Promise.all([
-      this.db.query(
-        `SELECT COALESCE(SUM(amount),0) as bruta, COALESCE(SUM(platform_fee),0) as liquida FROM payments
-         WHERE status = 'APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1)`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT to_char(created_at, 'Mon/YY') as label, COALESCE(SUM(amount),0) as value FROM payments
-         WHERE status = 'APROVADO' AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1, date_trunc('month', created_at) ORDER BY date_trunc('month', created_at) DESC LIMIT 6`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT t.name as label, COALESCE(SUM(p.amount),0) as value FROM payments p JOIN tenants t ON t.id = p.tenant_id WHERE p.status = 'APROVADO' GROUP BY 1`,
-      ),
-      this.db.query(
-        `SELECT COALESCE(c.name, 'Não identificada') as label, COALESCE(SUM(p.amount),0) as value
-         FROM payments p LEFT JOIN cities c ON c.tenant_id = p.tenant_id WHERE p.status = 'APROVADO' GROUP BY 1`,
-      ),
+  //
+  // Gate 10.5 (G105-01, CRÍTICO): `receitaPorFranquia`/`receitaPorCidade` eram
+  // consultas de REDE INTEIRA sem filtro de tenant, retornadas pra QUALQUER
+  // papel de franquia (o frontend só escondia com `rede.isMaster`). Um
+  // TENANT_ADMIN via `GET /analytics/financeiro` recebia a receita de todas as
+  // outras franquias e de todas as cidades no payload. Agora são gated por
+  // `isMaster` (mesmo padrão de `getExecutivo`), e limitadas a 12 meses pra
+  // não varrerem a tabela `payments` inteira em escala nacional.
+  // Gate 11 — ROLLUP + DIA ATUAL (o bloco `dre` continua no motor oficial da Controladoria).
+  async getFinanceiroReal(tenantId?: string, isMaster = false) {
+    const [hist, hoje, cidadeFranquia] = await Promise.all([
+      this.rollup.somaHistorico(tenantId),
+      this.hojeAoVivo(tenantId),
+      isMaster ? this.receitaCidadeFranquiaDoRollup() : Promise.resolve({ cidade: [], franquia: [] }),
     ]);
 
-    const receitaBruta = Number(receitaRow[0]?.bruta ?? 0);
-    const receitaLiquida = Number(receitaRow[0]?.liquida ?? 0);
+    const receitaBruta = hist.receitaBruta + hoje.receitaBruta;
+    const receitaLiquida = hist.receitaLiquida + hoje.receitaLiquida;
+    const mesHojeLabel = new Date().toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }).replace('.', '').replace(/^\w/, (c) => c.toUpperCase());
+    const receitaMensal = [...hist.receitaPorMes.map((m) => ({ label: m.mes, value: m.valor })), { label: mesHojeLabel, value: hoje.receitaBruta }]
+      .reduce((acc: { label: string; value: number }[], cur) => {
+        const ex = acc.find((a) => a.label === cur.label);
+        if (ex) ex.value += cur.value; else acc.push({ ...cur });
+        return acc;
+      }, []);
+
+    // Gate 12.1 (FASE 3): a DRE do dashboard vem de controladoria_snapshot —
+    // materializada por job a cada 5min (mês fechado = cópia estável de
+    // controladoria_periodos). O motor oficial (dreTenant/dreMatriz, ~11
+    // queries) NUNCA mais roda dentro de um request de Analytics sob
+    // concorrência. Cold-start: getDre() materializa a célula 1× e devolve.
+    const agora = new Date();
+    const ano = agora.getFullYear();
+    const mes = agora.getMonth() + 1;
+    const dreRaw = await this.controladoriaSnapshot.getDre(
+      tenantId ? 'TENANT' : 'REDE', tenantId ?? null, ano, mes, 'competencia',
+    );
 
     return {
       receitaBruta,
       receitaLiquida,
       receitaMensal: toBarData(receitaMensal, CORES.azul, 6),
-      receitaPorFranquia: toBarData(receitaPorFranquia, CORES.roxo, 8),
-      receitaPorCidade: toBarData(receitaPorCidade, CORES.verde, 8),
+      receitaPorFranquia: toBarData(cidadeFranquia.franquia, CORES.roxo, 8),
+      receitaPorCidade: toBarData(cidadeFranquia.cidade, CORES.verde, 8),
+      dre: {
+        periodo: dreRaw.periodo,
+        regime: dreRaw.regime,
+        escopo: dreRaw.escopo,
+        receitaBrutaPlataforma: dreRaw.receitaBruta,
+        impostos: dreRaw.impostos,
+        estornos: dreRaw.estornos,
+        deducoes: dreRaw.deducoes,
+        receitaLiquida: dreRaw.receitaLiquida,
+        custos: dreRaw.custos,
+        despesas: dreRaw.despesas,
+        resultadoOperacional: dreRaw.resultadoOperacional,
+        margemOperacional: dreRaw.margemOperacional,
+        aliquotaImpostos: dreRaw.aliquotaImpostos,
+        linhas: dreRaw.linhas,
+      },
     };
   }
 
-  // Só a fatia com dado real — agendadas/corporativas/serviços personalizados
-  // continuam fora (sem entidade própria ainda).
+  // Gate 11 — ROLLUP + DIA ATUAL. `porDiaSemana` = EXTRACT(DOW) dos dias de
+  // rollup × total do dia, + o dia de hoje no bucket certo.
   async getCorridasReal(tenantId?: string) {
-    const [totaisRow, formaPagamento, porHorario, porDiaSemana] = await Promise.all([
-      this.db.query(
-        `SELECT COUNT(*)::int as total, COUNT(*) FILTER (WHERE status = 'FINALIZADA')::int as concluidas, COUNT(*) FILTER (WHERE status = 'CANCELADA')::int as canceladas
-         FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1)`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT pagamento_metodo as label, COUNT(*)::int as value FROM corridas WHERE pagamento_metodo IS NOT NULL AND ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT EXTRACT(HOUR FROM created_at)::text || 'h' as label, COUNT(*) as value FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
-        [tenantId ?? null],
-      ),
-      this.db.query(
-        `SELECT EXTRACT(DOW FROM created_at)::int as dow, COUNT(*)::int as value FROM corridas WHERE ($1::uuid IS NULL OR tenant_id = $1) GROUP BY 1`,
-        [tenantId ?? null],
-      ),
+    const [hist, hoje] = await Promise.all([
+      this.rollup.somaHistorico(tenantId),
+      this.hojeAoVivo(tenantId),
     ]);
 
-    const porDiaSemanaMap = new Map(porDiaSemana.map((r: any) => [r.dow, Number(r.value)]));
+    const dow: Record<number, number> = { ...hist.porDiaSemana };
+    dow[new Date().getDay()] = (dow[new Date().getDay()] ?? 0) + hoje.total;
+
+    const porHora = this.mesclaHora(hist.porHora, hoje.porHora);
+
     return {
-      total: Number(totaisRow[0]?.total ?? 0),
-      concluidas: Number(totaisRow[0]?.concluidas ?? 0),
-      canceladas: Number(totaisRow[0]?.canceladas ?? 0),
-      porFormaPagamento: toBarData(formaPagamento, CORES.ciano, 6),
-      porHorario: toBarData(porHorario, CORES.azul, 24),
-      porDiaSemana: DIAS_SEMANA.map((d, i) => ({ label: d, value: Number(porDiaSemanaMap.get(i) ?? 0), color: CORES.roxo })),
+      total: hist.total + hoje.total,
+      concluidas: hist.finalizadas + hoje.finalizadas,
+      canceladas: hist.canceladas + hoje.canceladas,
+      porFormaPagamento: toBarData(Object.entries(this.mescla(hist.porMetodoCorrida, hoje.porMetodoCorrida)).map(([label, value]) => ({ label, value })), CORES.ciano, 6),
+      porHorario: toBarData(Object.entries(porHora).map(([h, v]) => ({ label: `${h}h`, value: v.total })), CORES.azul, 24),
+      porDiaSemana: DIAS_SEMANA.map((d, i) => ({ label: d, value: Number(dow[i] ?? 0), color: CORES.roxo })),
     };
   }
 }

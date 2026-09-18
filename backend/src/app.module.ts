@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -28,6 +29,8 @@ import { AdminModule } from './admin/admin.module';
 import { MasterModule } from './master/master.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { HeatmapModule } from './heatmap/heatmap.module';
+import { CentralAtendimentoModule } from './central-atendimento/central-atendimento.module';
 import { CustomServicesModule } from './custom-services/custom-services.module';
 import { CorporateModule } from './corporate/corporate.module';
 import { MarketingModule } from './marketing/marketing.module';
@@ -96,14 +99,43 @@ import { QueueModule } from './queue/queue.module';
         type: 'postgres',
         host: cfg.get('DB_HOST', 'localhost'),
         port: cfg.get<number>('DB_PORT', 5432),
-        username: cfg.get('DB_USERNAME', 'techdriver'),
-        password: cfg.get('DB_PASSWORD', 'techdriver_password'),
+        // GATE 6 (F-04): a aplicação conecta com o papel de menor privilégio
+        // (techdriver_app), nunca com o migrator/superuser. Fallback para DB_*
+        // mantém dev local e a suíte de testes intactos.
+        username: cfg.get('APP_DB_USERNAME') || cfg.get('DB_USERNAME', 'techdriver'),
+        password: cfg.get('APP_DB_PASSWORD') || cfg.get('DB_PASSWORD', 'techdriver_password'),
         database: cfg.get('DB_NAME', 'techdriver_db'),
+        // Gate 12.1 (FASE 6): a separação leitura/escrita NÃO usa o `replication`
+        // do TypeORM (que hijack-aria TODO repo.find, incluindo auth read-after-
+        // write → inconsistência sob replica lag). Em vez disso, SÓ as leituras
+        // de Analytics passam pelo ReadReplicaService, que tem seu próprio pool
+        // dedicado à réplica (DB_REPLICA_HOST). Auth e o resto: sempre primary.
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
         migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
         synchronize: false,
         logging: false,
-        ssl: cfg.get('DB_SSL') === 'true' ? { rejectUnauthorized: false } : false,
+        // GATE 6 (F-07): quando DB_SSL=true, valida a cadeia de certificados
+        // (rejectUnauthorized:true) usando a CA em DB_SSL_CA — não mais
+        // `rejectUnauthorized:false`, que aceitava qualquer certificado (MITM).
+        ssl: cfg.get('DB_SSL') === 'true'
+          ? {
+              rejectUnauthorized: cfg.get('DB_SSL_REJECT_UNAUTHORIZED', 'true') !== 'false',
+              ca: cfg.get('DB_SSL_CA') || undefined,
+            }
+          : false,
+        // pool explícito + statement_timeout de segurança no lado do cliente
+        extra: {
+          max: Number(cfg.get('DB_POOL_MAX', 20)),
+          statement_timeout: Number(cfg.get('DB_STATEMENT_TIMEOUT_MS', 30000)),
+          idle_in_transaction_session_timeout: 60000,
+          // Gate 10.5 (G105-04): sem isto o pool `pg` espera para SEMPRE por uma
+          // conexão nova durante um outage do banco — uma requisição que precise
+          // de conexão fresca trava indefinidamente e satura o event loop.
+          // 5s: falha rápido → exception filter → 503, sem pendurar o cliente.
+          connectionTimeoutMillis: Number(cfg.get('DB_CONNECT_TIMEOUT_MS', 5000)),
+          query_timeout: Number(cfg.get('DB_QUERY_TIMEOUT_MS', 30000)),
+        },
+        maxQueryExecutionTime: 1000, // loga queries > 1s (slow query)
         retryAttempts: 5,
         retryDelay: 3000,
       }),
@@ -275,6 +307,9 @@ import { QueueModule } from './queue/queue.module';
 
     // TGHS — TechDriver Global Help System (Plataforma & Integrações → Central de Ajuda Global)
     HelpContentModule,
+    // Gate Mapa de Calor Enterprise — snapshots agregados + camadas + comparativo
+    HeatmapModule,
+    CentralAtendimentoModule,
   ],
   // ThrottlerGuard global — padrão 100 req/min (ThrottlerModule.forRoot).
   // Endpoints críticos sobrescrevem o limite com @Throttle() em cada controller.
@@ -283,4 +318,9 @@ import { QueueModule } from './queue/queue.module';
   // usuários legítimos não-relacionados entre si.
   providers: [{ provide: APP_GUARD, useClass: PerUserThrottlerGuard }],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // Gate 10.5 — id de correlação em toda requisição HTTP.
+    consumer.apply(RequestIdMiddleware).forRoutes('*');
+  }
+}

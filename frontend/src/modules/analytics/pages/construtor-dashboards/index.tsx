@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Copy, LayoutDashboard, Plus, Save, X } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getExecutivo, ExecutivoData } from "../../../../services/analytics.service";
-import MiniBarChart from "../../../financeiro/components/MiniBarChart";
+import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
 
@@ -76,10 +76,10 @@ const ConstrutorDashboardsPage: React.FC = () => {
   const renderPreview = (id: string) => {
     if (loading || !dados) return <p className="py-6 text-center text-xs text-neutral-500">Carregando...</p>;
     switch (id) {
-      case "card-corridas-hoje": return <StatTile icon={<LayoutDashboard size={18} />} label="Corridas Hoje" value={dados.corridasHoje} accent="text-[#3C82FF]" />;
-      case "card-receita-bruta": return <StatTile icon={<LayoutDashboard size={18} />} label="Receita Bruta" value={fmtBRL(dados.receitaBruta)} accent="text-emerald-400" />;
-      case "grafico-corridas-hora": return <MiniBarChart data={dados.corridasPorHora} formatValue={(v) => `${v}`} />;
-      case "grafico-receita-dia": return <MiniBarChart data={dados.receitaPorDia} />;
+      case "card-corridas-hoje": return <StatTile icon={<LayoutDashboard size={18} />} label="Corridas Hoje" value={dados.corridasHoje} accent="#3C82FF" />;
+      case "card-receita-bruta": return <StatTile icon={<LayoutDashboard size={18} />} label="Receita Bruta" value={fmtBRL(dados.receitaBruta)} accent="#34D399" />;
+      case "grafico-corridas-hora": return <AnalyticsBarChart data={dados.corridasPorHora} formatValue={(v) => `${v}`} altura={160} />;
+      case "grafico-receita-dia": return <AnalyticsBarChart data={dados.receitaPorDia} altura={160} />;
       case "tabela-resumo": return (
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
@@ -92,8 +92,8 @@ const ConstrutorDashboardsPage: React.FC = () => {
         </div>
       );
       case "mapa-geografico": return <p className="rounded-lg border border-neutral-800 bg-neutral-950 px-4 py-6 text-center text-xs text-neutral-500">Veja o mapa completo na aba Geográfico do módulo Analytics.</p>;
-      case "indicador-aceitacao": return <StatTile icon={<LayoutDashboard size={18} />} label="Taxa de Aceitação" value={`${dados.taxaAceitacao.toFixed(1)}%`} accent="text-sky-400" />;
-      case "ranking-franquias": return <MiniBarChart data={dados.receitaPorFranquia} />;
+      case "indicador-aceitacao": return <StatTile icon={<LayoutDashboard size={18} />} label="Taxa de Aceitação" value={`${dados.taxaAceitacao.toFixed(1)}%`} accent="#38BDF8" />;
+      case "ranking-franquias": return <AnalyticsBarChart data={dados.receitaPorFranquia} altura={160} />;
       default: return null;
     }
   };
@@ -116,7 +116,7 @@ const ConstrutorDashboardsPage: React.FC = () => {
       />
       <AnalyticsTopNav />
 
-      <SectionCard title="Widgets Disponíveis" description="Clique para adicionar ao seu painel personalizado.">
+      <SectionCard title="Widgets Disponíveis" description="Clique para adicionar ao seu painel personalizado." accent="#0055FF">
         <div className="flex flex-wrap gap-2">
           {catalogoDisponivel.map((w) => (
             <button key={w.id} onClick={() => adicionar(w.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:border-[#0055FF] hover:bg-[#0055FF] hover:text-white">
@@ -126,7 +126,7 @@ const ConstrutorDashboardsPage: React.FC = () => {
         </div>
       </SectionCard>
 
-      <SectionCard title="Meu Painel" description={widgets.length ? `${widgets.length} widget(s) no painel.` : "Adicione widgets acima para começar a montar seu painel."}>
+      <SectionCard title="Meu Painel" description={widgets.length ? `${widgets.length} widget(s) no painel.` : "Adicione widgets acima para começar a montar seu painel."} accent="#C084FC">
         {widgets.length === 0 ? (
           <p className="py-8 text-center text-sm text-neutral-500">Nenhum widget adicionado ainda.</p>
         ) : (

@@ -24,11 +24,15 @@ function formatMMSS(ms: number): string {
 }
 
 export default function WaitingPassengerCard({
-  ride, iniciando, cancelando, onIniciar, onCancelarAusencia,
+  ride, iniciando, cancelando, iniciarError, onIniciar, onCancelarAusencia,
 }: {
   ride: RideAcceptedDto;
   iniciando: boolean;
   cancelando: boolean;
+  // Missão Enterprise Gold Final (achado M) — mensagem real do backend
+  // quando "Iniciar Corrida" é recusado (ex.: exigirConfirmacaoPassageiro
+  // pendente) — antes o motorista não tinha nenhuma pista do motivo.
+  iniciarError?: string | null;
   onIniciar: () => void;
   onCancelarAusencia: () => void;
 }) {
@@ -70,6 +74,8 @@ export default function WaitingPassengerCard({
           ))}
         </ScrollView>
       )}
+
+      {!!iniciarError && <Text style={s.iniciarErrorText}>{iniciarError}</Text>}
 
       <TouchableOpacity style={s.primaryBtn} onPress={onIniciar} disabled={iniciando || cancelando} activeOpacity={0.85}>
         {iniciando ? <ActivityIndicator color={colors.textInverse} /> : <Text style={s.primaryBtnText}>Iniciar Corrida</Text>}
@@ -116,6 +122,7 @@ function createStyles(c: ThemeColors) {
     },
     serviceChipText: { fontSize: 11, color: c.text, fontWeight: typography.fontWeight.medium },
     serviceChipValue: { fontSize: 11, color: c.primary, fontWeight: typography.fontWeight.bold },
+    iniciarErrorText: { fontSize: 11.5, color: c.error, marginBottom: spacing.xs, textAlign: 'center' },
     primaryBtn: {
       backgroundColor: c.primary, borderRadius: radius.md, paddingVertical: spacing.sm + 4,
       alignItems: 'center', marginBottom: spacing.xs,

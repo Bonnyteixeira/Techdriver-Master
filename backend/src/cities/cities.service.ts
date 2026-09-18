@@ -14,8 +14,20 @@ export class CitiesService {
     private readonly auditLogsService: AuditLogsService,
   ) {}
 
-  async findAll(state?: string, cityType?: CityType, status?: CityStatus, page = 1, limit = 50) {
+  // GATE IA & INSIGHTS (segurança) — `tenantId` é o ÚLTIMO parâmetro (opcional,
+  // default undefined) de propósito: master.controller.ts (rota Matriz-only
+  // /master/cities) já chama este método posicionalmente sem ele, e deve
+  // continuar enxergando a rede inteira sem precisar mudar a chamada. Só
+  // CitiesController.findAll (rota de franquia) passa o 6º argumento —
+  // resolvido via resolveTenantScope, igual ao resto da plataforma — pra
+  // consertar o vazamento cross-tenant: antes, TENANT_ADMIN/MANAGER/FRANCHISEE
+  // liam `GET /cities` sem NENHUM filtro de tenant e enxergavam o catálogo de
+  // cidades de TODAS as franquias da rede (tenantId, radiusKm, suspensionReason
+  // inclusive), o mesmo dado que RN-PM-001 trata como sensível o bastante pra
+  // exigir motivo+auditoria em toda transferência.
+  async findAll(state?: string, cityType?: CityType, status?: CityStatus, page = 1, limit = 50, tenantId?: string) {
     const q = this.repo.createQueryBuilder('city').where('city.deleted_at IS NULL');
+    if (tenantId) q.andWhere('city.tenant_id = :tenantId', { tenantId });
     if (state) q.andWhere('city.state = :state', { state: state.toUpperCase() });
     if (cityType) q.andWhere('city.city_type = :cityType', { cityType });
     if (status) q.andWhere('city.status = :status', { status });

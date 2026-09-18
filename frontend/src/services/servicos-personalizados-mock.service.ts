@@ -310,6 +310,14 @@ export const servicosPersonalizadosService = {
     const { data } = await api.get(`/custom-services/${id}`);
     return data.data ? fromApiRow(data.data) : null;
   },
+  // Missão Enterprise Gold Final (achado J) — busca paginada real (LIMIT/
+  // OFFSET + COUNT no Postgres) pro seletor "Selecione o Serviço"; `list()`
+  // acima continua trazendo tudo de uma vez pros consumidores que precisam
+  // do catálogo completo (Dashboard, Relatórios, Analytics, tela principal).
+  async search(tenantId: string | undefined, params: { q?: string; limit?: number; offset?: number } = {}): Promise<{ data: Servico[]; total: number }> {
+    const { data } = await api.get("/custom-services/search", { params: { tenantId, ...params } });
+    return { data: (data.data ?? []).map(fromApiRow), total: data.total ?? 0 };
+  },
   // usuario/acao/detalhe eram usados só pra montar o registro de auditoria
   // local — o backend já audita cada mutação sozinho (via JWT), mas os
   // parâmetros seguem aceitos (e ignorados) pra não quebrar as telas que
@@ -356,9 +364,15 @@ export function resumoServicos(servicos: Servico[]): ResumoServicos {
   const ativos = servicos.filter((s) => s.status === "ATIVO");
   const receitaTotal = servicos.reduce((acc, s) => acc + s.receita, 0);
   const corridas = servicos.reduce((acc, s) => acc + s.utilizacao, 0);
-  const rMot = servicos.reduce((acc, s) => acc + s.receita * (s.distribuicao.modo === "FIXO" ? 0.7 : s.distribuicao.motorista / 100), 0);
-  const rFr = servicos.reduce((acc, s) => acc + s.receita * (s.distribuicao.modo === "FIXO" ? 0.2 : s.distribuicao.franquia / 100), 0);
-  const rMat = servicos.reduce((acc, s) => acc + s.receita * (s.distribuicao.modo === "FIXO" ? 0.1 : s.distribuicao.matriz / 100), 0);
+  // Gate Final (Achado B) — um serviço com "herdar split padrão" ativado
+  // (`distribuicao = {herdarSplitPadrao:true}`, sem motorista/franquia/
+  // matriz definidos) fazia `undefined / 100 = NaN`, e por ser um `reduce`
+  // (soma), um único serviço nessa condição contaminava o total agregado
+  // da franquia inteira em produção. Mesma rede de segurança que o backend
+  // (`CustomServicesService.resumo()`) já usa: `?? 70/20/10` por campo.
+  const rMot = servicos.reduce((acc, s) => acc + s.receita * (s.distribuicao.modo === "FIXO" ? 0.7 : (s.distribuicao.motorista ?? 70) / 100), 0);
+  const rFr = servicos.reduce((acc, s) => acc + s.receita * (s.distribuicao.modo === "FIXO" ? 0.2 : (s.distribuicao.franquia ?? 20) / 100), 0);
+  const rMat = servicos.reduce((acc, s) => acc + s.receita * (s.distribuicao.modo === "FIXO" ? 0.1 : (s.distribuicao.matriz ?? 10) / 100), 0);
   const mais = [...servicos].sort((a, b) => b.utilizacao - a.utilizacao)[0] ?? null;
   return {
     total: servicos.length,

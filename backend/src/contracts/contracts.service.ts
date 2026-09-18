@@ -3,7 +3,15 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Contract, ContractStatus } from './entities/contract.entity';
 import { CreateContractDto } from './dto/create-contract.dto';
+import { UpdateContractDto } from './dto/update-contract.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+
+// Auditoria Enterprise Platinum (Fase 4) — achado real reproduzido ao vivo:
+// findAll() devolvia o resultado inteiro sem limite algum; a 1M de linhas
+// isso estourou o statement_timeout do Postgres (30s) — uma query que nunca
+// termina, não só "lenta". Este teto não muda nenhum comportamento real hoje
+// (o maior tenant real tem dezenas de contratos, bem abaixo do limite).
+const FIND_ALL_MAX_ROWS = 1000;
 
 @Injectable()
 export class ContractsService {
@@ -22,7 +30,7 @@ export class ContractsService {
     if (filters?.tenantId) where.tenantId = filters.tenantId;
     if (filters?.contractType) where.contractType = filters.contractType;
     if (filters?.status) where.status = filters.status;
-    return this.repo.find({ where, order: { createdAt: 'DESC' } });
+    return this.repo.find({ where, order: { createdAt: 'DESC' }, take: FIND_ALL_MAX_ROWS });
   }
 
   async findOne(id: string): Promise<Contract> {
@@ -38,9 +46,15 @@ export class ContractsService {
     return saved;
   }
 
-  async update(id: string, dto: Partial<CreateContractDto>, userId?: string): Promise<Contract> {
+  async update(id: string, dto: UpdateContractDto, userId?: string): Promise<Contract> {
     const contract = await this.findOne(id);
-    Object.assign(contract, dto);
+    // Defesa em profundidade — mesmo achado/correção de MarketingService: o
+    // whitelist do ValidationPipe (UpdateContractDto já omite tenantId) barra
+    // isto na borda HTTP, mas o service nunca deveria depender só do DTO pra
+    // garantir que uma edição não move o contrato de tenant. `id`/`tenantId`
+    // nunca são mutáveis via update, mesmo que alguém chame o service direto.
+    const { id: _ignoredId, tenantId: _ignoredTenantId, ...safeDto } = dto as UpdateContractDto & { id?: unknown; tenantId?: unknown };
+    Object.assign(contract, safeDto);
     const saved = await this.repo.save(contract);
     await this.audit(saved.tenantId, userId, 'CONTRACT_EDICAO', id);
     return saved;

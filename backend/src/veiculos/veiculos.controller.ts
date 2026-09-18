@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
-  UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
+  UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
@@ -14,8 +14,9 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Role } from '../roles/roles.enum';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { VeiculoCategoria, VeiculoStatus } from './entities/veiculo.entity';
+import { assertValidTenantIdParam } from '../common/utils/tenant-scope.util';
 
 const VEICULO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
@@ -40,11 +41,19 @@ export class VeiculosController {
     @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('motoristaId') motoristaId?: string,
-    @Query('categoria') categoria?: VeiculoCategoria,
-    @Query('status') status?: VeiculoStatus,
+    // Gate adversarial Central Operacional Live (F-03): categoria/status
+    // inválidos chegavam até a query TypeORM contra colunas enum e viravam
+    // 500 (QueryFailedError não capturado), nunca SQL injection (bind
+    // parametrizado). ParseEnumPipe valida antes do service — 400 limpo.
+    @Query('categoria', new ParseEnumPipe(VeiculoCategoria, { optional: true })) categoria?: VeiculoCategoria,
+    @Query('status', new ParseEnumPipe(VeiculoStatus, { optional: true })) status?: VeiculoStatus,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
+    // GATE IA & INSIGHTS (segurança): tenantId malformado de um papel Matriz
+    // (MASTER_ROLES, mesmo `adminRoles` usado pelo scopedTenantId local deste
+    // módulo) → 400, não 500. Franquia tem o parâmetro ignorado de qualquer forma.
+    if (MASTER_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
     const result = await this.veicService.findAll(user, tenantId, motoristaId, categoria, status, +page, +limit);
     return { success: true, ...result };
   }

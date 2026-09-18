@@ -86,9 +86,9 @@ const FaturamentoPage: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile icon={<span />} label="Em Aberto" value={loading ? "—" : fmtBRL(totalAberto)} accent="text-sky-400" />
-        <StatTile icon={<span />} label="Pago" value={loading ? "—" : fmtBRL(totalPago)} accent="text-emerald-400" />
-        <StatTile icon={<span />} label="Atrasado" value={loading ? "—" : fmtBRL(totalAtrasado)} accent="text-red-400" />
+        <StatTile icon={<span />} label="Em Aberto" value={loading ? "—" : fmtBRL(totalAberto)} accent="#38BDF8" />
+        <StatTile icon={<span />} label="Pago" value={loading ? "—" : fmtBRL(totalPago)} accent="#34D399" />
+        <StatTile icon={<span />} label="Atrasado" value={loading ? "—" : fmtBRL(totalAtrasado)} accent="#F87171" />
       </div>
 
       <div className="flex flex-wrap items-end gap-2.5 rounded-xl border border-neutral-800 bg-neutral-900 p-3.5">
@@ -101,7 +101,7 @@ const FaturamentoPage: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Faturas" description={`${filtradas.length} fatura(s) encontrada(s).`}>
+      <SectionCard title="Faturas" description={`${filtradas.length} fatura(s) encontrada(s).`} accent="#34D399">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

@@ -6,6 +6,7 @@ import { criarVeiculo, vincularMotorista } from "../../../../services/veiculos.s
 import { categoriasPermitidasVeiculoService, detalhesExtrasVeiculoService, atividadesVeiculoService } from "../../../../services/veiculos-mock.service";
 import { VeiculosPageHeader, VeiculosTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
+import AvisoFranquiaObrigatoria from "../../../../components/AvisoFranquiaObrigatoria";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 
 const NovoVeiculo: React.FC = () => {
@@ -83,6 +84,8 @@ const NovoVeiculo: React.FC = () => {
       <VeiculosPageHeader title="Novo Veículo" subtitle="Cadastro realizado pela franquia." back />
       <VeiculosTopNav />
       <RedeVisaoBar />
+
+      {rede.isMaster && !rede.tenantId && <AvisoFranquiaObrigatoria />}
 
       {erro && <div className="rounded-lg border border-red-800/40 bg-red-950/20 p-3 text-sm text-red-300">{erro}</div>}
 

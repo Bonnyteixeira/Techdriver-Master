@@ -26,6 +26,14 @@ export type GranularidadeCorridas = 'HORA' | 'DIA' | 'SEMANA' | 'MES';
 export type GranularidadeReceita = 'DIARIA' | 'SEMANAL' | 'MENSAL';
 export type ModoRanking = 'RECEITA' | 'CRESCIMENTO' | 'CORRIDAS' | 'MOTORISTAS';
 
+/** Filtros da seção "Categorias Mais Utilizadas" — período próprio + Cidade/Modelo
+ *  vindos da barra de filtros global do Dashboard Corporativo. */
+export interface CategoriasFiltro {
+  periodo?: PeriodoEvolucao;
+  cidade?: string;
+  modelo?: string;
+}
+
 export interface EvolucaoRedeData {
   motoristas: BarDatum[];
   passageiros: BarDatum[];
@@ -141,6 +149,15 @@ export class DashboardService {
     if (periodo === '30D') return { granularidade: 'DIA', quantidade: 30 };
     if (periodo === '90D') return { granularidade: 'SEMANA', quantidade: 13 };
     return { granularidade: 'MES', quantidade: 12 };
+  }
+
+  /** Janela em dias de um PeriodoEvolucao — usada por agregados que só precisam
+   *  de um recorte "desde X dias atrás", sem buckets. 12M ≈ 365 dias. */
+  private diasPeriodo(periodo: PeriodoEvolucao): number {
+    if (periodo === '7D') return 7;
+    if (periodo === '30D') return 30;
+    if (periodo === '90D') return 90;
+    return 365;
   }
 
   // Espelha a geração de buckets do antigo dashboard-corporativo-mock.service.ts
@@ -380,18 +397,42 @@ export class DashboardService {
     });
   }
 
-  async getCategoriasMaisUtilizadas(tenantId?: string): Promise<BarDatum[]> {
-    return this.cache.wrap(this.ck('categorias', tenantId), CACHE_TTL_SEC, async () => {
+  async getCategoriasMaisUtilizadas(
+    tenantId?: string,
+    filtros: CategoriasFiltro = {},
+  ): Promise<BarDatum[]> {
+    const periodo = filtros.periodo ?? '30D';
+    const cidade = filtros.cidade?.trim() || undefined;
+    // modelo operacional (tenant_type) — só PROPRIA/FRANQUIA/WHITE_LABEL; qualquer
+    // outra coisa é ignorada (equivale a "todos").
+    const modelo = ['PROPRIA', 'FRANQUIA', 'WHITE_LABEL'].includes(filtros.modelo ?? '')
+      ? filtros.modelo
+      : undefined;
+
+    return this.cache.wrap(this.ck('categorias', tenantId, periodo, cidade, modelo), CACHE_TTL_SEC, async () => {
       // Etapa 10 — a categoria da CORRIDA (service_categories, escolhida pelo
       // passageiro / configurada pela franquia), não a categoria do veículo
       // atribuído. Conta corridas CONCLUÍDAS.
+      // Filtros (Dashboard Corporativo): recorte de período pela data de
+      // finalização + Cidade/Modelo Operacional da franquia dona da corrida
+      // (join em tenants). O filtro de categoria de VEÍCULO da barra global NÃO
+      // se aplica aqui — categoria de serviço ≠ categoria de veículo.
+      const desde = new Date();
+      desde.setHours(0, 0, 0, 0);
+      desde.setDate(desde.getDate() - this.diasPeriodo(periodo));
+
       const rows = await this.db.query(
         `SELECT sc.name as categoria, COUNT(*)::int as value
-         FROM corridas c JOIN service_categories sc ON sc.id = c.categoria_id
+         FROM corridas c
+         JOIN service_categories sc ON sc.id = c.categoria_id
+         JOIN tenants t ON t.id = c.tenant_id AND t.deleted_at IS NULL
          WHERE c.categoria_id IS NOT NULL AND c.status = '${RECEITA_STATUS}'
+           AND c.${RECEITA_DATE_COL} >= $2
            AND ($1::uuid IS NULL OR c.tenant_id = $1)
+           AND ($3::text IS NULL OR LOWER(TRIM(t.city)) = LOWER(TRIM($3)))
+           AND ($4::text IS NULL OR t.tenant_type::text = $4)
          GROUP BY sc.name ORDER BY value DESC LIMIT 6`,
-        [tenantId ?? null],
+        [tenantId ?? null, desde, cidade ?? null, modelo ?? null],
       );
       return rows.map((r: any) => ({ label: r.categoria, value: Number(r.value), color: '#F59E0B' }));
     });
@@ -569,42 +610,69 @@ export class DashboardService {
     return alertas;
   }
 
-  async getAtividades(tenantId: string | undefined, isMaster: boolean): Promise<AtividadeRecente[]> {
-    return this.cache.wrap(this.ck('atividades', tenantId, String(isMaster)), CACHE_TTL_SEC, async () => {
-      const [motoristas, cidades, tenants, contratos] = await Promise.all([
-        // Ordenado por criação (evento real de cadastro) — não por updated_at,
-        // que reaparecia a cada edição de perfil / bump de lastRideAt.
-        this.db.query(
-          `SELECT id, name, created_at FROM motoristas WHERE status = 'ATIVO' AND ($1::uuid IS NULL OR tenant_id = $1) ORDER BY created_at DESC LIMIT 5`,
-          [tenantId ?? null],
-        ),
-        // "Cidade ativada" derivada de tenants (a tabela `cities` não é populada) —
-        // primeira franquia ATIVO de cada cidade.
-        this.db.query(
-          `SELECT DISTINCT ON (LOWER(TRIM(city))) LOWER(TRIM(city)) AS ckey, city AS name, created_at
-           FROM tenants
-           WHERE status = 'ATIVO' AND deleted_at IS NULL AND city IS NOT NULL AND TRIM(city) <> ''
-             AND ($1::uuid IS NULL OR id = $1)
-           ORDER BY LOWER(TRIM(city)), created_at ASC`,
-          [tenantId ?? null],
-        ),
-        isMaster
-          ? this.db.query(`SELECT id, name, created_at FROM tenants WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 5`)
-          : Promise.resolve([]),
-        this.db.query(
-          `SELECT id, title, signed_at FROM contracts WHERE signed_at IS NOT NULL AND status = 'ATIVO' AND ($1::uuid IS NULL OR tenant_id = $1) ORDER BY signed_at DESC LIMIT 5`,
-          [tenantId ?? null],
-        ),
-      ]);
+  // dataInicial/dataFinal (opcionais): filtro de período do card "Atividades
+  // Recentes" do Dashboard Corporativo — sem eles, mantém o comportamento
+  // histórico (as 15 mais recentes, sem limite de data).
+  async getAtividades(
+    tenantId: string | undefined,
+    isMaster: boolean,
+    dataInicial?: Date,
+    dataFinal?: Date,
+  ): Promise<AtividadeRecente[]> {
+    const di = dataInicial ?? null;
+    const df = dataFinal ?? null;
+    return this.cache.wrap(
+      this.ck('atividades', tenantId, String(isMaster), di?.toISOString(), df?.toISOString()),
+      CACHE_TTL_SEC,
+      async () => {
+        const [motoristas, cidades, tenants, contratos] = await Promise.all([
+          // Ordenado por criação (evento real de cadastro) — não por updated_at,
+          // que reaparecia a cada edição de perfil / bump de lastRideAt.
+          this.db.query(
+            `SELECT id, name, created_at FROM motoristas
+             WHERE status = 'ATIVO' AND ($1::uuid IS NULL OR tenant_id = $1)
+               AND ($2::timestamptz IS NULL OR created_at >= $2) AND ($3::timestamptz IS NULL OR created_at <= $3)
+             ORDER BY created_at DESC LIMIT 5`,
+            [tenantId ?? null, di, df],
+          ),
+          // "Cidade ativada" derivada de tenants (a tabela `cities` não é populada) —
+          // primeira franquia ATIVO de cada cidade.
+          this.db.query(
+            `SELECT DISTINCT ON (LOWER(TRIM(city))) LOWER(TRIM(city)) AS ckey, city AS name, created_at
+             FROM tenants
+             WHERE status = 'ATIVO' AND deleted_at IS NULL AND city IS NOT NULL AND TRIM(city) <> ''
+               AND ($1::uuid IS NULL OR id = $1)
+               AND ($2::timestamptz IS NULL OR created_at >= $2) AND ($3::timestamptz IS NULL OR created_at <= $3)
+             ORDER BY LOWER(TRIM(city)), created_at ASC`,
+            [tenantId ?? null, di, df],
+          ),
+          isMaster
+            ? this.db.query(
+                `SELECT id, name, created_at FROM tenants
+                 WHERE deleted_at IS NULL
+                   AND ($1::timestamptz IS NULL OR created_at >= $1) AND ($2::timestamptz IS NULL OR created_at <= $2)
+                 ORDER BY created_at DESC LIMIT 5`,
+                [di, df],
+              )
+            : Promise.resolve([]),
+          this.db.query(
+            `SELECT id, title, signed_at FROM contracts
+             WHERE signed_at IS NOT NULL AND status = 'ATIVO' AND ($1::uuid IS NULL OR tenant_id = $1)
+               AND ($2::timestamptz IS NULL OR signed_at >= $2) AND ($3::timestamptz IS NULL OR signed_at <= $3)
+             ORDER BY signed_at DESC LIMIT 5`,
+            [tenantId ?? null, di, df],
+          ),
+        ]);
 
-      const itens: AtividadeRecente[] = [
-        ...motoristas.map((m: any) => ({ id: `mot-${m.id}`, tipo: 'MOTORISTA', titulo: 'Motorista Cadastrado', descricao: m.name, dataHora: m.created_at })),
-        ...cidades.map((c: any) => ({ id: `cid-${c.ckey}`, tipo: 'CIDADE', titulo: 'Nova Cidade em Operação', descricao: c.name, dataHora: c.created_at })),
-        ...tenants.map((t: any) => ({ id: `ten-${t.id}`, tipo: 'FRANQUIA', titulo: 'Nova Franquia Cadastrada', descricao: t.name, dataHora: t.created_at })),
-        ...contratos.map((c: any) => ({ id: `con-${c.id}`, tipo: 'CONTRATO', titulo: 'Contrato Assinado', descricao: c.title, dataHora: c.signed_at })),
-      ];
+        const itens: AtividadeRecente[] = [
+          ...motoristas.map((m: any) => ({ id: `mot-${m.id}`, tipo: 'MOTORISTA', titulo: 'Motorista Cadastrado', descricao: m.name, dataHora: m.created_at })),
+          ...cidades.map((c: any) => ({ id: `cid-${c.ckey}`, tipo: 'CIDADE', titulo: 'Nova Cidade em Operação', descricao: c.name, dataHora: c.created_at })),
+          ...tenants.map((t: any) => ({ id: `ten-${t.id}`, tipo: 'FRANQUIA', titulo: 'Nova Franquia Cadastrada', descricao: t.name, dataHora: t.created_at })),
+          ...contratos.map((c: any) => ({ id: `con-${c.id}`, tipo: 'CONTRATO', titulo: 'Contrato Assinado', descricao: c.title, dataHora: c.signed_at })),
+        ];
 
-      return itens.sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime()).slice(0, 15);
-    });
+        return itens.sort((a, b) => new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime()).slice(0, 15);
+      },
+    );
   }
 }

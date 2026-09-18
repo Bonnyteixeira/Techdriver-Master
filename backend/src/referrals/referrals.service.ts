@@ -3,8 +3,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { DriverReferral, DriverReferralRewardStatus, DriverReferralStatus } from './entities/driver-referral.entity';
 import { PassengerReferral, PassengerReferralRewardStatus, PassengerReferralStatus } from './entities/passenger-referral.entity';
+import { TenantReferral, TenantReferralStatus } from './entities/tenant-referral.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro, PassageiroStatus } from '../passageiros/entities/passageiro.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
+import { User } from '../users/entities/user.entity';
+import { Role } from '../roles/roles.enum';
 import { MarketingReferralProgram, ReferralReward, ReferralRule, ReferralType } from '../marketing/entities/referral-program.entity';
 import { WalletsService } from '../wallets/wallets.service';
 import { WalletOwnerType } from '../wallets/entities/wallet.entity';
@@ -30,8 +34,11 @@ export class ReferralsService {
   constructor(
     @InjectRepository(DriverReferral) private readonly referralRepo: Repository<DriverReferral>,
     @InjectRepository(PassengerReferral) private readonly passengerReferralRepo: Repository<PassengerReferral>,
+    @InjectRepository(TenantReferral) private readonly tenantReferralRepo: Repository<TenantReferral>,
     @InjectRepository(Motorista) private readonly motoristasRepo: Repository<Motorista>,
     @InjectRepository(Passageiro) private readonly passageirosRepo: Repository<Passageiro>,
+    @InjectRepository(Tenant) private readonly tenantsRepo: Repository<Tenant>,
+    @InjectRepository(User) private readonly usersRepo: Repository<User>,
     @InjectRepository(MarketingReferralProgram) private readonly programaRepo: Repository<MarketingReferralProgram>,
     private readonly walletsService: WalletsService,
     private readonly notificationsService: NotificationsService,
@@ -488,6 +495,125 @@ export class ReferralsService {
       code: codigo,
       link: `https://techdriver.app/convite/${codigo}`,
       message: `Use meu código ${codigo} para se cadastrar na TechDriver e ganhe seus primeiros bônus!`,
+    };
+  }
+
+  /* ═══════════════════ Indique e Ganhe — Franquia → Franquia ═════════════ */
+  // Achado real (Gate Enterprise Gold Definitivo): FRANQUIA_FRANQUIA existia
+  // no enum e na tela de cadastro (Painel Master → Marketing → Indique e
+  // Ganhe) desde sempre, mas nenhum motor avaliava — diferente de
+  // motorista/passageiro (código próprio, funil, recompensa), uma franquia
+  // não tem "corridas" nem um userId único (RH pode dar acesso a vários admins
+  // do mesmo tenant), então o funil aqui é mais simples por natureza: o único
+  // evento real e não fraudável de "indicação bem-sucedida" é a franquia
+  // indicada atingir ATIVO (homologação operacional de verdade — PENDENTE é
+  // só uma casca de cadastro que ninguém precisa operar pra existir).
+
+  async garantirCodigoTenant(tenant: Tenant): Promise<string> {
+    if (tenant.referralCode) return tenant.referralCode;
+    for (let tentativa = 0; tentativa < 5; tentativa++) {
+      const candidato = this.gerarCodigoCandidato(tenant.name);
+      try {
+        await this.tenantsRepo.update(tenant.id, { referralCode: candidato });
+        return candidato;
+      } catch (err: any) {
+        if (err.code !== '23505') throw err;
+      }
+    }
+    throw new Error('Não foi possível gerar um código de indicação único para a franquia');
+  }
+
+  private async programaAtivoFranquia(referrerTenantId: string): Promise<MarketingReferralProgram | null> {
+    return this.programaRepo.findOne({ where: { tenantId: referrerTenantId, tipo: ReferralType.FRANQUIA_FRANQUIA, ativo: true }, order: { createdAt: 'DESC' } });
+  }
+
+  // Chamado por TenantsService.create() quando o wizard informa o código de
+  // outra franquia. Silencioso se o código não existir/for da própria
+  // franquia recém-criada — mesmo espírito de registrarIndicacao (motorista) /
+  // registrarIndicacaoPassageiro: um typo no código não pode travar o
+  // cadastro da franquia.
+  async registrarIndicacaoFranquia(codigo: string | undefined | null, novoTenantId: string): Promise<void> {
+    if (!codigo) return;
+    const indicador = await this.tenantsRepo.findOne({ where: { referralCode: codigo.trim().toUpperCase() } });
+    if (!indicador || indicador.id === novoTenantId) return;
+
+    await this.tenantsRepo.update(novoTenantId, { referredByTenantId: indicador.id });
+    const referral = await this.tenantReferralRepo.save(this.tenantReferralRepo.create({
+      referrerTenantId: indicador.id, referredTenantId: novoTenantId, codeUsed: indicador.referralCode!, status: TenantReferralStatus.CADASTRADO,
+    })).catch((err: any) => { if (err.code === '23505') return null; throw err; }); // UNIQUE referred_tenant_id — defensivo, tenant novo nunca deveria colidir
+    if (!referral) return;
+
+    void this.auditLogsService.log({
+      tenantId: novoTenantId, action: 'REFERRAL_FRANQUIA_CADASTRADA', resource: 'tenant_referrals', resourceId: referral.id,
+      metadata: { referrerTenantId: indicador.id, codeUsed: referral.codeUsed },
+    });
+  }
+
+  // Chamado por TenantsService.activate() — best-effort, idempotente via
+  // creditSettlement (referenceId=referral.id): reativar uma franquia
+  // suspensa/reativada nunca credita duas vezes. Só CUPOM/BENEFICIO ficam sem
+  // efeito automático (não há como emitir um cupom "pra uma franquia" — a
+  // recompensa financeira é a única que este motor executa; as outras ficam
+  // registradas no cadastro do programa mas exigem ação manual da Matriz,
+  // igual a como CUPOM/BENEFICIO já funcionam no PromotionAction genérico).
+  async avaliarIndicacaoFranquiaSeElegivel(tenantId: string): Promise<void> {
+    const referral = await this.tenantReferralRepo.findOne({ where: { referredTenantId: tenantId } });
+    if (!referral || referral.status === TenantReferralStatus.BONIFICADO) return;
+
+    const programa = await this.programaAtivoFranquia(referral.referrerTenantId);
+    if (!programa) return;
+    if (programa.recompensaTipo !== ReferralReward.BONUS_FINANCEIRO || !(Number(programa.recompensaValor) > 0)) return;
+
+    const tx = await this.walletsService.creditSettlement({
+      ownerId: referral.referrerTenantId, ownerType: WalletOwnerType.TENANT, tenantId: referral.referrerTenantId,
+      amount: Number(programa.recompensaValor), referenceId: referral.id, type: TransactionType.BONUS,
+      description: 'Bonificação por indicação de franquia (Indique e Ganhe)',
+    });
+    if (!tx) return;
+
+    await this.tenantReferralRepo.update(referral.id, {
+      status: TenantReferralStatus.BONIFICADO, rewardType: programa.recompensaTipo, rewardAmount: programa.recompensaValor,
+      walletTransactionId: tx.id, approvedAt: new Date(),
+    });
+    void this.auditLogsService.log({
+      tenantId: referral.referrerTenantId, action: 'REFERRAL_FRANQUIA_BONIFICADA', resource: 'tenant_referrals', resourceId: referral.id,
+      metadata: { referredTenantId: tenantId, rewardAmount: Number(programa.recompensaValor), walletTransactionId: tx.id },
+    });
+
+    // Uma franquia não tem um único userId dono (RH pode dar acesso a vários
+    // admins do mesmo tenant) — diferente de motorista/passageiro, notifica
+    // todos os administradores reais (TENANT_ADMIN/MANAGER/FRANCHISEE) do
+    // tenant indicador, não um usuário arbitrário.
+    const admins = await this.usersRepo.find({ where: { tenantId: referral.referrerTenantId, role: In([Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE]) } });
+    for (const admin of admins) {
+      void this.notificationsService.create(
+        admin.id, referral.referrerTenantId, 'Bonificação de indicação liberada',
+        `Sua indicação de franquia foi homologada e ${Number(programa.recompensaValor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} já está na Carteira da operação.`,
+        undefined, referral.id, 'tenant_referral',
+      );
+    }
+  }
+
+  // Consulta de rastreabilidade — quem uma franquia já indicou e em que
+  // status está cada indicação (Painel Master, auditoria/relatórios).
+  async getResumoFranquia(tenantId: string) {
+    const tenant = await this.tenantsRepo.findOne({ where: { id: tenantId } });
+    if (!tenant) throw new NotFoundException('Franquia não encontrada');
+    const codigo = await this.garantirCodigoTenant(tenant);
+    const indicacoes = await this.tenantReferralRepo.find({ where: { referrerTenantId: tenantId }, order: { createdAt: 'DESC' } });
+    const referidosIds = indicacoes.map((r) => r.referredTenantId);
+    const referidos = referidosIds.length ? await this.tenantsRepo.find({ where: { id: In(referidosIds) } }) : [];
+    const porId = new Map(referidos.map((t) => [t.id, t]));
+
+    return {
+      codigo,
+      totalIndicacoes: indicacoes.length,
+      bonificadas: indicacoes.filter((r) => r.status === TenantReferralStatus.BONIFICADO).length,
+      ganhoTotal: indicacoes.filter((r) => r.status === TenantReferralStatus.BONIFICADO).reduce((soma, r) => soma + Number(r.rewardAmount ?? 0), 0),
+      indicacoes: indicacoes.map((r) => ({
+        id: r.id, franquiaNome: porId.get(r.referredTenantId)?.name ?? 'Franquia', status: r.status,
+        valor: r.rewardAmount, dataCadastro: r.createdAt, dataBonificacao: r.approvedAt,
+      })),
     };
   }
 }

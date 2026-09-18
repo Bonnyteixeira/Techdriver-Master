@@ -1,9 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Car, CheckCircle2, Clock, ShieldX, Wrench } from "lucide-react";
 import { estatisticasVeiculos, listarVeiculos, Veiculo, VeiculoCategoria } from "../../../services/veiculos.service";
-import { VeiculosTopNav, VeiculosPageHeader, StatTile } from "../components/shared";
+import { VeiculosTopNav, VeiculosPageHeader, StatTile, SectionCard } from "../components/shared";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+// Mesmos modelos de gráfico e efeitos do Dashboard Corporativo — reaproveitados
+// (componentes de apresentação puros, sem busca de dados própria).
+import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
+import CategoriaBreakdown from "../../dashboard-corporativo/components/CategoriaBreakdown";
+import { CompositionChart } from "../../../components/ui/composition-chart";
+import { BarDatum } from "../../financeiro/components/MiniBarChart";
 
 const PERIODOS = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"] as const;
 type Periodo = typeof PERIODOS[number];
@@ -44,33 +50,45 @@ function bucketizeCadastros(datas: Date[], filtro: Periodo): { label: string; co
   });
 }
 
-const BarChart: React.FC<{ dados: { label: string; count: number }[] }> = ({ dados }) => {
-  const max = Math.max(1, ...dados.map((d) => d.count));
-  return (
-    <div className="flex h-40 items-end gap-1.5 overflow-x-auto">
-      {dados.map((d) => (
-        <div key={d.label} className="flex min-w-[22px] flex-1 flex-col items-center gap-1.5">
-          <div className="flex h-32 w-full items-end">
-            <div className="w-full rounded-t-sm bg-[#0055FF] transition-all" style={{ height: `${(d.count / max) * 100}%`, minHeight: d.count > 0 ? 3 : 0 }} title={`${d.label}: ${d.count}`} />
-          </div>
-          <span className="whitespace-nowrap text-[9px] text-neutral-500">{d.label}</span>
-        </div>
-      ))}
-    </div>
-  );
-};
+const STATUS_COR: Record<string, string> = { ATIVO: "#00C896", INATIVO: "#6B7280", EM_MANUTENCAO: "#F59E0B", BLOQUEADO: "#EF4444" };
+const STATUS_LABEL: Record<string, string> = { ATIVO: "Ativo", INATIVO: "Inativo", EM_MANUTENCAO: "Em Manutenção", BLOQUEADO: "Bloqueado" };
 
-const HorizontalBar: React.FC<{ label: string; value: number; max: number; color: string }> = ({ label, value, max, color }) => (
-  <div className="space-y-1">
-    <div className="flex items-center justify-between text-xs">
-      <span className="text-neutral-300">{label}</span>
-      <span className="font-semibold text-white">{value}</span>
-    </div>
-    <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800">
-      <div className="h-full rounded-full" style={{ width: `${max > 0 ? (value / max) * 100 : 0}%`, backgroundColor: color }} />
-    </div>
+/** Seletor de período — pílulas sempre numa única linha (rola na horizontal em
+ *  telas estreitas). Efeito em cores: trilho sutil, pílula ativa com gradiente +
+ *  brilho na cor de destaque, inativas acendem a borda no hover. */
+const ACCENT = "#3C82FF";
+const PeriodoPills: React.FC<{ valor: Periodo; onChange: (p: Periodo) => void }> = ({ valor, onChange }) => (
+  <div
+    className="-mx-0.5 flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-neutral-800/70 bg-neutral-950/50 p-1"
+    style={{ boxShadow: `inset 0 0 0 1px ${ACCENT}0f` }}
+  >
+    {PERIODOS.map((p) => {
+      const ativo = valor === p;
+      return (
+        <button
+          key={p}
+          onClick={() => onChange(p)}
+          aria-pressed={ativo}
+          className="group relative shrink-0 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all duration-200"
+          style={
+            ativo
+              ? { borderColor: "#0047DD", background: "linear-gradient(180deg, #1163ff, #0044dd)", color: "#fff", boxShadow: `0 0 16px ${ACCENT}66, inset 0 1px 0 #ffffff33` }
+              : { borderColor: "#404040", background: "#1f1f1fcc", color: "#a3a3a3" }
+          }
+        >
+          {!ativo && (
+            <span
+              className="pointer-events-none absolute inset-0 rounded-lg opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+              style={{ boxShadow: `inset 0 0 0 1px ${ACCENT}66, 0 0 12px ${ACCENT}33` }}
+            />
+          )}
+          <span className="relative">{p}</span>
+        </button>
+      );
+    })}
   </div>
 );
+
 
 const VeiculosDashboard: React.FC = () => {
   const rede = useRedeVisao();
@@ -124,8 +142,22 @@ const VeiculosDashboard: React.FC = () => {
     return agrupado;
   }, [amostra]);
 
-  const cadastrosBucket = useMemo(() => bucketizeCadastros(amostra.map((v) => new Date(v.createdAt)), periodo), [amostra, periodo]);
-  const maxCategoria = Math.max(1, ...Object.values(porCategoria));
+  const cadastrosSerie: BarDatum[] = useMemo(
+    () => bucketizeCadastros(amostra.map((v) => new Date(v.createdAt)), periodo).map((d) => ({ label: d.label, value: d.count })),
+    [amostra, periodo],
+  );
+
+  const categoriaSerie: BarDatum[] = useMemo(
+    () => (Object.keys(porCategoria) as VeiculoCategoria[]).map((cat) => ({ label: CATEGORIA_LABEL[cat], value: porCategoria[cat] })),
+    [porCategoria],
+  );
+
+  const statusSerie: BarDatum[] = useMemo(
+    () => (Object.keys(statusOperacional) as (keyof typeof statusOperacional)[]).map((s) => ({
+      label: STATUS_LABEL[s], value: statusOperacional[s], color: STATUS_COR[s],
+    })),
+    [statusOperacional],
+  );
 
   return (
     <div className="space-y-4 p-6 text-white">
@@ -135,52 +167,47 @@ const VeiculosDashboard: React.FC = () => {
 
       {/* CARDS SUPERIORES */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        <StatTile icon={<Car size={16} />} label="Total de Veículos" value={loading ? "—" : stats.total} accent="text-[#0055FF]" />
-        <StatTile icon={<CheckCircle2 size={16} />} label="Veículos Ativos" value={loading ? "—" : stats.ativos} accent="text-emerald-400" />
-        <StatTile icon={<Clock size={16} />} label="Veículos Inativos" value={loading ? "—" : stats.inativos} accent="text-neutral-400" />
-        <StatTile icon={<Wrench size={16} />} label="Pendentes de Aprovação" value={loading ? "—" : pendentes} accent="text-amber-400" />
-        <StatTile icon={<ShieldX size={16} />} label="Bloqueados" value={loading ? "—" : stats.bloqueados} accent="text-red-400" />
-        <StatTile icon={<AlertTriangle size={16} />} label="Documentação Vencendo" value={loading ? "—" : documentacao.vencendo} accent="text-orange-400" />
-        <StatTile icon={<AlertTriangle size={16} />} label="Documentação Vencida" value={loading ? "—" : documentacao.vencida} accent="text-red-400" />
-        <StatTile icon={<Car size={16} />} label="Categorias Ativas" value={loading ? "—" : Object.values(porCategoria).filter((v) => v > 0).length} accent="text-purple-400" />
+        <StatTile icon={<Car size={16} />} label="Total de Veículos" value={loading ? "—" : stats.total} accent="#3C82FF" />
+        <StatTile icon={<CheckCircle2 size={16} />} label="Veículos Ativos" value={loading ? "—" : stats.ativos} accent="#00C896" />
+        <StatTile icon={<Clock size={16} />} label="Veículos Inativos" value={loading ? "—" : stats.inativos} accent="#8B96A5" />
+        <StatTile icon={<Wrench size={16} />} label="Pendentes de Aprovação" value={loading ? "—" : pendentes} accent="#F59E0B" />
+        <StatTile icon={<ShieldX size={16} />} label="Bloqueados" value={loading ? "—" : stats.bloqueados} accent="#EF4444" />
+        <StatTile icon={<AlertTriangle size={16} />} label="Documentação Vencendo" value={loading ? "—" : documentacao.vencendo} accent="#FB923C" />
+        <StatTile icon={<AlertTriangle size={16} />} label="Documentação Vencida" value={loading ? "—" : documentacao.vencida} accent="#EF4444" />
+        <StatTile icon={<Car size={16} />} label="Categorias Ativas" value={loading ? "—" : Object.values(porCategoria).filter((v) => v > 0).length} accent="#A855F7" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
         {/* GRÁFICO 01 — CADASTROS POR PERÍODO */}
-        <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4 xl:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-neutral-200">Cadastros por Período</h2>
-            <div className="flex flex-nowrap gap-1.5 overflow-x-auto">
-              {PERIODOS.map((p) => (
-                <button key={p} onClick={() => setPeriodo(p)} className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-medium transition ${periodo === p ? "bg-[#0055FF] text-white" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`}>{p}</button>
-              ))}
+        <div className="xl:col-span-2">
+          <SectionCard
+            title="Cadastros por Período"
+            description="Novos veículos cadastrados ao longo do tempo (últimos 100 cadastros carregados)."
+            accent
+          >
+            <PeriodoPills valor={periodo} onChange={setPeriodo} />
+            <div className="mt-3.5">
+              {loading
+                ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p>
+                : <TimeSeriesPanel data={cadastrosSerie} color="#3C82FF" rotuloMedia="Média" emptyLabel="Sem cadastros no período." />}
             </div>
-          </div>
-          <div className="mt-4"><BarChart dados={cadastrosBucket} /></div>
-          <p className="mt-2 text-[10px] text-neutral-600">Baseado nos últimos 100 cadastros carregados.</p>
+          </SectionCard>
         </div>
 
         {/* GRÁFICO 02 — VEÍCULOS POR CATEGORIA */}
-        <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-          <h2 className="text-sm font-semibold text-neutral-200">Veículos por Categoria</h2>
-          <div className="mt-4 space-y-3">
-            {(Object.keys(porCategoria) as VeiculoCategoria[]).map((cat, i) => (
-              <HorizontalBar key={cat} label={CATEGORIA_LABEL[cat]} value={porCategoria[cat]} max={maxCategoria} color={["#0055FF", "#00C896", "#F59E0B", "#A855F7", "#EC4899", "#38BDF8"][i]} />
-            ))}
-          </div>
-        </div>
+        <SectionCard title="Veículos por Categoria" description="Composição da frota entre as categorias — o ranking lista todas, inclusive as criadas futuramente." accent="#A855F7">
+          {loading
+            ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p>
+            : <CategoriaBreakdown data={categoriaSerie} unidade="veículos" listaCompleta formatValue={(v) => `${v.toLocaleString("pt-BR")} ${v === 1 ? "veículo" : "veículos"}`} emptyLabel="Nenhum veículo cadastrado." />}
+        </SectionCard>
       </div>
 
       {/* GRÁFICO 03 — STATUS OPERACIONAL DA FROTA */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-        <h2 className="text-sm font-semibold text-neutral-200">Status Operacional da Frota</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-4">
-          <HorizontalBar label="Ativo" value={statusOperacional.ATIVO} max={Math.max(1, amostra.length)} color="#00C896" />
-          <HorizontalBar label="Inativo" value={statusOperacional.INATIVO} max={Math.max(1, amostra.length)} color="#6B7280" />
-          <HorizontalBar label="Em Manutenção" value={statusOperacional.EM_MANUTENCAO} max={Math.max(1, amostra.length)} color="#F59E0B" />
-          <HorizontalBar label="Bloqueado" value={statusOperacional.BLOQUEADO} max={Math.max(1, amostra.length)} color="#EF4444" />
-        </div>
-      </div>
+      <SectionCard title="Status Operacional da Frota" description="Distribuição da frota por situação operacional." accent="#00C896">
+        {loading
+          ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p>
+          : <CompositionChart data={statusSerie} unidade="veículos" legendaTile={(p) => `${p} da frota`} emptyLabel="Nenhum veículo cadastrado." />}
+      </SectionCard>
     </div>
   );
 };

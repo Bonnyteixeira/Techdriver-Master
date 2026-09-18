@@ -85,7 +85,7 @@ const PanicoPage: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Acionamentos" description={`${filtrados.length} registro(s) encontrado(s).`}>
+      <SectionCard title="Acionamentos" description={`${filtrados.length} registro(s) encontrado(s).`} accent="#FB7185">
         <div className="space-y-2.5">
           {loading ? (
             <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>

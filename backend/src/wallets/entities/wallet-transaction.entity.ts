@@ -60,6 +60,17 @@ export class WalletTransaction {
   @Column({ name: 'reference_id', nullable: true })
   referenceId: string;
 
+  // Coluna já existia no schema (varchar nullable) mas nunca fora mapeada nem
+  // populada. Passa a discriminar a ORIGEM de um lançamento quando o `type`
+  // sozinho é ambíguo — em especial ROYALTY, que hoje cobre dois motores
+  // distintos: 'RIDE_SPLIT' (fatia da Matriz retida em cada corrida, via
+  // CorridasService.liquidarRepasses) e 'MONTHLY_ROYALTY' (royalty contratual
+  // mensal sobre faturamento bruto, via RoyaltiesSchedulerService). Sem essa
+  // distinção, resumoMatriz() contava a mesma receita duas vezes e o
+  // fechamento mensal cobrava de novo o que já havia sido liquidado por corrida.
+  @Column({ name: 'reference_type', nullable: true })
+  referenceType?: string;
+
   @Column({ nullable: true })
   description: string;
 

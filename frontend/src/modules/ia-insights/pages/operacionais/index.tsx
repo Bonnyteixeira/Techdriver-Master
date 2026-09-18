@@ -3,19 +3,21 @@ import { MapPin, Clock, Timer, XCircle } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtNum } from "../../../../lib/utils";
-import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, EmptyState } from "../../components/shared";
+import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, EmptyState, ErroColetaState, NaoHabilitadoState } from "../../components/shared";
 import { useOperacionalInsights } from "../../engine/hooks";
 import MiniBarChart from "../../../financeiro/components/MiniBarChart";
 
 const InsightsOperacionais: React.FC = () => {
   const rede = useRedeVisao();
-  const { stats, analise, loading } = useOperacionalInsights(rede.tenantId);
+  const { stats, analise, loading, erro, habilitado } = useOperacionalInsights(rede.tenantId);
 
   return (
     <div className="space-y-4 p-6 text-white">
       <IaPageHeader title="Insights Operacionais" subtitle="Demanda, cobertura e eficiência da operação — Corridas, Mapa de Calor, Categorias e Veículos." />
       <IaTopNav />
       <RedeVisaoBar />
+      {!loading && !habilitado && <NaoHabilitadoState dominio="a análise operacional" moduloLabel="Corridas" />}
+      {erro && <ErroColetaState dominio="Operacional" />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile icon={<MapPin size={18} />} label="Região com Maior Demanda" value={loading ? "—" : stats.enderecoTopo?.label ?? "—"} accent="text-sky-400" />
@@ -26,7 +28,8 @@ const InsightsOperacionais: React.FC = () => {
 
       <div className="grid gap-4 xl:grid-cols-2">
         <SectionCard title="Demanda por Horário">
-          {loading ? <EmptyState label="Carregando..." /> : <MiniBarChart data={stats.demandaPorHora.slice(0, 12).map((d) => ({ ...d, label: `${d.label}h` }))} formatValue={(v) => fmtNum(v)} />}
+          {/* GATE IA & INSIGHTS v2 — demandaPorHora agora vem completo (24h) e em ordem cronológica do backend; mostrar as 24 horas do dia, não truncar as primeiras 12. */}
+          {loading ? <EmptyState label="Carregando..." /> : <MiniBarChart data={stats.demandaPorHora.map((d) => ({ ...d, label: `${d.label}h` }))} formatValue={(v) => fmtNum(v)} />}
         </SectionCard>
         <SectionCard title="Demanda por Região" description="Endereços de origem mais frequentes.">
           {loading ? <EmptyState label="Carregando..." /> : <MiniBarChart data={stats.demandaPorEndereco} formatValue={(v) => fmtNum(v)} />}

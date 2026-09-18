@@ -1,25 +1,26 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Edit3 } from "lucide-react";
+import { ArrowLeft, Edit3, Hexagon } from "lucide-react";
 import { cercasGeograficasService, CercaGeografica } from "../../../../services/cercas-geograficas.service";
 import { serviceCategoriesService, ServiceCategory } from "../../../../services/service-categories.service";
 import { settingsService } from "../../../../services/settings.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import CercaMapEditor from "../../components/CercaMapEditor";
 import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
+import { PanelCard } from "../../../../components/ui/panel";
 
 const InfoCard = ({ label, value }: { label: string; value: React.ReactNode }) => (
-  <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3.5">
+  <div className="relative overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950 p-3.5">
+    <span className="absolute inset-y-0 left-0 w-0.5 bg-[#3C82FF]" />
     <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">{label}</p>
     <p className="mt-1.5 text-sm text-neutral-200">{value}</p>
   </div>
 );
 
 const SectionCard = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-    <h2 className="text-lg font-semibold text-white">{title}</h2>
-    <div className="mt-4 grid gap-3 sm:grid-cols-2">{children}</div>
-  </div>
+  <PanelCard title={title} accent>
+    <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+  </PanelCard>
 );
 
 const VisualizarCerca: React.FC = () => {
@@ -51,9 +52,14 @@ const VisualizarCerca: React.FC = () => {
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6 text-white">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Visualizar Cerca</h1>
-          <p className="mt-1 text-sm text-neutral-400">Dados completos, cobertura e regras operacionais desta cerca.</p>
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: "#3C82FF1A", color: "#3C82FF", boxShadow: "0 0 16px #3C82FF33" }}>
+            <Hexagon size={20} />
+          </span>
+          <div>
+            <h1 className="text-2xl font-bold">Visualizar Cerca</h1>
+            <p className="mt-1 text-sm text-neutral-400">Dados completos, cobertura e regras operacionais desta cerca.</p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => navigate(-1)} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-sm text-neutral-200 transition hover:bg-neutral-800">
@@ -66,7 +72,7 @@ const VisualizarCerca: React.FC = () => {
       </div>
 
       {/* INFORMAÇÕES */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
+      <PanelCard accent>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Cerca Geográfica</p>
@@ -87,12 +93,11 @@ const VisualizarCerca: React.FC = () => {
           <InfoCard label="Cobertura" value={cobertura} />
           <InfoCard label="Área Coberta" value={cerca.tipoCobertura === "CIDADE_INTEIRA" ? "Território municipal" : `${cerca.areaKm2.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} km²`} />
         </div>
-      </div>
+      </PanelCard>
 
       {/* MAPA */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-        <h2 className="text-lg font-semibold text-white">Mapa</h2>
-        <FullscreenMapContainer className="relative mt-4 h-[420px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <PanelCard title="Mapa" accent>
+        <FullscreenMapContainer className="relative h-[420px] overflow-hidden rounded-xl border border-[#3C82FF]/25 bg-neutral-950">
           <CercaMapEditor
             apiKey={apiKey}
             center={cerca.centro}
@@ -107,7 +112,7 @@ const VisualizarCerca: React.FC = () => {
             readOnly
           />
         </FullscreenMapContainer>
-      </div>
+      </PanelCard>
 
       {/* CATEGORIAS */}
       <SectionCard title="Categorias Aplicadas">

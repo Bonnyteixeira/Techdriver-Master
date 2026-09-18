@@ -54,6 +54,28 @@ describe('ComunicadosService (P8 — hardening)', () => {
     expect(result[0].id).toBe('proprio-1'); // mais recente primeiro
   });
 
+  it('create() sem requester.sub: autor null, autorId "desconhecido", autorNome "Usuário"', async () => {
+    mockRepo.save.mockImplementation(async (x: any) => ({ id: 'com-2', ...x }));
+    const out = await service.create('tenant-A', { titulo: 'X', categoria: CategoriaComunicado.OPERACOES, descricao: 'y' } as any, {});
+    expect(mockUsersService.findOne).not.toHaveBeenCalled();
+    expect(out.autorId).toBe('desconhecido');
+    expect(out.autorNome).toBe('Usuário');
+  });
+
+  it('create() com usersService.findOne falhando: segue com autorNome "Usuário" (catch → null)', async () => {
+    mockUsersService.findOne.mockRejectedValue(new Error('timeout'));
+    mockRepo.save.mockImplementation(async (x: any) => ({ id: 'com-3', ...x }));
+    const out = await service.create('tenant-A', { titulo: 'X', categoria: CategoriaComunicado.OPERACOES, descricao: 'y' } as any, { sub: 'user-1' });
+    expect(out.autorNome).toBe('Usuário');
+  });
+
+  it('create() com dataPublicacao explícita converte para Date; tenantId null audita sem tenant', async () => {
+    mockRepo.save.mockImplementation(async (x: any) => ({ id: 'com-4', ...x }));
+    const out = await service.create(null, { titulo: 'X', categoria: CategoriaComunicado.OPERACOES, descricao: 'y', dataPublicacao: '2026-01-15' } as any, { sub: 'user-1' });
+    expect(out.dataPublicacao).toEqual(new Date('2026-01-15'));
+    expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ tenantId: undefined }));
+  });
+
   it('list() sem tenantId (Matriz) só retorna os comunicados de rede', async () => {
     mockRepo.find.mockResolvedValueOnce([{ id: 'rede-1', tenantId: null, dataPublicacao: new Date() }]);
     const result = await service.list(null);
@@ -83,6 +105,17 @@ describe('ComunicadosService (P8 — hardening)', () => {
   it('remove() — Matriz (MASTER_ADMIN) remove qualquer comunicado', async () => {
     mockRepo.findOne.mockResolvedValue({ id: 'com-rede', tenantId: null });
     await service.remove('com-rede', { sub: 'm', role: 'MASTER_ADMIN', tenantId: null });
+    expect(mockRepo.delete).toHaveBeenCalledWith('com-rede');
+  });
+
+  it('remove() — requester sem role definido nunca é tratado como admin', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'com-b', tenantId: 'tenant-B' });
+    await expect(service.remove('com-b', { sub: 'u', tenantId: 'tenant-A' })).rejects.toThrow(ForbiddenException);
+  });
+
+  it('remove() — tenantId undefined (requester) normaliza igual a null (comunicado de rede, mesma "operação")', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'com-rede' });
+    await service.remove('com-rede', { sub: 'u', role: 'TENANT_ADMIN' });
     expect(mockRepo.delete).toHaveBeenCalledWith('com-rede');
   });
 

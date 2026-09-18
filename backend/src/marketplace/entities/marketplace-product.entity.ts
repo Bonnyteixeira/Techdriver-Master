@@ -24,7 +24,7 @@ export class MarketplaceProduct {
   @Column({ name: 'estoque_minimo', default: 0 }) estoqueMinimo: number;
   @Column({ name: 'imagem_principal', nullable: true }) imagemPrincipal: string;
   @Column({ type: 'jsonb', default: [] }) galeria: string[];
-  @Column({ type: 'jsonb' }) disponibilidade: MarketplaceDisponibilidade;
+  @Column({ type: 'jsonb', default: () => `'{"tipo":"TODA_REDE","valor":""}'` }) disponibilidade: MarketplaceDisponibilidade;
   @Column({ type: 'enum', enum: MarketplaceItemStatus, default: MarketplaceItemStatus.ATIVO }) status: MarketplaceItemStatus;
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
   @UpdateDateColumn({ name: 'updated_at' }) updatedAt: Date;

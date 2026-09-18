@@ -12,6 +12,7 @@ import {
 } from "../../../services/cercas-geograficas.service";
 import CercaMapEditor from "../components/CercaMapEditor";
 import { FullscreenMapContainer } from "../../../components/FullscreenMapContainer";
+import { PanelCard } from "../../../components/ui/panel";
 
 export interface CercaFormValues {
   nome: string;
@@ -85,11 +86,7 @@ export const DEFAULT_CERCA_FORM: CercaFormValues = {
 const CORES_PRESET = ["#0055FF", "#00C896", "#F59E0B", "#EF4444", "#A855F7", "#EC4899"];
 
 const SectionCard = ({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) => (
-  <section className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-    <h2 className="text-lg font-semibold text-white">{title}</h2>
-    {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
-    <div className="mt-3.5">{children}</div>
-  </section>
+  <PanelCard title={title} description={description} accent>{children}</PanelCard>
 );
 
 export interface CercaFormProps {
@@ -335,7 +332,7 @@ const CercaForm: React.FC<CercaFormProps> = ({ initialValue, onSubmit, onCancel,
           </div>
         )}
 
-        <FullscreenMapContainer className="relative mt-4 h-[420px] overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+        <FullscreenMapContainer className="relative mt-4 h-[420px] overflow-hidden rounded-xl border border-[#3C82FF]/25 bg-neutral-950">
           <CercaMapEditor
             apiKey={apiKey}
             center={form.centro}

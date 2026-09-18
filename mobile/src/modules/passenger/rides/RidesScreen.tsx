@@ -1,54 +1,68 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
+import { historyService } from '../history/history.service';
+import { mapCorridaToCard, RideCardData } from '../history/history.types';
+import { profileService, PassengerStats } from '../account/services/profile.service';
 
-type RecentStatus = 'completed' | 'cancelled';
+// Gate 7 (Production Readiness, achado real corrigido): esta tela rodava
+// 100% com dados fixos (MOCK_ACTIVE/MOCK_RECENTS + "12"/"R$ 287,60"/"4,8 ★"
+// literais), sem nenhuma chamada de API, incondicionalmente em produção —
+// não era um mock de dev gated por __DEV__. Agora usa os mesmos endpoints
+// já reais do módulo de Histórico (GET /corridas/minhas via historyService,
+// já usado por HistoryScreen.tsx) e do Perfil (profileService.getStats()).
 
-const MOCK_ACTIVE = {
-  driverName: 'Carlos Mendes',
-  driverInitial: 'C',
-  driverRating: 4.8,
-  car: 'Honda Civic • ABC-1234',
-  category: 'TechConfort',
-  eta: '8 min',
-  origin: 'Shopping Vale Sul',
-  destination: 'Aeroporto SJC',
+const STATUS_LABEL: Record<string, string> = {
+  FINALIZADA: 'Concluída',
+  CANCELADA: 'Cancelada',
 };
 
-const MOCK_RECENTS: {
-  id: string; status: RecentStatus;
-  origin: string; destination: string; date: string; fare: string;
-}[] = [
-  { id: '1', status: 'completed', origin: 'Univap',              destination: 'Shopping Vale Sul',   date: '28/06', fare: 'R$ 22,50' },
-  { id: '2', status: 'completed', origin: 'INPE',                destination: 'Hospital Regional',   date: '27/06', fare: 'R$ 18,90' },
-  { id: '3', status: 'cancelled', origin: 'CTA',                 destination: 'Parque Vicentina',    date: '26/06', fare: '—'        },
-];
-
-function getStatusColor(colors: ThemeColors): Record<RecentStatus, string> {
-  return {
-    completed: colors.success,
-    cancelled: colors.error,
-  };
+function statusColor(status: string, colors: ThemeColors): string {
+  return status === 'CANCELADA' ? colors.error : colors.success;
 }
-const STATUS_LABEL: Record<RecentStatus, string> = {
-  completed: 'Concluída',
-  cancelled: 'Cancelada',
-};
 
 export default function RidesScreen() {
   const navigation = useNavigation<any>();
   const { colors, theme } = useTheme();
-  // Gold: container é authBg (claro/creme), sem ScreenBackground — texto
-  // dourado fica ilegível ali.
   const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const accentText = theme === 'gold' ? colors.authText : colors.turquoiseText;
   const accentStar = theme === 'gold' ? colors.authText : colors.starGoldText;
-  const STATUS_COLOR = getStatusColor(colors);
+
+  const [loading, setLoading] = useState(true);
+  const [active, setActive] = useState<RideCardData | null>(null);
+  const [recents, setRecents] = useState<RideCardData[]>([]);
+  const [stats, setStats] = useState<PassengerStats | null>(null);
+  const [valorGasto, setValorGasto] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [ativaRes, recentesRes, statsRes, resumoRes] = await Promise.all([
+          historyService.getMinhas({ status: 'EM_ANDAMENTO' }, 1, 1),
+          historyService.getMinhas({}, 1, 3),
+          profileService.getStats(),
+          historyService.getResumo({}),
+        ]);
+        if (!alive) return;
+        setActive(ativaRes.data[0] ? mapCorridaToCard(ativaRes.data[0]) : null);
+        setRecents(recentesRes.data.map(mapCorridaToCard));
+        setStats(statsRes);
+        setValorGasto(resumoRes.valorGasto);
+      } catch {
+        // Best-effort: tela some com o card "em andamento" e stats zerados
+        // em vez de travar — nunca mostra dado fictício no lugar de um erro.
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
 
   return (
     <SafeAreaView style={s.container}>
@@ -61,68 +75,71 @@ export default function RidesScreen() {
         <View style={s.backBtn} />
       </View>
 
+      {loading ? (
+        <View style={s.loadingBox}><ActivityIndicator color={colors.turquoise} /></View>
+      ) : (
       <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
 
-        {/* Active ride card */}
-        <View style={s.activeCard}>
-          <View style={s.activeHeader}>
-            <View style={s.activeDot} />
-            <Text style={s.activeLabel}>Corrida em andamento</Text>
-            <Text style={s.activeEta}>{MOCK_ACTIVE.eta}</Text>
-          </View>
-
-          <View style={s.driverRow}>
-            <View style={s.driverAvatar}>
-              <Text style={s.driverAvatarText}>{MOCK_ACTIVE.driverInitial}</Text>
+        {/* Active ride card — só aparece quando existe corrida EM_ANDAMENTO de verdade */}
+        {active && (
+          <View style={s.activeCard}>
+            <View style={s.activeHeader}>
+              <View style={s.activeDot} />
+              <Text style={s.activeLabel}>Corrida em andamento</Text>
             </View>
-            <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={s.driverName}>{MOCK_ACTIVE.driverName}</Text>
-              <View style={s.driverMeta}>
-                <Text style={s.driverStar}>★</Text>
-                <Text style={s.driverRating}>{MOCK_ACTIVE.driverRating}</Text>
-                <Text style={s.driverCar}> · {MOCK_ACTIVE.car}</Text>
+
+            <View style={s.driverRow}>
+              <View style={s.driverAvatar}>
+                <Text style={s.driverAvatarText}>{(active.motoristaNome ?? '?').charAt(0)}</Text>
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={s.driverName}>{active.motoristaNome ?? 'Motorista'}</Text>
+              </View>
+              {active.categoriaNome && (
+                <View style={s.categoryBadge}>
+                  <Text style={s.categoryText}>{active.categoriaNome}</Text>
+                </View>
+              )}
+            </View>
+
+            <View style={s.routeCard}>
+              <View style={s.routeRow}>
+                <View style={s.dotBlue} />
+                <Text style={s.routeText} numberOfLines={1}>{active.origemEndereco}</Text>
+              </View>
+              <View style={s.routeConnector} />
+              <View style={s.routeRow}>
+                <View style={s.dotTurq} />
+                <Text style={s.routeText} numberOfLines={1}>{active.destinoEndereco}</Text>
               </View>
             </View>
-            <View style={s.categoryBadge}>
-              <Text style={s.categoryText}>{MOCK_ACTIVE.category}</Text>
-            </View>
-          </View>
 
-          <View style={s.routeCard}>
-            <View style={s.routeRow}>
-              <View style={s.dotBlue} />
-              <Text style={s.routeText} numberOfLines={1}>{MOCK_ACTIVE.origin}</Text>
-            </View>
-            <View style={s.routeConnector} />
-            <View style={s.routeRow}>
-              <View style={s.dotTurq} />
-              <Text style={s.routeText} numberOfLines={1}>{MOCK_ACTIVE.destination}</Text>
-            </View>
+            <TouchableOpacity
+              style={s.trackBtn}
+              onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_TRACKING, { corridaId: active.id })}
+              activeOpacity={0.85}
+            >
+              <Text style={s.trackBtnText}>Acompanhar corrida  →</Text>
+            </TouchableOpacity>
           </View>
-
-          <TouchableOpacity
-            style={s.trackBtn}
-            onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_TRACKING)}
-            activeOpacity={0.85}
-          >
-            <Text style={s.trackBtnText}>Acompanhar corrida  →</Text>
-          </TouchableOpacity>
-        </View>
+        )}
 
         {/* Stats */}
         <View style={s.statsRow}>
           <View style={s.statItem}>
-            <Text style={s.statValue}>12</Text>
+            <Text style={s.statValue}>{stats?.totalRides ?? 0}</Text>
             <Text style={s.statLabel}>Corridas</Text>
           </View>
           <View style={s.statSep} />
           <View style={s.statItem}>
-            <Text style={[s.statValue, { color: accentText }]}>R$ 287,60</Text>
+            <Text style={[s.statValue, { color: accentText }]}>
+              {valorGasto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+            </Text>
             <Text style={s.statLabel}>Total gasto</Text>
           </View>
           <View style={s.statSep} />
           <View style={s.statItem}>
-            <Text style={[s.statValue, { color: accentStar }]}>4,8 ★</Text>
+            <Text style={[s.statValue, { color: accentStar }]}>{(stats?.rating ?? 0).toFixed(1)} ★</Text>
             <Text style={s.statLabel}>Avaliação</Text>
           </View>
         </View>
@@ -139,28 +156,36 @@ export default function RidesScreen() {
         {/* Recent rides */}
         <View style={s.section}>
           <Text style={s.sectionTitle}>Corridas recentes</Text>
-          <View style={s.recentsCard}>
-            {MOCK_RECENTS.map((ride, i) => {
-              const sc = STATUS_COLOR[ride.status];
-              return (
-                <View key={ride.id} style={[s.recentRow, i < MOCK_RECENTS.length - 1 && s.recentBorder]}>
-                  <View style={[s.recentStatusBar, { backgroundColor: sc }]} />
-                  <View style={s.recentContent}>
-                    <View style={s.recentTopRow}>
-                      <Text style={s.recentDate}>{ride.date}</Text>
-                      <View style={[s.statusBadge, { backgroundColor: sc + '18', borderColor: sc + '40' }]}>
-                        <Text style={[s.statusBadgeText, { color: sc }]}>{STATUS_LABEL[ride.status]}</Text>
+          {recents.length === 0 ? (
+            <Text style={s.emptyText}>Nenhuma corrida ainda.</Text>
+          ) : (
+            <View style={s.recentsCard}>
+              {recents.map((ride, i) => {
+                const sc = statusColor(ride.status, colors);
+                return (
+                  <View key={ride.id} style={[s.recentRow, i < recents.length - 1 && s.recentBorder]}>
+                    <View style={[s.recentStatusBar, { backgroundColor: sc }]} />
+                    <View style={s.recentContent}>
+                      <View style={s.recentTopRow}>
+                        <Text style={s.recentDate}>
+                          {ride.dataReferencia ? new Date(ride.dataReferencia).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '—'}
+                        </Text>
+                        <View style={[s.statusBadge, { backgroundColor: sc + '18', borderColor: sc + '40' }]}>
+                          <Text style={[s.statusBadgeText, { color: sc }]}>{STATUS_LABEL[ride.status] ?? ride.status}</Text>
+                        </View>
                       </View>
+                      <Text style={s.recentRoute} numberOfLines={1}>
+                        {ride.origemEndereco} → {ride.destinoEndereco}
+                      </Text>
+                      <Text style={s.recentFare}>
+                        {ride.status === 'CANCELADA' ? '—' : ride.valorTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                      </Text>
                     </View>
-                    <Text style={s.recentRoute} numberOfLines={1}>
-                      {ride.origin} → {ride.destination}
-                    </Text>
-                    <Text style={s.recentFare}>{ride.fare}</Text>
                   </View>
-                </View>
-              );
-            })}
-          </View>
+                );
+              })}
+            </View>
+          )}
 
           <TouchableOpacity
             style={s.historyBtn}
@@ -172,8 +197,7 @@ export default function RidesScreen() {
         </View>
 
       </ScrollView>
-
-
+      )}
     </SafeAreaView>
   );
 }
@@ -184,6 +208,7 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
   const textColor = theme === 'gold' ? colors.authText : colors.text;
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.authBg },
+  loadingBox: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 16, paddingVertical: 14,
@@ -194,6 +219,8 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
   title: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700', color: textColor },
 
   scroll: { padding: 20, paddingBottom: 40 },
+
+  emptyText: { fontSize: 13, color: colors.authTextSecondary, marginBottom: 12 },
 
   // Active card
   activeCard: {
@@ -211,7 +238,6 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
     backgroundColor: colors.turquoise, marginRight: 8,
   },
   activeLabel: { flex: 1, fontSize: 12, fontWeight: '700', color: accentText, textTransform: 'uppercase', letterSpacing: 0.5 },
-  activeEta: { fontSize: 12, color: colors.authTextSecondary, fontWeight: '600' },
 
   driverRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
   driverAvatar: {
@@ -221,10 +247,6 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
   },
   driverAvatarText: { fontSize: 18, fontWeight: '700', color: textColor },
   driverName: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 3 },
-  driverMeta: { flexDirection: 'row', alignItems: 'center' },
-  driverStar: { fontSize: 12, color: accentStar },
-  driverRating: { fontSize: 12, fontWeight: '600', color: textColor, marginLeft: 3 },
-  driverCar: { fontSize: 12, color: colors.authTextSecondary },
   categoryBadge: {
     backgroundColor: colors.turquoise + '18',
     borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4,

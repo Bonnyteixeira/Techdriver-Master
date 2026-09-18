@@ -1,6 +1,14 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn } from 'typeorm';
 
-export enum AccountingFirmStatus { ATIVO = 'ATIVO', INATIVO = 'INATIVO' }
+// GATE 7 (CTB-003/§6) — ciclo de vida do vínculo franquia ↔ escritório.
+// SUSPENSO = pausado temporariamente pela franquia; REVOGADO = vínculo
+// encerrado, histórico preservado (sem hard delete).
+export enum AccountingFirmStatus {
+  ATIVO = 'ATIVO',
+  INATIVO = 'INATIVO',
+  SUSPENSO = 'SUSPENSO',
+  REVOGADO = 'REVOGADO',
+}
 export enum AccountingFirmStatusAcesso {
   CONVITE_ENVIADO = 'CONVITE_ENVIADO',
   AGUARDANDO_PRIMEIRO_ACESSO = 'AGUARDANDO_PRIMEIRO_ACESSO',

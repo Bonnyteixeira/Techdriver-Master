@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SecurityOccurrence, OccurrenceStatus } from './entities/security-occurrence.entity';
@@ -18,6 +18,7 @@ import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EventsGateway } from '../events/events.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
+import { UsersService } from '../users/users.service';
 
 const REGRA_PADRAO = (tenantId: string): Omit<SecurityRule, 'id'> => ({
   tenantId,
@@ -37,6 +38,8 @@ const CORRIDA_STATUS_ATIVOS = [
 
 @Injectable()
 export class SecurityService {
+  private readonly logger = new Logger(SecurityService.name);
+
   constructor(
     @InjectRepository(SecurityOccurrence) private readonly occurrenceRepo: Repository<SecurityOccurrence>,
     @InjectRepository(SecurityIncident) private readonly incidentRepo: Repository<SecurityIncident>,
@@ -55,10 +58,33 @@ export class SecurityService {
     private readonly auditLogsService: AuditLogsService,
     private readonly eventsGateway: EventsGateway,
     private readonly notificationsService: NotificationsService,
+    private readonly usersService: UsersService,
   ) {}
 
   private audit(tenantId: string, userId: string | undefined, action: string, resourceId: string) {
     return this.auditLogsService.log({ tenantId, userId, action, resource: 'security', resourceId });
+  }
+
+  // GATE SECURITY 1.0 (achado crítico — Mass Assignment): todo create*/update*
+  // abaixo recebia `@Body() dto: any` no controller (sem classe DTO, então o
+  // ValidationPipe global whitelist/forbidNonWhitelisted não tem o que
+  // validar) e fazia `repo.create({ ...dto, tenantId })` / `repo.update(id,
+  // dto)` direto. Um payload com `id` igual ao de um registro já existente
+  // (de QUALQUER tenant) fazia `repo.save()` tratar como UPDATE daquele
+  // registro (comportamento upsert do TypeORM quando a PK já existe) — ou
+  // seja, um TENANT_ADMIN podia sequestrar/sobrescrever a ocorrência,
+  // fraude, bloqueio, pânico ou área de risco de OUTRA franquia só
+  // acertando o UUID. Campos como `tenantId`/`createdAt`/`status`/`ativo`
+  // também eram graváveis livremente em `.update()`. Removidos aqui antes de
+  // qualquer merge — a única forma seria adivinhar um UUID v4 alheio, mas a
+  // falha de design (confiar em `id`/`tenantId` vindos do cliente) é real e
+  // comprovável com um id emprestado do próprio tenant do atacante também
+  // (sobrescreve um registro PRÓPRIO já existente sob um "create").
+  private static readonly PROTECTED_KEYS = ['id', 'tenantId', 'createdAt', 'created_at', 'criadoEm', 'criado_em', 'updatedAt', 'updated_at'];
+  private sanitizeDto<T extends Record<string, unknown>>(dto: T | null | undefined): Partial<T> {
+    const safe: Record<string, unknown> = { ...(dto ?? {}) };
+    for (const key of SecurityService.PROTECTED_KEYS) delete safe[key];
+    return safe as Partial<T>;
   }
 
   async warn(tenantId: string, userId: string | undefined, modulo: string, registroAfetado: string): Promise<void> {
@@ -73,10 +99,28 @@ export class SecurityService {
     return q.getMany();
   }
 
+  // GATE SECURITY 1.0: numeração trocada de `COUNT(*)` global (racy sob
+  // concorrência — dois POSTs simultâneos liam a mesma contagem e geravam o
+  // MESMO `numero`, e contava ocorrências de TODAS as franquias, não só a
+  // do tenant) para uma sequência por-tenant/por-ano sob advisory lock, mesmo
+  // padrão já usado em Corporativo (Gate 8) e Marketplace (Gate 9). A 1ª
+  // versão desta correção travava só a LEITURA (COUNT) numa transação curta
+  // e fazia o INSERT depois, já fora do lock — provado ao vivo que ainda
+  // colidia (15 criações concorrentes geraram só 8 números distintos): o
+  // lock tem que envolver leitura E escrita na MESMA transação, senão a
+  // segunda requisição lê a contagem antes da primeira commitar seu insert.
   async createOccurrence(tenantId: string, dto: Partial<SecurityOccurrence>, userId?: string): Promise<SecurityOccurrence> {
-    const count = await this.occurrenceRepo.count();
-    const numero = `OC-${new Date().getFullYear()}-${String(count + 1).padStart(5, '0')}`;
-    const nova = await this.occurrenceRepo.save(this.occurrenceRepo.create({ ...dto, tenantId, numero }));
+    const ano = new Date().getFullYear();
+    const safe = this.sanitizeDto(dto);
+    const nova = await this.occurrenceRepo.manager.transaction(async (trx) => {
+      await trx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`security_occurrences:${tenantId}:${ano}`]);
+      const [{ total }] = await trx.query(
+        `SELECT COUNT(*)::int AS total FROM security_occurrences WHERE tenant_id = $1 AND EXTRACT(YEAR FROM created_at) = $2`,
+        [tenantId, ano],
+      );
+      const numero = `OC-${ano}-${String(Number(total) + 1).padStart(5, '0')}`;
+      return trx.save(trx.create(SecurityOccurrence, { ...safe, tenantId, numero }));
+    });
     await this.audit(tenantId, userId, 'SECURITY_OCORRENCIA_CRIACAO', nova.id);
     return nova;
   }
@@ -99,7 +143,7 @@ export class SecurityService {
   }
 
   async createIncident(tenantId: string, dto: Partial<SecurityIncident>, userId?: string): Promise<SecurityIncident> {
-    const novo = await this.incidentRepo.save(this.incidentRepo.create({ ...dto, tenantId }));
+    const novo = await this.incidentRepo.save(this.incidentRepo.create({ ...this.sanitizeDto(dto), tenantId }));
     await this.audit(tenantId, userId, 'SECURITY_INCIDENTE_CRIACAO', novo.id);
     return novo;
   }
@@ -139,7 +183,7 @@ export class SecurityService {
   }
 
   async createFraud(tenantId: string, dto: Partial<SecurityFraud>, userId?: string): Promise<SecurityFraud> {
-    const nova = await this.fraudRepo.save(this.fraudRepo.create({ ...dto, tenantId }));
+    const nova = await this.fraudRepo.save(this.fraudRepo.create({ ...this.sanitizeDto(dto), tenantId }));
     await this.audit(tenantId, userId, 'SECURITY_FRAUDE_CRIACAO', nova.id);
     return nova;
   }
@@ -161,8 +205,15 @@ export class SecurityService {
     return q.getMany();
   }
 
+  // GATE SECURITY 1.0 (achado — FASE 5 "responsável obrigatório"): `criadoPor`
+  // vinha do corpo da requisição (o front mandava `user?.name` do próprio
+  // AuthContext do navegador) — qualquer chamada direta à API podia atribuir
+  // o bloqueio a um nome arbitrário, quebrando a rastreabilidade de quem
+  // bloqueou. Resolvido sempre a partir do usuário autenticado (JWT), nunca
+  // do payload.
   async createBlock(tenantId: string, dto: Partial<SecurityBlock>, userId?: string): Promise<SecurityBlock> {
-    const novo = await this.blockRepo.save(this.blockRepo.create({ ...dto, tenantId, ativo: true, encerradoEm: null }));
+    const criadoPor = userId ? (await this.usersService.findOne(userId).catch(() => null))?.name ?? userId : 'Sistema';
+    const novo = await this.blockRepo.save(this.blockRepo.create({ ...this.sanitizeDto(dto), tenantId, ativo: true, encerradoEm: null, criadoPor }));
     await this.audit(tenantId, userId, `SECURITY_BLOQUEIO_${novo.motivo}`, novo.id);
     return novo;
   }
@@ -185,7 +236,7 @@ export class SecurityService {
   }
 
   async triggerPanic(tenantId: string, dto: Partial<SecurityPanicEvent>): Promise<SecurityPanicEvent> {
-    const novo = await this.panicRepo.save(this.panicRepo.create({ ...dto, tenantId, status: PanicStatus.ATIVO, reconhecidoPor: null, reconhecidoEm: null }));
+    const novo = await this.panicRepo.save(this.panicRepo.create({ ...this.sanitizeDto(dto), tenantId, status: PanicStatus.ATIVO, reconhecidoPor: null, reconhecidoEm: null }));
     await this.audit(tenantId, dto.motoristaId, 'SECURITY_PANICO_ACIONADO', novo.id);
     // BR-SOS-003: chega em tempo real na Central Operacional — todo admin
     // conectado na sala do tenant recebe na hora, sem precisar dar refresh.
@@ -218,19 +269,31 @@ export class SecurityService {
   // Evento de pânico agora pode ter sido acionado por motorista OU passageiro
   // (ver migration AddPassageiroToSecurityPanicEvents1700000096000) — nunca os
   // dois, então só um dos dois branches roda.
+  //
+  // GATE SECURITY 1.0 (achado — resiliência/FASE 13): esta chamada é sempre
+  // feita DEPOIS de `panicRepo.update()` + auditoria já terem sido gravados —
+  // ou seja, reconhecer/encerrar uma emergência real já aconteceu. Uma falha
+  // aqui (FCM fora do ar, credencial de push mal configurada) nunca pode virar
+  // 500 pro operador que está tentando atender/fechar uma emergência: o
+  // try/catch garante que o pior caso é a vítima não receber o push de status,
+  // não a Central ficar impedida de reconhecer/encerrar o chamado.
   private async notifyPanicActorStatus(evento: SecurityPanicEvent, title: string, body: string): Promise<void> {
-    if (evento.motoristaId) {
-      const motorista = await this.motoristaRepo.findOne({ where: { id: evento.motoristaId } });
-      if (motorista?.userId) {
-        await this.notificationsService.sendPush(motorista.userId, evento.tenantId, title, body, motorista.fcmToken ?? undefined, { type: 'SOS' });
+    try {
+      if (evento.motoristaId) {
+        const motorista = await this.motoristaRepo.findOne({ where: { id: evento.motoristaId } });
+        if (motorista?.userId) {
+          await this.notificationsService.sendPush(motorista.userId, evento.tenantId, title, body, motorista.fcmToken ?? undefined, { type: 'SOS' });
+        }
+        return;
       }
-      return;
-    }
-    if (evento.passageiroId) {
-      const passageiro = await this.passageiroRepo.findOne({ where: { id: evento.passageiroId } });
-      if (passageiro?.userId) {
-        await this.notificationsService.sendPush(passageiro.userId, evento.tenantId, title, body, passageiro.fcmToken ?? undefined, { type: 'SOS' });
+      if (evento.passageiroId) {
+        const passageiro = await this.passageiroRepo.findOne({ where: { id: evento.passageiroId } });
+        if (passageiro?.userId) {
+          await this.notificationsService.sendPush(passageiro.userId, evento.tenantId, title, body, passageiro.fcmToken ?? undefined, { type: 'SOS' });
+        }
       }
+    } catch (err) {
+      this.logger.error(`Falha ao notificar status do SOS ${evento.id} (não bloqueia o reconhecer/encerrar): ${(err as Error).message}`);
     }
   }
 
@@ -380,14 +443,14 @@ export class SecurityService {
   }
 
   async createTip(tenantId: string | null, dto: Partial<SecurityTip>): Promise<SecurityTip> {
-    return this.tipRepo.save(this.tipRepo.create({ ...dto, tenantId }));
+    return this.tipRepo.save(this.tipRepo.create({ ...this.sanitizeDto(dto), tenantId }));
   }
 
   async updateTip(id: string, dto: Partial<SecurityTip>, scopeTenantId: string | undefined): Promise<SecurityTip> {
     const atual = await this.tipRepo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Conteúdo não encontrado');
     if (scopeTenantId !== undefined && (atual.tenantId ?? null) !== (scopeTenantId ?? null)) throw new ForbiddenException('Acesso negado a recurso de outro tenant');
-    await this.tipRepo.update(id, dto);
+    await this.tipRepo.update(id, this.sanitizeDto(dto));
     return this.tipRepo.findOne({ where: { id } }) as Promise<SecurityTip>;
   }
 
@@ -550,7 +613,7 @@ export class SecurityService {
   }
 
   async createRiskArea(tenantId: string, dto: Partial<SecurityRiskArea>, userId?: string): Promise<SecurityRiskArea> {
-    const nova = await this.riskAreaRepo.save(this.riskAreaRepo.create({ ...dto, tenantId, ativo: true }));
+    const nova = await this.riskAreaRepo.save(this.riskAreaRepo.create({ ...this.sanitizeDto(dto), tenantId, ativo: true }));
     await this.audit(tenantId, userId, 'SECURITY_AREA_RISCO_CRIACAO', nova.id);
     return nova;
   }
@@ -559,7 +622,11 @@ export class SecurityService {
     const where = scopeTenantId ? { id, tenantId: scopeTenantId } : { id };
     const atual = await this.riskAreaRepo.findOne({ where: where as any });
     if (!atual) throw new NotFoundException('Área de risco não encontrada');
-    await this.riskAreaRepo.update(id, dto);
+    // GATE SECURITY 1.0: `.update(id, dto)` gravava QUALQUER coluna presente
+    // no corpo, inclusive `tenant_id` — um TENANT_ADMIN podia "mover" uma
+    // área de risco própria para outro tenant (ou uma global para o seu).
+    // sanitizeDto tira id/tenantId/timestamps antes do update.
+    await this.riskAreaRepo.update(id, this.sanitizeDto(dto));
     await this.audit(atual.tenantId, userId, 'SECURITY_AREA_RISCO_EDICAO', id);
     return this.riskAreaRepo.findOne({ where: { id } }) as Promise<SecurityRiskArea>;
   }
@@ -580,9 +647,14 @@ export class SecurityService {
   }
 
   async updateRules(tenantId: string, dto: Omit<SecurityRule, 'id' | 'tenantId'>, userId?: string): Promise<Omit<SecurityRule, 'id'>> {
+    // GATE SECURITY 1.0: `Omit<SecurityRule, 'id' | 'tenantId'>` só existe em
+    // tempo de compilação — o controller passa `@Body() dto: any`, então em
+    // runtime nada impedia um `tenantId` no payload de ser gravado por
+    // `.update()`/`.create()` e reatribuir a regra a outro tenant.
+    const safe = this.sanitizeDto(dto as Record<string, unknown>);
     const existente = await this.ruleRepo.findOne({ where: { tenantId } });
-    if (existente) await this.ruleRepo.update(existente.id, dto);
-    else await this.ruleRepo.save(this.ruleRepo.create({ ...dto, tenantId }));
+    if (existente) await this.ruleRepo.update(existente.id, safe);
+    else await this.ruleRepo.save(this.ruleRepo.create({ ...safe, tenantId }));
     await this.audit(tenantId, userId, 'SECURITY_REGRAS_EDICAO', tenantId);
     return this.getRules(tenantId);
   }

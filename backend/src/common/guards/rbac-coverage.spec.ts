@@ -143,7 +143,6 @@ describe('RBAC coverage — item 6 §10 (Closure Audit)', () => {
       'BrandingController',             // GET /branding público por slug + GET próprio (tenant do JWT)
       'DriverRegistrationController',   // onboarding pré-vínculo
       'HealthController',               // liveness/readiness
-      'MessagingController',            // assertMember por conversa no service
       'MfaController',                  // setup/verify do próprio MFA
       'PassengerRegistrationController',// onboarding pré-vínculo
       'PublicLocationsController',      // catálogo público de operações ativas

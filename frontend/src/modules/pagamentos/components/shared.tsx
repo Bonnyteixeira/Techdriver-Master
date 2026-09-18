@@ -4,6 +4,10 @@ import { ArrowLeft } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { PaymentStatus } from "../../../services/payments.service";
 import GlobalHelp from "../../../components/help/GlobalHelp";
+import { CardGlow } from "../../../components/ui/card-glow";
+export { exportarCsv } from "../../../utils/csv-export.util";
+
+const SECTION_ACCENT_DEFAULT = "#0055FF";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -66,34 +70,51 @@ export const PagamentosPageHeader: React.FC<{ title: string; subtitle?: React.Re
 
 /* ─── Card de seção ─────────────────────────────────────────────────────── */
 
-export const SectionCard: React.FC<{ title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode; helpKey?: string }> = ({ title, description, actions, children, helpKey }) => (
-  <section className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-    <div className="flex items-start justify-between gap-3">
-      <div>
-        <h2 className="flex items-center gap-1.5 text-lg font-semibold text-white">
-          {title}
-          {helpKey && <GlobalHelp helpKey={helpKey} />}
-        </h2>
-        {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
+export const SectionCard: React.FC<{ title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode; helpKey?: string; /** Liga o efeito em cores (CardGlow). Hex ou `true` = azul do módulo. */ accent?: string | boolean }> = ({ title, description, actions, children, helpKey, accent = false }) => {
+  const cor = typeof accent === "string" ? accent : accent ? SECTION_ACCENT_DEFAULT : null;
+  return (
+    <section
+      className={`relative overflow-hidden rounded-xl border p-4 ${cor ? "border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950" : "border-neutral-800 bg-neutral-900"}`}
+      style={cor ? { boxShadow: `0 16px 40px -26px ${cor}55` } : undefined}
+    >
+      {cor && <CardGlow accent={cor} />}
+      <div className="relative flex items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-1.5 text-lg font-semibold text-white">
+            {title}
+            {helpKey && <GlobalHelp helpKey={helpKey} />}
+          </h2>
+          {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
+        </div>
+        {actions}
       </div>
-      {actions}
-    </div>
-    <div className="mt-3.5">{children}</div>
-  </section>
-);
+      <div className="relative mt-3.5">{children}</div>
+    </section>
+  );
+};
 
 /* ─── Tile compacto de estatística ─────────────────────────────────────── */
 
-export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string; helpKey?: string }> = ({ icon, label, value, accent = "text-[#0055FF]", helpKey }) => (
-  <div className="rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
-    <div className="flex items-center gap-2 text-neutral-500">
-      <span className={accent}>{icon}</span>
+export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string; helpKey?: string }> = ({ icon, label, value, accent = SECTION_ACCENT_DEFAULT, helpKey }) => (
+  <div className="group relative min-w-0 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-700">
+    <span
+      className="pointer-events-none absolute -right-5 -top-6 h-16 w-16 rounded-full opacity-25 blur-2xl transition-opacity duration-300 group-hover:opacity-50"
+      style={{ background: accent }}
+    />
+    <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
+    <div className="relative flex items-center gap-2 text-neutral-500">
+      <span
+        className="shrink-0 transition-transform duration-200 group-hover:scale-110"
+        style={{ color: accent, filter: `drop-shadow(0 0 8px ${accent}55)` }}
+      >
+        {icon}
+      </span>
       <p className="flex items-center gap-1 text-[11px] uppercase leading-tight tracking-[0.1em]">
         {label}
         {helpKey && <GlobalHelp helpKey={helpKey} />}
       </p>
     </div>
-    <p className="mt-1 break-words text-base font-bold leading-snug text-white">{value}</p>
+    <p className="relative mt-1 break-words text-base font-bold leading-snug text-white">{value}</p>
   </div>
 );
 
@@ -215,14 +236,6 @@ export const MotivoDialog: React.FC<{
 };
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+// Achado real (Gate Enterprise Gold Definitivo): esta cópia local nunca
+// neutralizava CSV/Formula Injection (só escapava aspas). Substituída pela
+// função raiz única (utils/csv-export.util.ts).

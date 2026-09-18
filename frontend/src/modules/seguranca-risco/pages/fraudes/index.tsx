@@ -35,6 +35,7 @@ const FraudesPage: React.FC = () => {
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
+  const [detalhe, setDetalhe] = useState<Fraude | null>(null);
   const [filtroTipo, setFiltroTipo] = useState("");
   const [filtroNivel, setFiltroNivel] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
@@ -71,6 +72,7 @@ const FraudesPage: React.FC = () => {
   const mudarStatus = async (id: string, status: StatusFraude) => {
     await fraudesService.updateStatus(id, status, user?.name ?? "Sistema");
     carregar();
+    setDetalhe((d) => (d && d.id === id ? { ...d, status } : d));
   };
 
   const exportar = () => {
@@ -118,7 +120,7 @@ const FraudesPage: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Fraudes" description={`${filtradas.length} registro(s) encontrado(s).`}>
+      <SectionCard title="Fraudes" description={`${filtradas.length} registro(s) encontrado(s).`} accent="#FB7185">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
@@ -136,19 +138,12 @@ const FraudesPage: React.FC = () => {
               ) : filtradas.length === 0 ? (
                 <tr><td colSpan={5} className="px-4 py-10 text-center text-neutral-400">Nenhuma fraude registrada.</td></tr>
               ) : filtradas.map((f) => (
-                <tr key={f.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
+                <tr key={f.id} onClick={() => setDetalhe(f)} className="cursor-pointer border-b border-neutral-800 transition hover:bg-neutral-900/60">
                   <td className="px-4 py-2.5 align-middle font-semibold text-white">{TIPOS_FRAUDE.find((t) => t.value === f.tipo)?.label}</td>
                   <td className="px-4 py-2.5 align-middle text-neutral-300">{f.alvoNome}</td>
                   <td className="px-4 py-2.5 align-middle"><NivelRiscoBadge nivel={f.nivelRisco} /></td>
                   <td className="px-4 py-2.5 align-middle text-neutral-400">{fmtDateTime(f.createdAt)}</td>
-                  <td className="px-4 py-2.5 align-middle">
-                    <div className="flex items-center gap-2">
-                      <StatusFraudeBadge status={f.status} />
-                      <select value={f.status} onChange={(e) => void mudarStatus(f.id, e.target.value as StatusFraude)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-white outline-none focus:border-blue-500">
-                        {STATUS_OPCOES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                      </select>
-                    </div>
-                  </td>
+                  <td className="px-4 py-2.5 align-middle"><StatusFraudeBadge status={f.status} /></td>
                 </tr>
               ))}
             </tbody>
@@ -195,6 +190,45 @@ const FraudesPage: React.FC = () => {
           <DialogFooter>
             <button type="button" onClick={() => setModalAberto(false)} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 transition">Cancelar</button>
             <button type="button" disabled={!form.alvoNome.trim() || salvando} onClick={() => void salvar()} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500 transition disabled:opacity-50">{salvando ? "Salvando..." : "Registrar"}</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!detalhe} onOpenChange={(v) => { if (!v) setDetalhe(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{detalhe && TIPOS_FRAUDE.find((t) => t.value === detalhe.tipo)?.label}</DialogTitle></DialogHeader>
+          {detalhe && (
+            <div className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Alvo</p>
+                  <p className="text-neutral-200">{detalhe.alvoNome} ({ALVO_OPCOES.find((a) => a.value === detalhe.alvoTipo)?.label})</p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Nível de Risco</p>
+                  <NivelRiscoBadge nivel={detalhe.nivelRisco} />
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Detectado em</p>
+                  <p className="text-neutral-200">{fmtDateTime(detalhe.createdAt)}</p>
+                </div>
+              </div>
+              {detalhe.descricao && (
+                <div>
+                  <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Descrição</p>
+                  <p className="text-neutral-300">{detalhe.descricao}</p>
+                </div>
+              )}
+              <div className="space-y-1.5 border-t border-neutral-800 pt-3">
+                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Status</label>
+                <select value={detalhe.status} onChange={(e) => void mudarStatus(detalhe.id, e.target.value as StatusFraude)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500">
+                  {STATUS_OPCOES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <button type="button" onClick={() => setDetalhe(null)} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 transition">Fechar</button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

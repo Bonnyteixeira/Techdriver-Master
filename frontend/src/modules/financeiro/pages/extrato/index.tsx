@@ -84,7 +84,7 @@ const ExtratoFinanceiro: React.FC = () => {
       <FinanceiroTopNav />
       <RedeVisaoBar />
 
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">
+      <div className="rounded-xl border border-[#3C82FF]/20 bg-gradient-to-b from-neutral-900 to-neutral-950 p-3 shadow-[0_12px_32px_-24px_#3C82FF55]">
         <div className="flex flex-nowrap items-end gap-2 overflow-x-auto">
           <div className="w-32 shrink-0 space-y-1">
             <label className="block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Período</label>
@@ -111,7 +111,7 @@ const ExtratoFinanceiro: React.FC = () => {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <div className="relative overflow-hidden rounded-xl border border-[#3C82FF]/25 bg-neutral-950 shadow-[0_16px_40px_-28px_#3C82FF55]">
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>

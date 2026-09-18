@@ -69,7 +69,7 @@ const CentralSegurancaPage: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Conteúdos" description={`${filtrados.length} item(ns) cadastrado(s).`}>
+      <SectionCard title="Conteúdos" description={`${filtrados.length} item(ns) cadastrado(s).`} accent="#C084FC">
         {loading ? (
           <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
         ) : filtrados.length === 0 ? (

@@ -83,12 +83,12 @@ const Royalties: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile icon={<TrendingUp size={18} />} label="Royalties Previsto" value={loading ? "—" : fmtBRL(previsto)} accent="text-[#3C82FF]" />
-        <StatTile icon={<CheckCircle2 size={18} />} label="Royalties Recebido" value={loading ? "—" : fmtBRL(recebido)} accent="text-emerald-400" />
-        <StatTile icon={<Clock3 size={18} />} label="Royalties Pendente" value={loading ? "—" : fmtBRL(pendente)} accent="text-amber-400" />
+        <StatTile icon={<TrendingUp size={18} />} label="Royalties Previsto" value={loading ? "—" : fmtBRL(previsto)} accent="#3C82FF" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Royalties Recebido" value={loading ? "—" : fmtBRL(recebido)} accent="#00C896" />
+        <StatTile icon={<Clock3 size={18} />} label="Royalties Pendente" value={loading ? "—" : fmtBRL(pendente)} accent="#F59E0B" />
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <div className="relative overflow-hidden rounded-xl border border-[#3C82FF]/25 bg-neutral-950 shadow-[0_16px_40px_-28px_#3C82FF55]">
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>

@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import { Rocket } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { IaPageHeader, IaTopNav, SectionCard, StatTile, OportunidadeCard, EmptyState } from "../../components/shared";
+import { IaPageHeader, IaTopNav, SectionCard, StatTile, OportunidadeCard, EmptyState, ErroColetaState } from "../../components/shared";
 import {
   useOperacionalInsights, useComercialInsights, useMotoristasInsights,
 } from "../../engine/hooks";
@@ -10,7 +10,7 @@ import { combinarAnalises } from "../../engine/rules";
 import { GrupoOportunidade } from "../../engine/types";
 import { fmtNum } from "../../../../lib/utils";
 
-const GRUPOS: GrupoOportunidade[] = ["Expansão", "Receita", "Operação", "Motoristas", "Passageiros"];
+const GRUPOS: GrupoOportunidade[] = ["Expansão", "Operação", "Motoristas"];
 
 const Oportunidades: React.FC = () => {
   const rede = useRedeVisao();
@@ -19,6 +19,7 @@ const Oportunidades: React.FC = () => {
   const comercial = useComercialInsights(rede.tenantId, rede.isMaster, rede.tenants);
   const motoristas = useMotoristasInsights(rede.tenantId);
   const loading = operacional.loading || comercial.loading || motoristas.loading;
+  const algumErro = operacional.erro || comercial.erro || motoristas.erro;
 
   const analise = useMemo(
     () => combinarAnalises(operacional.analise, comercial.analise, motoristas.analise),
@@ -37,6 +38,7 @@ const Oportunidades: React.FC = () => {
       <IaPageHeader title="Oportunidades" subtitle="Potenciais ganhos identificados automaticamente a partir dos dados da rede." />
       <IaTopNav />
       <RedeVisaoBar />
+      {algumErro && <ErroColetaState />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {GRUPOS.map((g) => (

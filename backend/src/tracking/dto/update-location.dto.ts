@@ -1,4 +1,4 @@
-import { IsUUID, IsNumber, IsOptional, IsDateString } from 'class-validator';
+import { IsUUID, IsNumber, IsOptional, IsDateString, Min, Max } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateLocationDto {
@@ -8,9 +8,14 @@ export class UpdateLocationDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() driverId?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() tenantId?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() rideId?: string;
-  @ApiProperty() @IsNumber() latitude: number;
-  @ApiProperty() @IsNumber() longitude: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() speed?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() heading?: number;
+  // Certificação de produção (Gestão Operacional — 2ª passada, achado real —
+  // mesma classe do CU-05 em Central Urbana): @IsNumber() sozinho já rejeita
+  // NaN/Infinity por padrão, mas nunca limitava a FAIXA geográfica válida —
+  // latitude=999 passava. Mesmos limites já usados nas 3 entidades de
+  // urban-intelligence.
+  @ApiProperty() @IsNumber() @Min(-90) @Max(90) latitude: number;
+  @ApiProperty() @IsNumber() @Min(-180) @Max(180) longitude: number;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) speed?: number;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) @Max(360) heading?: number;
   @ApiProperty() @IsDateString() recordedAt: string;
 }

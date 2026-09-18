@@ -15,9 +15,9 @@ const RegrasPorCategoria: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [editando, setEditando] = useState<RegraCategoria | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [erroSalvar, setErroSalvar] = useState<string | null>(null);
 
   const carregar = async () => {
-    setLoading(true);
     const cats = await serviceCategoriesService.list(rede.tenantId).catch(() => []);
     const rg = await regrasCategoriaService.list(rede.tenantId);
     setCategorias(cats);
@@ -25,15 +25,35 @@ const RegrasPorCategoria: React.FC = () => {
     setLoading(false);
   };
 
-  useEffect(() => { void carregar(); }, [rede.tenantId]);
+  useEffect(() => {
+    let ativo = true;
+    void (async () => {
+      const cats = await serviceCategoriesService.list(rede.tenantId).catch(() => []);
+      const rg = await regrasCategoriaService.list(rede.tenantId);
+      if (!ativo) return;
+      setCategorias(cats);
+      setRegras(rg);
+      setLoading(false);
+    })();
+    return () => { ativo = false; };
+  }, [rede.tenantId]);
 
   const salvar = async () => {
     if (!editando) return;
     setSalvando(true);
-    await regrasCategoriaService.upsert(rede.tenantId, editando);
-    setSalvando(false);
-    setEditando(null);
-    carregar();
+    setErroSalvar(null);
+    try {
+      await regrasCategoriaService.upsert(rede.tenantId, editando);
+      setEditando(null);
+      await carregar();
+    } catch (err: any) {
+      // Gate Enterprise: backend rejeita (403) metodo=ESPECIFICO quando o
+      // papel de quem salva não está autorizado em Métodos de Distribuição
+      // → Motorista Específico → "Quem pode utilizar".
+      setErroSalvar(err?.response?.data?.message ?? err?.message ?? "Não foi possível salvar a regra.");
+    } finally {
+      setSalvando(false);
+    }
   };
 
   return (
@@ -70,7 +90,7 @@ const RegrasPorCategoria: React.FC = () => {
                     <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${r.ativo ? "border-emerald-800/40 bg-emerald-500/10 text-emerald-300" : "border-neutral-700 bg-neutral-800 text-neutral-400"}`}>{r.ativo ? "Ativa" : "Inativa"}</span>
                   </td>
                   <td className="px-4 py-2.5 align-middle text-right">
-                    <button onClick={() => setEditando(r)} title="Editar" className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-800 hover:text-white"><Pencil size={15} /></button>
+                    <button onClick={() => { setErroSalvar(null); setEditando(r); }} title="Editar" className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-800 hover:text-white"><Pencil size={15} /></button>
                   </td>
                 </tr>
               ))}
@@ -105,6 +125,7 @@ const RegrasPorCategoria: React.FC = () => {
               <p className="text-sm font-semibold text-white">Categoria Ativa</p>
               <Toggle ativo={editando.ativo} onChange={(v) => setEditando({ ...editando, ativo: v })} />
             </div>
+            {erroSalvar && <p className="text-sm text-red-400">{erroSalvar}</p>}
             <div className="flex gap-2 pt-1">
               <button onClick={() => void salvar()} disabled={salvando} className="flex-1 rounded-lg bg-[#0055FF] py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar"}</button>
               <button onClick={() => setEditando(null)} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-300 hover:bg-neutral-800">Cancelar</button>

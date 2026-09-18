@@ -10,6 +10,12 @@ import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Corrida } from '../corridas/entities/corrida.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { Role } from '../roles/roles.enum';
+import { ScopedRequester } from '../common/utils/tenant-scope.util';
+
+const ADMIN: ScopedRequester = { sub: 'user-1', role: Role.SUPPORT_ADMIN, tenantId: null };
+const FRANCHISE_A: ScopedRequester = { sub: 'user-a', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' };
+const FRANCHISE_B: ScopedRequester = { sub: 'user-b', role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
 
 const mockTicketRepo = {
   create: jest.fn(),
@@ -17,6 +23,7 @@ const mockTicketRepo = {
   findOne: jest.fn(),
   update: jest.fn(),
   count: jest.fn().mockResolvedValue(0),
+  manager: { query: jest.fn().mockResolvedValue([{ seq: 1 }]) },
 };
 
 const mockMsgRepo = {
@@ -73,6 +80,7 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
     jest.clearAllMocks();
     mockTicketRepo.count.mockResolvedValue(0);
     mockTicketRepo.update.mockResolvedValue({ affected: 1 });
+    mockTicketRepo.manager.query.mockResolvedValue([{ seq: 1 }]);
     mockMotoristaRepo.findOne.mockResolvedValue(null);
     const msgQb: any = { where: jest.fn(), andWhere: jest.fn(), orderBy: jest.fn(), getMany: jest.fn().mockResolvedValue([]) };
     Object.values(msgQb).forEach((fn: any) => fn.mockReturnValue(msgQb));
@@ -85,11 +93,33 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
     mockTicketRepo.create.mockReturnValue(ticket);
     mockTicketRepo.save.mockResolvedValue(ticket);
 
-    await service.create({ subject: 'x', description: 'y' } as any, 'user-1');
+    await service.create({ subject: 'x', description: 'y' } as any, 'user-1', 'tenant-A');
 
     expect(mockAuditLogsService.log).toHaveBeenCalledWith({
       tenantId: 'tenant-A', userId: 'user-1', action: 'SUPPORT_TICKET_ABERTURA', resource: 'support', resourceId: 't-1',
     });
+  });
+
+  it('create() nunca confia em tenantId vindo do corpo — sempre usa o 3º argumento (escopo resolvido no controller)', async () => {
+    const ticket = { id: 't-1', tenantId: 'tenant-A' };
+    mockTicketRepo.create.mockReturnValue(ticket);
+    mockTicketRepo.save.mockResolvedValue(ticket);
+
+    await service.create({ subject: 'x', description: 'y', tenantId: 'tenant-FORJADO' } as any, 'user-1', 'tenant-A');
+
+    expect(mockTicketRepo.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-A' }));
+  });
+
+  it('create() gera o protocolo a partir de SEQUENCE nativa do Postgres, nunca de count()+1 ou de update de linha compartilhada', async () => {
+    const ticket = { id: 't-1', tenantId: 'tenant-A' };
+    mockTicketRepo.create.mockReturnValue(ticket);
+    mockTicketRepo.save.mockResolvedValue(ticket);
+    mockTicketRepo.manager.query.mockResolvedValue([{ seq: 42 }]);
+
+    await service.create({ subject: 'x', description: 'y', tipo: TicketTipo.INCIDENTE } as any, 'user-1', 'tenant-A');
+
+    expect(mockTicketRepo.manager.query).toHaveBeenCalledWith(expect.stringContaining("nextval('support_protocol_seq_incidente')"));
+    expect(mockTicketRepo.create).toHaveBeenCalledWith(expect.objectContaining({ protocolo: expect.stringContaining('00042') }));
   });
 
   it('addMessage() grava SUPPORT_TICKET_MENSAGEM', async () => {
@@ -97,57 +127,117 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
     mockMsgRepo.create.mockReturnValue({ id: 'm-1' });
     mockMsgRepo.save.mockResolvedValue({ id: 'm-1' });
 
-    await service.addMessage('t-1', { message: 'oi' } as any, 'user-1', 'User One');
+    await service.addMessage('t-1', { message: 'oi' } as any, 'user-1', 'User One', ADMIN);
 
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'SUPPORT_TICKET_MENSAGEM', resourceId: 't-1', userId: 'user-1' }),
     );
   });
 
+  // Gate Definitivo — achado real sob concorrência: centenas de mensagens
+  // simultâneas no mesmo ticket disputavam o lock de linha do UPDATE de
+  // status, mesmo quando o status já era EM_ATENDIMENTO (nada mudava). Só
+  // escreve quando o status de fato precisa mudar.
+  it('addMessage() NÃO reescreve o status quando o ticket já está EM_ATENDIMENTO (evita contenção de lock sob concorrência)', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.EM_ATENDIMENTO });
+    mockMsgRepo.create.mockReturnValue({ id: 'm-1' });
+    mockMsgRepo.save.mockResolvedValue({ id: 'm-1' });
+
+    await service.addMessage('t-1', { message: 'oi' } as any, 'user-1', 'User One', ADMIN);
+
+    expect(mockTicketRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('addMessage() escreve o status quando ele realmente muda (ex.: ABERTO → EM_ATENDIMENTO)', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.ABERTO });
+    mockMsgRepo.create.mockReturnValue({ id: 'm-1' });
+    mockMsgRepo.save.mockResolvedValue({ id: 'm-1' });
+
+    await service.addMessage('t-1', { message: 'oi' } as any, 'user-1', 'User One', ADMIN);
+
+    expect(mockTicketRepo.update).toHaveBeenCalledWith('t-1', { status: TicketStatus.EM_ATENDIMENTO });
+  });
+
+  it('addMessage() bloqueia franquia de outro tenant (tenant escape)', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A' });
+    await expect(service.addMessage('t-1', { message: 'oi' } as any, 'user-b', 'User B', FRANCHISE_B)).rejects.toThrow();
+    expect(mockAuditLogsService.log).not.toHaveBeenCalled();
+  });
+
   it('assign() grava SUPPORT_TICKET_ATRIBUICAO', async () => {
     mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.EM_ATENDIMENTO });
 
-    await service.assign('t-1', 'atendente-1', 'user-1');
+    await service.assign('t-1', 'atendente-1', ADMIN);
 
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'SUPPORT_TICKET_ATRIBUICAO' }),
     );
   });
 
+  it('assign() bloqueia franquia atribuindo ticket de outro tenant (tenant escape)', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.ABERTO });
+    await expect(service.assign('t-1', 'atendente-1', FRANCHISE_B)).rejects.toThrow();
+    expect(mockTicketRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('assign() permite franquia dona do próprio tenant', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.ABERTO });
+    await service.assign('t-1', 'atendente-1', FRANCHISE_A);
+    expect(mockTicketRepo.update).toHaveBeenCalledWith('t-1', expect.objectContaining({ assignedTo: 'atendente-1' }));
+  });
+
   it('resolve() grava SUPPORT_TICKET_RESOLUCAO', async () => {
     mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.RESOLVIDO });
 
-    await service.resolve('t-1', 'resolvido', 'user-1');
+    await service.resolve('t-1', 'resolvido', ADMIN);
 
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'SUPPORT_TICKET_RESOLUCAO' }),
     );
   });
 
+  it('resolve() bloqueia franquia resolvendo ticket de outro tenant (tenant escape)', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.ABERTO });
+    await expect(service.resolve('t-1', 'x', FRANCHISE_B)).rejects.toThrow();
+    expect(mockTicketRepo.update).not.toHaveBeenCalled();
+  });
+
   it('close() grava SUPPORT_TICKET_FECHAMENTO', async () => {
     mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.FECHADO });
 
-    await service.close('t-1', 'user-1');
+    await service.close('t-1', ADMIN);
 
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'SUPPORT_TICKET_FECHAMENTO' }),
     );
   });
 
+  it('close() bloqueia franquia fechando ticket de outro tenant (tenant escape)', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.RESOLVIDO });
+    await expect(service.close('t-1', FRANCHISE_B)).rejects.toThrow();
+    expect(mockTicketRepo.update).not.toHaveBeenCalled();
+  });
+
   it('reopen() grava SUPPORT_TICKET_REABERTURA', async () => {
     mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.ABERTO });
 
-    await service.reopen('t-1', 'user-1');
+    await service.reopen('t-1', ADMIN);
 
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'SUPPORT_TICKET_REABERTURA' }),
     );
   });
 
+  it('reopen() bloqueia franquia reabrindo ticket de outro tenant (tenant escape — TENANT_ADMIN tem @Roles nessa rota)', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.FECHADO });
+    await expect(service.reopen('t-1', FRANCHISE_B)).rejects.toThrow();
+    expect(mockTicketRepo.update).not.toHaveBeenCalled();
+  });
+
   it('rate() grava SUPPORT_TICKET_AVALIACAO só quando o ticket está resolvido/fechado', async () => {
     mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.RESOLVIDO });
 
-    await service.rate('t-1', 5, 'ótimo', 'user-1');
+    await service.rate('t-1', 5, 'ótimo', ADMIN);
 
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'SUPPORT_TICKET_AVALIACAO' }),
@@ -157,14 +247,20 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
   it('rate() rejeita avaliação de ticket ainda aberto, sem gravar auditoria', async () => {
     mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.ABERTO });
 
-    await expect(service.rate('t-1', 5, undefined, 'user-1')).rejects.toThrow();
+    await expect(service.rate('t-1', 5, undefined, ADMIN)).rejects.toThrow();
     expect(mockAuditLogsService.log).not.toHaveBeenCalled();
+  });
+
+  it('rate() bloqueia franquia avaliando ticket de outro tenant (tenant escape)', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', status: TicketStatus.RESOLVIDO });
+    await expect(service.rate('t-1', 1, 'forjado', FRANCHISE_B)).rejects.toThrow();
+    expect(mockTicketRepo.update).not.toHaveBeenCalled();
   });
 
   it('updateIncidentStage() grava SUPPORT_INCIDENTE_<etapa> só para tickets do tipo INCIDENTE', async () => {
     mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', tipo: TicketTipo.INCIDENTE, status: TicketStatus.EM_ATENDIMENTO });
 
-    await service.updateIncidentStage('t-1', IncidentStage.INVESTIGANDO, 'user-1');
+    await service.updateIncidentStage('t-1', IncidentStage.INVESTIGANDO, ADMIN);
 
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'SUPPORT_INCIDENTE_INVESTIGANDO' }),
@@ -174,8 +270,122 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
   it('updateIncidentStage() rejeita ticket que não é INCIDENTE, sem gravar auditoria', async () => {
     mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', tipo: TicketTipo.CHAMADO });
 
-    await expect(service.updateIncidentStage('t-1', IncidentStage.INVESTIGANDO, 'user-1')).rejects.toThrow();
+    await expect(service.updateIncidentStage('t-1', IncidentStage.INVESTIGANDO, ADMIN)).rejects.toThrow();
     expect(mockAuditLogsService.log).not.toHaveBeenCalled();
+  });
+
+  it('updateIncidentStage() bloqueia franquia de outro tenant (tenant escape)', async () => {
+    mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', tipo: TicketTipo.INCIDENTE, status: TicketStatus.EM_ATENDIMENTO });
+    await expect(service.updateIncidentStage('t-1', IncidentStage.INVESTIGANDO, FRANCHISE_B)).rejects.toThrow();
+    expect(mockTicketRepo.update).not.toHaveBeenCalled();
+  });
+
+  describe('updateIncidentStage() — máquina de estados (Auditoria Enterprise Gold)', () => {
+    it('bloqueia salto de ABERTO direto para RESOLVIDO', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', tipo: TicketTipo.INCIDENTE, incidentStage: IncidentStage.ABERTO });
+      await expect(service.updateIncidentStage('t-1', IncidentStage.RESOLVIDO, ADMIN)).rejects.toThrow();
+      expect(mockTicketRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia salto de ABERTO direto para CORRIGINDO (pula INVESTIGANDO)', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', tipo: TicketTipo.INCIDENTE, incidentStage: IncidentStage.ABERTO });
+      await expect(service.updateIncidentStage('t-1', IncidentStage.CORRIGINDO, ADMIN)).rejects.toThrow();
+    });
+
+    it('permite avanço de uma etapa por vez (fluxo normal)', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', tipo: TicketTipo.INCIDENTE, incidentStage: IncidentStage.INVESTIGANDO });
+      await service.updateIncidentStage('t-1', IncidentStage.CORRIGINDO, ADMIN);
+      expect(mockTicketRepo.update).toHaveBeenCalledWith('t-1', expect.objectContaining({ incidentStage: IncidentStage.CORRIGINDO }));
+    });
+
+    it('permite retroceder uma etapa (problema voltou durante o monitoramento)', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', tipo: TicketTipo.INCIDENTE, incidentStage: IncidentStage.MONITORANDO });
+      await service.updateIncidentStage('t-1', IncidentStage.CORRIGINDO, ADMIN);
+      expect(mockTicketRepo.update).toHaveBeenCalledWith('t-1', expect.objectContaining({ incidentStage: IncidentStage.CORRIGINDO }));
+    });
+  });
+
+  describe('findOneForRequester() — defesa contra IDOR/tenant escape', () => {
+    it('permite papel Matriz acessar ticket de qualquer tenant', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-B' });
+      await expect(service.findOneForRequester('t-1', ADMIN)).resolves.toEqual({ id: 't-1', tenantId: 'tenant-B' });
+    });
+
+    it('permite franquia acessar ticket do próprio tenant', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A' });
+      await expect(service.findOneForRequester('t-1', FRANCHISE_A)).resolves.toEqual({ id: 't-1', tenantId: 'tenant-A' });
+    });
+
+    it('bloqueia franquia acessando ticket de outro tenant', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A' });
+      await expect(service.findOneForRequester('t-1', FRANCHISE_B)).rejects.toThrow();
+    });
+  });
+
+  describe('getMessages() — defesa contra tenant escape', () => {
+    it('bloqueia franquia lendo mensagens de ticket de outro tenant', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A' });
+      await expect(service.getMessages('t-1', false, FRANCHISE_B)).rejects.toThrow();
+    });
+
+    it('sem requester (uso interno self-service), não aplica checagem de tenant', async () => {
+      mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A' });
+      await expect(service.getMessages('t-1', false)).resolves.toEqual([]);
+    });
+  });
+
+  describe('categorias de reclamação/objeto perdido — defesa contra tenant escape', () => {
+    it('updateComplaintCategory() bloqueia franquia editando categoria de outro tenant', async () => {
+      mockComplaintCategoryRepo.findOne.mockResolvedValue({ id: 'cat-1', tenantId: 'tenant-A' });
+      await expect(service.updateComplaintCategory('cat-1', { nome: 'x' }, FRANCHISE_B)).rejects.toThrow();
+      expect(mockComplaintCategoryRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('updateComplaintCategory() bloqueia franquia editando categoria GLOBAL (rede inteira)', async () => {
+      mockComplaintCategoryRepo.findOne.mockResolvedValue({ id: 'cat-1', tenantId: null });
+      await expect(service.updateComplaintCategory('cat-1', { nome: 'x' }, FRANCHISE_A)).rejects.toThrow();
+      expect(mockComplaintCategoryRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('removeComplaintCategory() bloqueia franquia removendo categoria de outro tenant', async () => {
+      mockComplaintCategoryRepo.findOne.mockResolvedValue({ id: 'cat-1', tenantId: 'tenant-A' });
+      await expect(service.removeComplaintCategory('cat-1', FRANCHISE_B)).rejects.toThrow();
+      expect(mockComplaintCategoryRepo.delete).not.toHaveBeenCalled();
+    });
+
+    it('updateLostItemCategory() bloqueia franquia editando categoria de outro tenant', async () => {
+      mockLostItemCategoryRepo.findOne.mockResolvedValue({ id: 'cat-1', tenantId: 'tenant-A' });
+      await expect(service.updateLostItemCategory('cat-1', { nome: 'x' }, FRANCHISE_B)).rejects.toThrow();
+      expect(mockLostItemCategoryRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('removeLostItemCategory() bloqueia franquia removendo categoria GLOBAL', async () => {
+      mockLostItemCategoryRepo.findOne.mockResolvedValue({ id: 'cat-1', tenantId: null });
+      await expect(service.removeLostItemCategory('cat-1', FRANCHISE_A)).rejects.toThrow();
+      expect(mockLostItemCategoryRepo.delete).not.toHaveBeenCalled();
+    });
+
+    it('listComplaintCategoriesAdmin() com escopo de franquia filtra globais + próprio tenant', async () => {
+      const qb: any = { where: jest.fn(), orderBy: jest.fn(), getMany: jest.fn().mockResolvedValue([]) };
+      qb.where.mockReturnValue(qb);
+      qb.orderBy.mockReturnValue(qb);
+      mockComplaintCategoryRepo.createQueryBuilder.mockReturnValue(qb);
+
+      await service.listComplaintCategoriesAdmin('tenant-A');
+
+      expect(qb.where).toHaveBeenCalledWith('(c.tenant_id IS NULL OR c.tenant_id = :tenantId)', { tenantId: 'tenant-A' });
+    });
+
+    it('listComplaintCategoriesAdmin() com escopo null (Matriz sem filtro) não restringe a query', async () => {
+      const qb: any = { where: jest.fn(), orderBy: jest.fn(), getMany: jest.fn().mockResolvedValue([]) };
+      qb.where.mockReturnValue(qb);
+      qb.orderBy.mockReturnValue(qb);
+      mockComplaintCategoryRepo.createQueryBuilder.mockReturnValue(qb);
+
+      await service.listComplaintCategoriesAdmin(null);
+
+      expect(qb.where).not.toHaveBeenCalled();
+    });
   });
 
   describe('Reclamações — App Passageiro (espelho do App Motorista)', () => {

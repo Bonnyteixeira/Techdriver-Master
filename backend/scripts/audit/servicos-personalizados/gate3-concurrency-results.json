@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Concorrência criação N=50: todas persistem sem duplicar id / sem perda",
+    "ok": true,
+    "detail": "criadas=50/50 idsUnicos=50 tempo=1057ms (21.1ms/req) statusCount={\"201\":50} amostraErro=undefined"
+  },
+  {
+    "name": "Concorrência criação N=150: todas persistem sem duplicar id / sem perda",
+    "ok": true,
+    "detail": "criadas=150/150 idsUnicos=150 tempo=2136ms (14.2ms/req) statusCount={\"201\":150} amostraErro=undefined"
+  },
+  {
+    "name": "Concorrência criação N=300: todas persistem sem duplicar id / sem perda",
+    "ok": false,
+    "detail": "criadas=100/300 idsUnicos=100 tempo=5975ms (19.9ms/req) statusCount={\"201\":100,\"429\":200} amostraErro={\"success\":false,\"statusCode\":429,\"message\":\"ThrottlerException: Too Many Requests\",\"timestamp\":\"2026-09-15T17:00:09.300Z\",\"path\":\"/api/v1/custom-services/def3946b-4bf5-4726-8331-eead35591a61\",\"requestId\":\"02c24d7d-cabe-4d89-888f-823e22595aa7\"}"
+  },
+  {
+    "name": "Concorrência update (30 PATCHes simultâneos em sub-chaves distintas): todos aplicados sem 500/erro",
+    "ok": true,
+    "detail": "ok=30/30"
+  },
+  {
+    "name": "Concorrência update: JSONB final ainda contém todos os 4 blocos (nenhum apagado por lost update entre sub-chaves)",
+    "ok": true,
+    "detail": "{\"regras\":{\"solicitarObservacao\":true,\"exigirConfirmacaoMotorista\":false},\"distribuicao\":{\"matriz\":0,\"franquia\":50,\"motorista\":50},\"precificacao\":{\"tipo\":\"FIXO\",\"valor\":1},\"compatibilidade\":{\"aceitaPet\":false,\"avaliacaoMinima\":9}}"
+  },
+  {
+    "name": "Concorrência update: nome do serviço não foi corrompido pelas 30 escritas concorrentes",
+    "ok": true,
+    "detail": "Lost Update Test"
+  },
+  {
+    "name": "Concorrência duplicação: 20 duplicações simultâneas geram 20 registros distintos (sem colisão de id)",
+    "ok": true,
+    "detail": "idsUnicos=20/20"
+  },
+  {
+    "name": "Concorrência status: 20 mudanças simultâneas de status sem erro 500",
+    "ok": true,
+    "detail": "ok=20/20"
+  },
+  {
+    "name": "Concorrência exclusão: sem 500 em nenhuma das 10 chamadas simultâneas de DELETE",
+    "ok": true,
+    "detail": "200=10 404=0 outros=0"
+  }
+]

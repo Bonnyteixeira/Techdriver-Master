@@ -62,6 +62,31 @@ export class CustomServicesController {
     return { success: true, data };
   }
 
+  // Missão Enterprise Gold Final (achado J) — `GET /` (list) devolve TODOS os
+  // serviços do tenant de uma vez, sem paginação; telas baseadas em
+  // ServicoConfigShell (e a de Distribuição Financeira) usavam isso pra
+  // montar um seletor "grade plana de botões" — 100k serviços renderizados
+  // de uma vez travariam o navegador. Endpoint NOVO e aditivo — `list()` e
+  // `GET /` continuam intactos para os demais consumidores (catálogo
+  // principal, Dashboard, Relatórios, Analytics), que precisam do conjunto
+  // completo pra agregação/KPI, não de um seletor paginado.
+  @Get('search')
+  @ApiOperation({ summary: 'Busca paginada por nome (seletor "Selecione o Serviço" nas telas de configuração por serviço)' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'q', required: false, description: 'Filtro por nome (ILIKE)' })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'offset', required: false })
+  async search(
+    @CurrentUser() user: RequestingUser,
+    @Query('tenantId') tenantId?: string,
+    @Query('q') q?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const data = await this.svc.search(user, tenantId, { q, limit: limit ? Number(limit) : undefined, offset: offset ? Number(offset) : undefined });
+    return { success: true, ...data };
+  }
+
   @Get(':id')
   async get(@Param('id') id: string, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.get(id, user);

@@ -6,6 +6,7 @@ import { listarCorridas, CorridaStatus } from "../../../services/corridas.servic
 import { serviceCategoriesService, ServiceCategory } from "../../../services/service-categories.service";
 import { listarVeiculos } from "../../../services/veiculos.service";
 import { MotoristasTopNav, MotoristasPageHeader, StatTile } from "../components/shared";
+import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 
@@ -59,37 +60,163 @@ function bucketizeCadastros(datas: Date[], filtro: Periodo): { label: string; co
   });
 }
 
-const BarChart: React.FC<{ dados: { label: string; count: number }[] }> = ({ dados }) => {
-  const max = Math.max(1, ...dados.map((d) => d.count));
+/**
+ * Métrica de status operacional — cartão compacto com valor em destaque e uma
+ * mini-barra de proporção (em degradê, com leve glow na cor do status). Substitui
+ * a barra horizontal simples por algo mais moderno e legível num painel executivo.
+ */
+const StatusMetric: React.FC<{ label: string; value: number; max: number; color: string }> = ({ label, value, max, color }) => {
+  const pct = max > 0 ? (value / max) * 100 : 0;
+  const [on, setOn] = useState(false);
   return (
-    <div className="flex h-40 items-end gap-1.5 overflow-x-auto">
-      {dados.map((d) => (
-        <div key={d.label} className="flex min-w-[22px] flex-1 flex-col items-center gap-1.5">
-          <div className="flex h-32 w-full items-end">
-            <div
-              className="w-full rounded-t-sm bg-[#0055FF] transition-all"
-              style={{ height: `${(d.count / max) * 100}%`, minHeight: d.count > 0 ? 3 : 0 }}
-              title={`${d.label}: ${d.count}`}
-            />
-          </div>
-          <span className="whitespace-nowrap text-[9px] text-neutral-500">{d.label}</span>
-        </div>
-      ))}
+    <div
+      onPointerEnter={() => setOn(true)}
+      onPointerLeave={() => setOn(false)}
+      className="group/sm relative overflow-hidden rounded-xl border p-3 transition-all duration-300"
+      style={{
+        borderColor: on ? color : `${color}33`,
+        background: `linear-gradient(160deg, ${color}14, ${color}05 55%, transparent)`,
+        boxShadow: on ? `0 0 20px ${color}33, inset 0 0 0 1px ${color}22` : undefined,
+      }}
+    >
+      {/* fio de cor no topo */}
+      <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${color}, transparent)` }} />
+      {/* brilho difuso no canto */}
+      <span
+        className="pointer-events-none absolute -right-6 -top-8 h-16 w-16 rounded-full blur-2xl transition-opacity duration-300"
+        style={{ background: color, opacity: on ? 0.35 : 0.16 }}
+      />
+      <div className="relative flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-1.5 text-[11px] uppercase tracking-[0.08em]" style={{ color: on ? color : "#a3a3a3" }}>
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color, boxShadow: `0 0 6px ${color}` }} />
+          <span className="truncate">{label}</span>
+        </span>
+        <span className="shrink-0 text-[10px] font-semibold tabular-nums" style={{ color: `${color}` }}>{pct.toFixed(0)}%</span>
+      </div>
+      <p className="relative mt-1.5 text-xl font-bold leading-none tabular-nums text-white">{value}</p>
+      <div className="relative mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+        <div
+          className="h-full rounded-full transition-all duration-700 ease-out"
+          style={{ width: `${Math.max(value > 0 ? 4 : 0, pct)}%`, background: `linear-gradient(90deg, ${color}88, ${color})`, boxShadow: `0 0 10px ${color}88` }}
+        />
+      </div>
     </div>
   );
 };
 
-const HorizontalBar: React.FC<{ label: string; value: number; max: number; color: string }> = ({ label, value, max, color }) => (
-  <div className="space-y-1">
-    <div className="flex items-center justify-between text-xs">
-      <span className="text-neutral-300">{label}</span>
-      <span className="font-semibold text-white">{value}</span>
+/**
+ * Distribuição de motoristas por categoria — gráfico em rosca (SVG puro; o
+ * projeto não usa lib de gráficos) com a lista de categorias logo abaixo.
+ * Mostra SEMPRE todas as categorias cadastradas para o tenant, ordenadas por
+ * quantidade. O ângulo do arco e o percentual são sobre o total da rede.
+ * Efeito de cor: cada arco tem a cor da categoria; passar o mouse (no anel ou
+ * na lista) realça o segmento com glow e escurece os demais.
+ */
+const CategoriaDonut: React.FC<{ data: { label: string; value: number; color: string }[] }> = ({ data }) => {
+  const [ativo, setAtivo] = useState<string | null>(null);
+  const total = data.reduce((s, d) => s + d.value, 0);
+
+  const SIZE = 140;
+  const STROKE = 18;
+  const R = (SIZE - STROKE) / 2;
+  const C = 2 * Math.PI * R;
+  const nSegs = data.filter((d) => d.value > 0).length;
+  const GAP = nSegs > 1 ? 4 : 0;
+
+  const itens = useMemo(
+    () => [...data].sort((a, b) => b.value - a.value).map((d) => ({ ...d, pct: total > 0 ? (d.value / total) * 100 : 0 })),
+    [data, total],
+  );
+
+  const segmentos = useMemo(() => {
+    if (total === 0) return [];
+    let acc = 0;
+    return itens
+      .filter((d) => d.value > 0)
+      .map((d) => {
+        const frac = d.value / total;
+        const seg = { label: d.label, color: d.color, dash: Math.max(0, frac * C - GAP), rot: (acc / total) * 360 };
+        acc += d.value;
+        return seg;
+      });
+  }, [itens, total, C, GAP]);
+
+  const valorAtivo = ativo ? (itens.find((d) => d.label === ativo)?.value ?? 0) : null;
+
+  return (
+    <div className="flex flex-col items-center gap-4" onPointerLeave={() => setAtivo(null)}>
+      {/* gráfico em círculo */}
+      <div className="relative shrink-0" style={{ width: SIZE, height: SIZE }}>
+        <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} className="overflow-visible">
+          <g transform={`rotate(-90 ${SIZE / 2} ${SIZE / 2})`}>
+            <circle cx={SIZE / 2} cy={SIZE / 2} r={R} fill="none" stroke="#ffffff" strokeOpacity={0.06} strokeWidth={STROKE} />
+            {segmentos.map((s) => {
+              const dim = ativo != null && ativo !== s.label;
+              return (
+                <circle
+                  key={s.label}
+                  cx={SIZE / 2}
+                  cy={SIZE / 2}
+                  r={R}
+                  fill="none"
+                  stroke={s.color}
+                  strokeWidth={ativo === s.label ? STROKE + 5 : STROKE}
+                  strokeDasharray={`${s.dash} ${C - s.dash}`}
+                  strokeDashoffset={-((s.rot / 360) * C)}
+                  className="cursor-pointer transition-all duration-300"
+                  style={{ opacity: dim ? 0.25 : 1, filter: ativo === s.label ? `drop-shadow(0 0 6px ${s.color})` : undefined }}
+                  onPointerEnter={() => setAtivo(s.label)}
+                />
+              );
+            })}
+          </g>
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
+          {ativo ? (
+            <>
+              <span className="text-xl font-bold leading-none text-white">{valorAtivo}</span>
+              <span className="mt-1 max-w-full truncate text-[10px] uppercase tracking-[0.08em] text-neutral-400">{ativo}</span>
+            </>
+          ) : (
+            <>
+              <span className="text-xl font-bold leading-none text-white">{total}</span>
+              <span className="mt-1 text-[10px] uppercase tracking-[0.08em] text-neutral-500">{total === 1 ? "motorista" : "motoristas"}</span>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* categorias abaixo */}
+      <ul className="flex w-full flex-col gap-1">
+        {itens.map((d) => {
+          const dim = ativo != null && ativo !== d.label;
+          const on = ativo === d.label;
+          const zerado = d.value === 0;
+          return (
+            <li
+              key={d.label}
+              onPointerEnter={() => setAtivo(d.label)}
+              className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.04]"
+              style={{ opacity: dim ? 0.4 : 1 }}
+            >
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: zerado ? "transparent" : d.color,
+                  border: zerado ? `1.5px solid ${d.color}66` : undefined,
+                  boxShadow: on && !zerado ? `0 0 8px ${d.color}` : undefined,
+                }}
+              />
+              <span className={`min-w-0 flex-1 truncate text-xs ${zerado ? "text-neutral-500" : "text-neutral-300"}`}>{d.label}</span>
+              <span className={`shrink-0 text-xs font-semibold tabular-nums ${zerado ? "text-neutral-600" : "text-white"}`}>{d.value}</span>
+              <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-neutral-500">{d.pct.toFixed(0)}%</span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
-    <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800">
-      <div className="h-full rounded-full" style={{ width: `${max > 0 ? (value / max) * 100 : 0}%`, backgroundColor: color }} />
-    </div>
-  </div>
-);
+  );
+};
 
 const MotoristasDashboard: React.FC = () => {
   const rede = useRedeVisao();
@@ -113,7 +240,7 @@ const MotoristasDashboard: React.FC = () => {
       listarMotoristas({ tenantId, limit: 100 }),
       listarMotoristas({ tenantId, status: "BLOQUEADO", limit: 1 }),
       listarMotoristas({ tenantId, status: "EM_ANALISE", limit: 1 }),
-      serviceCategoriesService.list(tenantId, true),
+      serviceCategoriesService.list(tenantId, false), // activeOnly=false → toda categoria cadastrada aparece na aba, não só as ativas
       listarVeiculos({ tenantId, limit: 300 }),
       listarPosicoesMotoristas(tenantId),
       listarCorridas({ tenantId, limit: 300 }),
@@ -170,8 +297,6 @@ const MotoristasDashboard: React.FC = () => {
     [amostra, periodo]
   );
 
-  const maxCategoria = Math.max(1, ...Object.values(categoriasCount));
-
   return (
     <div className="space-y-4 p-6 text-white">
       <MotoristasPageHeader title="Motoristas" subtitle="Central corporativa de gestão de motoristas da rede." />
@@ -180,22 +305,31 @@ const MotoristasDashboard: React.FC = () => {
 
       {/* CARDS SUPERIORES */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        <StatTile icon={<Users size={16} />} label="Total de Motoristas" value={loading ? "—" : stats.total} accent="text-[#0055FF]" />
-        <StatTile icon={<CheckCircle2 size={16} />} label="Motoristas Ativos" value={loading ? "—" : stats.ativos} accent="text-emerald-400" />
-        <StatTile icon={<Car size={16} />} label="Online" value={loading ? "—" : statusOperacional.online} accent="text-sky-400" />
-        <StatTile icon={<WifiOff size={16} />} label="Offline" value={loading ? "—" : statusOperacional.offline} accent="text-neutral-400" />
-        <StatTile icon={<Clock size={16} />} label="Pendentes de Aprovação" value={loading ? "—" : stats.pendentes + emAnalise} accent="text-amber-400" />
-        <StatTile icon={<ShieldX size={16} />} label="Bloqueados" value={loading ? "—" : bloqueados} accent="text-red-400" />
-        <StatTile icon={<ShieldAlert size={16} />} label="Suspensos" value={loading ? "—" : stats.suspensos} accent="text-amber-400" />
-        <StatTile icon={<AlertTriangle size={16} />} label="Documentos Vencendo" value={loading ? "—" : documentosVencendo} accent="text-orange-400" />
-        <StatTile icon={<Star size={16} />} label="Avaliação Média" value={loading ? "—" : avaliacaoMedia.toFixed(1)} accent="text-yellow-400" />
+        <StatTile icon={<Users size={16} />} label="Total de Motoristas" value={loading ? "—" : stats.total} accent="#0055FF" />
+        <StatTile icon={<CheckCircle2 size={16} />} label="Motoristas Ativos" value={loading ? "—" : stats.ativos} accent="#34D399" />
+        <StatTile icon={<Car size={16} />} label="Online" value={loading ? "—" : statusOperacional.online} accent="#38BDF8" />
+        <StatTile icon={<WifiOff size={16} />} label="Offline" value={loading ? "—" : statusOperacional.offline} accent="#9CA3AF" />
+        <StatTile icon={<Clock size={16} />} label="Pendentes de Aprovação" value={loading ? "—" : stats.pendentes + emAnalise} accent="#FBBF24" />
+        <StatTile icon={<ShieldX size={16} />} label="Bloqueados" value={loading ? "—" : bloqueados} accent="#F87171" />
+        <StatTile icon={<ShieldAlert size={16} />} label="Suspensos" value={loading ? "—" : stats.suspensos} accent="#FBBF24" />
+        <StatTile icon={<AlertTriangle size={16} />} label="Documentos Vencendo" value={loading ? "—" : documentosVencendo} accent="#FB923C" />
+        <StatTile icon={<Star size={16} />} label="Avaliação Média" value={loading ? "—" : avaliacaoMedia.toFixed(1)} accent="#FACC15" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
         {/* GRÁFICO 01 — CADASTROS POR PERÍODO */}
-        <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4 xl:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-neutral-200">Cadastros por Período</h2>
+        <div className="group relative overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 p-4 transition-colors duration-300 hover:border-neutral-700 xl:col-span-2">
+          {/* faixa de cor no topo — mesma linguagem visual do card de categorias */}
+          <span
+            className="pointer-events-none absolute inset-x-0 top-0 h-px"
+            style={{ background: `linear-gradient(90deg, transparent, ${CATEGORIA_CORES[0]}, ${CATEGORIA_CORES[5]}, ${CATEGORIA_CORES[0]}, transparent)` }}
+          />
+          <span
+            className="pointer-events-none absolute -right-10 -top-12 h-28 w-28 rounded-full opacity-20 blur-3xl transition-opacity duration-300 group-hover:opacity-40"
+            style={{ background: CATEGORIA_CORES[0] }}
+          />
+          <div className="relative flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-neutral-200"><Clock size={14} className="text-[#0055FF]" /> Cadastros por Período</h2>
             <div className="flex flex-nowrap gap-1.5 overflow-x-auto">
               {PERIODOS.map((p) => (
                 <button
@@ -208,45 +342,72 @@ const MotoristasDashboard: React.FC = () => {
               ))}
             </div>
           </div>
-          <div className="mt-4">
-            <BarChart dados={cadastrosBucket} />
+          <div className="relative mt-4">
+            <TimeSeriesPanel
+              data={cadastrosBucket.map((d) => ({ label: d.label, value: d.count }))}
+              color="#0055FF"
+              formatValue={(v) => Math.round(v).toLocaleString("pt-BR")}
+              rotuloMedia="Média"
+              altura={200}
+              emptyLabel="Nenhum cadastro no período selecionado."
+            />
           </div>
-          <p className="mt-2 text-[10px] text-neutral-600">Baseado nos últimos 100 cadastros carregados.</p>
+          <p className="relative mt-2 text-[10px] text-neutral-600">Baseado nos últimos 100 cadastros carregados.</p>
         </div>
 
         {/* GRÁFICO 02 — MOTORISTAS POR CATEGORIA (categorias reais, criadas
-            pela própria franquia em Categorias — nunca uma lista fixa) */}
-        <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-          <h2 className="text-sm font-semibold text-neutral-200 flex items-center gap-1.5"><Bike size={14} /> Motoristas por Categoria</h2>
-          <div className="mt-4 space-y-3">
+            pela própria franquia em Categorias — nunca uma lista fixa; a aba
+            reflete automaticamente toda categoria cadastrada para o tenant) */}
+        <div className="group relative overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 p-4 transition-colors duration-300 hover:border-neutral-700">
+          {/* faixa de cor no topo — colhe a paleta das categorias */}
+          <span
+            className="pointer-events-none absolute inset-x-0 top-0 h-px"
+            style={{ background: `linear-gradient(90deg, transparent, ${CATEGORIA_CORES[0]}, ${CATEGORIA_CORES[2]}, ${CATEGORIA_CORES[3]}, transparent)` }}
+          />
+          <span
+            className="pointer-events-none absolute -right-10 -top-12 h-28 w-28 rounded-full opacity-20 blur-3xl transition-opacity duration-300 group-hover:opacity-40"
+            style={{ background: CATEGORIA_CORES[3] }}
+          />
+          <h2 className="relative flex items-center gap-1.5 text-sm font-semibold text-neutral-200"><Bike size={14} className="text-[#0055FF]" /> Motoristas por Categoria</h2>
+          <div className="relative mt-4">
             {loading ? (
               <p className="text-xs text-neutral-500">Carregando...</p>
             ) : categorias.length === 0 ? (
               <p className="text-xs text-neutral-500">Nenhuma categoria de corrida cadastrada ainda para esta operação.</p>
             ) : (
-              categorias.map((c, i) => (
-                <HorizontalBar
-                  key={c.id}
-                  label={c.name}
-                  value={categoriasCount[c.id] ?? 0}
-                  max={maxCategoria}
-                  color={CATEGORIA_CORES[i % CATEGORIA_CORES.length]}
-                />
-              ))
+              <CategoriaDonut
+                data={categorias.map((c, i) => ({
+                  label: c.name,
+                  value: categoriasCount[c.id] ?? 0,
+                  color: CATEGORIA_CORES[i % CATEGORIA_CORES.length],
+                }))}
+              />
             )}
           </div>
         </div>
       </div>
 
       {/* GRÁFICO 03 — STATUS OPERACIONAL */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-        <h2 className="text-sm font-semibold text-neutral-200">Status Operacional</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-5">
-          <HorizontalBar label="Online" value={statusOperacional.online} max={Math.max(1, amostra.length)} color="#0055FF" />
-          <HorizontalBar label="Offline" value={statusOperacional.offline} max={Math.max(1, amostra.length)} color="#6B7280" />
-          <HorizontalBar label="Em Corrida" value={statusOperacional.emCorrida} max={Math.max(1, amostra.length)} color="#00C896" />
-          <HorizontalBar label="Bloqueado" value={bloqueados} max={Math.max(1, amostra.length)} color="#EF4444" />
-          <HorizontalBar label="Suspenso" value={stats.suspensos} max={Math.max(1, amostra.length)} color="#F59E0B" />
+      <div className="group relative overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 p-4 transition-colors duration-300 hover:border-neutral-700">
+        {/* faixa de cor no topo — mesma linguagem visual dos demais cards */}
+        <span
+          className="pointer-events-none absolute inset-x-0 top-0 h-px"
+          style={{ background: `linear-gradient(90deg, transparent, #0055FF, #00C896, #F59E0B, transparent)` }}
+        />
+        <span
+          className="pointer-events-none absolute -right-10 -top-12 h-28 w-28 rounded-full opacity-20 blur-3xl transition-opacity duration-300 group-hover:opacity-40"
+          style={{ background: "#00C896" }}
+        />
+        <div className="relative flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-neutral-200"><Car size={14} className="text-[#00C896]" /> Status Operacional</h2>
+          <span className="text-[10px] text-neutral-500">amostra de {amostra.length} {amostra.length === 1 ? "motorista" : "motoristas"}</span>
+        </div>
+        <div className="relative mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+          <StatusMetric label="Online" value={statusOperacional.online} max={Math.max(1, amostra.length)} color="#0055FF" />
+          <StatusMetric label="Offline" value={statusOperacional.offline} max={Math.max(1, amostra.length)} color="#6B7280" />
+          <StatusMetric label="Em Corrida" value={statusOperacional.emCorrida} max={Math.max(1, amostra.length)} color="#00C896" />
+          <StatusMetric label="Bloqueado" value={bloqueados} max={Math.max(1, amostra.length)} color="#EF4444" />
+          <StatusMetric label="Suspenso" value={stats.suspensos} max={Math.max(1, amostra.length)} color="#F59E0B" />
         </div>
       </div>
     </div>

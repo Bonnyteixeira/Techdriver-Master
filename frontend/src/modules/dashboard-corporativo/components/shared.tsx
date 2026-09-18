@@ -67,24 +67,35 @@ export const StatCardGrande: React.FC<{
   actions?: React.ReactNode;
   helpKey?: string;
 }> = ({ icon, label, value, sub, trend, accent = "#0055FF", actions, helpKey }) => (
-  <div className="min-w-0 rounded-xl border border-neutral-800 bg-neutral-900 p-2.5 shadow-lg">
-    <div className="flex items-start justify-between gap-2">
-      <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${accent}1A`, color: accent }}>
+  <div className="group relative min-w-0 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 p-2.5 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-700">
+    {/* brilho difuso no canto — ganha intensidade no hover */}
+    <div
+      className="pointer-events-none absolute -right-5 -top-6 h-16 w-16 rounded-full opacity-25 blur-2xl transition-opacity duration-300 group-hover:opacity-50"
+      style={{ background: accent }}
+    />
+    {/* fio luminoso no topo */}
+    <span className="absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
+
+    <div className="relative flex items-start justify-between gap-2">
+      <span
+        className="shrink-0 transition-transform duration-200 group-hover:scale-110"
+        style={{ color: accent, filter: `drop-shadow(0 0 8px ${accent}55)` }}
+      >
         {icon}
-      </div>
+      </span>
       {trend && (
         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${trend.positivo !== false ? "border-emerald-800/40 bg-emerald-500/10 text-emerald-300" : "border-red-800/40 bg-red-500/10 text-red-300"}`}>
           {trend.positivo !== false ? "+" : ""}{trend.value.toFixed(1)}%
         </span>
       )}
     </div>
-    <div className="mt-1 flex min-w-0 items-center gap-1">
+    <div className="relative mt-1 flex min-w-0 items-center gap-1">
       <p className="min-w-0 truncate text-[10px] uppercase tracking-[0.1em] text-neutral-500">{label}</p>
       {helpKey && <GlobalHelp helpKey={helpKey} />}
     </div>
-    <p className="min-w-0 break-words text-base font-bold leading-tight text-white">{value}</p>
-    {sub && <p className="mt-0.5 min-w-0 truncate text-[10px] text-neutral-500">{sub}</p>}
-    {actions && <div className="mt-1">{actions}</div>}
+    <p className="relative min-w-0 break-words text-base font-bold leading-tight text-white">{value}</p>
+    {sub && <p className="relative mt-0.5 min-w-0 truncate text-[10px] text-neutral-500">{sub}</p>}
+    {actions && <div className="relative mt-1">{actions}</div>}
   </div>
 );
 

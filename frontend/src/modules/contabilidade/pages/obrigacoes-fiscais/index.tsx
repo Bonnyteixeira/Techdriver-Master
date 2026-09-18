@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Pencil, Trash2, ClipboardList, Clock, CheckCircle2, AlertTriangle } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { obrigacoesFiscaisService, ObrigacaoFiscal, StatusObrigacao, NOMES_OBRIGACAO } from "../../../../services/contabilidade-mock.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
-import { ContabPageHeader, ContabTopNav, StatusObrigacaoBadge } from "../../components/shared";
+import { ContabPageHeader, ContabTopNav, StatTile, StatusObrigacaoBadge } from "../../components/shared";
 
 interface FormObrigacao { nome: string; competencia: string; vencimento: string; status: StatusObrigacao; responsavel: string; }
 const FORM_VAZIO: FormObrigacao = { nome: "DAS", competencia: "", vencimento: "", status: "PENDENTE", responsavel: "" };
@@ -50,8 +50,12 @@ const ObrigacoesFiscais: React.FC = () => {
     carregar();
   };
 
+  const pendentes = obrigacoes.filter((o) => o.status === "PENDENTE").length;
+  const pagas = obrigacoes.filter((o) => o.status === "PAGA").length;
+  const atrasadas = obrigacoes.filter((o) => o.status === "ATRASADA").length;
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ContabPageHeader
         title="Obrigações Fiscais"
         subtitle="Controle das obrigações fiscais da Matriz e das Franquias."
@@ -59,6 +63,13 @@ const ObrigacoesFiscais: React.FC = () => {
       />
       <ContabTopNav />
       <RedeVisaoBar />
+
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<ClipboardList size={18} />} label="Total de Obrigações" value={loading ? "—" : obrigacoes.length} accent="#3C82FF" />
+        <StatTile icon={<Clock size={18} />} label="Pendentes" value={loading ? "—" : pendentes} accent="#F59E0B" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Pagas" value={loading ? "—" : pagas} accent="#22C55E" />
+        <StatTile icon={<AlertTriangle size={18} />} label="Atrasadas" value={loading ? "—" : atrasadas} accent="#EF4444" />
+      </div>
 
       <div className="flex flex-wrap gap-1.5">
         {(["TODAS", "PENDENTE", "PAGA", "ATRASADA"] as const).map((s) => (

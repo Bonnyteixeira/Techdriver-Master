@@ -10,6 +10,8 @@ import {
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
+import AvisoFranquiaObrigatoria from "../../../../components/AvisoFranquiaObrigatoria";
+import { useTenantObrigatorio } from "../../../../hooks/useTenantObrigatorio";
 import PermissoesTree from "../../components/PermissoesTree";
 import { FormState, FORM_VAZIO } from "./types";
 import DadosPessoaisCard from "./DadosPessoaisCard";
@@ -44,6 +46,7 @@ const Formulario: React.FC<Props> = ({ modo }) => {
   const navigate = useNavigate();
   const rede = useRedeVisao();
   const { user } = useAuth();
+  const { precisaFranquia, exigirFranquia } = useTenantObrigatorio();
   const autor = user?.name ?? "Sistema";
   const readOnly = modo === "visualizar";
 
@@ -116,6 +119,7 @@ const Formulario: React.FC<Props> = ({ modo }) => {
   };
 
   const salvar = async () => {
+    if (modo !== "editar" && !exigirFranquia()) return;
     const erroValidacao = validar();
     if (erroValidacao) { setErro(erroValidacao); return; }
     setErro(null);
@@ -202,6 +206,8 @@ const Formulario: React.FC<Props> = ({ modo }) => {
         ) : undefined}
       />
       <RHTopNav />
+
+      {precisaFranquia && modo !== "editar" && <AvisoFranquiaObrigatoria />}
 
       {erro && <div className="rounded-xl border border-red-800/40 bg-red-500/10 px-4 py-2.5 text-sm text-red-300">{erro}</div>}
 

@@ -42,7 +42,7 @@ const ConfiguracoesCorridas: React.FC = () => {
       <CorridasTopNav />
 
       <div className="grid gap-4 xl:grid-cols-3">
-        <SectionCard title="Operação">
+        <SectionCard title="Operação" accent>
           <div className="space-y-3">
             <CheckRow label="Permitir Corridas Agendadas" checked={config.permitirCorridasAgendadas} onChange={(v) => update("permitirCorridasAgendadas", v)} />
             <div className="space-y-1.5">
@@ -57,7 +57,7 @@ const ConfiguracoesCorridas: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Monitoramento">
+        <SectionCard title="Monitoramento" accent>
           <div className="space-y-2">
             <CheckRow label="Atualização em Tempo Real" checked={config.atualizacaoTempoReal} onChange={(v) => update("atualizacaoTempoReal", v)} />
             <CheckRow label="Exibir Rotas" checked={config.exibirRotas} onChange={(v) => update("exibirRotas", v)} />
@@ -65,7 +65,7 @@ const ConfiguracoesCorridas: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Auditoria">
+        <SectionCard title="Auditoria" accent>
           <div className="space-y-2">
             <CheckRow label="Salvar Histórico" checked={config.salvarHistorico} onChange={(v) => update("salvarHistorico", v)} />
             <CheckRow label="Salvar Rotas" checked={config.salvarRotas} onChange={(v) => update("salvarRotas", v)} />

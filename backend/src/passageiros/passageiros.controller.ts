@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
-  UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
+  UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
@@ -13,8 +13,8 @@ import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Role } from '../roles/roles.enum';
-import { resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
+import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { assertValidTenantIdParam, resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
 import { PassageiroStatus } from './entities/passageiro.entity';
 
 const PASSAGEIRO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
@@ -37,10 +37,18 @@ export class PassageirosController {
   async findAll(
     @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
-    @Query('status') status?: PassageiroStatus,
+    // Gate adversarial Central Operacional Live (F-03): mesmo achado de
+    // motoristas/corridas/veiculos — status inválido virava 500 em vez de
+    // 400. Aplicado aqui por completude (mesmo padrão, mesmo controller
+    // family), mesmo não fazendo parte das 6 chamadas do mapa.
+    @Query('status', new ParseEnumPipe(PassageiroStatus, { optional: true })) status?: PassageiroStatus,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
+    // GATE IA & INSIGHTS (segurança): tenantId malformado de um papel Matriz
+    // (MASTER_ROLES, mesmo `adminRoles` usado pelo scopedTenantId local deste
+    // módulo) → 400, não 500. Franquia tem o parâmetro ignorado de qualquer forma.
+    if (MASTER_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
     const result = await this.passService.findAll(user, tenantId, status, +page, +limit);
     return { success: true, ...result };
   }

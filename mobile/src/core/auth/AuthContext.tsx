@@ -3,6 +3,23 @@ import { authService } from './auth.service';
 import { secureStorage } from '@core/storage/secureStore';
 import { AuthContextValue, AuthUser, LoginPayload } from './auth.types';
 import { registerForceLogout } from './authEvents';
+import { useAppStore } from '@store/app.store';
+
+// Achado real em teste de dispositivo real (2026-09) — `useAppStore.tenantId`
+// só era setado pela CountryScreen do onboarding (ver app.store.ts) e NUNCA
+// re-sincronizado no login. Uma conta real logada num aparelho onde o
+// onboarding tinha escolhido outra cidade/franquia (reinstalação, ou apenas
+// escolha errada antes de "Já tem uma conta?") ficava com `tenantId`
+// divergente do tenant real do usuário pro resto da sessão — toda chamada
+// que passa esse tenantId (ex.: GET /passengers/me/available-services)
+// recebe 403 do backend (proteção real de isolamento de tenant, correta) e,
+// como o app engole o erro (`.catch(() => {})`), a seção "Personalizar sua
+// viagem" simplesmente nunca aparece, sem nenhuma explicação. Uma conta já
+// autenticada é sempre a fonte de verdade sobre seu próprio tenant — nunca a
+// escolha feita no onboarding antes do login.
+function syncTenantIdFromUser(user: AuthUser): void {
+  if (user.tenantId) useAppStore.getState().setTenantId(user.tenantId);
+}
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -39,6 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try {
             const me = await authService.getMe();
             setUser(me);
+            syncTenantIdFromUser(me);
           } catch {
             await secureStorage.clearAuth().catch(() => {});
           }
@@ -55,6 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (payload: LoginPayload) => {
     const { user: authUser } = await authService.login(payload);
     setUser(authUser);
+    syncTenantIdFromUser(authUser);
     // Login tradicional bem-sucedido — a Home consome esta flag uma única vez
     // pra decidir se mostra o modal de ativação de biometria.
     setJustLoggedIn(true);
@@ -92,6 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUser = useCallback(async () => {
     const me = await authService.getMe();
     setUser(me);
+    syncTenantIdFromUser(me);
   }, []);
 
   const setBiometricEnabledLocal = useCallback((enabled: boolean) => {

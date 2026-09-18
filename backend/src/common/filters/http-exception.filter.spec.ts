@@ -66,4 +66,34 @@ describe('HttpExceptionFilter (P9 — observabilidade)', () => {
     expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, statusCode: 500 }));
     expect(sentry.captureException).toHaveBeenCalledWith(erroInesperado);
   });
+
+  // META AUDITORIA FINAL ENTERPRISE GOLD (achado real: 275/1000 corridas
+  // simultâneas devolviam 500 cru por esgotamento do pool de conexões —
+  // mesma classe de causa raiz do achado A-3, num caminho de código que o
+  // limitador de argon2 nunca cobria). Esgotamento de pool é sobrecarga
+  // transitória, não bug — nunca deve chegar ao cliente como 500.
+  it.each([
+    'timeout exceeded when trying to connect',
+    'Connection terminated due to connection timeout',
+    'remaining connection slots are reserved for non-replication superuser connections',
+    'sorry, too many clients already',
+  ])('mapeia esgotamento de pool ("%s") para 503, não 500, e ainda reporta ao Sentry', (msg) => {
+    const { host, response } = makeHost();
+    const erro = new Error(msg);
+
+    filter.catch(erro, host);
+
+    expect(response.status).toHaveBeenCalledWith(503);
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({
+      success: false, statusCode: 503, code: 'SERVICE_OVERLOADED',
+    }));
+    expect(sentry.captureException).toHaveBeenCalledWith(erro); // ainda observável — só não é 500 pro cliente
+  });
+
+  it('NÃO confunde uma exceção genérica qualquer com esgotamento de pool — continua 500', () => {
+    const { host, response } = makeHost();
+    filter.catch(new Error('bug real e inesperado, nada a ver com pool'), host);
+
+    expect(response.status).toHaveBeenCalledWith(500);
+  });
 });

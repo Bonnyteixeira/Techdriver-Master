@@ -3,19 +3,21 @@ import { UserCheck, Repeat, UserPlus, UserX, Percent } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtNum } from "../../../../lib/utils";
-import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, EmptyState } from "../../components/shared";
+import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, EmptyState, ErroColetaState, NaoHabilitadoState } from "../../components/shared";
 import { usePassageirosInsights } from "../../engine/hooks";
 import MiniBarChart from "../../../financeiro/components/MiniBarChart";
 
 const InsightsPassageiros: React.FC = () => {
   const rede = useRedeVisao();
-  const { stats, analise, loading } = usePassageirosInsights(rede.tenantId);
+  const { stats, analise, loading, erro, habilitado } = usePassageirosInsights(rede.tenantId);
 
   return (
     <div className="space-y-4 p-6 text-white">
       <IaPageHeader title="Insights de Passageiros" subtitle="Comportamento de uso — Passageiros, Corridas e Avaliações." />
       <IaTopNav />
       <RedeVisaoBar />
+      {!loading && !habilitado && <NaoHabilitadoState dominio="a análise de passageiros" moduloLabel="Passageiros" />}
+      {erro && <ErroColetaState dominio="Passageiros" />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <StatTile icon={<UserCheck size={18} />} label="Usuários Ativos" value={loading ? "—" : fmtNum(stats.ativos)} accent="text-emerald-400" />

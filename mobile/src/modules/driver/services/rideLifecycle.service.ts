@@ -9,7 +9,6 @@ import { Endpoints } from '@core/api/endpoints';
 export interface FinalizarCorridaPayload {
   distanciaKm: number;
   duracaoMinutos: number;
-  valorTotal: number;
   pedagios?: number;
   taxaEspera?: number;
 }

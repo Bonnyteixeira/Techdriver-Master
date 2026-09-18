@@ -36,6 +36,15 @@ export enum CancelamentoMotivo {
   // Estado 05 (Aguardando Passageiro) — motorista esperou o tempo configurado
   // pela franquia (default 5min) e o passageiro não apareceu no embarque.
   PASSAGEIRO_AUSENTE = 'PASSAGEIRO_AUSENTE',
+  // Gate 7 (Production Readiness): franquia suspensa/bloqueada — cancelamento
+  // automático de corridas que ainda não embarcaram o passageiro (ver
+  // CorridasService.cancelarPendentesDoTenant, chamado por TenantsService).
+  FRANQUIA_SUSPENSA = 'FRANQUIA_SUSPENSA',
+  // Missão Enterprise Gold Final (achado M) — exigirAprovacaoOperacional
+  // rejeitado por MANAGER/TENANT_ADMIN cancela a corrida automaticamente em
+  // vez de deixá-la presa pra sempre em SOLICITADA (ver
+  // CorridasService.aprovarOperacional).
+  REJEITADA_OPERACIONALMENTE = 'REJEITADA_OPERACIONALMENTE',
 }
 
 @Entity('corridas')
@@ -135,8 +144,17 @@ export class Corrida {
   @Column({ name: 'tarifa_base', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   tarifaBase: number;
 
-  @Column({ name: 'tarifa_dinamica_multiplicador', type: 'decimal', precision: 4, scale: 2, default: 1, transformer: decimalTransformer })
+  // numeric(6,4): finalizar() grava `+(1 + acrescimo%/100).toFixed(4)` — a
+  // coluna precisa das 4 casas pra `tarifa_base × multiplicador` bater com
+  // `valor_total` também numa reconciliação a nível de banco (migr. 1700000139000).
+  @Column({ name: 'tarifa_dinamica_multiplicador', type: 'decimal', precision: 6, scale: 4, default: 1, transformer: decimalTransformer })
   tarifaDinamicaMultiplicador: number;
+
+  // Achado 6 — componente FIXO (R$) da tarifa dinâmica, somado por fora do
+  // multiplicador. Reconciliação de banco: valor_total ≈
+  // tarifa_base × tarifa_dinamica_multiplicador + tarifa_dinamica_valor_fixo (+ serviços + pedágio + espera − cupom).
+  @Column({ name: 'tarifa_dinamica_valor_fixo', type: 'decimal', precision: 10, scale: 2, default: 0, transformer: decimalTransformer })
+  tarifaDinamicaValorFixo: number;
 
   @Column({ name: 'valor_total', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   valorTotal: number;
@@ -188,6 +206,21 @@ export class Corrida {
 
   @Column({ name: 'motoristas_convocados', type: 'jsonb', nullable: true })
   motoristasConvocados: string[] | null;
+
+  // Gate Enterprise Central de Despacho — estado da expansão progressiva de
+  // raio (DispatchFollowUpService). raioAtualKm começa no raioInicialKm
+  // efetivo (cascata Categoria→Tenant→Rede) e cresce por incrementoKm a cada
+  // tempoEntreExpansoesSeg até raioMaximoKm; motoristasRecusaram é a lista de
+  // quem recusou EXPLICITAMENTE esta corrida (ver recusar()) — nunca
+  // reconvocado numa onda seguinte quando reencaminharRecusadas=false.
+  @Column({ name: 'raio_atual_km', type: 'decimal', precision: 6, scale: 2, nullable: true, transformer: decimalTransformer })
+  raioAtualKm: number | null;
+
+  @Column({ name: 'motoristas_recusaram', type: 'jsonb', nullable: true })
+  motoristasRecusaram: string[] | null;
+
+  @Column({ name: 'dispatch_wave', type: 'int', default: 0 })
+  dispatchWave: number;
 
   // Serviços Personalizados solicitados pelo passageiro (Split 2 — Card de
   // Oferta de Corrida). Aponta para o mesmo catálogo real já usado no
@@ -276,6 +309,83 @@ export class Corrida {
   // nunca afeta a visão do motorista sobre a mesma corrida.
   @Column({ name: 'hidden_by_passenger_at', nullable: true })
   hiddenByPassengerAt: Date | null;
+
+  // Missão Enterprise Gold (achado C2) — Regras Operacionais de Serviços
+  // Personalizados deixando de ser puramente decorativas. Sub-estado real
+  // de confirmação pendente (mesma técnica de waitingStartedAt/
+  // arrivalZoneEnteredAt): setados na criação quando algum serviço anexado
+  // exige, limpos por uma ação real (aceitar() com confirmarServicos=true /
+  // endpoint de confirmação do passageiro).
+  @Column({ name: 'confirmacao_motorista_pendente', default: false })
+  confirmacaoMotoristaPendente: boolean;
+
+  @Column({ name: 'confirmacao_passageiro_pendente', default: false })
+  confirmacaoPassageiroPendente: boolean;
+
+  @Column({ name: 'confirmacao_passageiro_em', nullable: true })
+  confirmacaoPassageiroEm: Date | null;
+
+  // exigirAprovacaoOperacional — workflow real antes do despacho automático
+  // rodar (ver CorridasService.iniciarDespacho).
+  @Column({ name: 'aprovacao_operacional_status', default: 'NAO_REQUERIDA' })
+  aprovacaoOperacionalStatus: 'NAO_REQUERIDA' | 'PENDENTE' | 'APROVADA' | 'REJEITADA';
+
+  @Column({ name: 'aprovacao_operacional_por', nullable: true })
+  aprovacaoOperacionalPor: string | null;
+
+  @Column({ name: 'aprovacao_operacional_em', nullable: true })
+  aprovacaoOperacionalEm: Date | null;
+
+  @Column({ name: 'aprovacao_operacional_motivo', type: 'text', nullable: true })
+  aprovacaoOperacionalMotivo: string | null;
+
+  // solicitarUpload — anexos reais informados pelo passageiro na criação
+  // (URLs já enviadas via upload de mídia da plataforma; este campo só
+  // referencia, nunca recebe binário).
+  @Column({ type: 'jsonb', nullable: true })
+  anexos: string[] | null;
+
+  // aplicarMulta/permitirCancelamentoSemMulta — valor efetivamente cobrado
+  // no cancelamento (0 quando permitirCancelamentoSemMulta zera a multa de
+  // todo serviço anexado), registrado pra auditoria/extrato real.
+  @Column({ name: 'multa_cancelamento_valor', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  multaCancelamentoValor: number | null;
+
+  @Column({ name: 'multa_cancelamento_motivo', type: 'text', nullable: true })
+  multaCancelamentoMotivo: string | null;
+
+  // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Resultado da
+  // avaliação da(s) SecurityRiskArea que cobrem `origemLat/Lng` NO MOMENTO da
+  // criação (CorridasService.create → resolveRiskAreaContext), nunca
+  // reavaliado depois — editar/apagar a área não muda o contrato já assumido
+  // com esta corrida. `bloquearCorridas` nunca chega a gerar uma linha aqui
+  // (a corrida nem é criada, ver ConflictException em create()).
+  @Column({ name: 'area_risco_id', nullable: true })
+  areaRiscoId: string | null;
+
+  @Column({ name: 'exige_pin_embarque', default: false })
+  exigePinEmbarque: boolean;
+
+  @Column({ name: 'pin_embarque', nullable: true })
+  pinEmbarque: string | null;
+
+  @Column({ name: 'exige_codigo_embarque', default: false })
+  exigeCodigoEmbarque: boolean;
+
+  @Column({ name: 'codigo_embarque', nullable: true })
+  codigoEmbarque: string | null;
+
+  @Column({ name: 'avisar_motorista', default: false })
+  avisarMotorista: boolean;
+
+  @Column({ name: 'avisar_passageiro', default: false })
+  avisarPassageiro: boolean;
+
+  @Column({ name: 'alerta_motorista_enviado_em', nullable: true })
+  alertaMotoristaEnviadoEm: Date | null;
+
+  @Column({ name: 'alerta_passageiro_enviado_em', nullable: true })
+  alertaPassageiroEnviadoEm: Date | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

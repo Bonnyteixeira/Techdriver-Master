@@ -67,9 +67,12 @@ export const gatewaysService = {
     const { data } = await api.patch(`/payment-providers/gateways/${id}`, payload);
     return mapGateway(data.data);
   },
-  async testar(id: string): Promise<Gateway> {
+  async testar(id: string): Promise<{ gateway: Gateway; teste: { valid: boolean; message: string } }> {
     const { data } = await api.post(`/payment-providers/gateways/${id}/testar`);
-    return mapGateway(data.data);
+    return {
+      gateway: mapGateway(data.data),
+      teste: data.teste ?? { valid: data.data?.status === "ATIVO", message: "" },
+    };
   },
   async remove(id: string): Promise<void> {
     await api.delete(`/payment-providers/gateways/${id}`);

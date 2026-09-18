@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle, AlertCircle, XCircle, Loader2, ChevronDown } from "lucide-react";
+import { ArrowLeft, CheckCircle, AlertCircle, XCircle, Loader2, ChevronDown, Store } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
@@ -349,6 +349,7 @@ type FormState = {
   cnpj: string;
   inscricaoEstadual: string;
   inscricaoMunicipal: string;
+  codigoIndicacao: string;
   responsavelNome: string;
   responsavelCPF: string;
   responsavelRG: string;
@@ -441,6 +442,7 @@ const initialState: FormState = {
   unitType: "",
   razaoSocial: "",
   nomeFantasia: "",
+  codigoIndicacao: "",
   cnpj: "",
   inscricaoEstadual: "",
   inscricaoMunicipal: "",
@@ -1008,6 +1010,7 @@ const CadastroFranquia: React.FC = () => {
         document: form.cnpj,
         stateRegistration: form.inscricaoEstadual || undefined,
         municipalRegistration: form.inscricaoMunicipal || undefined,
+        codigoIndicacao: form.codigoIndicacao || undefined,
         contactEmail: form.responsavelEmail,
         contactPhone: form.responsavelTelefone,
         legalRepName: form.responsavelNome,
@@ -1232,22 +1235,32 @@ const CadastroFranquia: React.FC = () => {
   return (
     <div className="px-6 pb-6 pt-2 text-white space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-sm uppercase tracking-[0.24em] text-neutral-400">Novo cadastro</p>
-          <h1 className="text-2xl font-bold tracking-tight">Wizard de Cadastro de Franquia</h1>
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: "#3C82FF1A", color: "#3C82FF", boxShadow: "0 0 16px #3C82FF33" }}>
+            <Store size={20} />
+          </span>
+          <div>
+            <p className="text-sm uppercase tracking-[0.24em] text-neutral-400">Novo cadastro</p>
+            <h1 className="text-2xl font-bold tracking-tight">Wizard de Cadastro de Franquia</h1>
+          </div>
         </div>
         <Button variant="secondary" size="sm" onClick={() => navigate("/franquias")}>Cancelar</Button>
       </div>
 
-      <div className="mt-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-5">
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        className="relative mt-4 overflow-hidden rounded-2xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950 p-5"
+        style={{ boxShadow: "0 16px 40px -28px #3C82FF55" }}
+      >
+        <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: "linear-gradient(90deg, transparent, #3C82FF, transparent)" }} />
+        <span className="pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full opacity-[0.16] blur-3xl" style={{ background: "#3C82FF" }} />
+        <div className="relative mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm text-neutral-400">Etapa {activeStep + 1} de {STEPS.length}</p>
             <h2 className="text-xl font-semibold text-white">{STEPS[activeStep]}</h2>
           </div>
           <p className="text-sm text-neutral-400">Use o botão Avançar para continuar ou salvar rascunho a qualquer momento.</p>
         </div>
-        <Progress value={progress} className="h-3 rounded-full" />
+        <Progress value={progress} className="relative h-3 rounded-full" />
       </div>
 
       {draftFound && (
@@ -1282,6 +1295,12 @@ const CadastroFranquia: React.FC = () => {
             <Input label="CNPJ" value={form.cnpj} onChange={(event) => handleCNPJ(event.target.value)} placeholder="00.000.000/0000-00" required />
             <Input label="Inscrição Estadual" value={form.inscricaoEstadual} onChange={(event) => handleChange("inscricaoEstadual", event.target.value)} />
             <Input label="Inscrição Municipal" value={form.inscricaoMunicipal} onChange={(event) => handleChange("inscricaoMunicipal", event.target.value)} />
+            <Input
+              label="Código de Indicação (opcional)"
+              value={form.codigoIndicacao}
+              onChange={(event) => handleChange("codigoIndicacao", event.target.value.toUpperCase())}
+              placeholder="Código de outra franquia que indicou esta"
+            />
           </div>
         )}
 

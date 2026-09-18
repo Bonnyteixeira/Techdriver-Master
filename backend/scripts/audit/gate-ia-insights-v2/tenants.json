@@ -1,0 +1,31 @@
+{
+  "runId": "c3b30dec",
+  "tenants": {
+    "PEQUENO": {
+      "id": "ac63223b-f6e7-477d-a87b-c4ec7e8316b6",
+      "slug": "giai2-pequeno-c3b30dec"
+    },
+    "MEDIO": {
+      "id": "53b35a10-7b0f-4ca2-845d-f19e6c8ebd5c",
+      "slug": "giai2-medio-c3b30dec"
+    },
+    "GRANDE": {
+      "id": "b9a48cef-a35c-4895-b230-de622f58caa5",
+      "slug": "giai2-grande-c3b30dec"
+    }
+  },
+  "admins": {
+    "PEQUENO": {
+      "email": "giai2-admin-pequeno-c3b30dec@seed.test",
+      "password": "GiaiCarga!2026"
+    },
+    "MEDIO": {
+      "email": "giai2-admin-medio-c3b30dec@seed.test",
+      "password": "GiaiCarga!2026"
+    },
+    "GRANDE": {
+      "email": "giai2-admin-grande-c3b30dec@seed.test",
+      "password": "GiaiCarga!2026"
+    }
+  }
+}

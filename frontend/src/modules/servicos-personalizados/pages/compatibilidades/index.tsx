@@ -7,7 +7,7 @@ import {
   VEICULOS_TIPO, LABEL_VEICULO, VeiculoTipo,
 } from "../../../../services/servicos-personalizados-mock.service";
 
-const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500";
+const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500";
 
 function Chips<T extends string>({ options, selected, onToggle, labels, accent }: { options: T[]; selected: T[]; onToggle: (v: T) => void; labels: Record<T, string>; accent: "blue" | "rose" }) {
   const on = accent === "blue" ? "border-[#0055FF] bg-[#0055FF]/15 text-white" : "border-rose-600 bg-rose-500/15 text-rose-200";

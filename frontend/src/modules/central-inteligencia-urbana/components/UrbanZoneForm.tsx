@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CheckCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle, Radar } from "lucide-react";
 import CercaForm, { CercaFormValues, cercaToFormValues } from "../../cercas-geograficas/pages/CercaForm";
 import { cercasGeograficasService, CercaGeografica, CategoriaUrbana } from "../../../services/cercas-geograficas.service";
 import { useAuth } from "../../../contexts/AuthContext";
@@ -62,7 +62,10 @@ const UrbanZoneForm: React.FC<UrbanZoneFormProps> = ({ categoriaUrbana, titulo, 
         <ArrowLeft size={16} /> Voltar
       </button>
 
-      <div>
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: "#3C82FF1A", color: "#3C82FF", boxShadow: "0 0 16px #3C82FF33" }}>
+          <Radar size={20} />
+        </span>
         <h1 className="text-2xl font-bold">{id ? `Editar ${titulo}` : `Nova ${titulo}`}</h1>
       </div>
 

@@ -85,7 +85,7 @@ describe('LgpdController', () => {
       mockSvc.exportUserData.mockResolvedValue({ exportedAt: 'now' });
       mockSvc.updateRequestStatus.mockResolvedValue({ id: 'r1', status: LgpdRequestStatus.CONCLUIDO });
       await controller.export('r1', tenantAdminT1);
-      expect(mockSvc.exportUserData).toHaveBeenCalledWith('user-1', 't1');
+      expect(mockSvc.exportUserData).toHaveBeenCalledWith({ id: 'r1', tenantId: 't1', userId: 'user-1' }, tenantAdminT1, 'u-t1');
       expect(mockSvc.updateRequestStatus).toHaveBeenCalledWith('r1', 'u-t1', LgpdRequestStatus.CONCLUIDO);
     });
 
@@ -102,7 +102,7 @@ describe('LgpdController', () => {
       mockSvc.anonymizeUser.mockResolvedValue(undefined);
       mockSvc.updateRequestStatus.mockResolvedValue({ id: 'r1', status: LgpdRequestStatus.CONCLUIDO });
       await controller.anonymize('r1', tenantAdminT1);
-      expect(mockSvc.anonymizeUser).toHaveBeenCalledWith('user-1', 't1');
+      expect(mockSvc.anonymizeUser).toHaveBeenCalledWith({ id: 'r1', tenantId: 't1', userId: 'user-1' }, tenantAdminT1, 'u-t1');
       expect(mockSvc.updateRequestStatus).toHaveBeenCalledWith('r1', 'u-t1', LgpdRequestStatus.CONCLUIDO);
     });
 

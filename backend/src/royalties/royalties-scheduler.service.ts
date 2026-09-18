@@ -5,7 +5,7 @@ import { Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { FranchiseeRoyalty } from '../franchisees/entities/franchisee-royalty.entity';
 import { FranchiseesService } from '../franchisees/franchisees.service';
-import { WalletsService } from '../wallets/wallets.service';
+import { WalletsService, ROYALTY_MONTHLY } from '../wallets/wallets.service';
 import { ROYALTIES_QUEUE } from '../queue/queue.module';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
@@ -65,10 +65,22 @@ export class RoyaltiesSchedulerService implements OnModuleInit {
     const configs = await this.royaltyRepo.find({ where: { active: true } });
     const reports: RoyaltyReport[] = [];
 
+    const inicioMes = new Date(y, m - 1, 1);
+    const fimMes = new Date(y, m, 1);
+
     for (const config of configs) {
       try {
         const summary = await this.franchiseesService.getFinancialSummary(config.tenantId, m, y);
         const royaltyCalc = await this.franchiseesService.calculate(config.tenantId, summary.receitaBruta);
+
+        // Gate 6.0 — remediação F2: a fatia da Matriz já retida POR CORRIDA no
+        // mês (liquidarRepasses → ROYALTY_RIDE_SPLIT) é abatida do royalty
+        // contratual antes de lançar. Sem isto, a mesma receita era cobrada
+        // duas vezes (por corrida + no fechamento) e a carteira da franquia
+        // ficava negativa. Só o RESÍDUO (o que o contrato mensal excede o que
+        // já foi retido) é lançado.
+        const jaRetidoPorCorrida = await this.walletsService.somaRoyaltyRideSplit(config.tenantId, inicioMes, fimMes);
+        const aLancar = +(royaltyCalc.royaltyAmount - jaRetidoPorCorrida).toFixed(2);
 
         // Financial Settlement Engine (P2 — hardening): antes daqui só se
         // calculava e logava, nunca gerando WalletTransaction real — franquia
@@ -79,12 +91,15 @@ export class RoyaltiesSchedulerService implements OnModuleInit {
         // direto (ver deterministic-uuid.util.ts), mas o UUID derivado dela
         // preserva a mesma propriedade de idempotência por período.
         const referenceId = deterministicUuid(`royalty-${config.tenantId}-${y}-${String(m).padStart(2, '0')}`);
-        const lancamento = await this.walletsService.registrarRoyalty(
-          config.tenantId,
-          royaltyCalc.royaltyAmount,
-          referenceId,
-          `Royalty ${String(m).padStart(2, '0')}/${y} — faturamento R$ ${summary.receitaBruta.toFixed(2)}`,
-        );
+        const lancamento = aLancar > 0
+          ? await this.walletsService.registrarRoyalty(
+              config.tenantId,
+              aLancar,
+              referenceId,
+              `Royalty ${String(m).padStart(2, '0')}/${y} — contratual R$ ${royaltyCalc.royaltyAmount.toFixed(2)} − já retido por corrida R$ ${jaRetidoPorCorrida.toFixed(2)}`,
+              ROYALTY_MONTHLY,
+            )
+          : null;
 
         // P7 (hardening — certificação nacional): royalty debitava a franquia
         // de verdade mas não deixava nenhuma trilha em audit_logs (só log de
@@ -98,7 +113,7 @@ export class RoyaltiesSchedulerService implements OnModuleInit {
             action: 'ROYALTY_LANCAMENTO',
             resource: 'wallet_transactions',
             resourceId: lancamento.id,
-            metadata: { month: m, year: y, receitaBruta: summary.receitaBruta, royaltyAmount: royaltyCalc.royaltyAmount, referenceId },
+            metadata: { month: m, year: y, receitaBruta: summary.receitaBruta, royaltyContratual: royaltyCalc.royaltyAmount, jaRetidoPorCorrida, royaltyLancado: aLancar, referenceId },
           });
         }
 
@@ -112,7 +127,7 @@ export class RoyaltiesSchedulerService implements OnModuleInit {
           lancado: lancamento !== null,
         });
 
-        this.logger.log(`Royalty ${config.tenantId}: R$ ${royaltyCalc.royaltyAmount.toFixed(2)} (${m}/${y}) — ${lancamento ? 'lançado em wallet_transactions' : 'sem valor a lançar'}`);
+        this.logger.log(`Royalty ${config.tenantId}: contratual R$ ${royaltyCalc.royaltyAmount.toFixed(2)} − retido/corrida R$ ${jaRetidoPorCorrida.toFixed(2)} = R$ ${Math.max(0, aLancar).toFixed(2)} (${m}/${y}) — ${lancamento ? 'lançado em wallet_transactions' : 'nada a lançar (já coberto por corrida)'}`);
       } catch (err) {
         this.logger.error(`Erro ao calcular royalty para ${config.tenantId}: ${(err as Error).message}`);
       }

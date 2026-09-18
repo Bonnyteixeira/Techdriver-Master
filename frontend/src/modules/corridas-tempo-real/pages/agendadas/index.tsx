@@ -5,6 +5,8 @@ import { listarPassageiros, Passageiro } from "../../../../services/passageiros.
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
 import { corridasAgendadasService, CorridaAgendada, StatusAgendamento } from "../../../../services/corridas-mock.service";
 import { CorridasPageHeader, CorridasTopNav } from "../../components/shared";
+import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
+import { TableCard } from "../../../../components/ui/panel";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 
@@ -89,29 +91,24 @@ const CorridasAgendadas: React.FC = () => {
       <CorridasTopNav />
       <RedeVisaoBar />
 
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">
-        <div className="flex flex-wrap items-end gap-2.5">
-          <div className="w-full space-y-1.5 sm:w-40">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Data</label>
-            <input type="date" value={dataFiltro} onChange={(e) => setDataFiltro(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500" />
-          </div>
-          <div className="w-full space-y-1.5 sm:w-40">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Categoria</label>
-            <select value={categoriaFiltro} onChange={(e) => setCategoriaFiltro(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
-              <option value="Todas">Todas</option>
-              {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </div>
-          <div className="w-full space-y-1.5 sm:w-44">
-            <label className="block text-xs uppercase tracking-[0.15em] text-neutral-400">Status</label>
-            <select value={statusFiltro} onChange={(e) => setStatusFiltro(e.target.value as typeof statusFiltro)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-center text-sm text-white outline-none focus:border-blue-500">
-              {STATUS_FILTROS.map((s) => <option key={s} value={s}>{s === "TODOS" ? "Todos" : STATUS_CFG[s].label}</option>)}
-            </select>
-          </div>
-        </div>
-      </div>
+      <FilterBar columns={3} accent="#3C82FF">
+        <FilterField label="Data" icon={<Calendar size={13} />} chevron={false}>
+          <input type="date" value={dataFiltro} onChange={(e) => setDataFiltro(e.target.value)} />
+        </FilterField>
+        <FilterField label="Categoria">
+          <select value={categoriaFiltro} onChange={(e) => setCategoriaFiltro(e.target.value)}>
+            <option value="Todas">Todas</option>
+            {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </FilterField>
+        <FilterField label="Status">
+          <select value={statusFiltro} onChange={(e) => setStatusFiltro(e.target.value as typeof statusFiltro)}>
+            {STATUS_FILTROS.map((s) => <option key={s} value={s}>{s === "TODOS" ? "Todos" : STATUS_CFG[s].label}</option>)}
+          </select>
+        </FilterField>
+      </FilterBar>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -148,7 +145,7 @@ const CorridasAgendadas: React.FC = () => {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableCard>
 
       <Dialog open={modalAberto} onOpenChange={setModalAberto}>
         <DialogContent>

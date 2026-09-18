@@ -5,7 +5,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useToast } from "../../../../components/ui/toast";
-import { ServicosPageHeader, ServicosTopNav, SectionCard, Toggle, ServicoIcon, FranquiaGuard } from "../../components/shared";
+import { ServicosPageHeader, ServicosTopNav, SectionCard, Toggle, FranquiaGuard, ServicoSeletorPaginado } from "../../components/shared";
 import { servicosPersonalizadosService, Servico } from "../../../../services/servicos-personalizados-mock.service";
 import { billingPlansService, BillingType } from "../../../../services/billing-plans.service";
 
@@ -75,7 +75,7 @@ const NumberField: React.FC<{ value: string; onChange: (v: string) => void; plac
         const v = e.target.value.replace(/[^\d.,]/g, "").replace(",", ".");
         if (v === "" || /^\d*\.?\d*$/.test(v)) onChange(v);
       }}
-      className={`w-full rounded-lg border bg-neutral-800 px-3 py-2 text-sm text-white outline-none transition focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60 ${erro ? "border-rose-600" : "border-neutral-700"} ${suffix ? "pr-9" : ""}`}
+      className={`w-full rounded-lg border bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none transition focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60 ${erro ? "border-rose-600" : "border-neutral-700"} ${suffix ? "pr-9" : ""}`}
     />
     {suffix && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-neutral-500">{suffix}</span>}
   </div>
@@ -106,9 +106,7 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
     resolverModeloFranquia(rede.tenantId).then(setModeloFranquia);
   }, [rede.tenantId]);
 
-  const [servicos, setServicos] = useState<Servico[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selId, setSelId] = useState<string>("");
+  const [servicoSel, setServicoSel] = useState<Servico | null>(null);
 
   const [herdar, setHerdar] = useState(true);
   const [manualMot, setManualMot] = useState<string>("");
@@ -118,8 +116,8 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
 
   const [valorSimulado, setValorSimulado] = useState<string>("10");
 
-  const carregarServico = (svc: Servico | undefined) => {
-    if (!svc) { setManualMot(""); setManualFr(""); return; }
+  const selecionar = (svc: Servico) => {
+    setServicoSel(svc);
     // Persistido no próprio serviço (config.distribuicao.herdarSplitPadrao) —
     // antes vivia em localStorage, uma configuração financeira que não
     // sincronizava entre dispositivos/usuários. Ausente (registro legado) = true.
@@ -128,22 +126,6 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
     setManualMot(svc.distribuicao.motorista ? String(svc.distribuicao.motorista) : "");
     setManualFr(svc.distribuicao.franquia ? String(svc.distribuicao.franquia) : "");
     setErroSalvar(null);
-  };
-
-  useEffect(() => {
-    setLoading(true);
-    servicosPersonalizadosService.list(rede.tenantId).then((s) => {
-      setServicos(s);
-      const first = s[0];
-      setSelId(first?.id ?? "");
-      carregarServico(first);
-    }).finally(() => setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rede.tenantId]);
-
-  const selecionar = (id: string) => {
-    setSelId(id);
-    carregarServico(servicos.find((x) => x.id === id));
   };
 
   // Split efetivo exibido/salvo
@@ -157,7 +139,7 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
   const recebeFranquia = (valorSim * frNum) / 100;
 
   const salvar = async () => {
-    const svc = servicos.find((x) => x.id === selId);
+    const svc = servicoSel;
     if (!svc) return;
     setErroSalvar(null);
 
@@ -181,7 +163,7 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
         { distribuicao: novaDistribuicao },
         user?.name, "ALTERACAO_DISTRIBUICAO", `Distribuição de “${svc.nome}” — Motorista ${motorista}% / Franquia ${franquia}%${herdar ? " (herdado do modelo da franquia)" : ""}.`,
       );
-      setServicos((prev) => prev.map((x) => x.id === svc.id ? { ...x, distribuicao: novaDistribuicao } : x));
+      setServicoSel((r) => (r ? { ...r, distribuicao: novaDistribuicao } : r));
       toast({ variant: "success", title: "Distribuição salva", description: `Motorista ${motorista}% · Franquia ${franquia}%.` });
     } catch {
       toast({ variant: "destructive", title: "Erro ao salvar", description: "Tente novamente." });
@@ -190,8 +172,6 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
     }
   };
 
-  const servicoSel = servicos.find((x) => x.id === selId);
-
   return (
     <div className="space-y-4 p-6 text-white">
       <ServicosPageHeader title="Distribuição Financeira" subtitle="A divisão segue automaticamente o modelo operacional da franquia. A Matriz não participa da receita dos serviços personalizados." />
@@ -199,23 +179,12 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
       <RedeVisaoBar />
 
       <FranquiaGuard>
-        {loading ? (
-          <p className="py-10 text-center text-sm text-neutral-500">Carregando serviços...</p>
-        ) : servicos.length === 0 ? (
-          <SectionCard><p className="py-8 text-center text-sm text-neutral-400">Nenhum serviço cadastrado. Crie um serviço primeiro na aba “Serviços”.</p></SectionCard>
-        ) : (
-          <>
-            {/* Seletor de serviço */}
-            <SectionCard title="Selecione o Serviço">
-              <div className="flex flex-wrap gap-2">
-                {servicos.map((s) => (
-                  <button key={s.id} type="button" onClick={() => selecionar(s.id)} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold transition ${selId === s.id ? "border-[#0055FF] bg-[#0055FF]/15 text-white" : "border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-neutral-600"}`}>
-                    <span style={{ color: s.cor }}><ServicoIcon name={s.icone} size={16} /></span> {s.nome}
-                  </button>
-                ))}
-              </div>
-            </SectionCard>
+        {/* Missão Enterprise Gold Final (achado J) — busca + paginação real
+            server-side, nunca a lista inteira do tenant de uma vez. */}
+        <ServicoSeletorPaginado tenantId={rede.tenantId} selectedId={servicoSel?.id ?? ""} onSelect={selecionar} />
 
+        {servicoSel && (
+          <>
             {/* 1 — Modelo Operacional da Franquia (somente leitura) */}
             <SectionCard title="Modelo Operacional da Franquia" description={modeloFranquia.origem ? `Carregado do cadastro de ${modeloFranquia.origem}.` : "Definido no cadastro da franquia."}>
               <div className="flex flex-wrap items-center gap-3">

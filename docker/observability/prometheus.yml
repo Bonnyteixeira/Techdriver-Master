@@ -1,0 +1,35 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    platform: techdriver
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+scrape_configs:
+  # API NestJS — /metrics é autenticado (F-11): METRICS_TOKEN via bearer.
+  - job_name: techdriver-api
+    metrics_path: /api/v1/metrics
+    authorization:
+      type: Bearer
+      credentials_file: /prometheus/metrics-token   # escrito pelo entrypoint a partir de $METRICS_TOKEN
+    static_configs:
+      - targets: ['backend:3001']
+
+  - job_name: postgres
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+
+  - job_name: redis
+    static_configs:
+      - targets: ['redis-exporter:9121']
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

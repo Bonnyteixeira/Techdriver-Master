@@ -12,6 +12,11 @@ export class Message {
   @Column({ type: 'enum', enum: MessageType, default: MessageType.TEXT }) type: MessageType;
   @Column({ name: 'file_url', nullable: true }) fileUrl: string;
   @Column({ name: 'file_name', nullable: true }) fileName: string;
+  // Gate 8 (2026-09) — Storage Corporativo: onde o anexo de fato vive. NULL
+  // em toda linha anterior a esta migration = tratado como "local" (o dado
+  // está embutido no próprio file_url, como sempre foi) — ver StorageService.
+  @Column({ name: 'storage_provider', nullable: true }) storageProvider: 'local' | 's3' | null;
+  @Column({ name: 'storage_key', nullable: true }) storageKey: string | null;
   @Column({ name: 'reply_to_id', nullable: true }) replyToId: string;
   @Column({ name: 'is_edited', default: false }) isEdited: boolean;
   @Column({ name: 'edited_at', nullable: true }) editedAt: Date;

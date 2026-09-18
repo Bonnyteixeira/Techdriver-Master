@@ -126,7 +126,7 @@ describe('HrController', () => {
 
       const result = await controller.createEmployee({ nome: 'Ana', possuiAcesso: true } as any, franquia, undefined);
 
-      expect(mockSvc.createEmployee).toHaveBeenCalledWith('t-propria', { nome: 'Ana', possuiAcesso: true }, 'u1');
+      expect(mockSvc.createEmployee).toHaveBeenCalledWith('t-propria', { nome: 'Ana', possuiAcesso: true }, franquia);
       expect(result).toEqual({
         success: true,
         message: 'Funcionário cadastrado com sucesso',

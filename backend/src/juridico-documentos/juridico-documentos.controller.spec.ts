@@ -33,15 +33,32 @@ describe('JuridicoDocumentosController', () => {
     jest.clearAllMocks();
   });
 
-  it('findAll repassa tenantId e tipo', async () => {
+  const master = { role: 'MASTER_ADMIN' as any, sub: 'admin1' };
+  const franquiaA = { role: 'TENANT_ADMIN' as any, sub: 'u-a', tenantId: 'tenant-a' };
+
+  const T1 = '11111111-1111-4111-8111-111111111111';
+  const T_OUTRO = '22222222-2222-4222-8222-222222222222';
+
+  it('findAll repassa tenantId e tipo (Matriz escolhe o tenant)', async () => {
     mockSvc.findAll.mockResolvedValue([]);
-    await controller.findAll('t1', TipoJuridicoDocumento.TERMO);
-    expect(mockSvc.findAll).toHaveBeenCalledWith('t1', TipoJuridicoDocumento.TERMO);
+    await controller.findAll(master, T1, TipoJuridicoDocumento.TERMO);
+    expect(mockSvc.findAll).toHaveBeenCalledWith(T1, TipoJuridicoDocumento.TERMO);
+  });
+
+  it('findAll trava a franquia no próprio tenant mesmo se ela pedir outro', async () => {
+    mockSvc.findAll.mockResolvedValue([]);
+    await controller.findAll(franquiaA, T_OUTRO, TipoJuridicoDocumento.LICENCA);
+    expect(mockSvc.findAll).toHaveBeenCalledWith('tenant-a', TipoJuridicoDocumento.LICENCA);
   });
 
   it('findOne retorna o registro', async () => {
-    mockSvc.findOne.mockResolvedValue({ id: 'd1' });
-    await expect(controller.findOne('d1')).resolves.toEqual({ success: true, data: { id: 'd1' } });
+    mockSvc.findOne.mockResolvedValue({ id: 'd1', tenantId: 'tenant-a' });
+    await expect(controller.findOne('d1', master)).resolves.toEqual({ success: true, data: { id: 'd1', tenantId: 'tenant-a' } });
+  });
+
+  it('findOne bloqueia franquia acessando registro de outro tenant (IDOR)', async () => {
+    mockSvc.findOne.mockResolvedValue({ id: 'd1', tenantId: 'tenant-outro' });
+    await expect(controller.findOne('d1', franquiaA)).rejects.toThrow('Acesso negado a recurso de outra operação (tenant)');
   });
 
   it('create repassa dto e userId', async () => {

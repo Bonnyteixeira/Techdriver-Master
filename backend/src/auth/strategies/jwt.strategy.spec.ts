@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { UnauthorizedException } from '@nestjs/common';
+import { ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { JwtStrategy } from './jwt.strategy';
 import { User, UserStatus } from '../../users/entities/user.entity';
 import { Tenant, TenantStatus } from '../../tenants/entities/tenant.entity';
@@ -94,5 +94,13 @@ describe('JwtStrategy.validate — revalidação por request', () => {
     tenantsRepo.findOne.mockResolvedValue({ id: 't1', status: TenantStatus.EM_ANALISE });
     const res = await strategy.validate({ sub: 'u1', role: 'TENANT_ADMIN' });
     expect(res.tenantId).toBe('t1');
+  });
+
+  // GATE 11.5 (FASE 9): banco de auth fora (timeout/pool) NÃO é "sessão
+  // expirada" — é 503, senão o cliente desloga o usuário num blip de infra.
+  it('erro de infra no lookup (DB timeout) → 503, não 401', async () => {
+    const dbErr = Object.assign(new Error('Connection terminated due to connection timeout'), { code: 'ETIMEDOUT' });
+    usersRepo.findOne.mockRejectedValue(dbErr);
+    await expect(strategy.validate({ sub: 'u1', role: 'DRIVER' })).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });

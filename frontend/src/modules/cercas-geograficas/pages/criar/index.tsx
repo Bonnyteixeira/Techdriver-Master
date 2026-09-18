@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle, Hexagon } from "lucide-react";
 import CercaForm, { CercaFormValues } from "../CercaForm";
 import { cercasGeograficasService } from "../../../../services/cercas-geograficas.service";
 import { useAuth } from "../../../../contexts/AuthContext";
@@ -36,9 +36,14 @@ const NovaCerca: React.FC = () => {
         <ArrowLeft size={16} /> Voltar
       </button>
 
-      <div>
-        <h1 className="text-2xl font-bold">Nova Cerca</h1>
-        <p className="mt-1 text-sm text-neutral-400">Defina a área operacional, regras e identidade visual da cerca geográfica.</p>
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: "#3C82FF1A", color: "#3C82FF", boxShadow: "0 0 16px #3C82FF33" }}>
+          <Hexagon size={20} />
+        </span>
+        <div>
+          <h1 className="text-2xl font-bold">Nova Cerca</h1>
+          <p className="mt-1 text-sm text-neutral-400">Defina a área operacional, regras e identidade visual da cerca geográfica.</p>
+        </div>
       </div>
 
       <CercaForm onSubmit={handleSubmit} onCancel={() => navigate("/cercas-geograficas/listagem")} submitLabel="Salvar Cerca" />

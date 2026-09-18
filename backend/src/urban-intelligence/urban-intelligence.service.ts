@@ -12,7 +12,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EventsGateway } from '../events/events.gateway';
 import { GeofencesService } from '../geofences/geofences.service';
 import { GeofenceCategoriaUrbana, GeofenceStatus } from '../geofences/entities/geofence.entity';
-import { CorridasService } from '../corridas/corridas.service';
+import { HeatmapService, HeatmapRequester } from '../heatmap/heatmap.service';
 import { MapsService } from '../tracking/maps.service';
 import { AiService } from '../ai/ai.service';
 import { WeatherService } from './weather.service';
@@ -46,7 +46,7 @@ export class UrbanIntelligenceService {
     private readonly auditLogsService: AuditLogsService,
     private readonly eventsGateway: EventsGateway,
     private readonly geofencesService: GeofencesService,
-    private readonly corridasService: CorridasService,
+    private readonly heatmapService: HeatmapService,
     private readonly mapsService: MapsService,
     private readonly aiService: AiService,
     private readonly weatherService: WeatherService,
@@ -335,12 +335,14 @@ export class UrbanIntelligenceService {
   // zona urbana. nivelDemanda é relativo ao máximo entre as zonas desta
   // consulta (não um limiar absoluto inventado).
   async getZonasComMovimento(user: CurrentUser, tenantIdParam?: string) {
-    const scopedTenantId = this.scopedTenantId(user, tenantIdParam);
+    // Gate Final — consome o MESMO HeatmapService Enterprise do Painel Master
+    // (mesmo snapshot, mesmo cache, mesmo RBAC, mesma observabilidade). O
+    // escopo de tenant é resolvido server-side pelo HeatmapService.
     const [zonas, heatmap] = await Promise.all([
       this.listZonasAtivas(user, tenantIdParam, GeofenceCategoriaUrbana.ZONA_URBANA),
-      this.corridasService.getHeatmapData({ tenantId: scopedTenantId }),
+      this.heatmapService.getHeatmap({ user: user as unknown as HeatmapRequester, tenantIdParam }),
     ]);
-    const pontos: { lat: number; lng: number }[] = heatmap.points ?? [];
+    const pontos: { lat: number; lng: number }[] = (heatmap as { points?: { lat: number; lng: number }[] }).points ?? [];
 
     const contagens = zonas.map((z: any) => {
       let corridasRecentes = 0;
@@ -438,7 +440,7 @@ export class UrbanIntelligenceService {
     const scopedTenantId = this.scopedTenantId(user, tenantIdParam);
 
     const [heatmap, eventosAtivos, pontos, areasOperacionais, zonasUrbanas, insightsBase] = await Promise.all([
-      this.settle(this.corridasService.getHeatmapData({ tenantId: scopedTenantId }), { points: [], franquias: [], diaMaisMovimentado: null } as any, 'heatmap de corridas'),
+      this.settle(this.heatmapService.getHeatmap({ user: user as unknown as HeatmapRequester, tenantIdParam }), { points: [], franquias: [], diaMaisMovimentado: null } as any, 'heatmap de corridas'),
       this.settle(this.listUrbanEvents(user, tenantIdParam, true), [] as any[], 'eventos urbanos ativos'),
       this.settle(this.listStrategicPoints(user, tenantIdParam), [] as any[], 'pontos estratégicos'),
       this.settle(this.listZonasAtivas(user, tenantIdParam, GeofenceCategoriaUrbana.AREA_OPERACIONAL), [] as any[], 'áreas operacionais'),

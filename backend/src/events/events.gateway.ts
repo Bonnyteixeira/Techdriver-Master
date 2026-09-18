@@ -14,12 +14,14 @@ import { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { isUUID } from 'class-validator';
 import { getAllowedOrigins } from '../common/utils/cors-origins.util';
 import { MetricsService } from '../observability/metrics.service';
 import { Corrida } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
+import { WsRateLimiterService } from '../common/websocket/ws-rate-limiter.service';
 
 interface JwtPayload {
   sub: string;
@@ -45,6 +47,11 @@ const PAINEL_ROLES: readonly string[] = [
   cors: { origin: getAllowedOrigins(), credentials: true },
   namespace: '/events',
   transports: ['websocket', 'polling'],
+  // Certificação de produção (Gestão Operacional — 3ª passada): o padrão do
+  // Socket.IO é 1MB por frame — nenhum evento deste gateway (GPS, ids,
+  // strings curtas) precisa de mais que uma fração disso; 64KB dá folga
+  // generosa e reduz a superfície de abuso de tamanho de payload.
+  maxHttpBufferSize: 64 * 1024,
 })
 export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
@@ -62,7 +69,42 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @InjectRepository(Corrida) private readonly corridaRepo: Repository<Corrida>,
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
     @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
+    private readonly wsRateLimiter: WsRateLimiterService,
   ) {}
+
+  // Certificação de produção (Gestão Operacional — 3ª passada, achado
+  // explicitamente cobrado: "NÃO IMPLEMENTADO — rate limiting específico de
+  // eventos WebSocket"). Chave por (usuário, evento) — nunca por socket
+  // isolado, senão um atacante abre N sockets e cada um ganha seu próprio
+  // orçamento. Coordenado via Redis (WsRateLimiterService.permitir),
+  // funciona entre múltiplas réplicas do backend e múltiplos sockets do
+  // mesmo usuário.
+  private async assertDentroDoLimite(userId: string | undefined, evento: string, limite: number, janelaSegundos: number): Promise<void> {
+    if (!userId) return; // handlers já rejeitam sem userId antes de chegar aqui
+    const permitido = await this.wsRateLimiter.permitir(`${userId}:${evento}`, limite, janelaSegundos);
+    if (!permitido) throw new WsException(`Muitas requisições — aguarde antes de tentar "${evento}" novamente.`);
+  }
+
+  // Certificação de produção (Gestão Operacional — 2ª passada, achado real):
+  // driver.location.update nunca validava o payload — lat/lng chegavam direto
+  // no `server.to(ride).emit(...)`, sem checar tipo, NaN, Infinity ou faixa
+  // geográfica válida. Mesmo padrão de bounds já usado em outros módulos
+  // (ver CU-05 — Central Urbana, @Min/@Max -90..90/-180..180), aqui aplicado
+  // manualmente porque o payload do WebSocket não passa pelo ValidationPipe
+  // global (que só enxerga classes com decorators, não os tipos inline
+  // usados neste gateway). Sem isto, um app comprometido/bugado injetava
+  // coordenada inválida (lat=999, NaN, Infinity) direto no mapa em tempo real
+  // do passageiro.
+  private localizacaoValida(payload: { lat: unknown; lng: unknown; heading?: unknown; speed?: unknown }): boolean {
+    const numOk = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+    if (!numOk(payload?.lat) || !numOk(payload?.lng)) return false;
+    const lat = payload.lat as number;
+    const lng = payload.lng as number;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+    if (payload.heading !== undefined && payload.heading !== null && (!numOk(payload.heading) || (payload.heading as number) < 0 || (payload.heading as number) > 360)) return false;
+    if (payload.speed !== undefined && payload.speed !== null && (!numOk(payload.speed) || (payload.speed as number) < 0)) return false;
+    return true;
+  }
 
   // TD-M12: só entra na sala de uma corrida quem participa dela (motorista/
   // passageiro) ou um papel de painel do MESMO tenant. Antes, `ride.join`
@@ -70,7 +112,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private async podeEntrarNaSalaDaCorrida(
     client: Socket, rideId: string,
   ): Promise<boolean> {
-    if (!rideId || typeof rideId !== 'string') return false;
+    if (!rideId || typeof rideId !== 'string' || !isUUID(rideId)) return false;
     const corrida = await this.corridaRepo.findOne({
       where: { id: rideId },
       select: { id: true, tenantId: true, motoristaId: true, passageiroId: true },
@@ -145,6 +187,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: { rideId: string },
   ) {
+    await this.assertDentroDoLimite(client.data?.userId, 'ride.join', 20, 60);
     // TD-M12: verificação de participação antes de entrar na sala.
     if (!(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
       throw new WsException('Acesso negado a esta corrida');
@@ -180,10 +223,17 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     const driverId = client.data?.userId;
     if (!driverId) throw new WsException('Unauthorized');
+    // GPS pinga a cada poucos segundos por desenho — limite mais alto que os
+    // demais eventos, mas ainda finito (protege contra um app bugado/malicioso
+    // martelando o evento).
+    await this.assertDentroDoLimite(driverId, 'driver.location.update', 90, 60);
     // TD-M13: só o motorista da corrida emite localização nela — antes qualquer
     // socket na sala injetava um `driver.location` falso no mapa do passageiro.
     if (client.data?.role !== Role.DRIVER || !(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
       throw new WsException('Acesso negado a esta corrida');
+    }
+    if (!this.localizacaoValida(payload)) {
+      throw new WsException('Coordenadas inválidas');
     }
 
     this.driverSockets.set(driverId, client.id);
@@ -219,6 +269,21 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     },
   ) {
     const { userId: passageiroId, tenantId } = client.data;
+    await this.assertDentroDoLimite(passageiroId, 'ride.request', 5, 60);
+
+    // Certificação de produção (Gestão Operacional — achado crítico): este
+    // era o ÚNICO dos 7 handlers deste gateway que fazia `client.join` numa
+    // sala `ride:<id>` sem passar por podeEntrarNaSalaDaCorrida() — a mesma
+    // trava que protege ride.join/ride.accept/driver.location.update/etc.
+    // Sem ela, qualquer socket autenticado (inclusive de OUTRO tenant) entrava
+    // na sala de QUALQUER corrida só chamando `ride.request` com o rideId
+    // alheio no payload — e passava a receber, em silêncio, todo broadcast
+    // subsequente daquela sala (GPS do motorista via driver.location, status,
+    // conclusão). Exatamente o IDOR de tempo real cross-tenant que TD-M12 já
+    // tinha fechado pra ride.join, reaberto aqui por um caminho paralelo.
+    if (!(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
+      throw new WsException('Acesso negado a esta corrida');
+    }
 
     // Passageiro entra na sala da corrida para receber atualizações
     await client.join(`ride:${payload.rideId}`);
@@ -249,6 +314,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     const driverId = client.data?.userId;
     if (!driverId) throw new WsException('Unauthorized');
+    await this.assertDentroDoLimite(driverId, 'ride.accept', 10, 60);
     // TD-M13: a máquina de estados real é o REST (CorridasService.aceitar →
     // RideEventsService). Este evento só espelha para a sala e exige que o
     // emissor seja o motorista da corrida.
@@ -277,6 +343,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: { rideId: string },
   ) {
+    await this.assertDentroDoLimite(client.data?.userId, 'ride.arrived', 10, 60);
     if (client.data?.role !== Role.DRIVER || !(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
       throw new WsException('Acesso negado a esta corrida');
     }
@@ -303,6 +370,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     // corretos via RideEventsService. Aqui só notificamos que a corrida
     // terminou; e não expulsamos ninguém da sala à força (era um DoS de
     // tempo real: qualquer socket na sala derrubava a corrida ativa alheia).
+    await this.assertDentroDoLimite(client.data?.userId, 'ride.complete', 10, 60);
     if (!(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
       throw new WsException('Acesso negado a esta corrida');
     }
@@ -328,12 +396,19 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     // TD-M13: só um participante da corrida emite; sem `socketsLeave` forçado
     // (era o vetor de DoS de tempo real). O cancelamento efetivo é REST.
+    await this.assertDentroDoLimite(client.data?.userId, 'ride.cancel', 10, 60);
     if (!(await this.podeEntrarNaSalaDaCorrida(client, payload?.rideId))) {
       throw new WsException('Acesso negado a esta corrida');
     }
+    // Certificação de produção (Gestão Operacional — 3ª passada): motivo não
+    // é persistido por este handler (é só espelho de broadcast — a razão
+    // real de cancelamento é um enum gravado via REST), mas um valor
+    // arbitrariamente grande ainda seria propagado pra todos os sockets da
+    // sala — cap defensivo contra abuso de tamanho de frame.
+    const motivo = typeof payload?.motivo === 'string' ? payload.motivo.slice(0, 500) : null;
     this.server.to(`ride:${payload.rideId}`).emit('ride.cancelled', {
       rideId: payload.rideId,
-      motivo: payload.motivo,
+      motivo,
       cancelledBy: payload.cancelledBy,
       timestamp: new Date().toISOString(),
     });

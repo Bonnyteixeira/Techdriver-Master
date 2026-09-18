@@ -95,7 +95,7 @@ const PontosEstrategicos: React.FC = () => {
       />
       <CiuTopNav />
 
-      <SectionCard title="Pontos Cadastrados" description={`${pontos.length} ponto(s).`}>
+      <SectionCard title="Pontos Cadastrados" description={`${pontos.length} ponto(s).`} accent>
         {loading ? (
           <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
         ) : pontos.length === 0 ? (

@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEnum, IsObject, IsBoolean, IsEmail, IsDateString, MaxLength } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsObject, IsBoolean, IsEmail, IsDateString, IsIn, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AccountingFirmStatus } from '../entities/accounting-firm.entity';
 
@@ -32,7 +32,7 @@ export class CreateAccountingFirmDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() possuiAcesso?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsEmail() emailAcesso?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() login?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() perfilAcesso?: string;
+  @ApiPropertyOptional() @IsOptional() @IsIn(['CONTADOR','ANALISTA_CONTABIL','AUXILIAR_CONTABIL']) perfilAcesso?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() senhaManual?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsObject() permissoes?: Record<string, Record<string, boolean>>;
@@ -69,7 +69,7 @@ export class UpdateAccountingFirmDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() possuiAcesso?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsEmail() emailAcesso?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() login?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() perfilAcesso?: string;
+  @ApiPropertyOptional() @IsOptional() @IsIn(['CONTADOR','ANALISTA_CONTABIL','AUXILIAR_CONTABIL']) perfilAcesso?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsObject() permissoes?: Record<string, Record<string, boolean>>;
   @ApiPropertyOptional({ enum: AccountingFirmStatus }) @IsOptional() @IsEnum(AccountingFirmStatus) status?: AccountingFirmStatus;

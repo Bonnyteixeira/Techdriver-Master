@@ -1,111 +1,80 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { PiggyBank, ArrowDownCircle, ArrowUpCircle, Wallet as WalletIcon } from "lucide-react";
-import { receitasManuaisService, ReceitaManual, despesasService, Despesa } from "../../../../services/controladoria-mock.service";
+import { controladoriaMotorService, FluxoCaixaResultado } from "../../../../services/controladoria.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { fmtBRL, fmtDate } from "../../../../lib/utils";
+import { fmtBRL } from "../../../../lib/utils";
 import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatTile } from "../../components/shared";
-import { useReceitasAutomaticas } from "../../hooks";
 
-type Visao = "DIARIO" | "SEMANAL" | "MENSAL" | "ANUAL";
-const VISOES: { value: Visao; label: string; dias: number }[] = [
-  { value: "DIARIO", label: "Diário", dias: 1 },
-  { value: "SEMANAL", label: "Semanal", dias: 7 },
-  { value: "MENSAL", label: "Mensal", dias: 30 },
-  { value: "ANUAL", label: "Anual", dias: 365 },
-];
-
-interface Lancamento { data: string; descricao: string; categoria: string; entrada: number; saida: number; }
-
-const SALDO_INICIAL = 0;
+const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
 const FluxoCaixa: React.FC = () => {
   const rede = useRedeVisao();
-  const [visao, setVisao] = useState<Visao>("MENSAL");
-  const { receitas: automaticas, despesas: despesasAuto, loading: loadingAuto } = useReceitasAutomaticas(rede.tenantId, rede.isMaster, rede.tenants);
-  const [manuais, setManuais] = useState<ReceitaManual[]>([]);
-  const [despesas, setDespesas] = useState<Despesa[]>([]);
+  const agora = new Date();
+  const [mes, setMes] = useState(agora.getMonth());
+  const [ano, setAno] = useState(agora.getFullYear());
+  const [fluxo, setFluxo] = useState<FluxoCaixaResultado | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([receitasManuaisService.list(rede.tenantId), despesasService.list(rede.tenantId)])
-      .then(([r, d]) => { setManuais(r); setDespesas(d); })
-      .finally(() => setLoading(false));
-  }, [rede.tenantId]);
-
-  const dias = VISOES.find((v) => v.value === visao)!.dias;
-  const limiteMs = dias * 24 * 3600 * 1000;
-  const agora = Date.now();
-
-  const lancamentos = useMemo(() => {
-    const lista: Lancamento[] = [];
-    automaticas.forEach((r) => { if (agora - new Date(r.data).getTime() <= limiteMs) lista.push({ data: r.data, descricao: r.descricao, categoria: r.categoria, entrada: r.valor, saida: 0 }); });
-    manuais.forEach((r) => { if (agora - new Date(r.data).getTime() <= limiteMs) lista.push({ data: r.data, descricao: r.descricao, categoria: r.categoria, entrada: r.valor, saida: 0 }); });
-    despesas.filter((d) => d.status === "PAGO" && d.dataPagamento).forEach((d) => {
-      if (agora - new Date(d.dataPagamento!).getTime() <= limiteMs) lista.push({ data: d.dataPagamento!, descricao: d.descricao, categoria: d.categoria, entrada: 0, saida: d.valor });
-    });
-    despesasAuto.forEach((d) => { if (agora - new Date(d.data).getTime() <= limiteMs) lista.push({ data: d.data, descricao: d.descricao, categoria: d.categoria, entrada: 0, saida: d.valor }); });
-    return lista.sort((a, b) => new Date(a.data).getTime() - new Date(b.data).getTime());
-  }, [automaticas, manuais, despesas, despesasAuto, limiteMs, agora]);
-
-  const linhasComSaldo = useMemo(() => {
-    let saldo = SALDO_INICIAL;
-    return lancamentos.map((l) => { saldo += l.entrada - l.saida; return { ...l, saldo }; });
-  }, [lancamentos]);
-
-  const entradas = lancamentos.reduce((s, l) => s + l.entrada, 0);
-  const saidas = lancamentos.reduce((s, l) => s + l.saida, 0);
-  const saldoAtual = SALDO_INICIAL + entradas - saidas;
-  const carregando = loading || loadingAuto;
+    controladoriaMotorService.fluxoCaixa(ano, mes + 1, rede.tenantId)
+      .then(setFluxo).finally(() => setLoading(false));
+  }, [ano, mes, rede.tenantId]);
 
   return (
-    <div className="space-y-4 p-6 text-white">
-      <ControladoriaPageHeader title="Fluxo de Caixa" subtitle="Entradas e saídas consolidadas — receitas e despesas pagas." />
+    <div className="space-y-6 p-6 text-white">
+      <ControladoriaPageHeader title="Fluxo de Caixa" subtitle="Regime de caixa — entradas e saídas efetivas. Saldo inicial = saldo acumulado até o início do mês." />
       <ControladoriaTopNav />
       <RedeVisaoBar />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<PiggyBank size={18} />} label="Saldo Inicial" value={fmtBRL(SALDO_INICIAL)} accent="text-neutral-400" />
-        <StatTile icon={<ArrowUpCircle size={18} />} label="Entradas" value={carregando ? "—" : fmtBRL(entradas)} accent="text-emerald-400" />
-        <StatTile icon={<ArrowDownCircle size={18} />} label="Saídas" value={carregando ? "—" : fmtBRL(saidas)} accent="text-red-400" />
-        <StatTile icon={<WalletIcon size={18} />} label="Saldo Atual" value={carregando ? "—" : fmtBRL(saldoAtual)} accent={saldoAtual >= 0 ? "text-emerald-400" : "text-red-400"} />
+      <div className="flex flex-wrap items-end gap-2.5 rounded-xl border border-neutral-800 bg-neutral-900 p-3.5">
+        <div className="space-y-1">
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Mês</label>
+          <select value={mes} onChange={(e) => setMes(Number(e.target.value))} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
+            {MESES.map((m, i) => <option key={m} value={i}>{m}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Ano</label>
+          <select value={ano} onChange={(e) => setAno(Number(e.target.value))} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500">
+            {[agora.getFullYear(), agora.getFullYear() - 1, agora.getFullYear() - 2].map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
       </div>
 
-      <SectionCard
-        title="Lançamentos"
-        actions={
-          <div className="flex gap-1.5">
-            {VISOES.map((v) => (
-              <button key={v.value} onClick={() => setVisao(v.value)} className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${visao === v.value ? "border-[#0047DD] bg-[#0055FF] text-white" : "border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-[#0055FF]"}`}>{v.label}</button>
-            ))}
-          </div>
-        }
-      >
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<PiggyBank size={18} />} label="Saldo Inicial" value={loading || !fluxo ? "—" : fmtBRL(fluxo.saldoInicial)} accent="#A3A3A3" />
+        <StatTile icon={<ArrowUpCircle size={18} />} label="Entradas" value={loading || !fluxo ? "—" : fmtBRL(fluxo.entradas)} accent="#22C55E" />
+        <StatTile icon={<ArrowDownCircle size={18} />} label="Saídas" value={loading || !fluxo ? "—" : fmtBRL(fluxo.saidas)} accent="#EF4444" />
+        <StatTile icon={<WalletIcon size={18} />} label="Saldo Final" value={loading || !fluxo ? "—" : fmtBRL(fluxo.saldoFinal)} accent={fluxo && fluxo.saldoFinal >= 0 ? "#22C55E" : "#EF4444"} />
+      </div>
+
+      <SectionCard title="Composição do Mês" description={`${MESES[mes]} / ${ano}`} accent="#3C82FF">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
-              <tr>
-                <th className="px-4 py-2.5">Data</th><th className="px-4 py-2.5">Descrição</th><th className="px-4 py-2.5">Categoria</th>
-                <th className="px-4 py-2.5 text-right">Entrada</th><th className="px-4 py-2.5 text-right">Saída</th><th className="px-4 py-2.5 text-right">Saldo</th>
-              </tr>
+              <tr><th className="px-4 py-2.5">Grupo</th><th className="px-4 py-2.5">Descrição</th><th className="px-4 py-2.5 text-right">Valor</th></tr>
             </thead>
             <tbody>
-              {carregando ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-neutral-500">Carregando...</td></tr>
-              ) : linhasComSaldo.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-neutral-400">Nenhum lançamento no período selecionado.</td></tr>
-              ) : linhasComSaldo.map((l, i) => (
+              {loading || !fluxo ? (
+                <tr><td colSpan={3} className="px-4 py-8 text-center text-neutral-500">Carregando...</td></tr>
+              ) : fluxo.linhas.map((l, i) => (
                 <tr key={i} className="border-b border-neutral-800">
-                  <td className="px-4 py-2.5 text-neutral-400">{fmtDate(l.data)}</td>
+                  <td className="px-4 py-2.5 text-neutral-400">{l.grupo === "ENTRADA" ? "Entrada" : "Saída"}</td>
                   <td className="px-4 py-2.5 font-semibold text-white">{l.descricao}</td>
-                  <td className="px-4 py-2.5 text-neutral-400">{l.categoria}</td>
-                  <td className="px-4 py-2.5 text-right text-emerald-400">{l.entrada > 0 ? fmtBRL(l.entrada) : "—"}</td>
-                  <td className="px-4 py-2.5 text-right text-red-400">{l.saida > 0 ? fmtBRL(l.saida) : "—"}</td>
-                  <td className={`px-4 py-2.5 text-right font-semibold ${l.saldo >= 0 ? "text-neutral-200" : "text-red-400"}`}>{fmtBRL(l.saldo)}</td>
+                  <td className={`px-4 py-2.5 text-right font-mono ${l.valor < 0 ? "text-red-400" : "text-emerald-400"}`}>{l.valor < 0 ? "− " : ""}{fmtBRL(Math.abs(l.valor))}</td>
                 </tr>
               ))}
             </tbody>
+            {fluxo && (
+              <tfoot>
+                <tr className="bg-neutral-900/80">
+                  <td colSpan={2} className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-[0.15em] text-neutral-400">Resultado de caixa do mês</td>
+                  <td className={`px-4 py-2.5 text-right font-mono font-bold ${fluxo.entradas - fluxo.saidas >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtBRL(fluxo.entradas - fluxo.saidas)}</td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </SectionCard>

@@ -31,10 +31,10 @@ const Avaliacoes: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-7">
-        <StatTile icon={<Star size={16} />} label="Avaliação Média" value={stats.media.toFixed(1)} accent="text-yellow-400" />
-        <StatTile icon={<Star size={16} />} label="Total de Avaliações" value={stats.total} accent="text-[#0055FF]" />
+        <StatTile icon={<Star size={16} />} label="Avaliação Média" value={stats.media.toFixed(1)} accent="#FACC15" />
+        <StatTile icon={<Star size={16} />} label="Total de Avaliações" value={stats.total} accent="#0055FF" />
         {([5, 4, 3, 2, 1] as const).map((n) => (
-          <StatTile key={n} icon={<Star size={16} />} label={`${n} Estrela${n > 1 ? "s" : ""}`} value={stats.porNota[n]} accent="text-amber-400" />
+          <StatTile key={n} icon={<Star size={16} />} label={`${n} Estrela${n > 1 ? "s" : ""}`} value={stats.porNota[n]} accent="#FBBF24" />
         ))}
       </div>
 

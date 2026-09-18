@@ -1,0 +1,79 @@
+{
+  "seed": {
+    "tenants": 300,
+    "totalRegras": 13970,
+    "gordoRegras": 5000
+  },
+  "rotas": {
+    "list": {
+      "p50": 400,
+      "p95": 958,
+      "p99": 1750,
+      "media": 421,
+      "amostras": 50,
+      "ok": false
+    },
+    "findOne": {
+      "p50": 27,
+      "p95": 69,
+      "p99": 94,
+      "media": 39,
+      "amostras": 50,
+      "ok": true
+    },
+    "post": {
+      "p50": 184,
+      "p95": 444,
+      "p99": 489,
+      "media": 159,
+      "amostras": 40,
+      "ok": true
+    },
+    "patch": {
+      "p50": 455,
+      "p95": 1750,
+      "p99": 2350,
+      "media": 505,
+      "amostras": 40,
+      "ok": false
+    },
+    "toggle": {
+      "p50": 313,
+      "p95": 1750,
+      "p99": 2350,
+      "media": 394,
+      "amostras": 20,
+      "ok": false
+    },
+    "duplicate": {
+      "p50": 114,
+      "p95": 236,
+      "p99": 247,
+      "media": 108,
+      "amostras": 20,
+      "ok": true
+    },
+    "del": {
+      "p50": 83,
+      "p95": 223,
+      "p99": 245,
+      "media": 98,
+      "amostras": 18,
+      "ok": true
+    }
+  },
+  "explain": {
+    "list": {
+      "execMs": 8.406,
+      "idx": true,
+      "plano": "Sort  (cost=1064.29..1076.89 rows=5040 width=298) (actual time=6.865..7.713 rows=5042 loops=1)"
+    },
+    "motor": {
+      "execMs": 2.966,
+      "idx": true,
+      "plano": "Bitmap Heap Scan on dynamic_fare_rules  (cost=74.03..733.19 rows=3838 width=298) (actual time=0.294..2.630 rows=3773 loops=1)"
+    }
+  },
+  "performanceOk": false,
+  "escalabilidadeOk": true
+}

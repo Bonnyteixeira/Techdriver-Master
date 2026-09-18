@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, Download, Paperclip } from "lucide-react";
+import { Plus, Pencil, Trash2, Download, Paperclip, CheckCircle2, Clock, AlertTriangle, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { CategoriaSelect } from "../../../../components/ui/categoria-select";
 import {
@@ -9,7 +9,7 @@ import {
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
-import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatusDespesaBadge, AutomaticaBadge, exportarCsv } from "../../components/shared";
+import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatTile, StatusDespesaBadge, AutomaticaBadge, exportarCsv } from "../../components/shared";
 import { useReceitasAutomaticas } from "../../hooks";
 
 interface FormDespesa {
@@ -102,8 +102,13 @@ const Despesas: React.FC = () => {
     exportarCsv("despesas-controladoria", header, rows);
   };
 
+  const totalPago = despesas.filter((d) => d.status === "PAGO").reduce((s, d) => s + d.valor, 0);
+  const totalPendente = despesas.filter((d) => d.status === "PENDENTE").reduce((s, d) => s + d.valor, 0);
+  const totalVencido = despesas.filter((d) => d.status === "VENCIDO").reduce((s, d) => s + d.valor, 0);
+  const totalGeralDespesas = despesas.reduce((s, d) => s + d.valor, 0);
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ControladoriaPageHeader
         title="Despesas"
         subtitle="Gestão de despesas — atualiza automaticamente Fluxo de Caixa, DRE e Dashboard."
@@ -117,8 +122,15 @@ const Despesas: React.FC = () => {
       <ControladoriaTopNav />
       <RedeVisaoBar />
 
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+        <StatTile icon={<CheckCircle2 size={18} />} label="Total Pago" value={loading ? "—" : fmtBRL(totalPago)} accent="#22C55E" />
+        <StatTile icon={<Clock size={18} />} label="Total Pendente" value={loading ? "—" : fmtBRL(totalPendente)} accent="#F59E0B" />
+        <StatTile icon={<AlertTriangle size={18} />} label="Total Vencido" value={loading ? "—" : fmtBRL(totalVencido)} accent="#EF4444" />
+        <StatTile icon={<Wallet size={18} />} label="Total Geral" value={loading ? "—" : fmtBRL(totalGeralDespesas)} accent="#3C82FF" />
+      </div>
+
       {(loadingAuto || despesasAuto.length > 0) && (
-        <SectionCard title="Despesas Automáticas" description="Royalties e taxas devidos à Matriz, calculados automaticamente — não editáveis aqui.">
+        <SectionCard title="Despesas Automáticas" description="Royalties e taxas devidos à Matriz, calculados automaticamente — não editáveis aqui." accent="#3C82FF">
           <div className="overflow-x-auto rounded-lg border border-neutral-800">
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

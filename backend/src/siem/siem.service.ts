@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SiemEvent, SiemAction, SiemSeverity } from './entities/siem-event.entity';
@@ -34,6 +34,16 @@ const HIGH_RISK_ACTIONS = new Set([
 
 @Injectable()
 export class SiemService {
+  private readonly logger = new Logger('Siem');
+  // GATE 6 (F-15) — encaminhamento para um SIEM externo imutável (Wazuh /
+  // Elastic / Splunk HEC). Persistir só na própria base — mesmo banco, mesma
+  // mutabilidade — não é trilha de segurança de verdade. Com SIEM_FORWARD_URL
+  // configurada, cada evento é enviado no formato CEF (HTTP POST) além de
+  // gravado localmente. Fail-open: uma falha de rede do forward nunca derruba
+  // o fluxo de segurança que está sendo auditado.
+  private readonly forwardUrl = process.env.SIEM_FORWARD_URL;
+  private readonly forwardToken = process.env.SIEM_FORWARD_TOKEN;
+
   constructor(
     @InjectRepository(SiemEvent)
     private readonly eventRepo: Repository<SiemEvent>,
@@ -43,7 +53,32 @@ export class SiemService {
   async emit(dto: EmitEventDto): Promise<SiemEvent> {
     const severity = dto.severity ?? this.resolveSeverity(dto.action);
     const event = this.eventRepo.create({ ...dto, severity });
-    return this.eventRepo.save(event);
+    const saved = await this.eventRepo.save(event);
+    void this.forward(saved);
+    return saved;
+  }
+
+  private async forward(event: SiemEvent): Promise<void> {
+    if (!this.forwardUrl) return;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        await fetch(this.forwardUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'text/plain',
+            ...(this.forwardToken ? { Authorization: `Bearer ${this.forwardToken}` } : {}),
+          },
+          body: this.formatCefString(event),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      this.logger.warn(`Falha ao encaminhar evento SIEM para ${this.forwardUrl}: ${(err as Error).message}`);
+    }
   }
 
   async findAll(

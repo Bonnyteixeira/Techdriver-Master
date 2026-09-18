@@ -2,9 +2,11 @@ import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { MfaService } from '../../auth/mfa.service';
 
 // P7 (hardening): doc/SECURITY.md §19 exige MFA para operações financeiras
-// críticas (estorno, transferência/ajuste de saldo, troca de gateway, saque
-// administrativo) — antes desta implementação, nenhuma delas verificava nada
-// além do RBAC comum. `MfaService.validateCode()` já devolve `false` para
+// críticas (estorno, transferência/ajuste de saldo, saque administrativo) —
+// antes desta implementação, nenhuma delas verificava nada além do RBAC
+// comum. (Edição de gateway saiu desta lista: alinhada a criar/excluir, que
+// nunca exigiram MFA — só RBAC + posse do tenant + confirmação de senha no
+// cliente.) `MfaService.validateCode()` já devolve `false` para
 // conta sem MFA configurado, então essa checagem cobre os dois casos (código
 // errado E MFA nunca configurado) com o mesmo caminho.
 export async function assertMfaStepUp(mfaService: MfaService, userId: string | undefined, mfaCode: string | undefined): Promise<void> {

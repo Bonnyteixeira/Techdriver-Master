@@ -9,10 +9,15 @@ import {
   areasRiscoService, AreaRisco, bloqueiosService, Bloqueio, fraudesService, Fraude,
   incidentesService, Incidente, ocorrenciasService, Ocorrencia, panicoService, PanicoEvento,
 } from "../../../../services/seguranca-risco-mock.service";
-import MiniBarChart, { BarDatum } from "../../../financeiro/components/MiniBarChart";
+import { BarDatum } from "../../../financeiro/components/MiniBarChart";
 import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
-import { exportarCsv, SectionCard, SegurancaPageHeader, SegurancaTopNav, StatTile } from "../../components/shared";
+import { ChartCard, exportarCsv, SectionCard, SegurancaPageHeader, SegurancaTopNav, StatTile } from "../../components/shared";
 import RiscoMonitoramentoMap from "../../components/RiscoMonitoramentoMap";
+
+// Mesma rampa ordinal de um hue (vermelho, claro→escuro) do Dashboard — BAIXO→
+// CRITICO é ordem com significado, não identidade categórica (dataviz skill).
+const CORES_CLASSIFICACAO: Record<string, string> = { BAIXO: "#FDA4AF", MEDIO: "#FB7185", ALTO: "#F43F5E", CRITICO: "#BE123C" };
+const PALETA_RANKING = ["#3C82FF", "#00C896", "#C084FC", "#FBBF24", "#38BDF8", "#FB7185", "#A855F7", "#34D399"];
 
 const RelatoriosPage: React.FC = () => {
   const rede = useRedeVisao();
@@ -50,13 +55,13 @@ const RelatoriosPage: React.FC = () => {
   const graficoIncidentes: BarDatum[] = useMemo(() => {
     const contagem = new Map<string, number>();
     incidentes.forEach((i) => contagem.set(i.classificacao, (contagem.get(i.classificacao) ?? 0) + 1));
-    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#F97316" }));
+    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: CORES_CLASSIFICACAO[label] }));
   }, [incidentes]);
 
   const graficoFraudes: BarDatum[] = useMemo(() => {
     const contagem = new Map<string, number>();
     fraudes.forEach((f) => contagem.set(f.status, (contagem.get(f.status) ?? 0) + 1));
-    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#EF4444" }));
+    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#FB7185" }));
   }, [fraudes]);
 
   const graficoBloqueios: BarDatum[] = useMemo(() => {
@@ -68,7 +73,7 @@ const RelatoriosPage: React.FC = () => {
   const graficoPanico: BarDatum[] = useMemo(() => {
     const contagem = new Map<string, number>();
     panicos.forEach((p) => contagem.set(p.status, (contagem.get(p.status) ?? 0) + 1));
-    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#EF4444" }));
+    return Array.from(contagem.entries()).map(([label, value]) => ({ label, value, color: "#FB7185" }));
   }, [panicos]);
 
   const tendencia: BarDatum[] = useMemo(() => {
@@ -97,6 +102,15 @@ const RelatoriosPage: React.FC = () => {
     ocorrencias.forEach((o) => pontos.set(o.cidade, (pontos.get(o.cidade) ?? 0) + 1));
     return Array.from(pontos.entries()).map(([cidade, total]) => ({ cidade, total })).sort((a, b) => b.total - a.total);
   }, [ocorrencias]);
+
+  const graficoRankingFranquias: BarDatum[] = useMemo(
+    () => rankingFranquias.slice(0, 8).map((r, i) => ({ label: r.nome, value: r.score, color: PALETA_RANKING[i % PALETA_RANKING.length] })),
+    [rankingFranquias],
+  );
+  const graficoRankingCidades: BarDatum[] = useMemo(
+    () => rankingCidades.slice(0, 8).map((r, i) => ({ label: r.cidade, value: r.total, color: PALETA_RANKING[i % PALETA_RANKING.length] })),
+    [rankingCidades],
+  );
 
   const exportarRanking = () => {
     const header = rede.isMaster ? ["Franquia", "Pontuação de Risco"] : ["Cidade", "Ocorrências"];
@@ -135,53 +149,29 @@ const RelatoriosPage: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <StatTile icon={<span />} label="Ocorrências" value={loading ? "—" : ocorrencias.length} accent="text-red-400" />
-        <StatTile icon={<span />} label="Incidentes" value={loading ? "—" : incidentes.length} accent="text-orange-400" />
-        <StatTile icon={<span />} label="Fraudes" value={loading ? "—" : fraudes.length} accent="text-red-400" />
-        <StatTile icon={<span />} label="Bloqueios" value={loading ? "—" : bloqueios.length} accent="text-purple-400" />
-        <StatTile icon={<span />} label="Botões de Pânico" value={loading ? "—" : panicos.length} accent="text-red-400" />
+        <StatTile icon={<span />} label="Ocorrências" value={loading ? "—" : ocorrencias.length} accent="#FB7185" />
+        <StatTile icon={<span />} label="Incidentes" value={loading ? "—" : incidentes.length} accent="#F97316" />
+        <StatTile icon={<span />} label="Fraudes" value={loading ? "—" : fraudes.length} accent="#FB7185" />
+        <StatTile icon={<span />} label="Bloqueios" value={loading ? "—" : bloqueios.length} accent="#A855F7" />
+        <StatTile icon={<span />} label="Botões de Pânico" value={loading ? "—" : panicos.length} accent="#FB7185" />
       </div>
 
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Segurança</p>
-      <div className="grid gap-4 xl:grid-cols-2">
-        <SectionCard title="Ocorrências por Status">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoOcorrencias} formatValue={(v) => `${v}`} />}</SectionCard>
-        <SectionCard title="Incidentes por Classificação">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoIncidentes} formatValue={(v) => `${v}`} />}</SectionCard>
-        <SectionCard title="Fraudes por Status">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoFraudes} formatValue={(v) => `${v}`} />}</SectionCard>
-        <SectionCard title="Bloqueios por Tipo de Alvo">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoBloqueios} formatValue={(v) => `${v}`} />}</SectionCard>
-      </div>
-      <SectionCard title="Botões de Pânico por Status">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoPanico} formatValue={(v) => `${v}`} />}</SectionCard>
+      <ChartCard title="Ocorrências por Status" accent="#0055FF" loading={loading} data={graficoOcorrencias} />
+      <ChartCard title="Incidentes por Classificação" description="Mesma rampa de cor do alerta — BAIXO a CRÍTICO." accent="#FB7185" loading={loading} data={graficoIncidentes} />
+      <ChartCard title="Fraudes por Status" accent="#FB7185" loading={loading} data={graficoFraudes} />
+      <ChartCard title="Bloqueios por Tipo de Alvo" accent="#A855F7" loading={loading} data={graficoBloqueios} />
+      <ChartCard title="Botões de Pânico por Status" accent="#FB7185" loading={loading} data={graficoPanico} />
 
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Executivo</p>
-      <div className="grid gap-4 xl:grid-cols-2">
-        {rede.isMaster && (
-          <SectionCard title="Ranking de Franquias" description="Maior pontuação de risco no período.">
-            <div className="space-y-1.5">
-              {rankingFranquias.slice(0, 10).map((r, idx) => (
-                <div key={r.tenantId} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm">
-                  <span className="text-neutral-300">{idx + 1}. {r.nome}</span>
-                  <span className="font-semibold text-white">{r.score} pts</span>
-                </div>
-              ))}
-              {rankingFranquias.length === 0 && <p className="py-4 text-center text-sm text-neutral-500">Sem dados suficientes.</p>}
-            </div>
-          </SectionCard>
-        )}
-        <SectionCard title="Ranking de Cidades" description="Cidades com mais ocorrências registradas.">
-          <div className="space-y-1.5">
-            {rankingCidades.slice(0, 10).map((r, idx) => (
-              <div key={r.cidade} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm">
-                <span className="text-neutral-300">{idx + 1}. {r.cidade}</span>
-                <span className="font-semibold text-white">{r.total} ocorrências</span>
-              </div>
-            ))}
-            {rankingCidades.length === 0 && <p className="py-4 text-center text-sm text-neutral-500">Sem dados suficientes.</p>}
-          </div>
-        </SectionCard>
-      </div>
+      {rede.isMaster && (
+        <ChartCard title="Ranking de Franquias" description="Maior pontuação de risco no período." accent="#0055FF" loading={loading} data={graficoRankingFranquias} formatValue={(v) => `${v} pts`} emptyLabel="Sem dados suficientes." />
+      )}
+      <ChartCard title="Ranking de Cidades" description="Cidades com mais ocorrências registradas." accent="#00C896" loading={loading} data={graficoRankingCidades} formatValue={(v) => `${v} ocorrências`} emptyLabel="Sem dados suficientes." />
 
-      <SectionCard title="Tendências">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={tendencia} formatValue={(v) => `${v} registros`} />}</SectionCard>
+      <ChartCard title="Tendências" accent="#0055FF" loading={loading} data={tendencia} formatValue={(v) => `${v} registros`} />
 
-      <SectionCard title="Mapa de Risco">
+      <SectionCard title="Mapa de Risco" accent="#FBBF24">
         <FullscreenMapContainer>
           <RiscoMonitoramentoMap apiKey={apiKey} corridas={[]} panicos={[]} ocorrencias={[]} areasRisco={areasRisco.filter((a) => a.ativo)} camadas={{ corridas: false, panico: false, ocorrencias: false, areasRisco: true }} />
         </FullscreenMapContainer>

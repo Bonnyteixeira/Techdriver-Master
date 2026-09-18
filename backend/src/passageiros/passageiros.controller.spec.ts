@@ -43,9 +43,10 @@ describe('PassageirosController', () => {
     it('repassa o requester, filtros e paginação numérica', async () => {
       mockPassageirosService.findAll.mockResolvedValue({ data: [{ id: 'p1' }], total: 1 });
 
-      const result = await controller.findAll(user, 't1', PassageiroStatus.ATIVO, 2 as any, 10 as any);
+      const tenantIdQuery = '11111111-1111-4111-8111-111111111111';
+      const result = await controller.findAll(user, tenantIdQuery, PassageiroStatus.ATIVO, 2 as any, 10 as any);
 
-      expect(mockPassageirosService.findAll).toHaveBeenCalledWith(user, 't1', PassageiroStatus.ATIVO, 2, 10);
+      expect(mockPassageirosService.findAll).toHaveBeenCalledWith(user, tenantIdQuery, PassageiroStatus.ATIVO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'p1' }], total: 1 });
     });
   });

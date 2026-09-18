@@ -1,10 +1,27 @@
-import React, { useState } from "react";
+import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronDown, Info } from "lucide-react";
+import { ArrowLeft, Lock, Radar } from "lucide-react";
 import { cn } from "../../../lib/utils";
-import { AplicabilidadeCategorias, MetodoDistribuicao, METODOS } from "../../../services/central-despacho-mock.service";
+import { CardGlow } from "../../../components/ui/card-glow";
+import { MetodoDistribuicao, METODOS } from "../../../services/central-despacho-mock.service";
 
 export { exportarCsv, exportarExcel, exportarPdf } from "../../financeiro/components/shared";
+
+/** Azul do módulo — acento padrão do "efeito em cores". */
+export const ACCENT = "#3C82FF";
+
+/**
+ * Cor (hex) de cada método de distribuição — usada nos badges e no novo modelo
+ * de gráficos. A identidade nunca é só a cor: sempre acompanha o rótulo.
+ */
+export const METODO_COR: Record<MetodoDistribuicao, string> = {
+  OFERTA_ABERTA: "#00C896",
+  PROXIMIDADE: "#38BDF8",
+  FILA_ROTATIVA: "#A855F7",
+  FAVORITO: "#F59E0B",
+  ESPECIFICO: "#EC4899",
+  INTELIGENTE: "#9CA3AF",
+};
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -19,17 +36,18 @@ const TABS = [
 ];
 
 export const CentralDespachoTopNav: React.FC = () => (
-  <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1">
+  <div className="relative flex flex-nowrap gap-2 overflow-x-auto rounded-xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950 p-1.5">
+    <CardGlow accent={ACCENT} />
     {TABS.map((tab) => (
       <NavLink
         key={tab.to}
         to={tab.to}
         end={tab.end}
         className={({ isActive }) =>
-          `shrink-0 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
+          `relative shrink-0 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
             isActive
-              ? "bg-[#0055FF] text-white border-[#0047DD] shadow-[0_0_10px_#3C82FFAA]"
-              : "bg-neutral-800 text-neutral-300 border-neutral-700 hover:bg-[#0055FF] hover:text-white hover:border-[#0047DD]"
+              ? "bg-[#0055FF] text-white border-[#0047DD] shadow-[0_0_14px_#3C82FFAA]"
+              : "border-transparent bg-neutral-800/60 text-neutral-300 hover:bg-[#0055FF]/90 hover:text-white hover:border-[#0047DD]"
           }`
         }
       >
@@ -41,18 +59,26 @@ export const CentralDespachoTopNav: React.FC = () => (
 
 /* ─── Cabeçalho padrão das subpáginas ───────────────────────────────────── */
 
-export const CentralDespachoPageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode }> = ({ title, subtitle, back, actions }) => {
+export const CentralDespachoPageHeader: React.FC<{ title: string; subtitle?: React.ReactNode; back?: boolean; actions?: React.ReactNode; icon?: React.ReactNode }> = ({ title, subtitle, back, actions, icon }) => {
   const navigate = useNavigate();
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div className="max-w-2xl space-y-1">
-        {back && (
-          <button onClick={() => navigate(-1)} className="mb-1 flex items-center gap-1.5 text-xs text-neutral-500 transition hover:text-neutral-300">
-            <ArrowLeft size={14} /> Voltar
-          </button>
-        )}
-        <h1 className="text-2xl font-bold text-white">{title}</h1>
-        {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
+      <div className="flex max-w-2xl items-start gap-3">
+        <span
+          className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+          style={{ backgroundColor: `${ACCENT}1A`, color: ACCENT, boxShadow: `0 0 16px ${ACCENT}33` }}
+        >
+          {icon ?? <Radar size={20} />}
+        </span>
+        <div className="space-y-1">
+          {back && (
+            <button onClick={() => navigate(-1)} className="mb-1 flex items-center gap-1.5 text-xs text-neutral-500 transition hover:text-neutral-300">
+              <ArrowLeft size={14} /> Voltar
+            </button>
+          )}
+          <h1 className="text-2xl font-bold text-white">{title}</h1>
+          {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
+        </div>
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
@@ -61,28 +87,64 @@ export const CentralDespachoPageHeader: React.FC<{ title: string; subtitle?: Rea
 
 /* ─── Card de seção ─────────────────────────────────────────────────────── */
 
-export const SectionCard: React.FC<{ title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode; className?: string }> = ({ title, description, actions, children, className }) => (
-  <section className={`rounded-xl border border-neutral-800 bg-neutral-900 p-4 ${className ?? ""}`}>
-    <div className="flex items-start justify-between gap-3">
-      <div>
-        <h2 className="text-lg font-semibold text-white">{title}</h2>
-        {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
+export const SectionCard: React.FC<{
+  title: string;
+  description?: string;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  /** Liga o efeito em cores (CardGlow) — mesmo vocabulário visual do Dashboard
+   *  Corporativo. Um hex ou `true` = azul do módulo. Desligado por padrão:
+   *  telas de formulário ficam neutras, painéis/gráficos ligam explicitamente. */
+  accent?: string | boolean;
+}> = ({ title, description, actions, children, className, accent = false }) => {
+  const cor = typeof accent === "string" ? accent : accent ? ACCENT : null;
+  return (
+    <section
+      className={cn(
+        "relative overflow-hidden rounded-xl border p-4",
+        cor ? "border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950" : "border-neutral-800 bg-neutral-900",
+        className,
+      )}
+      style={cor ? { boxShadow: `0 16px 40px -26px ${cor}55` } : undefined}
+    >
+      {cor && <CardGlow accent={cor} />}
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-white">{title}</h2>
+          {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
+        </div>
+        {actions}
       </div>
-      {actions}
-    </div>
-    <div className="mt-3.5">{children}</div>
-  </section>
-);
+      <div className="relative mt-3.5">{children}</div>
+    </section>
+  );
+};
 
 /* ─── Tile compacto de estatística ─────────────────────────────────────── */
 
-export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string }> = ({ icon, label, value, accent = "text-[#0055FF]" }) => (
-  <div className="rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
-    <div className="flex items-start gap-2 text-neutral-500">
-      <span className={`mt-0.5 shrink-0 ${accent}`}>{icon}</span>
-      <p className="min-w-0 text-[10px] uppercase leading-tight tracking-[0.08em]">{label}</p>
+/** Mesmo vocabulário visual do StatCardGrande do Dashboard Corporativo: brilho
+ *  difuso no canto, fio luminoso no topo, ícone com drop-shadow, leve elevação
+ *  no hover. `accent` é um hex. */
+export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode; accent?: string }> = ({ icon, label, value, sub, accent = "#0055FF" }) => (
+  <div className="group relative min-w-0 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-700">
+    <span
+      className="pointer-events-none absolute -right-5 -top-6 h-16 w-16 rounded-full opacity-25 blur-2xl transition-opacity duration-300 group-hover:opacity-50"
+      style={{ background: accent }}
+    />
+    <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
+
+    <div className="relative flex items-center gap-2 text-neutral-500">
+      <span
+        className="shrink-0 transition-transform duration-200 group-hover:scale-110"
+        style={{ color: accent, filter: `drop-shadow(0 0 8px ${accent}55)` }}
+      >
+        {icon}
+      </span>
+      <p className="text-[11px] uppercase leading-tight tracking-[0.1em]">{label}</p>
     </div>
-    <p className="mt-1 break-words text-base font-bold leading-snug text-white">{value}</p>
+    <p className="relative mt-1 break-words text-lg font-bold leading-snug text-white">{value}</p>
+    {sub && <p className="relative mt-0.5 truncate text-[11px] text-neutral-500">{sub}</p>}
   </div>
 );
 
@@ -98,7 +160,10 @@ const METODO_CFG: Record<MetodoDistribuicao, string> = {
 };
 
 export const MetodoBadge: React.FC<{ metodo: MetodoDistribuicao }> = ({ metodo }) => (
-  <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${METODO_CFG[metodo]}`}>{METODOS.find((m) => m.value === metodo)?.label ?? metodo}</span>
+  <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${METODO_CFG[metodo]}`}>
+    <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: METODO_COR[metodo], boxShadow: `0 0 6px ${METODO_COR[metodo]}` }} />
+    {METODOS.find((m) => m.value === metodo)?.label ?? metodo}
+  </span>
 );
 
 /* ─── Campo de alternância (checkbox com rótulo + descrição) ─────────────── */
@@ -114,89 +179,13 @@ export const Toggle: React.FC<{ ativo: boolean; onChange: (v: boolean) => void; 
   </button>
 );
 
-export const ToggleField: React.FC<{ titulo: string; descricao?: string; ativo: boolean; onChange: (v: boolean) => void }> = ({ titulo, descricao, ativo, onChange }) => (
+export const ToggleField: React.FC<{ titulo: string; descricao?: string; ativo: boolean; onChange: (v: boolean) => void; disabled?: boolean; notaBloqueio?: string }> = ({ titulo, descricao, ativo, onChange, disabled, notaBloqueio }) => (
   <div className="flex items-center justify-between gap-4 py-3">
     <div>
       <p className="text-sm font-semibold text-white">{titulo}</p>
       {descricao && <p className="text-xs text-neutral-500">{descricao}</p>}
+      {disabled && notaBloqueio && <p className="mt-1 flex items-center gap-1 text-xs text-amber-400/90"><Lock size={11} /> {notaBloqueio}</p>}
     </div>
-    <Toggle ativo={ativo} onChange={onChange} />
+    <Toggle ativo={ativo} onChange={onChange} disabled={disabled} />
   </div>
 );
-
-/* ─── Categorias Aplicáveis (todas / específicas, com seletor expansível) ── */
-
-export const CategoriasAplicaveisField: React.FC<{
-  value: AplicabilidadeCategorias;
-  onChange: (v: AplicabilidadeCategorias) => void;
-  categorias: { id: string; name: string }[];
-  error?: string;
-}> = ({ value, onChange, categorias, error }) => {
-  const [aberto, setAberto] = useState(false);
-
-  const selecionadas = categorias.filter((c) => value.categoriaIds.includes(c.id));
-  const toggleCategoria = (id: string) => {
-    onChange({ ...value, categoriaIds: value.categoriaIds.includes(id) ? value.categoriaIds.filter((c) => c !== id) : [...value.categoriaIds, id] });
-  };
-
-  return (
-    <div className="space-y-3">
-      <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Categorias Aplicáveis</p>
-
-      <div className="space-y-2">
-        <label className="flex items-center gap-3 rounded-lg border border-neutral-700 bg-neutral-950/60 px-3.5 py-2.5 text-sm text-neutral-200 transition hover:border-blue-500">
-          <input type="radio" checked={value.tipo === "TODAS"} onChange={() => onChange({ ...value, tipo: "TODAS" })} className="h-4 w-4 border-neutral-600 bg-neutral-800 text-blue-500" />
-          Aplicar para Todas as Categorias
-        </label>
-        <label className="flex items-center gap-3 rounded-lg border border-neutral-700 bg-neutral-950/60 px-3.5 py-2.5 text-sm text-neutral-200 transition hover:border-blue-500">
-          <input type="radio" checked={value.tipo === "ESPECIFICAS"} onChange={() => onChange({ ...value, tipo: "ESPECIFICAS" })} className="h-4 w-4 border-neutral-600 bg-neutral-800 text-blue-500" />
-          Aplicar para Categorias Específicas
-        </label>
-      </div>
-
-      {value.tipo === "TODAS" && (
-        <div className="flex items-start gap-2 rounded-lg border border-sky-800/40 bg-sky-500/10 px-3.5 py-2.5 text-xs text-sky-300">
-          <Info size={14} className="mt-0.5 shrink-0" />
-          Esta configuração será aplicada para todas as categorias da cidade, incluindo categorias futuras.
-        </div>
-      )}
-
-      {value.tipo === "ESPECIFICAS" && (
-        <div className="overflow-hidden rounded-lg border border-neutral-700 bg-neutral-950/60">
-          <button type="button" onClick={() => setAberto((v) => !v)} className="flex w-full items-center justify-between px-4 py-3 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-900">
-            Selecionar Categorias
-            <ChevronDown size={16} className={cn("transition-transform", aberto && "rotate-180")} />
-          </button>
-
-          {aberto && (
-            <div className="grid gap-2 border-t border-neutral-800 p-4 sm:grid-cols-2">
-              {categorias.length === 0 ? (
-                <p className="text-sm text-neutral-500 sm:col-span-2">Nenhuma categoria cadastrada.</p>
-              ) : (
-                categorias.map((cat) => (
-                  <label key={cat.id} className="flex items-center gap-3 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2.5 text-sm text-neutral-200 transition hover:border-blue-500">
-                    <input type="checkbox" checked={value.categoriaIds.includes(cat.id)} onChange={() => toggleCategoria(cat.id)} className="h-4 w-4 rounded border-neutral-600 bg-neutral-800 text-blue-500" />
-                    {cat.name}
-                  </label>
-                ))
-              )}
-            </div>
-          )}
-
-          {error && <p className="border-t border-neutral-800 px-4 py-2.5 text-xs text-red-400">{error}</p>}
-
-          {selecionadas.length > 0 && (
-            <div className="border-t border-neutral-800 p-4">
-              <p className="mb-2 text-xs uppercase tracking-[0.15em] text-neutral-500">Categorias Selecionadas: {selecionadas.length}</p>
-              <div className="flex flex-wrap gap-2">
-                {selecionadas.map((cat) => (
-                  <span key={cat.id} className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-3 py-1 text-xs font-medium text-blue-300">🏷 {cat.name}</span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};

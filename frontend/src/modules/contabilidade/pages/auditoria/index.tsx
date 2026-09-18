@@ -4,22 +4,23 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { ContabPageHeader, ContabTopNav } from "../../components/shared";
 
-// Contabilidade ainda não tem backend real (Fase 3 do doc/ROADMAP.md) — a
-// lista fica honestamente vazia em vez de simular eventos que nunca
-// aconteceram, até o módulo ganhar entidades/migrations reais.
+// GATE 7/7.1/7.2 — o Portal Contábil tem backend real (backend/src/accounting):
+// convites, relações escritório↔franquia, grants, documentos, solicitações,
+// pacotes e exportações são auditados em audit_logs (resource "contabilidade"
+// para a gestão da franquia; "contabilidade_portal" para as ações do escritório).
 const Auditoria: React.FC = () => {
   const rede = useRedeVisao();
   return (
-    <div className="space-y-4 p-6 text-white">
-      <ContabPageHeader title="Auditoria" subtitle="Histórico completo de ações realizadas no módulo Contabilidade." />
+    <div className="space-y-6 p-6 text-white">
+      <ContabPageHeader title="Auditoria" subtitle="Histórico de ações do Portal Contábil — gestão de escritórios, permissões, convites e vínculos." />
       <ContabTopNav />
       <RedeVisaoBar />
       <AuditoriaConsolidada
         tenantId={rede.tenantId}
         resource="contabilidade"
-        defaultModuloLabel="Contabilidade"
-        exportFileName="auditoria-contabilidade"
-        emptyMessage="Contabilidade ainda não tem backend real (Fase 3) — nenhum evento de auditoria para mostrar ainda."
+        defaultModuloLabel="Portal Contábil"
+        exportFileName="auditoria-portal-contabil"
+        emptyMessage="Nenhum evento de auditoria do Portal Contábil neste escopo ainda."
       />
     </div>
   );

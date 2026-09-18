@@ -156,10 +156,10 @@ const Assinaturas: React.FC = () => {
       )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<CheckCircle2 size={18} />} label="Assinaturas Ativas" value={loading ? "—" : ativas} accent="text-emerald-400" />
-        <StatTile icon={<AlertTriangle size={18} />} label="Assinaturas Vencidas" value={loading ? "—" : vencidas} accent="text-red-400" />
-        <StatTile icon={<Clock3 size={18} />} label="Assinaturas Pendentes" value={loading ? "—" : pendentes} accent="text-amber-400" />
-        <StatTile icon={<Banknote size={18} />} label="Receita de Assinaturas" value={loading ? "—" : fmtBRL(receita)} accent="text-[#3C82FF]" />
+        <StatTile icon={<CheckCircle2 size={18} />} label="Assinaturas Ativas" value={loading ? "—" : ativas} accent="#00C896" />
+        <StatTile icon={<AlertTriangle size={18} />} label="Assinaturas Vencidas" value={loading ? "—" : vencidas} accent="#EF4444" />
+        <StatTile icon={<Clock3 size={18} />} label="Assinaturas Pendentes" value={loading ? "—" : pendentes} accent="#F59E0B" />
+        <StatTile icon={<Banknote size={18} />} label="Receita de Assinaturas" value={loading ? "—" : fmtBRL(receita)} accent="#3C82FF" />
       </div>
 
       <SectionCard title="Detalhamento por Forma de Pagamento" description="Como os motoristas assinantes pagam suas mensalidades.">
@@ -191,7 +191,7 @@ const Assinaturas: React.FC = () => {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <div className="relative overflow-hidden rounded-xl border border-[#3C82FF]/25 bg-neutral-950 shadow-[0_16px_40px_-28px_#3C82FF55]">
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>

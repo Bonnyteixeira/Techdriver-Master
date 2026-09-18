@@ -17,6 +17,10 @@ export class MarketingAutoPromotion {
   @Column({ type: 'enum', enum: PromotionTrigger }) gatilho: PromotionTrigger;
   @Column({ type: 'enum', enum: PromotionAction }) acao: PromotionAction;
   @Column({ name: 'detalhe_acao', type: 'text', nullable: true }) detalheAcao: string;
+  // Meta de corridas acumuladas (na vida do passageiro) pro gatilho
+  // META_CORRIDAS — nullable porque só faz sentido pra esse gatilho; os
+  // outros 5 não usam este campo.
+  @Column({ name: 'meta_corridas', type: 'int', nullable: true }) metaCorridas: number | null;
   @Column({ default: true }) ativo: boolean;
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
 }

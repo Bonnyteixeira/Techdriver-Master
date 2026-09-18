@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Res, UseGuards, ParseUUIDPipe, NotFoundException } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { NotificationCampaignsService, RequestingUser } from './notification-campaigns.service';
 import { CreateNotificationTemplateDto } from './dto/notification-template.dto';
 import { CreateNotificationSegmentDto } from './dto/notification-segment.dto';
@@ -108,7 +109,14 @@ export class NotificationCampaignsController {
     return { success: true, data };
   }
 
+  // AUDITORIA ENTERPRISE (achado real): sem limite dedicado, só o default
+  // global (300/min por IP/usuário — pensado pra tráfego de leitura comum)
+  // se aplicava aqui. Cada chamada pode disparar push real pra toda a base
+  // de destinatários do tenant — o raio de estrago de um abuso é muito maior
+  // que um CRUD comum. Mesmo padrão já usado em POST /corridas por razão
+  // análoga (endpoint de alto impacto por chamada).
   @Post()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiQuery({ name: 'tenantId', required: false })
   async createCampaign(
     @Body() dto: CreateNotificationCampaignDto,
@@ -131,7 +139,9 @@ export class NotificationCampaignsController {
     return { success: true, message: 'Agendamento cancelado', data };
   }
 
+  // Mesmo raio de estrago de createCampaign — também dispara push real.
   @Post(':id/reenviar')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   async reenviarCampaign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.reenviarCampaign(id, user);
     return { success: true, message: 'Notificação reenviada', data };

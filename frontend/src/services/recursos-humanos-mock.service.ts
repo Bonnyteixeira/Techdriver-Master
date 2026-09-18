@@ -5,12 +5,11 @@
 // fazia sentido continuar simulado. Perfis globais (Suporte/Financeiro/Auditor) só
 // podem ser concedidos por funcionários da própria Matriz — o backend rejeita se
 // uma franquia tentar conceder um desses (vazaria acesso à rede inteira).
-// Configurações (políticas de senha/sessão/2FA) continuam locais: não existe hoje
-// infraestrutura de enforcement configurável por tenant para essas políticas.
+// GATE HR: Configurações (políticas de senha/sessão/2FA/notificações) também é
+// real agora — persistida por tenant e com efeito de verdade no login, ver
+// backend/src/hr/hr-security-policy.util.ts. 100% do módulo é real.
 import api from "./api";
 import { MODULOS_E_ITENS, slugAcao } from "../lib/modulosPermissao";
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 /* ─── Permissões: estrutura dos módulos do sistema ──────────────────────── */
 // Puramente client-side (taxonomia de módulos/itens usada pelo formulário de
@@ -251,9 +250,12 @@ export const funcionariosService = {
 };
 
 /* ─── Configurações do módulo ────────────────────────────────────────────── */
-// Continua local: políticas de senha/sessão/2FA/tentativas de login não têm
-// infraestrutura de enforcement configurável por tenant no backend hoje — ligar
-// isso de verdade exigiria mudanças na autenticação em si (fora do escopo de RH).
+// GATE HR — real desde então: persistido via backend/src/hr (Settings do
+// tenant) e com efeito de verdade no login (MFA obrigatório, tempo de sessão,
+// múltiplos logins, bloqueio automático), na política de senha e nas
+// notificações — ver backend/src/hr/hr-security-policy.util.ts. Chamado com
+// `?tenantId=` igual a todo outro endpoint de RH (Matriz escolhe a franquia
+// via RedeVisaoBar; franquia é sempre travada no próprio tenant no backend).
 
 export interface ConfiguracoesRH {
   forcarTrocaSenhaPrimeiroAcesso: boolean;
@@ -268,40 +270,13 @@ export interface ConfiguracoesRH {
   notificarAlteracoesPermissoes: boolean;
 }
 
-const DEFAULT_CONFIG_RH: ConfiguracoesRH = {
-  forcarTrocaSenhaPrimeiroAcesso: true,
-  autenticacaoDoisFatores: false,
-  tempoSessaoMinutos: 60,
-  politicaSenha: "MEDIA",
-  permitirMultiplosLogins: false,
-  bloqueioAutomatico: true,
-  tentativasLogin: 5,
-  enviarCredenciaisPorEmail: true,
-  notificarBloqueios: true,
-  notificarAlteracoesPermissoes: true,
-};
-
-const KEY_CONFIG_RH = "techdriver-rh-configuracoes";
-
 export const configuracoesRHService = {
-  async get(): Promise<ConfiguracoesRH> {
-    await delay();
-    const raw = localStorage.getItem(KEY_CONFIG_RH);
-    if (!raw) {
-      localStorage.setItem(KEY_CONFIG_RH, JSON.stringify(DEFAULT_CONFIG_RH));
-      return DEFAULT_CONFIG_RH;
-    }
-    try {
-      return { ...DEFAULT_CONFIG_RH, ...JSON.parse(raw) } as ConfiguracoesRH;
-    } catch {
-      return DEFAULT_CONFIG_RH;
-    }
+  async get(tenantId?: string | null): Promise<ConfiguracoesRH> {
+    const { data } = await api.get("/hr/configuracoes", tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
-  async update(payload: Partial<ConfiguracoesRH>): Promise<ConfiguracoesRH> {
-    await delay();
-    const atual = await this.get();
-    const atualizado = { ...atual, ...payload };
-    localStorage.setItem(KEY_CONFIG_RH, JSON.stringify(atualizado));
-    return atualizado;
+  async update(payload: Partial<ConfiguracoesRH>, tenantId?: string | null): Promise<ConfiguracoesRH> {
+    const { data } = await api.patch("/hr/configuracoes", payload, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
 };

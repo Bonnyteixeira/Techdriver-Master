@@ -1,5 +1,3 @@
-version: '3.8'
-
 # ─────────────────────────────────────────────────────────────
 #  TechDriver — Ambiente Completo
 #  Serviços: postgres · redis · backend (NestJS) · frontend (nginx)
@@ -17,6 +15,11 @@ services:
     image: postgres:16-alpine
     container_name: techdriver_postgres
     restart: unless-stopped
+    # /dev/shm padrão do Docker é 64MB — insuficiente para os workers paralelos
+    # do Postgres (tuplestore/hashjoin/agregação) em escala nacional e para
+    # VACUUM (ANALYZE) das tabelas grandes. Sem isto: "could not resize shared
+    # memory segment ... No space left on device".
+    shm_size: 1gb
     environment:
       POSTGRES_USER: techdriver
       # Lida do .env (nunca commitado) — mesma tratativa do JWT_SECRET, ver .env.production.example.
@@ -139,8 +142,30 @@ services:
       # segurança estar fora do ar, só avisa no log/Sentry).
       CLAMAV_HOST: clamav
       CLAMAV_PORT: 3310
+
+      # GATE 6 (F-11): este compose base (dev/local) sobe com observabilidade
+      # degradada; o overlay docker-compose.gate6.yml sobe Prometheus/Grafana/
+      # Alertmanager e força ALLOW_DEGRADED_OBSERVABILITY=false + as 3 env vars.
+      ALLOW_DEGRADED_OBSERVABILITY: ${ALLOW_DEGRADED_OBSERVABILITY:-true}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     ports:
-      - '3001:3001'
+      # Certificação de produção (Financeiro — Go-Live Gate, achado crítico
+      # confirmado ao vivo com k6): publicava em 0.0.0.0 (todas as
+      # interfaces), diferente do padrão já usado por postgres/redis acima
+      # (127.0.0.1 só). main.ts já documenta a premissa de que a porta 3001
+      # só deveria ser alcançável pelo nginx (rede interna do Docker) — mas o
+      # compose contradizia isso, expondo a porta direto à rede externa se
+      # este compose rodar numa VPS. Nesse cenário, `trust proxy` (necessário
+      # pra funcionar atrás do nginx) passa a confiar em X-Forwarded-For vindo
+      # de QUALQUER atacante direto, não só do nginx — derrubando rate
+      # limiting (provado: 1610 requisições reais via k6 com header forjado
+      # rotativo, 0 bloqueadas) e poluindo o IP gravado em SIEM/AuditLog. O
+      # nginx (frontend) continua acessando via rede interna do Docker
+      # (host "backend"), nunca por esta porta publicada — a mudança não
+      # afeta esse caminho, só fecha o acesso externo direto.
+      - '127.0.0.1:${BACKEND_HOST_PORT:-3001}:3001'
     depends_on:
       postgres:
         condition: service_healthy

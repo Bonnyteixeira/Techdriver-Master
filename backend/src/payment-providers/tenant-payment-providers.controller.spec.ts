@@ -45,11 +45,13 @@ describe('TenantPaymentProvidersController', () => {
   });
 
   it('testar() delega ao service com o usuário autenticado', async () => {
-    mockSvc.testar.mockResolvedValue({ id: 'tpp-1', status: 'ATIVO' });
+    mockSvc.testar.mockResolvedValue({ provider: { id: 'tpp-1', status: 'ATIVO' }, teste: { valid: true, message: 'ok' } });
     const user = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u1' };
     const result = await controller.testar('tpp-1', user as any);
     expect(mockSvc.testar).toHaveBeenCalledWith('tpp-1', user);
     expect(result.success).toBe(true);
+    expect(result.data).toEqual({ id: 'tpp-1', status: 'ATIVO' });
+    expect(result.teste).toEqual({ valid: true, message: 'ok' });
   });
 
   it('remove() delega ao service com o usuário autenticado', async () => {

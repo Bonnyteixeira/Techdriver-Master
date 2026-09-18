@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertOctagon, ChevronLeft, ChevronRight, Download, Eye, MoreHorizontal, Radio, Search } from "lucide-react";
+import { Activity, AlertOctagon, Calendar, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Layers, MapPin, MoreHorizontal, Radio, Search } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
 import { listarCorridas, Corrida, CorridaStatus } from "../../../services/corridas.service";
 import { listarMotoristas, Motorista } from "../../../services/motoristas.service";
 import { listarPassageiros, Passageiro } from "../../../services/passageiros.service";
 import { listarVeiculos, Veiculo, VeiculoCategoria } from "../../../services/veiculos.service";
 import { CorridasPageHeader, CorridasTopNav, CorridaStatusBadge, STATUS_LABEL } from "../components/shared";
+import { FilterBar, FilterField } from "../../../components/ui/filter-bar";
+import { TableCard } from "../../../components/ui/panel";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import VisualizarCorridaModal from "../components/VisualizarCorridaModal";
@@ -112,45 +114,40 @@ const CorridasListagem: React.FC = () => {
       <RedeVisaoBar />
 
       {/* FILTROS */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">
-        <div className="flex flex-nowrap items-end gap-2 overflow-x-auto">
-          <div className="w-44 shrink-0 space-y-1">
-            <label className="block text-[10px] uppercase tracking-[0.15em] text-neutral-400">Código, Passageiro ou Motorista</label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-neutral-500" />
-              <input value={busca} onChange={(e) => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar..." className="w-full rounded-lg border border-neutral-700 bg-neutral-800 py-1.5 pl-7 pr-2 text-xs text-white outline-none focus:border-blue-500" />
-            </div>
-          </div>
-          <div className="w-28 shrink-0 space-y-1">
-            <label className="block text-[10px] uppercase tracking-[0.15em] text-neutral-400">Cidade / Endereço</label>
-            <input value={cidadeFiltro} onChange={(e) => { setCidadeFiltro(e.target.value); setPagina(1); }} placeholder="Cidade" className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-center text-xs text-white outline-none focus:border-blue-500" />
-          </div>
-          <div className="w-24 shrink-0 space-y-1">
-            <label className="block text-[10px] uppercase tracking-[0.15em] text-neutral-400">Categoria</label>
-            <select value={categoriaFiltro} onChange={(e) => { setCategoriaFiltro(e.target.value as typeof categoriaFiltro); setPagina(1); }} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-center text-xs text-white outline-none focus:border-blue-500">
-              <option value="TODAS">Todas</option>
-              {(Object.keys(CATEGORIA_LABEL) as VeiculoCategoria[]).map((c) => <option key={c} value={c}>{CATEGORIA_LABEL[c]}</option>)}
-            </select>
-          </div>
-          <div className="w-28 shrink-0 space-y-1">
-            <label className="block text-[10px] uppercase tracking-[0.15em] text-neutral-400">Status</label>
-            <select value={statusFiltro} onChange={(e) => { setStatusFiltro(e.target.value as typeof statusFiltro); setPagina(1); }} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-center text-xs text-white outline-none focus:border-blue-500">
-              {STATUS_FILTROS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-          </div>
-          <div className="w-28 shrink-0 space-y-1">
-            <label className="block text-[10px] uppercase tracking-[0.15em] text-neutral-400">Data Inicial</label>
-            <input type="date" value={dataInicial} onChange={(e) => { setDataInicial(e.target.value); setPagina(1); }} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-center text-xs text-white outline-none focus:border-blue-500" />
-          </div>
-          <div className="w-28 shrink-0 space-y-1">
-            <label className="block text-[10px] uppercase tracking-[0.15em] text-neutral-400">Data Final</label>
-            <input type="date" value={dataFinal} onChange={(e) => { setDataFinal(e.target.value); setPagina(1); }} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-center text-xs text-white outline-none focus:border-blue-500" />
-          </div>
-        </div>
-      </div>
+      {(() => {
+        const filtroAtivo = !!busca || !!cidadeFiltro || categoriaFiltro !== "TODAS" || statusFiltro !== "TODOS" || !!dataInicial || !!dataFinal;
+        const limpar = () => { setBusca(""); setCidadeFiltro(""); setCategoriaFiltro("TODAS"); setStatusFiltro("TODOS"); setDataInicial(""); setDataFinal(""); setPagina(1); };
+        return (
+          <FilterBar columns={4} accent="#3C82FF" active={filtroAtivo} onClear={limpar}>
+            <FilterField label="Código, Passageiro ou Motorista" icon={<Search size={13} />} chevron={false}>
+              <input value={busca} onChange={(e) => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar..." />
+            </FilterField>
+            <FilterField label="Cidade / Endereço" icon={<MapPin size={13} />} chevron={false}>
+              <input value={cidadeFiltro} onChange={(e) => { setCidadeFiltro(e.target.value); setPagina(1); }} placeholder="Cidade" />
+            </FilterField>
+            <FilterField label="Categoria" icon={<Layers size={13} />}>
+              <select value={categoriaFiltro} onChange={(e) => { setCategoriaFiltro(e.target.value as typeof categoriaFiltro); setPagina(1); }}>
+                <option value="TODAS">Todas</option>
+                {(Object.keys(CATEGORIA_LABEL) as VeiculoCategoria[]).map((c) => <option key={c} value={c}>{CATEGORIA_LABEL[c]}</option>)}
+              </select>
+            </FilterField>
+            <FilterField label="Status" icon={<Activity size={13} />}>
+              <select value={statusFiltro} onChange={(e) => { setStatusFiltro(e.target.value as typeof statusFiltro); setPagina(1); }}>
+                {STATUS_FILTROS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select>
+            </FilterField>
+            <FilterField label="Data Inicial" icon={<Calendar size={13} />} chevron={false}>
+              <input type="date" value={dataInicial} onChange={(e) => { setDataInicial(e.target.value); setPagina(1); }} />
+            </FilterField>
+            <FilterField label="Data Final" icon={<CalendarClock size={13} />} chevron={false}>
+              <input type="date" value={dataFinal} onChange={(e) => { setDataFinal(e.target.value); setPagina(1); }} />
+            </FilterField>
+          </FilterBar>
+        );
+      })()}
 
       {/* TABELA */}
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -211,7 +208,7 @@ const CorridasListagem: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
+      </TableCard>
 
       <VisualizarCorridaModal corridaId={visualizandoId} onClose={() => setVisualizandoId(null)} />
     </div>

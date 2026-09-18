@@ -8,7 +8,7 @@ import { fmtDateTime } from "../../../../lib/utils";
 import {
   supportService, SupportTicket, TicketMessage, TicketCategory, TicketPriority, RelacionadoTipo,
 } from "../../../../services/support.service";
-import { CATEGORIAS_TICKET, registrarAuditoriaSuporte } from "../../../../services/central-suporte-mock.service";
+import { CATEGORIAS_TICKET } from "../../../../services/central-suporte-mock.service";
 import { sugerirClassificacao } from "../../engine/rules";
 import {
   exportarCsv, PrioridadeBadge, PRIORIDADE_LABEL, RatingStars, SectionCard, StatusChamadoBadge, STATUS_LABEL,
@@ -100,7 +100,6 @@ const ChamadosPage: React.FC = () => {
     for (const url of anexos) {
       await supportService.addMessage(criado.id, "Anexo enviado na abertura do chamado", false, url).catch(() => null);
     }
-    registrarAuditoriaSuporte({ tenantId, autor: user?.name ?? "Sistema", acao: "Abertura de Chamado", modulo: "Chamados", registroAfetado: criado.protocolo ?? criado.subject });
     setSalvando(false);
     setModalNovo(false);
     carregar();
@@ -122,7 +121,6 @@ const ChamadosPage: React.FC = () => {
     if (atualizado) {
       setTickets((prev) => prev.map((x) => x.id === t.id ? atualizado : x));
       if (selecionado?.id === t.id) setSelecionado(atualizado);
-      registrarAuditoriaSuporte({ tenantId: t.tenantId ?? "", autor: user?.name ?? "Sistema", acao: "Chamado assumido", modulo: "Chamados", registroAfetado: t.protocolo ?? t.subject });
     }
   };
 
@@ -132,7 +130,6 @@ const ChamadosPage: React.FC = () => {
     if (atualizado) {
       setTickets((prev) => prev.map((x) => x.id === selecionado.id ? atualizado : x));
       setSelecionado(atualizado);
-      registrarAuditoriaSuporte({ tenantId: selecionado.tenantId ?? "", autor: user?.name ?? "Sistema", acao: `Transferência para ${novoResponsavel.trim()}`, modulo: "Chamados", registroAfetado: selecionado.protocolo ?? selecionado.subject });
     }
     setModalTransferir(false);
     setNovoResponsavel("");
@@ -148,7 +145,6 @@ const ChamadosPage: React.FC = () => {
     atualizado = await supportService.close(atualizado.id).catch(() => atualizado);
     setTickets((prev) => prev.map((x) => x.id === t.id ? atualizado : x));
     if (selecionado?.id === t.id) setSelecionado(atualizado);
-    registrarAuditoriaSuporte({ tenantId: t.tenantId ?? "", autor: user?.name ?? "Sistema", acao: "Encerramento de Chamado", modulo: "Chamados", registroAfetado: t.protocolo ?? t.subject });
   };
 
   const resolver = async (t: SupportTicket) => {
@@ -158,7 +154,6 @@ const ChamadosPage: React.FC = () => {
     if (atualizado) {
       setTickets((prev) => prev.map((x) => x.id === t.id ? atualizado : x));
       if (selecionado?.id === t.id) setSelecionado(atualizado);
-      registrarAuditoriaSuporte({ tenantId: t.tenantId ?? "", autor: user?.name ?? "Sistema", acao: "Alteração — Chamado resolvido", modulo: "Chamados", registroAfetado: t.protocolo ?? t.subject });
     }
   };
 
@@ -167,7 +162,6 @@ const ChamadosPage: React.FC = () => {
     if (atualizado) {
       setTickets((prev) => prev.map((x) => x.id === t.id ? atualizado : x));
       if (selecionado?.id === t.id) setSelecionado(atualizado);
-      registrarAuditoriaSuporte({ tenantId: t.tenantId ?? "", autor: user?.name ?? "Sistema", acao: "Reabertura de Chamado", modulo: "Chamados", registroAfetado: t.protocolo ?? t.subject });
     }
   };
 

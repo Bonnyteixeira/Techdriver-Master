@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { HttpException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
@@ -33,10 +33,21 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   async validate(payload: any) {
     if (!payload?.sub) throw new UnauthorizedException('Token inválido');
 
+    return this.revalidar(payload).catch((e) => {
+      // Erro de auth genuíno (conta inválida/inativa etc.) → propaga como 401.
+      if (e instanceof HttpException) throw e;
+      // Erro de INFRA (banco fora, timeout de query, pool esgotado): NÃO é
+      // "sessão expirada" — devolver 401 aqui faz o cliente deslogar o usuário
+      // em massa durante um blip de banco. É indisponibilidade → 503.
+      throw new ServiceUnavailableException('Serviço de autenticação indisponível no momento.');
+    });
+  }
+
+  private async revalidar(payload: any) {
     // RBAC-04 (RBAC Platform Review): revalidação da CONTA por request.
     const user = await this.usersRepo.findOne({
       where: { id: payload.sub },
-      select: { id: true, email: true, role: true, tenantId: true, status: true },
+      select: { id: true, email: true, role: true, tenantId: true, status: true, tokenVersion: true },
     });
     if (!user) throw new UnauthorizedException('Sessão inválida — conta não encontrada');
     if (user.status !== UserStatus.ATIVO) {
@@ -44,6 +55,13 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     }
     if (payload.role && user.role !== payload.role) {
       throw new UnauthorizedException('Suas permissões mudaram. Faça login novamente.');
+    }
+    // GATE HR — Configurações real enforcement ("Permitir Múltiplos Logins").
+    // `payload.tokenVersion === undefined` cobre tokens emitidos ANTES deste
+    // deploy (sem a claim) — nunca desloga em massa na hora do release; eles
+    // somem sozinhos no próprio expiresIn (máx. o tempo de sessão configurado).
+    if (payload.tokenVersion !== undefined && payload.tokenVersion !== user.tokenVersion) {
+      throw new UnauthorizedException('Sessão encerrada — um novo login foi feito em outro dispositivo.');
     }
 
     // RBAC Closure Audit (item 5 §10): revalidação do TENANT por request. Antes,

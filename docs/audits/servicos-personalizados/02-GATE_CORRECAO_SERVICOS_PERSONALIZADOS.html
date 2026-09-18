@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Gate de Correção — Serviços Personalizados (Etapa B)</title>
+<style>
+  :root{--bg:#0b0d12;--surface:#12151e;--surface2:#171b26;--border:#262b38;--text:#eceff5;--muted:#8a93a6;
+        --crit:#ff5470;--crit-bg:rgba(255,84,112,.12);--warn:#f0b429;--warn-bg:rgba(240,180,41,.12);
+        --ok:#34d399;--ok-bg:rgba(52,211,153,.12);--pend:#8a93a6;--pend-bg:rgba(138,147,166,.12);--accent:#4c8cff;}
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--text);font-family:-apple-system,"Segoe UI",Roboto,sans-serif;margin:0;padding:24px 20px 80px;line-height:1.55}
+  .wrap{max-width:980px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 6px}
+  h2{font-size:19px;margin:36px 0 10px;border-bottom:1px solid var(--border);padding-bottom:8px}
+  h3{font-size:15.5px;margin:0}
+  code,.mono{font-family:"JetBrains Mono",Consolas,monospace;font-size:12.5px}
+  .banner{border:1px solid var(--warn);background:var(--warn-bg);border-radius:10px;padding:14px 16px;font-size:13.5px;margin:16px 0 28px}
+  .meta{color:var(--muted);font-size:13px;display:flex;gap:16px;flex-wrap:wrap;margin-bottom:4px}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+  th,td{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:var(--surface2);color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}
+  td.num{font-family:"JetBrains Mono",monospace;text-align:right;white-space:nowrap}
+  .pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;letter-spacing:.03em}
+  .p-ok{background:var(--ok-bg);color:var(--ok)}
+  .p-parcial{background:var(--warn-bg);color:var(--warn)}
+  .p-pendente{background:var(--pend-bg);color:var(--pend)}
+  .fix{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:16px 18px;margin:14px 0}
+  .fix.ok{border-color:rgba(52,211,153,.4)}
+  .fix.info{border-color:rgba(76,140,255,.4)}
+  .sev{font-size:11px;font-weight:800;letter-spacing:.06em;padding:2px 9px;border-radius:6px}
+  .sev-ok{background:var(--ok);color:#04140c}
+  .sev-info{background:var(--accent);color:#04101f}
+  .ev{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-top:10px;overflow-x:auto;font-size:12px;white-space:pre-wrap}
+  .file{color:var(--accent)}
+  ul{margin:8px 0;padding-left:22px}
+  li{margin:3px 0}
+  .toc{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+  .toc a{font-size:12px;color:var(--muted);text-decoration:none;border:1px solid var(--border);border-radius:7px;padding:4px 9px}
+  .toc a:hover{color:var(--text);border-color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Gate de Correção — Serviços Personalizados</h1>
+<div class="meta">
+  <span>Branch: <code>gate6/enterprise-hardening</code></span>
+  <span>Ambiente: docker compose local (backend rebuildado após o fix, :3001, postgres :5434, redis :6382)</span>
+  <span>Data: 2026-09-15</span>
+</div>
+
+<div class="banner">
+  <strong>Documento produzido pela ETAPA B (correção + revalidação).</strong> Corrige e revalida com evidência real
+  os achados da Etapa A (<a class="file" href="01-GATE_ADVERSARIAL_SERVICOS_PERSONALIZADOS.html">01-GATE_ADVERSARIAL_SERVICOS_PERSONALIZADOS.html</a>).
+  A certificação independente (Fase 14) é uma etapa SEPARADA, ainda não executada — não reaproveita nenhuma conclusão
+  deste documento sem reverificação própria, conforme exigido. Nenhum commit foi feito; as mudanças ficam no working
+  tree para revisão humana.
+</div>
+
+<h2 id="resumo">Resumo</h2>
+<table>
+<tr><th>Achado (Etapa A)</th><th>Severidade</th><th>Status após correção</th></tr>
+<tr><td>1 — Merge JSONB raso</td><td>CRÍTICO</td><td><span class="pill p-ok">CORRIGIDO E REVALIDADO</span></td></tr>
+<tr><td>2 — Motor de precificação só calcula FIXO</td><td>CRÍTICO</td><td><span class="pill p-ok">CORRIGIDO E REVALIDADO</span> (FIXO/PERCENTUAL/KM/MINUTO/FAIXA reais; DINAMICA com limitação declarada)</td></tr>
+<tr><td>3 — Distribuição Financeira nunca aplicada no settlement real</td><td>CRÍTICO</td><td><span class="pill p-ok">CORRIGIDO E REVALIDADO</span> (corrida real ponta-a-ponta, carteiras conferidas)</td></tr>
+<tr><td>4 — MFA não obrigatório para TENANT_ADMIN/FRANCHISEE</td><td>MÉDIO (residual, fora do módulo)</td><td><span class="pill p-parcial">NÃO É BUG</span> — decisão de produto confirmada por código+testes, nenhuma alteração feita</td></tr>
+</table>
+<p><strong>Regressão:</strong> suíte completa do backend — <strong>19 suítes / 460 testes, 100% passando</strong> — após todas as correções (custom-services, corridas, billing-plans, wallets, payments, pricing-engine). Nenhum teste quebrado.</p>
+
+<div class="toc">
+  <a href="#f1">Achado 1</a> <a href="#f2">Achado 2</a> <a href="#f3">Achado 3</a> <a href="#f4">Achado 4</a> <a href="#arquivos">Arquivos alterados</a>
+</div>
+
+<h2 id="achados">Correções</h2>
+
+<div class="fix ok" id="f1">
+  <span class="sev sev-ok">CORRIGIDO</span> <h3 style="display:inline">Achado 1 — Merge profundo do <code>config</code> (JSONB)</h3>
+  <p style="margin-top:8px"><strong>O que foi feito:</strong> nova função <code class="file">mergeCustomServiceConfig()</code> em
+  <span class="file">backend/src/custom-services/custom-services.service.ts</span>, chamada por <code>update()</code>. Cada sub-chave de
+  objeto (<code>precificacao, compatibilidade, distribuicao, regras, uploadFotos, aprovacao, multa</code>) é mesclada por dentro
+  (1 nível), com um passo extra pra <code>precificacao.dinamica</code> (o único objeto aninhado 2 níveis abaixo). <code>areas</code>
+  (array) continua com substituição integral — mesclar por posição não faz sentido semântico.</p>
+  <p><strong>Revalidação real (mesmo cenário exato da Etapa A, harness HTTP — <span class="file">backend/scripts/audit/servicos-personalizados/harness-etapa-b.mjs</span>):</strong></p>
+  <div class="ev">Serviço criado: precificacao = {tipo:"FIXO", valor:8, faixas:[{ateKm:5,valor:10}], dinamica:{horario:true,...}}
+
+PATCH /custom-services/:id  { config: { precificacao: { valor: 99 } } }
+→ precificacao APÓS: {tipo:"FIXO", valor:99, faixas:[{ateKm:5,valor:10}], dinamica:{horario:true,...}}
+  valorAtualizou=true · tipoSobreviveu=true · faixasSobreviveram=true · dinamicaSobreviveu=true
+
+PATCH /custom-services/:id  { config: { precificacao: { dinamica: { demanda: true } } } }
+→ dinamica APÓS: {horario:true, demanda:true, regiao:false, categoria:false}
+  horarioSobreviveu=true · demandaAtualizou=true</div>
+  <p>Antes da correção, o mesmo cenário zerava <code>tipo/faixas/dinamica</code> (ver Achado 1 da Etapa A). Agora nada além da chave
+  explicitamente enviada é alterado, em qualquer profundidade coberta.</p>
+</div>
+
+<div class="fix ok" id="f2">
+  <span class="sev sev-ok">CORRIGIDO</span> <h3 style="display:inline">Achado 2 — Motor de precificação real por tipo</h3>
+  <p style="margin-top:8px"><strong>O que foi feito:</strong> nova função pura <code class="file">calcularValorServicoPersonalizado()</code>
+  em <span class="file">backend/src/custom-services/custom-service-pricing.ts</span> — única fórmula de cálculo de serviço
+  personalizado no backend, usada tanto pelo motor de tarifa (<span class="file">category-pricing.engine.ts</span>, soma de
+  <code>totalServicos</code>) quanto pelos 3 DTOs de exibição pro motorista/passageiro (<span class="file">corridas.service.ts</span>,
+  linhas que antes tinham a fórmula ingênua duplicada) quanto pelo settlement real (Achado 3). <code>tarifaBase</code> passou a ser
+  calculada ANTES de <code>totalServicos</code> no engine, pois PERCENTUAL depende dela.</p>
+  <ul>
+    <li><strong>PERCENTUAL</strong> — <code>valor%</code> da tarifa base da corrida ANTES do acréscimo de tarifa dinâmica (decisão de
+    produto declarada no código: o acréscimo dinâmico não deve inflar o valor do serviço adicional).</li>
+    <li><strong>KM</strong> — <code>valor × distanceKm</code> real da corrida.</li>
+    <li><strong>MINUTO</strong> — <code>valor × timeMin</code> real da corrida.</li>
+    <li><strong>FAIXA</strong> — valor da menor faixa cujo <code>ateKm</code> cobre a distância; sem faixa que cubra, usa a última
+    (maior) — nunca cobra menos que a faixa mais cara configurada.</li>
+    <li><strong>DINAMICA</strong> — <span class="pill p-parcial">LIMITAÇÃO CONHECIDA, NÃO "RESOLVIDO"</span>: não existe motor real de
+    horário/demanda/região/categoria acoplado a serviço personalizado (viveria em <code>dynamic-fares</code>, hoje só aplicado à
+    tarifa da corrida). Aplica <code>valor</code> como FIXO — nunca finge um cálculo dinâmico inexistente. Documentado no código-fonte
+    (comentário em <code>custom-service-pricing.ts</code>) para quem for endereçar isso depois.</li>
+  </ul>
+  <p><strong>Revalidação real (harness HTTP, mesma corrida de referência ~17,8km real em SP usada pela Etapa A):</strong></p>
+  <div class="ev">KM (valor=2):          distanciaKm=17.8 → totalServicos=35.6   (esperado 2×17.8=35.6)   ✓ correto=true
+PERCENTUAL (valor=20): tarifaBase=50.94 → totalServicos=10.19 (esperado 50.94×0.2=10.188≈10.19) ✓ correto=true
+FAIXA ([{5,5},{20,15}]): distanciaKm=17.8 (entre 5 e 20) → totalServicos=15  (esperado 15) ✓ correto=true</div>
+  <p>Antes da correção, os três casos retornavam <code>totalServicos=2</code> (KM), <code>20</code> (PERCENTUAL, tratado como reais
+  fixos) e <code>0</code> (FAIXA, decorativo) — ver Achado 2 da Etapa A.</p>
+</div>
+
+<div class="fix ok" id="f3">
+  <span class="sev sev-ok">CORRIGIDO</span> <h3 style="display:inline">Achado 3 — Distribuição Financeira aplicada de verdade no settlement</h3>
+  <p style="margin-top:8px"><strong>O que foi feito</strong> em <span class="file">backend/src/corridas/corridas.service.ts::finalizar()</span>
+  e <code>liquidarRepasses()</code>:</p>
+  <ul>
+    <li>A comissão do plano de cobrança GERAL do motorista agora incide só sobre <code>valorCorridaSemServicos</code>
+    (<code>valorFinalBruto − totalServicos</code>) — nunca mais sobre o valor cheio incluindo serviços.</li>
+    <li>Cada serviço personalizado da corrida gera seu próprio corte Motorista/Franquia: <code>herdarSplitPadrao!==false</code>
+    (default) usa o modelo herdado da franquia (novo <code class="file">BillingPlansService.resolveSplitHerdadoServico()</code> —
+    mesma lógica que o simulador da tela já fazia client-side, agora espelhada no backend real); split manual usa
+    <code>config.distribuicao.motorista/franquia</code> diretamente.</li>
+    <li><strong>Nunca lê <code>config.distribuicao.matriz</code></strong> — a Matriz é excluída incondicionalmente do split de
+    serviços personalizados no código, não apenas por convenção de dados salvos (defesa mesmo contra um valor legado/inconsistente).</li>
+    <li>O crédito à Franquia da fatia de serviços é feito <strong>por fora</strong> da cascata <code>OperationalRule</code>
+    (que decide Franquia×Matriz só da comissão da corrida-base) — <code>referenceId</code> derivado
+    (<code>deterministicUuid('custom-service-split-'+corridaId)</code>) para não colidir na idempotência
+    (<code>walletId+referenceId+type</code>) com a retenção da comissão-base, que usa <code>corridaId</code> puro.</li>
+    <li><strong>Conservação financeira corrigida</strong>: a coluna persistida <code>corrida.comissaoPlataforma</code> e a
+    reconciliação de pagamento (<code>PaymentsService.reconcileForFinalizedRide</code>) agora usam
+    <code>comissaoPlataformaTotal = comissaoBrutaCorrida + valorFranquiaServicos</code> — sem isso, o invariante
+    <code>valorFinal = valorMotorista + comissaoPlataforma</code> ficaria quebrado por exatamente o valor da fatia de
+    serviços da franquia (achado próprio desta etapa, não estava na Etapa A — descoberto ao implementar o fix).</li>
+    <li>Auditoria: cada liquidação de serviços personalizados grava um registro em <code>audit_logs</code>
+    (<code>action: CUSTOM_SERVICE_SETTLEMENT</code>) com o detalhamento por serviço.</li>
+  </ul>
+  <p><strong>Revalidação real — corrida ponta-a-ponta completa (criar → aceitar → a caminho → chegou → iniciar → finalizar),
+  tenant/motorista/veículo/passageiro/categoria reais do seed, serviço KM valor=2 com split manual 90% motorista / 10% franquia
+  (herdarSplitPadrao=false), distanciaKm=10, duracaoMinutos=20, categoria Econômico (baseFare 4,50 + pricePerKm 1,80 + pricePerMinute 0,40):</strong></p>
+  <div class="ev">tarifaBase  = 4.50 + 1.80×10 + 0.40×20 = 30.50
+valorServico(KM) = 2×10 = 20.00
+valorFinal  = tarifaBase + valorServico = 50.50   (persistido: valorTotal=50.50) ✓
+
+comissão da corrida-base (sem plano próprio no tenant → fallback DEFAULT 20%):
+  comissaoBrutaCorrida  = 30.50 × 0.20 = 6.10
+  valorMotoristaCorrida = 30.50 − 6.10 = 24.40
+
+split do serviço (90/10 manual):
+  valorMotoristaServico = 20.00 × 0.90 = 18.00
+  valorFranquiaServico  = 20.00 × 0.10 = 2.00
+
+valorMotorista (persistido)      = 24.40 + 18.00 = 42.40  ✓ (banco: 42.40)
+comissaoPlataforma (persistido)  = 6.10 + 2.00   = 8.10   ✓ (banco: 8.10)
+conservação: 42.40 + 8.10 = 50.50 = valorFinal ✓</div>
+  <p><strong>Transações reais de carteira geradas (query SQL direta, <code>wallet_transactions</code>):</strong></p>
+  <table>
+  <tr><th>Tipo</th><th>Valor</th><th>Descrição</th><th>Dono</th></tr>
+  <tr><td>COMISSAO</td><td class="num">R$ 42,40</td><td>Repasse da corrida (motorista)</td><td>DRIVER (motorista seed)</td></tr>
+  <tr><td>COMISSAO</td><td class="num">R$ 2,00</td><td>Distribuição Financeira — serviços personalizados</td><td>TENANT (franquia)</td></tr>
+  <tr><td>COMISSAO</td><td class="num">R$ 6,10</td><td>Retenção da corrida (franquia)</td><td>TENANT (franquia)</td></tr>
+  <tr><td>ROYALTY</td><td class="num">R$ 1,53</td><td>Repasse Matriz — corrida (25% de R$6,10, regra operacional do tenant)</td><td>TENANT (matriz, via royalty)</td></tr>
+  </table>
+  <p><strong>Prova da regra "Matriz = 0 sempre":</strong> o único lançamento de ROYALTY (R$1,53) deriva matematicamente só dos
+  R$6,10 da comissão da corrida-base (1,53/6,10 = 25%, a mesma <code>OperationalRule</code> franquia/matriz do tenant) — nenhum
+  lançamento de ROYALTY ou qualquer outro tipo referencia os R$2,00 da Distribuição Financeira do serviço. A Matriz recebeu
+  exatamente R$0,00 dessa fatia, como a regra de negócio exige.</p>
+  <p>Antes da correção, nenhuma dessas duas linhas de R$2,00/R$6,10 separadas existia — o valor do serviço entrava misturado na
+  comissão geral do motorista (ver Achado 3 da Etapa A: 0 ocorrências de <code>distribuicao</code>/<code>CustomService</code> em
+  todo o caminho de settlement).</p>
+</div>
+
+<div class="fix info" id="f4">
+  <span class="sev sev-info">NÃO É BUG</span> <h3 style="display:inline">Achado 4 — MFA para TENANT_ADMIN/FRANCHISEE</h3>
+  <p style="margin-top:8px">Investigado antes de qualquer alteração, como instruído. Evidência encontrada:
+  <span class="file">backend/src/auth/mfa.service.ts</span> define <code>MFA_REQUIRED_ROLES</code> como uma lista deliberada de
+  papéis de <strong>escopo global</strong> (MASTER_ADMIN, SUPER_ADMIN, FINANCIAL_ADMIN, SUPPORT_ADMIN, AUDITOR_ADMIN), citando
+  RN-SEC-005 e <code>doc/SECURITY.md</code> §5 / <code>doc/PERMISSIONS.md</code> §24. O próprio teste unitário
+  (<code class="file">mfa.service.spec.ts</code>) afirma explicitamente <code>isMfaRequired(Role.TENANT_ADMIN) === false</code>. Existe
+  um mecanismo de opt-in por tenant (<code>hrPolicy.autenticacaoDoisFatores</code>, Configurações &gt; Segurança) que estende a
+  exigência a QUALQUER usuário da franquia quando ela liga essa política — não é a ausência de mecanismo, é uma escolha de produto
+  de não forçar globalmente papéis de escopo de tenant. <strong>Nenhuma alteração de código foi feita.</strong></p>
+</div>
+
+<h2 id="arquivos">Arquivos alterados</h2>
+<table>
+<tr><th>Arquivo</th><th>Mudança</th></tr>
+<tr><td class="file">backend/src/custom-services/custom-service-pricing.ts</td><td>Novo — <code>calcularValorServicoPersonalizado()</code> (Achado 2)</td></tr>
+<tr><td class="file">backend/src/custom-services/custom-services.service.ts</td><td>+53/−3 — <code>mergeCustomServiceConfig()</code> (Achado 1)</td></tr>
+<tr><td class="file">backend/src/pricing-engine/category-pricing.engine.ts</td><td>+21/−15 — usa o cálculo real por tipo; reordena tarifaBase antes de totalServicos (Achado 2)</td></tr>
+<tr><td class="file">backend/src/corridas/corridas.service.ts</td><td>+125/−16 — 3 DTOs corrigidos (Achado 2) + split real de settlement + conservação financeira (Achado 3)</td></tr>
+<tr><td class="file">backend/src/billing-plans/billing-plans.service.ts</td><td>+26 — <code>resolveSplitHerdadoServico()</code> (Achado 3)</td></tr>
+<tr><td class="file">backend/scripts/audit/servicos-personalizados/harness-etapa-b.mjs</td><td>Novo — harness de revalidação (não faz parte do produto)</td></tr>
+</table>
+<p>Nenhum commit foi criado — todas as mudanças estão no working tree da branch <code>gate6/enterprise-hardening</code> para
+revisão humana antes de comitar.</p>
+
+<h2 id="pendencias">Pendências herdadas da Etapa A (ainda em aberto)</h2>
+<p>Não fazem parte do escopo desta etapa (só correção dos 4 achados) — continuam pendentes para a Etapa C (certificação
+independente), que deve reexecutá-las do zero: Fase 7 (concorrência), Fase 9 (Playwright), Fase 10 (volume), Fase 11 (chaos
+engineering), Fase 12 (backup/restore), matriz RBAC completa (MASTER/SUPER/MANAGER/PASSENGER/DRIVER) e validação visual no app
+mobile web. A infraestrutura (stack docker completa) está de pé e disponível.</p>
+
+</div>
+</body>
+</html>

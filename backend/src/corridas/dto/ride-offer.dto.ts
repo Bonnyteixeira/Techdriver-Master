@@ -78,6 +78,11 @@ export interface RideOfferDto {
   // catálogo dinâmico por tenant, então filtrar por ele mentiria a categoria.
   categoriasDisponiveis: RideOfferCategoryDto[];
   servicos: RideOfferServiceDto[];
+  // Missão Enterprise Gold Final (achado M) — true quando algum serviço
+  // anexado tem `exigirConfirmacaoMotorista` ligado; o app precisa exibir a
+  // tela/modal de confirmação e mandar `confirmarServicos: true` no aceite
+  // (ver CorridasService.aceitar), senão o backend recusa com 400.
+  requerConfirmacaoServicos: boolean;
   origemEndereco: string;
   origemLat: number | null;
   origemLng: number | null;

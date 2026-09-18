@@ -15,9 +15,11 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           className={cn(
             'flex min-h-[80px] w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white',
             'placeholder:text-neutral-500 resize-none',
-            'focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent',
+            'transition-[color,background-color,border-color,box-shadow] duration-150 ease-out',
+            'hover:border-neutral-600',
+            'focus:outline-none focus:border-blue-500 focus:bg-neutral-800/60 focus:ring-4 focus:ring-blue-500/20 focus:shadow-[0_0_16px_rgba(37,99,235,0.28)]',
             'disabled:cursor-not-allowed disabled:opacity-50',
-            error && 'border-red-600',
+            error && 'border-red-600 focus:border-red-500 focus:ring-red-500/20 focus:shadow-[0_0_16px_rgba(220,38,38,0.28)]',
             className
           )}
           ref={ref}

@@ -119,6 +119,19 @@ export class AuthController {
     return { success: true, data };
   }
 
+  // GATE HR — Configurações real enforcement ("Forçar Troca de Senha no
+  // Primeiro Acesso"). Espelha mfa/verify-setup-token: troca o tempToken de
+  // login() por uma senha nova (validada contra a política do tenant) e
+  // emite os tokens finais.
+  @Post('complete-password-change')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'Troca de senha obrigatória no primeiro acesso — troca o tempToken de login() pelos tokens finais' })
+  async completePasswordChange(@Body() body: { tempToken: string; newPassword: string; confirmPassword: string }, @Req() req: Request) {
+    const data = await this.authService.completePasswordChange(body.tempToken, body.newPassword, body.confirmPassword, req.ip, req.headers['user-agent']);
+    return { success: true, data };
+  }
+
   // Confirmação de Identidade — "Excluir Conta" e outros fluxos sensíveis do
   // app mobile que não têm biometria disponível (BR-DEL-002). Só confirma;
   // não altera nada, nunca substitui login/change-password.

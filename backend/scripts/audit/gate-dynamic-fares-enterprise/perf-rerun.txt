@@ -1,0 +1,53 @@
+◇ injected env (17) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+Seed: 5000 tenants × 40 regras + 1 gordo × 5000...
+       [94mSELECT[0m [95muuid_generate_v4[0m[37m([0m[37m)[0m[37m,[0m [37m$[0m[32m1[0m[37m|[0m[37m|[0m[37m'-'[0m[37m|[0m[37m|[0m[37mg[0m[37m,[0m [37m$[0m[32m1[0m[37m|[0m[37m|[0m[37m'-'[0m[37m|[0m[37m|[0m[37mg[0m[37m|[0m[37m|[0m[37m'-'[0m[37m|[0m[37m|[0m[95mfloor[0m[37m([0m[95mrandom[0m[37m([0m[37m)[0m[37m*[0m[32m1e6[0m[37m)[0m[37m,[0m [37m'FRANQUIA'[0m[37m,[0m
+              [37m'p'[0m[37m|[0m[37m|[0m[37mg[0m[37m|[0m[37m|[0m[37m'@x.test'[0m[37m,[0m[37m'ATIVO'[0m[37m,[0m[37m$[0m[32m1[0m[37m|[0m[37m|[0m[37m'-C-'[0m[37m|[0m[37m|[0m[37mg[0m[37m,[0m[37m'SP'[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m
+       [94mSELECT[0m [37mt[0m[37m.[0m[37mid[0m[37m,[0m [37m'r'[0m[37m|[0m[37m|[0m[37ms[0m[37m,[0m [37m''[0m[37m,[0m [37m([0m[94mCASE[0m [94mWHEN[0m [37ms[0m [37m%[0m [32m4[0m [37m=[0m [32m0[0m [94mTHEN[0m [37m'INATIVO'[0m [94mELSE[0m [37m'ATIVO'[0m [94mEND[0m[37m)[0m[37m:[0m[37m:[0m[37mdynamic_fare_rules_status_enum[0m[37m,[0m
+              [37m$[0m[32m3[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m
+              [95mjsonb_build_array[0m[37m([0m[95mjsonb_build_object[0m[37m([0m[37m'id'[0m[37m,[0m [95mmd5[0m[37m([0m[95mrandom[0m[37m([0m[37m)[0m[37m:[0m[37m:[0m[94mtext[0m[37m)[0m[37m,[0m [37m'horaInicio'[0m[37m,[0m[37m'00:00'[0m[37m,[0m[37m'horaFim'[0m[37m,[0m[37m'23:59'[0m[37m,[0m[37m'percentual'[0m[37m,[0m [37m([0m[37ms[0m [37m%[0m [32m10[0m[37m)[0m[32m+1[0m[37m)[0m[37m)[0m[37m,[0m
+              [37m'TODAS'[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m
+         [94mSELECT[0m [37m$[0m[32m1[0m[37m,[0m [37m'g'[0m[37m|[0m[37m|[0m[37ms[0m[37m,[0m [37m''[0m[37m,[0m [37m([0m[94mCASE[0m [94mWHEN[0m [37ms[0m [37m%[0m [32m4[0m [37m=[0m [32m0[0m [94mTHEN[0m [37m'INATIVO'[0m [94mELSE[0m [37m'ATIVO'[0m [94mEND[0m[37m)[0m[37m:[0m[37m:[0m[37mdynamic_fare_rules_status_enum[0m[37m,[0m
+                [37m$[0m[32m3[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m
+                [95mjsonb_build_array[0m[37m([0m[95mjsonb_build_object[0m[37m([0m[37m'id'[0m[37m,[0m [95mmd5[0m[37m([0m[95mrandom[0m[37m([0m[37m)[0m[37m:[0m[37m:[0m[94mtext[0m[37m)[0m[37m,[0m [37m'horaInicio'[0m[37m,[0m[37m'00:00'[0m[37m,[0m[37m'horaFim'[0m[37m,[0m[37m'23:59'[0m[37m,[0m[37m'percentual'[0m[37m,[0m [37m([0m[37ms[0m [37m%[0m [32m5[0m[37m)[0m[32m+1[0m[37m)[0m[37m)[0m[37m,[0m
+                [37m'TODAS'[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m[37m,[0m [95mnow[0m[37m([0m[37m)[0m
+  204960 regras / 5000 tenants (gordo=5000) em 15s
+
+═══ PERFORMANCE — rotas CRUD (server-side, tenant gordo) ═══
+  GET / (list, tenant gordo)         server p50=  83 p95= 350 p99=  470  cli95=  567  {"200":60}  ✅
+  GET /:id                           server p50=  25 p95=  48 p99=   70  cli95=  136  {"200":60}  ✅
+  POST /                             server p50= 177 p95= 250 p99=  450  cli95=  377  {"201":40}  ✅
+  PATCH /:id                         server p50= 611 p95=2000 p99= 2400  cli95= 1219  {"200":40}  ❌
+  PATCH /:id/toggle-active           server p50= 275 p95= 500 p99=  900  cli95=  503  {"200":20}  ❌
+  POST /:id/duplicate                server p50=  95 p95= 233 p99=  247  cli95=  169  {"201":20}  ✅
+  DELETE /:id                        server p50= 135 p95= 238 p99=  248  cli95=  162  {"200":20}  ✅
+
+═══ ESCALABILIDADE — EXPLAIN ANALYZE ═══
+  list                     exec=4.694ms  índice=sim
+  motor_calcularAcrescimo  exec=1.433ms  índice=sim
+
+═══ ESCALA NACIONAL — PATCH/toggle concorrente em tenants distintos ═══
+       [94mSELECT[0m [37mt[0m[37m.[0m[37mid[0m[37m,[0m[37m'perf-scale'[0m[37m,[0m[37m''[0m[37m,[0m[37m'ATIVO'[0m[37m:[0m[37m:[0m[37mdynamic_fare_rules_status_enum[0m[37m,[0m[37m$[0m[32m2[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m
+              [95mjsonb_build_array[0m[37m([0m[95mjsonb_build_object[0m[37m([0m[37m'id'[0m[37m,[0m[95mmd5[0m[37m([0m[95mrandom[0m[37m([0m[37m)[0m[37m:[0m[37m:[0m[94mtext[0m[37m)[0m[37m,[0m[37m'horaInicio'[0m[37m,[0m[37m'00:00'[0m[37m,[0m[37m'horaFim'[0m[37m,[0m[37m'23:59'[0m[37m,[0m[37m'percentual'[0m[37m,[0m[32m7[0m[37m)[0m[37m)[0m[37m,[0m
+              [37m'TODAS'[0m[37m,[0m[37m'[]'[0m[37m:[0m[37m:[0m[37mjsonb[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m[37m,[0m[95mnow[0m[37m([0m[37m)[0m
+  conc= 10  server P95= 230ms  P99= 246ms  {"200":80}
+  conc= 20  server P95= 489ms  P99= 600ms  {"200":80}
+  conc= 50  server P95= 935ms  P99= 987ms  {"200":200}
+  conc=100  server P95= 952ms  P99= 990ms  {"200":400}
+
+Salvo em C:\Users\Usuario\TechDriver-Master\backend\scripts\audit\gate-dynamic-fares-enterprise\performance-escala-resultado.json
+Limpando seed...
+✅ ESCALA list: usa índice em tenant_id, SEM Seq Scan em dynamic_fare_rules
+✅ ESCALA list: Execution Time < 50ms mesmo no tenant gordo (4.694ms)
+✅ ESCALA motor_calcularAcrescimo: usa índice em tenant_id, SEM Seq Scan em dynamic_fare_rules
+✅ ESCALA motor_calcularAcrescimo: Execution Time < 50ms mesmo no tenant gordo (1.433ms)
+✅ ESCALA: list = 1 query única (sem N+1)
+✅ ESCALA: motor = 1 query + laço em memória (sem query por regra — sem N+1)
+✅ ESCALA: complexidade previsível — custo O(regras do TENANT), independente do total da rede
+✅ ESCALA NACIONAL: 5000 tenants — PATCH cross-tenant conc 10→100 sem erro 5xx (0)
+❌ ESCALA NACIONAL: P95 server-side ≤ 500ms em TODA a varredura de concorrência
+❌ ESCALA NACIONAL: degradação de P95 sub-exponencial (fator 4.14× de conc 10→100, teto 4×)
+✅ ESCALA NACIONAL: 0 deadlock durante a varredura (pg_stat_database)
+❌ ESCALA NACIONAL: mutações em tenants distintos NÃO serializam (sem lock global) — P95 estável comprova
+❌ PERFORMANCE: todas as 7 rotas P95<500ms · P99<1000ms · 0 erro 5xx · 0 timeout
+
+9/13 PASS

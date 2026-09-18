@@ -3,13 +3,13 @@ import { Trophy, TrendingDown, Rocket, Building2 } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL } from "../../../../lib/utils";
-import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, OportunidadeCard, EmptyState } from "../../components/shared";
+import { IaPageHeader, IaTopNav, SectionCard, StatTile, InsightFeedCard, OportunidadeCard, EmptyState, ErroColetaState, NaoHabilitadoState } from "../../components/shared";
 import { useComercialInsights } from "../../engine/hooks";
 import MiniBarChart from "../../../financeiro/components/MiniBarChart";
 
 const InsightsComerciais: React.FC = () => {
   const rede = useRedeVisao();
-  const { stats, analise, loading } = useComercialInsights(rede.tenantId, rede.isMaster, rede.tenants);
+  const { stats, analise, loading, erro, habilitado } = useComercialInsights(rede.tenantId, rede.isMaster, rede.tenants);
   const visaoDeRede = rede.isMaster && !rede.tenantId;
 
   const ordenadas = useMemo(() => [...stats.franquias].sort((a, b) => b.receitaMes - a.receitaMes), [stats.franquias]);
@@ -23,6 +23,8 @@ const InsightsComerciais: React.FC = () => {
       <IaPageHeader title="Insights Comerciais" subtitle="Desempenho e potencial de expansão da rede de Franquias." />
       <IaTopNav />
       <RedeVisaoBar />
+      {!loading && !habilitado && <NaoHabilitadoState dominio="a análise comercial" moduloLabel="Financeiro" />}
+      {erro && <ErroColetaState dominio="Comercial" />}
 
       {!visaoDeRede && ordenadas.length > 0 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

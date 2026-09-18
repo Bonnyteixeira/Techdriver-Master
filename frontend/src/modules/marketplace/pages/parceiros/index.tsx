@@ -145,7 +145,7 @@ const ParceirosPage: React.FC = () => {
         </div>
       </div>
 
-      <SectionCard title="Parceiros" description={`${parceiros.length} registro(s) nesta página.`} helpKey="marketplace.parceiros">
+      <SectionCard title="Parceiros" description={`${parceiros.length} registro(s) nesta página.`} helpKey="marketplace.parceiros" accent="#C084FC">
         <div className="overflow-x-auto rounded-lg border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">

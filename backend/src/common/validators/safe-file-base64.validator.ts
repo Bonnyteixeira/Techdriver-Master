@@ -105,12 +105,24 @@ async function scanForMalware(base64: string): Promise<{ valid: boolean; reason?
   return { valid: true };
 }
 
+export interface SafeFileBase64Options extends ValidationOptions {
+  // Auditoria Central de Comunicação (2026-09) — achado MÉDIO: o validador
+  // sempre lia `obj.arquivoNome`, hardcoded. Em `CreateComunicadoDto.anexoUrl`
+  // o campo de verdade se chama `anexoNome` — o bloqueio de extensão nunca
+  // rodava de fato ali (silenciosamente), só magic-bytes + antivírus (que
+  // continuam funcionando, sem depender do nome do arquivo). Parametrizável
+  // agora; default preserva o comportamento de todo chamador existente.
+  fileNameField?: string;
+}
+
 // Decorator de class-validator para uso direto em DTOs: @IsSafeFileBase64()
-// no campo `arquivoBase64` (o nome do arquivo é lido do campo `arquivoNome`
-// do mesmo objeto, mesma convenção já usada em todo o projeto). Async —
-// class-validator/NestJS ValidationPipe já dão suporte nativo a validadores
-// assíncronos (aguardados automaticamente antes da resposta).
-export function IsSafeFileBase64(validationOptions?: ValidationOptions) {
+// no campo `arquivoBase64` (o nome do arquivo é lido do campo indicado em
+// `fileNameField`, `arquivoNome` por padrão — mesma convenção já usada no
+// resto do projeto). Async — class-validator/NestJS ValidationPipe já dão
+// suporte nativo a validadores assíncronos (aguardados automaticamente antes
+// da resposta).
+export function IsSafeFileBase64(validationOptions?: SafeFileBase64Options) {
+  const fileNameField = validationOptions?.fileNameField ?? 'arquivoNome';
   return function (object: object, propertyName: string) {
     registerDecorator({
       name: 'isSafeFileBase64',
@@ -122,7 +134,7 @@ export function IsSafeFileBase64(validationOptions?: ValidationOptions) {
           if (value === undefined || value === null || value === '') return true; // campo opcional — IsOptional já cobre ausência
           if (typeof value !== 'string') return false;
           const obj = args.object as Record<string, unknown>;
-          const fileName = typeof obj.arquivoNome === 'string' ? obj.arquivoNome : undefined;
+          const fileName = typeof obj[fileNameField] === 'string' ? (obj[fileNameField] as string) : undefined;
           const sync = validateSafeFileBase64(value, fileName);
           if (!sync.valid) return false;
           const scan = await scanForMalware(value);
@@ -132,7 +144,7 @@ export function IsSafeFileBase64(validationOptions?: ValidationOptions) {
         defaultMessage(args: ValidationArguments) {
           const obj = args.object as Record<string, unknown>;
           const value = args.value;
-          const fileName = typeof obj.arquivoNome === 'string' ? obj.arquivoNome : undefined;
+          const fileName = typeof obj[fileNameField] === 'string' ? (obj[fileNameField] as string) : undefined;
           if (typeof value !== 'string') return 'Arquivo inválido';
           const sync = validateSafeFileBase64(value, fileName);
           if (!sync.valid) return sync.reason ?? 'Arquivo inválido';

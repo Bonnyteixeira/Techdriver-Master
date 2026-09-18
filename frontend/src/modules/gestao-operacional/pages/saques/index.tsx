@@ -80,8 +80,8 @@ const SaquesPage: React.FC = () => {
 
       {stats && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
-          <StatTile icon={<Clock3 size={16} />} label="Pendentes" value={fmtBRL(stats.pendentesValor)} sub={`${stats.pendentesCount} solicitação(ões)`} accent="text-amber-400" />
-          <StatTile icon={<CheckCircle2 size={16} />} label="Pagos" value={fmtBRL(stats.pagosValor)} sub={`${stats.pagosCount} pago(s)`} accent="text-emerald-400" />
+          <StatTile icon={<Clock3 size={16} />} label="Pendentes" value={fmtBRL(stats.pendentesValor)} sub={`${stats.pendentesCount} solicitação(ões)`} accent="#FBBF24" />
+          <StatTile icon={<CheckCircle2 size={16} />} label="Pagos" value={fmtBRL(stats.pagosValor)} sub={`${stats.pagosCount} pago(s)`} accent="#34D399" />
         </div>
       )}
 

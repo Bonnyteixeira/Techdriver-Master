@@ -45,12 +45,40 @@ export interface OperacionalData {
   cancelamentosPorMotivo: BarDatum[];
 }
 
+export interface DreLinha {
+  conta: string;
+  valor: number;
+  grupo?: string;
+  origem?: string;
+}
+
+/** DRE oficial da Controladoria (mesmo motor de GET /controladoria/dre) — Gate 10. */
+export interface AnalyticsDre {
+  periodo: string;
+  regime: "competencia" | "caixa";
+  escopo: "TENANT" | "REDE";
+  receitaBrutaPlataforma: number;
+  impostos: number;
+  estornos: number;
+  deducoes: number;
+  receitaLiquida: number;
+  custos: number;
+  despesas: number;
+  resultadoOperacional: number;
+  margemOperacional: number;
+  aliquotaImpostos: number;
+  linhas: DreLinha[];
+}
+
 export interface FinanceiroRealData {
+  /** Volume transacionado no período (GMV, SUM payments APROVADO) — não é a receita da plataforma. */
   receitaBruta: number;
   receitaLiquida: number;
   receitaMensal: BarDatum[];
   receitaPorFranquia: BarDatum[];
   receitaPorCidade: BarDatum[];
+  /** DRE oficial do mês corrente — calculada 100% no backend. */
+  dre: AnalyticsDre;
 }
 
 export interface CorridasRealData {

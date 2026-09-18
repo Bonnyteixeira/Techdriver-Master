@@ -197,6 +197,10 @@ export const Endpoints = {
   // listagem, nunca apaga o registro real — ver corridas.service.ts).
   CORRIDA_OCULTAR_HISTORICO: (id: string) => `/corridas/${id}/ocultar-historico`,
   CORRIDA_AVALIAR: (id: string) => `/corridas/${id}/avaliar`,
+  // Missão Enterprise Gold Final (achado M) — Regra Operacional
+  // `exigirConfirmacaoPassageiro`: sem isto, `iniciar()` (Estado 04) fica
+  // bloqueado pra sempre (ver corridas.service.ts).
+  CORRIDA_CONFIRMAR_SERVICO_PASSAGEIRO: (id: string) => `/corridas/${id}/confirmar-servico-passageiro`,
   // Dinâmica de paradas — sub-estado de EM_ANDAMENTO (ver corrida.entity.ts)
   CORRIDA_PARADA_CHEGAR: (id: string, index: number) => `/corridas/${id}/paradas/${index}/chegar`,
   CORRIDA_PARADA_CONCLUIR: (id: string, index: number) => `/corridas/${id}/paradas/${index}/concluir`,

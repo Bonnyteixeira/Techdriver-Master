@@ -5,10 +5,19 @@ import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { DynamicFaresService } from '../dynamic-fares/dynamic-fares.service';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
 
 const mockPricing = { calculateFare: jest.fn() };
-const mockDynamic = { calcularAcrescimoTotal: jest.fn() };
+const mockDynamic: any = {
+  calcularAcrescimoTotal: jest.fn(),
+  __fixo: 0,
+  calcular: jest.fn(async (p: any) => ({
+    percentual: await mockDynamic.calcularAcrescimoTotal(p.tenantId, p.at, p.categoriaId),
+    fixo: mockDynamic.__fixo ?? 0, regrasCarregadas: 0, regrasAplicadas: 0, modo: 'SOMA',
+  })),
+};
 const mockCustomRepo = { find: jest.fn() };
+const mockTenantRepo = { findOne: jest.fn() };
 
 const cat = (over: Partial<ServiceCategory> = {}): ServiceCategory =>
   ({ id: 'cat-1', baseFare: 5, pricePerKm: 2, pricePerMinute: 0.5, minimumFare: 10, ...over }) as ServiceCategory;
@@ -23,13 +32,16 @@ describe('CategoryPricingEngine (CAT-04 — motor único)', () => {
         { provide: PricingRulesService, useValue: mockPricing },
         { provide: DynamicFaresService, useValue: mockDynamic },
         { provide: getRepositoryToken(CustomService), useValue: mockCustomRepo },
+        { provide: getRepositoryToken(Tenant), useValue: mockTenantRepo },
       ],
     }).compile();
     engine = mod.get(CategoryPricingEngine);
     jest.clearAllMocks();
     mockPricing.calculateFare.mockResolvedValue(null);
     mockDynamic.calcularAcrescimoTotal.mockResolvedValue(0);
+    mockDynamic.__fixo = 0;
     mockCustomRepo.find.mockResolvedValue([]);
+    mockTenantRepo.findOne.mockResolvedValue(null);
   });
 
   it('sem PricingRule usa a categoria (base + km + min) com piso no mínimo', async () => {

@@ -1,12 +1,14 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, PawPrint, Wifi, Snowflake, BatteryCharging, Luggage, ShoppingCart, ShoppingBasket,
   MapPin, Baby, Crown, Languages, Briefcase, Bike, Accessibility, Sparkles, Gift, Building2,
-  type LucideIcon,
+  Search, ChevronLeft, ChevronRight, type LucideIcon,
 } from "lucide-react";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
-import { ServicoStatus } from "../../../services/servicos-personalizados-mock.service";
+import { CardGlow } from "../../../components/ui/card-glow";
+import { ServicoStatus, Servico, servicosPersonalizadosService } from "../../../services/servicos-personalizados-mock.service";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -83,15 +85,189 @@ export const SectionCard: React.FC<{ title?: string; description?: string; actio
   </section>
 );
 
-/* ─── Tile de estatística ───────────────────────────────────────────────── */
+/* ─── Seletor "Selecione o Serviço" — Missão Enterprise Gold Final (achado J):
+   antes, ServicoConfigShell/Distribuição Financeira buscavam TODOS os
+   serviços do tenant e renderizavam cada um como botão numa grade plana —
+   com dezenas de milhares de registros, isso trava o navegador (payload
+   gigante + milhares de nós DOM). Busca server-side real (debounced) +
+   paginação real (LIMIT/OFFSET no Postgres, GET /custom-services/search) —
+   nunca mais que `pageSize` itens no DOM de uma vez, independente do volume
+   total. Componente único compartilhado pelos dois lugares que tinham essa
+   MESMA grade duplicada (ServicoConfigShell.tsx e distribuicao-financeira/
+   index.tsx). ─────────────────────────────────────────────────────────── */
 
-export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode; accent?: string }> = ({ icon, label, value, accent = "text-[#0055FF]" }) => (
-  <div className="rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 shadow-md">
-    <div className="flex items-center gap-2 text-neutral-500">
-      <span className={accent}>{icon}</span>
-      <p className="text-[11px] uppercase leading-tight tracking-[0.1em]">{label}</p>
+const SELETOR_PAGE_SIZE = 24;
+const SELETOR_DEBOUNCE_MS = 350;
+
+export const ServicoSeletorPaginado: React.FC<{
+  tenantId?: string;
+  selectedId: string;
+  onSelect: (servico: Servico) => void;
+}> = ({ tenantId, selectedId, onSelect }) => {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const [results, setResults] = useState<Servico[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const autoSelecionouRef = useRef(false);
+
+  // Troca de busca sempre volta pra 1ª página — resultado da página 3 de uma
+  // busca anterior não faz sentido pro filtro novo.
+  useEffect(() => { setPage(0); }, [query]);
+
+  useEffect(() => {
+    let cancelado = false;
+    setLoading(true);
+    const id = setTimeout(() => {
+      servicosPersonalizadosService.search(tenantId, { q: query, limit: SELETOR_PAGE_SIZE, offset: page * SELETOR_PAGE_SIZE })
+        .then(({ data, total: t }) => {
+          if (cancelado) return;
+          setResults(data);
+          setTotal(t);
+          // Seleção padrão (1ª carga, sem busca/página ainda escolhida) — só
+          // uma vez, pra não sobrescrever a escolha do operador depois.
+          if (!autoSelecionouRef.current && !selectedId && data[0]) {
+            autoSelecionouRef.current = true;
+            onSelectRef.current(data[0]);
+          }
+        })
+        .finally(() => { if (!cancelado) setLoading(false); });
+    }, query ? SELETOR_DEBOUNCE_MS : 0);
+    return () => { cancelado = true; clearTimeout(id); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId, query, page]);
+
+  const totalPaginas = Math.max(1, Math.ceil(total / SELETOR_PAGE_SIZE));
+
+  return (
+    <SectionCard title="Selecione o Serviço" description={total > 0 ? `${total} serviço${total === 1 ? "" : "s"} cadastrado${total === 1 ? "" : "s"}` : undefined}>
+      <div className="mb-3 flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2">
+        <Search size={15} className="text-neutral-500" />
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar serviço por nome..."
+          className="w-full bg-transparent text-sm text-white placeholder:text-neutral-500 focus:outline-none"
+        />
+      </div>
+
+      {loading ? (
+        <p className="py-4 text-center text-sm text-neutral-500">Buscando...</p>
+      ) : results.length === 0 ? (
+        <p className="py-4 text-center text-sm text-neutral-500">{query ? `Nenhum serviço encontrado para "${query}".` : "Nenhum serviço cadastrado."}</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {results.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => onSelect(s)}
+                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold transition ${selectedId === s.id ? "border-[#0055FF] bg-[#0055FF]/15 text-white" : "border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-neutral-600"}`}
+              >
+                <span style={{ color: s.cor }}><ServicoIcon name={s.icone} size={16} /></span> {s.nome}
+              </button>
+            ))}
+          </div>
+
+          {totalPaginas > 1 && (
+            <div className="mt-3 flex items-center justify-between border-t border-neutral-800 pt-3 text-xs text-neutral-400">
+              <button type="button" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0} className="inline-flex items-center gap-1 rounded-md border border-neutral-700 px-2.5 py-1.5 font-semibold text-neutral-300 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-40">
+                <ChevronLeft size={14} /> Anterior
+              </button>
+              <span>Página {page + 1} de {totalPaginas}</span>
+              <button type="button" onClick={() => setPage((p) => Math.min(totalPaginas - 1, p + 1))} disabled={page >= totalPaginas - 1} className="inline-flex items-center gap-1 rounded-md border border-neutral-700 px-2.5 py-1.5 font-semibold text-neutral-300 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-40">
+                Próxima <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </SectionCard>
+  );
+};
+
+/* ─── Card de gráfico — mesmo chrome premium do CategoriaBreakdown/dashboard-
+   corporativo: fundo em gradiente, CardGlow (mesh de canto + fio no topo) e
+   sombra tingida na cor de acento. Usado para envolver os rankings do
+   Dashboard, deixando-os no mesmo padrão visual dos StatTiles. ─────────── */
+
+export const ChartCard: React.FC<{
+  title: string;
+  description?: string;
+  accent: string;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ title, description, accent, actions, children }) => (
+  <section
+    className="relative overflow-hidden rounded-xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950 p-5"
+    style={{ boxShadow: `0 16px 40px -26px ${accent}66` }}
+  >
+    <CardGlow accent={accent} />
+    <div className="relative">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-white">{title}</h2>
+          {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
+        </div>
+        {actions}
+      </div>
+      <div className="mt-4">{children}</div>
     </div>
-    <p className="mt-1 break-words text-lg font-bold leading-snug text-white">{value}</p>
+  </section>
+);
+
+/* ─── Faixa-resumo de 3 tiles acima de um ranking — mesmo padrão usado no
+   TimeSeriesPanel/CategoriaBreakdown do Dashboard Corporativo. ─────────── */
+
+export const RankingResumo: React.FC<{
+  itens: { label: string; value: React.ReactNode; sub?: React.ReactNode; color: string }[];
+}> = ({ itens }) => (
+  <div className="mb-4 grid grid-cols-3 gap-3">
+    {itens.map((c) => (
+      <div key={c.label} className="group relative min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950/60 px-3 py-2.5 transition-colors hover:border-neutral-700">
+        <span className="absolute inset-y-0 left-0 w-0.5" style={{ background: c.color }} />
+        <span className="pointer-events-none absolute -right-4 -top-5 h-12 w-12 rounded-full opacity-20 blur-2xl transition-opacity duration-300 group-hover:opacity-45" style={{ background: c.color }} />
+        <p className="relative truncate text-[10px] uppercase tracking-[0.1em] text-neutral-500">{c.label}</p>
+        <p className="relative mt-0.5 truncate text-sm font-bold text-white">{c.value}</p>
+        {c.sub && <p className="relative truncate text-[10px] text-neutral-600">{c.sub}</p>}
+      </div>
+    ))}
+  </div>
+);
+
+/* ─── Tile de estatística — acento colorido, brilho difuso no hover ─────── */
+
+export const StatTile: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  value: React.ReactNode;
+  sub?: React.ReactNode;
+  accent?: string;
+}> = ({ icon, label, value, sub, accent = "#0055FF" }) => (
+  <div className="group relative min-w-0 overflow-hidden rounded-xl border border-neutral-800 bg-gradient-to-b from-neutral-900 to-neutral-950 px-4 py-4 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-700">
+    {/* brilho difuso no canto — ganha intensidade no hover */}
+    <div
+      className="pointer-events-none absolute -right-5 -top-6 h-16 w-16 rounded-full opacity-25 blur-2xl transition-opacity duration-300 group-hover:opacity-50"
+      style={{ background: accent }}
+    />
+    {/* fio luminoso no topo */}
+    <span className="absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
+
+    <div className="relative flex items-center gap-2 text-neutral-500">
+      <span
+        className="shrink-0 transition-transform duration-200 group-hover:scale-110"
+        style={{ color: accent, filter: `drop-shadow(0 0 8px ${accent}55)` }}
+      >
+        {icon}
+      </span>
+      <p className="min-w-0 truncate text-[11px] uppercase leading-tight tracking-[0.1em]">{label}</p>
+    </div>
+    <p className="relative mt-1.5 break-words text-lg font-bold leading-snug text-white">{value}</p>
+    {sub && <p className="relative mt-0.5 truncate text-[10px] text-neutral-500">{sub}</p>}
   </div>
 );
 
@@ -162,14 +338,5 @@ export const FranquiaGuard: React.FC<{ children: React.ReactNode }> = ({ childre
 };
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+// exportarCsv agora vem de utils/csv-export.util.ts (Gate Enterprise Gold
+// Definitivo — correção da causa raiz, era duplicada em 15 módulos).

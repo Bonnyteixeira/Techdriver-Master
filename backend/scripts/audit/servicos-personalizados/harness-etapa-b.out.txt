@@ -1,0 +1,35 @@
+== login-master ==
+{"gotToken":true}
+== passageiro-seed ==
+{"status":200,"passageiroId":"bf4a64e2-3300-488d-816a-f8aa13dc0a14"}
+== achado1-create ==
+{"status":201,"id":"3f057cdd-6457-4e89-8120-33fb9477fe6b","precificacao":{"tipo":"FIXO","valor":8,"faixas":[{"ateKm":5,"valor":10}],"dinamica":{"regiao":false,"demanda":false,"horario":true,"categoria":false}}}
+== achado1-patch-parcial-valor-apenas ==
+{"status":200,"precificacaoApos":{"tipo":"FIXO","valor":99,"faixas":[{"ateKm":5,"valor":10}],"dinamica":{"regiao":false,"demanda":false,"horario":true,"categoria":false}},"valorAtualizou":true,"tipoSobreviveu":true,"faixasSobreviveram":true,"dinamicaSobreviveu":true}
+== achado1-patch-aninhado-dinamica-parcial ==
+{"status":200,"dinamicaApos":{"regiao":false,"demanda":true,"horario":true,"categoria":false},"horarioSobreviveu":true,"demandaAtualizou":true}
+== achado2-KM ==
+{"status":201,"distanciaKm":17.8,"totalServicos":35.6,"esperado":35.6,"correto":true}
+== achado2-PERCENTUAL ==
+{"status":201,"tarifaBase":50.94,"totalServicos":10.19,"esperado":10.19,"correto":true}
+== achado2-FAIXA ==
+{"status":201,"distanciaKm":17.8,"totalServicos":15,"esperado":15,"correto":true}
+== achado3-create-service ==
+{"status":201,"id":"50ac1919-eac1-4d8d-8071-9e76f81e545d","distribuicao":{"modo":"PERCENTUAL","matriz":0,"franquia":10,"motorista":90,"herdarSplitPadrao":false}}
+== achado3-create-corrida ==
+{"status":201,"id":"2d3346f9-e028-4f87-b6bc-a7b3beb392a5"}
+== achado3-aceitar ==
+{"status":200,"statusCorrida":"MOTORISTA_ACEITO"}
+== achado3-status-a-caminho ==
+{"status":200,"statusCorrida":"MOTORISTA_A_CAMINHO"}
+== achado3-status-chegou ==
+{"status":200,"statusCorrida":"MOTORISTA_CHEGOU"}
+== achado3-iniciar ==
+{"status":200,"statusCorrida":"EM_ANDAMENTO"}
+== achado3-finalizar ==
+{"status":200,"valorTotal":50.5,"tarifaBase":30.5,"valorMotorista":42.4,"comissaoPlataforma":8.1}
+== achado3-expectativa-calculada ==
+{"tarifaBaseEsperada":22.5,"valorServicoEsperado":20,"comissaoRideEsperada":4.5,"valorMotoristaRideEsperado":18,"valorMotoristaServicoEsperado":18,"valorFranquiaServicoEsperado":2,"valorMotoristaTotalEsperado":36,"comissaoTotalEsperada":6.5}
+===JSON_OUT_START===
+{"startedAt":"2026-09-15T16:34:21.044Z","steps":[{"label":"login-master","at":"2026-09-15T16:34:21.509Z","data":{"gotToken":true}},{"label":"passageiro-seed","at":"2026-09-15T16:34:21.535Z","data":{"status":200,"passageiroId":"bf4a64e2-3300-488d-816a-f8aa13dc0a14"}},{"label":"achado1-create","at":"2026-09-15T16:34:21.611Z","data":{"status":201,"id":"3f057cdd-6457-4e89-8120-33fb9477fe6b","precificacao":{"tipo":"FIXO","valor":8,"faixas":[{"ateKm":5,"valor":10}],"dinamica":{"regiao":false,"demanda":false,"horario":true,"categoria":false}}}},{"label":"achado1-patch-parcial-valor-apenas","at":"2026-09-15T16:34:21.696Z","data":{"status":200,"precificacaoApos":{"tipo":"FIXO","valor":99,"faixas":[{"ateKm":5,"valor":10}],"dinamica":{"regiao":false,"demanda":false,"horario":true,"categoria":false}},"valorAtualizou":true,"tipoSobreviveu":true,"faixasSobreviveram":true,"dinamicaSobreviveu":true}},{"label":"achado1-patch-aninhado-dinamica-parcial","at":"2026-09-15T16:34:21.799Z","data":{"status":200,"dinamicaApos":{"regiao":false,"demanda":true,"horario":true,"categoria":false},"horarioSobreviveu":true,"demandaAtualizou":true}},{"label":"achado2-KM","at":"2026-09-15T16:34:21.917Z","data":{"status":201,"distanciaKm":17.8,"totalServicos":35.6,"esperado":35.6,"correto":true}},{"label":"achado2-PERCENTUAL","at":"2026-09-15T16:34:22.022Z","data":{"status":201,"tarifaBase":50.94,"totalServicos":10.19,"esperado":10.19,"correto":true}},{"label":"achado2-FAIXA","at":"2026-09-15T16:34:22.135Z","data":{"status":201,"distanciaKm":17.8,"totalServicos":15,"esperado":15,"correto":true}},{"label":"achado3-create-service","at":"2026-09-15T16:34:22.288Z","data":{"status":201,"id":"50ac1919-eac1-4d8d-8071-9e76f81e545d","distribuicao":{"modo":"PERCENTUAL","matriz":0,"franquia":10,"motorista":90,"herdarSplitPadrao":false}}},{"label":"achado3-create-corrida","at":"2026-09-15T16:34:22.544Z","data":{"status":201,"id":"2d3346f9-e028-4f87-b6bc-a7b3beb392a5"}},{"label":"achado3-aceitar","at":"2026-09-15T16:34:22.666Z","data":{"status":200,"statusCorrida":"MOTORISTA_ACEITO"}},{"label":"achado3-status-a-caminho","at":"2026-09-15T16:34:22.798Z","data":{"status":200,"statusCorrida":"MOTORISTA_A_CAMINHO"}},{"label":"achado3-status-chegou","at":"2026-09-15T16:34:22.887Z","data":{"status":200,"statusCorrida":"MOTORISTA_CHEGOU"}},{"label":"achado3-iniciar","at":"2026-09-15T16:34:23.011Z","data":{"status":200,"statusCorrida":"EM_ANDAMENTO"}},{"label":"achado3-finalizar","at":"2026-09-15T16:34:23.759Z","data":{"status":200,"valorTotal":50.5,"tarifaBase":30.5,"valorMotorista":42.4,"comissaoPlataforma":8.1}},{"label":"achado3-expectativa-calculada","at":"2026-09-15T16:34:23.759Z","data":{"tarifaBaseEsperada":22.5,"valorServicoEsperado":20,"comissaoRideEsperada":4.5,"valorMotoristaRideEsperado":18,"valorMotoristaServicoEsperado":18,"valorFranquiaServicoEsperado":2,"valorMotoristaTotalEsperado":36,"comissaoTotalEsperada":6.5}}]}
+===JSON_OUT_END===

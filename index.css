@@ -49,3 +49,39 @@
 
 /* ── Seleção ── */
 ::selection { background: rgba(0, 149, 255, 0.35); color: #e0f4ff; }
+
+/* ============================================
+   INPUTS — EFEITO GLOBAL (todos os módulos)
+   Foco com anel azul + transição suave em todo
+   input de texto, select e textarea da aplicação.
+   Não afeta checkbox / radio / range / color / file,
+   nem botões. Componentes compartilhados (ui/input,
+   ui/select) trazem classes utilitárias próprias e
+   continuam prevalecendo sobre estas regras de base.
+   ============================================ */
+@layer base {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='button']):not([type='submit']):not([type='reset']),
+  select,
+  textarea {
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  }
+
+  /* Hover — dica sutil de interatividade antes mesmo do foco */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='button']):not([type='submit']):not([type='reset']):hover:not(:focus-visible):not(:disabled),
+  select:hover:not(:focus-visible):not(:disabled),
+  textarea:hover:not(:focus-visible):not(:disabled) {
+    border-color: hsl(var(--ring) / 0.45);
+  }
+
+  /* Foco — anel nítido + brilho externo difuso na cor primária */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='button']):not([type='submit']):not([type='reset']):focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+    border-color: hsl(var(--ring));
+    box-shadow:
+      0 0 0 1px hsl(var(--ring)),
+      0 0 0 4px hsl(var(--ring) / 0.18),
+      0 0 16px hsl(var(--ring) / 0.28);
+  }
+}

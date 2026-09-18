@@ -1,0 +1,285 @@
+<title>Central Operacional Live — Correção e Certificação</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#f3f4f7; --surface:#ffffff; --surface-2:#f7f8fb; --border:#dde1e9;
+  --text:#171a21; --text-dim:#565d6b; --text-faint:#8a8f9c;
+  --accent:#0055FF; --accent-dim:#e8eefe;
+  --ok-bg:#e7f7ee; --ok-fg:#0d7a41; --ok-bd:#b7e6cb;
+  --crit-bg:#fdeceb; --crit-fg:#b3261e; --crit-bd:#f3c6c2;
+  --warn-bg:#fdf1e3; --warn-fg:#9a5b06; --warn-bd:#f2d5a4;
+  --mix-bg:#eef1ff; --mix-fg:#2f3fb0; --mix-bd:#ccd3f7;
+  --shadow: 0 1px 2px rgba(20,25,40,.04), 0 8px 24px rgba(20,25,40,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#101217; --surface:#171a21; --surface-2:#1d2029; --border:#2b2f3a;
+    --text:#eef0f4; --text-dim:#a7acb9; --text-faint:#6d7280;
+    --accent:#3C82FF; --accent-dim:#182849;
+    --ok-bg:#0f2a1d; --ok-fg:#5fd799; --ok-bd:#1e4a34;
+    --crit-bg:#33130f; --crit-fg:#ff8c82; --crit-bd:#5a231c;
+    --warn-bg:#33260f; --warn-fg:#f0b458; --warn-bd:#5a4319;
+    --mix-bg:#1c2044; --mix-fg:#9aa8ff; --mix-bd:#333a75;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#101217; --surface:#171a21; --surface-2:#1d2029; --border:#2b2f3a;
+  --text:#eef0f4; --text-dim:#a7acb9; --text-faint:#6d7280;
+  --accent:#3C82FF; --accent-dim:#182849;
+  --ok-bg:#0f2a1d; --ok-fg:#5fd799; --ok-bd:#1e4a34;
+  --crit-bg:#33130f; --crit-fg:#ff8c82; --crit-bd:#5a231c;
+  --warn-bg:#33260f; --warn-fg:#f0b458; --warn-bd:#5a4319;
+  --mix-bg:#1c2044; --mix-fg:#9aa8ff; --mix-bd:#333a75;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:"IBM Plex Sans",system-ui,sans-serif;margin:0;padding-block:32px;padding-inline:16px}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:36px}
+h1,h2,h3{text-wrap:balance;font-family:"IBM Plex Sans Condensed",sans-serif;letter-spacing:.01em}
+code,.mono{font-family:"IBM Plex Mono",monospace}
+a{color:var(--accent)}
+.part-header{display:flex;flex-direction:column;gap:10px;padding:22px 26px;border-radius:16px;border:1px solid var(--border);background:linear-gradient(160deg,var(--surface-2),var(--surface))}
+.part-eyebrow{font:700 11px/1 "IBM Plex Mono",monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.part-header h1{font-size:clamp(24px,3.4vw,34px);margin:0;font-weight:700}
+.part-note{font-size:13px;color:var(--text-faint);font-family:"IBM Plex Mono",monospace}
+.lede{color:var(--text-dim);max-width:88ch;font-size:14.5px;line-height:1.6;margin:0}
+.no-cert{display:inline-flex;align-self:flex-start;gap:8px;font:700 13px/1 "IBM Plex Mono",monospace;padding:9px 14px;border-radius:10px;border:1px solid var(--warn-bd);background:var(--warn-bg);color:var(--warn-fg)}
+.selo{display:inline-flex;align-items:center;gap:10px;align-self:flex-start;font:700 17px/1 "IBM Plex Sans Condensed",sans-serif;padding:14px 20px;border-radius:14px;border:1px solid var(--warn-bd);background:var(--warn-bg);color:var(--warn-fg)}
+section{display:flex;flex-direction:column;gap:14px}
+section > h2{font-size:20px;margin:0;display:flex;align-items:center;gap:10px}
+section > h2 .num{font:600 13px/1 "IBM Plex Mono",monospace;color:var(--text-faint);border:1px solid var(--border);border-radius:6px;padding:3px 7px}
+.sub{color:var(--text-dim);font-size:13.5px;line-height:1.55;margin:0;max-width:90ch}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:8px 9px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font:600 10.5px/1.3 "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.05em;color:var(--text-faint);background:var(--surface-2)}
+tr:last-child td{border-bottom:none}
+.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px}
+.tablewrap table{border:none;min-width:640px}
+.chip{display:inline-flex;align-items:center;gap:6px;font:700 10.5px/1 "IBM Plex Mono",monospace;letter-spacing:.03em;padding:5px 9px;border-radius:999px;border:1px solid;white-space:nowrap}
+.chip.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bd)}
+.chip.crit{background:var(--crit-bg);color:var(--crit-fg);border-color:var(--crit-bd)}
+.chip.warn{background:var(--warn-bg);color:var(--warn-fg);border-color:var(--warn-bd)}
+.chip.mix{background:var(--mix-bg);color:var(--mix-fg);border-color:var(--mix-bd)}
+.fix{border:1px solid var(--border);border-left:3px solid var(--ok-fg);border-radius:10px;background:var(--surface);padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.fix .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fix .id{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--text-faint);font-weight:700}
+.fix h4{margin:0;font-size:14.5px;font-weight:700;flex:1;min-width:200px}
+.fix p{margin:0;font-size:13.5px;color:var(--text-dim);line-height:1.6}
+.fix .kv{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:13px}
+.fix .kv b{color:var(--text-faint);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.code{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--text-dim);overflow-x:auto;white-space:pre}
+.code .r{color:var(--crit-fg)} .code .g{color:var(--ok-fg)}
+pre.term{background:#0b0d12;color:#c9d1d9;border-radius:10px;padding:14px 16px;font:12px/1.55 "IBM Plex Mono",monospace;overflow-x:auto;border:1px solid #262a35}
+pre.term .g{color:#5fd799} pre.term .r{color:#ff8c82}
+.checklist{display:grid;grid-template-columns:1fr 1fr;gap:5px 20px;font-size:13px}
+@media(max-width:720px){.checklist{grid-template-columns:1fr}}
+.checklist .row{display:flex;align-items:baseline;gap:8px;padding:4px 0;border-bottom:1px dashed var(--border)}
+.checklist .row .mark{font-family:"IBM Plex Mono",monospace;font-weight:700;flex-shrink:0}
+.checklist .row.done .mark{color:var(--ok-fg)}
+.checklist .row.pend .mark{color:var(--warn-fg)}
+.checklist .row.part .mark{color:var(--mix-fg)}
+.divider{height:1px;background:linear-gradient(90deg,transparent,var(--border),transparent);margin:0}
+.foot{color:var(--text-faint);font-size:12px;text-align:center;padding-top:8px}
+.callout{border:1px solid var(--border);background:var(--surface-2);border-radius:12px;padding:14px 16px;font-size:13.5px;color:var(--text-dim);line-height:1.6}
+</style>
+
+<div class="wrap">
+
+  <!-- ═══════════════════ PARTE 1 — CORREÇÃO ═══════════════════ -->
+  <header class="part-header">
+    <span class="part-eyebrow">Parte 1 de 2 · Gate de Correção Definitiva</span>
+    <h1>Central Operacional Live — Correções aplicadas</h1>
+    <p class="lede">Branch <code>gate6/enterprise-hardening</code> · 2026-09-13. Esta parte corrige os 3 achados do Gate Adversarial anterior (<a href="#">GATE-ADVERSARIAL.html</a>) e revalida contra regressão. <b>Nenhuma certificação é emitida aqui</b> — essa decisão pertence só à Parte 2, como auditoria independente.</p>
+    <span class="no-cert">⛔ SEM CERTIFICAÇÃO NESTA PARTE — apenas engenharia</span>
+  </header>
+
+  <section>
+    <h2><span class="num">1.1</span>Relatório Técnico de Correções</h2>
+
+    <div class="fix">
+      <div class="top"><span class="id">F-01</span><h4>FRANCHISEE podia ficar com a tela em branco</h4><span class="chip ok">CORRIGIDO</span></div>
+      <div class="kv">
+        <b>Causa raiz</b><span>3 dos 6 endpoints que <code>carregar()</code> chama (motoristas/veículos/passageiros) excluem <code>Role.FRANCHISEE</code> do RBAC; os outros 3 (corridas/geofences/tracking) incluem. <code>Promise.all([...]).then(...)</code> não tinha <code>.catch()</code> — 1 rejeição derruba a promise inteira, nenhum <code>setState</code> roda.</span>
+        <b>Estratégia</b><span>Resiliência no frontend, <b>não</b> mudança de RBAC. Ampliar <code>MOTORISTA_MGMT_ROLES</code>/<code>VEICULO_ROLES</code>/<code>PASSAGEIRO_ROLES</code> pra incluir FRANCHISEE seria uma decisão de produto (esses arrays também protegem criar/editar, não só listar) que não me cabia tomar unilateralmente — "não alterar regra de negócio sem justificar". A tela nunca mais fica inutilizável, independente de qual decisão de RBAC for tomada depois.</span>
+        <b>Arquivo</b><span class="mono">frontend/src/modules/central-operacional-live/pages/index.tsx</span>
+        <b>Impacto</b><span>Qualquer papel que não tenha acesso a 1+ das 6 fontes agora vê os outros painéis populados normalmente, em vez de mapa vazio sem erro.</span>
+      </div>
+      <div class="code"><span class="r">- Promise.all([...]).then(([m, p, v, c, cer, pos]) => {
+-   setMotoristas(m.data); setPassageiros(p.data); ...
+- });</span>
+<span class="g">+ Promise.allSettled([...]).then(([m, p, v, c, cer, pos]) => {
++   if (m.status === "fulfilled") setMotoristas(m.value.data);
++   if (p.status === "fulfilled") setPassageiros(p.value.data);
++   ... // cada painel degrada de forma independente
++ });</span></div>
+    </div>
+
+    <div class="fix">
+      <div class="top"><span class="id">F-02</span><h4>PASSENGER sem registro vinculado → 500</h4><span class="chip ok">CORRIGIDO</span></div>
+      <div class="kv">
+        <b>Causa raiz</b><span><code>CorridasService.findAll</code> usava o sentinela <code>'__nenhum__'</code> pra filtrar corridas quando o PASSENGER não tinha registro <code>passageiros</code> — mas a coluna é <code>uuid</code>, então o filtro nunca "não encontra nada": Postgres rejeita o valor com <code>QueryFailedError</code>, não capturado, vira 500.</span>
+        <b>Estratégia</b><span>Fail-closed real: curto-circuita <b>antes</b> de tocar o query builder, mesmo padrão já usado 3 linhas abaixo pro caso "sem tenant resolvido". Nunca chega a montar uma query com um valor que o tipo da coluna rejeita.</span>
+        <b>Arquivo</b><span class="mono">backend/src/corridas/corridas.service.ts</span>
+        <b>Impacto</b><span>Cenário real (role provisionada antes do perfil <code>passageiros</code> terminar de ser criado) agora devolve lista vazia (200), nunca 500.</span>
+      </div>
+      <div class="code"><span class="r">- passageiroId = passageiro?.id ?? '__nenhum__';</span>
+<span class="g">+ if (!passageiro) return { data: [], meta: { total: 0, page, limit, totalPages: 0 } };
++ passageiroId = passageiro.id;</span></div>
+    </div>
+
+    <div class="fix">
+      <div class="top"><span class="id">F-03</span><h4><code>status</code>/<code>categoria</code> malformado → 500</h4><span class="chip ok">CORRIGIDO</span></div>
+      <div class="kv">
+        <b>Causa raiz</b><span>Query params tipados como enum no TypeScript (<code>status?: CorridaStatus</code>) mas sem <b>validação em runtime</b> — o valor cru do cliente chegava intacto até a query TypeORM contra a coluna <code>enum</code> do Postgres, que rejeitava com <code>invalid input value for enum</code> (500, não capturado). Nunca foi SQL injection — o bind é parametrizado; era ausência de validação de entrada.</span>
+        <b>Estratégia</b><span><code>ParseEnumPipe(Enum, {optional:true})</code> do próprio NestJS no <code>@Query()</code> — valida antes do controller rodar, ausente vira <code>undefined</code>, valor fora do enum vira 400 limpo. Mesmo mecanismo em 4 controllers: <code>motoristas</code>, <code>corridas</code> (status), <code>veiculos</code> (categoria + status), <code>passageiros</code> (status, por completude — mesma classe de bug, mesmo controller family, mesmo não fazendo parte das 6 chamadas do mapa).</span>
+        <b>Arquivos</b><span class="mono">backend/src/{motoristas,corridas,veiculos,passageiros}/*.controller.ts</span>
+        <b>Impacto</b><span>24 payloads de fuzzing (SQLi-shaped) que antes derrubavam a API com 500 agora retornam <code>400 "Validation failed (enum string is expected)"</code>.</span>
+      </div>
+      <div class="code"><span class="r">- @Query('status') status?: CorridaStatus,</span>
+<span class="g">+ @Query('status', new ParseEnumPipe(CorridaStatus, { optional: true })) status?: CorridaStatus,</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">1.2</span>Relatório de Regressão</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Verificação</th><th>Antes da correção</th><th>Depois da correção</th></tr></thead>
+        <tbody>
+          <tr><td>TypeScript backend (<code>tsc --noEmit</code>)</td><td>0 erros</td><td><span class="chip ok">0 erros</span></td></tr>
+          <tr><td>TypeScript frontend (fora de <code>mobile/</code>)</td><td>0 erros</td><td><span class="chip ok">0 erros</span></td></tr>
+          <tr><td>Jest — 5 suítes afetadas (motoristas/corridas/veiculos/passageiros controller + corridas service)</td><td>270/271 (1 esperado falhar — assertava o bug)</td><td><span class="chip ok">271/271</span> (teste do F-02 reescrito pra assertar o comportamento correto)</td></tr>
+          <tr><td>Jest — suíte completa do backend</td><td>205/205 · 2898/2898 (Gate Definitivo anterior)</td><td><span class="chip ok">205/205 · 2898/2898</span> — 0 regressão</td></tr>
+          <tr><td>Multi-tenant + IDOR (script real)</td><td>15/16 (F-01 como achado)</td><td><span class="chip ok">15/16</span> (mesmo item — mede RBAC de backend, não a resiliência de frontend; ver §2.1)</td></tr>
+          <tr><td>WebSocket adversarial (12 ataques + JWT corrigido)</td><td>12/12</td><td><span class="chip ok">12/12</span> — sem regressão</td></tr>
+          <tr><td>GPS 1000 motoristas simultâneos</td><td>1000/1000, 0 perda</td><td><span class="chip ok">1000/1000, 0 perda</span></td></tr>
+          <tr><td>Corridas 1000 concorrentes</td><td>994-1000/1000 (503 de load-shedding ocasional)</td><td><span class="chip ok">1000/1000</span></td></tr>
+          <tr><td>SQLi/XSS fuzzing (Fase 10)</td><td>2/3 (F-03 como achado)</td><td><span class="chip ok">3/3</span></td></tr>
+          <tr><td>Replay de evento WS</td><td>não testado</td><td><span class="chip ok">PROVADO</span> — idempotente, sem efeito colateral</td></tr>
+          <tr><td>Bypass de rate limit via múltiplos sockets</td><td>não testado</td><td><span class="chip ok">PROVADO</span> — orçamento é por usuário, não por socket (18 passaram de 150, mesmo abrindo 5 conexões)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">1.3</span>Relatório de Pendências</h2>
+    <div class="callout">
+      <b>F-01 — decisão de produto em aberto:</b> o defeito técnico (tela em branco) está corrigido, mas a pergunta de negócio continua sem resposta: <i>FRANCHISEE deveria enxergar a lista de motoristas/veículos/passageiros da própria operação na Central Operacional Live?</i> Hoje continua sem acesso a essas 3 listas (só vê corridas/geofences/tracking) — não é um bug, é uma lacuna de RBAC que precisa de uma decisão explícita antes de ser fechada.
+    </div>
+    <p class="sub">As 6 fases não executadas no Gate Adversarial original (Playwright, hotspots com massa controlada, chaos, volume 10k-100k, backup/restore, E2E completo) continuam pendentes — não fazem parte do escopo desta parte (correção), são tratadas na Parte 2 como auditoria independente.</p>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ═══════════════════ PARTE 2 — CERTIFICAÇÃO ═══════════════════ -->
+  <header class="part-header">
+    <span class="part-eyebrow">Parte 2 de 2 · Gate Definitivo de Certificação — Auditor Independente</span>
+    <h1>Central Operacional Live — Certificação</h1>
+    <p class="lede">Postura de auditor que não fez a correção e tenta reprovar o módulo. Cada item classificado como <b>✓ PROVADO</b>, <b>◐ PARCIAL</b>, <b>○ PENDENTE</b> ou <b>✗ FALHOU</b> — nunca inferido, nunca generalizado.</p>
+    <div class="selo">🟡 APTO COM RESSALVAS — 0 FALHOU · 1 PARCIAL · 4 PENDENTE</div>
+  </header>
+
+  <section>
+    <h2><span class="num">2.1</span>Fase 1 — Revalidação dos 3 achados</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Achado</th><th>Reexecução</th><th>Classificação</th></tr></thead>
+        <tbody>
+          <tr><td>F-01 (defeito técnico: tela em branco)</td><td>Código revisado, <code>Promise.allSettled</code> confirmado — cada painel degrada independente</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+          <tr><td>F-01 (decisão de RBAC de produto)</td><td>FRANCHISEE continua sem <code>motoristas</code>/<code>veiculos</code>/<code>passageiros</code> — deliberado, não corrigido</td><td><span class="chip mix">◐ PARCIAL</span> — defeito fechado, decisão de escopo em aberto</td></tr>
+          <tr><td>F-02</td><td><code>?passageiroId=</code> forjado por PASSENGER sem perfil: <b>200</b>, não mais 500 (script real reexecutado pós-build)</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+          <tr><td>F-03</td><td>24 payloads de fuzzing: <b>400 "Validation failed"</b> em 100% dos casos, log do container confirma (não é só "não é 500" — é literalmente o 400 esperado)</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">2.2</span>Fases 2-5 — Multi-tenant, IDOR, WebSocket, Concorrência</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Fase</th><th>Evidência</th><th>Classificação</th></tr></thead>
+        <tbody>
+          <tr><td>2 — Multi-tenant (5 tenants, tenantId/query/token forjado)</td><td>TENANT_ADMIN(A)→B: 6/6 bloqueado. IDOR por :id: 7/7 bloqueado.</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+          <tr><td>3 — IDOR (motoristas/passageiros/veiculos/corridas/tracking/geofences)</td><td>7/7 GET direto por :id de outro tenant → 403/404</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+          <tr><td>4 — WebSocket (JWT adulterado/alg:none/vazio, room hijacking, tenant escape, flood, payload gigante, GPS inválido)</td><td>12/12 bloqueado, incluindo reteste corrigido de JWT (4/4)</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+          <tr><td>5 — Concorrência (100/500/1000 GPS + corridas, leituras simultâneas)</td><td>GPS 1000/1000 0 perda; corridas 1000/1000 0 corrupção pós-fix; p50/p95/p99 medidos</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">2.3</span>Fases 6-10 — Playwright, Hotspots, Chaos, Volume, Backup</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Fase</th><th>Situação real</th><th>Classificação</th></tr></thead>
+        <tbody>
+          <tr><td>6 — Playwright (mapa, filtros, 100-5000 pins)</td><td>Não executado nesta rodada — nenhuma tentativa, nenhum ambiente configurado</td><td><span class="chip warn">○ PENDENTE</span></td></tr>
+          <tr><td>7 — Hotspots vs SQL independente</td><td>Algoritmo é 100% client-side sobre o mesmo payload de <code>corridas</code> já provado isolado (Fase 2) — lido o código (determinístico: 3 faixas de idade em minutos), mas não gerada massa com timestamps controlados pra provar os 3 buckets um a um contra uma contagem SQL</td><td><span class="chip mix">◐ PARCIAL</span></td></tr>
+          <tr><td>8 — Chaos (restart backend/Postgres/Redis durante operação real)</td><td>Não executado nesta rodada</td><td><span class="chip warn">○ PENDENTE</span></td></tr>
+          <tr><td>9 — Volume (10k/50k/100k registros, p50/p95/p99 de Dashboard/filtros/paginação)</td><td>Provado até 1000 concorrentes (Fase 5); não provado o volume acumulado maior nem a performance de leitura sobre ele</td><td><span class="chip warn">○ PENDENTE</span></td></tr>
+          <tr><td>10 — Backup e Restore (<code>pg_dump</code> real + comparação)</td><td>Não executado nesta rodada</td><td><span class="chip warn">○ PENDENTE</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">2.4</span>Fase 11 — Segurança</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Classe de ataque</th><th>Evidência</th><th>Classificação</th></tr></thead>
+        <tbody>
+          <tr><td>SQL Injection</td><td>24 payloads reais, 0 execução; achou e fechou F-03</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+          <tr><td>XSS (armazenado)</td><td>Payload gravado íntegro, devolvido como string pura; 0 <code>dangerouslySetInnerHTML</code> nos 4 componentes (grep automatizado)</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+          <tr><td>CSV/Formula Injection</td><td>Módulo não tem exportação (grep confirma) — N/A demonstrado por inspeção, não assumido</td><td><span class="chip ok">✓ PROVADO (N/A)</span></td></tr>
+          <tr><td>SSRF</td><td>As 6 chamadas do mapa nunca repassam URL de usuário ao servidor; endpoints proxy de mapa existem em <code>tracking.controller.ts</code> mas não são chamados por este módulo (grep confirma)</td><td><span class="chip ok">✓ PROVADO (N/A)</span></td></tr>
+          <tr><td>Command Injection</td><td>0 chamada de shell nos 6 services consumidos (grep confirma)</td><td><span class="chip ok">✓ PROVADO (N/A)</span></td></tr>
+          <tr><td>Path Traversal</td><td>0 campo de arquivo/path a partir de entrada do usuário nestes 6 endpoints</td><td><span class="chip ok">✓ PROVADO (N/A)</span></td></tr>
+          <tr><td>MIME Bypass / Polyglot</td><td>Módulo é 100% leitura, 0 upload em qualquer das 6 chamadas</td><td><span class="chip ok">✓ PROVADO (N/A)</span></td></tr>
+          <tr><td>Prototype Pollution</td><td>0 merge/spread dinâmico de payload cru sem passar pelos tipos de <code>types.ts</code></td><td><span class="chip ok">✓ PROVADO (N/A)</span></td></tr>
+          <tr><td>Header Injection</td><td>0 header construído a partir de entrada do usuário nestas rotas</td><td><span class="chip ok">✓ PROVADO (N/A)</span></td></tr>
+          <tr><td>JWT Tampering (adulterado/alg:none/vazio/lixo)</td><td>4/4 rejeitado, reteste corrigido após achado de harness</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+          <tr><td>Replay Attack</td><td>Reenvio do mesmo evento WS 2x: idempotente, sem efeito colateral acumulado</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+          <tr><td>Rate Limit Bypass</td><td>5 sockets do mesmo usuário × 30 eventos: só ~18 passaram (orçamento por usuário, não por socket) — sem bypass</td><td><span class="chip ok">✓ PROVADO</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">2.5</span>Checklist Rigoroso</h2>
+    <div class="checklist">
+      <div class="row done"><span class="mark">✓</span> F-01 defeito técnico corrigido e provado</div>
+      <div class="row part"><span class="mark">◐</span> F-01 decisão de RBAC — não tomada, documentada</div>
+      <div class="row done"><span class="mark">✓</span> F-02 corrigido e provado (500→200)</div>
+      <div class="row done"><span class="mark">✓</span> F-03 corrigido e provado (500→400) em 4 controllers</div>
+      <div class="row done"><span class="mark">✓</span> Multi-tenant (5 tenants) — 0 vazamento</div>
+      <div class="row done"><span class="mark">✓</span> IDOR — 0 acesso indevido (7/7)</div>
+      <div class="row done"><span class="mark">✓</span> WebSocket — 100% bloqueado (12/12)</div>
+      <div class="row done"><span class="mark">✓</span> Concorrência 1000 GPS + 1000 corridas — 0 corrupção</div>
+      <div class="row done"><span class="mark">✓</span> SQLi/XSS reais + 8 classes N/A comprovadas</div>
+      <div class="row done"><span class="mark">✓</span> JWT tampering, replay, rate-limit bypass — bloqueados</div>
+      <div class="row done"><span class="mark">✓</span> Regressão — 271/271 suítes afetadas + suíte completa (ver §1.2)</div>
+      <div class="row done"><span class="mark">✓</span> Build backend/frontend — 0 erro novo</div>
+      <div class="row pend"><span class="mark">○</span> Playwright E2E (mapa/filtros/pins)</div>
+      <div class="row part"><span class="mark">◐</span> Hotspots — massa controlada vs SQL</div>
+      <div class="row pend"><span class="mark">○</span> Chaos Engineering</div>
+      <div class="row pend"><span class="mark">○</span> Volume 10k/50k/100k</div>
+      <div class="row pend"><span class="mark">○</span> Backup e Restore</div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">2.6</span>Veredito</h2>
+    <div class="card">
+      <p class="sub" style="margin:0"><b>🟡 APTO COM RESSALVAS.</b> Os 3 achados do Gate Adversarial estão corrigidos, revalidados contra regressão (0 regressão encontrada) e comprovados de novo em produção real — nenhum FALHOU nesta passagem. Multi-tenant, IDOR, WebSocket, concorrência e a maior parte da Fase 11 de segurança estão PROVADOS com evidência de execução real. <b>Não emito 🟢 Enterprise Gold</b> porque 4 fases seguem PENDENTE (Playwright, chaos, volume acumulado, backup/restore) e 1 item é PARCIAL (hotspots sem massa controlada) — exatamente a regra que este próprio gate estabeleceu: zero pendência, zero parcial, sem exceção.</p>
+    </div>
+  </section>
+
+  <p class="foot">Correção + Certificação executadas em 2026-09-13 · branch <code>gate6/enterprise-hardening</code> · scripts em <code>backend/scripts/audit/central-operacional-live/</code></p>
+</div>

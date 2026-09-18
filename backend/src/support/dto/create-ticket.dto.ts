@@ -21,11 +21,6 @@ export class CreateTicketDto {
   @IsEnum(TicketPriority)
   priority?: TicketPriority;
 
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsString()
-  tenantId?: string;
-
   @ApiProperty({ enum: TicketTipo, default: TicketTipo.CHAMADO, required: false })
   @IsOptional()
   @IsEnum(TicketTipo)

@@ -30,9 +30,9 @@ const AssinaturasPage: React.FC = () => {
       <RedeVisaoBar />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile icon={<RefreshCw size={16} />} label="Assinaturas Ativas" value={ativas} accent="text-emerald-400" />
-        <StatTile icon={<XCircle size={16} />} label="Inadimplentes" value={inadimplentes} accent="text-red-400" />
-        <StatTile icon={<RefreshCw size={16} />} label="Receita Recorrente Ativa" value={fmtBRL(receitaAtiva)} accent="text-[#0055FF]" />
+        <StatTile icon={<RefreshCw size={16} />} label="Assinaturas Ativas" value={ativas} accent="#34D399" />
+        <StatTile icon={<XCircle size={16} />} label="Inadimplentes" value={inadimplentes} accent="#F87171" />
+        <StatTile icon={<RefreshCw size={16} />} label="Receita Recorrente Ativa" value={fmtBRL(receitaAtiva)} accent="#0055FF" />
       </div>
 
       <SectionCard title="Assinaturas">

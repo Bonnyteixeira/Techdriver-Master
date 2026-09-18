@@ -10,6 +10,7 @@
 // diretamente do módulo Recursos Humanos — é a mesma estrutura de módulos do
 // sistema, não faz sentido duplicar.
 import api from "./api";
+import { settingsService } from "./settings.service";
 import { PermissoesState, permissoesVazias } from "./recursos-humanos-mock.service";
 
 /* ─── Escritórios Contábeis ──────────────────────────────────────────────── */
@@ -119,6 +120,59 @@ export const escritoriosContabeisService = {
   async reenviarCredenciais(id: string, _autor = "Sistema"): Promise<EscritorioContabil | null> {
     const { data } = await api.post(`/accounting/escritorios/${id}/reenviar-credenciais`);
     return normalizarEscritorio(data.data);
+  },
+};
+
+/* ─── GATE 7.2/7.3 · Convites e Solicitações (lado da FRANQUIA) ──────────── */
+
+export interface ConviteContabil {
+  id: string;
+  cnpjNormalizado: string;
+  emailConvidado: string;
+  razaoSocialSugerida: string | null;
+  status: "PENDENTE" | "ACEITO" | "RECUSADO" | "EXPIRADO" | "CANCELADO";
+  expiraEm: string;
+  aceitoEm: string | null;
+  criadoEm: string;
+}
+
+export const convitesContabeisService = {
+  async list(tenantId?: string): Promise<ConviteContabil[]> {
+    const { data } = await api.get("/accounting/convites", tenantId ? { params: { tenantId } } : undefined);
+    return (data.data ?? []) as ConviteContabil[];
+  },
+  async criar(
+    body: { cnpj: string; emailConvidado: string; razaoSocial?: string; permissoes?: Record<string, Record<string, boolean>>; validadeDias?: number },
+    tenantId?: string,
+  ): Promise<{ token: string } & ConviteContabil> {
+    const { data } = await api.post("/accounting/convites", body, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
+  },
+  async cancelar(id: string, tenantId?: string): Promise<void> {
+    await api.delete(`/accounting/convites/${id}`, tenantId ? { params: { tenantId } } : undefined);
+  },
+};
+
+export interface SolicitacaoContabil {
+  id: string;
+  assunto: string;
+  descricao: string;
+  periodo: string | null;
+  prioridade: string;
+  status: "OPEN" | "IN_PROGRESS" | "WAITING_FRANCHISE" | "ANSWERED" | "COMPLETED" | "CANCELLED";
+  criadoEm: string;
+  respondidoEm: string | null;
+  historico: Array<{ em: string; autorTipo: string; texto: string; statusApos: string }>;
+}
+
+export const solicitacoesContabeisService = {
+  async list(tenantId?: string, status?: string): Promise<SolicitacaoContabil[]> {
+    const { data } = await api.get("/accounting/solicitacoes", { params: { ...(tenantId ? { tenantId } : {}), ...(status ? { status } : {}) } });
+    return (data.data ?? []) as SolicitacaoContabil[];
+  },
+  async responder(id: string, body: { texto: string; status?: string }, tenantId?: string): Promise<SolicitacaoContabil> {
+    const { data } = await api.post(`/accounting/solicitacoes/${id}/responder`, body, tenantId ? { params: { tenantId } } : undefined);
+    return data.data;
   },
 };
 
@@ -327,17 +381,17 @@ const DEFAULT_CONFIG_CONTAB: ConfiguracoesContabilidade = {
   integracaoPrefeituras: false,
 };
 
-const KEY_CONFIG_CONTAB = "techdriver-contab-configuracoes";
-const delay = () => new Promise((resolve) => setTimeout(resolve, 100));
+// GATE 7.2 · CTB-008 — a configuração do Portal Contábil deixou de morar no
+// localStorage (fonte de verdade proibida para dado de negócio). Agora persiste
+// no backend via `settings` (tabela tenant-scoped, autorizada e auditada por
+// PUT /settings), mesmo padrão de pagamentos/motoristas/passageiros/integrações.
+const KEY_CONFIG_CONTAB = "PORTAL_CONTABIL_CONFIG";
 
 export const configuracoesContabilidadeService = {
   async get(): Promise<ConfiguracoesContabilidade> {
-    await delay();
-    const raw = localStorage.getItem(KEY_CONFIG_CONTAB);
-    if (!raw) {
-      localStorage.setItem(KEY_CONFIG_CONTAB, JSON.stringify(DEFAULT_CONFIG_CONTAB));
-      return DEFAULT_CONFIG_CONTAB;
-    }
+    const all = await settingsService.getAll();
+    const raw = all[KEY_CONFIG_CONTAB];
+    if (!raw) return DEFAULT_CONFIG_CONTAB;
     try {
       return { ...DEFAULT_CONFIG_CONTAB, ...JSON.parse(raw) } as ConfiguracoesContabilidade;
     } catch {
@@ -345,10 +399,9 @@ export const configuracoesContabilidadeService = {
     }
   },
   async update(payload: Partial<ConfiguracoesContabilidade>): Promise<ConfiguracoesContabilidade> {
-    await delay();
     const atual = await this.get();
     const atualizado = { ...atual, ...payload };
-    localStorage.setItem(KEY_CONFIG_CONTAB, JSON.stringify(atualizado));
+    await settingsService.update({ [KEY_CONFIG_CONTAB]: JSON.stringify(atualizado) });
     return atualizado;
   },
 };

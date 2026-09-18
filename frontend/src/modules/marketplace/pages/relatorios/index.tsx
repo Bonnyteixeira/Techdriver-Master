@@ -9,7 +9,8 @@ import {
   Assinatura, assinaturasService, Beneficio, beneficiosService, Comissao, comissoesService, Convenio, conveniosService,
   Pedido, pedidosService, Produto, produtosService, Servico, servicosService,
 } from "../../../../services/marketplace-mock.service";
-import MiniBarChart, { BarDatum } from "../../../financeiro/components/MiniBarChart";
+import { BarDatum } from "../../../financeiro/components/MiniBarChart";
+import MarketplaceBarChart from "../../components/MarketplaceBarChart";
 import { MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatTile } from "../../components/shared";
 
 const RelatoriosPage: React.FC = () => {
@@ -95,23 +96,23 @@ const RelatoriosPage: React.FC = () => {
 
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Comerciais</p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        <StatTile icon={<span />} label="Vendas Concluídas" value={loading ? "—" : concluidos.length} accent="text-[#3C82FF]" />
-        <StatTile icon={<span />} label="Pedidos" value={loading ? "—" : pedidos.length} accent="text-neutral-300" />
-        <StatTile icon={<span />} label="Conversão" value={loading ? "—" : conversao != null ? `${conversao.toFixed(1)}%` : "—"} accent="text-emerald-400" />
-        <StatTile icon={<span />} label="Produtos" value={loading ? "—" : produtos.length} accent="text-amber-400" />
-        <StatTile icon={<span />} label="Serviços" value={loading ? "—" : servicos.length} accent="text-sky-400" />
+        <StatTile icon={<span />} label="Vendas Concluídas" value={loading ? "—" : concluidos.length} accent="#3C82FF" />
+        <StatTile icon={<span />} label="Pedidos" value={loading ? "—" : pedidos.length} accent="#A3A3A3" />
+        <StatTile icon={<span />} label="Conversão" value={loading ? "—" : conversao != null ? `${conversao.toFixed(1)}%` : "—"} accent="#34D399" />
+        <StatTile icon={<span />} label="Produtos" value={loading ? "—" : produtos.length} accent="#FBBF24" />
+        <StatTile icon={<span />} label="Serviços" value={loading ? "—" : servicos.length} accent="#38BDF8" />
       </div>
-      <SectionCard title="Vendas ao Longo do Tempo">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MiniBarChart data={graficoVendas} />}</SectionCard>
+      <SectionCard title="Vendas ao Longo do Tempo" accent="#0055FF">{loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : <MarketplaceBarChart data={graficoVendas} />}</SectionCard>
 
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Financeiros</p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        <StatTile icon={<span />} label="Faturamento" value={loading ? "—" : fmtBRL(faturamento)} accent="text-emerald-400" />
-        <StatTile icon={<span />} label="Comissões" value={loading ? "—" : fmtBRL(totalComissoes)} accent="text-amber-400" />
-        <StatTile icon={<span />} label="Receita Líquida" value={loading ? "—" : fmtBRL(faturamento - totalComissoes)} accent="text-[#3C82FF]" />
-        <StatTile icon={<span />} label="Margem" value={loading ? "—" : margem != null ? `${margem.toFixed(1)}%` : "—"} accent="text-purple-400" />
-        <StatTile icon={<span />} label="Rentabilidade" value={loading ? "—" : rentabilidade != null ? `${rentabilidade.toFixed(1)}%` : "—"} accent="text-emerald-400" />
+        <StatTile icon={<span />} label="Faturamento" value={loading ? "—" : fmtBRL(faturamento)} accent="#34D399" />
+        <StatTile icon={<span />} label="Comissões" value={loading ? "—" : fmtBRL(totalComissoes)} accent="#FBBF24" />
+        <StatTile icon={<span />} label="Receita Líquida" value={loading ? "—" : fmtBRL(faturamento - totalComissoes)} accent="#3C82FF" />
+        <StatTile icon={<span />} label="Margem" value={loading ? "—" : margem != null ? `${margem.toFixed(1)}%` : "—"} accent="#C084FC" />
+        <StatTile icon={<span />} label="Rentabilidade" value={loading ? "—" : rentabilidade != null ? `${rentabilidade.toFixed(1)}%` : "—"} accent="#34D399" />
       </div>
-      <SectionCard title="Ranking de Parceiros por Receita">
+      <SectionCard title="Ranking de Parceiros por Receita" accent="#F59E0B">
         <div className="space-y-1.5">
           {rankingParceiros.map((r, idx) => (
             <div key={r.nome} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm">
@@ -125,10 +126,10 @@ const RelatoriosPage: React.FC = () => {
 
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Operacionais</p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile icon={<span />} label="Benefícios Ativos" value={loading ? "—" : beneficios.filter((b) => b.status === "ATIVO").length} accent="text-amber-400" />
-        <StatTile icon={<span />} label="Convênios Ativos" value={loading ? "—" : convenios.filter((c) => c.status === "ATIVO").length} accent="text-emerald-400" />
-        <StatTile icon={<span />} label="Assinaturas Ativas" value={loading ? "—" : assinaturas.filter((a) => a.status === "ATIVO").length} accent="text-purple-400" />
-        <StatTile icon={<span />} label="Parceiros" value={loading ? "—" : parceiros.length} accent="text-[#3C82FF]" />
+        <StatTile icon={<span />} label="Benefícios Ativos" value={loading ? "—" : beneficios.filter((b) => b.status === "ATIVO").length} accent="#FBBF24" />
+        <StatTile icon={<span />} label="Convênios Ativos" value={loading ? "—" : convenios.filter((c) => c.status === "ATIVO").length} accent="#34D399" />
+        <StatTile icon={<span />} label="Assinaturas Ativas" value={loading ? "—" : assinaturas.filter((a) => a.status === "ATIVO").length} accent="#C084FC" />
+        <StatTile icon={<span />} label="Parceiros" value={loading ? "—" : parceiros.length} accent="#3C82FF" />
       </div>
     </div>
   );

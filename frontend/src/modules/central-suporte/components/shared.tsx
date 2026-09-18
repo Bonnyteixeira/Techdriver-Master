@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft, Star } from "lucide-react";
 import { IncidentStage, LostItemDeliveryMethod, LostItemDriverResponse, LostItemStage, TicketPriority, TicketStatus } from "../../../services/support.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+export { exportarCsv } from "../../../utils/csv-export.util";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
 
@@ -193,14 +194,5 @@ export const RatingStars: React.FC<{ value: number; onChange?: (v: number) => vo
 );
 
 /* ─── Exportação CSV ────────────────────────────────────────────────────── */
-
-export function exportarCsv(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")).join("\n");
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+// exportarCsv agora vem de utils/csv-export.util.ts (Gate Enterprise Gold
+// Definitivo — correção da causa raiz, era duplicada em 15 módulos).

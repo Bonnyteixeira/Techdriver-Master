@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, ActivityIndicator, Modal,
+  View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, ActivityIndicator, Modal, Alert, Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
-import { ChevronDown } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { File } from 'expo-file-system';
+import { ChevronDown, Camera, Image as ImageIcon, X } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { DARK_MAP_STYLE } from '@shared/theme/mapStyle';
@@ -42,6 +44,15 @@ function genSessionToken(): string {
 }
 
 const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+// Mesmo padrão de complaints/lost-found (ComplaintDetailScreen.tsx,
+// LostFoundScreen.tsx) — foto vira data: URL, o backend valida conteúdo real
+// (magic-bytes + ClamAV) e resolve pra URL definitiva (ver
+// CorridasService.create, achado M).
+async function toDataUri(uri: string): Promise<string> {
+  const base64 = await new File(uri).base64();
+  return `data:image/jpeg;base64,${base64}`;
+}
 
 // Acima de 60min mostra no formato H:MM (ex.: 90 → "1:30 min"), igual
 // duração de app de mapa — abaixo disso continua só "X min".
@@ -138,6 +149,11 @@ export default function RideRequestScreen() {
   const [couponLoading, setCouponLoading] = useState(false);
 
   const [notes, setNotes] = useState('');
+  // Missão Enterprise Gold Final (achado M) — solicitarUpload real (antes:
+  // toggle sem nenhum efeito no app, corrida ficava impossível de solicitar
+  // quando o serviço exigia anexo — ver custom-service-operational-rules.ts).
+  const [anexos, setAnexos] = useState<string[]>([]);
+  const [anexando, setAnexando] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -365,6 +381,44 @@ export default function RideRequestScreen() {
     setSelectedServiceIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  // Missão Enterprise Gold Final (achado M) — `config.regras` já vinha do
+  // backend (getAvailableServices devolve a entidade completa), só não era
+  // lido aqui. Deriva se ALGUM serviço selecionado exige observação/upload —
+  // mesma regra usada por CorridasService.create pra rejeitar com 400.
+  const selectedServices = services.filter((svc) => selectedServiceIds.includes(svc.id));
+  const requiresObservacao = selectedServices.some((svc) => svc.config?.regras?.solicitarObservacao);
+  const requiresUpload = selectedServices.some((svc) => svc.config?.regras?.solicitarUpload);
+
+  const anexarFoto = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (permission.status !== 'granted') return Alert.alert('Permissão necessária', 'Autorize a câmera para anexar uma foto.');
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (result.canceled || !result.assets[0]) return;
+    setAnexando(true);
+    try {
+      const uri = await toDataUri(result.assets[0].uri);
+      setAnexos((prev) => [...prev, uri]);
+    } finally {
+      setAnexando(false);
+    }
+  };
+
+  const anexarDaGaleria = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (permission.status !== 'granted') return Alert.alert('Permissão necessária', 'Autorize o acesso às fotos para anexar uma imagem.');
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (result.canceled || !result.assets[0]) return;
+    setAnexando(true);
+    try {
+      const uri = await toDataUri(result.assets[0].uri);
+      setAnexos((prev) => [...prev, uri]);
+    } finally {
+      setAnexando(false);
+    }
+  };
+
+  const removerAnexo = (index: number) => setAnexos((prev) => prev.filter((_, i) => i !== index));
+
   const handleApplyCoupon = async () => {
     if (!couponCode.trim()) return;
     setCouponLoading(true);
@@ -388,12 +442,23 @@ export default function RideRequestScreen() {
       setSubmitError('Selecione destino, categoria e forma de pagamento antes de continuar.');
       return;
     }
+    // Missão Enterprise Gold Final (achado M) — mesma exigência que
+    // CorridasService.create() valida no servidor (400 caso contrário);
+    // checar aqui evita a viagem inteira até a tela de pagamento só pra
+    // voltar com um erro que já dava pra saber agora.
+    if (requiresObservacao && !notes.trim()) {
+      setSubmitError('Um dos serviços selecionados exige uma observação antes de solicitar a corrida.');
+      return;
+    }
+    if (requiresUpload && anexos.length === 0) {
+      setSubmitError('Um dos serviços selecionados exige o envio de uma foto/comprovante antes de solicitar a corrida.');
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     try {
       const passenger = await passengerService.getMe();
       const cat = categories.find((c) => c.id === selectedCategoryId) ?? null;
-      const selectedServices = services.filter((s) => selectedServiceIds.includes(s.id));
       navigation.navigate(Routes.PASSENGER_RIDE_CONFIRM_PAYMENT, {
         tenantId, passageiroId: passenger.id,
         origin, destination, stops,
@@ -401,6 +466,7 @@ export default function RideRequestScreen() {
         serviceOptionIds: selectedServiceIds, services: selectedServices,
         estimate,
         notes: notes.trim() || undefined,
+        anexos: anexos.length > 0 ? anexos : undefined,
         cupomCodigo: couponResult?.valido ? couponCode.trim().toUpperCase() : undefined,
         couponDesconto: couponResult?.valido ? couponResult.desconto : 0,
         selectedPayment, paymentMethods, walletBalance,
@@ -706,6 +772,31 @@ export default function RideRequestScreen() {
             </>
           )}
 
+          {/* Comprovante/foto — Missão Enterprise Gold Final (achado M):
+              exibido só quando ALGUM serviço selecionado exige (solicitarUpload). */}
+          {requiresUpload && (
+            <>
+              <Text style={s.sectionTitle}>Foto/comprovante (obrigatório)</Text>
+              <View style={s.attachRow}>
+                {anexos.map((uri, i) => (
+                  <View key={i} style={s.attachThumbWrap}>
+                    <Image source={{ uri }} style={s.attachThumb} />
+                    <TouchableOpacity style={s.attachRemoveBtn} onPress={() => removerAnexo(i)} activeOpacity={0.8}>
+                      <X size={12} color={colors.black} />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+                <TouchableOpacity style={s.attachAddBtn} onPress={anexarFoto} disabled={anexando} activeOpacity={0.8}>
+                  {anexando ? <ActivityIndicator size="small" color={colors.turquoise} /> : <Camera size={20} color={colors.turquoiseText} />}
+                </TouchableOpacity>
+                <TouchableOpacity style={s.attachAddBtn} onPress={anexarDaGaleria} disabled={anexando} activeOpacity={0.8}>
+                  <ImageIcon size={20} color={colors.turquoiseText} />
+                </TouchableOpacity>
+              </View>
+              {anexos.length === 0 && <Text style={s.attachHint}>Toque na câmera ou na galeria para anexar.</Text>}
+            </>
+          )}
+
           {/* Forma de pagamento — seletor único (estilo dropdown): as 5
               opções ficam sempre disponíveis pra escolha aqui; configurar
               chave Pix, recarregar carteira ou cadastrar cartão é função de
@@ -763,8 +854,9 @@ export default function RideRequestScreen() {
             </Text>
           )}
 
-          {/* Observações */}
-          <Text style={s.sectionTitle}>Observações ao motorista (opcional)</Text>
+          {/* Observações — obrigatório quando algum serviço selecionado tem
+              `solicitarObservacao` (achado M); o backend também valida isto. */}
+          <Text style={s.sectionTitle}>Observações ao motorista {requiresObservacao ? '(obrigatório)' : '(opcional)'}</Text>
           <TextInput
             style={s.notesInput}
             placeholder="Ex.: Entrar pelo portão lateral, estou com cadeira de rodas..."
@@ -889,6 +981,19 @@ function createStyles(c: ThemeColors) {
     categoryEta: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
     categoryPrice: { fontSize: 14, fontWeight: '700', color: c.text, marginTop: 4 },
     categoryPriceSel: { color: c.turquoiseText },
+
+    attachRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginHorizontal: 20, marginBottom: 8 },
+    attachThumbWrap: { width: 64, height: 64, borderRadius: 12, overflow: 'visible' },
+    attachThumb: { width: 64, height: 64, borderRadius: 12, backgroundColor: c.authSurface },
+    attachRemoveBtn: {
+      position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: 10,
+      backgroundColor: c.error, alignItems: 'center', justifyContent: 'center',
+    },
+    attachAddBtn: {
+      width: 64, height: 64, borderRadius: 12, borderWidth: 1.5, borderColor: c.turquoise, borderStyle: 'dashed',
+      alignItems: 'center', justifyContent: 'center', backgroundColor: c.authSurface,
+    },
+    attachHint: { fontSize: 11.5, color: c.authTextSecondary, marginHorizontal: 20, marginBottom: 20 },
 
     chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginHorizontal: 20, marginBottom: 28 },
     chip: {

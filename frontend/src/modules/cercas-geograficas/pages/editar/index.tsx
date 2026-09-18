@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Copy, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
+import { Copy, Hexagon, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
 import CercaForm, { CercaFormValues, cercaToFormValues } from "../CercaForm";
 import { cercasGeograficasService, CercaGeografica } from "../../../../services/cercas-geograficas.service";
 import { useAuth } from "../../../../contexts/AuthContext";
@@ -63,9 +63,14 @@ const EditarCerca: React.FC = () => {
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6 text-white">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Editar Cerca</h1>
-          <p className="mt-1 text-sm text-neutral-400">Atualize a área, regras e identidade visual desta cerca geográfica.</p>
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: "#3C82FF1A", color: "#3C82FF", boxShadow: "0 0 16px #3C82FF33" }}>
+            <Hexagon size={20} />
+          </span>
+          <div>
+            <h1 className="text-2xl font-bold">Editar Cerca</h1>
+            <p className="mt-1 text-sm text-neutral-400">Atualize a área, regras e identidade visual desta cerca geográfica.</p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => navigate(-1)} className="rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-sm text-neutral-200 transition hover:bg-neutral-800">

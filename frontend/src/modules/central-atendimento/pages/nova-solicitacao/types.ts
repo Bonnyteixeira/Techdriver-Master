@@ -1,5 +1,5 @@
 import { Passageiro } from "../../../../services/passageiros.service";
-import { ClienteFrequente, CanalAtendimento } from "../../../../services/central-atendimento-mock.service";
+import { CanalAtendimento, ClienteFrequente } from "../../../../services/central-atendimento.service";
 import { PagamentoMetodo } from "../../../../services/corridas.service";
 
 export interface EnderecoState {
@@ -23,24 +23,14 @@ export function enderecoCompleto(e: EnderecoState): string {
   return [partes, resto].filter(Boolean).join(", ");
 }
 
-export interface MotoristaDespacho {
-  id: string;
-  nome: string;
-  fotoUrl?: string | null;
-  categoria: string;
-  distanciaKm: number;
-  tempoChegadaMin: number;
-  avaliacao: number;
-  veiculoId: string;
-  veiculoDescricao: string;
-}
-
 export interface FormState {
   canal: CanalAtendimento;
   telefone: string;
   clienteNome: string;
   whatsapp: string;
   observacoesCliente: string;
+  // Passageiro já com conta no app, casado pelo telefone (somente leitura — a
+  // Central NUNCA cria passageiro sintético; o backend resolve/cria o avulso).
   passageiroExistente: Passageiro | null;
   clienteFrequente: ClienteFrequente | null;
 
@@ -55,13 +45,9 @@ export interface FormState {
   observacoesCorrida: string;
   pagamentoMetodo: PagamentoMetodo;
 
-  motoristaSelecionado: MotoristaDespacho | null;
-
   tipoAgendamento: "IMEDIATA" | "AGENDADA";
   dataAgendamento: string;
   horaAgendamento: string;
-
-  convenioId: string | null;
 }
 
 export const FORM_INICIAL: FormState = {
@@ -80,9 +66,7 @@ export const FORM_INICIAL: FormState = {
   qtdPassageiros: 1,
   observacoesCorrida: "",
   pagamentoMetodo: "DINHEIRO",
-  motoristaSelecionado: null,
   tipoAgendamento: "IMEDIATA",
   dataAgendamento: "",
   horaAgendamento: "",
-  convenioId: null,
 };

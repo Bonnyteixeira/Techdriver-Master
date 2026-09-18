@@ -3,7 +3,7 @@ import { PermissoesState } from "../lib/modulosPermissao";
 
 export type UserRole =
   | "MASTER_ADMIN" | "SUPER_ADMIN" | "FINANCIAL_ADMIN" | "SUPPORT_ADMIN" | "AUDITOR_ADMIN"
-  | "TENANT_ADMIN" | "MANAGER" | "FRANCHISEE" | "DRIVER" | "PASSENGER";
+  | "TENANT_ADMIN" | "MANAGER" | "FRANCHISEE" | "ATTENDANT" | "DRIVER" | "PASSENGER";
 
 export type UserStatus = "ATIVO" | "INATIVO" | "BLOQUEADO" | "PENDENTE";
 
@@ -15,6 +15,7 @@ export const ROLES_ADMINISTRATIVOS: { value: UserRole; label: string }[] = [
   { value: "AUDITOR_ADMIN", label: "Admin Auditoria" },
   { value: "TENANT_ADMIN", label: "Admin da Franquia" },
   { value: "MANAGER", label: "Gerente" },
+  { value: "ATTENDANT", label: "Operador da Central de Atendimento" },
 ];
 
 export interface AdminUser {

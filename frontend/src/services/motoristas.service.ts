@@ -69,6 +69,12 @@ export interface MotoristasStats {
   ativos: number;
   pendentes: number;
   suspensos: number;
+  // GATE IA & INSIGHTS v2 — agregações reais em SQL (sem cap de linhas), ver
+  // MotoristasService.getStats. Opcionais só porque outros consumidores mais
+  // antigos de /motoristas/stats não os leem.
+  inativos?: number;
+  documentacaoVencendo?: { nome: string; detalhe: string }[];
+  melhoresAvaliacoes?: { nome: string; rating: number }[];
 }
 
 function normalizeMotorista(raw: Motorista): Motorista {

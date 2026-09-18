@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
 import { PricingRulesModule } from '../pricing-rules/pricing-rules.module';
 import { DynamicFaresModule } from '../dynamic-fares/dynamic-fares.module';
 import { CategoryPricingEngine } from './category-pricing.engine';
@@ -11,7 +12,7 @@ import { CategoryPricingEngine } from './category-pricing.engine';
 // Service Categories (simuladores do painel).
 @Module({
   imports: [
-    TypeOrmModule.forFeature([CustomService]),
+    TypeOrmModule.forFeature([CustomService, Tenant]),
     PricingRulesModule,
     DynamicFaresModule,
   ],

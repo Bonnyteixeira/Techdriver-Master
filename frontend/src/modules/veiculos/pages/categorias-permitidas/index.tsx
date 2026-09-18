@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { listarVeiculos, Veiculo } from "../../../../services/veiculos.service";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
 import { categoriasPermitidasVeiculoService, CategoriasPermitidasVeiculo } from "../../../../services/veiculos-mock.service";
-import { VeiculosPageHeader, VeiculosTopNav } from "../../components/shared";
+import { VeiculosPageHeader, VeiculosTopNav, TableCard } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 
@@ -55,7 +55,7 @@ const CategoriasPermitidasPage: React.FC = () => {
       <VeiculosTopNav />
       <RedeVisaoBar />
 
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+      <TableCard>
         <table className="min-w-full text-left text-sm">
           <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
             <tr>
@@ -90,7 +90,7 @@ const CategoriasPermitidasPage: React.FC = () => {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableCard>
     </div>
   );
 };

@@ -10,6 +10,7 @@ import { Setting } from '../settings/entities/setting.entity';
 import { User } from '../users/entities/user.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EmailService } from '../email/email.service';
+import { ReferralsService } from '../referrals/referrals.service';
 
 // P6 (hardening): antes desta implementação, o cadastro de franquia era feito
 // por ~6 chamadas HTTP independentes do frontend, sem transação — uma falha
@@ -44,6 +45,10 @@ const mockEmailService = {
   franquiaCriada: jest.fn().mockResolvedValue(undefined),
   get emailEnabled() { return true; },
 };
+// Certificação Final de Evidências (Item 6) — registrarIndicacaoFranquia
+// (Indique e Ganhe Franquia→Franquia) agora é chamado best-effort depois do
+// commit, mesmo espírito do e-mail de boas-vindas.
+const mockReferralsService = { registrarIndicacaoFranquia: jest.fn().mockResolvedValue(undefined) };
 
 const dtoBase = () => ({
   tenant: { name: 'Franquia Catanduva', tenantType: TenantType.FRANQUIA, city: 'Catanduva', state: 'SP', contactEmail: 'contato@x.com' } as any,
@@ -64,6 +69,7 @@ describe('MasterService.onboardFranchise — wizard transacional (P6)', () => {
         { provide: getDataSourceToken(), useValue: mockDataSource },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: EmailService, useValue: mockEmailService },
+        { provide: ReferralsService, useValue: mockReferralsService },
       ],
     }).compile();
 
@@ -75,6 +81,7 @@ describe('MasterService.onboardFranchise — wizard transacional (P6)', () => {
     mockUserRepo.findOne.mockResolvedValue(null);
     mockEmailService.credenciaisFuncionario.mockResolvedValue(undefined);
     mockEmailService.franquiaCriada.mockResolvedValue(undefined);
+    mockReferralsService.registrarIndicacaoFranquia.mockResolvedValue(undefined);
   });
 
   it('cria tenant, royalty, plano, gateway, configurações e administrador numa única transação', async () => {
@@ -124,6 +131,24 @@ describe('MasterService.onboardFranchise — wizard transacional (P6)', () => {
     expect(result.painelUrl).toContain('/login');
     expect(result.adminEmail).toBe('admin@franquia.com');
     expect(result.welcomeEmailSent).toBe(true);
+  });
+
+  // Certificação Final de Evidências (Item 6) — achado real: o wizard do
+  // Painel Master (Cadastro.tsx) chama ESTE endpoint, não TenantsService.
+  // create() — codigoIndicacao era validado no DTO mas nunca consumido aqui.
+  it('registra a indicação de franquia (Indique e Ganhe) quando codigoIndicacao vem no DTO', async () => {
+    const dto = { ...dtoBase(), tenant: { ...dtoBase().tenant, codigoIndicacao: 'FRANQUYYGF' } };
+    await service.onboardFranchise(dto, 'requester-1');
+    await new Promise(setImmediate);
+
+    expect(mockReferralsService.registrarIndicacaoFranquia).toHaveBeenCalledWith('FRANQUYYGF', 't1');
+  });
+
+  it('não chama registrarIndicacaoFranquia quando codigoIndicacao não é informado (opcional)', async () => {
+    await service.onboardFranchise(dtoBase(), 'requester-1');
+    await new Promise(setImmediate);
+
+    expect(mockReferralsService.registrarIndicacaoFranquia).toHaveBeenCalledWith(undefined, 't1');
   });
 
   it('rejeita com ConflictException quando o nome da franquia já existe (slug duplicado) — nada é persistido', async () => {

@@ -8,6 +8,18 @@ export enum ConversationType {
   SUPPORT = 'SUPPORT',
 }
 
+// Auditoria Central de Comunicação (2026-09) — achado CRÍTICO: a permissão de
+// grupo (Todos/Somente Admins/Somente Leitura) era só um overlay em
+// localStorage (services/comunicacao-mock.service.ts), nunca aplicado no
+// backend — qualquer MEMBER conseguia escrever mesmo com o rótulo dizendo
+// "Somente Leitura". Persistido de verdade e aplicado em
+// MessagingService.sendMessage() (REST e WebSocket, mesmo caminho).
+export enum GroupPermissionMode {
+  TODOS = 'TODOS',
+  ADMINS = 'ADMINS',
+  LEITURA = 'LEITURA',
+}
+
 @Entity('conversations')
 export class Conversation {
   @PrimaryGeneratedColumn('uuid') id: string;
@@ -17,6 +29,8 @@ export class Conversation {
   @Column({ nullable: true }) description: string;
   @Column({ name: 'tenant_id', nullable: true }) tenantId: string;
   @Column({ name: 'created_by' }) createdBy: string;
+  @Column({ name: 'permission_mode', type: 'enum', enum: GroupPermissionMode, default: GroupPermissionMode.TODOS })
+  permissionMode: GroupPermissionMode;
   @Column({ name: 'last_message_at', nullable: true }) lastMessageAt: Date;
   @Column({ name: 'last_message_preview', nullable: true }) lastMessagePreview: string;
   @Column({ name: 'is_archived', default: false }) isArchived: boolean;

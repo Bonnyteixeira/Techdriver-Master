@@ -10,6 +10,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
 import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { CityStatus, CityType } from './entities/city.entity';
+import { resolveTenantScope, assertTenantAccess, assertValidTenantIdParam, ScopedRequester } from '../common/utils/tenant-scope.util';
 
 // RBAC Closure Audit (item 6 §10): a LISTAGEM administrativa (GET /cities com
 // filtro de status/tipo/tenant e o GET /cities/:id) é dado de rede — nunca foi
@@ -17,6 +18,19 @@ import { CityStatus, CityType } from './entities/city.entity';
 // GET /cities/state/:uf continua @AllowAnyAuthenticated: o app do passageiro
 // (Central de Inteligência Urbana → mobile city-center.service) resolve o UUID
 // da cidade escolhida no onboarding por essa rota.
+//
+// GATE IA & INSIGHTS (segurança) — a listagem em si ("dado de rede") ficou
+// certa pra papéis Matriz, mas nunca foi de fato escopada por tenant pra
+// TENANT_ADMIN/MANAGER/FRANCHISEE: `findAll` não tinha `?tenantId=` nenhum e
+// `findOne` não chamava `assertTenantAccess` — qualquer franquia lia o
+// catálogo INTEIRO da rede (city.tenantId de outra franquia, radiusKm,
+// suspensionReason — o mesmo dado que RN-PM-001 trata como sensível o
+// bastante pra exigir motivo+auditoria em toda transferência) e, via
+// `frontend/ia-insights` → `listarCidades({ tenantId, status: 'INATIVA' })`,
+// isso vazava direto pro painel "Comercial" de uma franquia como se fossem
+// "oportunidades" da rede inteira. Corrigido com o mesmo par
+// resolveTenantScope/assertTenantAccess usado em todo o resto da plataforma
+// (contracts, juridico-documentos, corridas, motoristas, veiculos, passageiros).
 const CITIES_READ_ROLES = [...ADMIN_ROLES, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 
 @ApiTags('Cities')
@@ -28,20 +42,26 @@ export class CitiesController {
 
   @Get()
   @Roles(...CITIES_READ_ROLES)
-  @ApiOperation({ summary: 'Listar cidades (GET /cities)' })
+  @ApiOperation({ summary: 'Listar cidades (GET /cities) — Matriz vê o tenant pedido (ou a rede); franquia só o próprio' })
+  @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'state', required: false })
   @ApiQuery({ name: 'cityType', required: false, enum: CityType })
   @ApiQuery({ name: 'status', required: false, enum: CityStatus })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async findAll(
+    @CurrentUser() user: ScopedRequester,
+    @Query('tenantId') tenantId?: string,
     @Query('state') state?: string,
     @Query('cityType') cityType?: CityType,
     @Query('status') status?: CityStatus,
     @Query('page') page = 1,
     @Query('limit') limit = 50,
   ) {
-    const result = await this.citiesService.findAll(state, cityType, status, +page, +limit);
+    // GATE IA & INSIGHTS (segurança): tenantId malformado de um papel Matriz → 400, não 500.
+    if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
+    const scope = resolveTenantScope(user, tenantId);
+    const result = await this.citiesService.findAll(state, cityType, status, +page, +limit, scope);
     return { success: true, ...result };
   }
 
@@ -72,9 +92,10 @@ export class CitiesController {
 
   @Get(':id')
   @Roles(...CITIES_READ_ROLES)
-  @ApiOperation({ summary: 'Buscar cidade por ID (GET /cities/:id)' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
+  @ApiOperation({ summary: 'Buscar cidade por ID (GET /cities/:id) — franquia só o próprio (IDOR)' })
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: ScopedRequester) {
     const data = await this.citiesService.findOne(id);
+    assertTenantAccess(data.tenantId, user);
     return { success: true, data };
   }
 

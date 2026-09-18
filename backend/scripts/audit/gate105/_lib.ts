@@ -1,0 +1,91 @@
+/* eslint-disable no-console */
+import 'reflect-metadata';
+import * as argon2 from 'argon2';
+import * as speakeasy from 'speakeasy';
+import { randomUUID } from 'crypto';
+import AppDataSource from '../../../src/database/typeorm.config';
+
+export const API = process.env.API || 'http://localhost:3001/api/v1';
+export const H = (t: string) => ({ authorization: `Bearer ${t}`, 'content-type': 'application/json' });
+export const j = async (r: Response) => ({ status: r.status, headers: r.headers, body: await r.json().catch(() => ({})) });
+export const get = (p: string, t: string) => fetch(`${API}${p}`, { headers: H(t) }).then(j);
+export const near = (a: number, b: number, tol = 0.011) => Math.abs(Number(a) - Number(b)) <= tol;
+export const PW = 'G105Audit!2026';
+
+export { AppDataSource, randomUUID };
+
+export async function seedTenant(db: any, id: string, cidade: string) {
+  await db.query(
+    `INSERT INTO tenants (id,name,slug,contact_email,status,city,state,created_at,updated_at)
+     VALUES ($1,$2,$3,$4,'ATIVO',$5,'SP',now(),now())`,
+    [id, `G105-${cidade}`, `g105-${id.slice(0, 8)}`, `${id.slice(0, 6)}@x.test`, cidade],
+  );
+}
+
+export async function seedUser(db: any, id: string, email: string, role: string, tid: string | null) {
+  const h = await argon2.hash(PW, { type: argon2.argon2id });
+  await db.query(
+    `INSERT INTO users (id,tenant_id,name,email,password_hash,role,status,mfa_enabled,created_at,updated_at)
+     VALUES ($1,$2,'G105',$3,$4,$5,'ATIVO',false,now(),now())`,
+    [id, tid, email, h, role],
+  );
+}
+
+export async function login(email: string): Promise<string | undefined> {
+  const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PW }) });
+  const d = (await r.json() as any)?.data;
+  if (d?.access_token) return d.access_token;
+  if (!d?.tempToken) return undefined;
+  const s = await (await fetch(`${API}/auth/mfa/setup-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tempToken: d.tempToken }) })).json() as any;
+  const code = speakeasy.totp({ secret: s?.data?.secret, encoding: 'base32' });
+  const f = await (await fetch(`${API}/auth/mfa/verify-setup-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tempToken: d.tempToken, code }) })).json() as any;
+  return f?.data?.access_token;
+}
+
+// Semeia corridas + payments + 1 motorista + 1 passageiro num tenant, via
+// generate_series (rápido). `spread` distribui created_at nos últimos `dias`.
+export async function seedOperacao(db: any, tid: string, n: number, dias = 60): Promise<{ mot: string; pax: string }> {
+  const mot = randomUUID(), pax = randomUUID();
+  await db.query(`INSERT INTO motoristas (id,tenant_id,name,email,status,rating,created_at,updated_at)
+    VALUES ($1,$2,'Motorista Teste G105',$3,'ATIVO',4.7,now(),now())`, [mot, tid, `m-${mot.slice(0, 8)}@x.test`]);
+  await db.query(`INSERT INTO passageiros (id,tenant_id,name,email,status,created_at,updated_at)
+    VALUES ($1,$2,'Passageiro Teste G105',$3,'ATIVO',now(),now())`, [pax, tid, `p-${pax.slice(0, 8)}@x.test`]);
+  await db.query(`SET statement_timeout = '0'`).catch(() => {});
+  const CHUNK = 100_000;
+  for (let off = 0; off < n; off += CHUNK) {
+    const lote = Math.min(CHUNK, n - off);
+    await db.query(
+      `INSERT INTO corridas (id,tenant_id,passageiro_id,motorista_id,status,origem_endereco,destino_endereco,
+         origem_lat,origem_lng,valor_total,valor_motorista,distancia_km,duracao_minutos,pagamento_metodo,pagamento_status,
+         created_at,updated_at,aceito_at,finalizado_at,cancelamento_motivo)
+       SELECT gen_random_uuid(), $1, $2, $3,
+         (CASE WHEN g % 6 = 0 THEN 'CANCELADA' ELSE 'FINALIZADA' END)::corridas_status_enum,
+         'Rua A, 100','Av B, 200', -23.55 + (g % 200) * 0.0005, -46.63 + (g % 200) * 0.0005,
+         CASE WHEN g % 6 = 0 THEN 0 ELSE 25 + (g % 60) END,
+         CASE WHEN g % 6 = 0 THEN 0 ELSE 17 + (g % 40) END,
+         CASE WHEN g % 6 = 0 THEN 0 ELSE 2 + (g % 12) END,
+         CASE WHEN g % 6 = 0 THEN 0 ELSE 6 + (g % 30) END,
+         'PIX','PENDENTE',
+         now() - ((g % (${dias} * 24)) || ' hours')::interval, now(),
+         now() - ((g % (${dias} * 24)) || ' hours')::interval + interval '2 min',
+         CASE WHEN g % 6 = 0 THEN NULL ELSE now() - ((g % (${dias} * 24)) || ' hours')::interval + interval '20 min' END,
+         CASE WHEN g % 6 = 0 THEN 'PASSAGEIRO_CANCELOU'::corridas_cancelamento_motivo_enum ELSE NULL END
+       FROM generate_series($4::bigint, $5::bigint) g`,
+      [tid, pax, mot, off + 1, off + lote],
+    );
+  }
+  await db.query(
+    `INSERT INTO payments (id,tenant_id,ride_id,passenger_id,driver_id,amount,driver_amount,platform_fee,status,method,created_at,updated_at)
+     SELECT gen_random_uuid(), $1, c.id, $2, $3, c.valor_total, c.valor_motorista, c.valor_total - c.valor_motorista,
+       'APROVADO','PIX', c.created_at, now()
+     FROM corridas c WHERE c.tenant_id = $1 AND c.status = 'FINALIZADA'`,
+    [tid, pax, mot],
+  );
+  return { mot, pax };
+}
+
+export async function cleanupTenant(db: any, tid: string) {
+  for (const t of ['payments', 'corridas', 'motoristas', 'passageiros', 'ai_logs']) {
+    await db.query(`DELETE FROM ${t} WHERE tenant_id=$1`, [tid]).catch(() => {});
+  }
+}

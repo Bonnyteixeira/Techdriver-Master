@@ -1,0 +1,247 @@
+{
+  "results": [
+    {
+      "name": "RBAC: TENANT_ADMIN acessa GET /custom-services",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "RBAC: DRIVER é BLOQUEADO em GET /custom-services (403)",
+      "ok": true,
+      "detail": "status=403 body={\"success\":false,\"statusCode\":403,\"message\":\"Você não tem permissão para acessar este recurso\",\"timestamp\":\"2026-09-15T16:55:23.546Z\",\"path\":\"/api/v1/custom-services\",\"requestId\":\"78e1944c-51f1-4d21-8b18-963d2c40c750\"}"
+    },
+    {
+      "name": "RBAC: PASSENGER é BLOQUEADO em GET /custom-services (403)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "RBAC: FINANCIAL_ADMIN (ADMIN_ROLES mas fora de CUSTOM_SERVICES_ROLES) é BLOQUEADO (403)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "RBAC: sem token é BLOQUEADO (401)",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "RBAC: MANAGER acessa GET /custom-services",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "RBAC: FRANCHISEE acessa GET /custom-services",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "ModuleAccessGuard: tenant com enabledModules VAZIO é liberado (fallback aberto)",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "ModuleAccessGuard: tenant com servicos-personalizados=false é BLOQUEADO (403)",
+      "ok": true,
+      "detail": "status=403 body={\"success\":false,\"statusCode\":403,\"message\":\"Módulo \\\"servicos-personalizados\\\" não está liberado para esta franquia. Solicite ativação à Matriz.\",\"timestamp\":\"2026-09-15T16:55:23.996Z\",\"path\":\"/api/v1/custom-services\",\"requestId\":\"c95a4d4a-5c53-4d40-b7f0-ff30cf192114\"}"
+    },
+    {
+      "name": "Categorias: criação real persiste",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "IDOR: T2 NÃO edita categoria do T1 (403)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "Categorias: edição real pelo tenant dono",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "Template \"Pet\" criado via API real com dados herdados corretos",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Template \"Compras de Mercado\" criado via API real com dados herdados corretos",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Template \"Compras de Atacado\" criado via API real com dados herdados corretos",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Template \"Bagagem Extra\" criado via API real com dados herdados corretos",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Template \"Cadeirinha Infantil\" criado via API real com dados herdados corretos",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Template \"Veículo Executivo\" criado via API real com dados herdados corretos",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Template \"Veículo Adaptado PCD\" criado via API real com dados herdados corretos",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Template \"Transporte de Bicicletas\" criado via API real com dados herdados corretos",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Template \"Paradas Extras\" criado via API real com dados herdados corretos",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Templates: 9/9 templates catalogados criam serviço real",
+      "ok": true,
+      "detail": "criados=9/9"
+    },
+    {
+      "name": "JSONB setup: serviço criado com precificacao+compatibilidade+distribuicao",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "JSONB PATCH parcial em precificacao.valor: aplica o novo valor",
+      "ok": true,
+      "detail": "valor=99"
+    },
+    {
+      "name": "JSONB PATCH parcial: preserva precificacao.tipo (não sobrescrito)",
+      "ok": true,
+      "detail": "tipo=FIXO"
+    },
+    {
+      "name": "JSONB PATCH parcial: preserva precificacao.dinamica (2 níveis)",
+      "ok": true,
+      "detail": "{\"regiao\":true,\"demanda\":false,\"horario\":true,\"categoria\":false}"
+    },
+    {
+      "name": "JSONB PATCH parcial: NÃO apaga o bloco compatibilidade (sub-chave irmã)",
+      "ok": true,
+      "detail": "{\"aceitaPet\":true,\"avaliacaoMinima\":4}"
+    },
+    {
+      "name": "JSONB PATCH parcial: NÃO apaga o bloco distribuicao (sub-chave irmã)",
+      "ok": true,
+      "detail": "{\"modo\":\"PERCENTUAL\",\"matriz\":0,\"franquia\":40,\"motorista\":60,\"herdarSplitPadrao\":false}"
+    },
+    {
+      "name": "JSONB PATCH parcial em distribuicao.motorista preserva franquia/herdarSplitPadrao",
+      "ok": true,
+      "detail": "{\"modo\":\"PERCENTUAL\",\"matriz\":0,\"franquia\":40,\"motorista\":55,\"herdarSplitPadrao\":false}"
+    },
+    {
+      "name": "MASS ASSIGNMENT: TENANT_ADMIN consegue setar utilizacao/receita arbitrariamente via PATCH (achado)",
+      "ok": true,
+      "detail": "status=200 utilizacao=999999 receita=500000.00"
+    },
+    {
+      "name": "Mass assignment: campo não-whitelisted (isAdmin) é REJEITADO com 400 (forbidNonWhitelisted)",
+      "ok": true,
+      "detail": "status=400"
+    },
+    {
+      "name": "IDOR: TENANT_ADMIN do T1 NÃO cria serviço em T2 via path param (403)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "SQLi: payload em ?tenantId= não derruba a API nem retorna dados de outro tenant",
+      "ok": true,
+      "detail": "status=200 count=10"
+    },
+    {
+      "name": "JWT Tampering: token assinado com secret ERRADO é rejeitado (401)",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "JWT Tampering: alg=none é rejeitado (401)",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "Privilege escalation: FRANCHISEE do T2 NÃO altera status de serviço do T1 (403)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "Header Injection: X-Tenant-Id forjado não altera o escopo real (sem vazamento T2)",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "IDOR: GET /custom-services/:id de outro tenant é BLOQUEADO (403)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "IDOR: DELETE de serviço de outro tenant é BLOQUEADO (403)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "IDOR: duplicate de serviço de outro tenant é BLOQUEADO (403)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "Resumo/Dashboard: franquia B não recebe dados agregados da franquia A (escopos distintos)",
+      "ok": true,
+      "detail": "A={\"total\":10,\"ativos\":10,\"inativos\":0,\"arquivados\":0,\"receitaTotal\":500000,\"receitaMotoristas\":275000,\"receitaFranquias\":200000,\"receitaMatriz\":0,\"corridasComServicos\":999999,\"taxaUtilizacao\":100,\"maisUtilizado\":\"JSONB Merge Test\"} B={\"total\":0,\"ativos\":0,\"inativos\":0,\"arquivados\":0,\"receitaTotal\":0,\"receitaMotoristas\":0,\"receitaFranquias\":0,\"receitaMatriz\":0,\"corridasComServicos\":0,\"taxaUtilizacao\":0,\"maisUtilizado\":null}"
+    },
+    {
+      "name": "Master sem ?tenantId vê agregado de rede",
+      "ok": true,
+      "detail": "total=38"
+    },
+    {
+      "name": "MOBILE/IDOR: passageiro do T1 consegue listar catálogo do T2 via ?tenantId= (achado, ver relatório)",
+      "ok": true,
+      "detail": "status=200 count=0"
+    },
+    {
+      "name": "Mobile: passageiro do T1 lista catálogo do próprio tenant normalmente",
+      "ok": true,
+      "detail": "status=200 count=10"
+    },
+    {
+      "name": "RBAC: DRIVER é BLOQUEADO em /passengers/me/available-services (403)",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "CAT-01: serviço restrito a categoria Exec aparece em Exec e NÃO aparece em Econômico",
+      "ok": true,
+      "detail": "exec=true econ_ausente=true"
+    }
+  ],
+  "templateIds": [
+    "41687d40-163f-4cfc-a26b-2e616f09b57a",
+    "fd3825c1-bee8-4706-bb70-14291593adf0",
+    "be839124-6c68-4be6-8c23-dbd7c0c276b9",
+    "17a78aba-8bff-4799-9096-e703ba15b585",
+    "f1156ac9-6685-4abd-a766-29c0dc73741d",
+    "5ecf9356-15dd-45fa-a8a3-c478b0a66e92",
+    "a83a6d28-66b7-464e-a4cf-c712b35552d3",
+    "821bddcf-129e-4e32-87ca-2c3f0929a675",
+    "12b651f4-1807-4c0e-b4c4-ee2b4f774317"
+  ],
+  "servJsonb": "33bc4d58-97fc-4c31-bbc6-f5eb67b6caf6",
+  "catT1": "a2a5f0bb-1c1a-4ca2-84d6-08dfc7d7072c"
+}

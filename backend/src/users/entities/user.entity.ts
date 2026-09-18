@@ -65,6 +65,24 @@ export class User {
   @Column({ name: 'refresh_token', nullable: true, select: false })
   refreshToken: string;
 
+  // GATE HR — Configurações real enforcement.
+  // "Forçar Troca de Senha no Primeiro Acesso": true enquanto o usuário ainda
+  // está usando uma senha atribuída por um terceiro (convite/reset do RH) e a
+  // política do tenant exige troca — AuthService.login() intercepta antes de
+  // emitir tokens finais (mesmo padrão de mfaSetupRequired). Nunca setado pra
+  // troca de senha voluntária (AuthService.changePassword já exige a senha
+  // atual, dispensa forçar de novo).
+  @Column({ name: 'must_change_password', default: false })
+  mustChangePassword: boolean;
+
+  // "Permitir Múltiplos Logins": quando OFF pro tenant, um novo login bumpa
+  // este contador e embarca o novo valor no JWT — JwtStrategy.revalidar()
+  // compara a cada request e derruba qualquer token com versão anterior
+  // (login em outro dispositivo = sessões antigas encerradas de verdade, não
+  // só o refresh token). Default 0; nunca decrementado.
+  @Column({ name: 'token_version', default: 0 })
+  tokenVersion: number;
+
   @Column({ name: 'reset_password_token', nullable: true, select: false })
   resetPasswordToken: string | null;
 

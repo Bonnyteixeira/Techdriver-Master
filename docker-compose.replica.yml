@@ -1,0 +1,72 @@
+# Gate 12.1 (FASE 6) — réplica de leitura de Analytics (streaming standby).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.replica.yml up -d
+#
+# O primary (techdriver_postgres) ganha os parâmetros de replicação. O
+# techdriver_postgres_replica faz pg_basebackup do primary no primeiro boot
+# (script docker/replica-entrypoint.sh) e sobe como hot standby. O backend, com
+# DB_REPLICA_HOST=techdriver_postgres_replica, roteia TODA leitura de Analytics
+# para cá (ReadReplicaService / QueryBuilder em modo slave); escritas continuam
+# no primary.
+#
+# Failover (runbook, não automatizado nesta bancada): promover a réplica com
+#   docker exec techdriver_postgres_replica pg_ctl promote
+# e apontar DB_HOST do backend para ela. Um Patroni/repmgr faria isso sozinho —
+# item de infra de produção, fora do escopo de código deste gate.
+
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - hot_standby=on
+      - -c
+      - listen_addresses=*
+    environment:
+      # cria a role de replicação e libera o host da réplica no pg_hba
+      POSTGRES_INITDB_ARGS: ''
+
+  postgres_replica:
+    image: postgres:16-alpine
+    container_name: techdriver_postgres_replica
+    restart: unless-stopped
+    shm_size: 512mb
+    user: postgres
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      PRIMARY_HOST: postgres
+      PRIMARY_PORT: '5432'
+      REPL_USER: replicator
+      TZ: America/Sao_Paulo
+      PGTZ: America/Sao_Paulo
+    entrypoint: ['/bin/sh', '/replica-entrypoint.sh']
+    volumes:
+      - postgres_replica_data:/var/lib/postgresql/data
+      - ./docker/replica-entrypoint.sh:/replica-entrypoint.sh:ro
+    ports:
+      - '127.0.0.1:${POSTGRES_REPLICA_HOST_PORT:-5435}:5432'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - techdriver_network
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U techdriver -d techdriver_db']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  backend:
+    environment:
+      DB_REPLICA_HOST: postgres_replica
+      DB_REPLICA_PORT: '5432'
+
+volumes:
+  postgres_replica_data:

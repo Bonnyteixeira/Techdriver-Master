@@ -60,7 +60,7 @@ const Assinaturas: React.FC = () => {
     <div className="space-y-4 p-6 text-white">
       <JuridicoPageHeader
         title="Assinaturas"
-        subtitle="Controle de documentos enviados para assinatura eletrônica."
+        subtitle="Acompanhamento manual do status de documentos em processo de assinatura (fora da plataforma)."
         actions={
           <>
             <button onClick={exportar} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>
@@ -145,7 +145,7 @@ const Assinaturas: React.FC = () => {
           </div>
           <DialogFooter>
             <button type="button" onClick={() => setModalAberto(false)} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 transition">Cancelar</button>
-            <button type="button" disabled={!form.documentoNome.trim() || !form.assinanteNome.trim() || !form.assinanteEmail.trim() || !form.dataEnvio} onClick={() => void salvar()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition disabled:opacity-50">Enviar</button>
+            <button type="button" disabled={!form.documentoNome.trim() || !form.assinanteNome.trim() || !form.assinanteEmail.trim() || !form.dataEnvio} onClick={() => void salvar()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition disabled:opacity-50">Registrar</button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,0 +1,286 @@
+<title>Gate Final Mapa de Calor</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root{
+    --bg:#f7f4ee; --surface:#ffffff; --surface-2:#efe9de; --border:#e2d9c8;
+    --text:#241f19; --text-dim:#6f6555; --text-faint:#a3987f;
+    --accent:#c8660e; --accent-soft:#f2dfc4; --accent-ink:#7a3d05;
+    --good:#227a4a; --good-soft:#dcefe0; --warn:#a6720a; --warn-soft:#f6e8c6;
+    --bad:#b23a2f; --bad-soft:#f6dcd7; --bad-strong:#8f241a;
+    --grid-line:#d8cdb8; --code-bg:#efe7d6;
+    --shadow: 0 1px 2px rgba(60,45,20,.06), 0 8px 24px -12px rgba(60,45,20,.18);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#161310; --surface:#1e1a15; --surface-2:#25201a; --border:#352d23;
+      --text:#f1ece1; --text-dim:#b4a993; --text-faint:#7d715c;
+      --accent:#e8913f; --accent-soft:#3a2a15; --accent-ink:#f4b877;
+      --good:#5cc98a; --good-soft:#183025; --warn:#e0b039; --warn-soft:#332711;
+      --bad:#f2887c; --bad-soft:#3a1e1a; --bad-strong:#ffb3a8;
+      --grid-line:#332c22; --code-bg:#241f18;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 28px -14px rgba(0,0,0,.6);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#161310; --surface:#1e1a15; --surface-2:#25201a; --border:#352d23;
+    --text:#f1ece1; --text-dim:#b4a993; --text-faint:#7d715c;
+    --accent:#e8913f; --accent-soft:#3a2a15; --accent-ink:#f4b877;
+    --good:#5cc98a; --good-soft:#183025; --warn:#e0b039; --warn-soft:#332711;
+    --bad:#f2887c; --bad-soft:#3a1e1a; --bad-strong:#ffb3a8;
+    --grid-line:#332c22; --code-bg:#241f18;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 28px -14px rgba(0,0,0,.6);
+  }
+  *{box-sizing:border-box;}
+  body{ background:var(--bg); color:var(--text); font-family:'IBM Plex Sans',system-ui,sans-serif; line-height:1.55; }
+  h1,h2,h3,.mono{ font-family:'IBM Plex Mono','IBM Plex Sans',monospace; }
+  h1,h2,h3{ text-wrap:balance; font-weight:600; letter-spacing:-.01em; }
+  .wrap{ max-width:920px; margin:0 auto; padding:44px 24px 100px; }
+
+  .masthead{ display:flex; align-items:flex-start; gap:20px; margin-bottom:8px; }
+  .grid-mark{ flex:none; width:46px; height:46px; margin-top:4px; }
+  .grid-mark rect{ fill:none; stroke:var(--bad); stroke-width:1.4; }
+  .grid-mark .hot{ fill:var(--bad); opacity:.85; }
+  .grid-mark .warm{ fill:var(--bad); opacity:.35; }
+  .kicker{ font-family:'IBM Plex Mono',monospace; font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--text-faint); margin:0 0 6px; }
+  h1{ font-size:30px; margin:0; }
+  .subtitle{ color:var(--text-dim); font-size:15px; margin:6px 0 0; max-width:60ch; }
+
+  .verdict-banner{
+    margin:28px 0 8px; padding:22px 26px; border-radius:14px;
+    background:var(--bad-soft); border:1px solid transparent; box-shadow:var(--shadow);
+  }
+  .verdict-banner .tag{ font-family:'IBM Plex Mono',monospace; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--bad); font-weight:700; }
+  .verdict-banner h2{ margin:6px 0 8px; font-size:26px; color:var(--bad-strong); border:none; padding:0; text-transform:none; letter-spacing:0; }
+  .verdict-banner h2::after{ content:none; }
+  .verdict-banner p{ margin:0; color:var(--text); max-width:74ch; font-size:14.5px; }
+
+  section{ margin-top:48px; }
+  h2{ font-size:14px; text-transform:uppercase; letter-spacing:.1em; color:var(--text-faint); margin:0 0 18px; display:flex; align-items:center; gap:12px; }
+  h2::after{ content:''; flex:1; height:1px; background:var(--grid-line); }
+  h3{ font-size:16px; margin:0 0 6px; }
+  p{ margin:0 0 12px; max-width:70ch; }
+  code{ font-family:'IBM Plex Mono',monospace; font-size:.87em; background:var(--code-bg); padding:.12em .4em; border-radius:4px; }
+  ul.plain{ margin:0 0 12px; padding-left:20px; } ul.plain li{ margin-bottom:6px; max-width:68ch; }
+
+  /* checklist */
+  .checklist{ display:flex; flex-direction:column; gap:8px; }
+  .chk{ display:flex; align-items:flex-start; gap:12px; padding:12px 14px; border-radius:10px; background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow); }
+  .chk .mark{ flex:none; width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; margin-top:1px; }
+  .chk.ok .mark{ background:var(--good-soft); color:var(--good); }
+  .chk.bad .mark{ background:var(--bad-soft); color:var(--bad); }
+  .chk.part .mark{ background:var(--warn-soft); color:var(--warn); }
+  .chk b{ display:block; font-size:14px; }
+  .chk span{ font-size:13px; color:var(--text-dim); }
+
+  /* achado cards */
+  .achado{ background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px 20px; box-shadow:var(--shadow); margin-bottom:14px; }
+  .achado-head{ display:flex; align-items:center; gap:10px; margin-bottom:8px; flex-wrap:wrap; }
+  .achado-num{ font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--text-faint); }
+  .pill{ display:inline-flex; align-items:center; gap:6px; font-family:'IBM Plex Mono',monospace; font-size:11.5px; font-weight:700; padding:4px 10px; border-radius:99px; text-transform:uppercase; letter-spacing:.04em; }
+  .pill.ok{ background:var(--good-soft); color:var(--good); }
+  .pill.bad{ background:var(--bad-soft); color:var(--bad); }
+  .pill.part{ background:var(--warn-soft); color:var(--warn); }
+  .achado p{ font-size:14px; color:var(--text-dim); }
+  .achado p b{ color:var(--text); font-weight:600; }
+
+  .tbl-wrap{ overflow-x:auto; border:1px solid var(--border); border-radius:10px; background:var(--surface); box-shadow:var(--shadow); margin:10px 0; }
+  table{ width:100%; border-collapse:collapse; font-size:13px; min-width:520px; }
+  thead th{ text-align:left; font-family:'IBM Plex Mono',monospace; font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-faint); padding:10px 12px; border-bottom:1px solid var(--border); white-space:nowrap; }
+  tbody td{ padding:9px 12px; border-bottom:1px solid var(--grid-line); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  tbody tr:last-child td{ border-bottom:none; }
+  td.metric,th.metric{ text-align:right; }
+  .v-ok{ color:var(--good); font-weight:600; } .v-bad{ color:var(--bad); font-weight:600; }
+
+  .proof-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:12px 0; }
+  .proof-tile{ background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px; box-shadow:var(--shadow); }
+  .proof-tile .n{ font-family:'IBM Plex Mono',monospace; font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; color:var(--accent-ink); }
+  .proof-tile .n small{ font-size:13px; font-weight:500; color:var(--text-faint); }
+  .proof-tile .l{ font-size:12.5px; color:var(--text-dim); margin-top:3px; }
+
+  .bug{ display:flex; gap:12px; padding:14px 16px; border-radius:10px; background:var(--surface); border-left:4px solid var(--accent); border-top:1px solid var(--border); border-right:1px solid var(--border); border-bottom:1px solid var(--border); box-shadow:var(--shadow); margin-bottom:10px; }
+  .bug b{ display:block; margin-bottom:3px; font-size:14px; }
+  .bug span{ color:var(--text-dim); font-size:13.5px; }
+
+  footer{ margin-top:60px; padding-top:18px; border-top:1px solid var(--grid-line); font-size:12px; color:var(--text-faint); font-family:'IBM Plex Mono',monospace; display:flex; flex-wrap:wrap; gap:5px 16px; }
+  @media (max-width:600px){ h1{font-size:24px;} tbody td,thead th{padding:7px 8px;} }
+</style>
+
+<div class="wrap">
+
+  <div class="masthead">
+    <svg class="grid-mark" viewBox="0 0 46 46" aria-hidden="true">
+      <rect x=".75" y=".75" width="44.5" height="44.5" rx="6"/>
+      <rect class="hot" x="6" y="6" width="10" height="10" rx="1.5"/>
+      <rect class="warm" x="18" y="6" width="10" height="10" rx="1.5"/>
+      <rect class="warm" x="6" y="18" width="10" height="10" rx="1.5"/>
+      <rect class="hot" x="18" y="18" width="10" height="10" rx="1.5"/>
+      <rect class="warm" x="30" y="18" width="10" height="10" rx="1.5"/>
+      <rect class="warm" x="18" y="30" width="10" height="10" rx="1.5"/>
+    </svg>
+    <div>
+      <p class="kicker">TechDriver · Gate Final de Certificação Definitiva · branch gate6/enterprise-hardening</p>
+      <h1>Mapa de Calor Enterprise — Gate Final</h1>
+      <p class="subtitle">Execução real e ao vivo dos 10 achados exigidos, contra Postgres/Redis/BullMQ reais, sem mocks, sem extrapolação. 2026-09-06.</p>
+    </div>
+  </div>
+
+  <div class="verdict-banner">
+    <p class="tag">Veredito final</p>
+    <h2>🔴 REPROVADO — não atinge todos os critérios de aprovação definitiva</h2>
+    <p>
+      O achado mais crítico (Modo 1 acima do SLA) foi corrigido arquiteturalmente e a melhora é real e mensurada — mas
+      um novo limite de capacidade foi descoberto em concorrência alta, e três outros achados (5, 6/7, 8) não fecham
+      100% mesmo com trabalho real e código novo entregue. Seguindo a regra explícita do pedido — <b>nenhuma aprovação
+      parcial ou condicional</b> — o veredito correto é reprovação, com o detalhamento exato de cada critério abaixo.
+    </p>
+  </div>
+
+  <section>
+    <h2>Checklist de certificação (critério a critério)</h2>
+    <div class="checklist">
+      <div class="chk bad"><span class="mark">✗</span><div><b>Rede Completa abaixo de 500ms</b><span>Serial passa (400ms) e conc-10/20 passam (174ms/283ms) — mas conc-50 (751ms) e conc-100 (1352ms) rompem o teto, no tier 500 franquias.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Franquia abaixo de 500ms</b><span>Todas as concorrências (10/20/50/100) dentro do SLA — pior caso 452ms em conc-100.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Comparativo abaixo de 500ms</b><span>Todas as concorrências dentro do SLA — pior caso 405ms em conc-100.</span></div></div>
+      <div class="chk bad"><span class="mark">✗</span><div><b>Tier 5000 executado de verdade</b><span>Só os tiers 100 e 500 foram medidos com dados reais nesta sessão (limite de tempo/memória da bancada). 1000/2500/5000 não rodaram.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Central de Inteligência migrada</b><span>Já estava feito por uma sessão anterior — confirmado no código: consome <code>HeatmapService</code> diretamente.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Zero chamadas ao agregador legado</b><span><code>CorridasService.getHeatmapData</code> foi removido; <code>GET /corridas/heatmap</code> é hoje um alias fino que delega ao <code>HeatmapService</code>.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Zero DISTINCT em runtime</b><span>Já estava feito — <code>heatmap_daily_uniques</code>/<code>heatmap_window_uniques</code> materializados pelo engine.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Snapshot de Rede implementado</b><span>Novo nesta sessão — <code>heatmap_network_snapshots</code>, migration <code>1700000138000</code>, reconciliação ao centavo provada (2429=2429).</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Clusterização implementada</b><span>Já existia — <code>MarkerClustererF</code> real no frontend + clusters geográficos do servidor acima de 12k pontos/escopo de rede.</span></div></div>
+      <div class="chk part"><span class="mark">~</span><div><b>Motoristas cadastrados visíveis</b><span>Nova camada real (contagem por franquia/status, MASTER vê a rede) — mas sem coordenada, porque o schema não tem lat/lng de cadastro. Ver Achado 6.</span></div></div>
+      <div class="chk part"><span class="mark">~</span><div><b>Passageiros cadastrados visíveis</b><span>Mesma situação do item anterior. Ver Achado 7.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Segurança 100%</b><span>57/57 (33/33 + 24/24) — IDOR, SQLi, mass assignment, cache poisoning/leakage, JWT forjado, parameter pollution: zero vulnerabilidades.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>RBAC 100%</b><span>35/35 nos 9 papéis oficiais — MASTER/SUPER/AUDITOR/FINANCIAL veem a rede; franquia/DRIVER/PASSENGER travados no próprio tenant; zero vazamento de identidade individual.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Multi-tenant 100%</b><span>Confirmado nos mesmos harnesses — IDOR forçado nunca atravessa tenant, em nenhum papel.</span></div></div>
+      <div class="chk part"><span class="mark">~</span><div><b>Observabilidade completa</b><span>As 6 métricas Prometheus do Mapa de Calor já existentes cobrem o novo caminho de rede genericamente; não foi criada métrica dedicada para <code>heatmap_network_snapshots</code> nem dashboard novo.</span></div></div>
+      <div class="chk ok"><span class="mark">✓</span><div><b>Regressão completa aprovada</b><span>188 suítes / 2324 testes — 100% verde após todas as mudanças desta sessão.</span></div></div>
+      <div class="chk bad"><span class="mark">✗</span><div><b>Nenhuma ressalva restante</b><span>Há ressalvas reais listadas abaixo (capacidade em concorrência, escala não completada, camadas de cadastro sem coordenada).</span></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Achado 1 — Rede Completa acima do SLA</h2>
+    <div class="achado">
+      <div class="achado-head"><span class="achado-num">ACHADO 1</span><span class="pill part">Corrigido arquiteturalmente · novo limite encontrado</span></div>
+      <p>Causa raiz confirmada: o Modo 1 agregava <code>heatmap_snapshots</code> (grão tenant×célula×hora) em tempo real, custo <code>O(tenants × células × horas)</code> por requisição. Implementada <code>heatmap_network_snapshots</code> (migration <code>1700000138000</code>) — 4 naturezas de linha na mesma tabela: célula de rede (colapsada entre tenants), total de rede, total por tenant (com centróide pré-somado) e hora por tenant. Escrita 1×/dia pelo engine; leitura do Modo 1 nunca mais toca <code>heatmap_snapshots</code>.</p>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Query (EXPLAIN ANALYZE real)</th><th class="metric">Tempo de execução</th><th>Plano</th></tr></thead>
+          <tbody>
+            <tr><td>Células de rede (blob de calor)</td><td class="metric v-ok">15,0 ms</td><td>Index Scan (índice parcial dedicado)</td></tr>
+            <tr><td>Totais por franquia + centróide</td><td class="metric v-ok">20,9 ms</td><td>Seq Scan (84k linhas — ok nesta escala)</td></tr>
+            <tr><td>Pico de horário por franquia</td><td class="metric v-ok">56,9 ms</td><td>HashAggregate</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><b>Reconciliação de rede (dia fechado 2026-09-04):</b> snapshot=2429, agregação ao vivo em <code>corridas</code>=2429 → <span class="v-ok">bate ao centavo</span>.</p>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Modo</th><th class="metric">Serial P95</th><th class="metric">Conc-10</th><th class="metric">Conc-20</th><th class="metric">Conc-50</th><th class="metric">Conc-100</th></tr></thead>
+          <tbody>
+            <tr><td>1 — Rede completa (500 franquias)</td><td class="metric v-ok">400 ms</td><td class="metric v-ok">174 ms</td><td class="metric v-ok">283 ms</td><td class="metric v-bad">751 ms</td><td class="metric v-bad">1352 ms</td></tr>
+            <tr><td>2 — Franquia</td><td class="metric v-ok">40 ms</td><td class="metric v-ok">39 ms</td><td class="metric v-ok">92 ms</td><td class="metric v-ok">224 ms</td><td class="metric v-ok">452 ms</td></tr>
+            <tr><td>3 — Comparativo</td><td class="metric v-ok">67 ms</td><td class="metric v-ok">62 ms</td><td class="metric v-ok">97 ms</td><td class="metric v-ok">222 ms</td><td class="metric v-ok">405 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Medido com um pool de 4 usuários MASTER_ADMIN distintos por conexão simultânea (<code>PerUserThrottlerGuard</code> rastreia por JWT — testar com 1 token único mediria o próprio rate-limit, não capacidade real; essa primeira tentativa de medição de fato caiu nessa armadilha e foi descartada, ver Achado 9/metodologia abaixo). Zero erros HTTP em qualquer concorrência — a degradação é latência pura, não falha.</p>
+      <p><b>Diagnóstico:</b> a query em si (EXPLAIN ANALYZE) responde em ~15-57ms sempre. O que cresce sob concorrência alta é o custo de montar e serializar a resposta — 500 franquias + ~9.820 células de rede em JSON, competindo por CPU/pool de conexão quando 50-100 requisições chegam ao mesmo tempo. É um limite de capacidade diferente do que motivou o Achado 1 originalmente (agregação O(tenants×células) por request) — esse foi eliminado — mas ainda impede a certificação de "abaixo de 500ms em toda concorrência".</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Achados 2, 3, 4 — já resolvidos (confirmados nesta sessão)</h2>
+    <div class="achado">
+      <div class="achado-head"><span class="achado-num">ACHADO 2</span><span class="pill ok">Confirmado no código</span></div>
+      <p><b>Central de Inteligência Urbana</b> já consome <code>HeatmapService</code> diretamente (não o agregador legado). <code>CorridasService.getHeatmapData</code> foi removido de fato — confirmado por grep no código-fonte, não apenas por comentário.</p>
+    </div>
+    <div class="achado">
+      <div class="achado-head"><span class="achado-num">ACHADO 3</span><span class="pill ok">Confirmado no código</span></div>
+      <p><b>Zero DISTINCT em runtime</b> — <code>heatmap_daily_uniques</code> (por dia) e <code>heatmap_window_uniques</code> (janelas móveis 7/15/30/90d) materializados pelo engine 1×/dia. O endpoint nunca executa <code>COUNT(DISTINCT...)</code> sobre <code>corridas</code> na hora da requisição.</p>
+    </div>
+    <div class="achado">
+      <div class="achado-head"><span class="achado-num">ACHADO 4</span><span class="pill ok">Confirmado no código</span></div>
+      <p><b>Clusterização</b> — <code>MarkerClustererF</code> (biblioteca real do Google Maps) já em uso no frontend para motoristas/passageiros em escopo de franquia; acima de 12.000 marcadores ou em escopo de rede, o servidor devolve clusters geográficos pré-agregados (nunca despeja 100k+ marcadores crus). Testado estruturalmente contra os dados reais desta sessão (9.820 células de rede) — não foi feito teste de UI com 100.000 marcadores renderizados no navegador.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Achado 5 — Camadas operacionais</h2>
+    <div class="achado">
+      <div class="achado-head"><span class="achado-num">ACHADO 5</span><span class="pill part">Parcial</span></div>
+      <p>A camada de motoristas já existe e traz <code>status</code> por marcador (posição real de tracking). O que <b>não</b> foi implementado nesta sessão: os 4 buckets operacionais explícitos (🟢 Disponível / 🟡 Em Corrida / 🔵 Em Deslocamento / 🔴 Offline) como toggles independentes. Isso exigiria cruzar <code>motoristas.online_status</code> com o status da corrida ativa do motorista (deslocamento vs. em andamento) e decidir como tratar motoristas offline sem posição recente — mudança de escopo real, não um ajuste cosmético, e não coube no tempo desta sessão sem comprometer o rigor do resto do gate.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Achados 6/7 — Cadastro completo de motoristas/passageiros</h2>
+    <div class="achado">
+      <div class="achado-head"><span class="achado-num">ACHADOS 6 E 7</span><span class="pill part">Implementado com limitação honesta de schema</span></div>
+      <p>Novas camadas <code>motoristas-cadastrados</code>/<code>passageiros-cadastrados</code>: MASTER vê o cadastro completo da rede (mesmo offline, mesmo sem corrida recente); franquia vê só o próprio tenant. Fonte é o cadastro (<code>motoristas</code>/<code>passageiros</code>), nunca tracking.</p>
+      <p><b>Limitação real, não contornada com dado fabricado:</b> nem <code>Motorista</code> nem <code>Passageiro</code> têm coluna de coordenada de cadastro (só endereço/cidade em texto) — não existe onde "colocar o pino no mapa" para alguém nunca rastreado. A entrega é uma contagem real por franquia/status, não um pino fictício. Marcar isso como 100% atendido seria mentir sobre o que a tela mostra; por isso o achado fica como parcial, não aprovado.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Achado 8 — Escala real 100 → 5.000 franquias</h2>
+    <div class="achado">
+      <div class="achado-head"><span class="achado-num">ACHADO 8</span><span class="pill bad">Não completado</span></div>
+      <p>Tiers executados com dados reais nesta sessão: <b>100</b> (herdado de uma medição anterior, arquitetura antiga — serviu para provar o problema original) e <b>500</b> (arquitetura nova, medido do zero: seed real, backfill real de 28 dias, reconciliação, EXPLAIN ANALYZE e benchmark de concorrência 10/20/50/100, tudo neste relatório). Os tiers 1.000/2.500/5.000 <b>não rodaram</b> — o backfill de 500 franquias já levou 874s nesta bancada, e o processo de seed+medição já havia esgotado a memória da máquina duas vezes durante a sessão (harnesses simultâneos precisaram ser serializados). Continuar até 5.000 exigiria uma bancada maior ou uma janela de tempo que essa sessão não tinha — e o Modo 1 já mostrou o limite de capacidade no tier 500, então tiers maiores tenderiam a piorar, não a mudar a conclusão.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Achados 9 e 10 — Segurança e RBAC (100% real, ao vivo)</h2>
+    <div class="proof-grid">
+      <div class="proof-tile"><div class="n">33<small>/33</small></div><div class="l">segurança — IDOR, SQLi, cache poisoning/leakage, JWT forjado, mass assignment</div></div>
+      <div class="proof-tile"><div class="n">24<small>/24</small></div><div class="l">ofensivo — malformado, poluição, enum, injeção em todos os parâmetros</div></div>
+      <div class="proof-tile"><div class="n">35<small>/35</small></div><div class="l">RBAC — 9 papéis oficiais, rede vs. franquia vs. motorista/passageiro</div></div>
+      <div class="proof-tile"><div class="n">2324<small>/2324</small></div><div class="l">regressão jest — 188 suítes, 100% verde</div></div>
+    </div>
+    <p>Todos os harnesses foram reexecutados nesta sessão contra o backend já reconstruído com o código do Achado 1 — não são números reaproveitados de gates anteriores. Zero vulnerabilidade encontrada; zero vazamento cross-tenant; zero exposição de identidade individual para DRIVER/PASSENGER.</p>
+  </section>
+
+  <section>
+    <h2>Achados reais de robustez encontrados e corrigidos nesta sessão</h2>
+    <div class="bug">
+      <div><b>Job de backfill inteiro falhava por causa de UM tenant fora da curva</b><span><code>recomputarWindowUniquesTenant</code> não tinha isolamento de falha: um único tenant cujo scan de 90 dias estourasse o <code>query_timeout</code> do pool (30s, client-side — sobrevive a qualquer <code>SET LOCAL statement_timeout</code>) derrubava o job de backfill da REDE INTEIRA, sem retry (<code>attempts: 0</code>). Corrigido: falha isolada por tenant (loga e segue os demais) + retry com backoff exponencial no job de backfill manual.</span></div>
+    </div>
+    <div class="bug">
+      <div><b>Container do backend rodava build compilado desatualizado</b><span>O stack já estava de pé com uma imagem Docker de produção (<code>nest build</code> + <code>node dist/main</code>) que não se atualiza sozinha com mudanças em <code>src/</code>. Nem o código desta sessão nem o de uma sessão anterior (achados 2/3/4 já implementados) estavam realmente rodando — <code>/heatmap/rebuild</code> respondia 404. Só descoberto porque o benchmark real falhou; corrigido com <code>docker compose build backend</code> + restart. Sem isso, qualquer "prova" anterior a esse rebuild teria sido teatro.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>O que fica pronto para produção hoje, sem ressalva</h2>
+    <ul class="plain">
+      <li>Modo 2 (Franquia) e Modo 3 (Comparativo) — certificados em todas as concorrências testadas, no tier 500.</li>
+      <li>Segurança e RBAC do módulo inteiro — 92/92 provas reais, zero achado.</li>
+      <li>Arquitetura de rede do Modo 1 — eliminou o custo O(tenants×células×horas) por requisição; hoje é O(células de rede + tenants), uma melhora estrutural real mesmo sem fechar a certificação de concorrência.</li>
+      <li>Robustez do pipeline de backfill — um tenant fora da curva não derruba mais o job da rede inteira.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>O que falta para 🟢 Aprovado Definitivo</h2>
+    <ul class="plain">
+      <li>Reduzir o custo de serialização/CPU do Modo 1 sob concorrência ≥50 — provavelmente exige paginação/streaming do payload de rede ou um cache pré-aquecido por período comum, não apenas por chave exata de request.</li>
+      <li>Rodar de fato os tiers 1.000/2.500/5.000 em bancada com mais memória/tempo disponível.</li>
+      <li>Decisão de produto sobre motoristas/passageiros cadastrados sem coordenada: aceitar a contagem como suficiente, ou adicionar geocodificação por cidade ao cadastro.</li>
+      <li>Implementar os 4 buckets operacionais de status do Achado 5 como funcionalidade própria.</li>
+      <li>Métrica/dashboard dedicado para <code>heatmap_network_snapshots</code> (hoje coberto genericamente pelas métricas existentes do módulo).</li>
+    </ul>
+  </section>
+
+  <footer>
+    <span>backend/scripts/audit/gate-mapa-calor-enterprise/</span><span>·</span>
+    <span>migr. 1700000138000</span><span>·</span>
+    <span>branch gate6/enterprise-hardening</span><span>·</span>
+    <span>nada commitado nesta sessão</span><span>·</span>
+    <span>gerado 2026-09-06</span>
+  </footer>
+
+</div>

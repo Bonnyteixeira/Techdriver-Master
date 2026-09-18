@@ -1,0 +1,354 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  TechDriver — Overlay Gate 6 (Enterprise Hardening)
+#
+#  Sobe a stack com HA de banco, PgBouncer, backup automatizado, TLS e a
+#  stack de observabilidade (Prometheus/Grafana/Loki/Alertmanager):
+#
+#    docker compose -f docker-compose.yml -f docker-compose.gate6.yml up -d --build
+#
+#  Cobre: F-01 (backup), F-02 (WAL/PITR), F-03 (standby), F-06 (2 réplicas),
+#         F-07 (TLS), F-10 (PgBouncer + tuning), F-11 (observabilidade).
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── PostgreSQL primário — tuning + WAL archiving (F-02, F-10) ──────────────
+  postgres:
+    entrypoint:
+      - /usr/local/bin/td-postgres-entrypoint.sh
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./docker/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./docker/td-archive-wal.sh:/usr/local/bin/td-archive-wal.sh:ro
+      - ./docker/postgres-entrypoint.sh:/usr/local/bin/td-postgres-entrypoint.sh:ro
+      - ./docker/pg_hba.gate6.conf:/etc/postgresql/pg_hba.conf:ro
+      - wal_archive:/var/lib/postgresql/wal_archive
+      - db_backups:/var/lib/postgresql/backups
+    environment:
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+      # OPERAÇÃO ZERO PENDÊNCIAS (2026-09-12) — usado pelo archive_command
+      # (docker/td-archive-wal.sh) pra avisar em caso de conflito de
+      # segmento de WAL. Sem depends_on no alert-inbox de propósito: entrega
+      # é best-effort e nunca pode virar pré-requisito pro Postgres subir.
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/wal-archive}
+
+  # ── PostgreSQL standby — streaming replication (F-03) ─────────────────────
+  postgres-standby:
+    image: postgres:16-alpine
+    container_name: techdriver_postgres_standby
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: America/Sao_Paulo
+      PGUSER: techdriver
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      PRIMARY_HOST: postgres
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /var/lib/postgresql/wal_archive
+        chown postgres:postgres /var/lib/postgresql/wal_archive
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          echo "standby: fazendo base backup do primário…"
+          until pg_isready -h "$$PRIMARY_HOST" -U techdriver; do sleep 2; done
+          rm -rf "$$PGDATA"/* || true
+          pg_basebackup -h "$$PRIMARY_HOST" -U techdriver -D "$$PGDATA" -Fp -Xs -P -R -c fast
+          echo "standby: base backup OK — modo hot_standby"
+        fi
+        exec docker-entrypoint.sh postgres -c hot_standby=on
+    volumes:
+      - postgres_standby_data:/var/lib/postgresql/data
+      - wal_archive:/var/lib/postgresql/wal_archive
+    networks:
+      - techdriver_network
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U techdriver']
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+
+  # ── PgBouncer — pool de conexões (F-10) ──────────────────────────────────
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.23.1-p2
+    container_name: techdriver_pgbouncer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_USER: techdriver_app
+      DB_PASSWORD: ${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD no .env}
+      DB_NAME: techdriver_db
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: '1000'
+      DEFAULT_POOL_SIZE: '25'
+      RESERVE_POOL_SIZE: '5'
+      SERVER_IDLE_TIMEOUT: '300'
+      AUTH_TYPE: scram-sha-256
+      LISTEN_PORT: '6432'
+      # Gate 7 (achado real): sem isto, PgBouncer rejeita a conexão do app com
+      # "unsupported startup parameter: statement_timeout" (app.module.ts
+      # define statement_timeout/idle_in_transaction_session_timeout via
+      # DataSource extra — pool_mode=transaction só aceita um startup param
+      # extra por vez sem essa lista).
+      IGNORE_STARTUP_PARAMETERS: 'extra_float_digits,statement_timeout,idle_in_transaction_session_timeout'
+    networks:
+      - techdriver_network
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -p 6432 -U techdriver_app || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ── Backup automatizado (F-01) ──────────────────────────────────────────
+  backup:
+    image: postgres:16-alpine
+    container_name: techdriver_backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      alert-inbox:
+        condition: service_healthy
+    environment:
+      TZ: America/Sao_Paulo
+      PGHOST: postgres
+      PGUSER: techdriver
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      PGDATABASE: techdriver_db
+      BACKUP_DIR: /var/lib/postgresql/backups
+      WAL_ARCHIVE_DIR: /var/lib/postgresql/wal_archive
+      RETAIN_FULL_DAYS: '30'
+      RETAIN_WAL_DAYS: '35'
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/backup}
+      # OFFSITE_CMD: 'aws s3 sync /var/lib/postgresql/backups s3://td-backups/ --delete'
+    volumes:
+      - ./scripts/backup:/scripts:ro
+      - db_backups:/var/lib/postgresql/backups
+      - wal_archive:/var/lib/postgresql/wal_archive
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        apk add --no-cache bash curl >/dev/null
+        echo "0 3 * * *   /scripts/td-backup.sh full        >> /var/log/td-backup.log 2>&1" >  /etc/crontabs/root
+        echo "0 * * * *   /scripts/td-backup.sh incremental >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
+        echo "30 4 * * 0  /scripts/td-backup.sh verify      >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
+        echo "30 3 * * *  /scripts/td-retention.sh          >> /var/log/td-retention.log 2>&1" >> /etc/crontabs/root
+        # primeiro full imediatamente
+        /scripts/td-backup.sh full >> /var/log/td-backup.log 2>&1 || true
+        exec crond -f -l 8
+    networks:
+      - techdriver_network
+
+  # ── Backend — 2 réplicas atrás do PgBouncer (F-06), sem MFA/business change ─
+  backend:
+    # OPERAÇÃO ZERO PENDÊNCIAS — achado real ao validar este overlay (nunca
+    # tinha sido testado): `deploy.replicas: 2` é incompatível com o
+    # `container_name` fixo herdado de docker-compose.yml (Compose recusa o
+    # projeto inteiro — nenhum serviço sobe, não só o backend). `!reset null`
+    # é a forma suportada pelo Compose Spec de remover um valor herdado do
+    # arquivo base num overlay.
+    container_name: !reset null
+    environment:
+      # F-04: a API conecta como o papel de menor privilégio, via PgBouncer.
+      APP_DB_USERNAME: techdriver_app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD no .env}
+      DB_HOST: pgbouncer
+      DB_PORT: '6432'
+      # migrations rodam no entrypoint com o papel privilegiado (migrator)
+      DB_MIGRATION_USERNAME: techdriver
+      DB_MIGRATION_PASSWORD: ${POSTGRES_PASSWORD:?}
+      DB_MIGRATION_HOST: postgres
+      DB_MIGRATION_PORT: '5432'
+      # OPERAÇÃO ZERO PENDÊNCIAS (Bloco 5) — eliminados defaults implícitos
+      # do código; ver backend/.env.example para o racional medido de cada um.
+      DB_POOL_MAX: ${DB_POOL_MAX:-30}
+      DB_CONNECT_TIMEOUT_MS: ${DB_CONNECT_TIMEOUT_MS:-5000}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
+      DB_QUERY_TIMEOUT_MS: ${DB_QUERY_TIMEOUT_MS:-30000}
+      UV_THREADPOOL_SIZE: ${UV_THREADPOOL_SIZE:-4}
+      ARGON2_MAX_CONCURRENCY: ${ARGON2_MAX_CONCURRENCY:-3}
+      ARGON2_QUEUE_TIMEOUT_MS: ${ARGON2_QUEUE_TIMEOUT_MS:-8000}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:?Defina METRICS_TOKEN no .env}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/backend}
+      ALLOW_DEGRADED_OBSERVABILITY: ${ALLOW_DEGRADED_OBSERVABILITY:-false}
+      # RLS: mantém bypass ligado até o interceptor estar 100% validado em staging
+      DB_RLS_ENFORCED: ${DB_RLS_ENFORCED:-false}
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+
+  # ── TLS edge (F-07) ─────────────────────────────────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: techdriver_caddy
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    ports:
+      - '443:443'
+      - '80:80'
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - techdriver_network
+
+  # ── Alert Inbox (F-11/F-12 — OPERAÇÃO ZERO PENDÊNCIAS) ───────────────────
+  # Mesmo serviço/racional do docker-compose.backup-observability.yml —
+  # destino padrão real de ALERT_WEBHOOK_URL, sem exigir Slack/Discord
+  # configurado manualmente num ambiente novo. Ver aquele arquivo para o
+  # comentário completo.
+  alert-inbox:
+    image: node:20-alpine
+    container_name: techdriver_alert_inbox
+    restart: unless-stopped
+    working_dir: /app
+    environment:
+      PORT: '9099'
+      DATA_DIR: /data
+      ALERT_FORWARD_URL: ${ALERT_FORWARD_URL:-}
+    volumes:
+      - ./scripts/ops/alert-inbox:/app:ro
+      - alert_inbox_data:/data
+    command: ["node", "server.js"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:9099/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [techdriver_network]
+
+  # ── Observabilidade (F-11) ──────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: techdriver_prometheus
+    restart: unless-stopped
+    user: root
+    environment:
+      METRICS_TOKEN: ${METRICS_TOKEN:?}
+    volumes:
+      - ./docker/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docker/observability/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus_data:/prometheus
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        printf '%s' "$$METRICS_TOKEN" > /prometheus/metrics-token
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.retention.time=30d --web.enable-lifecycle
+    networks: [techdriver_network]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: techdriver_alertmanager
+    restart: unless-stopped
+    depends_on:
+      alert-inbox:
+        condition: service_healthy
+    volumes:
+      - ./docker/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml.template:ro
+    environment:
+      # OPERAÇÃO ZERO PENDÊNCIAS: default agora aponta pro alert-inbox real
+      # (serviço acima) em vez do endpoint ".invalid" que só descartava a
+      # entrega — ver docker-compose.backup-observability.yml para a prova
+      # de entrega ponta a ponta feita nesse mesmo mecanismo.
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/alertmanager}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        sed "s#__ALERT_WEBHOOK_URL__#$$ALERT_WEBHOOK_URL#g" /etc/alertmanager/alertmanager.yml.template > /etc/alertmanager/alertmanager.yml
+        exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager
+    networks: [techdriver_network]
+
+  loki:
+    image: grafana/loki:3.1.1
+    container_name: techdriver_loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - loki_data:/loki
+    networks: [techdriver_network]
+
+  promtail:
+    image: grafana/promtail:3.1.1
+    container_name: techdriver_promtail
+    restart: unless-stopped
+    volumes:
+      - ./docker/observability/promtail.yml:/etc/promtail/config.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command: -config.file=/etc/promtail/config.yml
+    networks: [techdriver_network]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: techdriver_grafana
+    restart: unless-stopped
+    depends_on: [prometheus, loki]
+    ports:
+      - '127.0.0.1:3002:3000'
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Defina GRAFANA_ADMIN_PASSWORD no .env}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_SERVER_ROOT_URL: https://grafana.techdriver.com.br
+    volumes:
+      - ./docker/observability/grafana-provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    networks: [techdriver_network]
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: techdriver_pg_exporter
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATA_SOURCE_NAME: "postgresql://techdriver:${POSTGRES_PASSWORD}@postgres:5432/techdriver_db?sslmode=disable"
+    networks: [techdriver_network]
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.62.0
+    container_name: techdriver_redis_exporter
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    networks: [techdriver_network]
+
+volumes:
+  wal_archive:
+  db_backups:
+  postgres_standby_data:
+  prometheus_data:
+  loki_data:
+  grafana_data:
+  caddy_data:
+  caddy_config:
+  alert_inbox_data:

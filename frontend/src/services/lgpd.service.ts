@@ -1,7 +1,7 @@
 import api from './api';
 
 export type LgpdRequestType = 'CONFIRMACAO' | 'ACESSO' | 'CORRECAO' | 'PORTABILIDADE' | 'REVOGACAO' | 'EXCLUSAO' | 'INFORMACOES';
-export type LgpdRequestStatus = 'PENDENTE' | 'EM_ANDAMENTO' | 'CONCLUIDO' | 'RECUSADO';
+export type LgpdRequestStatus = 'PENDENTE' | 'EM_ANDAMENTO' | 'APROVADO' | 'CONCLUIDO' | 'RECUSADO';
 
 export const LGPD_REQUEST_TYPES: { value: LgpdRequestType; label: string }[] = [
   { value: 'CONFIRMACAO', label: 'Confirmação de Tratamento' },

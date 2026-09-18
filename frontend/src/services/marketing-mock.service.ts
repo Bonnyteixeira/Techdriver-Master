@@ -279,6 +279,37 @@ export const indiqueGanheService = {
   },
 };
 
+/* ─── Indique e Ganhe — Franquia→Franquia (resumo de autoatendimento) ────── */
+// Gate Enterprise Gold Definitivo / Certificação Final de Evidências: o motor
+// e a API (GET /referrals/franquias/resumo) já eram reais desde a rodada
+// anterior, mas sem consumo nenhum na UI nenhuma franquia real conseguia ver
+// o próprio código ou o que já ganhou — só um engenheiro chamando a API
+// direto. Este bloco fecha essa lacuna operacional real.
+
+export interface ResumoFranquiaIndicacao {
+  id: string;
+  franquiaNome: string;
+  status: "CADASTRADO" | "BONIFICADO" | "REJEITADO";
+  valor: number | null;
+  dataCadastro: string;
+  dataBonificacao: string | null;
+}
+
+export interface ResumoFranquia {
+  codigo: string;
+  totalIndicacoes: number;
+  bonificadas: number;
+  ganhoTotal: number;
+  indicacoes: ResumoFranquiaIndicacao[];
+}
+
+export const referralsFranquiaService = {
+  async getResumo(tenantId: string): Promise<ResumoFranquia> {
+    const { data } = await api.get("/referrals/franquias/resumo", { params: { tenantId } });
+    return data.data;
+  },
+};
+
 /* ─── Promoções Automáticas ─────────────────────────────────────────────── */
 
 export type GatilhoPromocao = "SEM_CORRIDA_7D" | "SEM_CORRIDA_15D" | "SEM_CORRIDA_30D" | "ANIVERSARIO" | "PRIMEIRA_CORRIDA" | "META_CORRIDAS";
@@ -309,6 +340,7 @@ export interface PromocaoAutomatica {
   gatilho: GatilhoPromocao;
   acao: AcaoPromocao;
   detalheAcao: string;
+  metaCorridas: number | null;
   ativo: boolean;
   createdAt: string;
 }

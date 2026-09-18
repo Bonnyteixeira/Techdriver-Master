@@ -3,6 +3,7 @@ import { CorridasController } from './corridas.controller';
 import { CorridasService } from './corridas.service';
 import { CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
 import { PaymentsService } from '../payments/payments.service';
+import { HeatmapService } from '../heatmap/heatmap.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -44,6 +45,7 @@ const mockCorridasService = {
 };
 
 const mockPaymentsService = { findByRideId: jest.fn() };
+const mockHeatmapService = { getHeatmap: jest.fn() };
 
 describe('CorridasController', () => {
   let controller: CorridasController;
@@ -54,6 +56,7 @@ describe('CorridasController', () => {
       providers: [
         { provide: CorridasService, useValue: mockCorridasService },
         { provide: PaymentsService, useValue: mockPaymentsService },
+        { provide: HeatmapService, useValue: mockHeatmapService },
       ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
@@ -69,9 +72,10 @@ describe('CorridasController', () => {
     it('repassa requester/filtros e paginação numérica ao service', async () => {
       mockCorridasService.findAll.mockResolvedValue({ data: [{ id: 'c1' }], total: 1 });
 
-      const result = await controller.findAll(master, 't1', 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2 as any, 10 as any);
+      const tenantIdQuery = '11111111-1111-4111-8111-111111111111';
+      const result = await controller.findAll(master, tenantIdQuery, 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2 as any, 10 as any);
 
-      expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, 't1', 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10);
+      expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, tenantIdQuery, 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'c1' }], total: 1 });
     });
 
@@ -186,9 +190,10 @@ describe('CorridasController', () => {
     it('MASTER_ADMIN usa o tenantId da query livremente', async () => {
       mockCorridasService.getStats.mockResolvedValue({ total: 42 });
 
-      const result = await controller.getStats(master, 't1');
+      const tenantIdQuery = '11111111-1111-4111-8111-111111111111';
+      const result = await controller.getStats(master, tenantIdQuery);
 
-      expect(mockCorridasService.getStats).toHaveBeenCalledWith('t1');
+      expect(mockCorridasService.getStats).toHaveBeenCalledWith(tenantIdQuery);
       expect(result).toEqual({ success: true, data: { total: 42 } });
     });
 
@@ -209,27 +214,36 @@ describe('CorridasController', () => {
   });
 
   describe('getHeatmap', () => {
-    it('MASTER_ADMIN repassa o tenantId escolhido ao service', async () => {
-      mockCorridasService.getHeatmapData.mockResolvedValue({ pontos: [] });
+    // Gate Mapa de Calor Enterprise: a rota agora delega ao HeatmapService
+    // (arquitetura de snapshots). O isolamento multi-tenant continua sendo
+    // resolvido server-side — o controller repassa o `user` do JWT, e é o
+    // HeatmapService.resolveHeatmapScope que ignora o ?tenantId= de papel de
+    // franquia. Aqui só verificamos a delegação e a validação de entrada.
+    it('MASTER_ADMIN repassa user + tenantId escolhido ao HeatmapService', async () => {
+      mockHeatmapService.getHeatmap.mockResolvedValue({ points: [] });
 
-      const result = await controller.getHeatmap(master, 't1', '2026-01-01', '2026-01-31', CorridaStatus.FINALIZADA);
+      const tenantIdQuery = '11111111-1111-4111-8111-111111111111';
+      const result = await controller.getHeatmap(master, tenantIdQuery, '2026-01-01', '2026-01-31', CorridaStatus.FINALIZADA);
 
-      expect(mockCorridasService.getHeatmapData).toHaveBeenCalledWith({
-        tenantId: 't1',
-        dataInicial: '2026-01-01',
-        dataFinal: '2026-01-31',
-        status: CorridaStatus.FINALIZADA,
-      });
-      expect(result).toEqual({ success: true, data: { pontos: [] } });
+      expect(mockHeatmapService.getHeatmap).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user: master,
+          tenantIdParam: tenantIdQuery,
+          dataInicial: '2026-01-01',
+          dataFinal: '2026-01-31',
+          status: CorridaStatus.FINALIZADA,
+        }),
+      );
+      expect(result).toEqual({ success: true, data: { points: [] } });
     });
 
-    it('motorista (não-master) é travado no próprio tenant mesmo passando outro tenantId na query', async () => {
-      mockCorridasService.getHeatmapData.mockResolvedValue({ pontos: [] });
+    it('motorista passa o próprio user; o HeatmapService trava no tenant do JWT', async () => {
+      mockHeatmapService.getHeatmap.mockResolvedValue({ points: [] });
 
       await controller.getHeatmap(driver, 'tenant-de-outra-franquia', undefined, undefined, undefined);
 
-      expect(mockCorridasService.getHeatmapData).toHaveBeenCalledWith(
-        expect.objectContaining({ tenantId: 'tenant-A' }),
+      expect(mockHeatmapService.getHeatmap).toHaveBeenCalledWith(
+        expect.objectContaining({ user: driver, tenantIdParam: 'tenant-de-outra-franquia' }),
       );
     });
   });
@@ -306,7 +320,7 @@ describe('CorridasController', () => {
 
       const result = await controller.aceitar('c1', { motoristaId: 'm1', veiculoId: 'v1' } as any, { ...requester, sub: 'user-1' } as any);
 
-      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', undefined, undefined, expect.objectContaining({ sub: 'user-1' }));
+      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', undefined, undefined, expect.objectContaining({ sub: 'user-1' }), undefined);
       expect(result).toEqual({
         success: true,
         message: 'Corrida aceita',
@@ -320,7 +334,7 @@ describe('CorridasController', () => {
 
       await controller.aceitar('c1', { motoristaId: 'm1', veiculoId: 'v1', latitude: -21.14, longitude: -48.98 } as any, { ...requester, sub: 'user-1' } as any);
 
-      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', -21.14, -48.98, expect.objectContaining({ sub: 'user-1' }));
+      expect(mockCorridasService.aceitar).toHaveBeenCalledWith('c1', 'm1', 'v1', -21.14, -48.98, expect.objectContaining({ sub: 'user-1' }), undefined);
     });
   });
 
@@ -362,9 +376,9 @@ describe('CorridasController', () => {
     it('inicia a corrida e envelopa com mensagem de sucesso', async () => {
       mockCorridasService.iniciar.mockResolvedValue({ id: 'c1', status: CorridaStatus.EM_ANDAMENTO });
 
-      const result = await controller.iniciar('c1', { ...requester, sub: 'user-1' } as any);
+      const result = await controller.iniciar('c1', {}, { ...requester, sub: 'user-1' } as any);
 
-      expect(mockCorridasService.iniciar).toHaveBeenCalledWith('c1', expect.objectContaining({ sub: 'user-1' }));
+      expect(mockCorridasService.iniciar).toHaveBeenCalledWith('c1', expect.objectContaining({ sub: 'user-1' }), undefined, undefined);
       expect(result).toEqual({
         success: true,
         message: 'Corrida iniciada',

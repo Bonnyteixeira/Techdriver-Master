@@ -11,9 +11,18 @@ let chatSocket: Socket | null = null;
 
 export function getChatSocket(): Socket {
   if (!chatSocket) {
-    const token = localStorage.getItem(TOKEN_KEY);
+    // Auditoria Central de Comunicação (2026-09) — achado MÉDIO: `auth` era um
+    // objeto estático, lido do localStorage só nesta primeira criação do
+    // socket. O access token expira em 15min (ver CLAUDE.md); se a conexão
+    // cair depois disso (queda de rede, restart do servidor) e o Socket.IO
+    // tentar reconectar sozinho, ele reenvia o MESMO token — já expirado —
+    // pra sempre, e `MessagingGateway.verifyToken()` desconecta em todo
+    // handshake. `reconnectChatSocket()` existia pra isso mas nunca era
+    // chamado de lugar nenhum. `auth` como função é reavaliada a cada
+    // tentativa de conexão — sempre pega o token mais recente do
+    // localStorage (já atualizado pelo interceptor de refresh de api.ts).
     chatSocket = io(`${SOCKET_URL}/chat`, {
-      auth: { token },
+      auth: (cb) => cb({ token: localStorage.getItem(TOKEN_KEY) }),
       transports: ['websocket', 'polling'],
       autoConnect: false,
     });

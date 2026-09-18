@@ -1,0 +1,97 @@
+# Gate Final Mapa de Calor — regras de alerta + SLO recording rules.
+#
+# SLO do módulo:
+#   · Disponibilidade: 99,9% de respostas 2xx/4xx (não-5xx) em GET /heatmap*
+#   · Latência:        P95 < 500ms e P99 < 1000ms nos 3 modos (rede/franquia/comparativo)
+#   · Frescor:         snapshot do dia corrente < 15min · reconciliação forense = OK
+# SLA operacional: janela de erro de 43min/mês (0,1%).
+groups:
+  - name: heatmap-slo-recording
+    interval: 30s
+    rules:
+      # P95/P99 por modo (rede/franquia/comparativo), da métrica dedicada do módulo
+      - record: heatmap:request_p95_seconds:5m
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(techdriver_heatmap_request_duration_seconds_bucket[5m])) by (le, modo))
+      - record: heatmap:request_p99_seconds:5m
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(techdriver_heatmap_request_duration_seconds_bucket[5m])) by (le, modo))
+      # Cache hit rate (janela de 5min)
+      - record: heatmap:cache_hit_rate:5m
+        expr: |
+          sum(rate(techdriver_heatmap_cache_ops_total{op="hit"}[5m]))
+          /
+          clamp_min(sum(rate(techdriver_heatmap_cache_ops_total[5m])), 0.001)
+      # Disponibilidade (não-5xx) de GET /heatmap*
+      - record: heatmap:availability:5m
+        expr: |
+          1 - (
+            sum(rate(techdriver_http_requests_total{route=~"/heatmap.*", status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(techdriver_http_requests_total{route=~"/heatmap.*"}[5m])), 0.001)
+          )
+
+  - name: heatmap-alertas
+    rules:
+      - alert: HeatmapP95Alto
+        expr: max(heatmap:request_p95_seconds:5m) > 0.5
+        for: 5m
+        labels: { severity: warning, dominio: mapa-calor }
+        annotations:
+          summary: "Mapa de Calor: P95 > 500ms no modo {{ $labels.modo }} por 5min (violação de SLO)"
+
+      - alert: HeatmapP99Alto
+        expr: max(heatmap:request_p99_seconds:5m) > 1
+        for: 5m
+        labels: { severity: critical, dominio: mapa-calor }
+        annotations:
+          summary: "Mapa de Calor: P99 > 1s no modo {{ $labels.modo }} por 5min (violação de SLO)"
+
+      - alert: HeatmapDisponibilidadeAbaixoSLO
+        expr: heatmap:availability:5m < 0.999
+        for: 10m
+        labels: { severity: critical, dominio: mapa-calor }
+        annotations:
+          summary: "Mapa de Calor: disponibilidade < 99,9% (SLA em risco)"
+
+      - alert: HeatmapCacheHitBaixo
+        expr: heatmap:cache_hit_rate:5m < 0.4 and sum(rate(techdriver_heatmap_cache_ops_total[5m])) > 0.1
+        for: 15m
+        labels: { severity: warning, dominio: mapa-calor }
+        annotations:
+          summary: "Mapa de Calor: cache hit rate < 40% por 15min (Redis fora? invalidação excessiva?)"
+
+      - alert: HeatmapSnapshotDefasado
+        expr: max(techdriver_heatmap_snapshot_age_seconds) > 900
+        for: 5m
+        labels: { severity: warning, dominio: mapa-calor }
+        annotations:
+          summary: "Mapa de Calor: snapshot do dia corrente não atualiza há > 15min (job refresh-hoje parado?)"
+
+      - alert: HeatmapReconciliacaoFalhou
+        expr: techdriver_heatmap_snapshot_reconciliacao_ok == 0
+        for: 1m
+        labels: { severity: critical, dominio: mapa-calor }
+        annotations:
+          summary: "Mapa de Calor: reconciliação forense FALHOU (snapshot ≠ fonte) — investigar antes de confiar nos KPIs"
+
+      - alert: HeatmapRebuildLento
+        expr: |
+          histogram_quantile(0.9,
+            sum(rate(techdriver_heatmap_rebuild_duration_seconds_bucket{job="backfill"}[30m])) by (le)) > 1200
+        for: 0m
+        labels: { severity: warning, dominio: mapa-calor }
+        annotations:
+          summary: "Mapa de Calor: backfill do engine levando > 20min (P90) — revisar fan-out / índices"
+
+      - alert: HeatmapAgregacaoAoVivoExcessiva
+        expr: |
+          sum(rate(techdriver_heatmap_request_duration_seconds_count{fonte="live"}[10m]))
+          /
+          clamp_min(sum(rate(techdriver_heatmap_request_duration_seconds_count[10m])), 0.001) > 0.2
+        for: 15m
+        labels: { severity: warning, dominio: mapa-calor }
+        annotations:
+          summary: "Mapa de Calor: > 20% das respostas servidas AO VIVO (snapshots defasados / backfill não rodou)"

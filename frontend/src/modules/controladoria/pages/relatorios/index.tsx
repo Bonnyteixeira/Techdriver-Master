@@ -3,14 +3,14 @@ import { Download, FileSpreadsheet, FileText, Printer, Mail } from "lucide-react
 import { imprimirRelatorio, compartilharRelatorioPorEmail, corpoEmailTabela } from "../../../../lib/reportShare";
 import {
   receitasManuaisService, ReceitaManual, despesasService, Despesa,
-  centrosCustoService, CentroCusto, configuracoesControladoriaService,
+  centrosCustoService, CentroCusto,
 } from "../../../../services/controladoria-mock.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
 import { useReceitasAutomaticas } from "../../hooks";
-import { calcularDRE, somaDespesasValidas } from "../../calc";
+import { controladoriaMotorService, DreResultado, IndicadoresResultado, FluxoCaixaResultado } from "../../../../services/controladoria.service";
 
 type TipoRelatorio = "RECEITAS" | "DESPESAS" | "DRE" | "FLUXO_CAIXA" | "INDICADORES" | "CENTROS_CUSTO";
 const TIPOS: { value: TipoRelatorio; label: string }[] = [
@@ -29,13 +29,24 @@ const Relatorios: React.FC = () => {
   const [manuais, setManuais] = useState<ReceitaManual[]>([]);
   const [despesas, setDespesas] = useState<Despesa[]>([]);
   const [centros, setCentros] = useState<CentroCusto[]>([]);
-  const [aliquota, setAliquota] = useState(8);
   const [loading, setLoading] = useState(true);
+  // FASE 2 — DRE / Indicadores / Fluxo dos relatórios vêm do MESMO motor de
+  // agregação da tela de DRE (backend, SQL, mês corrente, competência) —
+  // bloqueador C25: o relatório exportado passa a bater com a tela.
+  const agora = new Date();
+  const [motorDre, setMotorDre] = useState<DreResultado | null>(null);
+  const [motorInd, setMotorInd] = useState<IndicadoresResultado | null>(null);
+  const [motorFluxo, setMotorFluxo] = useState<FluxoCaixaResultado | null>(null);
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([receitasManuaisService.list(rede.tenantId), despesasService.list(rede.tenantId), centrosCustoService.list(rede.tenantId), configuracoesControladoriaService.get()])
-      .then(([r, d, c, cfg]) => { setManuais(r); setDespesas(d); setCentros(c); setAliquota(cfg.aliquotaPadrao); })
+    Promise.all([
+      receitasManuaisService.list(rede.tenantId), despesasService.list(rede.tenantId), centrosCustoService.list(rede.tenantId),
+      controladoriaMotorService.dre(agora.getFullYear(), agora.getMonth() + 1, "competencia", rede.tenantId).catch(() => null),
+      controladoriaMotorService.indicadores(agora.getFullYear(), agora.getMonth() + 1, "competencia", rede.tenantId).catch(() => null),
+      controladoriaMotorService.fluxoCaixa(agora.getFullYear(), agora.getMonth() + 1, rede.tenantId).catch(() => null),
+    ])
+      .then(([r, d, c, dre, ind, fl]) => { setManuais(r); setDespesas(d); setCentros(c); setMotorDre(dre); setMotorInd(ind); setMotorFluxo(fl); })
       .finally(() => setLoading(false));
   }, [rede.tenantId]);
 
@@ -54,31 +65,49 @@ const Relatorios: React.FC = () => {
         return { titulo: "Relatório de Despesas", header: ["Descrição", "Categoria", "Centro de Custo", "Valor", "Vencimento", "Status"], rows: [...man, ...auto] };
       }
       case "DRE": {
-        const receitaBruta = automaticas.reduce((s, r) => s + r.valor, 0) + manuais.reduce((s, r) => s + r.valor, 0);
-        const custos = somaDespesasValidas(despesas) + despesasAuto.reduce((s, d) => s + d.valor, 0);
-        const dre = calcularDRE(receitaBruta, aliquota, custos);
+        const d = motorDre;
         return {
-          titulo: "DRE Gerencial", header: ["Conta", "Valor"],
-          rows: [
-            ["Receita Bruta", fmtBRL(dre.receitaBruta)], [`Impostos (${aliquota}%)`, fmtBRL(dre.impostos)], ["Receita Líquida", fmtBRL(dre.receitaLiquida)],
-            ["Custos Operacionais", fmtBRL(dre.custosOperacionais)], ["Lucro Operacional", fmtBRL(dre.lucroOperacional)], ["EBITDA", fmtBRL(dre.ebitda)], ["Lucro Líquido", fmtBRL(dre.lucroLiquido)],
-          ] as (string | number)[][],
+          titulo: `DRE Gerencial${d ? ` — ${d.periodo} (${d.regime})` : ""}`, header: ["Conta", "Valor"],
+          rows: (d ? [
+            ...d.linhas.map((l) => [l.conta, `${l.valor < 0 ? "− " : ""}${fmtBRL(Math.abs(l.valor))}`]),
+            ["RECEITA BRUTA", fmtBRL(d.receitaBruta)],
+            [`(-) Deduções (impostos ${d.aliquotaImpostos}% + estornos)`, fmtBRL(d.deducoes)],
+            ["RECEITA LÍQUIDA", fmtBRL(d.receitaLiquida)],
+            ["(-) Custos operacionais", fmtBRL(d.custos)],
+            ["(-) Despesas operacionais", fmtBRL(d.despesas)],
+            ["RESULTADO OPERACIONAL", fmtBRL(d.resultadoOperacional)],
+            ["EBITDA", fmtBRL(d.ebitda)],
+            ["LUCRO LÍQUIDO", fmtBRL(d.lucroLiquido)],
+          ] : []) as (string | number)[][],
         };
       }
       case "FLUXO_CAIXA": {
-        const entradas = [...automaticas.map((r) => ({ data: r.data, descricao: r.descricao, valor: r.valor, tipo: "Entrada" })), ...manuais.map((r) => ({ data: r.data, descricao: r.descricao, valor: r.valor, tipo: "Entrada" }))];
-        const saidas = [
-          ...despesas.filter((d) => d.status === "PAGO" && d.dataPagamento).map((d) => ({ data: d.dataPagamento!, descricao: d.descricao, valor: d.valor, tipo: "Saída" })),
-          ...despesasAuto.map((d) => ({ data: d.data, descricao: d.descricao, valor: d.valor, tipo: "Saída" })),
-        ];
-        const todos = [...entradas, ...saidas].sort((a, b) => new Date(a.data).getTime() - new Date(b.data).getTime());
-        return { titulo: "Fluxo de Caixa", header: ["Data", "Descrição", "Tipo", "Valor"], rows: todos.map((t) => [fmtDate(t.data), t.descricao, t.tipo, fmtBRL(t.valor)]) };
+        const f = motorFluxo;
+        return {
+          titulo: `Fluxo de Caixa${f ? ` — ${f.periodo}` : ""}`, header: ["Grupo", "Descrição", "Valor"],
+          rows: (f ? [
+            ["Saldo inicial", "Acumulado até o início do mês", fmtBRL(f.saldoInicial)],
+            ...f.linhas.map((l) => [l.grupo === "ENTRADA" ? "Entrada" : "Saída", l.descricao, `${l.valor < 0 ? "− " : ""}${fmtBRL(Math.abs(l.valor))}`]),
+            ["Saldo final", "Saldo inicial + entradas − saídas", fmtBRL(f.saldoFinal)],
+          ] : []) as (string | number)[][],
+        };
       }
       case "INDICADORES": {
-        const receitaBruta = automaticas.reduce((s, r) => s + r.valor, 0) + manuais.reduce((s, r) => s + r.valor, 0);
-        const custos = somaDespesasValidas(despesas) + despesasAuto.reduce((s, d) => s + d.valor, 0);
-        const dre = calcularDRE(receitaBruta, aliquota, custos);
-        return { titulo: "Indicadores Financeiros", header: ["Indicador", "Valor"], rows: [["Margem Líquida", `${dre.margemLiquida.toFixed(1)}%`], ["EBITDA", fmtBRL(dre.ebitda)], ["Resultado Operacional", fmtBRL(dre.lucroOperacional)], ["Ponto de Equilíbrio", fmtBRL(custos)]] as (string | number)[][] };
+        const i = motorInd;
+        return {
+          titulo: `Indicadores Financeiros${i ? ` — ${i.periodo} (${i.regime})` : ""}`, header: ["Indicador", "Valor"],
+          rows: (i ? [
+            ["Margem Líquida", `${i.margemLiquida.toFixed(1)}%`],
+            ["Margem Operacional", `${i.margemOperacional.toFixed(1)}%`],
+            ["EBITDA", fmtBRL(i.ebitda)],
+            ["Resultado Operacional", fmtBRL(i.resultadoOperacional)],
+            ["Ponto de Equilíbrio", fmtBRL(i.pontoEquilibrio)],
+            ["Ticket Médio", fmtBRL(i.ticketMedio)],
+            ["Receita por Motorista", fmtBRL(i.receitaPorMotorista)],
+            ["Corridas Finalizadas", String(i.corridasFinalizadas)],
+            ["Motoristas Ativos", String(i.motoristasAtivos)],
+          ] : []) as (string | number)[][],
+        };
       }
       case "CENTROS_CUSTO": {
         const mapa = new Map<string, { receitas: number; despesas: number }>();
@@ -87,12 +116,12 @@ const Relatorios: React.FC = () => {
         return { titulo: "Relatório de Centros de Custos", header: ["Centro de Custo", "Receitas", "Despesas", "Resultado"], rows: centros.map((c) => { const r = mapa.get(c.id) ?? { receitas: 0, despesas: 0 }; return [c.nome, fmtBRL(r.receitas), fmtBRL(r.despesas), fmtBRL(r.receitas - r.despesas)]; }) };
       }
     }
-  }, [tipo, automaticas, despesasAuto, manuais, despesas, centros, nomeCentro, aliquota]);
+  }, [tipo, automaticas, despesasAuto, manuais, despesas, centros, nomeCentro, motorDre, motorInd, motorFluxo]);
 
   const carregando = loading || loadingAuto;
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <ControladoriaPageHeader
         title="Relatórios"
         subtitle="Central de relatórios gerenciais — Receitas, Despesas, DRE, Fluxo de Caixa, Indicadores e Centros de Custos."
@@ -103,6 +132,7 @@ const Relatorios: React.FC = () => {
 
       <SectionCard
         title={relatorio.titulo}
+        accent="#3C82FF"
         actions={
           <select value={tipo} onChange={(e) => setTipo(e.target.value as TipoRelatorio)} className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-[#0055FF]">
             {TIPOS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}

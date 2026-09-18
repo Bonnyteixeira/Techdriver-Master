@@ -4,7 +4,9 @@ import { ComunicadosService } from './comunicados.service';
 import { CreateComunicadoDto } from './dto/comunicado.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
@@ -20,7 +22,8 @@ const COMUNICADO_MGMT_ROLES = [
 
 @ApiTags('Central de Comunicação — Comunicados')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('central-comunicacao')
 @Controller('comunicados')
 export class ComunicadosController {
   constructor(private readonly svc: ComunicadosService) {}

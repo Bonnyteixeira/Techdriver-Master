@@ -1,6 +1,6 @@
 import { useState, useEffect, FormEvent, ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Eye, EyeOff, LogIn, AlertCircle, ShieldCheck, ArrowLeft, Car, Copy, Loader2 } from "lucide-react";
+import { Eye, EyeOff, LogIn, AlertCircle, ShieldCheck, ArrowLeft, Car, Copy, Loader2, KeyRound } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { mfaSetupStart, MfaSetupResponse } from "../../services/auth.service";
@@ -53,11 +53,17 @@ function resolveErrorMessage(err: any): string {
 }
 
 export default function LoginPage() {
-  const { login, confirmMfa, confirmMfaSetup, isAuthenticated, isLoading } = useAuth();
+  const { login, confirmMfa, confirmMfaSetup, confirmPasswordChange, isAuthenticated, isLoading, user } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string })?.from || "/dashboard-corporativo";
+  const fromState = (location.state as { from?: string })?.from;
+  // GATE 7.2 — o escritório de contabilidade (CONTADOR) tem experiência própria.
+  const destino = () =>
+    String(user?.role ?? "") === "CONTADOR"
+      ? "/portal-contabil"
+      : fromState || "/dashboard-corporativo";
+  const from = destino();
 
   // Etapa 3 — setup obrigatório de MFA (RN-SEC-005): dispara quando o backend
   // sinaliza que o perfil exige MFA e ainda não foi configurado. Nenhuma
@@ -68,9 +74,18 @@ export default function LoginPage() {
   const [loadingQr, setLoadingQr] = useState(false);
   const [mfaSetupCode, setMfaSetupCode] = useState("");
 
+  // GATE HR — troca de senha obrigatória no primeiro acesso (Configurações >
+  // Segurança > "Forçar Troca de Senha"). Mesma lógica de showMfaSetup: sem
+  // sessão até a nova senha ser confirmada.
+  const [showPasswordChange, setShowPasswordChange] = useState(false);
+  const [passwordChangeTempToken, setPasswordChangeTempToken] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+
   useEffect(() => {
-    if (!isLoading && isAuthenticated && !showMfaSetup) navigate(from, { replace: true });
-  }, [isAuthenticated, isLoading, navigate, from, showMfaSetup]);
+    if (!isLoading && isAuthenticated && !showMfaSetup && !showPasswordChange) navigate(from, { replace: true });
+  }, [isAuthenticated, isLoading, navigate, from, showMfaSetup, showPasswordChange]);
 
   const [email, setEmail] = useState(() => localStorage.getItem(REMEMBER_EMAIL_KEY) || "");
   const [password, setPassword] = useState("");
@@ -110,6 +125,9 @@ export default function LoginPage() {
         setMfaTempToken(result.tempToken);
       } else if (result.mfaSetupRequired && result.tempToken) {
         await iniciarConfiguracaoMfa(result.tempToken);
+      } else if (result.passwordChangeRequired && result.tempToken) {
+        setPasswordChangeTempToken(result.tempToken);
+        setShowPasswordChange(true);
       } else {
         navigate(from, { replace: true });
       }
@@ -151,9 +169,25 @@ export default function LoginPage() {
     }
   }
 
+  async function handleConfirmPasswordChange(e: FormEvent) {
+    e.preventDefault();
+    if (!passwordChangeTempToken || newPassword.length === 0 || newPassword !== confirmNewPassword) return;
+    setError("");
+    setSubmitting(true);
+    try {
+      await confirmPasswordChange(passwordChangeTempToken, newPassword, confirmNewPassword);
+      setShowPasswordChange(false);
+      navigate(from, { replace: true });
+    } catch (err: any) {
+      setError(resolveErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   // Evita o "flash" do formulário enquanto uma sessão já salva (token no localStorage) é validada.
   // (mas não durante a configuração automática do MFA, que já ocorre autenticado)
-  if (isLoading || (isAuthenticated && !showMfaSetup)) {
+  if (isLoading || (isAuthenticated && !showMfaSetup && !showPasswordChange)) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-white dark:bg-[#0a0a0a]">
         <span className="h-8 w-8 animate-spin rounded-full border-2 border-neutral-300 border-t-[#0055FF] dark:border-neutral-700" />
@@ -246,6 +280,41 @@ export default function LoginPage() {
               ) : (
                 error && <ErrorBanner message={error} />
               )}
+            </>
+          ) : showPasswordChange ? (
+            <>
+              <div className="mb-6 flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0055FF]/10 text-[#0055FF]">
+                  <KeyRound className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-neutral-900 dark:text-white">Defina uma nova senha</h2>
+                  <p className="text-xs text-neutral-500">Obrigatório antes de continuar — finalize para acessar sua conta.</p>
+                </div>
+              </div>
+
+              <form onSubmit={handleConfirmPasswordChange} className="space-y-4">
+                <Field label="Nova senha" type={showNewPassword ? "text" : "password"} value={newPassword}
+                  onChange={setNewPassword} placeholder="••••••••" autoComplete="new-password">
+                  <EyeBtn show={showNewPassword} toggle={() => setShowNewPassword((v) => !v)} />
+                </Field>
+                <Field label="Confirmar nova senha" type={showNewPassword ? "text" : "password"} value={confirmNewPassword}
+                  onChange={setConfirmNewPassword} placeholder="••••••••" autoComplete="new-password" />
+
+                {newPassword.length > 0 && confirmNewPassword.length > 0 && newPassword !== confirmNewPassword && (
+                  <p className="text-xs text-red-500">As senhas não coincidem.</p>
+                )}
+
+                {error && <ErrorBanner message={error} />}
+
+                <button type="submit" disabled={submitting || !newPassword || newPassword !== confirmNewPassword}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-[#0055FF]/30 transition hover:bg-[#1A6BFF] disabled:cursor-not-allowed disabled:opacity-50">
+                  {submitting
+                    ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                    : <KeyRound className="h-4 w-4" />}
+                  {submitting ? "Salvando..." : "Salvar e Entrar"}
+                </button>
+              </form>
             </>
           ) : !mfaTempToken ? (
             <>

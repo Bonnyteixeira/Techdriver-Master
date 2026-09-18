@@ -4,6 +4,9 @@ import { ArrowLeft, Copy, Edit3, Eye, Hexagon, MoreHorizontal, Plus, Search, Tog
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
 import { cercasGeograficasService, CercaGeografica } from "../../../services/cercas-geograficas.service";
 import { useAuth } from "../../../contexts/AuthContext";
+import { PanelCard, TableCard } from "../../../components/ui/panel";
+
+const ACCENT = "#3C82FF";
 
 const FILTROS = ["Todos", "Cidade Inteira", "Personalizadas", "Ativas", "Inativas"] as const;
 type Filtro = typeof FILTROS[number];
@@ -73,9 +76,14 @@ const CercasListagem: React.FC = () => {
       </button>
 
       <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-        <div className="max-w-2xl space-y-1">
-          <h1 className="flex items-center gap-2 text-2xl font-bold"><Hexagon size={22} className="text-[#0055FF]" /> Cercas Geográficas</h1>
-          <p className="mt-1 text-sm text-neutral-400">Gerencie as áreas operacionais da plataforma.</p>
+        <div className="flex max-w-2xl items-start gap-3">
+          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: `${ACCENT}1A`, color: ACCENT, boxShadow: `0 0 16px ${ACCENT}33` }}>
+            <Hexagon size={20} />
+          </span>
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold">Cercas Geográficas</h1>
+            <p className="text-sm text-neutral-400">Gerencie as áreas operacionais da plataforma.</p>
+          </div>
         </div>
         <button
           onClick={() => navigate("/cercas-geograficas/novo")}
@@ -86,31 +94,43 @@ const CercasListagem: React.FC = () => {
       </div>
 
       <div className="space-y-4">
-        <div className="flex flex-col gap-3">
-          <div className="relative w-full max-w-md">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nome da cerca ou cidade"
-              className="w-full rounded-xl border border-neutral-700 bg-neutral-950 py-2.5 pl-11 pr-4 text-sm text-white outline-none transition focus:border-[#0055FF]"
-            />
-          </div>
+        <PanelCard accent>
+          <div className="flex flex-col gap-3">
+            <div className="relative w-full max-w-md">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar por nome da cerca ou cidade"
+                className="w-full rounded-xl border border-neutral-700 bg-neutral-950 py-2.5 pl-11 pr-4 text-sm text-white outline-none transition focus:border-[#0055FF] focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
 
-          <div className="flex flex-nowrap gap-2 overflow-x-auto">
-            {FILTROS.map((item) => (
-              <button
-                key={item}
-                onClick={() => setFiltro(item)}
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition ${filtro === item ? "bg-[#0055FF] text-white" : "bg-neutral-900 text-neutral-300 hover:bg-neutral-800"}`}
-              >
-                {item}
-              </button>
-            ))}
+            <div className="flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-neutral-800/70 bg-neutral-950/50 p-1" style={{ boxShadow: `inset 0 0 0 1px ${ACCENT}0f` }}>
+              {FILTROS.map((item) => {
+                const on = filtro === item;
+                return (
+                  <button
+                    key={item}
+                    onClick={() => setFiltro(item)}
+                    aria-pressed={on}
+                    className="group relative shrink-0 rounded-full border px-4 py-1.5 text-sm font-semibold transition-all duration-200"
+                    style={
+                      on
+                        ? { borderColor: "#0047DD", background: "linear-gradient(180deg, #1163ff, #0044dd)", color: "#fff", boxShadow: `0 0 16px ${ACCENT}66, inset 0 1px 0 #ffffff33` }
+                        : { borderColor: "#404040", background: "#1f1f1fcc", color: "#a3a3a3" }
+                    }
+                  >
+                    {!on && <span className="pointer-events-none absolute inset-0 rounded-full opacity-0 transition-opacity duration-200 group-hover:opacity-100" style={{ boxShadow: `inset 0 0 0 1px ${ACCENT}66, 0 0 12px ${ACCENT}33` }} />}
+                    <span className="relative">{item}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        </PanelCard>
 
-        <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
+        <TableCard>
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
               <tr>
@@ -174,7 +194,7 @@ const CercasListagem: React.FC = () => {
               )}
             </tbody>
           </table>
-        </div>
+        </TableCard>
       </div>
     </div>
   );

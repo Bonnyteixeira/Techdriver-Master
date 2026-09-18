@@ -23,6 +23,10 @@ const mockSvc = {
   courses: makeSubResource(),
   subscriptions: makeSubResource(),
   offers: makeSubResource(),
+  createOffer: jest.fn(),
+  updateOffer: jest.fn(),
+  removeProduct: jest.fn(),
+  removeService: jest.fn(),
   listOrders: jest.fn(),
   createOrder: jest.fn(),
   updateOrderStatus: jest.fn(),
@@ -63,14 +67,11 @@ describe('MarketplaceCatalogController', () => {
     remove: (id: string) => Promise<any>;
     label: string;
   }> = [
-    { key: 'products', label: 'Produto', list: () => controller.list1(franquia, undefined), create: (d) => controller.create1('t-propria', d, franquia), update: (id, d) => controller.update1(id, d, franquia), remove: (id) => controller.remove1(id, franquia) },
-    { key: 'services', label: 'Serviço', list: () => controller.list2(franquia, undefined), create: (d) => controller.create2('t-propria', d, franquia), update: (id, d) => controller.update2(id, d, franquia), remove: (id) => controller.remove2(id, franquia) },
     { key: 'benefits', label: 'Benefício', list: () => controller.list3(franquia, undefined), create: (d) => controller.create3('t-propria', d, franquia), update: (id, d) => controller.update3(id, d, franquia), remove: (id) => controller.remove3(id, franquia) },
     { key: 'agreements', label: 'Convênio', list: () => controller.list4(franquia, undefined), create: (d) => controller.create4('t-propria', d, franquia), update: (id, d) => controller.update4(id, d, franquia), remove: (id) => controller.remove4(id, franquia) },
     { key: 'insurances', label: 'Seguro', list: () => controller.list5(franquia, undefined), create: (d) => controller.create5('t-propria', d, franquia), update: (id, d) => controller.update5(id, d, franquia), remove: (id) => controller.remove5(id, franquia) },
     { key: 'courses', label: 'Curso', list: () => controller.list6(franquia, undefined), create: (d) => controller.create6('t-propria', d, franquia), update: (id, d) => controller.update6(id, d, franquia), remove: (id) => controller.remove6(id, franquia) },
     { key: 'subscriptions', label: 'Assinatura', list: () => controller.list7(franquia, undefined), create: (d) => controller.create7('t-propria', d, franquia), update: (id, d) => controller.update7(id, d, franquia), remove: (id) => controller.remove7(id, franquia) },
-    { key: 'offers', label: 'Oferta', list: () => controller.list8(franquia, undefined), create: (d) => controller.create8('t-propria', d, franquia), update: (id, d) => controller.update8(id, d, franquia), remove: (id) => controller.remove8(id, franquia) },
   ];
 
   it.each(groups)('$label — list/create/update/remove delegam ao sub-recurso, escopados ao tenant da franquia', async ({ key, list, create, update, remove }) => {
@@ -94,6 +95,24 @@ describe('MarketplaceCatalogController', () => {
     expect(removed.success).toBe(true);
   });
 
+  it('Oferta — create/update passam por createOffer/updateOffer (resolve o item)', async () => {
+    mockSvc.createOffer.mockResolvedValue({ id: 'of1' });
+    await expect(controller.create8('t-propria', { nome: 'p' } as never, franquia)).resolves.toEqual({ success: true, message: 'Oferta criada com sucesso', data: { id: 'of1' } });
+    expect(mockSvc.createOffer).toHaveBeenCalledWith('t-propria', { nome: 'p' }, 'u1');
+    mockSvc.updateOffer.mockResolvedValue({ id: 'of1' });
+    await controller.update8('of1', { desconto: 5 } as never, franquia);
+    expect(mockSvc.updateOffer).toHaveBeenCalledWith('of1', { desconto: 5 }, 't-propria', 'u1');
+  });
+
+  it('Produto/Serviço — remove passa por guard de dependência (removeProduct/removeService)', async () => {
+    mockSvc.removeProduct.mockResolvedValue(undefined);
+    await expect(controller.remove1('x1', franquia)).resolves.toEqual({ success: true, message: 'Produto removido' });
+    expect(mockSvc.removeProduct).toHaveBeenCalledWith('x1', 't-propria', 'u1');
+    mockSvc.removeService.mockResolvedValue(undefined);
+    await expect(controller.remove2('x2', franquia)).resolves.toEqual({ success: true, message: 'Serviço removido' });
+    expect(mockSvc.removeService).toHaveBeenCalledWith('x2', 't-propria', 'u1');
+  });
+
   it('Matriz opera sem restrição de tenant (undefined) ao editar/remover', async () => {
     mockSvc.products.update.mockResolvedValue({ id: 'x1' });
     await controller.update1('x1', { nome: 'z' }, matriz);
@@ -107,12 +126,12 @@ describe('MarketplaceCatalogController', () => {
       expect(mockSvc.listOrders).toHaveBeenCalledWith('t-propria');
 
       mockSvc.createOrder.mockResolvedValue({ id: 'o1' });
-      await expect(controller.createOrder('t-propria', {}, franquia)).resolves.toEqual({ success: true, message: 'Pedido criado com sucesso', data: { id: 'o1' } });
+      await expect(controller.createOrder('t-propria', {} as never, franquia)).resolves.toEqual({ success: true, message: 'Pedido criado com sucesso', data: { id: 'o1' } });
       expect(mockSvc.createOrder).toHaveBeenCalledWith('t-propria', {}, 'u1');
 
-      mockSvc.updateOrderStatus.mockResolvedValue({ id: 'o1', status: 'ENTREGUE' });
-      await controller.updateOrderStatus('o1', 'ENTREGUE', franquia);
-      expect(mockSvc.updateOrderStatus).toHaveBeenCalledWith('o1', 'ENTREGUE', 't-propria', 'u1');
+      mockSvc.updateOrderStatus.mockResolvedValue({ id: 'o1', status: 'PAGO' });
+      await controller.updateOrderStatus('o1', { status: 'PAGO' }, franquia);
+      expect(mockSvc.updateOrderStatus).toHaveBeenCalledWith('o1', 'PAGO', 't-propria', 'u1');
     });
   });
 

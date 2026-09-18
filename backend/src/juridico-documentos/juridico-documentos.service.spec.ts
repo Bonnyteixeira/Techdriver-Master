@@ -28,7 +28,16 @@ describe('JuridicoDocumentosService', () => {
     it('filtra por tenantId e tipo quando informados', async () => {
       mockRepo.find.mockResolvedValue([]);
       await service.findAll('t1', TipoJuridicoDocumento.LICENCA);
-      expect(mockRepo.find).toHaveBeenCalledWith({ where: { tenantId: 't1', tipo: TipoJuridicoDocumento.LICENCA }, order: { createdAt: 'DESC' } });
+      expect(mockRepo.find).toHaveBeenCalledWith({ where: { tenantId: 't1', tipo: TipoJuridicoDocumento.LICENCA }, order: { createdAt: 'DESC' }, take: 1000 });
+    });
+
+    // Achado real (Auditoria Enterprise Platinum, Fase 4): findAll() sem teto
+    // estourou o statement_timeout do Postgres a 1M de linhas — regressão
+    // permanente pro teto de segurança.
+    it('limita o resultado a 1000 linhas (teto de segurança contra resultado ilimitado)', async () => {
+      mockRepo.find.mockResolvedValue([]);
+      await service.findAll();
+      expect(mockRepo.find).toHaveBeenCalledWith(expect.objectContaining({ take: 1000 }));
     });
   });
 

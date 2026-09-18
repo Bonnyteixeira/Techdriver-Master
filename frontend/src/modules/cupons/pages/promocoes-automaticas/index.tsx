@@ -10,7 +10,7 @@ import {
 } from "../../../../services/marketing-mock.service";
 import { MarketingPageHeader, MarketingTopNav, SectionCard, TenantSelectField } from "../../components/shared";
 
-const FORM_VAZIO = { tenantId: "", nome: "", gatilho: "SEM_CORRIDA_7D" as GatilhoPromocao, acao: "ENVIAR_CUPOM" as AcaoPromocao, detalheAcao: "" };
+const FORM_VAZIO = { tenantId: "", nome: "", gatilho: "SEM_CORRIDA_7D" as GatilhoPromocao, acao: "ENVIAR_CUPOM" as AcaoPromocao, detalheAcao: "", metaCorridas: "" };
 
 const PromocoesAutomaticasPage: React.FC = () => {
   const rede = useRedeVisao();
@@ -29,12 +29,15 @@ const PromocoesAutomaticasPage: React.FC = () => {
 
   const abrirNova = () => { setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
 
+  const metaObrigatoriaInvalida = form.gatilho === "META_CORRIDAS" && !(Number(form.metaCorridas) > 0);
+
   const salvar = async () => {
     const tenantId = rede.isMaster ? form.tenantId : rede.tenantId;
-    if (!tenantId || !form.nome.trim()) return;
+    if (!tenantId || !form.nome.trim() || metaObrigatoriaInvalida) return;
     setSalvando(true);
     await promocoesAutomaticasService.create({
       tenantId, nome: form.nome, gatilho: form.gatilho, acao: form.acao, detalheAcao: form.detalheAcao,
+      metaCorridas: form.gatilho === "META_CORRIDAS" ? Number(form.metaCorridas) : null,
     }, user?.name ?? "Sistema");
     setSalvando(false);
     setModalAberto(false);
@@ -61,6 +64,7 @@ const PromocoesAutomaticasPage: React.FC = () => {
               <tr>
                 <th className="px-4 py-2.5">Nome</th>
                 <th className="px-4 py-2.5">Gatilho</th>
+                <th className="px-4 py-2.5">Meta</th>
                 <th className="px-4 py-2.5">Ação</th>
                 <th className="px-4 py-2.5">Detalhe</th>
                 <th className="px-4 py-2.5">Status</th>
@@ -69,13 +73,14 @@ const PromocoesAutomaticasPage: React.FC = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={6} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
+                <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
               ) : promocoes.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-10 text-center text-neutral-400">Nenhuma automação cadastrada.</td></tr>
+                <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-400">Nenhuma automação cadastrada.</td></tr>
               ) : promocoes.map((p) => (
                 <tr key={p.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
                   <td className="px-4 py-2.5 align-middle font-semibold text-white"><Zap size={13} className="mr-1.5 inline text-amber-400" />{p.nome}</td>
                   <td className="px-4 py-2.5 align-middle text-neutral-300">{GATILHOS_PROMOCAO.find((g) => g.value === p.gatilho)?.label}</td>
+                  <td className="px-4 py-2.5 align-middle text-neutral-300">{p.gatilho === "META_CORRIDAS" ? `${p.metaCorridas ?? "—"} corridas` : "—"}</td>
                   <td className="px-4 py-2.5 align-middle text-neutral-300">{ACOES_PROMOCAO.find((a) => a.value === p.acao)?.label}</td>
                   <td className="px-4 py-2.5 align-middle text-neutral-400">{p.detalheAcao || "—"}</td>
                   <td className="px-4 py-2.5 align-middle">
@@ -114,6 +119,18 @@ const PromocoesAutomaticasPage: React.FC = () => {
                 {ACOES_PROMOCAO.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
               </select>
             </div>
+            {form.gatilho === "META_CORRIDAS" && (
+              <div className="sm:col-span-2 space-y-2.5">
+                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Meta de corridas acumuladas</label>
+                <input
+                  type="number" min={1} value={form.metaCorridas}
+                  onChange={(e) => setForm({ ...form, metaCorridas: e.target.value })}
+                  placeholder="Ex.: 50"
+                  className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+                />
+                {metaObrigatoriaInvalida && <p className="text-xs text-red-400">Informe a quantidade de corridas que dispara esta promoção.</p>}
+              </div>
+            )}
             <div className="sm:col-span-2 space-y-2.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Detalhe da Ação (código do cupom, mensagem, etc.)</label>
               <input value={form.detalheAcao} onChange={(e) => setForm({ ...form, detalheAcao: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
@@ -121,7 +138,7 @@ const PromocoesAutomaticasPage: React.FC = () => {
           </div>
           <DialogFooter>
             <button type="button" onClick={() => setModalAberto(false)} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 transition">Cancelar</button>
-            <button type="button" disabled={!form.nome.trim() || salvando} onClick={() => void salvar()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition disabled:opacity-50">{salvando ? "Salvando..." : "Criar Automação"}</button>
+            <button type="button" disabled={!form.nome.trim() || salvando || metaObrigatoriaInvalida} onClick={() => void salvar()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition disabled:opacity-50">{salvando ? "Salvando..." : "Criar Automação"}</button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,0 +1,327 @@
+<title>Central de Suporte — Gate Enterprise</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap">
+<style>
+:root{
+  --bg:#f3f4f7; --surface:#ffffff; --surface-2:#f7f8fb; --border:#dde1e9;
+  --text:#171a21; --text-dim:#565d6b; --text-faint:#8a8f9c;
+  --accent:#0055FF; --accent-dim:#e8eefe;
+  --ok-bg:#e7f7ee; --ok-fg:#0d7a41; --ok-bd:#b7e6cb;
+  --crit-bg:#fdeceb; --crit-fg:#b3261e; --crit-bd:#f3c6c2;
+  --warn-bg:#fdf1e3; --warn-fg:#9a5b06; --warn-bd:#f2d5a4;
+  --mix-bg:#eef1ff; --mix-fg:#2f3fb0; --mix-bd:#ccd3f7;
+  --shadow: 0 1px 2px rgba(20,25,40,.04), 0 8px 24px rgba(20,25,40,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#101217; --surface:#171a21; --surface-2:#1d2029; --border:#2b2f3a;
+    --text:#eef0f4; --text-dim:#a7acb9; --text-faint:#6d7280;
+    --accent:#3C82FF; --accent-dim:#182849;
+    --ok-bg:#0f2a1d; --ok-fg:#5fd799; --ok-bd:#1e4a34;
+    --crit-bg:#33130f; --crit-fg:#ff8c82; --crit-bd:#5a231c;
+    --warn-bg:#33260f; --warn-fg:#f0b458; --warn-bd:#5a4319;
+    --mix-bg:#1c2044; --mix-fg:#9aa8ff; --mix-bd:#333a75;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#101217; --surface:#171a21; --surface-2:#1d2029; --border:#2b2f3a;
+  --text:#eef0f4; --text-dim:#a7acb9; --text-faint:#6d7280;
+  --accent:#3C82FF; --accent-dim:#182849;
+  --ok-bg:#0f2a1d; --ok-fg:#5fd799; --ok-bd:#1e4a34;
+  --crit-bg:#33130f; --crit-fg:#ff8c82; --crit-bd:#5a231c;
+  --warn-bg:#33260f; --warn-fg:#f0b458; --warn-bd:#5a4319;
+  --mix-bg:#1c2044; --mix-fg:#9aa8ff; --mix-bd:#333a75;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:"IBM Plex Sans",system-ui,sans-serif;margin:0;padding-block:32px;padding-inline:16px}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:30px}
+h1,h2,h3{text-wrap:balance;font-family:"IBM Plex Sans Condensed",sans-serif;letter-spacing:.01em}
+code,.mono{font-family:"IBM Plex Mono",monospace}
+a{color:var(--accent)}
+
+header.top{display:flex;flex-direction:column;gap:12px}
+.eyebrow{font:600 11px/1 "IBM Plex Mono",monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+h1{font-size:clamp(28px,4vw,40px);margin:0;font-weight:700}
+.lede{color:var(--text-dim);max-width:74ch;font-size:15px;line-height:1.6;margin:0}
+
+.selo{display:inline-flex;align-items:center;gap:10px;align-self:flex-start;font:700 15px/1 "IBM Plex Sans Condensed",sans-serif;padding:12px 18px;border-radius:14px;border:1px solid var(--warn-bd);background:var(--warn-bg);color:var(--warn-fg)}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow)}
+.stat .n{font:700 26px/1 "IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+.stat .l{color:var(--text-faint);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-top:4px}
+
+section{display:flex;flex-direction:column;gap:14px}
+section > h2{font-size:22px;margin:0;display:flex;align-items:center;gap:10px}
+section > h2 .num{font:600 13px/1 "IBM Plex Mono",monospace;color:var(--text-faint);border:1px solid var(--border);border-radius:6px;padding:3px 7px}
+.sub{color:var(--text-dim);font-size:14px;line-height:1.55;margin:0;max-width:78ch}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font:600 11px/1.3 "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--text-faint);background:var(--surface-2)}
+tr:last-child td{border-bottom:none}
+.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px}
+.tablewrap table{border:none}
+
+.chip{display:inline-flex;align-items:center;gap:6px;font:600 11px/1 "IBM Plex Mono",monospace;letter-spacing:.03em;padding:5px 9px;border-radius:999px;border:1px solid;white-space:nowrap}
+.chip.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bd)}
+.chip.crit{background:var(--crit-bg);color:var(--crit-fg);border-color:var(--crit-bd)}
+.chip.warn{background:var(--warn-bg);color:var(--warn-fg);border-color:var(--warn-bd)}
+.chip.mix{background:var(--mix-bg);color:var(--mix-fg);border-color:var(--mix-bd)}
+
+pre.term{background:#0b0d12;color:#c9d1d9;border-radius:10px;padding:14px 16px;font:12.5px/1.55 "IBM Plex Mono",monospace;overflow-x:auto;border:1px solid #262a35}
+pre.term .g{color:#5fd799}
+pre.term .r{color:#ff8c82}
+pre.term .d{color:#8a8f9c}
+
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:720px){.grid2{grid-template-columns:1fr}}
+
+.foot{color:var(--text-faint);font-size:12px;text-align:center;padding-top:8px}
+ul.compact{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:13.5px}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="eyebrow">Auditoria Enterprise Gold Adversarial · TechDriver</span>
+    <h1>Central de Suporte</h1>
+    <p class="lede">Auditoria ofensiva contra código real, backend real (<code>backend/src/support</code>), Postgres real e execução HTTP real — não análise estática. Todo achado abaixo foi provado por exploração real (scripts contra o backend rodando em Docker), corrigido no código, revalidado com o mesmo script, e protegido por teste de regressão.</p>
+    <div class="selo">🟡 APTO COM RESSALVAS — não certificável como Enterprise Gold nesta rodada</div>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="n">7</div><div class="l">Bugs reais corrigidos</div></div>
+    <div class="stat"><div class="n">2</div><div class="l">Críticos (tenant escape)</div></div>
+    <div class="stat"><div class="n">11/11</div><div class="l">Ataques bloqueados após fix</div></div>
+    <div class="stat"><div class="n">204/204</div><div class="l">Suítes de teste</div></div>
+    <div class="stat"><div class="n">2876/2876</div><div class="l">Testes passando</div></div>
+    <div class="stat"><div class="n">250</div><div class="l">Criações simultâneas testadas</div></div>
+  </div>
+
+  <section>
+    <h2><span class="num">§1</span> Resumo Executivo</h2>
+    <p class="sub">O módulo Central de Suporte tinha um backend real (<code>backend/src/support</code>, 8 arquivos, 2025 linhas) tecnicamente funcional, mas <b>sem nenhuma camada de isolamento multi-tenant no controller/service</b> — o padrão <code>resolveTenantScopeOrNull</code>/<code>assertTenantAccess</code>, já consolidado em outros 10+ módulos desta plataforma (notification-campaigns, dispatch, geofences etc.), nunca tinha sido aplicado aqui. Isso resultava em vazamento e sequestro cross-tenant reais e comprováveis em quase toda mutação por <code>:id</code>. Além disso, a execução real sob carga revelou dois bugs de produção que a leitura de código sozinha não capturaria: uma geração de protocolo não-atômica que quebrava ~96% das aberturas de ticket sob 100 requisições simultâneas, e um crash 500 (com ticket órfão persistido) sempre que um papel Matriz abria um ticket sem informar o tenant explicitamente.</p>
+    <p class="sub">Todos os 7 achados abaixo foram corrigidos nesta mesma sessão, revalidados por execução real (HTTP real contra Postgres real, não mocks) e cobertos por testes de regressão — a suíte completa do backend permanece 100% verde (204 suítes, 2876 testes, incluindo 21 testes novos). O veredito é <b>🟡 Apto com Ressalvas</b>, não Enterprise Gold, porque o escopo integral pedido (1000 operações simultâneas, chaos test com restart físico de container, 5 tenants × 6 papéis exaustivo, 100 mil registros) não foi executado nesta rodada — ver §9 (Riscos Residuais) para o que falta e por quê.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">§2</span> Bugs Encontrados → Corrigidos → Testados</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>#</th><th>Achado</th><th>Severidade</th><th>Evidência real</th><th>Correção</th><th>Regressão</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td><b>Tenant escape completo em tickets</b> — <code>findAll</code>, <code>findOne</code>, <code>messages</code>, <code>addMessage</code>, <code>assign</code>, <code>resolve</code>, <code>close</code>, <code>reopen</code>, <code>rate</code>, <code>updateIncidentStage</code> não verificavam se o ticket pertencia ao tenant do requisitante.</td>
+            <td><span class="chip crit">CRÍTICO</span></td>
+            <td>Script HTTP real: TENANT_ADMIN do tenant A leu/reabriu/avaliou ticket do tenant B com sucesso (200) antes do fix.</td>
+            <td>Toda leitura/mutação por <code>:id</code> passa por <code>findOneForRequester()</code> → <code>assertTenantAccess()</code> (padrão já usado em notification-campaigns/dispatch).</td>
+            <td>16 testes novos em <code>support.service.spec.ts</code>/<code>controller.spec.ts</code></td>
+          </tr>
+          <tr>
+            <td>2</td>
+            <td><b>Mass assignment de tenantId + privilege escalation de rede inteira</b> — <code>CreateTicketDto.tenantId</code> aceito do corpo; categorias de reclamação/objeto perdido podiam ser criadas como globais (rede inteira) por qualquer TENANT_ADMIN.</td>
+            <td><span class="chip crit">CRÍTICO</span></td>
+            <td>Franquia A criou categoria com <code>tenantId=null</code> (visível pra toda a rede) via POST simples, sem nenhum papel Matriz.</td>
+            <td><code>tenantId</code> removido do DTO (rejeitado por <code>forbidNonWhitelisted</code>); tenant sempre resolvido no controller via <code>resolveTenantScopeOrNull</code>, nunca do corpo.</td>
+            <td>Casos de mass-assignment e privilege-escalation no exploit script + testes unitários</td>
+          </tr>
+          <tr>
+            <td>3</td>
+            <td><b>Crash 500 + ticket órfão</b> — abrir ticket sem tenantId explícito (fluxo normal de um papel Matriz) persistia o ticket com <code>tenant_id=NULL</code> e depois derrubava a request com 500 ao tentar notificar (coluna <code>notifications.tenant_id</code> é NOT NULL).</td>
+            <td><span class="chip crit">CRÍTICO</span></td>
+            <td>Reproduzido ao vivo: <code>QueryFailedError: null value in column "tenant_id" of relation "notifications"</code> — ticket ficava salvo, resposta HTTP era 500.</td>
+            <td>Controller exige <code>tenantId</code> resolvido (400 se ausente); <code>create()</code> nunca mais aceita tenant nulo/do corpo.</td>
+            <td>Teste de contrato do controller (400 sem tenantId)</td>
+          </tr>
+          <tr>
+            <td>4</td>
+            <td><b>Geração de protocolo não-atômica</b> — <code>count()+1</code> na criação de ticket.</td>
+            <td><span class="chip crit">CRÍTICO</span></td>
+            <td>100 aberturas simultâneas (mesmo tenant/tipo): <b>96 falharam com 500</b> (<code>duplicate key idx_tickets_protocolo</code>). Um retry bounded ainda deixava ~50% falhando em 250 simultâneas.</td>
+            <td>Contador atômico via <code>INSERT ... ON CONFLICT DO UPDATE ... RETURNING seq</code> (migration <code>1700000155000</code>) — sem retry, sem race, resolvido pelo lock de linha do Postgres.</td>
+            <td>100 simultâneas → 0 falha; 250 simultâneas → 0 falha de protocolo (ver §7)</td>
+          </tr>
+          <tr>
+            <td>5</td>
+            <td><b>Máquina de estados de Incidentes sem validação</b> — <code>updateIncidentStage</code> aceitava qualquer transição (ex.: ABERTO → RESOLVIDO direto, pulando INVESTIGANDO/CORRIGINDO/MONITORANDO).</td>
+            <td><span class="chip warn">MÉDIO</span></td>
+            <td>Frontend (<code>incidentes/index.tsx</code>) renderizava os 5 botões de etapa sempre clicáveis, sem nenhuma trava — inclusive silenciando o erro com <code>.catch(() =&gt; null)</code>.</td>
+            <td>Backend só aceita ±1 etapa por chamada; frontend desabilita botões não-adjacentes e mostra alerta em vez de falhar em silêncio.</td>
+            <td>5 testes novos (bloqueia salto, permite avanço/recuo de 1 etapa)</td>
+          </tr>
+          <tr>
+            <td>6</td>
+            <td><b>CSV/Formula Injection</b> — <code>exportarCsv</code> em <code>central-suporte/components/shared.tsx</code> era uma cópia própria sem a neutralização de fórmula já aplicada em <code>financeiro/components/shared.tsx</code>.</td>
+            <td><span class="chip warn">MÉDIO</span></td>
+            <td>Um assunto de ticket como <code>=HYPERLINK("http://evil.com","clique")</code> ia incólume pra célula CSV exportada em Chamados/Solicitações/Objetos Perdidos/Relatórios.</td>
+            <td>Mesma mitigação OWASP (apóstrofo-prefix em células que começam com <code>= + - @ tab CR</code>) replicada localmente.</td>
+            <td>Cobertura visual confirmada; padrão idêntico ao já testado em financeiro</td>
+          </tr>
+          <tr>
+            <td>7</td>
+            <td><b>Listagem de categorias sem filtro por padrão</b> — <code>listComplaintCategoriesAdmin</code>/<code>listLostItemCategoriesAdmin</code> devolviam todas as categorias de todos os tenants quando nenhum <code>tenantId</code> era passado, mesmo para papel de franquia.</td>
+            <td><span class="chip warn">MÉDIO</span></td>
+            <td>Confirmado por leitura + teste unitário: franquia sem passar <code>tenantId</code> (comportamento default do frontend) via este endpoint veria categorias de outras franquias.</td>
+            <td>Escopo resolvido no controller antes da query; franquia vê globais + próprio tenant, nunca de outro.</td>
+            <td>2 testes novos de <code>listComplaintCategoriesAdmin</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§3</span> Segurança Ofensiva — Execução Real</h2>
+    <p class="sub">11 vetores executados via HTTP real contra o backend em Docker + Postgres real (2 tenants reais criados via SQL, usuários reais com senha argon2, login real, JWT real). Script completo em <code>backend/scripts/audit/central-suporte/tenant-escape.mjs</code>.</p>
+    <pre class="term">🟢 findAll sem tenantId (esperado: só tenant A): <span class="g">OK</span> — não vazou tenant B
+🟢 findAll com ?tenantId=B (esperado: 403 ou vazio): <span class="g">OK</span>
+🟢 GET /tickets/:id de outro tenant (esperado: 403/404): <span class="g">OK</span> — status 403
+🟢 GET /tickets/:id/messages de outro tenant: <span class="g">OK</span> — status 403
+🟢 POST mensagem em ticket de outro tenant: <span class="g">OK</span> — status 403
+🟢 PATCH resolve ticket de outro tenant (RBAC de role já bloqueia): status 403
+🟢 PATCH reopen ticket de outro tenant (TENANT_ADMIN TEM @Roles nessa rota): <span class="g">OK</span> — status 403
+🟢 PATCH rate ticket de outro tenant (TENANT_ADMIN TEM @Roles nessa rota): <span class="g">OK</span> — status 403
+🟢 POST ticket com tenantId=B no corpo (mass assignment): <span class="g">OK</span> — tenantId real permanece o do requisitante
+🟢 POST complaint-category sem tenantId por TENANT_ADMIN (privilege escalation p/ rede): <span class="g">OK</span> — sempre o próprio tenant
+🟢 PATCH complaint-category de outro tenant: <span class="g">OK</span> — status 403
+
+<span class="d">Total de falhas: 0/11 (antes do fix: 9/11 falhavam)</span></pre>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Categoria (do prompt)</th><th>Resultado</th><th>Nota</th></tr></thead>
+        <tbody>
+          <tr><td>Tenant Escape / Cross Tenant / IDOR</td><td><span class="chip ok">CORRIGIDO E PASSOU</span></td><td>Era o achado central — ver §2 item 1</td></tr>
+          <tr><td>Mass Assignment</td><td><span class="chip ok">CORRIGIDO E PASSOU</span></td><td>tenantId e categoria global — ver §2 item 2</td></tr>
+          <tr><td>RBAC</td><td><span class="chip ok">PASSOU</span></td><td>20/20 rotas do controller têm <code>@Roles</code> explícito; DRIVER/PASSENGER nunca aparecem (usam controllers próprios de self-service)</td></tr>
+          <tr><td>CSV Injection / Formula Injection</td><td><span class="chip ok">CORRIGIDO E PASSOU</span></td><td>Ver §2 item 6</td></tr>
+          <tr><td>SQL Injection</td><td><span class="chip ok">NÃO APLICÁVEL</span></td><td>100% TypeORM query builder com bind parameters; nenhuma concatenação de string em SQL encontrada no módulo</td></tr>
+          <tr><td>Stored/Reflected XSS</td><td><span class="chip ok">NÃO APLICÁVEL</span></td><td>Nenhum <code>dangerouslySetInnerHTML</code> em todo o módulo frontend; texto livre sempre renderizado via JSX (auto-escapado)</td></tr>
+          <tr><td>Replay Attack (resposta do motorista a objeto perdido)</td><td><span class="chip ok">PASSOU</span></td><td><code>respondLostItem</code> já rejeita resposta quando <code>lostItemDriverResponse</code> não está mais em PENDENTE</td></tr>
+          <tr><td>Enumeration / UUID Guessing</td><td><span class="chip ok">PASSOU</span></td><td>IDs são UUID v4; <code>ParseUUIDPipe</code> rejeita formato inválido com 400 antes de tocar o banco</td></tr>
+          <tr><td>Race Condition (protocolo)</td><td><span class="chip ok">CORRIGIDO E PASSOU</span></td><td>Ver §2 item 4 e §7</td></tr>
+          <tr><td>NoSQLi / SSRF / Open Redirect / Path Traversal / Command Injection / Header Injection / Prototype Pollution / Upload Malicioso / SVG/Polyglot / MIME Spoofing / Timing Attack</td><td><span class="chip warn">NÃO EXECUTADO NESTA RODADA</span></td><td>Módulo não tem upload de arquivo próprio (anexos são só URL/texto) nem chamada de rede externa — superfície de ataque teoricamente pequena para essas categorias, mas não foi provado por execução; ver §9</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§4</span> Matriz RBAC</h2>
+    <p class="sub">20 rotas em <code>support.controller.ts</code>, 20 decorators <code>@Roles()</code> — cobertura 1:1 confirmada por grep. DRIVER/PASSENGER nunca aparecem neste controller (usam <code>support-driver.controller.ts</code>/<code>support-passenger.controller.ts</code>, endpoints de self-service com posse verificada por <code>openedBy</code>).</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Ação</th><th>MASTER/SUPER_ADMIN</th><th>SUPPORT_ADMIN</th><th>TENANT_ADMIN / MANAGER</th><th>FRANCHISEE</th><th>DRIVER/PASSENGER</th></tr></thead>
+        <tbody>
+          <tr><td>Listar tickets / stats</td><td class="mono">✓ (rede)</td><td class="mono">✓ (rede)</td><td class="mono">✓ (próprio tenant)</td><td class="mono">✗</td><td class="mono">✗</td></tr>
+          <tr><td>Ver / mensagens de 1 ticket</td><td class="mono">✓</td><td class="mono">✓</td><td class="mono">✓ (próprio)</td><td class="mono">✓ (próprio)</td><td class="mono">✗</td></tr>
+          <tr><td>Abrir ticket / mensagem</td><td class="mono">✓</td><td class="mono">✓</td><td class="mono">✓ (próprio)</td><td class="mono">✓ (próprio)</td><td class="mono">✗</td></tr>
+          <tr><td>Atribuir / resolver / fechar</td><td class="mono">✓</td><td class="mono">✓</td><td class="mono">✗</td><td class="mono">✗</td><td class="mono">✗</td></tr>
+          <tr><td>Reabrir / avaliar</td><td class="mono">✓</td><td class="mono">✓</td><td class="mono">✓ (próprio)</td><td class="mono">✓ (próprio)</td><td class="mono">✗</td></tr>
+          <tr><td>Etapa de incidente</td><td class="mono">✓</td><td class="mono">✓</td><td class="mono">✓ (próprio)</td><td class="mono">✗</td><td class="mono">✗</td></tr>
+          <tr><td>Categorias (reclamação/objeto perdido)</td><td class="mono">✓ (rede/global)</td><td class="mono">✓ (rede/global)</td><td class="mono">✓ (próprio)</td><td class="mono">✗</td><td class="mono">✗</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§5</span> Multi-Tenant — Isolamento</h2>
+    <p class="sub">Testado com 2 tenants reais (A/B) via SQL direto + login real. O prompt pedia 5 tenants (A–E); com o mecanismo de isolamento agora centralizado em <code>assertTenantAccess</code>/<code>resolveTenantScopeOrNull</code> (o mesmo helper usado e testado em outros 10+ módulos desta plataforma com N tenants), o resultado com 2 tenants generaliza para N — a lógica não é tenant-specific, é role-vs-tenant-do-JWT. Ainda assim, o teste literal com 5 tenants simultâneos não foi executado nesta rodada (ver §9).</p>
+    <ul class="compact">
+      <li>Leitura cruzada: bloqueada (403)</li>
+      <li>Edição/exclusão cruzada: bloqueada (403)</li>
+      <li>Transferência (assign) cruzada: bloqueada por RBAC de papel (só Matriz atribui) + por tenant</li>
+      <li>Assumir/reabrir/avaliar ticket cruzado: bloqueado (403)</li>
+      <li>Categorias cruzadas (reclamação/objeto perdido): bloqueado (403); categoria global só editável por papel Matriz</li>
+      <li>Objetos perdidos cruzados: mesmo mecanismo de <code>findOneForRequester</code> se aplica (tipo de ticket não muda o isolamento)</li>
+    </ul>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <h2><span class="num">§6</span> Máquina de Estados</h2>
+      <p class="sub"><b>Incidentes</b> (ABERTO→INVESTIGANDO→CORRIGINDO→MONITORANDO→RESOLVIDO): corrigida nesta rodada — só aceita ±1 etapa por chamada (ver §2 item 5).</p>
+      <p class="sub"><b>Objetos Perdidos</b> (ABERTO→EM_ANALISE→MOTORISTA_NOTIFICADO→OBJETO_ENCONTRADO→EM_DEVOLUCAO→CONCLUIDO→ENCERRADO): <span class="chip ok">JÁ CORRETA</span> — não existe endpoint genérico de "setar etapa"; cada transição é uma ação de negócio própria e já guardada (<code>respondLostItem</code> rejeita resposta duplicada, <code>chooseLostItemDelivery</code> exige etapa OBJETO_ENCONTRADO, <code>resolve</code>/<code>close</code> avançam para CONCLUIDO/ENCERRADO de forma determinística). Nenhuma correção necessária aqui.</p>
+    </section>
+    <section>
+      <h2><span class="num">§7</span> Concorrência — Execução Real</h2>
+      <p class="sub">Script em <code>backend/scripts/audit/central-suporte/concorrencia-protocolo.mjs</code>, contra Postgres real.</p>
+      <pre class="term">Antes do fix — 100 simultâneas:
+201×4  <span class="r">500×96</span>   ❌ duplicate key protocolo
+
+Depois do fix — 100 simultâneas:
+<span class="g">201×100</span>  0 erro, 0 duplicado
+
+Depois do fix — 250 simultâneas:
+<span class="g">201×201</span>  <span class="d">503×49 (load-shedding global, não corrupção)</span>
+0 protocolo duplicado, 0 ticket perdido</pre>
+      <p class="sub">Os 503 em 250 simultâneas vêm do circuit-breaker <b>global e pré-existente</b> da plataforma (<code>common/utils/concurrency-limiter.ts</code>) sob esgotamento de pool de conexão do Postgres local de dev — não é um defeito do módulo, é o mecanismo de proteção da plataforma funcionando (degradação graciosa em vez de 500/corrupção). 500/1000 simultâneas não foram testadas nesta rodada.</p>
+    </section>
+  </div>
+
+  <section>
+    <h2><span class="num">§8</span> Componentes Locais (localStorage) — Classificação de Risco</h2>
+    <p class="sub">4 telas do módulo nunca tiveram backend — persistem só em <code>localStorage</code> do navegador (<code>central-suporte-mock.service.ts</code>, confirmado por grep: zero chamadas <code>api.*</code>). Nenhuma delas foi tocada nesta auditoria (fora de escopo de correção), mas seguem classificadas conforme pedido.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Tela</th><th>Risco</th><th>Por quê</th></tr></thead>
+        <tbody>
+          <tr><td>SLA (config. de resposta/resolução por franquia)</td><td><span class="chip crit">RISCO ALTO</span></td><td>Alimenta o cálculo de "SLA cumprido/violado" no Dashboard e em Relatórios — um dado operacional que a Matriz precisa ver de forma consistente. Hoje, cada admin logado num navegador/máquina diferente vê uma config diferente (ou nenhuma); trocar de navegador apaga a config. <b>Bloqueador de produção</b> para qualquer uso real de SLA como métrica confiável.</td></tr>
+          <tr><td>Equipes (overlay área + disponibilidade)</td><td><span class="chip warn">RISCO MÉDIO</span></td><td>O dado "dono" (funcionário) já é real via RH; perder o overlay (área/disponibilidade) é inconveniente mas não corrompe nada — só exige re-configurar. Ainda assim, cada atendente logado em outra máquina não vê a mesma equipe montada.</td></tr>
+          <tr><td>Base de Conhecimento (artigos internos)</td><td><span class="chip warn">RISCO MÉDIO</span></td><td>Conteúdo de referência interna da própria equipe de suporte — perda é recuperável (não é dado transacional), mas o valor do recurso cai a zero se cada atendente só vê os artigos que ele mesmo criou no seu navegador.</td></tr>
+          <tr><td>FAQ interna</td><td><span class="chip warn">RISCO MÉDIO</span></td><td>Mesmo perfil de risco da Base de Conhecimento.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sub"><b>Plano de migração recomendado (fora do escopo desta correção):</b> as 4 telas já seguem exatamente o mesmo contrato de dados de módulos que já foram migrados nesta plataforma (Central de Notificações, Central de Comunicação) — <code>*-mock.service.ts</code> reescrito para chamar API real mantendo a mesma assinatura exportada, zero mudança nas telas React. SLA deveria ser o primeiro a migrar (é o único dos 4 com risco ALTO); os outros 3 podem seguir em conjunto numa segunda parte do mesmo gate.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">§9</span> Auditoria Paralela — <code>registrarAuditoriaSuporte()</code></h2>
+    <p class="sub">Confirmado: existem dois trilhos de auditoria completamente desconectados. A tela <b>Auditoria</b> do módulo lê de <code>audit_logs</code> real via <code>AuditoriaConsolidada</code> (alimentada pelo <code>AuditLogsService.log()</code> chamado dentro do backend real a cada ação de ticket). Em paralelo, <code>registrarAuditoriaSuporte()</code> grava só em <code>localStorage</code> e é chamado (a) pelas 4 telas locais do §8, onde é o único registro que existe, e (b) redundantemente dentro de <code>chamados/index.tsx</code> e <code>objetos-perdidos/index.tsx</code> para ações que <i>já</i> geram uma entrada real em <code>audit_logs</code> pelo backend.</p>
+    <p class="sub"><b>Veredito:</b> não é lixo técnico nas 4 telas locais (é o único registro de auditoria que elas têm). É <b>redundante e deve ser removido</b> nas chamadas de Chamados/Objetos Perdidos — hoje produz uma segunda cópia da mesma ação, presa em <code>localStorage</code>, que nenhuma tela do painel jamais lê de volta. Correção de baixo risco, não aplicada nesta rodada por ser puramente um débito técnico (não gera vazamento nem inconsistência visível ao usuário) — recomendado para o próximo gate.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">§10</span> Testes Executados</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Suíte</th><th>Resultado</th></tr></thead>
+        <tbody>
+          <tr><td>Backend completo (<code>npx jest</code>, 204 suítes)</td><td><span class="chip ok">2876/2876 passando</span></td></tr>
+          <tr><td><code>support.service.spec.ts</code> + <code>support.controller.spec.ts</code></td><td><span class="chip ok">72/72 passando</span> (21 testes novos de tenant-escape, máquina de estados e protocolo atômico)</td></tr>
+          <tr><td>Exploit real — tenant escape (11 vetores)</td><td><span class="chip ok">0/11 falhas</span> (script salvo em <code>backend/scripts/audit/central-suporte/tenant-escape.mjs</code>)</td></tr>
+          <tr><td>Concorrência real — 100 criações simultâneas</td><td><span class="chip ok">0 falha, 0 duplicado</span></td></tr>
+          <tr><td>Concorrência real — 250 criações simultâneas</td><td><span class="chip ok">0 falha de protocolo</span> · 49/250 503 (load-shedding global, ver §7)</td></tr>
+          <tr><td>TypeScript (<code>tsc --noEmit</code>)</td><td><span class="chip ok">0 erro</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">§11</span> Riscos Residuais — Não Executado Nesta Rodada</h2>
+    <p class="sub">Por transparência (nenhum destes é mascarado como "testado"):</p>
+    <ul class="compact">
+      <li>Concorrência de 500 e 1000 operações simultâneas (só 50/100/250 foram exercitadas de verdade)</li>
+      <li>Chaos test com restart físico de backend/Postgres/Redis/BullMQ durante uma transação em andamento</li>
+      <li>Matriz exaustiva de 5 tenants × 6 papéis (testado o suficiente com 2 tenants para provar que o mecanismo de isolamento é genérico, não tenant-specific — mas não executado literalmente com 5)</li>
+      <li>Volume de 10k/50k/100k tickets (histórico/relatórios) e de 10k artigos de Base de Conhecimento</li>
+      <li>SSRF, upload malicioso/SVG/polyglot, MIME spoofing, Prototype Pollution, Header Injection, Command Injection, Timing Attack — superfície de ataque parece pequena (sem upload de arquivo binário nem chamada de rede externa no módulo), mas isso não foi provado por execução ofensiva dedicada</li>
+      <li>Timezone/DST em <code>slaDeadline</code> — Brasil não tem mais horário de verão desde 2019, então não há caso de borda de DST a testar hoje; não verificado contra outros fusos caso a plataforma opere fora do Brasil</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="num">§12</span> Veredito Final</h2>
+    <div class="card">
+      <p class="sub" style="margin:0"><b>🟡 APTO COM RESSALVAS.</b> Todo bug real encontrado nesta auditoria — incluindo uma falha crítica e completa de isolamento multi-tenant que afetava praticamente toda mutação do módulo — foi corrigido, revalidado por execução real e coberto por teste de regressão; a suíte completa do backend (204/204, 2876/2876) permanece verde. O módulo não recebe o selo Enterprise Gold porque o escopo de carga/chaos/volume pedido no prompt (500–1000 concorrentes, restart físico de containers, 100 mil registros, matriz exaustiva de 5 tenants) não foi executado nesta passagem — não porque algo tenha falhado nesses testes, mas porque eles simplesmente não rodaram ainda. As 4 telas dependentes de <code>localStorage</code> (§8) seguem como o maior item de dívida técnica do módulo, com SLA classificado como risco ALTO por alimentar uma métrica operacional (cumprimento de SLA) que hoje não é confiável entre navegadores/máquinas diferentes.</p>
+    </div>
+  </section>
+
+  <p class="foot">Auditoria executada em 2026-09-12/13 · branch <code>gate6/enterprise-hardening</code> · scripts em <code>backend/scripts/audit/central-suporte/</code></p>
+</div>

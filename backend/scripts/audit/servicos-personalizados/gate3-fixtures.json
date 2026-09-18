@@ -1,0 +1,193 @@
+{
+  "tenants": {
+    "T1": "def3946b-4bf5-4726-8331-eead35591a61",
+    "T2": "3bcfebe8-2862-48f1-8925-267548e9e218",
+    "T3": "5e8e551b-8d0c-4333-8ce8-c8407c64b363",
+    "T4": "6d91131e-7385-483a-b007-1c9b1a67401f",
+    "T5": "35ae6dec-7f91-472d-a5d0-a820f710f220"
+  },
+  "users": {
+    "MASTER_ADMIN": {
+      "id": "e5efa93c-8eca-459c-9d1f-c98b63c8ba20",
+      "email": "g3-master_admin@x.test",
+      "role": "MASTER_ADMIN",
+      "tenantId": null
+    },
+    "SUPER_ADMIN": {
+      "id": "526b2f82-a733-4ef7-a128-07e5935c4ed3",
+      "email": "g3-super_admin@x.test",
+      "role": "SUPER_ADMIN",
+      "tenantId": null
+    },
+    "FINANCIAL_ADMIN": {
+      "id": "d6f6a260-e7fd-4fee-8242-8834746c2bf4",
+      "email": "g3-financial_admin@x.test",
+      "role": "FINANCIAL_ADMIN",
+      "tenantId": null
+    },
+    "AUDITOR_ADMIN": {
+      "id": "10e29afe-c5f6-4889-9eb1-befafcdce566",
+      "email": "g3-auditor_admin@x.test",
+      "role": "AUDITOR_ADMIN",
+      "tenantId": null
+    },
+    "T1_TENANT_ADMIN": {
+      "id": "13d12aec-a67d-4a68-b128-8a66aeffafed",
+      "email": "g3-t1-tenant_admin@x.test",
+      "role": "TENANT_ADMIN",
+      "tenantId": "def3946b-4bf5-4726-8331-eead35591a61"
+    },
+    "T1_MANAGER": {
+      "id": "1dfb1f49-d6ca-41b7-bb51-7265272b36bb",
+      "email": "g3-t1-manager@x.test",
+      "role": "MANAGER",
+      "tenantId": "def3946b-4bf5-4726-8331-eead35591a61"
+    },
+    "T1_FRANCHISEE": {
+      "id": "a5bbbf72-5600-4616-b1fa-97d18177e5f5",
+      "email": "g3-t1-franchisee@x.test",
+      "role": "FRANCHISEE",
+      "tenantId": "def3946b-4bf5-4726-8331-eead35591a61"
+    },
+    "T1_DRIVER": {
+      "id": "57cd0a67-1e72-4660-b00e-f547c5d15155",
+      "email": "g3-t1-driver@x.test",
+      "role": "DRIVER",
+      "tenantId": "def3946b-4bf5-4726-8331-eead35591a61"
+    },
+    "T1_PASSENGER": {
+      "id": "a1b93c6c-b880-4d71-a546-9d77f71bd0ba",
+      "email": "g3-t1-passenger@x.test",
+      "role": "PASSENGER",
+      "tenantId": "def3946b-4bf5-4726-8331-eead35591a61"
+    },
+    "T2_TENANT_ADMIN": {
+      "id": "6a8614b3-45c5-431c-af37-dc22f1902276",
+      "email": "g3-t2-tenant_admin@x.test",
+      "role": "TENANT_ADMIN",
+      "tenantId": "3bcfebe8-2862-48f1-8925-267548e9e218"
+    },
+    "T2_MANAGER": {
+      "id": "32a3499a-a4c5-4f7c-b105-7ee79484cd2a",
+      "email": "g3-t2-manager@x.test",
+      "role": "MANAGER",
+      "tenantId": "3bcfebe8-2862-48f1-8925-267548e9e218"
+    },
+    "T2_FRANCHISEE": {
+      "id": "0bab50e9-f332-45e3-88bc-1607d1c4ac0f",
+      "email": "g3-t2-franchisee@x.test",
+      "role": "FRANCHISEE",
+      "tenantId": "3bcfebe8-2862-48f1-8925-267548e9e218"
+    },
+    "T2_DRIVER": {
+      "id": "976517b2-dfe6-4485-a0ba-207c1a970995",
+      "email": "g3-t2-driver@x.test",
+      "role": "DRIVER",
+      "tenantId": "3bcfebe8-2862-48f1-8925-267548e9e218"
+    },
+    "T2_PASSENGER": {
+      "id": "c4152d56-f60c-4c45-8417-9368e9b47291",
+      "email": "g3-t2-passenger@x.test",
+      "role": "PASSENGER",
+      "tenantId": "3bcfebe8-2862-48f1-8925-267548e9e218"
+    },
+    "T3_TENANT_ADMIN": {
+      "id": "dbee359c-1229-42a5-85f0-c9f517b17fe2",
+      "email": "g3-t3-tenant_admin@x.test",
+      "role": "TENANT_ADMIN",
+      "tenantId": "5e8e551b-8d0c-4333-8ce8-c8407c64b363"
+    },
+    "T3_MANAGER": {
+      "id": "3177b549-e6dd-4904-861a-af83f6a2b407",
+      "email": "g3-t3-manager@x.test",
+      "role": "MANAGER",
+      "tenantId": "5e8e551b-8d0c-4333-8ce8-c8407c64b363"
+    },
+    "T3_FRANCHISEE": {
+      "id": "4ef34114-dff2-4dd5-a69d-bbae123ce4f2",
+      "email": "g3-t3-franchisee@x.test",
+      "role": "FRANCHISEE",
+      "tenantId": "5e8e551b-8d0c-4333-8ce8-c8407c64b363"
+    },
+    "T3_DRIVER": {
+      "id": "406b0186-c1fd-4ba8-8d47-b823bc5e9944",
+      "email": "g3-t3-driver@x.test",
+      "role": "DRIVER",
+      "tenantId": "5e8e551b-8d0c-4333-8ce8-c8407c64b363"
+    },
+    "T3_PASSENGER": {
+      "id": "893f9b47-5549-4444-a97d-6fb7d7b3b812",
+      "email": "g3-t3-passenger@x.test",
+      "role": "PASSENGER",
+      "tenantId": "5e8e551b-8d0c-4333-8ce8-c8407c64b363"
+    },
+    "T4_TENANT_ADMIN": {
+      "id": "d1bdf5c2-a31c-4cfb-ab11-d378e2ae9d02",
+      "email": "g3-t4-tenant_admin@x.test",
+      "role": "TENANT_ADMIN",
+      "tenantId": "6d91131e-7385-483a-b007-1c9b1a67401f"
+    },
+    "T4_MANAGER": {
+      "id": "7e3bdcd8-ff8c-43c4-b57b-99d5753c138e",
+      "email": "g3-t4-manager@x.test",
+      "role": "MANAGER",
+      "tenantId": "6d91131e-7385-483a-b007-1c9b1a67401f"
+    },
+    "T4_FRANCHISEE": {
+      "id": "ff8442d5-f28f-4cbb-847f-cec2d4624b0d",
+      "email": "g3-t4-franchisee@x.test",
+      "role": "FRANCHISEE",
+      "tenantId": "6d91131e-7385-483a-b007-1c9b1a67401f"
+    },
+    "T4_DRIVER": {
+      "id": "d65cfdc2-5a97-4c0f-ba26-e24a9a4337c7",
+      "email": "g3-t4-driver@x.test",
+      "role": "DRIVER",
+      "tenantId": "6d91131e-7385-483a-b007-1c9b1a67401f"
+    },
+    "T4_PASSENGER": {
+      "id": "ef1528fe-0d05-4fb0-99ac-e11bbfce54c4",
+      "email": "g3-t4-passenger@x.test",
+      "role": "PASSENGER",
+      "tenantId": "6d91131e-7385-483a-b007-1c9b1a67401f"
+    },
+    "T5_TENANT_ADMIN": {
+      "id": "6c024a07-92f5-46f4-8fb9-30765b31a9e3",
+      "email": "g3-t5-tenant_admin@x.test",
+      "role": "TENANT_ADMIN",
+      "tenantId": "35ae6dec-7f91-472d-a5d0-a820f710f220"
+    },
+    "T5_MANAGER": {
+      "id": "cf1ab717-62a2-4e19-b5c8-10a8306f7861",
+      "email": "g3-t5-manager@x.test",
+      "role": "MANAGER",
+      "tenantId": "35ae6dec-7f91-472d-a5d0-a820f710f220"
+    },
+    "T5_FRANCHISEE": {
+      "id": "9f75a532-ae1c-4ea1-82a1-a0e8491eed45",
+      "email": "g3-t5-franchisee@x.test",
+      "role": "FRANCHISEE",
+      "tenantId": "35ae6dec-7f91-472d-a5d0-a820f710f220"
+    },
+    "T5_DRIVER": {
+      "id": "7c80ec3c-7117-4ffa-9b07-b05bd1cecd82",
+      "email": "g3-t5-driver@x.test",
+      "role": "DRIVER",
+      "tenantId": "35ae6dec-7f91-472d-a5d0-a820f710f220"
+    },
+    "T5_PASSENGER": {
+      "id": "23862ac9-2bcb-4e6d-9e57-fc222c3f8521",
+      "email": "g3-t5-passenger@x.test",
+      "role": "PASSENGER",
+      "tenantId": "35ae6dec-7f91-472d-a5d0-a820f710f220"
+    }
+  },
+  "T1": {
+    "categoriaId": "abfe7197-57d1-4366-b2e2-0853176ce17f",
+    "categoriaExecId": "340d49ca-8325-4373-a8fe-1917bd7c264c",
+    "passageiroId": "6b034b97-d88c-4f75-bf36-586f0a565e12",
+    "motoristaId": "54be9ef2-3ef6-4057-9b9e-268a6ecb7a4e",
+    "veiculoId": "d61e709f-6e34-4f5b-8975-0e7993395f8c",
+    "planId": "8a0255d7-724d-49cb-9adf-34a2ec85f998"
+  }
+}

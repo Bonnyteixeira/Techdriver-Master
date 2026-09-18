@@ -41,7 +41,7 @@ const ConfiguracoesFinanceiroPage: React.FC = () => {
       <FinanceiroTopNav />
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <SectionCard title="Assinaturas">
+        <SectionCard title="Assinaturas" accent>
           <div className="space-y-3">
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Parcelamento Máximo</label>
@@ -57,21 +57,21 @@ const ConfiguracoesFinanceiroPage: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Diárias">
+        <SectionCard title="Diárias" accent>
           <div className="space-y-2">
             <CheckRow label="PIX Obrigatório" checked={config.pixObrigatorioDiarias} onChange={(v) => update("pixObrigatorioDiarias", v)} />
             <CheckRow label="Liberação Automática" checked={config.liberacaoAutomaticaDiarias} onChange={(v) => update("liberacaoAutomaticaDiarias", v)} />
           </div>
         </SectionCard>
 
-        <SectionCard title="Royalties">
+        <SectionCard title="Royalties" accent>
           <div className="space-y-2">
             <CheckRow label="Controle Automático" checked={config.royaltiesControleAutomatico} onChange={(v) => update("royaltiesControleAutomatico", v)} />
             <CheckRow label="Fechamento Mensal" checked={config.royaltiesFechamentoMensal} onChange={(v) => update("royaltiesFechamentoMensal", v)} />
           </div>
         </SectionCard>
 
-        <SectionCard title="Relatórios">
+        <SectionCard title="Relatórios" accent>
           <div className="space-y-2">
             <CheckRow label="Exportação PDF" checked={config.exportacaoPdf} onChange={(v) => update("exportacaoPdf", v)} />
             <CheckRow label="Exportação Excel" checked={config.exportacaoExcel} onChange={(v) => update("exportacaoExcel", v)} />

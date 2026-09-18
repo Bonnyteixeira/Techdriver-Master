@@ -9,9 +9,10 @@ import { CorridasModule } from '../corridas/corridas.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { SettingsModule } from '../settings/settings.module';
 import { BrandingModule } from '../branding/branding.module';
+import { ReferralsModule } from '../referrals/referrals.module';
 
 @Module({
-  imports: [TenantsModule, CitiesModule, MotoristasModule, PassageirosModule, CorridasModule, PaymentsModule, SettingsModule, BrandingModule],
+  imports: [TenantsModule, CitiesModule, MotoristasModule, PassageirosModule, CorridasModule, PaymentsModule, SettingsModule, BrandingModule, ReferralsModule],
   controllers: [MasterController],
   providers: [MasterService],
 })

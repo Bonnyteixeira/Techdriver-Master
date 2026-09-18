@@ -48,6 +48,22 @@ export class CorridaAgendada {
   @Column({ name: 'corrida_id', nullable: true })
   corridaId: string | null;
 
+  // Missão Enterprise Gold (achado C2, permitirAgendamento) — Serviços
+  // Personalizados solicitados pro agendamento, validados contra
+  // `config.regras.permitirAgendamento` na criação (CorridasAgendadasService
+  // .create) e repassados pra Corrida real quando o scheduler dispara
+  // (dispatch()). `observacao`/`anexos` seguem junto pelo mesmo motivo:
+  // solicitarObservacao/solicitarUpload precisam valer também num
+  // agendamento, não só num pedido imediato.
+  @Column({ name: 'service_option_ids', type: 'jsonb', nullable: true })
+  serviceOptionIds: string[] | null;
+
+  @Column({ type: 'text', nullable: true })
+  observacao: string | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  anexos: string[] | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

@@ -112,6 +112,10 @@ export const rideRequestService = {
     pagamentoMetodo?: RidePaymentMethod;
     observacaoPassageiro?: string;
     cupomCodigo?: string;
+    // Missão Enterprise Gold Final (achado M) — solicitarUpload: data: URLs
+    // (foto tirada/selecionada na tela de solicitação); o backend valida
+    // conteúdo real e resolve pra URL definitiva (ver CorridasService.create).
+    anexos?: string[];
   }): Promise<{
     id: string; status: string; pagamentoStatus: string;
     pagamento: { status: string; pixQrCode: string | null; pixPayload: string | null } | null;
@@ -130,6 +134,14 @@ export const rideRequestService = {
 
   async cancelarCorrida(id: string, motivo: string, descricao?: string): Promise<void> {
     await api.patch(Endpoints.CORRIDA_CANCELAR(id), { motivo, descricao });
+  },
+
+  // Missão Enterprise Gold Final (achado M) — Regra Operacional
+  // `exigirConfirmacaoPassageiro`: sem chamar isto, `iniciar()` (Estado 04,
+  // embarque) fica bloqueado pra sempre pro motorista (ver
+  // CorridasService.iniciar/confirmarServicoPassageiro).
+  async confirmarServicoPassageiro(id: string): Promise<void> {
+    await api.patch(Endpoints.CORRIDA_CONFIRMAR_SERVICO_PASSAGEIRO(id));
   },
 
   // RideActiveScreen — dados reais do motorista/veículo depois do aceite
@@ -151,6 +163,14 @@ export interface RideStatusDto {
   origemLng: number | null;
   cancelamentoMotivo: string | null;
   cancelamentoDescricao: string | null;
+  // Missão Enterprise Gold Final (achado M) — já vinham na entidade crua
+  // devolvida por GET /corridas/:id, só não eram lidos pelo app (ver
+  // corrida.entity.ts). `confirmacaoPassageiroPendente` gate o embarque
+  // (RideActiveScreen); `aprovacaoOperacionalStatus` gate a busca por
+  // motorista (RideTrackingScreen) — sem os dois, uma corrida com algum
+  // desses toggles ligados ficava travada sem explicação nenhuma pro app.
+  confirmacaoPassageiroPendente: boolean;
+  aprovacaoOperacionalStatus: 'NAO_REQUERIDA' | 'PENDENTE' | 'APROVADA' | 'REJEITADA';
 }
 
 // Espelha backend/src/corridas/dto/ride-passenger-view.dto.ts.

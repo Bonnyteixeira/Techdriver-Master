@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Calculator, Save, AlertTriangle } from "lucide-react";
-import { useAuth } from "../../../contexts/AuthContext";
+import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import RedeVisaoBar from "../../../components/RedeVisaoBar";
+import AvisoFranquiaObrigatoria from "../../../components/AvisoFranquiaObrigatoria";
+import { useTenantObrigatorio } from "../../../hooks/useTenantObrigatorio";
 import { Input } from "../../../components/ui/input";
 import { pricingRulesService, PricingRule } from "../../../services/pricing-rules.service";
 
 const TarifaBase: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const tenantId = user?.tenantId ?? undefined;
+  const rede = useRedeVisao();
+  const tenantId = rede.tenantId;
+  const { precisaFranquia } = useTenantObrigatorio();
 
   const [regra, setRegra] = useState<PricingRule | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -81,7 +85,11 @@ const TarifaBase: React.FC = () => {
         </button>
       </div>
 
-      {!carregando && !regra && (
+      <RedeVisaoBar />
+
+      {precisaFranquia && <AvisoFranquiaObrigatoria />}
+
+      {!precisaFranquia && !carregando && !regra && (
         <div className="flex items-start gap-2.5 rounded-xl border border-amber-800/40 bg-amber-500/10 p-4 text-sm text-amber-200">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" />
           <p>Nenhuma tarifa base configurada ainda para esta franquia — enquanto isso, cada corrida usa o valor enviado pelo próprio app do passageiro, sem cálculo automático de bandeirada/km/minuto.</p>

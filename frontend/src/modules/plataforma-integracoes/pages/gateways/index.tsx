@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, Link2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Link2, Pencil, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { Input } from "../../../../components/ui/input";
 import { Textarea } from "../../../../components/ui/textarea";
 import { Checkbox } from "../../../../components/ui/checkbox";
@@ -22,6 +22,13 @@ const VAZIO = {
   descricao: "", servicos: [] as ServicoGateway[], certificado: "", chavePix: "",
 };
 
+type FormState = typeof VAZIO;
+
+// Campos de credencial: na edição, o backend devolve "••••••••" como
+// placeholder do que está salvo. Deixá-los em branco no form mantém o valor
+// atual; digitar algo substitui.
+const CAMPOS_SECRETOS: (keyof FormState)[] = ["secretKey", "accessToken", "webhookSecret", "certificado", "chavePix"];
+
 // Grade dinâmica de gateways — mesmo componente usado em Plataforma &
 // Integrações (Matriz, tenantId omitido = escopo global/default) e dentro do
 // wizard de cadastro de franquia (tenantId = franquia sendo criada/editada).
@@ -32,7 +39,8 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
   const [catalogo, setCatalogo] = useState<CatalogoProvedor[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState(VAZIO);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [form, setForm] = useState<FormState>(VAZIO);
   const [testando, setTestando] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
 
@@ -44,26 +52,66 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
   };
   useEffect(carregar, [tenantId]);
 
+  const fecharForm = () => { setShowForm(false); setEditId(null); setForm(VAZIO); };
+
+  const abrirNovo = () => {
+    if (showForm && !editId) { fecharForm(); return; }
+    setEditId(null); setForm(VAZIO); setShowForm(true);
+  };
+
+  const abrirEdicao = (g: Gateway) => {
+    setEditId(g.id);
+    setForm({
+      nome: g.nome ?? "",
+      fornecedor: g.fornecedor ?? "",
+      ambiente: g.ambiente ?? "Sandbox",
+      publicKey: g.publicKey ?? "",
+      // credenciais nunca voltam em texto puro — começam em branco (= manter)
+      secretKey: "", accessToken: "", webhookSecret: "", certificado: "", chavePix: "",
+      urlCallback: g.urlCallback ?? "",
+      descricao: g.descricao ?? "",
+      servicos: (g.servicos ?? []) as ServicoGateway[],
+    });
+    setShowForm(true);
+  };
+
   const toggleServico = (s: ServicoGateway) => setForm((f) => ({ ...f, servicos: f.servicos.includes(s) ? f.servicos.filter((x) => x !== s) : [...f.servicos, s] }));
 
-  const criar = async () => {
+  const salvar = async () => {
     if (!form.nome.trim() || !form.fornecedor.trim()) return;
-    await gatewaysService.create(form, tenantId);
-    setShowForm(false);
-    setForm(VAZIO);
+    if (editId) {
+      // só manda credencial que foi de fato digitada — em branco = manter a salva
+      const payload: Partial<Gateway> = {
+        nome: form.nome, fornecedor: form.fornecedor, ambiente: form.ambiente,
+        publicKey: form.publicKey, urlCallback: form.urlCallback, descricao: form.descricao,
+        servicos: form.servicos,
+      };
+      for (const k of CAMPOS_SECRETOS) if (form[k]) (payload as any)[k] = form[k];
+      await gatewaysService.update(editId, payload);
+    } else {
+      await gatewaysService.create(form, tenantId);
+    }
+    fecharForm();
     carregar();
   };
 
   const testar = async (id: string) => {
     setTestando(id);
-    await gatewaysService.testar(id);
-    setTestando(null);
-    carregar();
+    try {
+      const { teste } = await gatewaysService.testar(id);
+      window.alert(teste.valid ? `✓ ${teste.message || "Integração validada com sucesso."}` : `✗ Falha no teste:\n\n${teste.message || "Erro não identificado."}`);
+    } catch (e: any) {
+      window.alert(`✗ Não foi possível testar: ${e?.response?.data?.message ?? e?.message ?? "erro desconhecido"}`);
+    } finally {
+      setTestando(null);
+      carregar();
+    }
   };
 
   const remover = async (id: string) => {
     if (!window.confirm("Remover este gateway?")) return;
     await gatewaysService.remove(id);
+    if (editId === id) fecharForm();
     carregar();
   };
 
@@ -81,7 +129,7 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
             title="Gateways de Pagamento"
             subtitle="A plataforma suporta múltiplos gateways simultaneamente — cada tenant escolhe os seus."
             helpKey="plataforma_integracoes.gateways"
-            actions={<button onClick={() => setShowForm((v) => !v)} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Gateway</button>}
+            actions={<button onClick={abrirNovo} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Gateway</button>}
           />
           <PlataformaTopNav />
         </>
@@ -92,12 +140,12 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
             <h2 className="text-sm font-semibold text-white">Gateways Configurados</h2>
             <p className="text-xs text-neutral-500">Cadastre quantos gateways forem necessários — o roteamento decide qual usar por operação.</p>
           </div>
-          <button onClick={() => setShowForm((v) => !v)} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Gateway</button>
+          <button onClick={abrirNovo} className="flex items-center gap-2 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={15} /> Novo Gateway</button>
         </div>
       )}
 
       {showForm && (
-        <SectionCard title="Novo Gateway">
+        <SectionCard title={editId ? `Editar Gateway${form.nome ? ` — ${form.nome}` : ""}` : "Novo Gateway"}>
           <div className="grid gap-3.5 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-neutral-400">Nome do Gateway *</label>
@@ -123,13 +171,19 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
               </Select>
             </div>
             <Input label="Public Key" value={form.publicKey} onChange={(e) => setForm((f) => ({ ...f, publicKey: e.target.value }))} />
-            <Input label="Secret Key" type="password" value={form.secretKey} onChange={(e) => setForm((f) => ({ ...f, secretKey: e.target.value }))} />
-            <Input label="Access Token" type="password" value={form.accessToken} onChange={(e) => setForm((f) => ({ ...f, accessToken: e.target.value }))} />
-            <Input label="Webhook Secret" type="password" value={form.webhookSecret} onChange={(e) => setForm((f) => ({ ...f, webhookSecret: e.target.value }))} />
-            <Input label="Chave Pix (só Efí)" value={form.chavePix} onChange={(e) => setForm((f) => ({ ...f, chavePix: e.target.value }))} />
-            <div className="sm:col-span-2"><Textarea label="Certificado mTLS em base64 — .p12 (só Efí)" rows={2} value={form.certificado} onChange={(e) => setForm((f) => ({ ...f, certificado: e.target.value }))} /></div>
+            <Input label="Secret Key" type="password" placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.secretKey} onChange={(e) => setForm((f) => ({ ...f, secretKey: e.target.value }))} />
+            <Input label="Access Token" type="password" placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.accessToken} onChange={(e) => setForm((f) => ({ ...f, accessToken: e.target.value }))} />
+            <Input label="Webhook Secret" type="password" placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.webhookSecret} onChange={(e) => setForm((f) => ({ ...f, webhookSecret: e.target.value }))} />
+            <Input label="Chave Pix (só Efí)" placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.chavePix} onChange={(e) => setForm((f) => ({ ...f, chavePix: e.target.value }))} />
+            <div className="sm:col-span-2"><Textarea label="Certificado mTLS em base64 — .p12 (só Efí)" rows={2} placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.certificado} onChange={(e) => setForm((f) => ({ ...f, certificado: e.target.value }))} /></div>
             <div className="sm:col-span-2"><Textarea label="Observações" rows={2} value={form.descricao} onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))} /></div>
           </div>
+
+          {editId && (
+            <p className="mt-3 rounded-lg border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-xs text-neutral-400">
+              Campos de credencial ficam em branco por segurança — o valor atual continua salvo. Preencha só o que quiser trocar.
+            </p>
+          )}
 
           <div className="mt-4">
             <p className="mb-2 text-xs uppercase tracking-[0.15em] text-neutral-500">Serviços Disponíveis</p>
@@ -143,8 +197,8 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
           </div>
 
           <div className="mt-4 flex gap-2">
-            <button onClick={() => setConfirmando(true)} disabled={!form.nome.trim() || !form.fornecedor.trim()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] disabled:opacity-50">Salvar</button>
-            <button onClick={() => { setShowForm(false); setForm(VAZIO); }} className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-800">Cancelar</button>
+            <button onClick={() => setConfirmando(true)} disabled={!form.nome.trim() || !form.fornecedor.trim()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] disabled:opacity-50">{editId ? "Salvar alterações" : "Salvar"}</button>
+            <button onClick={fecharForm} className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-800">Cancelar</button>
           </div>
         </SectionCard>
       )}
@@ -161,7 +215,7 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
               ) : gateways.length === 0 ? (
                 <tr><td colSpan={7} className="px-4 py-10 text-center text-neutral-400">Nenhum gateway cadastrado.</td></tr>
               ) : gateways.map((g) => (
-                <tr key={g.id} className="border-b border-neutral-800 hover:bg-neutral-900/60">
+                <tr key={g.id} className={`border-b border-neutral-800 hover:bg-neutral-900/60 ${editId === g.id ? "bg-blue-500/5" : ""}`}>
                   <td className="px-4 py-2.5 font-semibold text-white">{g.nome}</td>
                   <td className="px-4 py-2.5 text-neutral-400">{catalogo.find((p) => p.code === g.fornecedor)?.nome ?? g.fornecedor}</td>
                   <td className="px-4 py-2.5 text-neutral-400">{g.ambiente}</td>
@@ -171,8 +225,9 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
                   <td className="px-4 py-2.5">
                     <div className="flex justify-end gap-1">
                       <button onClick={() => void testar(g.id)} disabled={testando === g.id} className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"><RefreshCw size={11} className={testando === g.id ? "animate-spin" : ""} /> Testar Integração</button>
+                      <button onClick={() => abrirEdicao(g)} title="Editar gateway" className="rounded-lg p-1.5 text-neutral-500 hover:text-blue-400"><Pencil size={14} /></button>
                       <button onClick={() => copiarWebhook(g)} title="Copiar URL de callback do webhook" className="rounded-lg p-1.5 text-neutral-500 hover:text-blue-400"><Link2 size={14} /></button>
-                      <button onClick={() => void remover(g.id)} className="rounded-lg p-1.5 text-neutral-500 hover:text-red-400"><Trash2 size={14} /></button>
+                      <button onClick={() => void remover(g.id)} title="Remover gateway" className="rounded-lg p-1.5 text-neutral-500 hover:text-red-400"><Trash2 size={14} /></button>
                     </div>
                   </td>
                 </tr>
@@ -185,9 +240,9 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
       {confirmando && (
         <ConfirmarSenhaModal
           modulo="Gateways de Pagamento"
-          acao={`Cadastrou o gateway "${form.nome}"`}
+          acao={editId ? `Editou o gateway "${form.nome}"` : `Cadastrou o gateway "${form.nome}"`}
           onCancel={() => setConfirmando(false)}
-          onConfirmed={() => { setConfirmando(false); void criar(); }}
+          onConfirmed={() => { setConfirmando(false); void salvar(); }}
         />
       )}
     </div>

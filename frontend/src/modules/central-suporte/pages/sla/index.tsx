@@ -2,13 +2,11 @@ import React, { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { useAuth } from "../../../../contexts/AuthContext";
 import { CATEGORIAS_TICKET, SlaConfig, slaConfigService } from "../../../../services/central-suporte-mock.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav } from "../../components/shared";
 
 const SlaPage: React.FC = () => {
   const rede = useRedeVisao();
-  const { user } = useAuth();
   const [configs, setConfigs] = useState<SlaConfig[]>([]);
   const [loading, setLoading] = useState(true);
   const [salvo, setSalvo] = useState<string | null>(null);
@@ -25,7 +23,7 @@ const SlaPage: React.FC = () => {
   };
 
   const salvar = async (config: SlaConfig) => {
-    await slaConfigService.update(config, user?.name ?? "Sistema");
+    await slaConfigService.update(config);
     setSalvo(config.categoria);
     setTimeout(() => setSalvo(null), 1800);
   };

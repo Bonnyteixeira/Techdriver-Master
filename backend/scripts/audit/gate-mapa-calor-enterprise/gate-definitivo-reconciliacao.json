@@ -1,0 +1,287 @@
+{
+  "quando": "2026-09-06T17:00:31.037Z",
+  "janela": {
+    "desde": "2026-08-25",
+    "ate": "2026-09-05"
+  },
+  "backfillSegundos": 95,
+  "okTudo": true,
+  "dias": [
+    {
+      "dia": "2026-08-25",
+      "snapshotTenant": {
+        "c": 2503,
+        "f": 1400,
+        "x": 502,
+        "r": "47300.00"
+      },
+      "snapshotRede": {
+        "c": 2503,
+        "f": 1400,
+        "x": 502,
+        "r": "47300.00"
+      },
+      "corridasLive": {
+        "c": 2503,
+        "f": 1400,
+        "x": 502,
+        "r": "47300.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-08-26",
+      "snapshotTenant": {
+        "c": 2001,
+        "f": 1000,
+        "x": 1,
+        "r": "47000.00"
+      },
+      "snapshotRede": {
+        "c": 2001,
+        "f": 1000,
+        "x": 1,
+        "r": "47000.00"
+      },
+      "corridasLive": {
+        "c": 2001,
+        "f": 1000,
+        "x": 1,
+        "r": "47000.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-08-27",
+      "snapshotTenant": {
+        "c": 1900,
+        "f": 500,
+        "x": 500,
+        "r": "26000.00"
+      },
+      "snapshotRede": {
+        "c": 1900,
+        "f": 500,
+        "x": 500,
+        "r": "26000.00"
+      },
+      "corridasLive": {
+        "c": 1900,
+        "f": 500,
+        "x": 500,
+        "r": "26000.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-08-28",
+      "snapshotTenant": {
+        "c": 21602,
+        "f": 20600,
+        "x": 502,
+        "r": "600100.96"
+      },
+      "snapshotRede": {
+        "c": 21602,
+        "f": 20600,
+        "x": 502,
+        "r": "600100.96"
+      },
+      "corridasLive": {
+        "c": 21602,
+        "f": 20600,
+        "x": 502,
+        "r": "600100.96"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-08-29",
+      "snapshotTenant": {
+        "c": 3000,
+        "f": 1900,
+        "x": 500,
+        "r": "52400.00"
+      },
+      "snapshotRede": {
+        "c": 3000,
+        "f": 1900,
+        "x": 500,
+        "r": "52400.00"
+      },
+      "corridasLive": {
+        "c": 3000,
+        "f": 1900,
+        "x": 500,
+        "r": "52400.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-08-30",
+      "snapshotTenant": {
+        "c": 2500,
+        "f": 1500,
+        "x": 0,
+        "r": "42000.00"
+      },
+      "snapshotRede": {
+        "c": 2500,
+        "f": 1500,
+        "x": 0,
+        "r": "42000.00"
+      },
+      "corridasLive": {
+        "c": 2500,
+        "f": 1500,
+        "x": 0,
+        "r": "42000.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-08-31",
+      "snapshotTenant": {
+        "c": 2400,
+        "f": 1000,
+        "x": 500,
+        "r": "28500.00"
+      },
+      "snapshotRede": {
+        "c": 2400,
+        "f": 1000,
+        "x": 500,
+        "r": "28500.00"
+      },
+      "corridasLive": {
+        "c": 2400,
+        "f": 1000,
+        "x": 500,
+        "r": "28500.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-09-01",
+      "snapshotTenant": {
+        "c": 2100,
+        "f": 600,
+        "x": 500,
+        "r": "29000.00"
+      },
+      "snapshotRede": {
+        "c": 2100,
+        "f": 600,
+        "x": 500,
+        "r": "29000.00"
+      },
+      "corridasLive": {
+        "c": 2100,
+        "f": 600,
+        "x": 500,
+        "r": "29000.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-09-02",
+      "snapshotTenant": {
+        "c": 2500,
+        "f": 1400,
+        "x": 500,
+        "r": "62500.00"
+      },
+      "snapshotRede": {
+        "c": 2500,
+        "f": 1400,
+        "x": 500,
+        "r": "62500.00"
+      },
+      "corridasLive": {
+        "c": 2500,
+        "f": 1400,
+        "x": 500,
+        "r": "62500.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-09-03",
+      "snapshotTenant": {
+        "c": 22500,
+        "f": 21500,
+        "x": 500,
+        "r": "850042.59"
+      },
+      "snapshotRede": {
+        "c": 22500,
+        "f": 21500,
+        "x": 500,
+        "r": "850042.59"
+      },
+      "corridasLive": {
+        "c": 22500,
+        "f": 21500,
+        "x": 500,
+        "r": "850042.59"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-09-04",
+      "snapshotTenant": {
+        "c": 2406,
+        "f": 1500,
+        "x": 0,
+        "r": "41000.00"
+      },
+      "snapshotRede": {
+        "c": 2406,
+        "f": 1500,
+        "x": 0,
+        "r": "41000.00"
+      },
+      "corridasLive": {
+        "c": 2406,
+        "f": 1500,
+        "x": 0,
+        "r": "41000.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    },
+    {
+      "dia": "2026-09-05",
+      "snapshotTenant": {
+        "c": 2100,
+        "f": 600,
+        "x": 500,
+        "r": "9900.00"
+      },
+      "snapshotRede": {
+        "c": 2100,
+        "f": 600,
+        "x": 500,
+        "r": "9900.00"
+      },
+      "corridasLive": {
+        "c": 2100,
+        "f": 600,
+        "x": 500,
+        "r": "9900.00"
+      },
+      "okTenant": true,
+      "okRede": true
+    }
+  ]
+}

@@ -53,9 +53,18 @@ const IncidentesPage: React.FC = () => {
     carregar();
   };
 
+  // Só avança/recua uma etapa por vez — o backend agora rejeita saltos
+  // (ex.: ABERTO direto pra RESOLVIDO); a UI só oferece o que é permitido.
+  const etapaPermitida = (atual: IncidentStage | null | undefined, alvo: IncidentStage): boolean => {
+    const atualIdx = atual ? ETAPAS.indexOf(atual) : -1;
+    const alvoIdx = ETAPAS.indexOf(alvo);
+    return atualIdx === -1 || Math.abs(alvoIdx - atualIdx) <= 1;
+  };
+
   const avancarEtapa = async (t: SupportTicket, etapa: IncidentStage) => {
     const atualizado = await supportService.updateIncidentStage(t.id, etapa).catch(() => null);
     if (atualizado) setTickets((prev) => prev.map((x) => x.id === t.id ? atualizado : x));
+    else window.alert("Não foi possível mudar para essa etapa — só é permitido avançar ou retroceder uma etapa por vez.");
   };
 
   return (
@@ -92,15 +101,20 @@ const IncidentesPage: React.FC = () => {
                 </div>
                 <p className="mt-2 text-sm text-neutral-300">{t.description}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  {ETAPAS.map((e) => (
-                    <button
-                      key={e}
-                      onClick={() => void avancarEtapa(t, e)}
-                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${t.incidentStage === e ? "border-[#0047DD] bg-[#0055FF] text-white" : "border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-[#0055FF]"}`}
-                    >
-                      {ETAPA_INCIDENTE_LABEL[e]}
-                    </button>
-                  ))}
+                  {ETAPAS.map((e) => {
+                    const permitido = etapaPermitida(t.incidentStage, e);
+                    return (
+                      <button
+                        key={e}
+                        disabled={!permitido || t.incidentStage === e}
+                        onClick={() => void avancarEtapa(t, e)}
+                        title={permitido ? undefined : "Só é possível avançar ou retroceder uma etapa por vez"}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${t.incidentStage === e ? "border-[#0047DD] bg-[#0055FF] text-white" : permitido ? "border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-[#0055FF]" : "border-neutral-800 bg-neutral-900 text-neutral-600 cursor-not-allowed opacity-50"}`}
+                      >
+                        {ETAPA_INCIDENTE_LABEL[e]}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ))}

@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import { User, Phone, MessageCircle, History, MapPin, Star, Search } from "lucide-react";
 import { Passageiro } from "../../../../services/passageiros.service";
 import { Corrida } from "../../../../services/corridas.service";
-import { ClienteFrequente, CanalAtendimento } from "../../../../services/central-atendimento-mock.service";
+import { ClienteFrequente, CanalAtendimento } from "../../../../services/central-atendimento.service";
 import { SectionCard, CanalBadge } from "../../components/shared";
 import { FormState } from "./types";
 
@@ -13,7 +13,7 @@ function formatarTelefone(digits: string): string {
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 }
 
-const CANAIS: CanalAtendimento[] = ["TELEFONE", "WHATSAPP", "CONVENIO"];
+const CANAIS_PADRAO: readonly CanalAtendimento[] = ["TELEFONE", "WHATSAPP"];
 
 export interface PassageiroCardProps {
   form: FormState;
@@ -21,9 +21,15 @@ export interface PassageiroCardProps {
   passageiros: Passageiro[];
   corridas: Corrida[];
   clientesFrequentes: ClienteFrequente[];
+  canais?: readonly CanalAtendimento[];
+  /** Configuração da franquia (Central de Atendimento) — gate real dos toggles. */
+  mostrarHistorico?: boolean;
+  mostrarFavoritos?: boolean;
 }
 
-const PassageiroCard: React.FC<PassageiroCardProps> = ({ form, setForm, passageiros, corridas, clientesFrequentes }) => {
+const PassageiroCard: React.FC<PassageiroCardProps> = ({ form, setForm, passageiros, corridas, clientesFrequentes, canais, mostrarHistorico = true, mostrarFavoritos = true }) => {
+  const CANAIS = canais && canais.length ? canais : CANAIS_PADRAO;
+  const canalAtivo = CANAIS.includes(form.canal) ? form.canal : CANAIS[0];
   const telefoneDigits = form.telefone.replace(/\D/g, "");
 
   const passageiroEncontrado = useMemo(() => {
@@ -71,7 +77,7 @@ const PassageiroCard: React.FC<PassageiroCardProps> = ({ form, setForm, passagei
               key={c}
               type="button"
               onClick={() => setForm((f) => ({ ...f, canal: c }))}
-              className={form.canal === c ? "" : "opacity-60 hover:opacity-100 transition"}
+              className={canalAtivo === c ? "" : "opacity-60 hover:opacity-100 transition"}
             >
               <CanalBadge canal={c} />
             </button>
@@ -133,14 +139,14 @@ const PassageiroCard: React.FC<PassageiroCardProps> = ({ form, setForm, passagei
             <div className="grid gap-2 sm:grid-cols-2">
               <p className="flex items-center gap-1.5 text-neutral-300"><User size={13} /> {passageiroEncontrado.name}</p>
               <p className="flex items-center gap-1.5 text-neutral-300"><Star size={13} className="text-amber-400" /> {qtdCorridas} corrida(s) realizadas</p>
-              {ultimaCorrida && (
+              {mostrarHistorico && ultimaCorrida && (
                 <>
                   <p className="flex items-center gap-1.5 text-neutral-400"><History size={13} /> Última corrida: {new Date(ultimaCorrida.createdAt).toLocaleDateString("pt-BR")}</p>
                   <p className="flex items-center gap-1.5 text-neutral-400" title={ultimaCorrida.origemEndereco}><MapPin size={13} /> Último endereço: {ultimaCorrida.origemEndereco}</p>
                 </>
               )}
             </div>
-            {clienteFrequenteEncontrado && (
+            {mostrarFavoritos && clienteFrequenteEncontrado && (
               <div className="mt-2 border-t border-emerald-800/30 pt-2">
                 <p className="text-xs uppercase tracking-[0.15em] text-emerald-400">Endereços Favoritos</p>
                 <p className="text-neutral-300">{clienteFrequenteEncontrado.enderecoPrincipal}</p>

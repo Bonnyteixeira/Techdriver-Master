@@ -8,7 +8,7 @@ import {
   VEICULOS_TIPO, LABEL_VEICULO, VeiculoTipo,
 } from "../../../../services/servicos-personalizados-mock.service";
 
-const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-blue-500";
+const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500";
 
 function Chips<T extends string>({ options, selected, onToggle, labels }: { options: T[]; selected: T[]; onToggle: (v: T) => void; labels: Record<T, string> }) {
   return (
@@ -38,12 +38,12 @@ const ElegibilidadePage: React.FC = () => (
           <SectionCard title="Regra de Elegibilidade" description={`Serviço: ${s.nome}`}>
             <div className="flex items-start gap-2 rounded-lg border border-blue-800/40 bg-blue-500/5 p-3 text-xs text-blue-200/80">
               <Filter size={15} className="mt-0.5 shrink-0 text-[#3C82FF]" />
-              O despacho considerará elegível apenas o motorista/veículo que atender a TODOS os critérios abaixo. Combine com “Bloquear Despacho Incompatível” nas Regras Operacionais.
+              O despacho considera elegível apenas o motorista/veículo que atender a TODOS os critérios abaixo (Avaliação Mínima, Tempo de Plataforma, Documentos Obrigatórios e Veículos Permitidos/Bloqueados, quando o tipo tiver correspondência real no cadastro do veículo). Combine com “Bloquear Despacho Incompatível” nas Regras Operacionais.
             </div>
           </SectionCard>
 
           <div className="grid gap-4 xl:grid-cols-2">
-            <SectionCard title="Veículos Permitidos">
+            <SectionCard title="Veículos Permitidos" description="Hoje só SUV, Minivan e Moto têm um tipo de veículo real correspondente no cadastro — Sedan/Utilitário/Compacto ainda não são distinguíveis e não bloqueiam ninguém.">
               <Chips options={VEICULOS_TIPO} selected={c.veiculosPermitidos} onToggle={(v: VeiculoTipo) => upd({ veiculosPermitidos: toggle(c.veiculosPermitidos, v) })} labels={LABEL_VEICULO} />
             </SectionCard>
             <SectionCard title="Categorias de Corrida Permitidas">

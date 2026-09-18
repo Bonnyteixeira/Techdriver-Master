@@ -49,12 +49,23 @@ describe('AiController', () => {
   });
 
   describe('getInsights — resolução de escopo', () => {
+    const T_ALVO = '33333333-3333-4333-8333-333333333333';
+    const T_PROPRIA = '11111111-1111-4111-8111-111111111111';
+    const T_OUTRO = '22222222-2222-4222-8222-222222222222';
+
     it('Matriz pode filtrar por uma franquia específica via query', async () => {
       mockAiService.getInsights.mockResolvedValue({ recomendacoes: [] });
 
-      await controller.getInsights({ role: Role.MASTER_ADMIN, tenantId: null }, 't-alvo');
+      await controller.getInsights({ role: Role.MASTER_ADMIN, tenantId: null }, T_ALVO);
 
-      expect(mockAiService.getInsights).toHaveBeenCalledWith('t-alvo');
+      expect(mockAiService.getInsights).toHaveBeenCalledWith(T_ALVO);
+    });
+
+    it('Gate 10 (G10-10) — ?tenantId não-UUID → erro, nunca chega ao serviço', async () => {
+      await expect(
+        controller.getInsights({ role: Role.MASTER_ADMIN, tenantId: null }, "'; DROP TABLE"),
+      ).rejects.toThrow('UUID');
+      expect(mockAiService.getInsights).not.toHaveBeenCalled();
     });
 
     it('Matriz sem query vê a rede inteira (undefined)', async () => {
@@ -68,9 +79,16 @@ describe('AiController', () => {
     it('franquia sempre usa o próprio tenantId, ignorando query', async () => {
       mockAiService.getInsights.mockResolvedValue({ recomendacoes: [] });
 
-      await controller.getInsights({ role: Role.TENANT_ADMIN, tenantId: 't-propria' }, 'outro-tenant');
+      await controller.getInsights({ role: Role.TENANT_ADMIN, tenantId: T_PROPRIA }, T_OUTRO);
 
-      expect(mockAiService.getInsights).toHaveBeenCalledWith('t-propria');
+      expect(mockAiService.getInsights).toHaveBeenCalledWith(T_PROPRIA);
+    });
+
+    it('Gate 10 (G10-02) — papel de franquia sem tenant vinculado é rejeitado (fail-closed), nunca recebe a rede', async () => {
+      await expect(
+        controller.getInsights({ role: Role.TENANT_ADMIN, tenantId: null }, undefined),
+      ).rejects.toThrow('sem operação vinculada');
+      expect(mockAiService.getInsights).not.toHaveBeenCalled();
     });
   });
 

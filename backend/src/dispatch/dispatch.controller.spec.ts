@@ -5,6 +5,8 @@ import { ServiceCategoriesService } from '../service-categories/service-categori
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { Role } from '../roles/roles.enum';
+import { UpdateMetodosDto, UpdateRaioDto, UpsertCategoryRuleDto, CreateModelDto } from './dto/dispatch.dto';
 
 const allowGuard = { canActivate: () => true };
 
@@ -21,6 +23,7 @@ const mockSvc = {
   upsertCategoryRule: jest.fn(),
   listModels: jest.fn(),
   createModel: jest.fn(),
+  updateModel: jest.fn(),
   removeModel: jest.fn(),
   applyModel: jest.fn(),
 };
@@ -29,10 +32,17 @@ const mockCategoriesService = {
   findAll: jest.fn(),
 };
 
+const raioDto: UpdateRaioDto = { raioInicialKm: 3, raioMaximoKm: 10 };
+const metodosDto: UpdateMetodosDto = { metodoAtivo: 'OFERTA_ABERTA' };
+const regraDto: UpsertCategoryRuleDto = {
+  categoriaId: 'c1', metodo: 'OFERTA_ABERTA', tempoAceiteSeg: 15, raioInicialKm: 3, raioMaximoKm: 10, expansaoAutomatica: true, ativo: true,
+};
+const modeloDto: CreateModelDto = { nome: 'Padrão', metodoPrincipal: 'OFERTA_ABERTA', configuracoes: {} };
+
 describe('DispatchController', () => {
   let controller: DispatchController;
-  const franchiseUser = { role: 'TENANT_ADMIN', tenantId: 't-propria', sub: 'u1' };
-  const matrizUser = { role: 'MASTER_ADMIN', tenantId: null, sub: 'u2' };
+  const franchiseUser = { role: Role.TENANT_ADMIN, tenantId: 't-propria', sub: 'u1' };
+  const matrizUser = { role: Role.MASTER_ADMIN, tenantId: null, sub: 'u2' };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -71,21 +81,21 @@ describe('DispatchController', () => {
     });
   });
 
-  it('updateMetodos repassa dto e sub do usuário', async () => {
+  it('updateMetodos repassa dto, sub e role do usuário (Gate Enterprise: role é usado pro gate de ESPECIFICO)', async () => {
     mockSvc.updateMetodos.mockResolvedValue({ ok: true });
-    const result = await controller.updateMetodos(franchiseUser, { ativo: true }, undefined);
-    expect(mockSvc.updateMetodos).toHaveBeenCalledWith('t-propria', { ativo: true }, 'u1');
+    const result = await controller.updateMetodos(franchiseUser, metodosDto, undefined);
+    expect(mockSvc.updateMetodos).toHaveBeenCalledWith('t-propria', metodosDto, 'u1', Role.TENANT_ADMIN);
     expect(result).toEqual({ success: true, message: 'Configurações salvas', data: { ok: true } });
   });
 
   it('getRaio/updateRaio delegam com o escopo resolvido', async () => {
-    mockSvc.getRaio.mockResolvedValue({ km: 5 });
+    mockSvc.getRaio.mockResolvedValue({ raioInicialKm: 5 });
     await controller.getRaio(franchiseUser, undefined);
     expect(mockSvc.getRaio).toHaveBeenCalledWith('t-propria');
 
-    mockSvc.updateRaio.mockResolvedValue({ km: 10 });
-    await controller.updateRaio(franchiseUser, { km: 10 }, undefined);
-    expect(mockSvc.updateRaio).toHaveBeenCalledWith('t-propria', { km: 10 }, 'u1');
+    mockSvc.updateRaio.mockResolvedValue(raioDto);
+    await controller.updateRaio(franchiseUser, raioDto, undefined);
+    expect(mockSvc.updateRaio).toHaveBeenCalledWith('t-propria', raioDto, 'u1');
   });
 
   it('getExcecoes/updateExcecoes delegam com o escopo resolvido', async () => {
@@ -129,10 +139,10 @@ describe('DispatchController', () => {
     expect(mockSvc.listCategoryRules).toHaveBeenCalledWith(null, []);
   });
 
-  it('upsertCategoryRule delega com o escopo resolvido', async () => {
+  it('upsertCategoryRule delega com o escopo resolvido e a role do requester', async () => {
     mockSvc.upsertCategoryRule.mockResolvedValue({ id: 'rule1' });
-    const result = await controller.upsertCategoryRule(franchiseUser, { categoriaId: 'c1' }, undefined);
-    expect(mockSvc.upsertCategoryRule).toHaveBeenCalledWith('t-propria', { categoriaId: 'c1' }, 'u1');
+    const result = await controller.upsertCategoryRule(franchiseUser, regraDto, undefined);
+    expect(mockSvc.upsertCategoryRule).toHaveBeenCalledWith('t-propria', regraDto, 'u1', Role.TENANT_ADMIN);
     expect(result).toEqual({ success: true, message: 'Regra atualizada', data: { id: 'rule1' } });
   });
 
@@ -142,22 +152,36 @@ describe('DispatchController', () => {
     expect(mockSvc.listModels).toHaveBeenCalledWith('t-propria');
 
     mockSvc.createModel.mockResolvedValue({ id: 'model1' });
-    const result = await controller.createModel(franchiseUser, { nome: 'Padrão' }, undefined);
-    expect(mockSvc.createModel).toHaveBeenCalledWith('t-propria', { nome: 'Padrão' }, 'u1');
+    const result = await controller.createModel(franchiseUser, modeloDto, undefined);
+    expect(mockSvc.createModel).toHaveBeenCalledWith('t-propria', modeloDto, 'u1');
     expect(result).toEqual({ success: true, message: 'Modelo criado com sucesso', data: { id: 'model1' } });
+  });
+
+  // Gate Final Enterprise (2ª passagem) — PATCH /dispatch/modelos/:id existia
+  // no controller mas não tinha teste nem consumidor no frontend (endpoint
+  // órfão). Agora o frontend usa (modelosOperacionaisService.update).
+  it('updateModel repassa id, dto e o requester completo ao service', async () => {
+    mockSvc.updateModel.mockResolvedValue({ id: 'm1', nome: 'Novo Nome' });
+    const dto = { nome: 'Novo Nome' };
+    const result = await controller.updateModel('11111111-1111-4111-8111-111111111111', dto, franchiseUser);
+    expect(mockSvc.updateModel).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', dto, franchiseUser);
+    expect(result).toEqual({ success: true, message: 'Modelo atualizado', data: { id: 'm1', nome: 'Novo Nome' } });
   });
 
   it('removeModel remove o modelo pelo id, repassando o requester', async () => {
     mockSvc.removeModel.mockResolvedValue(undefined);
-    const result = await controller.removeModel('model1', franchiseUser);
-    expect(mockSvc.removeModel).toHaveBeenCalledWith('model1', franchiseUser);
+    const result = await controller.removeModel('11111111-1111-4111-8111-111111111111', franchiseUser);
+    expect(mockSvc.removeModel).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', franchiseUser);
     expect(result).toEqual({ success: true, message: 'Modelo removido' });
   });
 
-  it('applyModel aplica o modelo no escopo resolvido', async () => {
+  // Gate Enterprise — Critério 8 (IDOR): applyModel agora repassa o
+  // requester INTEIRO (role+tenantId), não só tenantId/id — é isso que
+  // permite ao service checar posse do modelo antes de aplicá-lo.
+  it('applyModel aplica o modelo no escopo resolvido, repassando o requester completo', async () => {
     mockSvc.applyModel.mockResolvedValue({ aplicado: true });
-    const result = await controller.applyModel(franchiseUser, 'model1', undefined);
-    expect(mockSvc.applyModel).toHaveBeenCalledWith('t-propria', 'model1', 'u1');
+    const result = await controller.applyModel(franchiseUser, '11111111-1111-4111-8111-111111111111', undefined);
+    expect(mockSvc.applyModel).toHaveBeenCalledWith('t-propria', '11111111-1111-4111-8111-111111111111', 'u1', franchiseUser);
     expect(result).toEqual({ success: true, message: 'Modelo aplicado com sucesso', data: { aplicado: true } });
   });
 });

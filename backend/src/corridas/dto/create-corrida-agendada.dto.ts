@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsUUID, IsDateString } from 'class-validator';
+import { IsString, IsOptional, IsUUID, IsDateString, IsArray } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateCorridaAgendadaDto {
@@ -35,4 +35,25 @@ export class CreateCorridaAgendadaDto {
   @IsOptional()
   @IsUUID()
   motoristaId?: string;
+
+  // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+  // `permitirAgendamento`) — validado contra `config.regras.permitirAgendamento`
+  // na criação do agendamento (CorridasAgendadasService.create) e repassado
+  // pra Corrida real quando o scheduler disparar (dispatch()).
+  @ApiPropertyOptional({ type: [String], description: 'CustomService.id dos Serviços Personalizados a agendar junto' })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  serviceOptionIds?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  observacao?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  anexos?: string[];
 }

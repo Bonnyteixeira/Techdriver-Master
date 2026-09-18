@@ -1,6 +1,9 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
+import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
@@ -14,6 +17,12 @@ import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
+import { SettlementOutbox, SettlementOutboxStatus } from './entities/settlement-outbox.entity';
+import { calcularValorServicoPersonalizado } from '../custom-services/custom-service-pricing';
+import {
+  servicoExigeConfirmacaoMotorista, servicoExigeConfirmacaoPassageiro, servicoExigeObservacao,
+  servicoExigeUpload, servicoExigeAprovacaoOperacional, calcularMultaCancelamento,
+} from '../custom-services/custom-service-operational-rules';
 import { EmailService } from '../email/email.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine';
@@ -23,12 +32,13 @@ import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { haversineKm } from '../common/utils/haversine.util';
 import { DynamicFaresService } from '../dynamic-fares/dynamic-fares.service';
+import { GeofenceRulesService } from '../geofences/geofence-rules.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { EventsGateway } from '../events/events.gateway';
 import { RideEventsService } from '../ride-events/ride-events.service';
 import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
-import { WalletsService } from '../wallets/wallets.service';
+import { WalletsService, ROYALTY_RIDE_SPLIT } from '../wallets/wallets.service';
 import { WalletOwnerType } from '../wallets/entities/wallet.entity';
 import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
 import { OperationalRulesService } from '../operational-rules/operational-rules.service';
@@ -39,6 +49,11 @@ import { PaymentMethod as GatewayPaymentMethod, PaymentStatus as GatewayPaymentS
 import { MarketingService } from '../marketing/marketing.service';
 import { Rating, RatingTarget } from '../ratings/entities/rating.entity';
 import { CuponsService } from '../cupons/cupons.service';
+import { SecurityRiskArea, RiskAreaActions } from '../security/entities/security-risk-area.entity';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MetricsService } from '../observability/metrics.service';
+import { StorageService } from '../storage/storage.service';
+import { validateChatAttachment } from '../common/validators/safe-chat-attachment.util';
 
 // Split 2 — estimativa de velocidade média urbana pra converter distância
 // (haversine, sem roteamento real — mesma técnica já usada em
@@ -73,7 +88,17 @@ const CANCELAMENTO_MOTIVO_LABEL: Record<CancelamentoMotivo, string> = {
   [CancelamentoMotivo.PROBLEMA_TECNICO]: 'Problema técnico',
   [CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO]: 'Motorista não encontrado',
   [CancelamentoMotivo.PASSAGEIRO_AUSENTE]: 'Passageiro ausente',
+  [CancelamentoMotivo.FRANQUIA_SUSPENSA]: 'Franquia suspensa/bloqueada',
+  [CancelamentoMotivo.REJEITADA_OPERACIONALMENTE]: 'Aprovação operacional rejeitada',
 };
+
+// Missão Enterprise Gold Final (achado M) — anexos de Serviços Personalizados
+// enviados como data: URL (mesmo padrão de complaints/lost-found no app) são
+// validados e movidos pro StorageService aqui; mesmo limite default já usado
+// em Central de Comunicação (messaging.service.ts) na ausência de config
+// própria por tenant — não existe (ainda) um "limite de MB" configurável
+// pra Serviços Personalizados.
+const CORRIDA_ANEXO_MAX_BYTES = 10 * 1024 * 1024;
 
 // Split 2 — badge "Cliente Frequente" no Card de Oferta de Corrida. Limiar de
 // negócio simples e documentado — nunca fabricado por corrida, sempre lido
@@ -167,6 +192,14 @@ function safePage(page: unknown): number {
   return Math.floor(n);
 }
 
+// Gate Cercas Geográficas — normaliza um par lat/lng (que chega como number,
+// string do driver do Postgres, ou null) em Ponto, ou null se incompleto.
+function geoPonto(lat?: number | string | null, lng?: number | string | null): { lat: number; lng: number } | null {
+  const la = lat == null ? NaN : Number(lat);
+  const ln = lng == null ? NaN : Number(lng);
+  return Number.isFinite(la) && Number.isFinite(ln) ? { lat: la, lng: ln } : null;
+}
+
 const OCUPADO_STATUSES = [
   CorridaStatus.MOTORISTA_ACEITO,
   CorridaStatus.MOTORISTA_A_CAMINHO,
@@ -209,6 +242,11 @@ export class CorridasService {
     private readonly usersRepository: Repository<User>,
     @InjectRepository(Rating)
     private readonly ratingsRepository: Repository<Rating>,
+    @InjectRepository(SecurityRiskArea)
+    private readonly riskAreaRepository: Repository<SecurityRiskArea>,
+    @InjectRepository(SettlementOutbox)
+    private readonly settlementOutboxRepository: Repository<SettlementOutbox>,
+    private readonly auditLogsService: AuditLogsService,
     private readonly emailService: EmailService,
     private readonly pricingRulesService: PricingRulesService,
     private readonly pricingEngine: CategoryPricingEngine,
@@ -227,6 +265,10 @@ export class CorridasService {
     private readonly paymentsService: PaymentsService,
     private readonly marketingService: MarketingService,
     private readonly cuponsService: CuponsService,
+    private readonly geofenceRulesService: GeofenceRulesService,
+    @InjectQueue(DISPATCH_FOLLOWUP_QUEUE) private readonly dispatchFollowUpQueue: Queue,
+    private readonly metricsService: MetricsService,
+    private readonly storageService: StorageService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -294,7 +336,15 @@ export class CorridasService {
     // aplicado ao DRIVER logo acima nesta função.
     if (requester?.role === Role.PASSENGER && requester.sub) {
       const passageiro = await this.passageirosRepository.findOne({ where: { userId: requester.sub } });
-      passageiroId = passageiro?.id ?? '__nenhum__';
+      // Gate adversarial Central Operacional Live (F-02): o sentinela
+      // '__nenhum__' não é um UUID válido — a coluna `passageiro_id` é uuid,
+      // então filtrar por esse valor nunca "não encontra nada", derruba a
+      // query inteira com QueryFailedError (500). Cenário real: usuário com
+      // role PASSENGER provisionado antes do registro `passageiros` existir.
+      // Curto-circuita igual ao caso "sem tenant" 2 blocos abaixo — fail
+      // closed sem tocar o banco com um valor que o tipo da coluna rejeita.
+      if (!passageiro) return { data: [], meta: { total: 0, page, limit, totalPages: 0 } };
+      passageiroId = passageiro.id;
     }
 
     if (tenantId) query.andWhere('c.tenant_id = :tenantId', { tenantId });
@@ -854,6 +904,52 @@ export class CorridasService {
     return this.getResumoGanhos(motoristaId, period);
   }
 
+  // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Até aqui
+  // `SecurityRiskArea.acoes` (bloquearCorridas/exigirPin/exigirCodigoEmbarque/
+  // avisarMotorista/avisarPassageiro) era persistida mas nunca lida por
+  // nenhum fluxo real — a Área de Risco não produzia efeito operacional
+  // algum. Avaliada UMA VEZ, no instante da criação, contra `origemLat/Lng`
+  // (círculo raioMetros via haversine, mesma técnica de DispatchService); o
+  // resultado fica congelado na própria corrida (colunas area_risco_id/
+  // exige*/avisar*) — editar ou apagar a área depois nunca muda o contrato já
+  // assumido com esta corrida específica. Quando mais de uma área cobre o
+  // ponto, a política é a mais restritiva: qualquer área pedindo uma ação
+  // ativa essa ação (OR), e QUALQUER área com bloquearCorridas bloqueia.
+  private async resolveRiskAreaContext(tenantId: string, lat?: number | null, lng?: number | null): Promise<{
+    areaId: string | null; bloqueado: boolean; nomeAreaBloqueio: string | null;
+    exigePin: boolean; exigeCodigo: boolean; avisarMotorista: boolean; avisarPassageiro: boolean;
+  }> {
+    const vazio = { areaId: null, bloqueado: false, nomeAreaBloqueio: null, exigePin: false, exigeCodigo: false, avisarMotorista: false, avisarPassageiro: false };
+    if (lat == null || lng == null) return vazio;
+
+    const areas = await this.riskAreaRepository.find({ where: { tenantId, ativo: true } });
+    const dentro = areas.filter((a) => haversineKm(lat, lng, Number(a.centroLat), Number(a.centroLng)) * 1000 <= a.raioMetros);
+    if (dentro.length === 0) return vazio;
+
+    const bloqueio = dentro.find((a) => a.acoes?.bloquearCorridas);
+    const acoes = (chave: keyof RiskAreaActions) => dentro.some((a) => a.acoes?.[chave]);
+    return {
+      areaId: dentro[0].id,
+      bloqueado: !!bloqueio,
+      nomeAreaBloqueio: bloqueio?.nome ?? null,
+      exigePin: acoes('exigirPin'),
+      exigeCodigo: acoes('exigirCodigoEmbarque'),
+      avisarMotorista: acoes('avisarMotorista'),
+      avisarPassageiro: acoes('avisarPassageiro'),
+    };
+  }
+
+  private gerarPin(): string {
+    return String(Math.floor(1000 + Math.random() * 9000));
+  }
+
+  private gerarCodigoEmbarque(): string {
+    const alfabeto = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem 0/O/1/I — evita confusão na leitura
+    let codigo = '';
+    for (let i = 0; i < 6; i++) codigo += alfabeto[Math.floor(Math.random() * alfabeto.length)];
+    return codigo;
+  }
+
   // Fluxo Confirmação e Pagamento (antes de buscar motorista) — a corrida é
   // criada aqui, mas o Dispatch Engine só é acionado depois do pagamento
   // resolvido: Dinheiro/Carteira resolvem na hora (síncrono), Cartão cobra
@@ -907,6 +1003,32 @@ export class CorridasService {
       }
     }
 
+    // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Checado
+    // ANTES de qualquer reserva de pagamento/transação — uma área de risco
+    // com bloquearCorridas nunca pode chegar a reservar saldo/cobrar cartão
+    // pra depois cancelar a corrida. `bloqueado` audita a tentativa (quem,
+    // onde, qual área) mesmo sem persistir a corrida em si.
+    const riscoContexto = await this.resolveRiskAreaContext(tenantId as string, dto.origemLat, dto.origemLng);
+    if (riscoContexto.bloqueado) {
+      void this.auditLogsService.log({
+        tenantId, userId: requester?.sub, action: 'SECURITY_AREA_RISCO_CORRIDA_BLOQUEADA',
+        resource: 'security', resourceId: riscoContexto.areaId ?? undefined,
+        metadata: { passageiroId, origemLat: dto.origemLat, origemLng: dto.origemLng, area: riscoContexto.nomeAreaBloqueio },
+      });
+      throw new ConflictException(`Não é possível solicitar corridas nesta região no momento — área de risco ativa (${riscoContexto.nomeAreaBloqueio}).`);
+    }
+
+    // Gate Cercas Geográficas — Critério 6. As 4 regras operacionais da cerca
+    // eram persistidas mas NUNCA lidas (mesmo padrão do achado de Área de Risco).
+    // `permitirEmbarque=false` numa cerca ATIVA que casa a categoria bloqueia a
+    // ORIGEM; `permitirDesembarque=false` bloqueia o DESTINO. `true` (default de
+    // toda cerca existente) não tem efeito → zero regressão até o operador marcar
+    // uma restrição de propósito. Checado ANTES de reservar pagamento.
+    const origem = geoPonto(dto.origemLat, dto.origemLng);
+    const destino = geoPonto(dto.destinoLat, dto.destinoLng);
+    await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, origem, 'permitirEmbarque');
+    await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, destino, 'permitirDesembarque');
+
     // Cupom (fecha o ciclo funcional — auditoria de certificação 100%
     // produção): validado contra o TENANT/CATEGORIA da própria corrida,
     // nunca o do requester (Matriz pode criar em nome de outro tenant).
@@ -930,6 +1052,52 @@ export class CorridasService {
       cupomId = validacao.cupom.id;
     }
 
+    // Missão Enterprise Gold (Serviços Personalizados, achado C2 — Regras
+    // Operacionais) — solicitarObservacao/solicitarUpload deixam de ser só
+    // um toggle salvo em JSONB sem efeito: quando algum serviço anexado
+    // exige, a criação da corrida rejeita com 400 na ausência do campo.
+    // Mesma filtragem por tenantId do achado A (Cross-Tenant) — um
+    // serviceOptionId de outro tenant nunca chega a ser resolvido aqui, e
+    // portanto nunca pode obrigar observação/upload numa corrida alheia.
+    const servicosAnexadosIds = (dto.serviceOptionIds ?? []).filter((s): s is string => !!s);
+    const servicosAnexados = servicosAnexadosIds.length
+      ? await this.customServicesRepository.find({ where: { id: In(servicosAnexadosIds), tenantId } })
+      : [];
+    for (const s of servicosAnexados) {
+      if (servicoExigeObservacao(s) && !dto.observacaoPassageiro?.trim()) {
+        throw new BadRequestException(`O serviço "${s.nome}" exige uma observação do passageiro para ser solicitado.`);
+      }
+      if (servicoExigeUpload(s) && !(dto.anexos && dto.anexos.length > 0)) {
+        throw new BadRequestException(`O serviço "${s.nome}" exige o envio de foto/comprovante para ser solicitado.`);
+      }
+    }
+    const precisaConfirmacaoMotorista = servicosAnexados.some((s) => servicoExigeConfirmacaoMotorista(s));
+    const precisaConfirmacaoPassageiro = servicosAnexados.some((s) => servicoExigeConfirmacaoPassageiro(s));
+    const precisaAprovacaoOperacional = servicosAnexados.some((s) => servicoExigeAprovacaoOperacional(s));
+
+    // Missão Enterprise Gold Final (achado M) — `dto.anexos` chega do app como
+    // data: URL (foto tirada/selecionada na hora, mesmo padrão já usado em
+    // complaints/lost-found), nunca uma URL pronta. Valida CONTEÚDO real
+    // (magic-bytes + ClamAV, mesmo validador do achado crítico de Central de
+    // Comunicação — nunca reintroduzir aquela classe de vulnerabilidade aqui)
+    // e move pro StorageService ANTES de entrar na transação abaixo, pra não
+    // segurar o lock pessimista do passageiro durante upload de rede. Um item
+    // que já chega como http(s) (staff pré-anexando por fora do app) passa
+    // direto, sem re-upload.
+    let anexosResolvidos: string[] | undefined = dto.anexos;
+    if (dto.anexos && dto.anexos.length > 0) {
+      anexosResolvidos = await Promise.all(dto.anexos.map(async (anexo, i) => {
+        if (!anexo.startsWith('data:')) return anexo;
+        const validacao = await validateChatAttachment(anexo, `corrida-anexo-${i}.jpg`, CORRIDA_ANEXO_MAX_BYTES);
+        if (!validacao.valid) throw new BadRequestException(validacao.reason ?? 'Anexo inválido.');
+        const mimeType = /^data:([^;,]+)/.exec(anexo)?.[1] ?? 'application/octet-stream';
+        const stored = await this.storageService.upload({
+          dataUrl: anexo, fileName: `corrida-anexo-${i}`, mimeType, folder: 'corridas',
+        });
+        return stored.url;
+      }));
+    }
+
     // TD-M16: impede corridas concorrentes/duplicadas do mesmo passageiro.
     // Serializa requisições paralelas travando a linha do passageiro
     // (SELECT ... FOR UPDATE) antes de checar e inserir — sem depender de um
@@ -947,13 +1115,45 @@ export class CorridasService {
       }
       const corrida = manager.getRepository(Corrida).create({
         ...dto,
+        anexos: anexosResolvidos ?? null,
         tenantId,
         passageiroId,
         cupomId,
         status: CorridaStatus.SOLICITADA,
+        areaRiscoId: riscoContexto.areaId,
+        exigePinEmbarque: riscoContexto.exigePin,
+        pinEmbarque: riscoContexto.exigePin ? this.gerarPin() : null,
+        exigeCodigoEmbarque: riscoContexto.exigeCodigo,
+        codigoEmbarque: riscoContexto.exigeCodigo ? this.gerarCodigoEmbarque() : null,
+        avisarMotorista: riscoContexto.avisarMotorista,
+        avisarPassageiro: riscoContexto.avisarPassageiro,
+        confirmacaoMotoristaPendente: precisaConfirmacaoMotorista,
+        confirmacaoPassageiroPendente: precisaConfirmacaoPassageiro,
+        aprovacaoOperacionalStatus: precisaAprovacaoOperacional ? 'PENDENTE' : 'NAO_REQUERIDA',
       });
       return manager.getRepository(Corrida).save(corrida);
     });
+
+    // GATE FINAL (Zero Ressalvas) — avisarPassageiro produz efeito real assim
+    // que o titular do alerta (o passageiro) é conhecido — não espera o
+    // motorista, que só é atribuído em aceitar(). Best-effort: uma falha de
+    // notificação nunca derruba a criação da corrida (mesmo racional de
+    // notifyPanicActorStatus em security.service.ts).
+    if (riscoContexto.avisarPassageiro && saved.passageiroId) {
+      try {
+        const passageiro = await this.passageirosRepository.findOne({ where: { id: saved.passageiroId } });
+        if (passageiro?.userId) {
+          await this.notificationsService.create(
+            passageiro.userId, saved.tenantId, 'Atenção — área de risco',
+            'Sua corrida passa por uma região sinalizada como área de risco pela operação. Mantenha-se atento durante o trajeto.',
+            undefined, saved.id, 'risk_area_alert', 'TechDriver Segurança',
+          );
+          await this.corridasRepository.update(saved.id, { alertaPassageiroEnviadoEm: new Date() });
+        }
+      } catch (err) {
+        this.logger.warn(`Alerta de área de risco (passageiro) falhou na corrida ${saved.id}: ${(err as Error).message}`);
+      }
+    }
 
     try {
       switch (dto.pagamentoMetodo) {
@@ -1050,8 +1250,21 @@ export class CorridasService {
   // motor de busca automática que não roda. Extraído de create() pra também
   // ser chamado depois da confirmação de pagamento assíncrona (Pix).
   private async iniciarDespacho(corrida: Corrida): Promise<void> {
+    // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+    // `exigirAprovacaoOperacional`) — nasce em PENDENTE quando algum serviço
+    // anexado exige; o motor automático de despacho não roda até um
+    // MANAGER/TENANT_ADMIN aprovar via `aprovarOperacional()`, que chama
+    // esta mesma função de novo assim que a aprovação acontece. A corrida
+    // continua existindo (disponível pra atribuição manual), só a busca
+    // automática fica suspensa — mesmo racional de "falha aqui não derruba
+    // a corrida" já documentado abaixo.
+    if (corrida.aprovacaoOperacionalStatus === 'PENDENTE') return;
     try {
-      const ocupados = await this.motoristasOcupados(corrida.tenantId);
+      const cfg = await this.dispatchService.resolveEffectiveDispatchConfig(corrida.tenantId, corrida.categoriaId ?? null);
+      const [ocupados, corridasHoje] = await Promise.all([
+        this.motoristasOcupados(corrida.tenantId),
+        this.corridasHojePorMotorista(corrida.tenantId),
+      ]);
       const { metodo, convocados } = await this.dispatchService.resolve({
         tenantId: corrida.tenantId,
         origemLat: corrida.origemLat,
@@ -1059,16 +1272,152 @@ export class CorridasService {
         categoriaId: corrida.categoriaId,
         serviceOptionIds: corrida.serviceOptionIds,
         ocupados,
+        corridasHojePorMotorista: corridasHoje,
+        raioAtualKm: cfg.raioInicialKm,
       });
       await this.corridasRepository.update(corrida.id, {
         status: convocados.length > 0 ? CorridaStatus.BUSCANDO_MOTORISTA : corrida.status,
         metodoDespacho: metodo,
         motoristasConvocados: convocados,
+        raioAtualKm: cfg.raioInicialKm,
+        dispatchWave: 0,
       });
       await this.notificarMotoristasConvocados(corrida.id, corrida.tenantId, convocados);
+
+      // Gate Enterprise — dispara a cadeia de acompanhamento (expansão
+      // progressiva de raio e/ou cancelamento automático ao expirar). Antes
+      // desta implementação, "Raio Inicial"/"Incremento"/"Tempo Entre
+      // Expansões" eram configuráveis na tela mas nunca aplicados — a busca
+      // sempre era uma única tentativa com o raio máximo. Um job só (não um
+      // setTimeout in-process) sobrevive a restart/deploy do backend.
+      const gerais = await this.dispatchService.getGerais(corrida.tenantId);
+      if (cfg.expandirAutomatico || gerais.cancelarAutomaticamenteExpiradas !== false) {
+        const primeiroTick = cfg.expandirAutomatico && cfg.raioInicialKm < cfg.raioMaximoKm
+          ? cfg.tempoEntreExpansoesSeg
+          : cfg.tempoAceiteSeg;
+        await this.agendarDispatchFollowUp(corrida.id, primeiroTick);
+      }
     } catch (err) {
       this.logger.warn(`Dispatch falhou pra corrida ${corrida.id}, seguindo disponível pra atribuição manual: ${(err as Error).message}`);
     }
+  }
+
+  private async agendarDispatchFollowUp(corridaId: string, delaySeg: number): Promise<void> {
+    try {
+      await this.dispatchFollowUpQueue.add('follow-up', { corridaId }, { delay: Math.max(1, Math.round(delaySeg)) * 1000 });
+    } catch (err) {
+      this.logger.warn(`Falha ao agendar follow-up de despacho pra corrida ${corridaId}: ${(err as Error).message}`);
+    }
+  }
+
+  // Gate Enterprise — executado pelo DispatchFollowUpProcessor a cada tick da
+  // cadeia de uma corrida. Idempotente/autolimitado: para de se reagendar
+  // assim que a corrida sai de SOLICITADA/BUSCANDO_MOTORISTA (aceite manual
+  // ou automático, cancelamento) ou quando não há mais nada a fazer (raio no
+  // teto E cancelamento automático desligado).
+  async processarDispatchFollowUp(corridaId: string): Promise<void> {
+    const corrida = await this.corridasRepository.findOne({ where: { id: corridaId } });
+    if (!corrida || ![CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA].includes(corrida.status)) return;
+
+    const [cfg, gerais] = await Promise.all([
+      this.dispatchService.resolveEffectiveDispatchConfig(corrida.tenantId, corrida.categoriaId ?? null),
+      this.dispatchService.getGerais(corrida.tenantId),
+    ]);
+
+    const elapsed = await this.segundosDesdeCriacao(corridaId);
+    const expirou = elapsed !== null && elapsed >= cfg.tempoAceiteSeg;
+
+    if (expirou) {
+      if (gerais.cancelarAutomaticamenteExpiradas === false) return; // expirou mas fica disponível pra atribuição manual
+      const claim = await this.corridasRepository.update(
+        { id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
+        {
+          status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO,
+          cancelamentoDescricao: 'Nenhum motorista aceitou dentro da janela de despacho configurada.', canceladoAt: new Date(),
+        },
+      );
+      if (claim.affected) {
+        this.metricsService.incDispatchAutoCancelled();
+        const atualizada = await this.findOne(corridaId).catch(() => null);
+        if (atualizada) {
+          await this.reverterPagamento(atualizada).catch((err) => this.logger.warn(`Reversão de pagamento falhou (corrida ${corridaId}): ${(err as Error).message}`));
+          this.eventsGateway.broadcastToRide(corridaId, 'ride.cancelled', { corridaId, motivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO });
+          void this.rideEventsService.registrar({
+            rideId: corridaId, tenantId: corrida.tenantId, event: 'RIDE_CANCELLED',
+            metadata: { motivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO, automatico: true },
+          });
+        }
+      }
+      return;
+    }
+
+    const raioAtualAntes = Number(corrida.raioAtualKm ?? cfg.raioInicialKm);
+    const podeExpandir = cfg.expandirAutomatico && raioAtualAntes < cfg.raioMaximoKm;
+
+    if (podeExpandir) {
+      const novoRaio = Math.min(raioAtualAntes + cfg.incrementoKm, cfg.raioMaximoKm);
+      const [ocupados, corridasHoje] = await Promise.all([
+        this.motoristasOcupados(corrida.tenantId),
+        this.corridasHojePorMotorista(corrida.tenantId),
+      ]);
+      // reencaminharRecusadas=false: motorista que já recusou explicitamente
+      // esta corrida (ver recusar()) nunca é reconvocado numa onda seguinte.
+      const excluirIds = gerais.reencaminharRecusadas === false ? new Set(corrida.motoristasRecusaram ?? []) : undefined;
+
+      const { convocados, metodo } = await this.dispatchService.resolve({
+        tenantId: corrida.tenantId, origemLat: corrida.origemLat, origemLng: corrida.origemLng,
+        categoriaId: corrida.categoriaId, serviceOptionIds: corrida.serviceOptionIds,
+        ocupados, excluirIds, raioAtualKm: novoRaio, corridasHojePorMotorista: corridasHoje,
+      });
+
+      const jaConvocados = new Set(corrida.motoristasConvocados ?? []);
+      const novos = convocados.filter((id) => !jaConvocados.has(id));
+      const todosConvocados = [...jaConvocados, ...novos];
+
+      const claim = await this.corridasRepository.update(
+        { id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
+        {
+          raioAtualKm: novoRaio, dispatchWave: (corrida.dispatchWave ?? 0) + 1, motoristasConvocados: todosConvocados,
+          status: todosConvocados.length > 0 ? CorridaStatus.BUSCANDO_MOTORISTA : corrida.status,
+        },
+      );
+
+      if (claim.affected) {
+        this.metricsService.incDispatchWaveExpanded(metodo);
+        if (gerais.registrarHistoricoDistribuicao !== false) {
+          void this.rideEventsService.registrar({
+            rideId: corridaId, tenantId: corrida.tenantId, event: 'DISPATCH_WAVE_EXPANDED',
+            metadata: { raioAnteriorKm: raioAtualAntes, raioNovoKm: novoRaio, novosConvocados: novos, metodo, onda: (corrida.dispatchWave ?? 0) + 1 },
+          });
+        }
+        if (novos.length > 0) await this.notificarMotoristasConvocados(corridaId, corrida.tenantId, novos);
+      }
+    }
+
+    // Sempre reagenda até a corrida ser aceita/cancelada/expirar de vez —
+    // mesmo já no teto do raio, ainda precisa rodar de novo perto da
+    // expiração pra aplicar cancelarAutomaticamenteExpiradas.
+    const proximoTickSeg = podeExpandir ? cfg.tempoEntreExpansoesSeg : Math.max(1, cfg.tempoAceiteSeg - (elapsed ?? 0));
+    await this.agendarDispatchFollowUp(corridaId, proximoTickSeg);
+  }
+
+  // Gate Enterprise (Fila Rotativa — critério MENOS_CORRIDAS_DIA): contagem
+  // de corridas de hoje por motorista, calculada aqui (não dentro do
+  // DispatchModule — mesmo motivo de `motoristasOcupados`, evita import
+  // circular CorridasModule↔DispatchModule).
+  private async corridasHojePorMotorista(tenantId: string): Promise<Map<string, number>> {
+    const inicioDoDia = new Date();
+    inicioDoDia.setHours(0, 0, 0, 0);
+    const rows = await this.corridasRepository
+      .createQueryBuilder('c')
+      .select('c.motorista_id', 'motoristaId')
+      .addSelect('COUNT(*)', 'total')
+      .where('c.tenant_id = :tenantId', { tenantId })
+      .andWhere('c.motorista_id IS NOT NULL')
+      .andWhere('c.created_at >= :inicio', { inicio: inicioDoDia })
+      .groupBy('c.motorista_id')
+      .getRawMany();
+    return new Map(rows.map((r) => [r.motoristaId, Number(r.total)]));
   }
 
   // Chamado só por WebhooksService quando o Payment de uma corrida com Pix
@@ -1084,6 +1433,27 @@ export class CorridasService {
 
   // Reversão do pagamento no cancelamento — chamado por cancelar() abaixo,
   // best-effort (nunca impede o cancelamento em si de acontecer).
+  // Missão Enterprise Gold (achado C2 — Regras Operacionais, `aplicarMulta`/
+  // `permitirCancelamentoSemMulta`) — calcula a multa real (ver
+  // custom-service-operational-rules.ts) sobre os serviços de fato anexados
+  // à corrida (filtrados por tenant, mesmo cuidado do achado A) e debita da
+  // carteira do passageiro. Registra o valor cobrado na própria Corrida
+  // (mesmo se R$ 0,00 — deixa explícito que a regra rodou) e audita.
+  private async aplicarMultaCancelamento(corrida: Corrida): Promise<void> {
+    const servicos = await this.customServicesRepository.find({
+      where: { id: In(corrida.serviceOptionIds as string[]), tenantId: corrida.tenantId },
+    });
+    const { valor, detalhe } = calcularMultaCancelamento(servicos);
+    if (valor <= 0) return;
+    const cobrado = await this.walletsService.debitarSaldoInterno(
+      corrida.passageiroId, valor, `Multa de cancelamento — corrida ${corrida.id} (${detalhe.join('; ')})`, corrida.tenantId,
+    );
+    await this.corridasRepository.update(corrida.id, {
+      multaCancelamentoValor: cobrado,
+      multaCancelamentoMotivo: detalhe.join('; '),
+    });
+  }
+
   private async reverterPagamento(corrida: Corrida): Promise<void> {
     switch (corrida.pagamentoMetodo) {
       case PagamentoMetodo.CARTEIRA_DIGITAL:
@@ -1229,9 +1599,14 @@ export class CorridasService {
     return Number(rows[0].elapsed);
   }
 
-  private async janelaAceiteSeg(tenantId: string): Promise<number> {
-    const gerais = await this.dispatchService.getGerais(tenantId);
-    return Number(gerais.tempoPadraoAceiteSeg ?? 15);
+  // Gate Enterprise — antes só lia `gerais.tempoPadraoAceiteSeg`, ignorando
+  // por completo o `tempoAceiteSeg` de uma Regra por Categoria ativa e o
+  // campo específico do método ativo (ambos editáveis, nenhum nunca lido em
+  // runtime) — agora resolve pela MESMA cascata Categoria→Tenant→Rede usada
+  // pelo motor de matching (resolveEffectiveDispatchConfig).
+  private async janelaAceiteSeg(tenantId: string, categoriaId?: string | null): Promise<number> {
+    const cfg = await this.dispatchService.resolveEffectiveDispatchConfig(tenantId, categoriaId ?? null);
+    return cfg.tempoAceiteSeg;
   }
 
   // BR-CORRIDA-EXP-001/002/003 — achado real da auditoria operacional: a
@@ -1241,10 +1616,25 @@ export class CorridasService {
   // depois dela ter sumido da UI.
   async aceitar(
     id: string, motoristaId: string, veiculoId: string, lat?: number, lng?: number,
-    requester?: RequestingUser & { sub?: string },
+    requester?: RequestingUser & { sub?: string }, confirmarServicos?: boolean,
   ): Promise<Corrida> {
     const corridaAtual = await this.corridasRepository.findOne({ where: { id } });
     if (!corridaAtual) throw new NotFoundException('Corrida não encontrada');
+
+    // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+    // `exigirConfirmacaoMotorista`) — a confirmação acontece NO PRÓPRIO
+    // aceite (mesma semântica da tela: "o motorista deve confirmar o
+    // serviço ao aceitar a corrida"), nunca depois — sem isso, aceitar()
+    // rejeita com 400 antes de reservar o motorista pra esta corrida.
+    if ((corridaAtual.serviceOptionIds ?? []).length > 0) {
+      const anexados = await this.customServicesRepository.find({
+        where: { id: In(corridaAtual.serviceOptionIds as string[]), tenantId: corridaAtual.tenantId },
+      });
+      const exigeConfirmacao = anexados.some((s) => servicoExigeConfirmacaoMotorista(s));
+      if (exigeConfirmacao && confirmarServicos !== true) {
+        throw new BadRequestException('Esta corrida tem um serviço que exige confirmação do motorista — envie confirmarServicos: true para aceitar.');
+      }
+    }
 
     // Hardening M-03 (CRÍTICO): a identidade do motorista vem do JWT, nunca do
     // corpo. Antes, um DRIVER aceitava a corrida atribuindo-a a OUTRO
@@ -1291,7 +1681,7 @@ export class CorridasService {
       }
     }
 
-    const tempoAceiteSeg = await this.janelaAceiteSeg(corridaAtual.tenantId);
+    const tempoAceiteSeg = await this.janelaAceiteSeg(corridaAtual.tenantId, corridaAtual.categoriaId);
     const elapsed = await this.segundosDesdeCriacao(id);
     if (elapsed !== null && elapsed > tempoAceiteSeg) {
       // BR-CORRIDA-EXP-004 — não altera status/motorista/fila, só rejeita.
@@ -1314,6 +1704,7 @@ export class CorridasService {
         // o aceite por falta dela).
         aceitoLat: lat ?? null,
         aceitoLng: lng ?? null,
+        confirmacaoMotoristaPendente: false,
       },
     );
 
@@ -1331,15 +1722,60 @@ export class CorridasService {
     void this.notificarPassageiroAceite(corrida, motoristaId).catch((err) =>
       this.logger.warn(`Notificação de aceite falhou (corrida ${id}): ${(err as Error).message}`),
     );
+    // GATE FINAL (Zero Ressalvas) — avisarMotorista só pode disparar aqui: o
+    // motorista não existe enquanto a corrida está SOLICITADA/BUSCANDO_MOTORISTA.
+    if (corrida.avisarMotorista) {
+      void this.motoristasRepository.findOne({ where: { id: motoristaId } })
+        .then(async (motorista) => {
+          if (!motorista?.userId) return;
+          await this.notificationsService.create(
+            motorista.userId, corrida.tenantId, 'Atenção — área de risco',
+            'Esta corrida passa por uma região sinalizada como área de risco pela operação. Mantenha-se atento durante o trajeto.',
+            undefined, corrida.id, 'risk_area_alert', 'TechDriver Segurança',
+          );
+          await this.corridasRepository.update(corrida.id, { alertaMotoristaEnviadoEm: new Date() });
+        })
+        .catch((err) => this.logger.warn(`Alerta de área de risco (motorista) falhou na corrida ${id}: ${(err as Error).message}`));
+    }
     return corrida;
   }
 
-  async iniciar(id: string, requester?: RequestingUser & { sub?: string }): Promise<Corrida> {
+  async iniciar(id: string, requester?: RequestingUser & { sub?: string }, pin?: string, codigoEmbarque?: string): Promise<Corrida> {
     const corrida = await this.findOne(id);
     // Hardening M-12: só o motorista atribuído (ou a Matriz) inicia a corrida.
     if (requester) await this.assertCorridaDoMotorista(corrida, requester, 'iniciar');
     if (corrida.status !== CorridaStatus.MOTORISTA_CHEGOU) {
       throw new BadRequestException('Corrida não pode ser iniciada no status atual');
+    }
+    // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+    // `exigirConfirmacaoPassageiro`) — "confirma antes do embarque": o
+    // embarque É esta transição (MOTORISTA_CHEGOU→EM_ANDAMENTO). Sem a
+    // confirmação real do passageiro (endpoint próprio), a viagem não inicia.
+    if (corrida.confirmacaoPassageiroPendente) {
+      throw new BadRequestException('Esta corrida tem um serviço que exige confirmação do passageiro antes do embarque — aguardando confirmação.');
+    }
+    // Gate Cercas Geográficas — Critério 6: `permitirInicioCorrida=false` numa
+    // cerca ATIVA que cobre a ORIGEM e casa a categoria trava o início da viagem.
+    await this.geofenceRulesService.assertPermitido(
+      corrida.tenantId, corrida.categoriaId ?? null,
+      geoPonto(corrida.origemLat, corrida.origemLng), 'permitirInicioCorrida',
+    );
+    // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Área de
+    // risco com exigirPin/exigirCodigoEmbarque trava o início da viagem
+    // (mesmo passo que cobre "embarque" e "início de viagem" neste fluxo,
+    // ver CorridaStatus) até o valor certo ser confirmado — nunca revela
+    // qual dos dois está errado (evita oráculo de força-bruta sobre um PIN
+    // de 4 dígitos).
+    if (corrida.exigePinEmbarque || corrida.exigeCodigoEmbarque) {
+      const pinOk = !corrida.exigePinEmbarque || (!!pin && pin === corrida.pinEmbarque);
+      const codigoOk = !corrida.exigeCodigoEmbarque || (!!codigoEmbarque && codigoEmbarque.toUpperCase() === corrida.codigoEmbarque);
+      if (!pinOk || !codigoOk) {
+        void this.auditLogsService.log({
+          tenantId: corrida.tenantId, userId: requester?.sub, action: 'SECURITY_AREA_RISCO_EMBARQUE_NEGADO',
+          resource: 'security', resourceId: corrida.areaRiscoId ?? undefined, metadata: { corridaId: id },
+        });
+        throw new BadRequestException('Confirmação de embarque obrigatória (PIN/código) ausente ou incorreta para esta área de risco.');
+      }
     }
     const iniciadoAt = new Date();
     // C-05 (hardening): transição atômica — o banco arbitra, não o código.
@@ -1482,6 +1918,14 @@ export class CorridasService {
       throw new BadRequestException('Todas as paradas precisam ser concluídas antes de finalizar a corrida');
     }
 
+    // Gate Cercas Geográficas — Critério 6: `permitirFinalizacaoCorrida=false`
+    // numa cerca ATIVA que cobre o DESTINO e casa a categoria trava a
+    // finalização (ex.: zona onde não se pode desembarcar/encerrar corrida).
+    await this.geofenceRulesService.assertPermitido(
+      corrida.tenantId, corrida.categoriaId ?? null,
+      geoPonto(corrida.destinoLat, corrida.destinoLng), 'permitirFinalizacaoCorrida',
+    );
+
     // C-05 (hardening): trava atômica de fechamento — o banco arbitra qual
     // requisição fecha a corrida. Antes, N chamadas concorrentes de finalizar()
     // passavam todas pela checagem de status e rodavam os efeitos colaterais
@@ -1528,24 +1972,18 @@ export class CorridasService {
 
     const finalizadoAtBase = new Date();
 
-    // Tarifas Dinâmicas (P4 — hardening): antes desta chamada, o acréscimo
-    // configurado (dia/horário) só existia na estimativa manual do
-    // atendimento — o fechamento real de uma corrida nunca consultava
-    // `DynamicFareRule`, então o valor cobrado de fato nunca refletia o
-    // acréscimo. `tarifaDinamicaMultiplicador` já existia na entidade
-    // (coluna sempre default 1) sem nenhum código que a calculasse de verdade.
-    const acrescimoPercentual = await this.dynamicFaresService.calcularAcrescimoTotal(corrida.tenantId, finalizadoAtBase, corrida.categoriaId);
-    const multiplicador = +(1 + acrescimoPercentual / 100).toFixed(4);
-
     // CAT-01/CAT-04: os Serviços Personalizados solicitados são recalculados
     // no servidor pelo mesmo motor da estimativa (compatibilidade REAL com a
-    // categoria, nunca o agrupamento visual) e entram no valor final — antes
-    // eles apareciam na estimativa do passageiro mas nunca eram cobrados no
-    // fechamento. Não sofrem o multiplicador dinâmico (são preço fixo do
-    // adicional, não tarifa por km/min).
+    // categoria, nunca o agrupamento visual) e entram no valor final. Não
+    // sofrem o multiplicador dinâmico (são preço fixo do adicional).
     const categoriaFinal = corrida.categoriaId
       ? await this.serviceCategoriesRepository.findOne({ where: { id: corrida.categoriaId } })
       : null;
+    // Achado 8 — UM cálculo de tarifa dinâmica. `computeFare` já resolve a
+    // dinâmica (dia/horário/categoria + prioridade/soma + escopo geográfico +
+    // componente % e componente FIXO). Antes, finalizar() chamava
+    // `calcularAcrescimoTotal` por fora E `computeFare` chamava de novo por
+    // dentro — 2 queries idênticas por fechamento.
     const fare = await this.pricingEngine.computeFare({
       tenantId: corrida.tenantId,
       distanceKm: distanciaKm,
@@ -1553,7 +1991,13 @@ export class CorridasService {
       category: categoriaFinal,
       serviceOptionIds: corrida.serviceOptionIds,
       at: finalizadoAtBase,
+      origem: corrida.origemLat != null && corrida.origemLng != null ? { lat: Number(corrida.origemLat), lng: Number(corrida.origemLng) } : null,
+      destino: corrida.destinoLat != null && corrida.destinoLng != null ? { lat: Number(corrida.destinoLat), lng: Number(corrida.destinoLng) } : null,
     });
+    const acrescimoPercentual = fare.acrescimoPercentual;
+    const acrescimoFixo = fare.acrescimoFixo;
+    // Multiplicador em 4 casas (coluna numeric(6,4)); componente FIXO soma por fora.
+    const multiplicador = +(1 + acrescimoPercentual / 100).toFixed(4);
     const totalServicos = fare.totalServicos;
 
     // M-04 (CRÍTICO): a tarifa base é SEMPRE calculada pelo servidor —
@@ -1580,10 +2024,12 @@ export class CorridasService {
     if (pedagiosSeguro !== Number(pedagios) || taxaEsperaSegura !== Number(taxaEspera)) {
       this.logger.warn(`Corrida ${id}: pedágios/taxa de espera fora do teto foram limitados (pedagios=${pedagios}→${pedagiosSeguro}, taxaEspera=${taxaEspera}→${taxaEsperaSegura}).`);
     }
-    // Base sobre a qual o cupom incide (tarifa+dinâmica+serviços) — pedágio/
-    // taxa de espera são repasses, ficam de fora do desconto (mesmo critério
-    // já aplicado em estimarCorrida()).
-    const valorSubtotal = +((valorBase * multiplicador) + totalServicos).toFixed(2);
+    // Base sobre a qual o cupom incide (tarifa + dinâmica% + dinâmica-FIXO +
+    // serviços) — pedágio/taxa de espera são repasses, ficam de fora do
+    // desconto (mesmo critério já aplicado em estimarCorrida()). O componente
+    // FIXO da tarifa dinâmica (Achado 6) soma por fora do multiplicador,
+    // exatamente como `CategoryPricingEngine` monta `taxasAdicionais`.
+    const valorSubtotal = +((valorBase * multiplicador) + acrescimoFixo + totalServicos).toFixed(2);
     const valorFinalBruto = +(valorSubtotal + pedagiosSeguro + taxaEsperaSegura).toFixed(2);
 
     // RN-MON-001/002: divisão dinâmica pela MODALIDADE que o motorista escolheu
@@ -1592,8 +2038,57 @@ export class CorridasService {
     // do tenant se o motorista não tiver plano próprio. Sobre o valor CHEIO
     // (sem desconto de cupom, ver abaixo) — o repasse do motorista nunca é
     // afetado por uma promoção comercial.
-    const { comissaoPlataforma: comissaoBruta, valorMotorista } =
-      await this.billingPlansService.calculateCommissionForDriver(corrida.tenantId, corrida.motoristaId, valorFinalBruto);
+    //
+    // Gate de Correção (Achado 3) — antes, `totalServicos` entrava misturado
+    // em `valorFinalBruto` e era comissionado por inteiro pelo plano de
+    // cobrança GERAL do motorista: a Distribuição Financeira (Motorista%/
+    // Franquia% configurada POR SERVIÇO, tela do módulo Serviços
+    // Personalizados) nunca surtia efeito real — provado ao vivo na
+    // auditoria adversarial (Etapa A). Agora a comissão geral incide só
+    // sobre o valor da corrida SEM os serviços personalizados; cada serviço
+    // gera seu próprio corte Motorista/Franquia (nunca Matriz — regra de
+    // negócio absoluta, aplicada incondicionalmente abaixo independente do
+    // que estiver gravado em `config.distribuicao.matriz`).
+    const valorCorridaSemServicos = +(valorFinalBruto - totalServicos).toFixed(2);
+    const { comissaoPlataforma: comissaoBrutaCorrida, valorMotorista: valorMotoristaCorrida } =
+      await this.billingPlansService.calculateCommissionForDriver(corrida.tenantId, corrida.motoristaId, valorCorridaSemServicos);
+
+    let valorMotoristaServicos = 0;
+    let valorFranquiaServicos = 0;
+    const splitsServicosPersonalizados: {
+      servicoId: string; nome: string; valor: number; motoristaPct: number; franquiaPct: number; valorMotorista: number; valorFranquia: number;
+    }[] = [];
+    for (const servico of fare.servicosSolicitados) {
+      const valorServico = calcularValorServicoPersonalizado(servico, { tarifaBase: valorBase, distanceKm: distanciaKm, timeMin: duracaoMinutos });
+      if (!(valorServico > 0)) continue;
+      const dist = (servico.config?.distribuicao ?? {}) as { motorista?: number; franquia?: number; herdarSplitPadrao?: boolean };
+      const herdar = dist.herdarSplitPadrao !== false; // default true — mesmo default do frontend (servicoVazio())
+      let motoristaPct: number;
+      let franquiaPct: number;
+      if (herdar) {
+        ({ motoristaPct, franquiaPct } = await this.billingPlansService.resolveSplitHerdadoServico(corrida.tenantId, corrida.motoristaId));
+      } else {
+        // Split manual configurado na tela — nunca lê `dist.matriz`. Se
+        // motorista+franquia não somarem 100 (dado legado), normaliza
+        // proporcionalmente; a Matriz continua recebendo 0 desse valor.
+        const m = Math.min(Math.max(Number(dist.motorista) || 0, 0), 100);
+        const f = Math.min(Math.max(Number(dist.franquia) || 0, 0), 100);
+        const soma = m + f;
+        motoristaPct = soma > 0 ? +((m / soma) * 100).toFixed(4) : 100;
+        franquiaPct = soma > 0 ? +((f / soma) * 100).toFixed(4) : 0;
+      }
+      const valorMotoristaServico = +((valorServico * motoristaPct) / 100).toFixed(2);
+      const valorFranquiaServico = +(valorServico - valorMotoristaServico).toFixed(2);
+      valorMotoristaServicos = +(valorMotoristaServicos + valorMotoristaServico).toFixed(2);
+      valorFranquiaServicos = +(valorFranquiaServicos + valorFranquiaServico).toFixed(2);
+      splitsServicosPersonalizados.push({
+        servicoId: servico.id, nome: servico.nome, valor: valorServico,
+        motoristaPct, franquiaPct, valorMotorista: valorMotoristaServico, valorFranquia: valorFranquiaServico,
+      });
+    }
+
+    const comissaoBruta = comissaoBrutaCorrida; // cupom (abaixo) desconta só da comissão da corrida-base
+    const valorMotorista = +(valorMotoristaCorrida + valorMotoristaServicos).toFixed(2);
 
     // Cupom (fecha o ciclo funcional — auditoria de certificação 100%
     // produção): consumo atômico e DEFINITIVO acontece só aqui, no
@@ -1638,20 +2133,50 @@ export class CorridasService {
     }
     const valorFinal = +(valorFinalBruto - descontoAplicado).toFixed(2);
 
+    // Gate de Correção (Achado 3) — `comissaoPlataforma` (var. acima) é só a
+    // comissão da CORRIDA-BASE (sem serviços), usada por `liquidarRepasses`
+    // pra alimentar o split OperationalRule Franquia×Matriz — o que credita
+    // ali NUNCA pode incluir a fatia dos serviços personalizados (essa vai
+    // 100% pra franquia, nunca pra Matriz). Mas a coluna persistida e a
+    // reconciliação de pagamento precisam da comissão TOTAL real, senão a
+    // conservação financeira (valorFinal = valorMotorista + comissaoPlataforma)
+    // quebra por exatamente `valorFranquiaServicos`.
+    const comissaoPlataformaTotal = +(comissaoPlataforma + valorFranquiaServicos).toFixed(2);
+
     const finalizadoAt = finalizadoAtBase;
-    await this.corridasRepository.update(id, {
-      status: CorridaStatus.FINALIZADA,
-      distanciaKm,
-      duracaoMinutos,
-      tarifaBase: valorBase,
-      tarifaDinamicaMultiplicador: multiplicador,
-      valorTotal: valorFinal,
-      comissaoPlataforma,
-      valorMotorista,
-      descontoCupom: descontoAplicado || null,
-      pedagios: pedagiosSeguro || null,
-      taxaEspera: taxaEsperaSegura || null,
-      finalizadoAt: finalizadoAtBase,
+    // Missão Enterprise Gold (achado L — Outbox pattern) — o evento de
+    // liquidação nasce na MESMA transação que marca a corrida FINALIZADA:
+    // se o processo cair um milissegundo depois deste commit, o evento já
+    // está persistido e será processado pela reconciliação
+    // (SettlementOutboxWorkerService), mesmo que o caminho rápido
+    // (liquidarRepasses logo abaixo) nunca chegue a rodar.
+    let outboxId: string | null = null;
+    await this.corridasRepository.manager.transaction(async (manager) => {
+      await manager.getRepository(Corrida).update(id, {
+        status: CorridaStatus.FINALIZADA,
+        distanciaKm,
+        duracaoMinutos,
+        tarifaBase: valorBase,
+        tarifaDinamicaMultiplicador: multiplicador,
+        tarifaDinamicaValorFixo: acrescimoFixo,
+        valorTotal: valorFinal,
+        comissaoPlataforma: comissaoPlataformaTotal,
+        valorMotorista,
+        descontoCupom: descontoAplicado || null,
+        pedagios: pedagiosSeguro || null,
+        taxaEspera: taxaEsperaSegura || null,
+        finalizadoAt: finalizadoAtBase,
+      });
+      if (corrida.motoristaId) {
+        const outbox = await manager.getRepository(SettlementOutbox).save(manager.getRepository(SettlementOutbox).create({
+          tenantId: corrida.tenantId,
+          corridaId: id,
+          payload: { comissaoPlataforma, valorMotorista, valorFranquiaServicos, splitsServicosPersonalizados },
+          status: SettlementOutboxStatus.PENDENTE,
+          proximaTentativaEm: new Date(),
+        }));
+        outboxId = outbox.id;
+      }
     });
     const corridaFinalizada = await this.findOne(id);
 
@@ -1686,10 +2211,16 @@ export class CorridasService {
     // uma falha na liquidação nunca desfaz a corrida já finalizada (mesma
     // filosofia já usada em create()/dispatch) — fica visível no log pra
     // reconciliação manual via Auditoria Operacional.
-    if (corrida.motoristaId) {
-      void this.liquidarRepasses(corridaFinalizada, comissaoPlataforma, valorMotorista).catch((err) =>
-        this.logger.warn(`Liquidação de repasses falhou pra corrida ${id}: ${(err as Error).message}`),
-      );
+    if (corrida.motoristaId && outboxId) {
+      void this.liquidarRepasses(corridaFinalizada, comissaoPlataforma, valorMotorista, valorFranquiaServicos, splitsServicosPersonalizados)
+        .then(() => this.settlementOutboxRepository.update(outboxId as string, { status: SettlementOutboxStatus.PROCESSADO, processadoEm: new Date() }))
+        .catch((err) => {
+          // Best-effort no caminho rápido: não desfaz a corrida (mesma
+          // filosofia já usada em create()/dispatch). O evento continua
+          // PENDENTE no outbox — a reconciliação (SettlementOutboxWorkerService)
+          // tenta de novo com backoff, não fica perdido pra sempre.
+          this.logger.warn(`Liquidação de repasses falhou pra corrida ${id} (caminho rápido) — outbox cuidará da reconciliação: ${(err as Error).message}`);
+        });
     }
 
     // Captura da reserva da Carteira (Confirmação e Pagamento reservou
@@ -1724,7 +2255,7 @@ export class CorridasService {
     void this.paymentsService.reconcileForFinalizedRide({
       rideId: id, tenantId: corrida.tenantId, passengerId: corrida.passageiroId,
       driverId: corrida.motoristaId ?? null, metodo: corrida.pagamentoMetodo ?? null,
-      valorTotal: valorFinal, valorMotorista, comissaoPlataforma,
+      valorTotal: valorFinal, valorMotorista, comissaoPlataforma: comissaoPlataformaTotal,
     }).catch((err) => this.logger.warn(`Reconciliação de pagamento falhou pra corrida ${id}: ${(err as Error).message}`));
 
     // Motor de Cashback (Carteira do Passageiro) — mesma filosofia best-effort
@@ -1733,6 +2264,19 @@ export class CorridasService {
     void this.marketingService.aplicarCashbackSeElegivel(corridaFinalizada, valorFinal).catch((err) =>
       this.logger.warn(`Cashback falhou pra corrida ${id}: ${(err as Error).message}`),
     );
+    // Mesma filosofia best-effort acima — Missão Enterprise Gold (Marketing
+    // & Promoções): os 3 motores abaixo eram cadastro puro sem execução real
+    // até esta correção (Bônus Motorista, Fidelidade, Promoções Automáticas
+    // com gatilho PRIMEIRA_CORRIDA).
+    void this.marketingService.avaliarBonusMotoristaSeElegivel(corridaFinalizada).catch((err) =>
+      this.logger.warn(`Bônus motorista falhou pra corrida ${id}: ${(err as Error).message}`),
+    );
+    void this.marketingService.avaliarFidelidadeSeElegivel(corridaFinalizada).catch((err) =>
+      this.logger.warn(`Fidelidade falhou pra corrida ${id}: ${(err as Error).message}`),
+    );
+    void this.marketingService.avaliarAutoPromocoesRideTrigger(corridaFinalizada).catch((err) =>
+      this.logger.warn(`Promoção automática falhou pra corrida ${id}: ${(err as Error).message}`),
+    );
 
     void this.rideEventsService.registrar({
       rideId: id, tenantId: corrida.tenantId, event: 'RIDE_COMPLETED',
@@ -1740,8 +2284,9 @@ export class CorridasService {
       // conferência — o servidor cobrou `valorFinal`, calculado sobre a
       // tarifa base do tenant/categoria, nunca sobre o valor do app.
       metadata: {
-        valorTotal: valorFinal, valorMotorista, comissaoPlataforma, distanciaKm, duracaoMinutos,
+        valorTotal: valorFinal, valorMotorista, comissaoPlataforma: comissaoPlataformaTotal, distanciaKm, duracaoMinutos,
         valorInformado, valorBase, semTarifaConfigurada,
+        totalServicosPersonalizados: totalServicos, valorFranquiaServicosPersonalizados: valorFranquiaServicos,
         // Auditoria do desconto de cupom (quando houve): valor ANTES do
         // desconto, cupom aplicado e passageiro — cupom/rideId/tenantId/
         // timestamp já ficam no próprio evento.
@@ -1762,7 +2307,13 @@ export class CorridasService {
   // (WalletsService.creditSettlement/registrarRoyalty, mesmo usado por
   // PaymentsService.settle()) — idempotente por referenceId=corrida.id, então
   // reprocessar a mesma corrida (retry manual) nunca duplica saldo.
-  private async liquidarRepasses(corrida: Corrida, comissaoPlataforma: number, valorMotorista: number): Promise<void> {
+  private async liquidarRepasses(
+    corrida: Corrida,
+    comissaoPlataforma: number,
+    valorMotorista: number,
+    valorFranquiaServicos = 0,
+    splitsServicosPersonalizados: { servicoId: string; nome: string; valor: number; motoristaPct: number; franquiaPct: number; valorMotorista: number; valorFranquia: number }[] = [],
+  ): Promise<void> {
     if (valorMotorista > 0) {
       await this.walletsService.creditSettlement({
         ownerId: corrida.motoristaId, ownerType: WalletOwnerType.DRIVER, tenantId: corrida.tenantId,
@@ -1779,6 +2330,30 @@ export class CorridasService {
         );
       }
     }
+
+    // Gate de Correção (Achado 3) — fatia da Franquia na Distribuição
+    // Financeira dos serviços personalizados desta corrida. Crédito
+    // DIRETO na carteira da franquia, deliberadamente por FORA da cascata
+    // `OperationalRule` abaixo (que decide franquia×MATRIZ sobre a comissão
+    // da corrida-base) — a regra de negócio da tela Distribuição Financeira
+    // é absoluta: a Matriz nunca recebe nada dessa receita, então este
+    // valor nunca pode ser submetido a um split que inclua Matriz.
+    // `referenceId` derivado (nunca `corrida.id` puro) pra não colidir na
+    // idempotência (walletId+referenceId+type) com a retenção da comissão
+    // da corrida-base, algumas linhas abaixo, que usa o mesmo tenant/type.
+    if (valorFranquiaServicos > 0) {
+      await this.walletsService.creditSettlement({
+        ownerId: corrida.tenantId, ownerType: WalletOwnerType.TENANT, tenantId: corrida.tenantId,
+        amount: valorFranquiaServicos, referenceId: deterministicUuid(`custom-service-split-${corrida.id}`),
+        description: `Distribuição Financeira — serviços personalizados da corrida ${corrida.id}`,
+        type: TransactionType.COMISSAO,
+      });
+      await this.auditLogsService.log({
+        tenantId: corrida.tenantId, action: 'CUSTOM_SERVICE_SETTLEMENT', resource: 'custom_service_distribuicao', resourceId: corrida.id,
+        metadata: { corridaId: corrida.id, valorFranquiaServicos, valorMotoristaServicos: splitsServicosPersonalizados.reduce((a, s) => a + s.valorMotorista, 0), splits: splitsServicosPersonalizados },
+      });
+    }
+
     if (!(comissaoPlataforma > 0)) return;
 
     const regra = await this.operationalRulesService.resolve(corrida.tenantId, corrida.categoriaId ?? undefined);
@@ -1788,27 +2363,174 @@ export class CorridasService {
     const valorFranquia = +(comissaoPlataforma * (pctFranquia / denom)).toFixed(2);
     const valorMatriz = +(comissaoPlataforma - valorFranquia).toFixed(2);
 
-    if (valorFranquia > 0) {
+    // Gate 6.0 — remediação F1 (quebra de conservação provada em runtime): a
+    // franquia OPERA a unidade e recebe a comissão INTEIRA
+    // (`comissaoPlataforma` = valorFranquia + valorMatriz); em seguida REPASSA
+    // a fatia da Matriz como ROYALTY. Líquido = valorFranquia, exatamente o
+    // percentual configurado. Antes creditava só `valorFranquia` e MESMO ASSIM
+    // debitava `valorMatriz` — a franquia era descontada da fatia da Matriz
+    // duas vezes e R$ valorMatriz sumia da conservação a cada corrida.
+    if (comissaoPlataforma > 0) {
       await this.walletsService.creditSettlement({
         ownerId: corrida.tenantId, ownerType: WalletOwnerType.TENANT, tenantId: corrida.tenantId,
-        amount: valorFranquia, referenceId: corrida.id, description: `Retenção da corrida ${corrida.id} (franquia)`,
+        amount: comissaoPlataforma, referenceId: corrida.id, description: `Retenção da corrida ${corrida.id} (franquia)`,
         type: TransactionType.COMISSAO,
       });
     }
     if (valorMatriz > 0) {
-      // ROYALTY debitado da própria carteira da franquia (mesmo mecanismo de
-      // registrarRoyalty() mensal) — resumoMatriz() já soma todo ROYALTY da
-      // rede, então o corte da Matriz por corrida aparece ali sem precisar de
-      // uma carteira "matriz" dedicada (que não existe: WalletOwnerType só
-      // tem DRIVER/TENANT — ver doc/ROADMAP.md).
-      // TD-A14: reference_id é `uuid` no Postgres — passar a string composta
-      // `ride-<uuid>` fazia a query de idempotência estourar
-      // "invalid input syntax for type uuid", engolido pelo catch, e a fatia da
-      // Matriz sumia do razão. Mesma correção já aplicada no scheduler mensal.
+      // Repasse da fatia da Matriz — debitado da carteira da franquia (que
+      // acabou de receber a comissão inteira acima). `reference_type`
+      // ROYALTY_RIDE_SPLIT distingue esta retenção por-corrida do royalty
+      // contratual mensal (Gate 6.0 — remediação F2/F3): o fechamento mensal
+      // desconta o que já foi retido aqui e resumoMatriz() não conta duas vezes.
+      // TD-A14: reference_id é `uuid` no Postgres — deterministicUuid deriva um
+      // UUID estável da chave composta.
       await this.walletsService.registrarRoyalty(
-        corrida.tenantId, valorMatriz, deterministicUuid(`ride-${corrida.id}`), `Royalty da corrida ${corrida.id} (matriz)`,
+        corrida.tenantId, valorMatriz, deterministicUuid(`ride-${corrida.id}`),
+        `Repasse Matriz — corrida ${corrida.id}`, ROYALTY_RIDE_SPLIT,
       );
     }
+  }
+
+  // Missão Enterprise Gold (achado L — Outbox pattern, reconciliação) —
+  // chamado pelo SettlementOutboxWorkerService em loop. Reivindica um lote de
+  // eventos PENDENTE (SKIP LOCKED — seguro pra N réplicas do backend
+  // disputarem o mesmo lote sem se bloquearem) e reexecuta `liquidarRepasses`
+  // pra cada um. Reprocessar nunca duplica saldo — `creditSettlement`/
+  // `registrarRoyalty` dedupam por `referenceId` (índice único
+  // `idx_wallet_tx_settlement_idempotency`), a mesma garantia que já tornava
+  // um retry manual seguro antes desta missão. Backoff exponencial (2^tentativas
+  // minutos, teto 60min); após `MAX_TENTATIVAS` falhas o evento vai pra
+  // FALHA_PERMANENTE (DLQ) — visível em auditoria/Gestão Operacional pra
+  // intervenção manual, nunca mais retentado automaticamente.
+  private static readonly OUTBOX_MAX_TENTATIVAS = 5;
+
+  async processarLiquidacoesPendentes(batchSize = 20): Promise<{ processados: number; falharam: number }> {
+    // Um único UPDATE ... WHERE id IN (SELECT ... FOR UPDATE SKIP LOCKED) já é
+    // atômico por natureza (Postgres envolve cada statement isolado na sua
+    // própria transação implícita) — não precisa de um BEGIN/COMMIT explícito.
+    // Reivindica também linhas presas em EM_PROCESSAMENTO: um worker anterior
+    // que morreu DEPOIS de reivindicar mas ANTES de concluir libera o lock da
+    // transação ao cair (rollback automático) — SKIP LOCKED garante que só
+    // linhas de fato órfãs (sem lock ativo) são pegas de novo, o que é
+    // exatamente a recuperação de crash real que este mecanismo precisa.
+    // `manager.query()` do driver Postgres devolve uma tupla [rows, rowCount]
+    // pra statements que não são SELECT puro (mesmo com RETURNING) — nunca só
+    // o array de linhas. Descobrimos isso ao vivo: sem o destructuring, o
+    // `for...of` iterava sobre a tupla inteira (o array de linhas E o número
+    // de linhas afetadas como "eventos"), gerando `evento.id === undefined` e
+    // o TypeORM recusando o update() com "Empty criteria(s)".
+    const [pendentes]: [any[], number] = await this.settlementOutboxRepository.manager.query(
+      `UPDATE settlement_outbox SET status = $1, updated_at = now()
+       WHERE id IN (
+         SELECT id FROM settlement_outbox
+         WHERE status IN ($1, $2) AND proxima_tentativa_em <= now()
+         ORDER BY created_at ASC
+         LIMIT $3
+         FOR UPDATE SKIP LOCKED
+       )
+       RETURNING *`,
+      [SettlementOutboxStatus.EM_PROCESSAMENTO, SettlementOutboxStatus.PENDENTE, batchSize],
+    );
+
+    let processados = 0;
+    let falharam = 0;
+    for (const raw of pendentes) {
+      // `manager.query` devolve colunas snake_case cruas — normaliza pro shape da entidade.
+      const evento = {
+        id: raw.id, tenantId: raw.tenant_id, corridaId: raw.corrida_id,
+        payload: raw.payload, tentativas: raw.tentativas,
+      };
+      try {
+        const corrida = await this.findOne(evento.corridaId);
+        await this.liquidarRepasses(
+          corrida, evento.payload.comissaoPlataforma, evento.payload.valorMotorista,
+          evento.payload.valorFranquiaServicos, evento.payload.splitsServicosPersonalizados,
+        );
+        await this.settlementOutboxRepository.update(evento.id, { status: SettlementOutboxStatus.PROCESSADO, processadoEm: new Date() });
+        processados++;
+      } catch (err) {
+        falharam++;
+        const tentativas = evento.tentativas + 1;
+        const esgotou = tentativas >= CorridasService.OUTBOX_MAX_TENTATIVAS;
+        const backoffMin = Math.min(60, 2 ** tentativas);
+        await this.settlementOutboxRepository.update(evento.id, {
+          status: esgotou ? SettlementOutboxStatus.FALHA_PERMANENTE : SettlementOutboxStatus.PENDENTE,
+          tentativas,
+          proximaTentativaEm: new Date(Date.now() + backoffMin * 60_000),
+          ultimoErro: (err as Error).message?.slice(0, 500) ?? 'erro desconhecido',
+        });
+        this.logger.warn(`Reconciliação de liquidação falhou pra corrida ${evento.corridaId} (tentativa ${tentativas}${esgotou ? ', DLQ' : ''}): ${(err as Error).message}`);
+        if (esgotou) {
+          void this.auditLogsService.log({
+            tenantId: evento.tenantId, action: 'SETTLEMENT_OUTBOX_DLQ', resource: 'settlement_outbox', resourceId: evento.id,
+            metadata: { corridaId: evento.corridaId, tentativas, ultimoErro: (err as Error).message },
+          });
+        }
+      }
+    }
+    return { processados, falharam };
+  }
+
+  // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+  // `exigirConfirmacaoPassageiro`) — o próprio passageiro da corrida confirma
+  // (nunca a Matriz agindo por ele — a confirmação é uma declaração de
+  // vontade da pessoa, diferente de qualquer outra ação administrativa deste
+  // módulo). Idempotente: confirmar de novo não é erro.
+  async confirmarServicoPassageiro(id: string, requester: RequestingUser & { sub?: string }): Promise<Corrida> {
+    const corrida = await this.findOne(id);
+    if (!MASTER_ROLES.includes(requester.role)) {
+      if (!requester.sub) throw new ForbiddenException('Sessão inválida');
+      const passageiro = await this.resolvePassageiroPeloUsuario(requester.sub);
+      if (corrida.passageiroId !== passageiro.id) {
+        throw new ForbiddenException('Você só pode confirmar a sua própria corrida');
+      }
+    }
+    if (corrida.confirmacaoPassageiroPendente) {
+      await this.corridasRepository.update(id, { confirmacaoPassageiroPendente: false, confirmacaoPassageiroEm: new Date() });
+    }
+    return this.findOne(id);
+  }
+
+  // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+  // `exigirAprovacaoOperacional`) — workflow real PENDENTE→APROVADA/REJEITADA.
+  // Só papéis de staff (MANAGER/TENANT_ADMIN travado no próprio tenant,
+  // Matriz global) — nunca o próprio passageiro/motorista da corrida.
+  async aprovarOperacional(
+    id: string, aprovar: boolean, motivo: string | undefined, requester: RequestingUser & { sub?: string },
+  ): Promise<Corrida> {
+    const corrida = await this.findOne(id);
+    if (!MASTER_ROLES.includes(requester.role)) assertTenantAccess(corrida.tenantId, requester);
+    if (corrida.aprovacaoOperacionalStatus !== 'PENDENTE') {
+      throw new BadRequestException('Esta corrida não está aguardando aprovação operacional');
+    }
+    await this.corridasRepository.update(id, {
+      aprovacaoOperacionalStatus: aprovar ? 'APROVADA' : 'REJEITADA',
+      aprovacaoOperacionalPor: requester.sub ?? null,
+      aprovacaoOperacionalEm: new Date(),
+      aprovacaoOperacionalMotivo: motivo ?? null,
+    });
+    void this.auditLogsService.log({
+      tenantId: corrida.tenantId, userId: requester.sub, action: aprovar ? 'CORRIDA_APROVACAO_OPERACIONAL_APROVADA' : 'CORRIDA_APROVACAO_OPERACIONAL_REJEITADA',
+      resource: 'corridas', resourceId: id, metadata: { motivo: motivo ?? null },
+    });
+    if (aprovar) {
+      const atualizada = await this.findOne(id);
+      // Libera o motor de despacho automático que iniciarDespacho() suspendeu
+      // na criação — mesmo caminho real usado por qualquer outra corrida.
+      void this.iniciarDespacho(atualizada).catch((err) =>
+        this.logger.warn(`Despacho pós-aprovação operacional falhou (corrida ${id}): ${(err as Error).message}`),
+      );
+      return atualizada;
+    }
+    // Missão Enterprise Gold Final (achado M) — antes disto, rejeitar deixava
+    // a corrida presa pra sempre em SOLICITADA (nenhum motor de despacho
+    // rodava, e nada cancelava): o passageiro via "Procurando motorista"
+    // indefinidamente, sem qualquer forma real de sair desse estado pelo
+    // app. Reaproveita cancelar() pra ganhar os mesmos efeitos colaterais já
+    // certificados (reversão de pagamento, evento WS ride.cancelled que o
+    // app já escuta, auditoria) — mesmo padrão de cancelarPendentesDoTenant.
+    return this.cancelar(id, CancelamentoMotivo.REJEITADA_OPERACIONALMENTE, motivo ?? 'Aprovação operacional rejeitada pela operação.');
   }
 
   async cancelar(
@@ -1894,6 +2616,17 @@ export class CorridasService {
     void this.reverterPagamento(corrida).catch((err) =>
       this.logger.warn(`Reversão de pagamento falhou pra corrida ${id}: ${(err as Error).message}`),
     );
+    // Missão Enterprise Gold (achado C2 — Regras Operacionais,
+    // `aplicarMulta`/`permitirCancelamentoSemMulta`) — só quando o
+    // CANCELAMENTO É do passageiro (cobrar multa de um cancelamento por
+    // franquia suspensa ou falha técnica da plataforma não faria sentido de
+    // produto). Best-effort, mesmo padrão de reverterPagamento acima — nunca
+    // desfaz o cancelamento já persistido.
+    if (motivo === CancelamentoMotivo.PASSAGEIRO_CANCELOU && (corrida.serviceOptionIds ?? []).length > 0) {
+      void this.aplicarMultaCancelamento(corrida).catch((err) =>
+        this.logger.warn(`Multa de cancelamento falhou pra corrida ${id}: ${(err as Error).message}`),
+      );
+    }
     // Motorista já sabia se foi ele quem cancelou (MOTORISTA_CANCELOU) — só
     // notifica quando a corrida tinha motorista designado e o cancelamento
     // veio de outra origem (passageiro, timeout, etc.).
@@ -1903,6 +2636,40 @@ export class CorridasService {
       );
     }
     return this.findOne(id);
+  }
+
+  // Gate 7 (Production Readiness): chamado por TenantsService.suspend()/
+  // block() via ModuleRef (evita import circular — CorridasModule já
+  // depende de HeatmapModule/PassageirosModule, que importam TenantsModule).
+  // Cancela toda corrida do tenant que ainda não embarcou o passageiro
+  // (SOLICITADA..MOTORISTA_CHEGOU) — decisão de produto documentada em
+  // TenantsService: EM_ANDAMENTO nunca é interrompida à força (passageiro já
+  // está no veículo), só bloqueia corrida NOVA. Reaproveita cancelar() pra
+  // manter os mesmos efeitos colaterais (reversão de pagamento, WS, evento).
+  async cancelarPendentesDoTenant(tenantId: string, motivo: CancelamentoMotivo): Promise<number> {
+    const pendentes = await this.corridasRepository.find({
+      where: {
+        tenantId,
+        status: In([
+          CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_ACEITO,
+          CorridaStatus.MOTORISTA_A_CAMINHO, CorridaStatus.MOTORISTA_CHEGOU,
+        ]),
+      },
+      select: { id: true },
+    });
+    let canceladas = 0;
+    for (const { id } of pendentes) {
+      try {
+        await this.cancelar(id, motivo, 'Franquia suspensa/bloqueada pela Matriz');
+        canceladas += 1;
+      } catch (err) {
+        // Best-effort: uma corrida que mudou de estado entre o find() e o
+        // cancelar() (ex.: motorista acabou de iniciar) não deve travar as
+        // demais — ela segue seu curso normal (não é um erro real aqui).
+        this.logger.warn(`Não foi possível cancelar corrida ${id} por suspensão de tenant: ${(err as Error).message}`);
+      }
+    }
+    return canceladas;
   }
 
   private async notificarMotoristaCancelamento(corrida: Corrida, motivo: CancelamentoMotivo): Promise<void> {
@@ -1993,6 +2760,7 @@ export class CorridasService {
     tenantId: string, distanciaKm: number, tempoMin: number,
     categoriaId: string | null, serviceOptionIds: string[] | null | undefined,
     at: Date = new Date(),
+    geo?: { origem?: { lat: number; lng: number } | null; destino?: { lat: number; lng: number } | null },
   ) {
     // A categoria é resolvida sem escopo aqui de propósito: a validação de
     // tenant/ativo acontece na CRIAÇÃO da corrida (CAT-03), este é só o
@@ -2012,6 +2780,8 @@ export class CorridasService {
       category: categoria,
       serviceOptionIds,
       at,
+      origem: geo?.origem ?? null,
+      destino: geo?.destino ?? null,
     });
 
     return {
@@ -2022,6 +2792,7 @@ export class CorridasService {
       taxasAdicionais: r.taxasAdicionais,
       total: r.total,
       acrescimoPercentual: r.acrescimoPercentual,
+      acrescimoFixo: r.acrescimoFixo,
     };
   }
 
@@ -2096,7 +2867,7 @@ export class CorridasService {
       categoriaIdValida = cat.id;
     }
 
-    const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total, acrescimoPercentual } =
+    const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total, acrescimoPercentual, acrescimoFixo } =
       await this.calcularTarifaPorDistancia(params.tenantId, distanciaKm, tempoMin, categoriaIdValida, params.serviceOptionIds);
 
     // Cupom — o desconto incide sobre a tarifa (tarifaBase+dinâmica+
@@ -2129,7 +2900,7 @@ export class CorridasService {
 
     return {
       distanciaKm, tempoMin, categoria: categoriaResumo, servicosSolicitados,
-      tarifaBase, totalServicos, taxasAdicionais, acrescimoPercentual,
+      tarifaBase, totalServicos, taxasAdicionais, acrescimoPercentual, acrescimoFixo,
       total: totalComDesconto,
       descontoCupom, cupomMensagem,
     };
@@ -2157,7 +2928,7 @@ export class CorridasService {
     // Postgres, nunca corrida.createdAt (TypeORM) vs Date.now(). expiresAt no
     // DTO é derivado do mesmo par (now - elapsed + janela) pro app exibir o
     // contador; some da tela exatamente quando o backend passa a recusar.
-    const tempoAceiteSeg = await this.janelaAceiteSeg(corrida.tenantId);
+    const tempoAceiteSeg = await this.janelaAceiteSeg(corrida.tenantId, corrida.categoriaId);
     const elapsed = await this.segundosDesdeCriacao(corrida.id);
     if (elapsed !== null && elapsed > tempoAceiteSeg) return null;
     const expiresAt = new Date(Date.now() + (tempoAceiteSeg - (elapsed ?? 0)) * 1000);
@@ -2217,8 +2988,17 @@ export class CorridasService {
         id: s.id,
         nome: s.nome,
         icone: s.icone,
-        valorAdicional: Number((s.config?.precificacao as { valor?: number } | undefined)?.valor ?? 0),
+        // Gate de Correção (Achado 2) — valor real do tipo de precificação
+        // (antes: sempre o `valor` cru, como se fosse FIXO).
+        valorAdicional: calcularValorServicoPersonalizado(s, { tarifaBase, distanceKm: distanciaCorridaKm, timeMin: tempoCorridaMin }),
       })),
+      // Missão Enterprise Gold Final (achado M) — o app do motorista precisa
+      // saber ANTES de tentar aceitar que vai precisar mandar
+      // `confirmarServicos: true` no PATCH .../aceitar (aceitar() já exige
+      // isso quando algum serviço anexado tem exigirConfirmacaoMotorista;
+      // sem este flag, a única forma de descobrir era um 400 depois de tocar
+      // em "Aceitar", sem nenhuma tela pra resolver isso).
+      requerConfirmacaoServicos: servicosSolicitados.some((s) => servicoExigeConfirmacaoMotorista(s)),
       origemEndereco: corrida.origemEndereco,
       origemLat: corrida.origemLat ?? null,
       origemLng: corrida.origemLng ?? null,
@@ -2307,7 +3087,7 @@ export class CorridasService {
         id: s.id,
         nome: s.nome,
         icone: s.icone,
-        valorAdicional: Number((s.config?.precificacao as { valor?: number } | undefined)?.valor ?? 0),
+        valorAdicional: calcularValorServicoPersonalizado(s, { tarifaBase, distanceKm: distanciaCorridaKm, timeMin: tempoCorridaMin }),
       })),
       origemEndereco: corrida.origemEndereco,
       origemLat: corrida.origemLat != null ? Number(corrida.origemLat) : null,
@@ -2353,7 +3133,7 @@ export class CorridasService {
     ]);
     if (!motorista) throw new NotFoundException('Motorista da corrida não encontrado');
 
-    const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total } =
+    const { categoria, servicosSolicitados, distanciaCorridaKm, tempoCorridaMin, tarifaBase, totalServicos, taxasAdicionais, total } =
       await this.calcularCorridaFinanceiro(corrida, motorista.id);
 
     return {
@@ -2383,7 +3163,7 @@ export class CorridasService {
         id: s.id,
         nome: s.nome,
         icone: s.icone,
-        valorAdicional: Number((s.config?.precificacao as { valor?: number } | undefined)?.valor ?? 0),
+        valorAdicional: calcularValorServicoPersonalizado(s, { tarifaBase, distanceKm: distanciaCorridaKm, timeMin: tempoCorridaMin }),
       })),
       origemEndereco: corrida.origemEndereco,
       origemLat: corrida.origemLat != null ? Number(corrida.origemLat) : null,
@@ -2429,16 +3209,22 @@ export class CorridasService {
   // em OFERTA_ABERTA vários motoristas são convocados ao mesmo tempo, recusar
   // só remove ESTE motorista da lista de convocados — os demais continuam
   // podendo aceitar. Sem convocado nenhum sobrando, a corrida volta pra
-  // SOLICITADA (disponível pra atribuição manual), sem inventar um
-  // re-despacho automático que o motor não tem hoje.
+  // SOLICITADA (disponível pra atribuição manual OU pra próxima onda de
+  // expansão automática, se configurada). Gate Enterprise: a recusa agora é
+  // registrada em `motoristasRecusaram` — a próxima onda de expansão
+  // (DispatchFollowUpProcessor) NUNCA reconvoca quem recusou explicitamente
+  // quando `reencaminharRecusadas=false` (antes, essa flag não tinha efeito
+  // nenhum: nem existia onda seguinte, nem existia lista de recusados).
   async recusar(id: string, motoristaId: string): Promise<Corrida> {
     const corrida = await this.findOne(id);
     if (!corrida.motoristasConvocados?.includes(motoristaId)) {
       throw new BadRequestException('Motorista não está convocado para esta corrida');
     }
     const restantes = corrida.motoristasConvocados.filter((mid) => mid !== motoristaId);
+    const recusaram = [...new Set([...(corrida.motoristasRecusaram ?? []), motoristaId])];
     await this.corridasRepository.update(id, {
       motoristasConvocados: restantes,
+      motoristasRecusaram: recusaram,
       status: restantes.length === 0 && corrida.status === CorridaStatus.BUSCANDO_MOTORISTA ? CorridaStatus.SOLICITADA : corrida.status,
     });
     return this.findOne(id);
@@ -2502,6 +3288,23 @@ export class CorridasService {
     return this.rideEventsService.listByRide(id);
   }
 
+  // GATE IA & INSIGHTS v2 (§1/§2/§11) — achado real de escalabilidade/correção:
+  // `useOperacionalInsights` (IA & Insights) computava demanda-por-hora, demanda-
+  // por-endereço, corridas-por-dia e tempo-médio-de-aceite no NAVEGADOR a partir
+  // de `GET /corridas?limit=500` (as 500 mais recentes, `ORDER BY created_at DESC`).
+  // Numa franquia com mais de ~70 corridas/dia isso já não cobre nem os últimos
+  // 7 dias — "Corridas por Dia (últimos 7 dias)" e "Horário de Pico" ficavam
+  // silenciosamente incorretos, sem nenhum aviso, exatamente o tipo de "cálculo
+  // incorreto para grandes franquias" que a auditoria pede pra caçar. As 4
+  // agregações abaixo são calculadas em SQL, sem cap de linhas, mesmo padrão já
+  // usado em getHeatmapData (GROUP BY, não fetch-then-reduce no client). Bônus:
+  // isso também corrige um desvio de fuso que o cálculo no navegador tinha —
+  // `created_at` é `timestamp without time zone` gravado com a sessão do
+  // Postgres em America/Sao_Paulo (já é hora local, sem tzinfo — ver comentário
+  // de segundosDesdeCriacao acima), mas o driver pg devolve esse valor pro
+  // Node como se fosse UTC; o navegador então reconvertia pra local e
+  // subtraía ~3h que não deveriam ser subtraídas. `EXTRACT`/`TO_CHAR` direto
+  // no Postgres, sem cruzar essa fronteira, evita o desvio.
   async getStats(tenantId?: string) {
     const query = this.corridasRepository.createQueryBuilder('c');
     if (tenantId) query.andWhere('c.tenant_id = :tenantId', { tenantId });
@@ -2519,98 +3322,141 @@ export class CorridasService {
       .select('SUM(c.valor_total)', 'total')
       .getRawOne();
 
+    const [demandaPorHoraRaw, demandaPorEnderecoRaw, corridasPorDiaRaw, aceiteRaw] = await Promise.all([
+      query.clone()
+        .select('EXTRACT(HOUR FROM c.created_at)', 'hora')
+        .addSelect('COUNT(*)', 'total')
+        .groupBy('hora')
+        .orderBy('hora', 'ASC')
+        .getRawMany(),
+      query.clone()
+        .andWhere("c.origem_endereco IS NOT NULL AND c.origem_endereco <> ''")
+        .select('c.origem_endereco', 'endereco')
+        .addSelect('COUNT(*)', 'total')
+        .groupBy('c.origem_endereco')
+        .orderBy('total', 'DESC')
+        .limit(8)
+        .getRawMany(),
+      query.clone()
+        .andWhere("c.created_at >= now() - interval '6 days'")
+        .select("TO_CHAR(c.created_at, 'DD/MM')", 'dia')
+        .addSelect('DATE(c.created_at)', 'data')
+        .addSelect('COUNT(*)', 'total')
+        .groupBy("TO_CHAR(c.created_at, 'DD/MM'), DATE(c.created_at)")
+        .orderBy('DATE(c.created_at)', 'ASC')
+        .getRawMany(),
+      query.clone()
+        .andWhere('c.aceito_at IS NOT NULL')
+        .select('AVG(EXTRACT(EPOCH FROM (c.aceito_at - c.created_at)) / 60)', 'minutos')
+        .getRawOne(),
+    ]);
+
+    // Preenche os 7 dias mesmo sem corrida nenhuma (dia com 0 precisa aparecer
+    // no gráfico) — o mesmo esqueleto que o frontend antigo montava, só que
+    // agora combinado com contagem real vinda do SQL, não de um array capado.
+    const porDiaMapa = new Map<string, number>();
+    const hoje = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(hoje); d.setDate(hoje.getDate() - i);
+      porDiaMapa.set(d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }), 0);
+    }
+    for (const r of corridasPorDiaRaw) {
+      if (porDiaMapa.has(r.dia)) porDiaMapa.set(r.dia, Number(r.total));
+    }
+
     return {
       total,
       emAndamento,
       finalizadas,
       canceladas,
       receitaTotal: parseFloat(receitaResult?.total || '0'),
+      demandaPorHora: demandaPorHoraRaw.map((r) => ({ label: String(Number(r.hora)), value: Number(r.total) })),
+      demandaPorEndereco: demandaPorEnderecoRaw.map((r) => ({ label: r.endereco, value: Number(r.total) })),
+      corridasPorDia: Array.from(porDiaMapa.entries()).map(([label, value]) => ({ label, value })),
+      tempoMedioAceiteMin: aceiteRaw?.minutos != null ? Number(aceiteRaw.minutos) : null,
     };
   }
 
-  // Agregação real pro Mapa de Calor — sem entidade nova (ver doc/ROADMAP.md). "Região"
-  // é a franquia (tenant) real, não sub-áreas fictícias (Centro/Zona Norte/...) que o
-  // protótipo antigo inventava: nada no banco hoje guarda coordenada de bairro/zona.
-  // Corridas não têm categoria vinculada (só o veículo, num enum diferente do real
-  // ServiceCategory) — por isso não existe filtro de categoria aqui.
-  async getHeatmapData(params: { tenantId?: string; dataInicial?: string; dataFinal?: string; status?: CorridaStatus }) {
-    const base = this.corridasRepository
+  // GATE IA & INSIGHTS v2 (§1/§2/§11) — "Maior Taxa de Cancelamento" (Insights
+  // de Motoristas) reduzia `GET /corridas?limit=500` no navegador pra montar o
+  // ranking por motorista — numa franquia grande, 500 corridas recentes podem
+  // pertencer a poucos motoristas de plantão no momento, distorcendo (ou
+  // simplesmente não incluindo) o motorista com pior taxa real. Agregado em
+  // SQL: `JOIN` com `motoristas` já é seguro contra ciclo de módulo porque
+  // `CorridasModule` já importa `MotoristasModule` (o injeta only pra achar o
+  // nome/id, não expõe nada além do que já é público em Insights de Motoristas).
+  async getMotoristasRanking(tenantId?: string) {
+    const query = this.corridasRepository
       .createQueryBuilder('c')
-      .where('c.origem_lat IS NOT NULL AND c.origem_lng IS NOT NULL');
-    if (params.tenantId) base.andWhere('c.tenant_id = :tenantId', { tenantId: params.tenantId });
-    if (params.dataInicial) base.andWhere('c.created_at >= :di', { di: params.dataInicial });
-    if (params.dataFinal) base.andWhere('c.created_at <= :df', { df: params.dataFinal });
-    if (params.status) base.andWhere('c.status = :status', { status: params.status });
+      .innerJoin(Motorista, 'm', 'm.id = c.motorista_id')
+      .where('c.motorista_id IS NOT NULL')
+      .andWhere('m.deleted_at IS NULL');
+    if (tenantId) query.andWhere('c.tenant_id = :tenantId', { tenantId });
 
-    // Pontos do blob de calor: amostra recente (o HeatmapLayer do Google não precisa de
-    // cada corrida pra desenhar a densidade — os totais abaixo, esses sim, são exatos).
-    const pointsRaw = await base
-      .clone()
-      .select('c.origem_lat', 'lat')
-      .addSelect('c.origem_lng', 'lng')
-      .orderBy('c.created_at', 'DESC')
-      .limit(4000)
-      .getRawMany();
-    const points = pointsRaw.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng), weight: 1 }));
-
-    const porFranquiaRaw = await base
-      .clone()
-      .select('c.tenant_id', 'tenantId')
-      .addSelect('COUNT(*)', 'corridas')
-      .addSelect("COUNT(*) FILTER (WHERE c.status = 'FINALIZADA')", 'finalizadas')
-      .addSelect("COUNT(*) FILTER (WHERE c.status = 'CANCELADA')", 'canceladas')
-      .addSelect('COUNT(DISTINCT c.motorista_id)', 'motoristasEnvolvidos')
-      .addSelect('COUNT(DISTINCT c.passageiro_id)', 'passageirosEnvolvidos')
-      .addSelect('AVG(c.origem_lat)', 'centroLat')
-      .addSelect('AVG(c.origem_lng)', 'centroLng')
-      .groupBy('c.tenant_id')
-      .getRawMany();
-
-    const picoHorasRaw = await base
-      .clone()
-      .select('c.tenant_id', 'tenantId')
-      .addSelect('EXTRACT(HOUR FROM c.created_at)', 'hora')
+    const raw = await query
+      .select('c.motorista_id', 'motoristaId')
+      .addSelect('m.name', 'nome')
       .addSelect('COUNT(*)', 'total')
-      .groupBy('c.tenant_id, hora')
+      .addSelect("COUNT(*) FILTER (WHERE c.cancelamento_motivo = 'MOTORISTA_CANCELOU')", 'canceladas')
+      .groupBy('c.motorista_id, m.name')
+      .having('COUNT(*) >= 3')
       .getRawMany();
-    const horasPorTenant = new Map<string, { hora: number; total: number }[]>();
-    for (const r of picoHorasRaw) {
-      const lista = horasPorTenant.get(r.tenantId) ?? [];
-      lista.push({ hora: Number(r.hora), total: Number(r.total) });
-      horasPorTenant.set(r.tenantId, lista);
-    }
 
-    const picoDiaRaw = await base
-      .clone()
-      .select("TO_CHAR(c.created_at, 'ID')", 'diaIso')
-      .addSelect('COUNT(*)', 'total')
-      .groupBy("TO_CHAR(c.created_at, 'ID')")
-      .orderBy('total', 'DESC')
-      .limit(1)
-      .getRawOne();
-    const diaMaisMovimentado = picoDiaRaw ? DIAS_SEMANA_ISO[Number(picoDiaRaw.diaIso)] : null;
-
-    const tenantIds = porFranquiaRaw.map((r) => r.tenantId).filter(Boolean);
-    const tenants = await this.tenantsService.findByIds(tenantIds);
-    const nomes = new Map(tenants.map((t) => [t.id, t.name]));
-
-    const franquias = porFranquiaRaw.map((r) => {
-      const horas = (horasPorTenant.get(r.tenantId) ?? []).sort((a, b) => b.total - a.total).slice(0, 3);
-      return {
-        tenantId: r.tenantId,
-        nome: nomes.get(r.tenantId) ?? 'Franquia removida',
-        corridas: Number(r.corridas),
-        finalizadas: Number(r.finalizadas),
-        canceladas: Number(r.canceladas),
-        motoristasEnvolvidos: Number(r.motoristasEnvolvidos),
-        passageirosEnvolvidos: Number(r.passageirosEnvolvidos),
-        centro: { lat: Number(r.centroLat), lng: Number(r.centroLng) },
-        horariosPico: horas.map((h) => `${String(h.hora).padStart(2, '0')}h`),
-      };
-    }).sort((a, b) => b.corridas - a.corridas);
-
-    return { points, franquias, diaMaisMovimentado };
+    return raw
+      .map((r) => ({ nome: r.nome, taxa: (Number(r.canceladas) / Number(r.total)) * 100 }))
+      .sort((a, b) => b.taxa - a.taxa)
+      .slice(0, 5);
   }
+
+  // GATE IA & INSIGHTS v2 (§16 — Tendências) — série semanal real de volume +
+  // cancelamento pros últimos N dias, com o total da janela ANTERIOR
+  // equivalente pra calcular variação%. Tudo em SQL (GROUP BY semana), nada de
+  // buscar corridas cruas e reduzir no navegador — mesmo princípio de
+  // getStats/getHeatmapData.
+  async getTendenciaOperacional(tenantId: string | undefined, dias: 30 | 90 | 180) {
+    const build = (deslocDias: number) => {
+      const q = this.corridasRepository.createQueryBuilder('c')
+        .where(`c.created_at >= now() - interval '${deslocDias + dias} days'`)
+        .andWhere(`c.created_at < now() - interval '${deslocDias} days'`);
+      if (tenantId) q.andWhere('c.tenant_id = :tenantId', { tenantId });
+      return q;
+    };
+
+    const [serieRaw, totalAtual, canceladasAtual, totalAnterior, canceladasAnterior] = await Promise.all([
+      build(0).clone()
+        .select("DATE_TRUNC('week', c.created_at)", 'semana')
+        .addSelect('COUNT(*)', 'total')
+        .groupBy('semana')
+        .orderBy('semana', 'ASC')
+        .getRawMany(),
+      build(0).clone().getCount(),
+      build(0).clone().andWhere("c.cancelamento_motivo IS NOT NULL").getCount(),
+      build(dias).clone().getCount(),
+      build(dias).clone().andWhere("c.cancelamento_motivo IS NOT NULL").getCount(),
+    ]);
+
+    const serie = serieRaw.map((r) => ({ data: new Date(r.semana).toISOString().slice(0, 10), valor: Number(r.total) }));
+    const variacaoVolumePct = totalAnterior > 0 ? ((totalAtual - totalAnterior) / totalAnterior) * 100 : null;
+    const taxaAtual = totalAtual > 0 ? (canceladasAtual / totalAtual) * 100 : 0;
+    const taxaAnterior = totalAnterior > 0 ? (canceladasAnterior / totalAnterior) * 100 : 0;
+
+    return {
+      janelaDias: dias,
+      serie,
+      totalAtual,
+      totalAnterior,
+      variacaoVolumePct,
+      taxaCancelamentoAtual: taxaAtual,
+      variacaoCancelamentoPP: totalAnterior > 0 ? taxaAtual - taxaAnterior : null,
+    };
+  }
+
+  // Gate Final Mapa de Calor — `getHeatmapData` (agregação ao vivo sobre a
+  // tabela `corridas` inteira, com COUNT(DISTINCT) e amostra de 4000 pontos
+  // crus) foi REMOVIDO. Toda leitura de mapa de calor da plataforma — Painel
+  // Master, Central de Inteligência Urbana, app — passa pelo HeatmapService
+  // Enterprise (`backend/src/heatmap`): snapshots agregados + cache + RBAC +
+  // observabilidade, custo independente do volume de histórico.
 
   // "Status Operacional da Cidade" — indicador agregado (verde/amarelo/vermelho),
   // NUNCA posições de motoristas (GET /tracking/drivers/online é vetado pro DRIVER

@@ -1,0 +1,34 @@
+{
+  "quando": "2026-09-08T14:21:52.373Z",
+  "rodadas": {
+    "100": {
+      "gravadas": 100,
+      "quebras": 0,
+      "colisao": false,
+      "verificadas": 7455,
+      "insertMs": 629,
+      "throughput": 159
+    },
+    "500": {
+      "gravadas": 500,
+      "quebras": 0,
+      "colisao": false,
+      "verificadas": 7955,
+      "insertMs": 964,
+      "throughput": 519
+    },
+    "1000": {
+      "gravadas": 1000,
+      "quebras": 0,
+      "colisao": false,
+      "verificadas": 8955,
+      "insertMs": 2027,
+      "throughput": 493
+    }
+  },
+  "verifyChain": {
+    "ok": true,
+    "checked": 8955,
+    "firstBad": null
+  }
+}

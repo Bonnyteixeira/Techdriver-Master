@@ -83,7 +83,7 @@ const AreasRiscoPage: React.FC = () => {
       <RedeVisaoBar />
 
       {modo === "LISTA" ? (
-        <SectionCard title="Áreas de Risco" description={`${areas.length} área(s) cadastrada(s).`}>
+        <SectionCard title="Áreas de Risco" description={`${areas.length} área(s) cadastrada(s).`} accent="#FBBF24">
           {loading ? (
             <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>
           ) : areas.length === 0 ? (
@@ -117,7 +117,7 @@ const AreasRiscoPage: React.FC = () => {
         <div className="space-y-4">
           <button onClick={() => setModo("LISTA")} className="flex items-center gap-1.5 text-xs text-neutral-400 hover:text-white transition"><ChevronLeft size={14} /> Voltar para a lista</button>
           <div className="grid gap-4 xl:grid-cols-[380px_1fr]">
-            <SectionCard title="Cadastro">
+            <SectionCard title="Cadastro" accent="#A855F7">
               <div className="space-y-3">
                 <TenantSelectField tenantId={form.tenantId} onChange={(v) => setForm({ ...form, tenantId: v })} />
                 <div className="space-y-1.5">
@@ -170,7 +170,7 @@ const AreasRiscoPage: React.FC = () => {
               </div>
             </SectionCard>
 
-            <SectionCard title="Mapa" description="Clique e arraste no mapa para desenhar o círculo da área de risco.">
+            <SectionCard title="Mapa" description="Clique e arraste no mapa para desenhar o círculo da área de risco." accent="#0055FF">
               <FullscreenMapContainer>
                 <AreaRiscoMapEditor
                   apiKey={apiKey}

@@ -1,0 +1,67 @@
+# Gate 12.1 (FASE 13) — regras de alerta obrigatórias do gate.
+groups:
+  - name: analytics-sla
+    rules:
+      - alert: AnalyticsP95Alto
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(techdriver_http_request_duration_seconds_bucket{route=~"/analytics/.*"}[5m])) by (le, route)
+          ) > 0.5
+        for: 5m
+        labels: { severity: warning, dominio: analytics }
+        annotations:
+          summary: "P95 de {{ $labels.route }} acima de 500ms por 5min"
+
+      - alert: AnalyticsP99Alto
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(techdriver_http_request_duration_seconds_bucket{route=~"/analytics/.*"}[5m])) by (le, route)
+          ) > 1
+        for: 5m
+        labels: { severity: critical, dominio: analytics }
+        annotations:
+          summary: "P99 de {{ $labels.route }} acima de 1s por 5min"
+
+      - alert: ReplicaLagAlto
+        expr: techdriver_analytics_replica_lag_seconds > 30
+        for: 3m
+        labels: { severity: warning, dominio: analytics }
+        annotations:
+          summary: "Réplica de Analytics com lag > 30s"
+
+      - alert: SnapshotDefasado
+        expr: techdriver_analytics_snapshot_age_seconds > 300
+        for: 5m
+        labels: { severity: warning, dominio: analytics }
+        annotations:
+          summary: "analytics_live_snapshot não atualiza há > 5min (job de 30s parado?)"
+
+      - alert: ReconciliacaoFalhou
+        expr: techdriver_analytics_reconciliacao_ok == 0
+        for: 1m
+        labels: { severity: critical, dominio: financeiro }
+        annotations:
+          summary: "Reconciliação forense do rollup de Analytics FALHOU (divergência ≠ R$ 0,00)"
+
+      - alert: SnapshotRefreshFalhando
+        expr: increase(techdriver_analytics_snapshot_refresh_total{resultado="falha"}[10m]) > 2
+        for: 0m
+        labels: { severity: critical, dominio: analytics }
+        annotations:
+          summary: "Refresh de snapshot de Analytics falhou > 2x em 10min"
+
+  - name: plataforma
+    rules:
+      - alert: ErroFinanceiro5xx
+        expr: |
+          sum(rate(techdriver_http_requests_total{route=~"/(payments|controladoria|financeiro|wallets).*", status=~"5.."}[5m])) > 0.1
+        for: 2m
+        labels: { severity: critical, dominio: financeiro }
+        annotations: { summary: "5xx em rotas financeiras acima do limiar" }
+
+      - alert: ErroMultiTenant403Surto
+        expr: |
+          sum(rate(techdriver_http_requests_total{status="403"}[5m])) > 5
+        for: 5m
+        labels: { severity: warning, dominio: seguranca }
+        annotations: { summary: "Surto de 403 — possível tentativa de tenant escaping" }

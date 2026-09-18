@@ -101,7 +101,7 @@ const CurrencyField = ({
         onChange(digits ? parseInt(digits, 10) / 100 : 0);
       }}
       className={cn(
-        'w-full rounded-lg border px-3.5 py-2.5 bg-neutral-800 text-sm text-white outline-none transition focus:border-blue-500',
+        'w-full rounded-lg border px-3 py-2 bg-neutral-950 text-sm text-white outline-none transition focus:border-blue-500',
         error ? 'border-red-500' : 'border-neutral-700'
       )}
     />
@@ -120,7 +120,7 @@ const NumberField = ({
       step="1"
       value={value}
       onChange={(e) => onChange(parseInt(e.target.value, 10) || 0)}
-      className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+      className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white outline-none transition focus:border-blue-500"
     />
   </div>
 );
@@ -274,7 +274,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
               onChange={(e) => handleChange('name', e.target.value)}
               placeholder="Executivo"
               className={cn(
-                'w-full rounded-lg border px-3.5 py-2.5 bg-neutral-800 text-sm text-white outline-none transition',
+                'w-full rounded-lg border px-3 py-2 bg-neutral-950 text-sm text-white outline-none transition',
                 errors.name ? 'border-red-500' : 'border-neutral-700 focus:border-blue-500'
               )}
             />
@@ -286,7 +286,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
             <select
               value={form.vehicleType}
               onChange={(e) => handleChange('vehicleType', e.target.value as VehicleType)}
-              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+              className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white outline-none transition focus:border-blue-500"
             >
               {VEHICLE_TYPE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
@@ -302,7 +302,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
               rows={3}
               placeholder="Categoria destinada a veículos executivos com maior conforto."
               className={cn(
-                'w-full rounded-lg border px-3.5 py-2.5 bg-neutral-800 text-sm text-white outline-none transition resize-none',
+                'w-full rounded-lg border px-3 py-2 bg-neutral-950 text-sm text-white outline-none transition resize-none',
                 errors.description ? 'border-red-500' : 'border-neutral-700 focus:border-blue-500'
               )}
             />
@@ -311,7 +311,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
 
           <div className="space-y-1.5">
             <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Status</label>
-            <div className="flex items-center gap-3 rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5">
+            <div className="flex items-center gap-3 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2">
               <Switch checked={form.active} onCheckedChange={(checked) => handleChange('active', checked)} />
               <span className="text-sm text-neutral-200">{form.active ? 'Ativo' : 'Inativo'}</span>
             </div>
@@ -507,7 +507,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
             { field: 'allowsInterstate', label: 'Permitir Corridas Interestaduais' },
             { field: 'requiresManualApproval', label: 'Exigir Aprovação Manual' },
           ] as const).map((option) => (
-            <label key={option.field} className="flex items-center justify-between gap-3 rounded-lg border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-300 transition hover:border-blue-500">
+            <label key={option.field} className="flex items-center justify-between gap-3 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-300 transition hover:border-blue-500">
               <span>{option.label}</span>
               <Switch
                 checked={form[option.field]}
