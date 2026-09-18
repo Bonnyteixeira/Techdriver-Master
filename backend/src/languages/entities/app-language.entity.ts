@@ -17,7 +17,14 @@ export class AppLanguage {
   @Column({ default: true }) ativo: boolean;
   @Column({ default: 0 }) ordem: number;
   // Fallback da plataforma quando o idioma do aparelho não é suportado
-  // (BR-LANG-009) — só um pode ser true por vez (garantido no service).
+  // (BR-LANG-009) — só um pode ser true por vez. Achado real de concorrência
+  // (Auditoria Enterprise Platinum): reproduzido ao vivo com 2 trocas de
+  // idioma padrão simultâneas — o service fazia "zera todos" + "seta este"
+  // em 2 statements separados, sem nada impedindo as duas corridas de
+  // intercalar e terminar com 2 linhas padrao=true. A garantia de verdade
+  // agora é o índice único parcial (migration AddAppLanguagesSingleDefaultIndex);
+  // o service (update()) roda os 2 statements numa transação com retry em
+  // 23505, ver LanguagesService.applyDefaultChangeAtomic.
   @Column({ default: false }) padrao: boolean;
 
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;

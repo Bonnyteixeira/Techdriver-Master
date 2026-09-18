@@ -3,9 +3,15 @@ import { Plug, CreditCard, Cable, ServerCog, MessageCircle, MapPinned, Brain, Cl
 import { settingsService } from "../../../services/settings.service";
 import { fmtDateTime } from "../../../lib/utils";
 import {
-  whatsappService, gatewaysService, integracoesIaService, aplicativoMobileService,
-  ConfigWhatsApp, Gateway, IntegracaoIA, AplicativoMobileConfig,
+  whatsappService, integracoesIaService, aplicativoMobileService,
+  ConfigWhatsApp, IntegracaoIA, AplicativoMobileConfig,
 } from "../../../services/plataforma-integracoes-mock.service";
+// Achado real (Auditoria Enterprise Platinum): o Dashboard lia gateways do
+// serviço legado (blob JSON em `settings`, nunca escrito por ninguém desde
+// que a tela real de Gateways migrou pro backend payment-providers) — os
+// tiles "Gateways Ativos"/"Status Gateways" nunca refletiam os gateways de
+// verdade. Corrigido pra usar o mesmo serviço real que a tela de Gateways.
+import { gatewaysService, Gateway } from "../../../services/payment-providers.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard, StatTile, StatusBadge, StatusGeral } from "../components/shared";
 
 const PlataformaDashboard: React.FC = () => {

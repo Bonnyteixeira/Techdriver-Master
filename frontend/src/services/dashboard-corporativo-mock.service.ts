@@ -13,7 +13,13 @@ import { listarVeiculos, VeiculoCategoria } from "./veiculos.service";
 import { getDashboardFranqueado, getFinancialSummary } from "./franchisees.service";
 import { contractsService } from "./contracts.service";
 import { campanhasService } from "./marketing-mock.service";
-import { gatewaysService, integracoesIaService, whatsappService } from "./plataforma-integracoes-mock.service";
+import { integracoesIaService, whatsappService } from "./plataforma-integracoes-mock.service";
+// Achado real (Auditoria Enterprise Platinum): mesmo achado do Dashboard de
+// Plataforma & Integrações — o gatewaysService legado (blob JSON em
+// `settings`) nunca é escrito desde que a tela real de Gateways migrou pro
+// backend payment-providers, então o alerta CRÍTICO "Integrações com Erro"
+// nunca conseguia detectar um gateway real em erro.
+import { gatewaysService } from "./payment-providers.service";
 import { CATEGORIA_LABEL } from "../modules/central-operacional-live/components/types";
 import { BarDatum } from "../modules/financeiro/components/MiniBarChart";
 

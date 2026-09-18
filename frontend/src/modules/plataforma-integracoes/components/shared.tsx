@@ -175,8 +175,6 @@ export const PreviewBadge: React.FC<{ children: React.ReactNode }> = ({ children
 
 /* ─── Confirmação de senha para alterações críticas ─────────────────────── */
 
-export const ALTERACOES_CRITICAS = ["Google Maps", "WhatsApp", "Inteligência Artificial", "Gateways de Pagamento", "Push / FCM", "White Label"] as const;
-
 export const ConfirmarSenhaModal: React.FC<{
   modulo: string;
   acao: string;

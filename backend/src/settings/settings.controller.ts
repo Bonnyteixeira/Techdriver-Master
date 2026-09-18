@@ -1,6 +1,7 @@
-import { Controller, Get, Put, Post, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Put, Post, Delete, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SettingsService } from './settings.service';
+import { CreateIaIntegrationDto } from './dto/create-ia-integration.dto';
 import { EmailService } from '../email/email.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -51,5 +52,47 @@ export class SettingsController {
   async testEmail(@Body('to') to: string) {
     const result = await this.emailService.enviarTeste(to);
     return { success: result.sent, data: result };
+  }
+
+  // Achado real de concorrência (Auditoria Enterprise Platinum — Inteligência
+  // Artificial): create/testar/remove eram feitos pelo FRONTEND via
+  // GET+PUT /settings (lê a lista inteira, muta localmente, grava a lista
+  // inteira de volta) — 2 cadastros concorrentes podiam apagar um ao outro
+  // silenciosamente. Agora o backend recebe só o item que mudou e faz a
+  // leitura+mutação+escrita atomicamente (SettingsService.mutateJsonList).
+  @Post('ia-integrations')
+  @ApiOperation({ summary: 'Cadastrar uma integração de IA (Plataforma & Integrações)' })
+  async createIaIntegration(
+    @CurrentUser('tenantId') tenantId: string | null,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('role') role: string,
+    @Body() dto: CreateIaIntegrationDto,
+  ) {
+    const data = await this.settingsService.createIaIntegration(tenantId ?? null, dto, userId, role);
+    return { success: true, message: 'Integração de IA cadastrada', data };
+  }
+
+  @Post('ia-integrations/:id/testar')
+  @ApiOperation({ summary: 'Testar a credencial de uma integração de IA contra a API real do provedor' })
+  async testarIaIntegration(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('tenantId') tenantId: string | null,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('role') role: string,
+  ) {
+    const data = await this.settingsService.testarIaIntegration(tenantId ?? null, id, userId, role);
+    return { success: true, data };
+  }
+
+  @Delete('ia-integrations/:id')
+  @ApiOperation({ summary: 'Remover uma integração de IA' })
+  async removeIaIntegration(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('tenantId') tenantId: string | null,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('role') role: string,
+  ) {
+    await this.settingsService.removeIaIntegration(tenantId ?? null, id, userId, role);
+    return { success: true, message: 'Integração de IA removida' };
   }
 }

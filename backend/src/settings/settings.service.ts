@@ -1,8 +1,10 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'crypto';
 import { In, IsNull, Repository } from 'typeorm';
 import { Setting } from './entities/setting.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { IntegrationsService } from '../integrations/integrations.service';
 import { Role } from '../roles/roles.enum';
 
 // RN-SEC: só MASTER_ADMIN/SUPER_ADMIN podem gravar configuração global da plataforma
@@ -12,12 +14,26 @@ import { Role } from '../roles/roles.enum';
 // Integrações só porque o endpoint deriva o escopo do tenantId do próprio chamador.
 const PAPEIS_CONFIG_GLOBAL: readonly string[] = [Role.MASTER_ADMIN, Role.SUPER_ADMIN];
 
+const KEY_IA = 'PLATFORM_AI_INTEGRATIONS';
+
+export interface IntegracaoIA {
+  id: string;
+  nome: string;
+  fornecedor: string;
+  apiKey: string;
+  modelo: string;
+  status: 'ATIVO' | 'INATIVO' | 'ERRO';
+  ultimoTeste: string | null;
+  criadoEm: string;
+}
+
 @Injectable()
 export class SettingsService {
   constructor(
     @InjectRepository(Setting)
     private readonly settingsRepository: Repository<Setting>,
     private readonly auditLogsService: AuditLogsService,
+    private readonly integrationsService: IntegrationsService,
   ) {}
 
   // Sempre inclui as configurações globais (tenant_id IS NULL — definidas por
@@ -68,10 +84,125 @@ export class SettingsService {
       if (existing) {
         await this.settingsRepository.update(existing.id, { value });
       } else {
-        await this.settingsRepository.save(this.settingsRepository.create({ tenantId: scope, key, value }));
+        try {
+          await this.settingsRepository.save(this.settingsRepository.create({ tenantId: scope, key, value }));
+        } catch (err) {
+          // Achado real de concorrência (Auditoria Enterprise Platinum):
+          // reproduzido ao vivo com N requisições simultâneas pra uma MESMA
+          // chave nova — o SELECT em lote acima é check-then-act, então todas
+          // chegam aqui achando que a chave não existe ainda. Sem este catch,
+          // quem perde a corrida do INSERT recebia um 500 genérico
+          // ("duplicate key value violates unique constraint") em vez de ter
+          // a própria escrita aplicada — mesmo padrão de
+          // CentralAtendimentoService.resolverConfiguracao: quem perdeu a
+          // corrida reaproveita a linha do vencedor e aplica seu valor por
+          // cima (UPDATE), nunca propaga o 500. Só o buraco de índice único
+          // (ver migration AddSettingsGlobalKeyUniqueIndex) faz esse catch
+          // disparar de verdade pra config global (tenant_id NULL).
+          if ((err as { code?: string })?.code !== '23505') throw err;
+          const vencedora = await this.settingsRepository.findOne({
+            where: { tenantId: scope === null ? IsNull() : scope, key },
+          });
+          if (!vencedora) throw err;
+          await this.settingsRepository.update(vencedora.id, { value });
+        }
       }
       await this.auditLogsService.log({ tenantId: scope ?? undefined, userId, action: 'SETTINGS_ATUALIZACAO', resource: 'settings', resourceId: key });
     }
     return this.findAll(tenantId);
+  }
+
+  // Achado real de concorrência (Auditoria Enterprise Platinum — Inteligência
+  // Artificial): as listas (Gateways/IA) guardadas como um array JSON num
+  // único `settings.value` eram lidas/mutadas/gravadas pelo FRONTEND (GET
+  // settings → parse → push/filter → PUT settings inteiro de volta) — um
+  // clássico read-modify-write em 2 requisições HTTP separadas. Dois admins
+  // cadastrando uma integração de IA cada, quase ao mesmo tempo, faziam o
+  // segundo PUT sobrescrever a lista inteira a partir de um snapshot
+  // desatualizado, APAGANDO silenciosamente o item que o primeiro acabara de
+  // criar — sem nenhum erro. Gateways/Roteamento Financeiro já saíram desse
+  // padrão (viraram tabela própria, TenantPaymentProvidersService) pelo
+  // mesmo motivo; IA continuava exposta porque list() nunca teve concorrência
+  // de escrita alta o bastante pra aparecer em teste manual. mutateJsonList
+  // fecha o buraco SEM precisar de uma tabela nova: toda a leitura+mutação+
+  // escrita agora acontece numa única transação no backend, serializada por
+  // advisory lock (mesma técnica de LanguagesService.applyDefaultChangeAtomic)
+  // — o app nunca mais manda a lista inteira de volta, só o item que mudou.
+  private async mutateJsonList<T>(
+    scope: string | null,
+    key: string,
+    mutate: (atual: T[]) => T[],
+    userId: string | undefined,
+    role: string | undefined,
+    action: string,
+  ): Promise<T[]> {
+    if (scope === null && !PAPEIS_CONFIG_GLOBAL.includes(role ?? '')) {
+      throw new ForbiddenException('Apenas MASTER_ADMIN ou SUPER_ADMIN podem alterar configurações globais da plataforma.');
+    }
+    return this.settingsRepository.manager.transaction(async (mgr) => {
+      const repo = mgr.getRepository(Setting);
+      // Trava por (escopo, chave) ANTES de ler — cobre também o caso da lista
+      // ainda não existir como linha nenhuma (SELECT ... FOR UPDATE não trava
+      // nada quando não há linha pra travar; advisory lock não tem esse buraco).
+      await mgr.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [`${scope ?? 'GLOBAL'}:${key}`]);
+      const row = await repo.findOne({ where: { tenantId: scope === null ? IsNull() : scope, key } });
+      const atual: T[] = row ? JSON.parse(row.value) : [];
+      const novo = mutate(atual);
+      const serial = JSON.stringify(novo);
+      if (row) await repo.update(row.id, { value: serial });
+      else await repo.save(repo.create({ tenantId: scope, key, value: serial }));
+      await this.auditLogsService.log({ tenantId: scope ?? undefined, userId, action, resource: 'settings', resourceId: key });
+      return novo;
+    });
+  }
+
+  async listIaIntegrations(tenantId?: string | null): Promise<IntegracaoIA[]> {
+    const all = await this.findAll(tenantId);
+    const raw = all[KEY_IA];
+    return raw ? (JSON.parse(raw) as IntegracaoIA[]) : [];
+  }
+
+  async createIaIntegration(
+    scope: string | null,
+    payload: { nome: string; fornecedor: string; apiKey: string; modelo: string },
+    userId?: string,
+    role?: string,
+  ): Promise<IntegracaoIA> {
+    const novo: IntegracaoIA = {
+      id: randomUUID(),
+      nome: payload.nome,
+      fornecedor: payload.fornecedor,
+      apiKey: payload.apiKey,
+      modelo: payload.modelo,
+      status: 'INATIVO',
+      ultimoTeste: null,
+      criadoEm: new Date().toISOString(),
+    };
+    await this.mutateJsonList<IntegracaoIA>(scope, KEY_IA, (atual) => [...atual, novo], userId, role, 'IA_INTEGRACAO_CRIACAO');
+    return novo;
+  }
+
+  async testarIaIntegration(scope: string | null, id: string, userId?: string, role?: string): Promise<IntegracaoIA> {
+    // O teste de conectividade real (chamada HTTP ao provedor) não pode rodar
+    // dentro da transação que segura o advisory lock (travaria a lista
+    // inteira pelo tempo da chamada de rede) — lê fora, testa fora, e só a
+    // GRAVAÇÃO do resultado passa pela mutação atômica.
+    const alvo = (await this.listIaIntegrations(scope)).find((i) => i.id === id);
+    if (!alvo) throw new NotFoundException('Integração de IA não encontrada');
+    const teste = await this.integrationsService.testAI(alvo.fornecedor, alvo.apiKey);
+    const resultado: IntegracaoIA = { ...alvo, status: teste.valid ? 'ATIVO' : 'ERRO', ultimoTeste: new Date().toISOString() };
+    await this.mutateJsonList<IntegracaoIA>(
+      scope,
+      KEY_IA,
+      (atual) => atual.map((i) => (i.id === id ? resultado : i)),
+      userId,
+      role,
+      'IA_INTEGRACAO_TESTE',
+    );
+    return resultado;
+  }
+
+  async removeIaIntegration(scope: string | null, id: string, userId?: string, role?: string): Promise<void> {
+    await this.mutateJsonList<IntegracaoIA>(scope, KEY_IA, (atual) => atual.filter((i) => i.id !== id), userId, role, 'IA_INTEGRACAO_EXCLUSAO');
   }
 }

@@ -28,16 +28,54 @@ export class LanguagesService {
   async create(dto: CreateLanguageDto): Promise<AppLanguage> {
     const existente = await this.repo.findOne({ where: { codigo: dto.codigo } });
     if (existente) throw new BadRequestException(`Já existe um idioma com o código "${dto.codigo}".`);
-    return this.repo.save(this.repo.create({ ...dto, ativo: true }));
+    try {
+      return await this.repo.save(this.repo.create({ ...dto, ativo: true }));
+    } catch (err) {
+      // Mesma classe de achado do update() de padrão: checagem
+      // check-then-act — 2 cadastros concorrentes do mesmo código passavam os
+      // dois pela checagem acima antes de qualquer um salvar. A unique
+      // constraint real (app_languages_codigo_key) já impedia a duplicata,
+      // mas sem este catch o perdedor da corrida recebia um 500 genérico em
+      // vez do mesmo 400 de negócio que o outro caminho já dá.
+      if ((err as { code?: string })?.code === '23505') {
+        throw new BadRequestException(`Já existe um idioma com o código "${dto.codigo}".`);
+      }
+      throw err;
+    }
   }
 
   async update(id: string, dto: UpdateLanguageDto): Promise<AppLanguage> {
     const atual = await this.repo.findOne({ where: { id } });
     if (!atual) throw new NotFoundException('Idioma não encontrado');
-    // Só um idioma "padrão" por vez — vira o fallback de BR-LANG-009.
-    if (dto.padrao) await this.repo.update({ padrao: true }, { padrao: false });
-    await this.repo.update(id, dto);
+    // Só um idioma "padrão" por vez — vira o fallback de BR-LANG-009. As duas
+    // escritas (zera os outros + seta este) precisam ser atômicas: ver
+    // applyDefaultChangeAtomic.
+    if (dto.padrao) {
+      await this.applyDefaultChangeAtomic(id, dto);
+    } else {
+      await this.repo.update(id, dto);
+    }
     return this.repo.findOne({ where: { id } }) as Promise<AppLanguage>;
+  }
+
+  // Achado real de concorrência (Auditoria Enterprise Platinum): "zera todos
+  // os padrao=true" + "seta este" como 2 UPDATEs separados deixava 2 trocas
+  // de padrão simultâneas terminarem com 2 linhas padrao=true. O índice único
+  // parcial ux_app_languages_single_default (migration
+  // AddAppLanguagesSingleDefaultIndex) é a garantia de verdade do invariante
+  // — mas rodar as 2 escritas numa transação com retry-otimista em 23505
+  // (1ª versão deste fix) ainda deixava rajadas reais (8 trocas concorrentes)
+  // esgotarem as tentativas e devolverem 500: todas as retries de uma rajada
+  // disparam quase juntas e voltam a colidir entre si. Advisory lock serializa
+  // de verdade a operação (só uma transação por vez muda o idioma padrão,
+  // as outras esperam a vez em vez de colidir e tentar de novo) — reproduzido
+  // ao vivo: 8 PATCH concorrentes, 8x 200, exatamente 1 idioma padrão.
+  private async applyDefaultChangeAtomic(id: string, dto: UpdateLanguageDto): Promise<void> {
+    await this.repo.manager.transaction(async (mgr) => {
+      await mgr.query("SELECT pg_advisory_xact_lock(hashtext('app_languages_default')::bigint)");
+      await mgr.update(AppLanguage, { padrao: true }, { padrao: false });
+      await mgr.update(AppLanguage, id, dto);
+    });
   }
 
   async remove(id: string): Promise<void> {

@@ -14,7 +14,7 @@
 // wizard usa — não há mais heurística local (`apiKey.length >= 8`) simulando sucesso.
 import { settingsService } from "./settings.service";
 import {
-  testGatewayKey, testAIKey, testWhatsAppKey, gerarWhatsAppQr, statusWhatsAppQr,
+  testWhatsAppKey, gerarWhatsAppQr, statusWhatsAppQr,
 } from "./franchisees.service";
 
 function genId(prefix: string): string {
@@ -148,104 +148,6 @@ export const whatsappService = {
   },
 };
 
-/* ─── Gateways de Pagamento ───────────────────────────────────────────────── */
-
-export const PROVEDORES_GATEWAY = ["Asaas", "Mercado Pago", "Pagar.me", "Stripe", "PagSeguro", "Cielo", "Rede", "GetNet", "Iugu", "Outro"] as const;
-
-export const SERVICOS_GATEWAY = ["PIX", "Cartão", "Boleto", "Assinatura", "Parcelamento", "Split", "Link de Pagamento"] as const;
-export type ServicoGateway = typeof SERVICOS_GATEWAY[number];
-export type StatusGateway = "ATIVO" | "INATIVO" | "ERRO";
-export type AmbienteGateway = "Sandbox" | "Produção";
-
-export interface Gateway {
-  id: string;
-  nome: string;
-  fornecedor: string;
-  ambiente: AmbienteGateway;
-  publicKey: string;
-  secretKey: string;
-  webhook: string;
-  descricao: string;
-  servicos: ServicoGateway[];
-  status: StatusGateway;
-  ultimoTeste: string | null;
-  criadoEm: string;
-}
-
-const KEY_GATEWAYS = "PLATFORM_PAYMENT_GATEWAYS";
-
-async function readGateways(): Promise<Gateway[]> {
-  return readJsonList<Gateway>(await settingsService.getAll(), KEY_GATEWAYS);
-}
-async function writeGateways(list: Gateway[]): Promise<void> {
-  await settingsService.update({ [KEY_GATEWAYS]: JSON.stringify(list) });
-}
-
-export const gatewaysService = {
-  async list(): Promise<Gateway[]> { return readGateways(); },
-  async create(payload: Omit<Gateway, "id" | "criadoEm" | "ultimoTeste" | "status">): Promise<Gateway> {
-    const novo: Gateway = { ...payload, id: genId("gw"), criadoEm: new Date().toISOString(), ultimoTeste: null, status: "INATIVO" };
-    const all = await readGateways();
-    all.push(novo);
-    await writeGateways(all);
-    return novo;
-  },
-  async update(id: string, payload: Partial<Gateway>): Promise<Gateway | null> {
-    const all = await readGateways();
-    const idx = all.findIndex((g) => g.id === id);
-    if (idx === -1) return null;
-    all[idx] = { ...all[idx], ...payload };
-    await writeGateways(all);
-    return all[idx];
-  },
-  async testar(id: string): Promise<Gateway | null> {
-    const all = await readGateways();
-    const idx = all.findIndex((g) => g.id === id);
-    if (idx === -1) return null;
-    const g = all[idx];
-    const resultado = await testGatewayKey(g.fornecedor, g.secretKey, g.ambiente);
-    all[idx] = { ...g, status: resultado.valid ? "ATIVO" : "ERRO", ultimoTeste: new Date().toISOString() };
-    await writeGateways(all);
-    return all[idx];
-  },
-  async remove(id: string): Promise<void> {
-    const all = await readGateways();
-    await writeGateways(all.filter((g) => g.id !== id));
-  },
-};
-
-/* ─── Roteamento Financeiro ───────────────────────────────────────────────── */
-
-export interface RoteamentoFinanceiro {
-  cobrancaFranquias: string | null;
-  assinaturasMotoristas: string | null;
-  pix: string | null;
-  cartaoCredito: string | null;
-  parcelamento: string | null;
-  boleto: string | null;
-  diarias: string | null;
-  pagamentosFuturos: string | null;
-}
-
-const KEY_ROTEAMENTO = "PLATFORM_FINANCIAL_ROUTING";
-const DEFAULT_ROTEAMENTO: RoteamentoFinanceiro = {
-  cobrancaFranquias: null, assinaturasMotoristas: null, pix: null, cartaoCredito: null,
-  parcelamento: null, boleto: null, diarias: null, pagamentosFuturos: null,
-};
-
-export const roteamentoFinanceiroService = {
-  async get(): Promise<RoteamentoFinanceiro> {
-    const s = await settingsService.getAll();
-    return readJson(s, KEY_ROTEAMENTO, DEFAULT_ROTEAMENTO);
-  },
-  async update(payload: Partial<RoteamentoFinanceiro>): Promise<RoteamentoFinanceiro> {
-    const atual = await roteamentoFinanceiroService.get();
-    const novo = { ...atual, ...payload };
-    await settingsService.update({ [KEY_ROTEAMENTO]: JSON.stringify(novo) });
-    return novo;
-  },
-};
-
 /* ─── Inteligência Artificial ─────────────────────────────────────────────── */
 
 export const PROVEDORES_IA = ["OpenAI", "Anthropic", "Google Gemini", "OpenRouter", "Outro"] as const;
@@ -263,35 +165,27 @@ export interface IntegracaoIA {
 
 const KEY_IA = "PLATFORM_AI_INTEGRATIONS";
 
-async function readIA(): Promise<IntegracaoIA[]> {
-  return readJsonList<IntegracaoIA>(await settingsService.getAll(), KEY_IA);
-}
-async function writeIA(list: IntegracaoIA[]): Promise<void> {
-  await settingsService.update({ [KEY_IA]: JSON.stringify(list) });
-}
-
+// Achado real de concorrência (Auditoria Enterprise Platinum): create/
+// testar/remove eram um read-modify-write feito AQUI no cliente (GET da
+// lista inteira → muta localmente → PUT da lista inteira de volta) — 2
+// cadastros concorrentes podiam apagar um ao outro silenciosamente (o
+// segundo PUT sobrescrevia a lista a partir de um snapshot desatualizado).
+// Agora só list() lê o blob diretamente (leitura não tem corrida); toda
+// escrita vai pros endpoints dedicados que fazem a mutação atomicamente no
+// backend (SettingsService.mutateJsonList) — mesmo motivo que já tirou
+// Gateways/Roteamento Financeiro desse padrão antes.
 export const integracoesIaService = {
-  async list(): Promise<IntegracaoIA[]> { return readIA(); },
+  async list(): Promise<IntegracaoIA[]> {
+    return readJsonList<IntegracaoIA>(await settingsService.getAll(), KEY_IA);
+  },
   async create(payload: Omit<IntegracaoIA, "id" | "criadoEm" | "ultimoTeste" | "status">): Promise<IntegracaoIA> {
-    const novo: IntegracaoIA = { ...payload, id: genId("ia"), criadoEm: new Date().toISOString(), ultimoTeste: null, status: "INATIVO" };
-    const all = await readIA();
-    all.push(novo);
-    await writeIA(all);
-    return novo;
+    return settingsService.createIaIntegration(payload);
   },
   async testar(id: string): Promise<IntegracaoIA | null> {
-    const all = await readIA();
-    const idx = all.findIndex((i) => i.id === id);
-    if (idx === -1) return null;
-    const i = all[idx];
-    const resultado = await testAIKey(i.fornecedor, i.apiKey);
-    all[idx] = { ...i, status: resultado.valid ? "ATIVO" : "ERRO", ultimoTeste: new Date().toISOString() };
-    await writeIA(all);
-    return all[idx];
+    return settingsService.testarIaIntegration(id);
   },
   async remove(id: string): Promise<void> {
-    const all = await readIA();
-    await writeIA(all.filter((i) => i.id !== id));
+    await settingsService.removeIaIntegration(id);
   },
 };
 

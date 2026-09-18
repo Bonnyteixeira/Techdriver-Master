@@ -11,6 +11,13 @@ import { JuridicoDocumento, TipoJuridicoDocumento } from '../juridico-documentos
 import { UpsertCompanyProfileDto } from './dto/upsert-company-profile.dto';
 import { UpsertSocialLinkDto } from './dto/upsert-social-link.dto';
 import { UpsertAppVersionDto } from './dto/upsert-app-version.dto';
+import { assertTenantAccess, ScopedRequester } from '../common/utils/tenant-scope.util';
+import { Role } from '../roles/roles.enum';
+
+// Papéis "Matriz" pro escopo deste módulo — mesmo conjunto usado no
+// resolveScope do controller (COMPANY_ADMIN_ROLES inclui TENANT_ADMIN/MANAGER,
+// que aqui são papel de franquia, não admin).
+const COMPANY_MATRIZ_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN];
 
 export interface AboutPolicy {
   id: string;
@@ -216,9 +223,14 @@ export class CompanyService {
     return this.socialRepo.save(merged);
   }
 
-  async removeSocialLink(id: string): Promise<void> {
+  // Achado real (Auditoria Enterprise Platinum): não havia checagem alguma
+  // de posse — TENANT_ADMIN/MANAGER (papéis de franquia, incluídos em
+  // COMPANY_ADMIN_ROLES) conseguiam excluir o link de rede social de
+  // QUALQUER outro tenant (ou o link global da Matriz) só sabendo o UUID.
+  async removeSocialLink(id: string, requester: ScopedRequester): Promise<void> {
     const row = await this.socialRepo.findOne({ where: { id } });
     if (!row) throw new NotFoundException('Link não encontrado');
+    assertTenantAccess(row.tenantId, requester, { adminRoles: COMPANY_MATRIZ_ROLES });
     await this.socialRepo.remove(row);
   }
 

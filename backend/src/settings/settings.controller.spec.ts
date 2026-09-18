@@ -9,6 +9,9 @@ const allowGuard = { canActivate: () => true };
 const mockSettingsService = {
   findAll: jest.fn(),
   upsertMany: jest.fn(),
+  createIaIntegration: jest.fn(),
+  testarIaIntegration: jest.fn(),
+  removeIaIntegration: jest.fn(),
 };
 
 const mockEmailService = {
@@ -79,6 +82,45 @@ describe('SettingsController', () => {
       const result = await controller.testEmail('admin@techdriver.com.br');
 
       expect(result.success).toBe(false);
+    });
+  });
+
+  // Achado real de concorrência (Auditoria Enterprise Platinum): create/
+  // testar/remove de integração de IA saíram do padrão GET+PUT no cliente
+  // pra endpoints dedicados — mutação atômica no backend.
+  describe('createIaIntegration', () => {
+    it('repassa tenantId, dto, userId e role ao service', async () => {
+      const dto = { nome: 'OpenAI Prod', fornecedor: 'OpenAI', apiKey: 'sk-x', modelo: 'gpt-4o' };
+      mockSettingsService.createIaIntegration.mockResolvedValue({ id: 'ia-1', ...dto, status: 'INATIVO' });
+
+      const result = await controller.createIaIntegration('t1', 'u1', 'MASTER_ADMIN', dto as any);
+
+      expect(mockSettingsService.createIaIntegration).toHaveBeenCalledWith('t1', dto, 'u1', 'MASTER_ADMIN');
+      expect(result).toEqual({ success: true, message: 'Integração de IA cadastrada', data: { id: 'ia-1', ...dto, status: 'INATIVO' } });
+    });
+
+    it('normaliza tenantId ausente (Matriz) para null', async () => {
+      mockSettingsService.createIaIntegration.mockResolvedValue({ id: 'ia-1' });
+      await controller.createIaIntegration(null as any, 'u1', 'MASTER_ADMIN', {} as any);
+      expect(mockSettingsService.createIaIntegration).toHaveBeenCalledWith(null, {}, 'u1', 'MASTER_ADMIN');
+    });
+  });
+
+  describe('testarIaIntegration', () => {
+    it('repassa id, tenantId, userId e role ao service', async () => {
+      mockSettingsService.testarIaIntegration.mockResolvedValue({ id: 'ia-1', status: 'ATIVO' });
+      const result = await controller.testarIaIntegration('ia-1', 't1', 'u1', 'TENANT_ADMIN');
+      expect(mockSettingsService.testarIaIntegration).toHaveBeenCalledWith('t1', 'ia-1', 'u1', 'TENANT_ADMIN');
+      expect(result).toEqual({ success: true, data: { id: 'ia-1', status: 'ATIVO' } });
+    });
+  });
+
+  describe('removeIaIntegration', () => {
+    it('repassa id, tenantId, userId e role ao service', async () => {
+      mockSettingsService.removeIaIntegration.mockResolvedValue(undefined);
+      const result = await controller.removeIaIntegration('ia-1', 't1', 'u1', 'TENANT_ADMIN');
+      expect(mockSettingsService.removeIaIntegration).toHaveBeenCalledWith('t1', 'ia-1', 'u1', 'TENANT_ADMIN');
+      expect(result).toEqual({ success: true, message: 'Integração de IA removida' });
     });
   });
 });

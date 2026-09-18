@@ -182,4 +182,45 @@ describe('CompanyService — tela Sobre o TechDriver', () => {
       });
     });
   });
+
+  // Achado real (Auditoria Enterprise Platinum): removeSocialLink() não
+  // verificava posse nenhuma — TENANT_ADMIN/MANAGER de UM tenant conseguiam
+  // excluir o link de rede social de QUALQUER outro tenant (ou o link global
+  // da Matriz) só sabendo o UUID. Reproduzido ao vivo (200 antes → 403
+  // depois). Corrigido com assertTenantAccess.
+  describe('removeSocialLink — isolamento multi-tenant (IDOR)', () => {
+    it('lança NotFoundException se o link não existir', async () => {
+      socialRepo.findOne.mockResolvedValue(null);
+      await expect(service.removeSocialLink('x', { role: 'MASTER_ADMIN' } as any)).rejects.toThrow(NotFoundException);
+    });
+
+    it('bloqueia TENANT_ADMIN de excluir o link de outro tenant', async () => {
+      socialRepo.findOne.mockResolvedValue({ id: 'link-1', tenantId: 'tenant-A' });
+      await expect(
+        service.removeSocialLink('link-1', { role: 'TENANT_ADMIN', tenantId: 'tenant-B' } as any),
+      ).rejects.toThrow('Acesso negado a recurso de outra operação (tenant)');
+      expect(socialRepo.remove).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia TENANT_ADMIN de excluir o link global da Matriz', async () => {
+      socialRepo.findOne.mockResolvedValue({ id: 'link-1', tenantId: null });
+      await expect(
+        service.removeSocialLink('link-1', { role: 'TENANT_ADMIN', tenantId: 'tenant-A' } as any),
+      ).rejects.toThrow('Acesso negado a recurso de outra operação (tenant)');
+    });
+
+    it('permite ao TENANT_ADMIN excluir o link do próprio tenant', async () => {
+      const row = { id: 'link-1', tenantId: 'tenant-A' };
+      socialRepo.findOne.mockResolvedValue(row);
+      await service.removeSocialLink('link-1', { role: 'TENANT_ADMIN', tenantId: 'tenant-A' } as any);
+      expect(socialRepo.remove).toHaveBeenCalledWith(row);
+    });
+
+    it('permite a MASTER_ADMIN excluir o link de qualquer tenant', async () => {
+      const row = { id: 'link-1', tenantId: 'tenant-qualquer' };
+      socialRepo.findOne.mockResolvedValue(row);
+      await service.removeSocialLink('link-1', { role: 'MASTER_ADMIN', tenantId: undefined } as any);
+      expect(socialRepo.remove).toHaveBeenCalledWith(row);
+    });
+  });
 });
