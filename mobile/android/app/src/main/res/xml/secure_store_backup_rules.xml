@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Regras de Auto Backup do Android (API < 31 — "Backup legado").
+  AndroidManifest.xml referenciava @xml/secure_store_backup_rules, mas o
+  arquivo nunca tinha sido criado (achado real de auditoria de segurança,
+  2026-09): o build de release quebra em tempo de compilação (aapt2 —
+  "resource xml/secure_store_backup_rules not found") e, mesmo que
+  contornado, android:allowBackup="true" sem nenhuma exclusão faria o
+  Android incluir TUDO no backup automático (Google Drive/adb backup),
+  inclusive:
+    - shared_prefs/SecureStore.xml — onde expo-secure-store grava o JWT de
+      acesso, o refresh token e o deviceId (ver
+      mobile/src/core/storage/secureStore.ts). O valor em si é cifrado com
+      uma chave do Android Keystore não exportável, mas o Keystore não
+      participa do backup — restaurar este arquivo em outro
+      aparelho/reinstalação recria um blob indecifrável e pode derrubar o
+      SecureStore com erro de decriptação; o caminho seguro é nunca levar
+      esse arquivo para o backup.
+    - databases/RKStorage (+ -journal/-wal/-shm) — onde o AsyncStorage grava
+      o rascunho do cadastro de motorista (CPF, endereço completo, placa do
+      veículo, dados bancários/chave PIX — ver
+      mobile/src/modules/driver-registration/driverRegistration.store.ts),
+      dados de LGPD sensíveis que nunca deveriam sair do aparelho via backup
+      na nuvem sem controle do usuário.
+-->
+<full-backup-content>
+  <exclude domain="sharedpref" path="SecureStore.xml"/>
+  <exclude domain="database" path="RKStorage"/>
+  <exclude domain="database" path="RKStorage-journal"/>
+  <exclude domain="database" path="RKStorage-wal"/>
+  <exclude domain="database" path="RKStorage-shm"/>
+</full-backup-content>

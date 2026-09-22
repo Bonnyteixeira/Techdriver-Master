@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Regras de extração de dados do Android 12+ (API 31+ — Cloud Backup e
+  Device-to-Device Transfer). Contraparte moderna de
+  secure_store_backup_rules.xml (backup legado, API < 31) — ver os
+  comentários lá para o porquê de cada exclusão. android:dataExtractionRules
+  no AndroidManifest.xml apontava pra este arquivo, mas ele nunca tinha sido
+  criado (mesmo achado de build quebrado).
+-->
+<data-extraction-rules>
+  <cloud-backup>
+    <exclude domain="sharedpref" path="SecureStore.xml"/>
+    <exclude domain="database" path="RKStorage"/>
+    <exclude domain="database" path="RKStorage-journal"/>
+    <exclude domain="database" path="RKStorage-wal"/>
+    <exclude domain="database" path="RKStorage-shm"/>
+  </cloud-backup>
+  <device-transfer>
+    <exclude domain="sharedpref" path="SecureStore.xml"/>
+    <exclude domain="database" path="RKStorage"/>
+    <exclude domain="database" path="RKStorage-journal"/>
+    <exclude domain="database" path="RKStorage-wal"/>
+    <exclude domain="database" path="RKStorage-shm"/>
+  </device-transfer>
+</data-extraction-rules>
