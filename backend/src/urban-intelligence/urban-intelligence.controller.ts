@@ -12,6 +12,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
+import { assertValidTenantIdParam, ADMIN_ROLES } from '../common/utils/tenant-scope.util';
 
 const URBAN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 type ReqUser = { role: string; tenantId?: string | null };
@@ -30,6 +31,7 @@ export class UrbanIntelligenceController {
   @Get('dashboard')
   @ApiQuery({ name: 'tenantId', required: false })
   async getDashboard(@CurrentUser() user: ReqUser, @Query('tenantId') tenantId?: string) {
+    if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
     const data = await this.svc.getDashboard(user, tenantId);
     return { success: true, data };
   }
@@ -50,6 +52,7 @@ export class UrbanIntelligenceController {
   @ApiQuery({ name: 'cidadeId', required: true })
   @ApiQuery({ name: 'tenantId', required: false })
   async getMobilidade(@CurrentUser() user: ReqUser, @Query('cidadeId', ParseUUIDPipe) cidadeId: string, @Query('tenantId') tenantId?: string) {
+    if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
     const data = await this.svc.getMobilidade(cidadeId, user, tenantId);
     return { success: true, data };
   }
@@ -60,6 +63,7 @@ export class UrbanIntelligenceController {
   @Roles(...URBAN_ROLES, Role.DRIVER, Role.PASSENGER)
   @ApiQuery({ name: 'tenantId', required: false })
   async getZonasComMovimento(@CurrentUser() user: ReqUser, @Query('tenantId') tenantId?: string) {
+    if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
     const data = await this.svc.getZonasComMovimento(user, tenantId);
     return { success: true, data };
   }
@@ -67,6 +71,7 @@ export class UrbanIntelligenceController {
   @Get('insights')
   @ApiQuery({ name: 'tenantId', required: false })
   async getInsights(@CurrentUser() user: ReqUser, @Query('tenantId') tenantId?: string) {
+    if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
     const data = await this.svc.getInsights(user, tenantId);
     return { success: true, data };
   }
@@ -80,6 +85,7 @@ export class UrbanIntelligenceController {
   @Roles(...URBAN_ROLES, Role.DRIVER, Role.PASSENGER)
   @ApiQuery({ name: 'tenantId', required: false })
   async listStrategicPoints(@CurrentUser() user: ReqUser, @Query('tenantId') tenantId?: string) {
+    if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
     const data = await this.svc.listStrategicPoints(user, tenantId);
     return { success: true, data };
   }
@@ -121,6 +127,7 @@ export class UrbanIntelligenceController {
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'ativo', required: false })
   async listUrbanEvents(@CurrentUser() user: ReqUser, @Query('tenantId') tenantId?: string, @Query('ativo') ativo?: string) {
+    if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
     const data = await this.svc.listUrbanEvents(user, tenantId, ativo === 'true');
     return { success: true, data };
   }
@@ -161,6 +168,13 @@ export class UrbanIntelligenceController {
   @ApiQuery({ name: 'cidadeId', required: false })
   @ApiQuery({ name: 'tenantId', required: false })
   async listCriticalRoutes(@CurrentUser() user: ReqUser, @Query('cidadeId') cidadeId?: string, @Query('tenantId') tenantId?: string) {
+    // cidade_id/tenant_id são colunas uuid — um valor mal formado (de qualquer
+    // papel, não só Matriz, já que cidadeId não tem escopo por tenant) cai
+    // direto num erro de cast do Postgres sem isto (mesmo defeito de
+    // classificação de erro já corrigido em heatmap/corridas/cities via
+    // assertValidTenantIdParam — reaproveitado aqui só pelo formato UUID).
+    assertValidTenantIdParam(cidadeId);
+    if (ADMIN_ROLES.includes(user.role as Role)) assertValidTenantIdParam(tenantId);
     const data = await this.svc.listCriticalRoutes(user, tenantId, cidadeId);
     return { success: true, data };
   }

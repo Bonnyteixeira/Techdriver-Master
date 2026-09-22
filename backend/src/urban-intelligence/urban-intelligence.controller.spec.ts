@@ -99,8 +99,19 @@ describe('UrbanIntelligenceController', () => {
 
   it('listCriticalRoutes repassa cidadeId/tenantId', async () => {
     mockSvc.listCriticalRoutes.mockResolvedValue([]);
-    const result = await controller.listCriticalRoutes(user, 'city-1', 't1');
-    expect(mockSvc.listCriticalRoutes).toHaveBeenCalledWith(user, 't1', 'city-1');
+    const result = await controller.listCriticalRoutes(user, '22222222-2222-2222-2222-222222222222', 't1');
+    expect(mockSvc.listCriticalRoutes).toHaveBeenCalledWith(user, 't1', '22222222-2222-2222-2222-222222222222');
     expect(result).toEqual({ success: true, data: [] });
+  });
+
+  it('listCriticalRoutes rejeita cidadeId mal formado com 400 (nunca deixa cair no cast uuid do Postgres)', async () => {
+    await expect(controller.listCriticalRoutes(user, 'nao-e-um-uuid', 't1')).rejects.toThrow('tenantId inválido — informe um UUID.');
+    expect(mockSvc.listCriticalRoutes).not.toHaveBeenCalled();
+  });
+
+  it('getDashboard rejeita ?tenantId= mal formado vindo de papel Matriz com 400', async () => {
+    const master = { role: 'MASTER_ADMIN', tenantId: null, sub: 'u1' };
+    await expect(controller.getDashboard(master, "' OR 1=1;--")).rejects.toThrow('tenantId inválido — informe um UUID.');
+    expect(mockSvc.getDashboard).not.toHaveBeenCalled();
   });
 });
