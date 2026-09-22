@@ -4,6 +4,35 @@
 // config nenhuma quando a chave real chegar (só o .env).
 const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_MAPS_API_KEY ?? '';
 
+// Certificate pinning real (iOS) — achado de auditoria de segurança: antes disto,
+// Env.CERTIFICATE_HASH (env.ts) era declarado mas nunca lido em código nenhum, então
+// a única proteção de transporte era a validação padrão de TLS via CA do sistema.
+// Diferente do Android (android/ é mantido à mão, prebuild pulado — ver comentário
+// mais abaixo e [[eas-build-mobile-prebuild-easignore]]), o prebuild do iOS RODA de
+// verdade neste projeto (não existe ios/ commitado), então dá pra usar o mecanismo
+// nativo do próprio Expo config (`ios.infoPlist`, já usado abaixo pra UIBackgroundModes)
+// sem precisar de plugin/dependência nenhuma: `NSAppTransportSecurity.NSPinnedDomains`
+// é a API oficial da Apple (ATS pinning, TN3151) desde iOS 14, materializada no
+// Info.plist gerado pelo prebuild.
+//
+// TODO(security, obrigatório antes de produção): os hashes abaixo são PLACEHOLDERS
+// (32 bytes 0x00 / 32 bytes 0xFF em base64) — esta sessão não tem acesso ao
+// certificado real de produção. Gerar o(s) SPKI hash(es) reais com:
+//
+//   openssl s_client -connect api.techdriver.com.br:443 -servername api.techdriver.com.br </dev/null 2>/dev/null \
+//     | openssl x509 -pubkey -noout \
+//     | openssl pkey -pubin -outform der \
+//     | openssl dgst -sha256 -binary \
+//     | openssl enc -base64
+//
+// Gerar pelo menos 2 (certificado ativo + backup, mesma razão do lado Android em
+// android/app/src/main/res/xml/network_security_config.xml) antes de habilitar isto
+// contra produção — com os hashes placeholder, QUALQUER conexão real a este domínio
+// falha a validação TLS.
+const API_PINNED_DOMAIN = 'api.techdriver.com.br';
+const API_PIN_SHA256_BASE64_PRIMARY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; // PLACEHOLDER
+const API_PIN_SHA256_BASE64_BACKUP = '//////////////////////////////////////////8='; // PLACEHOLDER
+
 // Central de Som de Notificação (BR-SOUND-003) — mesmos 10 ids de
 // mobile/src/modules/driver/sounds/soundLibrary.ts. Empacota os sons como
 // som nativo de push no iOS via este plugin (prebuild roda de verdade lá,
@@ -102,6 +131,19 @@ module.exports = {
       // background mode — sem ele o iOS só entrega em foreground.
       infoPlist: {
         UIBackgroundModes: ['remote-notification'],
+        // Certificate pinning real do domínio da API própria — ver comentário de
+        // API_PINNED_DOMAIN acima (TODO: hashes ainda são placeholder).
+        NSAppTransportSecurity: {
+          NSPinnedDomains: {
+            [API_PINNED_DOMAIN]: {
+              NSIncludesSubdomains: true,
+              NSPinnedCAIdentities: [
+                { 'SPKI-SHA256-BASE64': API_PIN_SHA256_BASE64_PRIMARY },
+                { 'SPKI-SHA256-BASE64': API_PIN_SHA256_BASE64_BACKUP },
+              ],
+            },
+          },
+        },
       },
     },
     android: {
@@ -118,6 +160,16 @@ module.exports = {
       // gerando "No matching client found for package name" mesmo com o
       // google-services.json correto.
       package: 'com.techdrivermobile',
+      // NOTA: este `googleMaps.apiKey` só teria efeito se o `expo prebuild` rodasse
+      // de verdade para Android — e ele é pulado aqui (android/ é mantido à mão, ver
+      // comentário do googleServicesFile logo abaixo e
+      // [[eas-build-mobile-prebuild-easignore]]). Ou seja, este valor é efetivamente
+      // inerte para o build Android real; a chave que o APK de fato usa vem de
+      // local.properties (MAPS_API_KEY) → android/app/build.gradle
+      // (manifestPlaceholders) → android/app/src/main/AndroidManifest.xml
+      // (${MAPS_API_KEY}) — ver mobile/local.properties.example. Mantido aqui só para
+      // não deixar a chave de produção fora do JS caso alguém volte a rodar prebuild
+      // completo (ex.: se o android/ nativo for descartado e regenerado no futuro).
       config: {
         googleMaps: {
           apiKey: GOOGLE_MAPS_API_KEY,
