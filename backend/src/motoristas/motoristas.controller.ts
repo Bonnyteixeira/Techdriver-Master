@@ -23,6 +23,13 @@ import { assertValidTenantIdParam, resolveTenantScopeOrNull } from '../common/ut
 import { MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
 
 const MOTORISTA_MGMT_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
+// Fechamento pra produção (2026-09-22) — Central Operacional Live (achado do
+// Gate Adversarial: "FRANCHISEE 403") consome GET /motoristas pra montar o
+// dashboard ao vivo da própria franquia. FRANCHISEE só entra na LISTAGEM
+// (leitura, sempre travada no próprio tenant por scopedTenantId) — nunca nos
+// endpoints de gestão/aprovação de cadastro, que continuam só pra
+// TENANT_ADMIN/MANAGER.
+const MOTORISTA_READ_ROLES = [...MOTORISTA_MGMT_ROLES, Role.FRANCHISEE];
 
 @ApiTags('Motoristas')
 @ApiBearerAuth('JWT')
@@ -33,7 +40,7 @@ export class MotoristasController {
   constructor(private readonly motoService: MotoristasService) {}
 
   @Get()
-  @Roles(...MOTORISTA_MGMT_ROLES)
+  @Roles(...MOTORISTA_READ_ROLES)
   @ApiOperation({ summary: 'Listar motoristas' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'status', required: false, enum: MotoristaSatus })

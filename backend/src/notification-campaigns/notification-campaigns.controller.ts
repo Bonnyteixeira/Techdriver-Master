@@ -18,7 +18,13 @@ import { resolveTenantScopeOrNull } from '../common/utils/tenant-scope.util';
 
 // Disparo de campanhas push/notificação para a base de usuários — nunca DRIVER/PASSENGER
 // (vetor de abuso/spam se aberto), só quem administra a operação do tenant ou a Matriz.
-const NOTIF_CAMPAIGN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
+//
+// Fechamento pra produção (2026-09-22) — SUPPORT_ADMIN removido: seu escopo
+// é exportação/anonimização de dados pessoais (LGPD) em nível de rede, não
+// disparo de campanha de notificação/push pra base de usuários — dar
+// permissão de escrita aqui era escopo além da função (e um vetor de
+// spam/abuso desnecessário caso a conta seja comprometida).
+const NOTIF_CAMPAIGN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
 @ApiTags('Central de Notificações')
 @ApiBearerAuth('JWT')

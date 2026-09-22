@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Role } from '../roles/roles.enum';
+import { ROLES_KEY } from '../common/decorators/roles.decorator';
 
 const allowGuard = { canActivate: () => true };
 const user = { role: Role.TENANT_ADMIN, tenantId: 't1' };
@@ -48,6 +49,18 @@ describe('PassageirosController', () => {
 
       expect(mockPassageirosService.findAll).toHaveBeenCalledWith(user, tenantIdQuery, PassageiroStatus.ATIVO, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'p1' }], total: 1 });
+    });
+
+    // Fechamento pra produção (2026-09-22) — Central Operacional Live (Gate
+    // Adversarial: "FRANCHISEE 403") consome este endpoint pro dashboard ao
+    // vivo da própria franquia. FRANCHISEE entra só aqui (leitura) — os
+    // endpoints de gestão continuam sem ele.
+    it('FRANCHISEE tem acesso de leitura à listagem, mas não aos endpoints de gestão', () => {
+      const readRoles: Role[] = Reflect.getMetadata(ROLES_KEY, PassageirosController.prototype.findAll);
+      expect(readRoles).toContain(Role.FRANCHISEE);
+
+      const updateRoles: Role[] = Reflect.getMetadata(ROLES_KEY, PassageirosController.prototype.update);
+      expect(updateRoles).not.toContain(Role.FRANCHISEE);
     });
   });
 

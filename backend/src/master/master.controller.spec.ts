@@ -12,6 +12,8 @@ import { TenantType } from '../tenants/entities/tenant.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { MasterService } from './master.service';
+import { Role } from '../roles/roles.enum';
+import { ROLES_KEY } from '../common/decorators/roles.decorator';
 
 const allowGuard = { canActivate: () => true };
 
@@ -198,6 +200,17 @@ describe('MasterController', () => {
     const result = await controller.tenantSettings('t1');
     expect(mockSettings.findAll).toHaveBeenCalledWith('t1');
     expect(result).toEqual({ success: true, data: { GOOGLE_MAPS_API_KEY: 'abc' } });
+  });
+
+  // Fechamento pra produção (2026-09-22) — achado real: o handler não tinha
+  // @Roles próprio, herdando o default da classe (inclui AUDITOR_ADMIN).
+  // AUDITOR_ADMIN é papel de leitura de trilha financeira/SIEM, não de
+  // configuração de integrações de tenant — restrito aos mesmos papéis do
+  // PUT desta mesma rota (MASTER_ADMIN/SUPER_ADMIN).
+  it('tenantSettings (GET) restringe explicitamente a MASTER_ADMIN/SUPER_ADMIN — AUDITOR_ADMIN não pode ler', () => {
+    const roles: Role[] = Reflect.getMetadata(ROLES_KEY, MasterController.prototype.tenantSettings);
+    expect(roles).toEqual([Role.MASTER_ADMIN, Role.SUPER_ADMIN]);
+    expect(roles).not.toContain(Role.AUDITOR_ADMIN);
   });
 
   it('updateTenantSettings atualiza as configurações de qualquer tenant por ID', async () => {

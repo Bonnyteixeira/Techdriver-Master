@@ -241,7 +241,14 @@ export class MasterController {
   // franquia em GET/PUT /settings — aqui a Matriz pode ler/gravar as configurações de
   // QUALQUER tenant por ID, em vez de ficar restrita ao tenant do usuário logado.
 
+  // Fechamento pra produção (2026-09-22) — sem @Roles próprio aqui, herdava o
+  // default da classe (MASTER_ADMIN, SUPER_ADMIN, AUDITOR_ADMIN), deixando
+  // AUDITOR_ADMIN ler configurações/integrações operacionais de QUALQUER
+  // franquia. AUDITOR_ADMIN é papel de leitura de trilha financeira/SIEM
+  // (RN-SEC-001), não de configuração de integrações de tenant — restrito
+  // aos mesmos papéis do PUT desta mesma rota.
   @Get('tenants/:id/settings')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Configurações/integrações de uma franquia específica — GET /master/tenants/:id/settings' })
   async tenantSettings(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.settingsService.findAll(id);

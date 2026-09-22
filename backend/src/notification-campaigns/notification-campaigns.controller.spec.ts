@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Role } from '../roles/roles.enum';
+import { ROLES_KEY } from '../common/decorators/roles.decorator';
 
 const allowGuard = { canActivate: () => true };
 
@@ -135,5 +136,15 @@ describe('NotificationCampaignsController', () => {
     const result = await controller.reenviarCampaign('camp1', franquia);
     expect(mockSvc.reenviarCampaign).toHaveBeenCalledWith('camp1', franquia);
     expect(result).toEqual({ success: true, message: 'Notificação reenviada', data: { id: 'camp1' } });
+  });
+
+  // Fechamento pra produção (2026-09-22) — achado real: SUPPORT_ADMIN tinha
+  // permissão de escrita pra disparar/agendar campanha de notificação/push
+  // pra base de usuários. Seu escopo é exportação/anonimização de dados
+  // pessoais (LGPD), não campanha de marketing/notificação — removido.
+  it('não concede acesso a SUPPORT_ADMIN (escopo é LGPD, não disparo de campanha)', () => {
+    const roles: Role[] = Reflect.getMetadata(ROLES_KEY, NotificationCampaignsController);
+    expect(roles).not.toContain(Role.SUPPORT_ADMIN);
+    expect(roles).toEqual([Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER]);
   });
 });

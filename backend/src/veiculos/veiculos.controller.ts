@@ -19,6 +19,12 @@ import { VeiculoCategoria, VeiculoStatus } from './entities/veiculo.entity';
 import { assertValidTenantIdParam } from '../common/utils/tenant-scope.util';
 
 const VEICULO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
+// Fechamento pra produção (2026-09-22) — Central Operacional Live (achado do
+// Gate Adversarial: "FRANCHISEE 403") consome GET /veiculos pra montar o
+// dashboard ao vivo da própria franquia. FRANCHISEE só entra na LISTAGEM
+// (leitura, sempre travada no próprio tenant) — nunca nos endpoints de
+// gestão de veículo, que continuam só pra TENANT_ADMIN/MANAGER.
+const VEICULO_READ_ROLES = [...VEICULO_ROLES, Role.FRANCHISEE];
 
 @ApiTags('Veículos')
 @ApiBearerAuth('JWT')
@@ -29,7 +35,7 @@ export class VeiculosController {
   constructor(private readonly veicService: VeiculosService) {}
 
   @Get()
-  @Roles(...VEICULO_ROLES)
+  @Roles(...VEICULO_READ_ROLES)
   @ApiOperation({ summary: 'Listar veículos' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'motoristaId', required: false })
