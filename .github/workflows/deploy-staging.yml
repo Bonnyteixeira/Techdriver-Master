@@ -34,8 +34,27 @@ jobs:
         working-directory: backend
         run: npm test -- --passWithNoTests
 
+      # ── Verifica se o servidor de staging já está configurado ──
+      # Enquanto os secrets STAGING_HOST/_USER/_SSH_KEY não existirem (VPS ainda
+      # não provisionada), o deploy é PULADO com aviso em vez de falhar o
+      # workflow. Basta cadastrar os secrets no environment para reativar.
+      - name: Verificar secrets de deploy
+        id: secrets_check
+        env:
+          DEPLOY_HOST: ${{ secrets.STAGING_HOST }}
+          DEPLOY_USER: ${{ secrets.STAGING_USER }}
+          DEPLOY_KEY: ${{ secrets.STAGING_SSH_KEY }}
+        run: |
+          if [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Deploy Staging pulado::Secrets STAGING_HOST/STAGING_USER/STAGING_SSH_KEY não configurados — testes rodaram, mas nada foi enviado ao servidor."
+          fi
+
       # ── Deploy por SSH ───────────────────────────────────────
       - name: Deploy via SSH
+        if: steps.secrets_check.outputs.enabled == 'true'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host:     ${{ secrets.STAGING_HOST }}
