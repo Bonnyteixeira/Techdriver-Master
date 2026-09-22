@@ -32,6 +32,16 @@ export const Env = {
   MAPS_API_KEY: process.env.EXPO_PUBLIC_MAPS_API_KEY ?? '',
   APP_ENV: (process.env.EXPO_PUBLIC_APP_ENV ?? 'development') as AppEnv,
   JWT_ISSUER: process.env.EXPO_PUBLIC_JWT_ISSUER ?? 'techdriver',
+  // NÃO é a fonte de verdade do certificate pinning real (achado de auditoria de
+  // segurança, 2026-09: este campo existia mas nada no código o lia). O pinning de
+  // verdade é feito no nível nativo, fora do JS bundle — Android:
+  // android/app/src/main/res/xml/network_security_config.xml; iOS:
+  // NSAppTransportSecurity.NSPinnedDomains em app.config.js (ver
+  // mobile/docs/README.md → "Certificate Pinning e Chaves de API"). Pinning nunca
+  // deve depender de um valor JS: o bundle roda depois do handshake TLS, então um
+  // certificado malicioso já teria conseguido servir um bundle adulterado antes de
+  // qualquer verificação em JS acontecer. Mantido aqui só por compatibilidade — não
+  // referenciar em nenhum novo código de verificação de transporte.
   CERTIFICATE_HASH: process.env.EXPO_PUBLIC_CERTIFICATE_HASH ?? '',
   IS_DEV: process.env.EXPO_PUBLIC_APP_ENV === 'development',
   IS_PROD: process.env.EXPO_PUBLIC_APP_ENV === 'production',

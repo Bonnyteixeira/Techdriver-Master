@@ -1,0 +1,13 @@
+# Copie este arquivo para mobile/local.properties (NUNCA commitar o real — já
+# ignorado por android/.gitignore) e preencha com a chave real do Google Maps.
+# Lido por android/app/build.gradle e injetado no AndroidManifest.xml via
+# manifestPlaceholders (ver meta-data com.google.android.geo.API_KEY).
+#
+# Alternativa sem criar este arquivo: exportar a variável de ambiente
+# MAPS_API_KEY antes do build nativo (ex.: em CI/EAS Build secrets) —
+# android/app/build.gradle usa local.properties primeiro, depois cai pro
+# ambiente.
+#
+# sdk.dir=  # normalmente já gerenciado pelo Android Studio/SDK manager; não é
+#           # necessário declarar aqui manualmente na maioria dos setups.
+MAPS_API_KEY=

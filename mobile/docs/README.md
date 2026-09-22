@@ -54,6 +54,7 @@ O app é sustentado por um backend centralizado e multi-tenant. Cada **franquia*
 - [Fluxos Principais](#fluxos-principais)
 - [Módulos do App](#módulos-do-app)
 - [Segurança](#segurança)
+- [Certificate Pinning e Chaves de API](#certificate-pinning-e-chaves-de-api)
 - [Internacionalização](#internacionalização)
 - [Restrições de Implementação](#restrições-de-implementação)
 - [Critérios de Sucesso](#critérios-de-sucesso)
@@ -281,9 +282,47 @@ Camadas exigidas pelo PRD, com status real de implementação (ver detalhe em `A
 | Armazenamento local | Expo Secure Store | ✅ Implementado |
 | Acesso biométrico | Biometria nativa (Face ID / Impressão Digital) | 🟡 Implementado, não integrado a nenhuma tela |
 | Dispositivo | Device Binding + Proteção Root/Jailbreak | ❌ Não implementado (`isRooted()` sempre `false`) |
-| Transporte | TLS 1.3 + Certificate Pinning | ❌ Não implementado |
+| Transporte | TLS 1.3 + Certificate Pinning | 🟡 Infraestrutura de pinning implementada (Android: `network_security_config.xml`; iOS: `NSAppTransportSecurity.NSPinnedDomains` via `app.config.js`), mas com hashes SHA-256 **placeholder** — ver [Certificate Pinning e Chaves de API](#certificate-pinning-e-chaves-de-api) |
 | Auditoria | Log de eventos críticos | ❌ Não implementado |
 | Abuso | Rate Limit por endpoint | ❌ Depende do backend, ainda inexistente |
+
+---
+
+## Certificate Pinning e Chaves de API
+
+### Certificate Pinning (domínio da API própria)
+
+Achado de auditoria de segurança (2026-09): `Env.CERTIFICATE_HASH` (`src/core/config/env.ts`) sempre existiu como campo declarado, mas nenhum código o lia — não havia pinning real, só a validação padrão de TLS via CA do sistema operacional.
+
+Status atual: a **infraestrutura** de pinning existe e funciona, mas com hashes placeholder (qualquer conexão real ao domínio pinado falha a validação até os hashes reais serem preenchidos):
+
+- **Android** — `android/app/src/main/res/xml/network_security_config.xml`, referenciado em `AndroidManifest.xml` via `android:networkSecurityConfig`. Editado à mão porque `android/` neste projeto não passa por `expo prebuild` (ver `app.config.js` e a nota `[[eas-build-mobile-prebuild-easignore]]`) — um plugin/config do Expo não teria efeito nenhum aqui.
+- **iOS** — `NSAppTransportSecurity.NSPinnedDomains` dentro de `ios.infoPlist` em `app.config.js` (API nativa da Apple, ATS pinning / TN3151, disponível desde iOS 14 — não precisa de `expo-build-properties` nem de lib de terceiros). O prebuild do iOS roda de verdade neste projeto (não existe `ios/` commitado), então este valor é materializado no Info.plist gerado a cada build.
+
+**TODO obrigatório antes de produção**: gerar os hashes SHA-256 reais do domínio (`api.techdriver.com.br`) e substituir os placeholders nos dois arquivos acima:
+
+```bash
+openssl s_client -connect api.techdriver.com.br:443 -servername api.techdriver.com.br </dev/null 2>/dev/null \
+  | openssl x509 -pubkey -noout \
+  | openssl pkey -pubin -outform der \
+  | openssl dgst -sha256 -binary \
+  | openssl enc -base64
+```
+
+Gerar pelo menos 2 pins (certificado ativo + um de backup, ex. o próximo certificado já emitido ou a SPKI da CA intermediária) para não bloquear o app numa rotação de certificado sem pin de contingência.
+
+### Chave do Google Maps
+
+Achado de auditoria de segurança (2026-09): a chave real do Google Maps estava hardcoded em texto puro em `android/app/src/main/AndroidManifest.xml` e commitada no git.
+
+Correção aplicada: o Manifest agora referencia `${MAPS_API_KEY}` (placeholder de `manifestPlaceholders`), preenchido em `android/app/build.gradle` a partir de `local.properties` (arquivo padrão do Android, nunca commitado — já ignorado por `android/.gitignore`), com fallback para a variável de ambiente `MAPS_API_KEY` (útil em CI/EAS Build). Ver `mobile/local.properties.example` para o template.
+
+**Checklist manual pendente (fora do alcance deste repositório — depende do Google Cloud Console)**:
+
+- [ ] Restringir a chave por **nome de pacote Android + SHA-1 do certificado de release** (Console → Credenciais → a chave → Restrições de aplicativo → Apps Android). Sem isso, mesmo uma chave que veio de `local.properties`/variável de ambiente continua utilizável por qualquer app se vazar do build.
+- [ ] Registrar o SHA-1 do keystore de **release** (não o de debug, que já está versionado em `android/app/debug.keystore` e é público por natureza) usado para assinar o AAB/APK publicado.
+- [ ] Se o app também tiver build iOS publicado, restringir por Bundle ID em uma chave equivalente (ou confirmar que a mesma chave está com múltiplas restrições de app configuradas corretamente).
+- [ ] Revisar se a chave atual (a que estava hardcoded e commitada) precisa ser **rotacionada** — ela já esteve exposta no histórico do git; mesmo saindo do arquivo daqui pra frente, quem tiver acesso ao histórico do repositório ainda a vê nos commits antigos.
 
 ---
 

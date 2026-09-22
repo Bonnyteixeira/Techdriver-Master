@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Certificate pinning real (Android) — achado de auditoria de segurança.
+
+  Antes deste arquivo, `mobile/src/core/config/env.ts` já declarava
+  `Env.CERTIFICATE_HASH`, mas nenhum código lia esse valor — a única
+  proteção de transporte era a validação padrão de TLS via CA do sistema
+  operacional (qualquer CA raiz confiável no aparelho valida a conexão,
+  inclusive uma CA maliciosa instalada via MDM/perfil malicioso/root).
+
+  Este projeto mantém `android/` à mão (o `prebuild` do Expo é pulado para
+  Android — ver comentário em `mobile/app.config.js` e
+  [[eas-build-mobile-prebuild-easignore]]), então não existe uma forma de
+  aplicar pinning via `expo-build-properties`/plugin de config: qualquer
+  config de plugin só seria materializada num `prebuild` real, que nunca
+  roda aqui. Por isso o pinning do lado Android é este arquivo nativo,
+  editado manualmente, igual a todo o resto de `android/app/src/main/res`.
+
+  base-config: cleartext permitido. Isso é necessário para não quebrar o
+  fluxo de desenvolvimento (`resolveDevApiUrl()` em env.ts fala com o Metro
+  via HTTP em rede local/USB, através de `/backend-proxy`). Builds debug já
+  forçavam isso via `android/app/src/debug/AndroidManifest.xml`
+  (usesCleartextTraffic="true"), mas a partir do momento em que
+  `android:networkSecurityConfig` é declarado no Manifest, o Android IGNORA
+  aquele atributo e passa a obedecer só esta config — por isso repetimos a
+  permissão aqui na base, e restringimos de verdade só o domínio de
+  produção abaixo.
+
+  domain-config: domínio real da API própria (ver `Env.API_URL` padrão em
+  env.ts, `https://api.techdriver.com.br/api/v1`) — cleartext bloqueado e
+  pin-set exigido.
+
+  TODO(security, obrigatório antes de produção): os dois pins abaixo são
+  PLACEHOLDERS (32 bytes de 0x00 e 32 bytes de 0xFF em base64) — esta sessão
+  não tem acesso ao certificado real do domínio de produção pra gerar o
+  hash verdadeiro. Gerar o(s) hash(es) reais com:
+
+    openssl s_client -connect api.techdriver.com.br:443 -servername api.techdriver.com.br </dev/null 2>/dev/null \
+      | openssl x509 -pubkey -noout \
+      | openssl pkey -pubin -outform der \
+      | openssl dgst -sha256 -binary \
+      | openssl enc -base64
+
+  Gerar pelo menos 2 pins antes de ir pra produção (o certificado ativo +
+  um de backup — ex.: a chave pública do próximo certificado já emitido, ou
+  a SPKI da CA intermediária) para não "brickar" o app numa rotação de
+  certificado sem pin de contingência. Enquanto os pins forem placeholders,
+  QUALQUER conexão real a este domínio vai falhar a validação — não ativar
+  este domain-config em build apontando pra produção antes de preencher os
+  hashes reais.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">api.techdriver.com.br</domain>
+        <pin-set expiration="2027-09-22">
+            <!-- PLACEHOLDER (32 bytes 0x00) — substituir pelo hash real, ver instruções acima -->
+            <pin digest="SHA-256">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</pin>
+            <!-- PLACEHOLDER de backup (32 bytes 0xFF) — substituir pelo hash real de backup -->
+            <pin digest="SHA-256">//////////////////////////////////////////8=</pin>
+        </pin-set>
+    </domain-config>
+</network-security-config>
