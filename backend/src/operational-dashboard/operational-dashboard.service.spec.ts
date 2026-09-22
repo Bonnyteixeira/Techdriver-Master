@@ -47,4 +47,29 @@ describe('OperationalDashboardService', () => {
     expect(Object.keys(result)).toEqual(['receitaPorPeriodo', 'saquesPorPeriodo', 'repassesPorPeriodo', 'assinaturasPorPeriodo', 'diariasPorPeriodo']);
     expect(result.receitaPorPeriodo[0]).toEqual({ data: '2026-07-01', valor: 10 });
   });
+
+  // Certificação de produção (achado CRÍTICO real — vazamento cross-tenant):
+  // a query de assinaturasPorPeriodo filtrava tenant só na condição do
+  // segundo LEFT JOIN (`mot`), que zera as colunas de `mot` sem remover a
+  // linha de `sub` já casada pelo primeiro JOIN — COUNT(sub.id) contava
+  // assinaturas de TODA A REDE mesmo com `scoped` definido. Regressão: o
+  // filtro de tenant precisa estar dentro da subquery que produz `sub`
+  // (INNER JOIN motoristas ali dentro), nunca num LEFT JOIN posterior — só
+  // assim uma franquia (TENANT_ADMIN/MANAGER/FRANCHISEE) vê apenas a própria
+  // contagem de assinaturas na série de 30 dias.
+  it('series — assinaturasPorPeriodo filtra tenant DENTRO da subquery de driver_subscriptions (não só no LEFT JOIN de motoristas)', async () => {
+    mockQuery.mockResolvedValue([{ data: '2026-07-01', valor: '10', quantidade: '1' }]);
+    await service.series(tenantAdmin);
+
+    const assinaturasCall = mockQuery.mock.calls.find(([sql]) => sql.includes('driver_subscriptions'));
+    expect(assinaturasCall).toBeDefined();
+    const [sql] = assinaturasCall!;
+
+    // O SELECT que produz `sub` tem que INNER JOIN motoristas e aplicar o
+    // filtro de tenant ali dentro — sem isso, um LEFT JOIN externo de
+    // motoristas não filtra a contagem (regressão do achado acima).
+    const subquerySelect = sql.slice(sql.indexOf('SELECT s.id'), sql.indexOf(') sub'));
+    expect(subquerySelect).toContain('INNER JOIN motoristas m ON m.id = s.driver_id');
+    expect(subquerySelect).toContain('m.tenant_id = $1');
+  });
 });
