@@ -99,6 +99,6 @@ export async function verifySetupMfa(code: string): Promise<void> {
   await api.post("/auth/mfa/verify-setup", { code });
 }
 
-export async function disableMfa(password: string): Promise<void> {
-  await api.post("/auth/mfa/disable", { password });
+export async function disableMfa(password: string, code: string): Promise<void> {
+  await api.post("/auth/mfa/disable", { password, code });
 }

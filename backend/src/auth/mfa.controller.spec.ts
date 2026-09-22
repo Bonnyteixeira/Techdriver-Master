@@ -55,19 +55,25 @@ describe('MfaController', () => {
   });
 
   describe('disable', () => {
-    it('desativa o MFA repassando a senha atual', async () => {
+    it('desativa o MFA repassando senha e código TOTP corrente', async () => {
       mockMfaService.disable.mockResolvedValue(undefined);
 
-      const result = await controller.disable('user-1', 'MinhaSenh@123');
+      const result = await controller.disable('user-1', 'MinhaSenh@123', '123456');
 
-      expect(mockMfaService.disable).toHaveBeenCalledWith('user-1', 'MinhaSenh@123');
+      expect(mockMfaService.disable).toHaveBeenCalledWith('user-1', 'MinhaSenh@123', '123456');
       expect(result).toEqual({ success: true, message: 'MFA desativado' });
     });
 
     it('propaga a rejeição quando o service bloqueia (ex.: MASTER_ADMIN)', async () => {
       mockMfaService.disable.mockRejectedValue(new Error('MFA obrigatório para este perfil'));
 
-      await expect(controller.disable('user-1', 'senha')).rejects.toThrow('MFA obrigatório para este perfil');
+      await expect(controller.disable('user-1', 'senha', '123456')).rejects.toThrow('MFA obrigatório para este perfil');
+    });
+
+    it('propaga a rejeição quando o código TOTP está incorreto (Fechamento pra produção 2026-09-22)', async () => {
+      mockMfaService.disable.mockRejectedValue(new Error('Código MFA inválido'));
+
+      await expect(controller.disable('user-1', 'MinhaSenh@123', '000000')).rejects.toThrow('Código MFA inválido');
     });
   });
 });

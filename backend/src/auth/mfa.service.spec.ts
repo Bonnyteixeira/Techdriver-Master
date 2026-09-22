@@ -129,30 +129,54 @@ describe('MfaService', () => {
 
   describe('disable — RN-SEC-005', () => {
     it('lança BadRequestException para MASTER_ADMIN (MFA obrigatório)', async () => {
+      // baseUser.mfaEnabled=false, então a checagem de TOTP nem entra em jogo
+      // aqui — o teste cobre especificamente o bloqueio por role.
       const admin = { ...baseUser, role: Role.MASTER_ADMIN };
       mockQB.getOne.mockResolvedValue(admin);
       // senha correta para chegar na verificação do role
-      await expect(service.disable('user-1', 'Pass@123')).rejects.toThrow(BadRequestException);
+      await expect(service.disable('user-1', 'Pass@123', '000000')).rejects.toThrow(BadRequestException);
     });
 
     it('lança BadRequestException para SUPER_ADMIN (MFA obrigatório)', async () => {
       mockQB.getOne.mockResolvedValue({ ...baseUser, role: Role.SUPER_ADMIN });
-      await expect(service.disable('user-1', 'Pass@123')).rejects.toThrow(BadRequestException);
+      await expect(service.disable('user-1', 'Pass@123', '000000')).rejects.toThrow(BadRequestException);
     });
 
     it('lança BadRequestException para FINANCIAL_ADMIN (MFA obrigatório)', async () => {
       mockQB.getOne.mockResolvedValue({ ...baseUser, role: Role.FINANCIAL_ADMIN });
-      await expect(service.disable('user-1', 'Pass@123')).rejects.toThrow(BadRequestException);
+      await expect(service.disable('user-1', 'Pass@123', '000000')).rejects.toThrow(BadRequestException);
     });
 
     it('lança UnauthorizedException quando senha está incorreta', async () => {
       mockQB.getOne.mockResolvedValue({ ...baseUser });
-      await expect(service.disable('user-1', 'SenhaErrada@1')).rejects.toThrow(UnauthorizedException);
+      await expect(service.disable('user-1', 'SenhaErrada@1', '000000')).rejects.toThrow(UnauthorizedException);
     });
 
-    it('desativa MFA quando senha está correta e role permite', async () => {
-      mockQB.getOne.mockResolvedValue({ ...baseUser, mfaEnabled: true });
-      await service.disable('user-1', 'Pass@123');
+    // Fechamento pra produção (2026-09-22) — achado real: disable() só exigia
+    // senha, nunca o código TOTP corrente. Um atacante com só a senha
+    // comprometida (sem o dispositivo TOTP) conseguia desligar o 2º fator —
+    // exatamente o cenário que o MFA existe pra cobrir.
+    it('lança UnauthorizedException quando o código TOTP está incorreto, mesmo com senha certa', async () => {
+      mockQB.getOne.mockResolvedValue({ ...baseUser, mfaEnabled: true, mfaSecret: mockSecret.base32 });
+      await expect(service.disable('user-1', 'Pass@123', '000000')).rejects.toThrow(UnauthorizedException);
+      expect(mockUserRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('lança UnauthorizedException quando nenhum código é enviado', async () => {
+      mockQB.getOne.mockResolvedValue({ ...baseUser, mfaEnabled: true, mfaSecret: mockSecret.base32 });
+      await expect(service.disable('user-1', 'Pass@123', undefined as unknown as string)).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('desativa MFA quando senha e código TOTP corrente estão corretos', async () => {
+      mockQB.getOne.mockResolvedValue({ ...baseUser, mfaEnabled: true, mfaSecret: mockSecret.base32 });
+      const validCode = speakeasy.totp({ secret: mockSecret.base32, encoding: 'base32' });
+      await service.disable('user-1', 'Pass@123', validCode);
+      expect(mockUserRepo.update).toHaveBeenCalledWith('user-1', { mfaEnabled: false, mfaSecret: null });
+    });
+
+    it('desativa MFA só com senha quando o usuário nunca chegou a ativar o MFA (mfaEnabled=false)', async () => {
+      mockQB.getOne.mockResolvedValue({ ...baseUser, mfaEnabled: false });
+      await service.disable('user-1', 'Pass@123', '');
       expect(mockUserRepo.update).toHaveBeenCalledWith('user-1', { mfaEnabled: false, mfaSecret: null });
     });
   });

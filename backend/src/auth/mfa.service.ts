@@ -85,10 +85,17 @@ export class MfaService {
     });
   }
 
-  async disable(userId: string, currentPassword: string): Promise<void> {
+  // Fechamento pra produção (2026-09-22) — achado real: desabilitar MFA só
+  // exigia a senha atual. Um atacante que comprometesse só a senha (phishing,
+  // reuso de credencial vazada de outro serviço) conseguia desligar o 2º
+  // fator sozinho — justamente o cenário que o MFA existe pra cobrir (senha
+  // comprometida, mas sem o dispositivo TOTP físico). Agora exige senha E
+  // código TOTP corrente, mesma reautenticação forte usada em verifySetup.
+  async disable(userId: string, currentPassword: string, totpCode: string): Promise<void> {
     const user = await this.usersRepo
       .createQueryBuilder('u')
       .addSelect('u.passwordHash')
+      .addSelect('u.mfaSecret')
       .where('u.id = :id', { id: userId })
       .getOne();
 
@@ -96,6 +103,17 @@ export class MfaService {
 
     const validPassword = await verifyPassword(user.passwordHash, currentPassword);
     if (!validPassword) throw new UnauthorizedException('Senha incorreta');
+
+    if (user.mfaEnabled) {
+      if (!user.mfaSecret) throw new BadRequestException('MFA em estado inconsistente — contate o suporte');
+      const validCode = speakeasy.totp.verify({
+        secret: user.mfaSecret,
+        encoding: 'base32',
+        token: totpCode ?? '',
+        window: 1,
+      });
+      if (!validCode) throw new UnauthorizedException('Código MFA inválido');
+    }
 
     // RN-SEC-005: admins globais não podem desativar MFA
     if (MFA_REQUIRED_ROLES.includes(user.role)) {

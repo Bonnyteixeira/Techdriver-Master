@@ -38,8 +38,9 @@ export class MfaController {
   async disable(
     @CurrentUser('sub') userId: string,
     @Body('password') password: string,
+    @Body('code') code: string,
   ) {
-    await this.mfaService.disable(userId, password);
+    await this.mfaService.disable(userId, password, code);
     return { success: true, message: 'MFA desativado' };
   }
 }
