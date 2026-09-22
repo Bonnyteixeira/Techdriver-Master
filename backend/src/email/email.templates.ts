@@ -1,3 +1,25 @@
+// Auditoria de segurança (grupo Integrações/Público/Infra) — achado real:
+// nome (motorista/passageiro, digitado livremente no cadastro) e
+// origem/destino (endereço de corrida, texto livre do passageiro) eram
+// interpolados direto no HTML do e-mail sem nenhum escape. Um motorista/
+// passageiro malicioso cadastrando `<img src=x onerror=...>` como nome, ou
+// solicitando uma corrida com endereço contendo markup, injetava HTML no
+// e-mail transacional entregue a OUTRA pessoa (ex.: corridaFinalizada manda
+// origem/destino escolhidos pelo passageiro para a caixa de entrada do
+// motorista) — vetor real de phishing/spoofing de conteúdo dentro de um
+// canal de comunicação confiável da plataforma. Aplicado só nos campos que
+// são texto livre controlado pelo usuário (nome/origem/destino/motivo/
+// nomeAdmin/nomeFranquia) — senha/código/protocolo/URLs são gerados pelo
+// próprio sistema, nunca pelo usuário final.
+function escapeHtml(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 const base = (content: string) => `
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -48,7 +70,7 @@ const base = (content: string) => `
 export function templateMotoristaAprovado(nome: string): string {
   return base(`
     <div class="body">
-      <p class="hi">Olá, ${nome}!</p>
+      <p class="hi">Olá, ${escapeHtml(nome)}!</p>
       <p>Temos uma ótima notícia para você.</p>
       <p>Seu cadastro como motorista na plataforma TechDriver foi <strong style="color:#34d399">aprovado</strong>!
          A partir de agora você já pode receber corridas e começar a faturar.</p>
@@ -83,7 +105,7 @@ export function templateCorridaFinalizada(
 
   return base(`
     <div class="body">
-      <p class="hi">Olá, ${nome}!</p>
+      <p class="hi">Olá, ${escapeHtml(nome)}!</p>
       <p>Sua corrida foi concluída com sucesso. Aqui está o resumo:</p>
 
       <div class="kpi">
@@ -94,11 +116,11 @@ export function templateCorridaFinalizada(
       <table style="width:100%;border-collapse:collapse;margin:16px 0;">
         <tr>
           <td style="padding:8px 0;color:#6b7280;font-size:13px;">Origem</td>
-          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;text-align:right;">${origem}</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;text-align:right;">${escapeHtml(origem)}</td>
         </tr>
         <tr style="border-top:1px solid #262626;">
           <td style="padding:8px 0;color:#6b7280;font-size:13px;">Destino</td>
-          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;text-align:right;">${destino}</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;text-align:right;">${escapeHtml(destino)}</td>
         </tr>
         <tr style="border-top:1px solid #262626;">
           <td style="padding:8px 0;color:#6b7280;font-size:13px;">Data / Hora</td>
@@ -122,7 +144,7 @@ export function templateCorridaFinalizada(
 export function templateResetSenha(nome: string, resetUrl: string): string {
   return base(`
     <div class="body">
-      <p class="hi">Olá, ${nome}!</p>
+      <p class="hi">Olá, ${escapeHtml(nome)}!</p>
       <p>Recebemos uma solicitação para redefinir a senha da sua conta TechDriver.</p>
       <p>Clique no botão abaixo para criar uma nova senha. Este link é válido por <strong>1 hora</strong>.</p>
       <div style="text-align:center;margin:32px 0;">
@@ -140,7 +162,7 @@ export function templateResetSenha(nome: string, resetUrl: string): string {
 export function templateOtpVerificacao(nome: string, codigo: string, motivo: string): string {
   return base(`
     <div class="body">
-      <p class="hi">Olá, ${nome}!</p>
+      <p class="hi">Olá, ${escapeHtml(nome)}!</p>
       <p>Recebemos um pedido para ${motivo} na sua conta TechDriver.</p>
       <p>Use o código abaixo para confirmar. Ele é válido por <strong>10 minutos</strong>.</p>
       <div style="text-align:center;margin:32px 0;">
@@ -160,7 +182,7 @@ export function templateSaqueSolicitado(
 ): string {
   return base(`
     <div class="body">
-      <p class="hi">Olá, ${nome}!</p>
+      <p class="hi">Olá, ${escapeHtml(nome)}!</p>
       <p>Recebemos a sua solicitação de saque. Aqui está a confirmação:</p>
 
       <div class="kpi">
@@ -188,7 +210,7 @@ export function templateSaqueSolicitado(
 export function templateCredenciaisFuncionario(nome: string, login: string, senha: string, loginUrl: string): string {
   return base(`
     <div class="body">
-      <p class="hi">Bem-vindo(a), ${nome}!</p>
+      <p class="hi">Bem-vindo(a), ${escapeHtml(nome)}!</p>
       <p>Um acesso à plataforma TechDriver foi criado para você. Use as credenciais abaixo para o seu primeiro login.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;">
         <tr>
@@ -215,8 +237,8 @@ export function templateFranquiaCriada(
 ): string {
   return base(`
     <div class="body">
-      <p class="hi">Bem-vindo(a), ${nomeAdmin}!</p>
-      <p>A franquia <strong>${nomeFranquia}</strong> foi criada na plataforma TechDriver e o seu
+      <p class="hi">Bem-vindo(a), ${escapeHtml(nomeAdmin)}!</p>
+      <p>A franquia <strong>${escapeHtml(nomeFranquia)}</strong> foi criada na plataforma TechDriver e o seu
       painel de gestão já está liberado. É por ele que você configura toda a operação da sua unidade.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;">
         <tr>
