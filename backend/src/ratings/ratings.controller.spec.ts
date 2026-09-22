@@ -60,10 +60,11 @@ describe('RatingsController', () => {
   describe('getAverage', () => {
     it('retorna a média envelopada junto com userId/target', async () => {
       mockRatingsService.getAverageForUser.mockResolvedValue(4.8);
+      const admin = { sub: 'u1', role: 'TENANT_ADMIN', tenantId: 't1' } as any;
 
-      const result = await controller.getAverage('m1', RatingTarget.DRIVER);
+      const result = await controller.getAverage(admin, 'm1', RatingTarget.DRIVER);
 
-      expect(mockRatingsService.getAverageForUser).toHaveBeenCalledWith('m1', RatingTarget.DRIVER);
+      expect(mockRatingsService.getAverageForUser).toHaveBeenCalledWith('m1', RatingTarget.DRIVER, admin);
       expect(result).toEqual({ success: true, data: { userId: 'm1', target: RatingTarget.DRIVER, average: 4.8 } });
     });
   });

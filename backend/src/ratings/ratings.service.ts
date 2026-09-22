@@ -144,13 +144,25 @@ export class RatingsService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async getAverageForUser(userId: string, target: RatingTarget): Promise<number> {
-    const result = await this.repo
+  // Achado de auditoria (Mobility Core, isolamento multi-tenant): este método
+  // nunca aplicava escopo de tenant — GET /ratings/average é acessível a
+  // TENANT_ADMIN/MANAGER/FRANCHISEE (RATINGS_ADMIN_ROLES no controller), e um
+  // userId de outra franquia (UUID enumerado/adivinhado) devolvia a média real
+  // de avaliações daquele usuário, cross-tenant — a mesma classe de vazamento
+  // que M-13 já tinha fechado para findAllScoped/findAll. Mesmo padrão: Matriz
+  // (MASTER_ROLES) segue sem escopo (bypass global já documentado em toda a
+  // plataforma); qualquer outro papel administrativo é travado no próprio tenant.
+  async getAverageForUser(userId: string, target: RatingTarget, requester?: RatingRequester): Promise<number> {
+    const q = this.repo
       .createQueryBuilder('r')
       .select('AVG(r.score)', 'avg')
       .where('r.to_user_id = :userId', { userId })
-      .andWhere('r.target = :target', { target })
-      .getRawOne();
+      .andWhere('r.target = :target', { target });
+    if (requester && !(requester.role != null && MASTER_ROLES.includes(requester.role))) {
+      if (!requester.tenantId) return 0; // fail-closed: sem tenant vinculado, sem dado de rede nenhum
+      q.andWhere('r.tenant_id = :tenantId', { tenantId: requester.tenantId });
+    }
+    const result = await q.getRawOne();
     return parseFloat(result?.avg ?? '0');
   }
 }
