@@ -8,6 +8,7 @@ const allowGuard = { canActivate: () => true };
 
 const mockSettingsService = {
   findAll: jest.fn(),
+  sanitizeForRole: jest.fn((data: Record<string, string>) => data),
   upsertMany: jest.fn(),
   createIaIntegration: jest.fn(),
   testarIaIntegration: jest.fn(),
@@ -37,13 +38,29 @@ describe('SettingsController', () => {
   });
 
   describe('findAll', () => {
-    it('retorna as configurações do tenant do usuário atual', async () => {
+    it('retorna as configurações do tenant do usuário atual, passadas pelo filtro de segredos por papel', async () => {
       mockSettingsService.findAll.mockResolvedValue({ GOOGLE_MAPS_API_KEY: 'abc' });
+      mockSettingsService.sanitizeForRole.mockReturnValue({ GOOGLE_MAPS_API_KEY: 'abc' });
 
-      const result = await controller.findAll('t1');
+      const result = await controller.findAll('t1', 'TENANT_ADMIN');
 
       expect(mockSettingsService.findAll).toHaveBeenCalledWith('t1');
+      expect(mockSettingsService.sanitizeForRole).toHaveBeenCalledWith({ GOOGLE_MAPS_API_KEY: 'abc' }, 'TENANT_ADMIN');
       expect(result).toEqual({ success: true, data: { GOOGLE_MAPS_API_KEY: 'abc' } });
+    });
+
+    // Achado real (Auditoria Identity/Access/Governance): GET /settings
+    // mesclava as credenciais globais de IA (Matriz) em qualquer resposta,
+    // inclusive pra TENANT_ADMIN — este teste prova que o controller sempre
+    // repassa pelo sanitizeForRole antes de devolver ao cliente, não só nos
+    // casos "felizes" onde o mock devolve o dado como veio.
+    it('nunca devolve o retorno cru de findAll sem passar por sanitizeForRole', async () => {
+      mockSettingsService.findAll.mockResolvedValue({ PLATFORM_AI_INTEGRATIONS: '[{"apiKey":"sk-secreta-de-verdade"}]' });
+      mockSettingsService.sanitizeForRole.mockReturnValue({ PLATFORM_AI_INTEGRATIONS: '[{"apiKey":"••••••••erdade"}]' });
+
+      const result = await controller.findAll('t1', 'TENANT_ADMIN');
+
+      expect(result.data.PLATFORM_AI_INTEGRATIONS).not.toContain('sk-secreta-de-verdade');
     });
   });
 

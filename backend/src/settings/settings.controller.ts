@@ -26,9 +26,13 @@ export class SettingsController {
 
   @Get()
   @ApiOperation({ summary: 'Listar configurações do tenant' })
-  async findAll(@CurrentUser('tenantId') tenantId: string) {
+  async findAll(@CurrentUser('tenantId') tenantId: string, @CurrentUser('role') role?: string) {
     const data = await this.settingsService.findAll(tenantId);
-    return { success: true, data };
+    // Achado real de segurança: sem isto, um TENANT_ADMIN (papel de franquia)
+    // lia em texto puro as credenciais de IA cadastradas pela Matriz como
+    // default de plataforma (PLATFORM_AI_INTEGRATIONS herda pro tenant que
+    // nunca configurou a própria) — ver comentário em SettingsService.sanitizeForRole.
+    return { success: true, data: this.settingsService.sanitizeForRole(data, role) };
   }
 
   @Put()

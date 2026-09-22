@@ -99,6 +99,57 @@ describe('SettingsService', () => {
     });
   });
 
+  // Achado real de segurança (Auditoria Identity/Access/Governance, 2026-09):
+  // GET /settings mesclava PLATFORM_AI_INTEGRATIONS (credenciais reais de IA
+  // cadastradas pela Matriz como default de plataforma) em texto puro na
+  // resposta de qualquer papel autorizado a chamar o controller — inclusive
+  // TENANT_ADMIN, um papel de franquia, não de Matriz. sanitizeForRole é o
+  // filtro que passou a ficar entre findAll() e a resposta HTTP.
+  describe('sanitizeForRole', () => {
+    const listaComSegredo = JSON.stringify([
+      { id: 'ia-1', nome: 'OpenAI Prod', fornecedor: 'OpenAI', apiKey: 'sk-abcdefgh1234', modelo: 'gpt-4o', status: 'ATIVO', ultimoTeste: null, criadoEm: '2026-01-01' },
+    ]);
+
+    it('MASTER_ADMIN/SUPER_ADMIN (Matriz) veem a apiKey em claro — precisam pra gerenciar a integração', () => {
+      const data = { PLATFORM_AI_INTEGRATIONS: listaComSegredo };
+      expect(service.sanitizeForRole(data, 'MASTER_ADMIN')).toEqual(data);
+      expect(service.sanitizeForRole(data, 'SUPER_ADMIN')).toEqual(data);
+    });
+
+    it('TENANT_ADMIN (franquia) recebe a apiKey mascarada, só com os últimos 4 caracteres visíveis', () => {
+      const resultado = service.sanitizeForRole({ PLATFORM_AI_INTEGRATIONS: listaComSegredo }, 'TENANT_ADMIN');
+      const lista = JSON.parse(resultado.PLATFORM_AI_INTEGRATIONS);
+      expect(lista[0].apiKey).not.toContain('sk-abcdefgh1234');
+      expect(lista[0].apiKey.endsWith('1234')).toBe(true);
+      expect(lista[0].apiKey).toHaveLength('sk-abcdefgh1234'.length);
+      expect(lista[0].apiKey.slice(0, -4)).toBe('•'.repeat('sk-abcdefgh1234'.length - 4));
+      // Nenhum outro campo da integração muda — só o segredo.
+      expect(lista[0].fornecedor).toBe('OpenAI');
+      expect(lista[0].nome).toBe('OpenAI Prod');
+    });
+
+    it('sem role (nunca deveria acontecer atrás do JwtAuthGuard, mas fail-safe) também mascara', () => {
+      const resultado = service.sanitizeForRole({ PLATFORM_AI_INTEGRATIONS: listaComSegredo }, undefined);
+      expect(JSON.parse(resultado.PLATFORM_AI_INTEGRATIONS)[0].apiKey).not.toContain('sk-abcdefgh1234');
+    });
+
+    it('não mexe em outras chaves (ex.: GOOGLE_MAPS_API_KEY continua visível pra qualquer papel, por design)', () => {
+      const data = { GOOGLE_MAPS_API_KEY: 'AIzaXXX', PLATFORM_AI_INTEGRATIONS: listaComSegredo };
+      const resultado = service.sanitizeForRole(data, 'TENANT_ADMIN');
+      expect(resultado.GOOGLE_MAPS_API_KEY).toBe('AIzaXXX');
+    });
+
+    it('sem PLATFORM_AI_INTEGRATIONS no payload, devolve os dados como vieram', () => {
+      const data = { GOOGLE_MAPS_API_KEY: 'AIzaXXX' };
+      expect(service.sanitizeForRole(data, 'TENANT_ADMIN')).toEqual(data);
+    });
+
+    it('valor inesperado (não é a lista de IntegracaoIA) não quebra — devolve como veio', () => {
+      const data = { PLATFORM_AI_INTEGRATIONS: 'não é json válido' };
+      expect(service.sanitizeForRole(data, 'TENANT_ADMIN')).toEqual(data);
+    });
+  });
+
   describe('upsertMany', () => {
     it('atualiza configuração existente (update, não insert)', async () => {
       mockRepo.find.mockResolvedValue([{ id: 'cfg-1', key: 'cor_primaria', value: '#000', tenantId: 'tenant-A' }]);

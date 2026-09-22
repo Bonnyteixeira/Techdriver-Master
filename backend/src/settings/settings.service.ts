@@ -53,6 +53,41 @@ export class SettingsService {
     return merged;
   }
 
+  // Auditoria de Segurança (Identity/Access/Governance, 2026-09) — achado real:
+  // GET /settings devolve findAll() CRU pra qualquer papel autorizado a chamar
+  // o controller, inclusive TENANT_ADMIN (papel de franquia, não Matriz). Isso
+  // é intencional/necessário pra GOOGLE_MAPS_API_KEY (precisa cascatear como
+  // default de rede pro cliente renderizar mapas — CLAUDE.md documenta essa
+  // exceção explicitamente), mas KEY_IA (PLATFORM_AI_INTEGRATIONS) guarda
+  // credenciais reais de provedor de IA (OpenAI/Anthropic/Gemini/OpenRouter)
+  // cadastradas pela Matriz como default de PLATAFORMA — sem este filtro,
+  // qualquer franqueado com um TENANT_ADMIN válido conseguia ler a apiKey em
+  // texto puro (a criptografia em repouso do Setting.value não ajuda aqui: o
+  // valor já vem decifrado pelo transformer antes de chegar no controller) só
+  // com um GET /settings — sem nunca abrir a tela de Plataforma & Integrações,
+  // que é onde o frontend restringe a visão a Matriz. Só MASTER_ADMIN/
+  // SUPER_ADMIN (mesmo conjunto que já pode ESCREVER config global, ver
+  // PAPEIS_CONFIG_GLOBAL) veem a apiKey em claro; qualquer outro papel recebe
+  // os últimos 4 caracteres + máscara — o bastante pra reconhecer QUAL chave
+  // está ativa sem poder reutilizá-la.
+  sanitizeForRole(data: Record<string, string>, role?: string): Record<string, string> {
+    if (PAPEIS_CONFIG_GLOBAL.includes(role ?? '')) return data;
+    const raw = data[KEY_IA];
+    if (raw === undefined) return data;
+    try {
+      const lista = JSON.parse(raw) as IntegracaoIA[];
+      const mascarada = lista.map((item) => ({
+        ...item,
+        apiKey: item.apiKey ? `${'•'.repeat(Math.max(item.apiKey.length - 4, 0))}${item.apiKey.slice(-4)}` : item.apiKey,
+      }));
+      return { ...data, [KEY_IA]: JSON.stringify(mascarada) };
+    } catch {
+      // Valor inesperado (não é a lista de IntegracaoIA que este código escreve)
+      // — não tenta mascarar algo que não reconhece, devolve como veio.
+      return data;
+    }
+  }
+
   // Lê só o escopo exato (sem herdar o global como base) — para credenciais que
   // precisam ser um conjunto coerente e nunca uma mistura tenant+global, como o FCM de
   // cada franquia em FcmService. findAll() mistura por design (ex.: GOOGLE_MAPS_API_KEY);
