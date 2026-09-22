@@ -132,6 +132,17 @@ describe('MarketplaceService — doc/17 §Fase 7', () => {
       mockRepo.findOne.mockResolvedValue(null);
       await expect(service.findOne('ghost', 'tenant-1')).rejects.toThrow(NotFoundException);
     });
+
+    // Fechamento pra produção (2026-09-22) — achado real (bug de
+    // disponibilidade): Matriz (tenantId undefined, nunca null) buscando
+    // parceiro de qualquer franquia por id — where não pode incluir
+    // tenantId: null, senão nunca casa com um parceiro real.
+    it('Matriz (tenantId undefined) busca sem filtro de tenant', async () => {
+      mockRepo.findOne.mockResolvedValue(makePartner({ tenantId: 'de-outra-franquia' }));
+      const result = await service.findOne('partner-1', undefined);
+      expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { id: 'partner-1', tenantId: undefined } });
+      expect(result.tenantId).toBe('de-outra-franquia');
+    });
   });
 
   // ─── create ───────────────────────────────────────────────────────────────
@@ -207,6 +218,23 @@ describe('MarketplaceService — doc/17 §Fase 7', () => {
       await new Promise(setImmediate);
       expect(mockAudit.log).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'MARKETPLACE_PARTNER_UPDATED' }),
+      );
+    });
+
+    // Fechamento pra produção (2026-09-22) — Matriz editando o parceiro de
+    // uma franquia específica: escopo do chamador é undefined, mas a
+    // auditoria deve registrar o tenantId REAL do recurso, não undefined.
+    it('Matriz edita parceiro de qualquer franquia (escopo undefined) e a auditoria usa o tenantId real do recurso', async () => {
+      const partner = makePartner({ tenantId: 'franquia-alvo' });
+      mockRepo.findOne.mockResolvedValue(partner);
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+
+      await service.update('partner-1', undefined, 'user-matriz', { name: 'Editado pela Matriz' });
+
+      expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { id: 'partner-1', tenantId: undefined } });
+      await new Promise(setImmediate);
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'MARKETPLACE_PARTNER_UPDATED', tenantId: 'franquia-alvo' }),
       );
     });
   });

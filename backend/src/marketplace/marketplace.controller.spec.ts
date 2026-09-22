@@ -61,11 +61,26 @@ describe('MarketplaceController', () => {
     });
   });
 
-  it('findOne retorna o parceiro escopado ao tenant do chamador', async () => {
-    mockSvc.findOne.mockResolvedValue({ id: 'p1' });
-    const result = await controller.findOne('p1', 't1');
-    expect(mockSvc.findOne).toHaveBeenCalledWith('p1', 't1');
-    expect(result).toEqual({ success: true, data: { id: 'p1' } });
+  describe('findOne — escopo multi-tenant', () => {
+    it('franquia (não-Matriz) sempre busca escopada ao próprio tenant', async () => {
+      mockSvc.findOne.mockResolvedValue({ id: 'p1' });
+      const result = await controller.findOne('p1', 't1', 'TENANT_ADMIN');
+      expect(mockSvc.findOne).toHaveBeenCalledWith('p1', 't1');
+      expect(result).toEqual({ success: true, data: { id: 'p1' } });
+    });
+
+    // Fechamento pra produção (2026-09-22) — achado real (bug de
+    // disponibilidade): antes passava o tenantId do JWT direto, que é
+    // `null` pra Matriz — `where: { id, tenantId: null }` nunca casava com
+    // um parceiro real. Matriz precisa poder buscar QUALQUER parceiro por
+    // id, então o escopo de tenant deve ser omitido (`undefined`), nunca
+    // `null`, pro TypeORM não filtrar por tenant_id nenhum.
+    it('Matriz busca qualquer parceiro por id, sem filtro de tenant (undefined, nunca null)', async () => {
+      mockSvc.findOne.mockResolvedValue({ id: 'p1', tenantId: 'de-outra-franquia' });
+      const result = await controller.findOne('p1', null as any, 'MASTER_ADMIN');
+      expect(mockSvc.findOne).toHaveBeenCalledWith('p1', undefined);
+      expect(result).toEqual({ success: true, data: { id: 'p1', tenantId: 'de-outra-franquia' } });
+    });
   });
 
   describe('create — escopo multi-tenant', () => {
@@ -89,32 +104,48 @@ describe('MarketplaceController', () => {
     });
   });
 
-  it('update repassa id/tenantId/userId/dto', async () => {
+  it('update repassa id/tenantId/userId/dto (franquia escopada)', async () => {
     const dto = { nome: 'Renomeado' } as any;
     mockSvc.update.mockResolvedValue({ id: 'p1', ...dto });
-    const result = await controller.update('p1', 't1', 'u1', dto);
+    const result = await controller.update('p1', 't1', 'TENANT_ADMIN', 'u1', dto);
     expect(mockSvc.update).toHaveBeenCalledWith('p1', 't1', 'u1', dto);
     expect(result).toEqual({ success: true, message: 'Parceiro atualizado', data: { id: 'p1', ...dto } });
   });
 
+  // Fechamento pra produção (2026-09-22) — mesmo achado do findOne: Matriz
+  // editando o parceiro de uma franquia específica não pode ter o tenantId
+  // do próprio JWT (null) usado como filtro.
+  it('update da Matriz nunca filtra por tenantId (undefined, nunca null)', async () => {
+    const dto = { nome: 'Renomeado' } as any;
+    mockSvc.update.mockResolvedValue({ id: 'p1', ...dto });
+    await controller.update('p1', null as any, 'MASTER_ADMIN', 'u1', dto);
+    expect(mockSvc.update).toHaveBeenCalledWith('p1', undefined, 'u1', dto);
+  });
+
   it('activate ativa o parceiro no escopo do tenant', async () => {
     mockSvc.activate.mockResolvedValue({ id: 'p1', status: PartnerStatus.ATIVO });
-    const result = await controller.activate('p1', 't1', 'u1');
+    const result = await controller.activate('p1', 't1', 'TENANT_ADMIN', 'u1');
     expect(mockSvc.activate).toHaveBeenCalledWith('p1', 't1', 'u1');
     expect(result).toEqual({ success: true, message: 'Parceiro ativado', data: { id: 'p1', status: PartnerStatus.ATIVO } });
   });
 
   it('suspend suspende o parceiro no escopo do tenant', async () => {
     mockSvc.suspend.mockResolvedValue({ id: 'p1', status: PartnerStatus.SUSPENSO });
-    const result = await controller.suspend('p1', 't1', 'u1');
+    const result = await controller.suspend('p1', 't1', 'TENANT_ADMIN', 'u1');
     expect(mockSvc.suspend).toHaveBeenCalledWith('p1', 't1', 'u1');
     expect(result).toEqual({ success: true, message: 'Parceiro suspenso', data: { id: 'p1', status: PartnerStatus.SUSPENSO } });
   });
 
   it('remove faz soft delete sem retornar corpo (204)', async () => {
     mockSvc.remove.mockResolvedValue(undefined);
-    const result = await controller.remove('p1', 't1', 'u1');
+    const result = await controller.remove('p1', 't1', 'TENANT_ADMIN', 'u1');
     expect(mockSvc.remove).toHaveBeenCalledWith('p1', 't1', 'u1');
     expect(result).toBeUndefined();
+  });
+
+  it('remove da Matriz nunca filtra por tenantId (undefined, nunca null)', async () => {
+    mockSvc.remove.mockResolvedValue(undefined);
+    await controller.remove('p1', null as any, 'SUPER_ADMIN', 'u1');
+    expect(mockSvc.remove).toHaveBeenCalledWith('p1', undefined, 'u1');
   });
 });

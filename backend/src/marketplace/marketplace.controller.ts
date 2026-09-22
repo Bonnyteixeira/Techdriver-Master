@@ -28,6 +28,21 @@ const MARKETPLACE_READ_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT
 export class MarketplaceController {
   constructor(private readonly marketplaceService: MarketplaceService) {}
 
+  // Fechamento pra produção (2026-09-22) — achado real (bug de
+  // disponibilidade): findOne/update/activate/suspend/remove usavam
+  // @CurrentUser('tenantId') direto. Pra MASTER_ADMIN/SUPER_ADMIN o JWT
+  // carrega tenantId: null (jwt.strategy.ts) — `where: { id, tenantId: null
+  // }` do TypeORM nunca casa com um parceiro real (que sempre tem tenantId
+  // definido), então a Matriz nunca conseguia gerenciar o parceiro de uma
+  // franquia específica por :id, embora create() já aceitasse dto.tenantId
+  // pra Matriz agir em nome de uma franquia. `undefined` (em vez de `null`)
+  // faz o TypeORM omitir o filtro de tenant inteiramente — Matriz enxerga
+  // qualquer parceiro pelo id; papel de franquia continua travado no
+  // próprio tenant, igual antes.
+  private scopeFor(role: string, tenantId: string): string | undefined {
+    return MASTER_ROLES.includes(role as Role) ? undefined : tenantId;
+  }
+
   @Get()
   @Roles(...MARKETPLACE_READ_ROLES)
   @ApiOperation({ summary: 'Listar parceiros do marketplace — doc/17 §Fase 7' })
@@ -63,8 +78,9 @@ export class MarketplaceController {
   async findOne(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('role') role: string,
   ) {
-    const data = await this.marketplaceService.findOne(id, tenantId);
+    const data = await this.marketplaceService.findOne(id, this.scopeFor(role, tenantId));
     return { success: true, data };
   }
 
@@ -90,10 +106,11 @@ export class MarketplaceController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('role')     role:     string,
     @CurrentUser('sub')      userId:   string,
     @Body() dto: UpdatePartnerDto,
   ) {
-    const data = await this.marketplaceService.update(id, tenantId, userId, dto);
+    const data = await this.marketplaceService.update(id, this.scopeFor(role, tenantId), userId, dto);
     return { success: true, message: 'Parceiro atualizado', data };
   }
 
@@ -104,9 +121,10 @@ export class MarketplaceController {
   async activate(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('role')     role:     string,
     @CurrentUser('sub')      userId:   string,
   ) {
-    const data = await this.marketplaceService.activate(id, tenantId, userId);
+    const data = await this.marketplaceService.activate(id, this.scopeFor(role, tenantId), userId);
     return { success: true, message: 'Parceiro ativado', data };
   }
 
@@ -117,9 +135,10 @@ export class MarketplaceController {
   async suspend(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('role')     role:     string,
     @CurrentUser('sub')      userId:   string,
   ) {
-    const data = await this.marketplaceService.suspend(id, tenantId, userId);
+    const data = await this.marketplaceService.suspend(id, this.scopeFor(role, tenantId), userId);
     return { success: true, message: 'Parceiro suspenso', data };
   }
 
@@ -130,8 +149,9 @@ export class MarketplaceController {
   async remove(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('tenantId') tenantId: string,
+    @CurrentUser('role')     role:     string,
     @CurrentUser('sub')      userId:   string,
   ) {
-    await this.marketplaceService.remove(id, tenantId, userId);
+    await this.marketplaceService.remove(id, this.scopeFor(role, tenantId), userId);
   }
 }

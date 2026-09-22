@@ -43,7 +43,12 @@ export class MarketplaceService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findOne(id: string, tenantId: string): Promise<MarketplacePartner> {
+  // Fechamento pra produção (2026-09-22) — tenantId agora aceita `undefined`
+  // (Matriz, sem escopo de tenant) além de uma string real (franquia,
+  // travada no próprio tenant). `undefined` faz o TypeORM omitir o filtro
+  // de tenant da query — nunca passar `null` aqui, que geraria
+  // `tenant_id IS NULL` e nunca casaria com um parceiro real.
+  async findOne(id: string, tenantId: string | undefined): Promise<MarketplacePartner> {
     const partner = await this.partnerRepo.findOne({ where: { id, tenantId } });
     if (!partner) throw new NotFoundException('Parceiro não encontrado');
     return partner;
@@ -71,8 +76,8 @@ export class MarketplaceService {
     return partner;
   }
 
-  async update(id: string, tenantId: string, userId: string, dto: UpdatePartnerDto): Promise<MarketplacePartner> {
-    await this.findOne(id, tenantId);
+  async update(id: string, tenantId: string | undefined, userId: string, dto: UpdatePartnerDto): Promise<MarketplacePartner> {
+    const atual = await this.findOne(id, tenantId);
     const patch = { ...dto };
     if (typeof patch.cnpj === 'string' && patch.cnpj) patch.cnpj = patch.cnpj.replace(/\D/g, '') || patch.cnpj;
     try {
@@ -82,8 +87,10 @@ export class MarketplaceService {
       throw e;
     }
 
+    // tenantId real do recurso (nunca undefined) — mais preciso pra auditoria
+    // que o escopo do chamador, que é undefined quando é a Matriz agindo.
     void this.auditLogsService.log({
-      tenantId,
+      tenantId: atual.tenantId,
       userId,
       action: 'MARKETPLACE_PARTNER_UPDATED',
       resource: 'marketplace_partners',
@@ -93,19 +100,19 @@ export class MarketplaceService {
     return this.findOne(id, tenantId);
   }
 
-  async activate(id: string, tenantId: string, userId: string): Promise<MarketplacePartner> {
+  async activate(id: string, tenantId: string | undefined, userId: string): Promise<MarketplacePartner> {
     return this.update(id, tenantId, userId, { status: PartnerStatus.ATIVO });
   }
 
-  async suspend(id: string, tenantId: string, userId: string): Promise<MarketplacePartner> {
+  async suspend(id: string, tenantId: string | undefined, userId: string): Promise<MarketplacePartner> {
     return this.update(id, tenantId, userId, { status: PartnerStatus.SUSPENSO });
   }
 
-  async remove(id: string, tenantId: string, userId: string): Promise<void> {
-    await this.findOne(id, tenantId);
+  async remove(id: string, tenantId: string | undefined, userId: string): Promise<void> {
+    const atual = await this.findOne(id, tenantId);
 
     void this.auditLogsService.log({
-      tenantId,
+      tenantId: atual.tenantId,
       userId,
       action: 'MARKETPLACE_PARTNER_REMOVED',
       resource: 'marketplace_partners',
