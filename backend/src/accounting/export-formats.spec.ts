@@ -43,4 +43,27 @@ describe('export-formats (Gate 7.3 R-2)', () => {
     expect(csv.split('\n')[0]).toBe('conta;valor;grupo');
     expect(csv).toContain('"(-) Impostos ""5%"""');
   });
+
+  it('CSV neutraliza CSV/Formula Injection (Fechamento pra produção 2026-09-22)', () => {
+    const maliciosas = [
+      { conta: '=cmd|\'/c calc\'!A1', valor: 1, grupo: 'X' },
+      { conta: '+HYPERLINK("http://evil")', valor: 1, grupo: 'X' },
+      { conta: '-1+1', valor: 1, grupo: 'X' },
+      { conta: '@SUM(A1)', valor: 1, grupo: 'X' },
+    ];
+    const csv = renderExport('CSV', maliciosas, 't').buffer.toString('utf8');
+    expect(csv).toContain("\"'=cmd|'/c calc'!A1\"");
+    expect(csv).toContain('"\'+HYPERLINK(""http://evil"")"');
+    expect(csv).toContain('"\'-1+1"');
+    expect(csv).toContain('"\'@SUM(A1)"');
+    // valor numérico legítimo nunca é mexido, mesmo que comece com "-"
+    expect(renderExport('CSV', [{ v: -617.28 }], 't').buffer.toString('utf8')).toContain('"-617.28"');
+  });
+
+  it('XLSX neutraliza CSV/Formula Injection além do escape de XML', () => {
+    const x = toXlsx([{ conta: '=cmd|\'/c calc\'!A1', valor: 1 }], 't');
+    expect(x).toContain("<Data ss:Type=\"String\">'=cmd|'/c calc'!A1</Data>");
+    // número legítimo continua Type="Number" intocado
+    expect(x).toContain('<Data ss:Type="Number">1</Data>');
+  });
 });

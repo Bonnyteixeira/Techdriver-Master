@@ -8,12 +8,31 @@
 
 type Row = Record<string, unknown>;
 
+const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+
+// Fechamento pra produção (2026-09-22) — achado real: nem o branch CSV nem
+// o XLSX (SpreadsheetML) neutralizavam CSV/Formula Injection. Excel/
+// LibreOffice/Google Sheets tratam uma célula de texto começando com
+// =/+/-/@ (ou tab/CR) como fórmula ativa ao abrir — vale tanto pra CSV puro
+// quanto pra uma célula `<Data ss:Type="String">` do SpreadsheetML (o
+// escape de `<`/`>`/`&` do xmlEsc protege contra quebra de XML, não contra
+// esse vetor, que é uma camada de sanitização diferente). Mesmo padrão já
+// usado em central-atendimento.service.ts (backend) e csv-export.util.ts
+// (frontend) — prefixa com aspas simples (padrão OWASP) só quando o
+// primeiro caractere é um gatilho. Números de verdade (isNum) nunca passam
+// por isto: um "-617,28" legítimo (valor negativo de DRE) não pode virar
+// "'-617.28" — só o TEXTO livre (nome de conta, observação) é o vetor real.
+const FORMULA_TRIGGERS = new Set(['=', '+', '-', '@', '\t', '\r']);
+const neutralizarFormula = (v: unknown): string => {
+  if (isNum(v)) return String(v);
+  const raw = String(v ?? '');
+  return FORMULA_TRIGGERS.has(raw[0]) ? `'${raw}` : raw;
+};
+
 const xmlEsc = (v: unknown) =>
-  String(v ?? '')
+  neutralizarFormula(v)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/\r?\n/g, ' ');
-
-const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 
 /** SpreadsheetML 2003 — planilha real, aberta pelo Excel. */
 export function toXlsx(rows: Row[], titulo = 'Exportação'): string {
@@ -102,7 +121,7 @@ export function renderExport(formato: string, rows: Row[], titulo: string): { mi
   if (f === 'PDF') return { mime: 'application/pdf', ext: 'pdf', buffer: toPdf(rows, titulo) };
   // CSV (default)
   const cols = rows.length ? Object.keys(rows[0]) : [];
-  const escC = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const escC = (v: unknown) => `"${neutralizarFormula(v).replace(/"/g, '""')}"`;
   const csv = [cols.join(';'), ...rows.map((r) => cols.map((c) => escC(r[c])).join(';'))].join('\n');
   return { mime: 'text/csv', ext: 'csv', buffer: Buffer.from(csv, 'utf8') };
 }

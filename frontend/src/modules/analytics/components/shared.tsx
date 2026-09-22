@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import GlobalHelp from "../../../components/help/GlobalHelp";
 import { CardGlow } from "../../../components/ui/card-glow";
-export { exportarCsv } from "../../../utils/csv-export.util";
+export { exportarCsv, exportarExcel } from "../../../utils/csv-export.util";
 
 const ACCENT_PADRAO = "#0055FF";
 
@@ -138,34 +138,10 @@ export const SomenteMatrizAviso: React.FC<{ recurso: string }> = ({ recurso }) =
 
 /* ─── Exportações (CSV / Excel / PDF) — mesmo padrão do módulo Financeiro ── */
 
-function baixarBlob(blob: Blob, nomeArquivo: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = nomeArquivo;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-// exportarCsv agora vem de utils/csv-export.util.ts (Gate Enterprise Gold
-// Definitivo — correção da causa raiz, era duplicada em 15 módulos).
-
-// Gate 10 (G10-06) — escapa HTML na exportação "Excel" (que é uma tabela HTML):
-// sem isso, uma célula com `<script>`/`</td>` corrompe o arquivo e vira XSS se
-// aberto no navegador.
-function escaparHtml(cell: string | number): string {
-  return String(cell ?? "").replace(/[&<>"']/g, (c) => (
-    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string
-  ));
-}
-
-/** Exporta uma tabela HTML reconhecida nativamente pelo Excel (sem depender de bibliotecas com CVEs abertas, como o pacote npm "xlsx"). */
-export function exportarExcel(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const th = header.map((h) => `<th>${escaparHtml(h)}</th>`).join("");
-  const tr = rows.map((row) => `<tr>${row.map((cell) => `<td>${escaparHtml(cell)}</td>`).join("")}</tr>`).join("");
-  const html = `<html><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></body></html>`;
-  baixarBlob(new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8;" }), `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.xls`);
-}
+// exportarCsv/exportarExcel agora vêm de utils/csv-export.util.ts (Gate
+// Enterprise Gold Definitivo + Fechamento pra Produção 2026-09-22 — esta
+// cópia local escapava HTML mas nunca neutralizava CSV/Formula Injection;
+// correção real é uma função raiz única que faz as duas coisas).
 
 export async function exportarPdf(nomeArquivo: string, titulo: string, header: string[], rows: (string | number)[][]): Promise<void> {
   const { jsPDF } = await import("jspdf");

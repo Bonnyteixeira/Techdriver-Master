@@ -3,8 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { ArrowLeft, Wallet } from "lucide-react";
 import GlobalHelp from "../../../components/help/GlobalHelp";
 import { CardGlow } from "../../../components/ui/card-glow";
-import { neutralizarFormula } from "../../../utils/csv-export.util";
-export { exportarCsv } from "../../../utils/csv-export.util";
+export { exportarCsv, exportarExcel } from "../../../utils/csv-export.util";
 
 const ACCENT = "#3C82FF";
 
@@ -195,27 +194,11 @@ export const BILLING_TYPE_LABEL: Record<string, string> = {
 
 /* ─── Exportações (CSV / Excel / PDF) ───────────────────────────────────── */
 
-function baixarBlob(blob: Blob, nomeArquivo: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = nomeArquivo;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-// exportarCsv/neutralizarFormula agora vêm de utils/csv-export.util.ts (Gate
-// Enterprise Gold Definitivo — a mesma função estava duplicada em 15 módulos;
-// correção real é uma função raiz única). neutralizarFormula continua
-// reaproveitada aqui embaixo por exportarExcel.
-
-/** Exporta uma tabela HTML reconhecida nativamente pelo Excel (sem depender de bibliotecas com CVEs abertas, como o pacote npm "xlsx"). */
-export function exportarExcel(nomeArquivo: string, header: string[], rows: (string | number)[][]): void {
-  const th = header.map((h) => `<th>${h}</th>`).join("");
-  const tr = rows.map((row) => `<tr>${row.map((cell) => `<td>${neutralizarFormula(String(cell))}</td>`).join("")}</tr>`).join("");
-  const html = `<html><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></body></html>`;
-  baixarBlob(new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8;" }), `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.xls`);
-}
+// exportarCsv/exportarExcel agora vêm de utils/csv-export.util.ts (Gate
+// Enterprise Gold Definitivo + Fechamento pra Produção 2026-09-22 — a mesma
+// função estava duplicada em vários módulos, e a cópia local de
+// exportarExcel neutralizava fórmula mas nunca escapava HTML; correção real
+// é uma função raiz única que faz as duas coisas).
 
 export async function exportarPdf(nomeArquivo: string, titulo: string, header: string[], rows: (string | number)[][]): Promise<void> {
   const { jsPDF } = await import("jspdf");
