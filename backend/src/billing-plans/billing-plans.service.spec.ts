@@ -270,9 +270,26 @@ describe('BillingPlansService — calculateCommission (RN-QA-004)', () => {
 
     it('createSubscription permite quando o tenant bate', async () => {
       mockMotoristaRepo.findOne.mockResolvedValue({ id: 'd1', tenantId: 'tenant-A' });
+      mockPlanRepo.findOne.mockResolvedValue({ id: 'plan1', tenantId: 'tenant-A' });
       mockSubRepo.create.mockReturnValue({ id: 'sub1' });
       mockSubRepo.save.mockResolvedValue({ id: 'sub1' });
       await expect(service.createSubscription('d1', 'plan1', tenantAdmin)).resolves.toBeDefined();
+    });
+
+    // Certificação de produção (achado real — RN-MON-007): plano de OUTRO
+    // tenant nunca pode ser assinado por um motorista, mesmo quando quem chama
+    // tem autoridade sobre o motorista (mesmo tenant do requester).
+    it('createSubscription nega quando o planId pertence a outro tenant', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'd1', tenantId: 'tenant-A' });
+      mockPlanRepo.findOne.mockResolvedValue({ id: 'plan-estrangeiro', tenantId: 'tenant-B' });
+      await expect(service.createSubscription('d1', 'plan-estrangeiro', tenantAdmin)).rejects.toThrow(ForbiddenException);
+      expect(mockSubRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('createSubscription nega quando o planId não existe', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'd1', tenantId: 'tenant-A' });
+      mockPlanRepo.findOne.mockResolvedValue(null);
+      await expect(service.createSubscription('d1', 'plan-inexistente', tenantAdmin)).rejects.toThrow('Plano de cobrança não encontrado');
     });
 
     it('registrarDiaria nega registro para motorista de outro tenant', async () => {

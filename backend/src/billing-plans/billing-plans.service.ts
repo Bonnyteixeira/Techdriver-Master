@@ -272,6 +272,20 @@ export class BillingPlansService {
     const motorista = await this.motoristaRepo.findOne({ where: { id: driverId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
     assertTenantAccess(motorista.tenantId, requester);
+    // Certificação de produção (achado real — RN-MON-007 isolamento total entre
+    // tenants): nada validava que `planId` pertencesse ao MESMO tenant do
+    // motorista — `DriverBillingPlan.tenantId` é sempre obrigatório (não existe
+    // plano "de rede"), então um planId de outro tenant é sempre inválido. Sem
+    // esta checagem, um TENANT_ADMIN/MANAGER (@Roles em POST
+    // /billing-plans/subscriptions) conseguia, pra um motorista do próprio
+    // tenant, assinar um plano de OUTRA franquia — findSubscriptionsByTenant()
+    // então vazava nome/valor/tipo do plano estrangeiro em texto puro pra quem
+    // listasse as assinaturas do próprio tenant.
+    const plan = await this.planRepo.findOne({ where: { id: planId } });
+    if (!plan) throw new NotFoundException('Plano de cobrança não encontrado');
+    if (plan.tenantId !== motorista.tenantId) {
+      throw new ForbiddenException('Plano de cobrança não pertence ao mesmo tenant do motorista');
+    }
     const sub = this.subscriptionRepo.create({
       driverId,
       planId,

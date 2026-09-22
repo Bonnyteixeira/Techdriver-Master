@@ -111,11 +111,27 @@ export class OperationalDashboardService {
        GROUP BY d ORDER BY d`,
       [scoped],
     );
+    // Certificação de produção (achado CRÍTICO real — vazamento cross-tenant):
+    // o filtro de tenant estava na condição do segundo LEFT JOIN (`mot`), não
+    // filtrando as linhas de `sub` em si — um LEFT JOIN cuja condição não bate
+    // só zera as colunas de `mot`, nunca remove a linha de `sub` já casada pelo
+    // primeiro JOIN. Resultado: COUNT(sub.id) contava assinaturas de TODA A
+    // REDE, mesmo quando `scoped` restringia a uma franquia — um TENANT_ADMIN/
+    // MANAGER/FRANCHISEE (GESTAO_ROLES) via GET /operational-dashboard/series
+    // via a contagem de assinaturas de outras operações. Corrigido filtrando
+    // `driver_subscriptions` por tenant ANTES do LEFT JOIN com a série de dias
+    // (subquery com INNER JOIN em motoristas), mesmo padrão já usado em
+    // indicadores()/gerarRelatorio() (filtro sempre na fonte, nunca depois de
+    // um LEFT JOIN opcional).
     const assinaturasPorPeriodo = await manager.query(
       `SELECT d::date AS data, COUNT(sub.id) AS quantidade
        FROM generate_series(CURRENT_DATE - INTERVAL '29 days', CURRENT_DATE, INTERVAL '1 day') d
-       LEFT JOIN driver_subscriptions sub ON sub.started_at::date = d::date
-       LEFT JOIN motoristas mot ON mot.id = sub.driver_id AND ($1::uuid IS NULL OR mot.tenant_id = $1)
+       LEFT JOIN (
+         SELECT s.id, s.started_at
+         FROM driver_subscriptions s
+         INNER JOIN motoristas m ON m.id = s.driver_id
+         WHERE ($1::uuid IS NULL OR m.tenant_id = $1)
+       ) sub ON sub.started_at::date = d::date
        GROUP BY d ORDER BY d`,
       [scoped],
     );
