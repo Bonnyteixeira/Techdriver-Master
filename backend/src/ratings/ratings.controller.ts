@@ -63,8 +63,15 @@ export class RatingsController {
   @ApiOperation({ summary: 'Média de avaliações por usuário' })
   @ApiQuery({ name: 'userId', required: true })
   @ApiQuery({ name: 'target', required: true, enum: RatingTarget })
-  async getAverage(@Query('userId') userId: string, @Query('target') target: RatingTarget) {
-    const average = await this.ratingsService.getAverageForUser(userId, target);
+  async getAverage(
+    @CurrentUser() user: RatingRequester & { role: Role },
+    @Query('userId') userId: string,
+    @Query('target') target: RatingTarget,
+  ) {
+    // Achado de auditoria: sem passar `user`, um TENANT_ADMIN/MANAGER/
+    // FRANCHISEE de qualquer franquia lia a média de QUALQUER userId,
+    // inclusive de outro tenant — ver comentário em RatingsService.getAverageForUser.
+    const average = await this.ratingsService.getAverageForUser(userId, target, user);
     return { success: true, data: { userId, target, average } };
   }
 }

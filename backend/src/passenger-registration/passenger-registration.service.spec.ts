@@ -165,4 +165,28 @@ describe('PassengerRegistrationService', () => {
 
     expect(repos.pixKey.save).not.toHaveBeenCalled();
   });
+
+  // Achado de auditoria (paridade com M-15 de DriverRegistrationService):
+  // sem o filtro `status: ATIVO`, um tenantId de payload manipulado apontava
+  // pra uma operação PENDENTE/SUSPENSA/BLOQUEADA/ENCERRADA e o autocadastro
+  // completava assim mesmo — nunca deveria, essas operações nunca aparecem
+  // na tela pública de Localização (GET /public/franchise-locations só lista
+  // ATIVO).
+  it('rejeita autocadastro quando o tenant existe mas não está ATIVO (SUSPENSO/BLOQUEADO/PENDENTE/ENCERRADO)', async () => {
+    const { manager, repos } = buildManagerMock();
+    repos.tenant.findOne.mockResolvedValue(null); // TypeORM: where com status que não bate não acha a linha
+    mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+    await expect(service.register(baseDto())).rejects.toThrow('Operação inválida ou indisponível para autocadastro');
+    expect(repos.passageiro.save).not.toHaveBeenCalled();
+  });
+
+  it('consulta o tenant filtrando por status ATIVO (nunca aceita qualquer status)', async () => {
+    const { manager, repos } = buildManagerMock();
+    mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+    await service.register(baseDto());
+
+    expect(repos.tenant.findOne).toHaveBeenCalledWith({ where: { id: 'tenant-A', status: TenantStatus.ATIVO } });
+  });
 });

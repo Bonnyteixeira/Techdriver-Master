@@ -6,7 +6,7 @@ import { Role } from '../roles/roles.enum';
 import { Passageiro, PassageiroStatus } from '../passageiros/entities/passageiro.entity';
 import { PassengerEmergencyContact } from '../security/entities/passenger-emergency-contact.entity';
 import { PassengerPixKey } from '../security/entities/passenger-pix-key.entity';
-import { Tenant } from '../tenants/entities/tenant.entity';
+import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { hashPassword } from '../common/utils/password.util';
 import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
 import { AuthService } from '../auth/auth.service';
@@ -76,8 +76,15 @@ export class PassengerRegistrationService {
       // estado do passageiro não é digitada no wizard, vem do tenant
       // (franquia) já resolvido na tela de Localização compartilhada
       // (ver public-locations.service.ts, useAppStore().tenantId no app).
-      const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId } });
-      if (!tenant) throw new NotFoundException('Operação inválida');
+      // Achado de auditoria (paridade com M-15 em DriverRegistrationService):
+      // faltava o mesmo filtro `status: ATIVO` aqui — um tenantId de payload
+      // manipulado apontava pra uma operação PENDENTE (ainda não homologada),
+      // SUSPENSA, BLOQUEADA ou ENCERRADA e o autocadastro completava assim
+      // mesmo, criando passageiros numa franquia que nunca deveria aceitar
+      // novos usuários (nunca passou pela tela pública de Localização, que só
+      // lista tenant ATIVO — ver GET /public/franchise-locations).
+      const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId, status: TenantStatus.ATIVO } });
+      if (!tenant) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
 
       const passwordHash = await hashPassword(dto.password);
       const savedUser = await userRepo.save(

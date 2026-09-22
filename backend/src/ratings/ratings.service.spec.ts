@@ -285,5 +285,29 @@ describe('RatingsService', () => {
       await service.getAverageForUser('passenger-uuid-1', RatingTarget.PASSENGER);
       expect(qbMock.andWhere).toHaveBeenCalledWith('r.target = :target', { target: RatingTarget.PASSENGER });
     });
+
+    // Achado de auditoria (Mobility Core): sem escopo de tenant, um
+    // TENANT_ADMIN/MANAGER/FRANCHISEE de uma franquia lia a média de
+    // avaliação de QUALQUER userId, inclusive de outro tenant.
+    it('escopa por tenant quando o requester é papel de franquia (não Matriz)', async () => {
+      qbMock.getRawOne.mockResolvedValue({ avg: '4.0' });
+      const franquiaAdmin = { sub: 'u1', role: Role.TENANT_ADMIN, tenantId: 'tenant-1' };
+      await service.getAverageForUser('driver-uuid-1', RatingTarget.DRIVER, franquiaAdmin);
+      expect(qbMock.andWhere).toHaveBeenCalledWith('r.tenant_id = :tenantId', { tenantId: 'tenant-1' });
+    });
+
+    it('MASTER_ADMIN/SUPER_ADMIN seguem sem escopo de tenant (bypass global já documentado)', async () => {
+      qbMock.getRawOne.mockResolvedValue({ avg: '4.0' });
+      const matriz = { sub: 'u1', role: Role.MASTER_ADMIN, tenantId: null };
+      await service.getAverageForUser('driver-uuid-1', RatingTarget.DRIVER, matriz as any);
+      expect(qbMock.andWhere).not.toHaveBeenCalledWith('r.tenant_id = :tenantId', expect.anything());
+    });
+
+    it('papel de franquia sem tenantId vinculado é fail-closed (0, nunca consulta sem escopo)', async () => {
+      const semTenant = { sub: 'u1', role: Role.TENANT_ADMIN, tenantId: undefined };
+      const avg = await service.getAverageForUser('driver-uuid-1', RatingTarget.DRIVER, semTenant as any);
+      expect(avg).toBe(0);
+      expect(qbMock.getRawOne).not.toHaveBeenCalled();
+    });
   });
 });
