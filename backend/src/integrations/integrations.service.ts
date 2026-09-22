@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { assertPublicUrl } from '../common/utils/ssrf-guard.util';
+import { Agent } from 'undici';
+import { assertPublicUrl, ResolvedAddress } from '../common/utils/ssrf-guard.util';
 
 export interface TestResult {
   valid: boolean;
@@ -17,19 +18,39 @@ export interface WhatsAppStatusResult {
   state: string;
 }
 
+// Fechamento pra produção (2026-09-22) — fecha o TOCTOU de DNS rebinding:
+// `assertPublicUrl` resolve e valida o(s) IP(s) uma vez, e este dispatcher
+// customizado do undici força a conexão TCP/TLS real a usar EXATAMENTE esse
+// IP (via `connect.lookup`), sem deixar o Node resolver o hostname de novo
+// entre a validação e a conexão. O hostname original continua sendo usado
+// pro Host header e pro SNI/certificado TLS (o `lookup` só troca o endereço
+// de rede, nunca o hostname lógico) — domínios como api.stripe.com
+// continuam validando o certificado normalmente.
+function pinnedDispatcher(addresses: ResolvedAddress[]): Agent {
+  return new Agent({
+    connect: {
+      lookup: (_hostname, _options, callback) => {
+        callback(null, addresses.map((a) => ({ address: a.address, family: a.family })));
+      },
+    },
+  });
+}
+
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
   // SSRF (pentest — certificação nacional): valida antes de qualquer fetch —
   // ver ssrf-guard.util.ts. Domínios fixos (Google/Meta) nunca resolvem pra IP
   // privado, então isso não quebra nenhum caso de uso legítimo existente; só
   // fecha a rota usada pelos providers de WhatsApp self-hosted (urlBase
   // informado pelo usuário) pra apontar o backend pra rede interna.
-  await assertPublicUrl(url);
+  const addresses = await assertPublicUrl(url);
+  const dispatcher = pinnedDispatcher(addresses);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    return await fetch(url, { ...options, signal: controller.signal, dispatcher } as RequestInit);
   } finally {
     clearTimeout(timer);
+    void dispatcher.close();
   }
 }
 

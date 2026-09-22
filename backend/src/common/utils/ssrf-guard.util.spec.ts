@@ -28,7 +28,16 @@ describe('assertPublicUrl (achado real — SSRF em testWhatsApp/urlBase)', () =>
     await expect(assertPublicUrl('http://[fd00::1]')).rejects.toThrow();
   });
 
-  it('aceita um IP público direto', async () => {
-    await expect(assertPublicUrl('http://8.8.8.8')).resolves.toBeUndefined();
+  it('aceita um IP público direto e devolve o(s) endereço(s) resolvidos', async () => {
+    await expect(assertPublicUrl('http://8.8.8.8')).resolves.toEqual([{ address: '8.8.8.8', family: 4 }]);
+  });
+
+  // Fechamento pra produção (2026-09-22) — a função agora devolve o IP
+  // validado pra o chamador reutilizar na conexão real (fecha o TOCTOU de
+  // DNS rebinding entre a validação e o fetch).
+  it('devolve o endereço IPv6 público com a família correta', async () => {
+    await expect(assertPublicUrl('http://[2001:4860:4860::8888]')).resolves.toEqual([
+      { address: '2001:4860:4860::8888', family: 6 },
+    ]);
   });
 });

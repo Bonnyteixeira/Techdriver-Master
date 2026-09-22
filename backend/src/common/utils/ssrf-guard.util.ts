@@ -35,7 +35,21 @@ function isBlockedIp(ip: string): boolean {
   return true; // não reconhecido como IP válido — mais seguro recusar
 }
 
-export async function assertPublicUrl(rawUrl: string): Promise<void> {
+// Fechamento pra produção (2026-09-22) — achado real (TOCTOU/DNS rebinding):
+// esta função só validava o hostname e deixava o `fetch` seguinte resolver
+// DNS de novo. Um domínio malicioso com TTL baixo (controlado pelo próprio
+// atacante, já que quem chama isto é sempre MASTER_ADMIN/SUPER_ADMIN
+// configurando uma integração) pode responder IP público na validação e IP
+// interno/reservado no fetch real, milissegundos depois — janela clássica
+// de DNS rebinding. Agora retorna o(s) IP(s) já validados; o chamador deve
+// fixar a conexão real neles (ver PinnedFetchOptions/fetchPinned), nunca
+// deixar o cliente HTTP resolver o hostname de novo.
+export interface ResolvedAddress {
+  address: string;
+  family: 4 | 6;
+}
+
+export async function assertPublicUrl(rawUrl: string): Promise<ResolvedAddress[]> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -48,18 +62,21 @@ export async function assertPublicUrl(rawUrl: string): Promise<void> {
   const hostname = parsed.hostname;
   if (hostname === 'localhost') throw new Error('Endereço não permitido (rede interna).');
 
-  let addresses: string[];
-  if (isIPv4(hostname) || isIPv6(hostname)) {
-    addresses = [hostname];
+  let addresses: ResolvedAddress[];
+  if (isIPv4(hostname)) {
+    addresses = [{ address: hostname, family: 4 }];
+  } else if (isIPv6(hostname)) {
+    addresses = [{ address: hostname, family: 6 }];
   } else {
     try {
       const results = await lookup(hostname, { all: true });
-      addresses = results.map((r) => r.address);
+      addresses = results.map((r) => ({ address: r.address, family: r.family as 4 | 6 }));
     } catch {
       throw new Error('Não foi possível resolver o endereço informado.');
     }
   }
-  if (addresses.length === 0 || addresses.some(isBlockedIp)) {
+  if (addresses.length === 0 || addresses.some((a) => isBlockedIp(a.address))) {
     throw new Error('Endereço não permitido (rede interna/reservada).');
   }
+  return addresses;
 }
