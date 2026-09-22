@@ -14,12 +14,29 @@ function parseDataUrl(dataUrl: string): Buffer {
   return Buffer.from(payload, 'base64');
 }
 
+// AUDITORIA ENTERPRISE — Analytics/AI/Comunicação (achado real): `fileName`
+// chega direto do cliente (nome do anexo do chat/documento) sem nenhuma
+// sanitização antes de virar parte da KEY do objeto S3
+// (`${folder}/${uuid}.${extensaoDe(...)}`). Um `fileName` como
+// "x.png/../../outro-tenant/segredo" fazia `.split('.').pop()` devolver
+// `png/../../outro-tenant/segredo` inteiro — a key final carregava `/` e
+// `..` como texto. Isso nunca afeta o AWS S3 real (namespace plano, `..` é
+// só um caractere na key), mas MinIO (o backend local/self-hosted mais comum
+// pra STORAGE_PROVIDER=s3 em dev/on-prem) grava objetos usando a key como
+// caminho real no disco por baixo do S3 gateway — um `..` na extensão vira
+// vetor de path traversal/write fora do bucket dependendo da versão/config
+// do MinIO. Corrigido restringindo a extensão a `[a-z0-9]`, no máximo 10
+// caracteres — qualquer coisa fora disso (incluindo `/`, `..`, espaço, nulo)
+// cai no fallback seguro pelo mimeType, que nunca contém esses caracteres.
+const EXTENSAO_SEGURA_RE = /^[a-z0-9]{1,10}$/;
+
 function extensaoDe(fileName: string, mimeType: string): string {
-  const doNome = fileName.includes('.') ? fileName.split('.').pop() : undefined;
-  if (doNome) return doNome.toLowerCase();
+  const doNome = fileName.includes('.') ? fileName.split('.').pop()?.toLowerCase() : undefined;
+  if (doNome && EXTENSAO_SEGURA_RE.test(doNome)) return doNome;
   // mimeType.split('/') nunca devolve array vazio (mesmo em '' → ['']), então
   // .pop() aqui nunca é undefined na prática — sem fallback morto tipo "bin".
-  return mimeType.split('/').pop()!.toLowerCase();
+  const doMime = mimeType.split('/').pop()!.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
+  return doMime || 'bin';
 }
 
 @Injectable()
