@@ -51,6 +51,18 @@ const emptyBanking: BankingData = { bank: '', agency: '', account: '', accountTy
 // persist + AsyncStorage + partialize + hasHydrated). `password`/`confirmPassword`
 // ficam de fora do partialize de propósito — nunca gravamos senha em texto no
 // AsyncStorage; quem retomar o cadastro precisa redigitar a partir da Etapa 07.
+//
+// Achado real de auditoria de segurança (2026-09): pelo mesmo motivo,
+// `banking` (conta bancária + valor da chave PIX, Etapa 06) e o CPF dentro de
+// `personal` (Etapa 01) também não podem ir para o AsyncStorage em texto
+// puro — é armazenamento não criptografado no aparelho (ao contrário do
+// SecureStore usado pro token de sessão, ver core/storage/secureStore.ts) e,
+// pra CPF+dados bancários, exposto a qualquer extração de backup/root, é
+// dado sensível demais pra ficar em disco sem cifra. Mesmo tratamento:
+// stripBankingAndCpf() abaixo remove os dois do que é persistido (o resto do
+// rascunho continua salvo normalmente); quem fechar o app com esses campos
+// já preenchidos precisa redigitá-los ao retomar — o `banking`/`personal.cpf`
+// em memória durante a sessão atual não é afetado, só o snapshot em disco.
 export const useDriverRegistrationStore = create<DriverRegistrationState>()(
   persist(
     (set) => ({
@@ -104,9 +116,10 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       name: '@techdriver:driver-registration',
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
-        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: s.personal, address: s.address, vehicle: s.vehicle,
-        documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, banking: s.banking, contractId: s.contractId,
+        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: { ...s.personal, cpf: '' }, address: s.address, vehicle: s.vehicle,
+        documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, contractId: s.contractId,
         contractAccepted: s.contractAccepted, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
+        // banking fica de fora de propósito — ver comentário acima do store.
       }),
       onRehydrateStorage: () => (state) => state?.setHasHydrated(true),
     },
