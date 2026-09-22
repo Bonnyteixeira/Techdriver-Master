@@ -125,7 +125,19 @@ export class PaymentsService {
       }
       // driverId nunca é o do corpo — sempre o já atribuído na Corrida (ou
       // nenhum, se ainda não foi aceita por um motorista).
-      dto = { ...dto, driverId: corrida.motoristaId ?? undefined, tenantId };
+      //
+      // Fechamento pra produção (2026-09-22) — achado real: `dto.amount`
+      // nunca era cross-validado contra `corrida.valorTotal`, mesmo com
+      // rideId/passengerId/driverId já travados na corrida real. Uma
+      // franquia processando um pagamento manual (TENANT_ADMIN/MANAGER)
+      // para uma corrida já finalizada (valorTotal definido) conseguia
+      // declarar qualquer `amount` — inclusive menor que o valor real —
+      // reduzindo a comissão da plataforma calculada em cima dele
+      // (`calculateCommission` usa `dto.amount`, não `corrida.valorTotal`).
+      // Mesmo padrão do driverId: quando a corrida já tem um valor real
+      // fechado, ele sempre prevalece sobre o corpo da requisição.
+      const amount = corrida.valorTotal != null ? Number(corrida.valorTotal) : dto.amount;
+      dto = { ...dto, driverId: corrida.motoristaId ?? undefined, tenantId, amount };
     }
 
     const existing = await this.repo.findOne({ where: { rideId: dto.rideId } });

@@ -268,6 +268,39 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       expect(captured.driverId).toBe('driver-REAL');
     });
 
+    it('amount do corpo é ignorado quando a Corrida já tem valorTotal — usa o valor real (Fechamento pra produção 2026-09-22)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', passageiroId: 'pass-1', motoristaId: 'driver-REAL', valorTotal: 42.5 });
+      mockRepo.findOne.mockResolvedValueOnce(null);
+      mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 8.5, valorMotorista: 34 });
+      const captured: any = {};
+      mockRepo.create.mockImplementation((data: any) => { Object.assign(captured, data); return data; });
+      mockRepo.save.mockResolvedValue({ id: 'pay-new', ...captured });
+      mockRepo.findOne.mockResolvedValueOnce({ id: 'pay-new', ...captured, status: PaymentStatus.APROVADO });
+
+      // franquia declara um amount muito menor que o valorTotal real da corrida
+      await service.create(
+        { rideId: 'corrida-1', tenantId: 'tenant-A', passengerId: 'pass-1', amount: 1 } as any,
+        franqueadoA,
+      );
+
+      expect(captured.amount).toBe(42.5);
+      expect(mockBillingPlans.calculateCommission).toHaveBeenCalledWith('tenant-A', 42.5);
+    });
+
+    it('amount do corpo é aceito quando a Corrida ainda não tem valorTotal definido', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', passageiroId: 'pass-1', motoristaId: null, valorTotal: null });
+      mockRepo.findOne.mockResolvedValueOnce(null);
+      mockBillingPlans.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      const captured: any = {};
+      mockRepo.create.mockImplementation((data: any) => { Object.assign(captured, data); return data; });
+      mockRepo.save.mockResolvedValue({ id: 'pay-new', ...captured });
+      mockRepo.findOne.mockResolvedValueOnce({ id: 'pay-new', ...captured, status: PaymentStatus.APROVADO });
+
+      await service.create({ rideId: 'corrida-1', tenantId: 'tenant-A', passengerId: 'pass-1', amount: 100 } as any, franqueadoA);
+
+      expect(captured.amount).toBe(100);
+    });
+
     it('franquia sem tenantId vinculado é recusada (fail-closed)', async () => {
       await expect(
         service.create({ rideId: 'corrida-1', tenantId: 'tenant-A', passengerId: 'pass-1', amount: 100 } as any, { sub: 'x', role: Role.FRANCHISEE, tenantId: null }),

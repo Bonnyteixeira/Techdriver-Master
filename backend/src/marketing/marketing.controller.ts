@@ -9,6 +9,7 @@ import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { resolveTenantScope } from '../common/utils/tenant-scope.util';
+import { UpdateCashbackValoresDto } from './dto/update-cashback-valores.dto';
 
 interface RequestingUser { sub?: string; role: Role; tenantId?: string | null }
 
@@ -46,7 +47,7 @@ export class MarketingController {
   @Post(':tenantId/cashbacks')
   create2(@Param('tenantId') t: string, @Body() dto: any, @CurrentUser() user: RequestingUser) { return this.svc.cashbacks.create(this.resolveScope(user, t) as string, dto, user.sub).then((data) => ({ success: true, message: 'Cashback criado com sucesso', data })); }
   @Patch('cashbacks/:id/valores')
-  update2(@Param('id') id: string, @Body() dto: { valorGerado: number; valorUtilizado: number }, @CurrentUser() user: RequestingUser) { return this.svc.cashbacks.update(id, dto as any, this.resolveScope(user), user.sub, 'MARKETING_CASHBACK_VALORES').then((data) => ({ success: true, message: 'Valores atualizados', data })); }
+  update2(@Param('id') id: string, @Body() dto: UpdateCashbackValoresDto, @CurrentUser() user: RequestingUser) { return this.svc.cashbacks.update(id, dto as any, this.resolveScope(user), user.sub, 'MARKETING_CASHBACK_VALORES').then((data) => ({ success: true, message: 'Valores atualizados', data })); }
   @Patch('cashbacks/:id/ativo')
   toggle2(@Param('id') id: string, @Body('ativo') ativo: boolean, @CurrentUser() user: RequestingUser) { return this.svc.cashbacks.toggleAtivo(id, ativo, this.resolveScope(user), user.sub).then((data) => ({ success: true, message: 'Status atualizado', data })); }
   @Delete('cashbacks/:id')
