@@ -186,6 +186,17 @@ export class TenantsService {
       if (err.code === '23505' && err.constraint === 'idx_tenants_cnpj_unico') {
         throw new ConflictException('Já existe uma operação cadastrada com este CNPJ/documento.');
       }
+      // Fechamento pra produção (2026-09-22) — achado real de concorrência
+      // (Passo 2, teste 3): o pre-check de slug (linha ~168) só evita a
+      // colisão no caso não-concorrente. Duas criações simultâneas com o
+      // mesmo `name` (slug igual) passam as duas pelo pre-check antes de
+      // qualquer uma commitar, e a que perde a corrida batia na constraint
+      // de slug sem tratamento — 500 cru em vez de erro claro. Reproduzido
+      // ao vivo: 2 POST /master/tenants simultâneos com o mesmo nome, um
+      // 201, o outro "Erro interno do servidor" (UQ_2310ecc5cb8be427097154b18fc).
+      if (err.code === '23505' && err.constraint === 'UQ_2310ecc5cb8be427097154b18fc') {
+        throw new ConflictException('Já existe uma operação com este nome.');
+      }
       throw err;
     }
     if (codigoIndicacao) {

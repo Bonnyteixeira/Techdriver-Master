@@ -128,6 +128,22 @@ describe('TenantsService — P5 (multi-tenant real)', () => {
 
       await expect(service.create(dto)).rejects.toThrow(ConflictException);
     });
+
+    // Fechamento pra produção (2026-09-22) — achado real de concorrência
+    // reproduzido ao vivo (Passo 2, teste 3): 2 POST /master/tenants
+    // simultâneos com o MESMO nome (mesmo slug) passam os dois pelo
+    // pre-check de slug (que só existe pro caso não-concorrente) antes de
+    // qualquer um commitar; o que perde a corrida batia na constraint de
+    // slug sem tratamento — 500 cru em vez de ConflictException.
+    it('converte violação de slug (23505, corrida de concorrência) em ConflictException', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockQB.getOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((v: any) => v);
+      mockRepo.save.mockRejectedValue(Object.assign(new Error('duplicate'), { code: '23505', constraint: 'UQ_2310ecc5cb8be427097154b18fc' }));
+
+      await expect(service.create(dto)).rejects.toThrow(ConflictException);
+      await expect(service.create(dto)).rejects.toThrow('Já existe uma operação com este nome.');
+    });
   });
 
   describe('suspend / block — invalidação real de sessão (P5 — hardening)', () => {
