@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { createHash } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { ConfigService } from '@nestjs/config';
 import { hashPassword } from '../common/utils/password.util';
@@ -245,15 +246,31 @@ export class UsersService {
     await this.usersRepository.update(id, { lastBiometricLoginAt: new Date(), lastDeviceId: deviceId });
   }
 
+  // Auditoria de Segurança (Identity/Access/Governance, 2026-09): o token cru
+  // (randomBytes(32) — 256 bits de entropia, gerado por AuthService.forgotPassword)
+  // NUNCA é gravado no banco — só o SHA-256 dele. Mesmo padrão já usado pelo
+  // convite B2B da Contabilidade (accounting-b2b.service.ts, tokenHash via
+  // sha256). Sem isso, um vazamento/dump do Postgres (backup mal protegido,
+  // réplica de leitura mal configurada, SQL injection em outro módulo) dava a
+  // quem lesse a tabela `users` um token de reset de senha válido e PRONTO PRA
+  // USO — sem precisar quebrar hash nenhum — para qualquer conta com um reset
+  // pendente (janela de 1h), inclusive MASTER_ADMIN. A senha em si já é
+  // hasheada (Argon2id/bcrypt); o token que a substitui temporariamente não
+  // pode ficar em texto puro pelo mesmo motivo. O e-mail continua recebendo o
+  // token CRU (é ele que precisa ir na URL) — só o armazenamento muda.
+  private hashResetToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
   async storeResetToken(id: string, token: string, expiry: Date): Promise<void> {
-    await this.usersRepository.update(id, { resetPasswordToken: token, resetPasswordExpiry: expiry });
+    await this.usersRepository.update(id, { resetPasswordToken: this.hashResetToken(token), resetPasswordExpiry: expiry });
   }
 
   async findByResetToken(token: string): Promise<User | null> {
     return this.usersRepository
       .createQueryBuilder('user')
       .addSelect(['user.resetPasswordToken', 'user.resetPasswordExpiry'])
-      .where('user.reset_password_token = :token', { token })
+      .where('user.reset_password_token = :token', { token: this.hashResetToken(token) })
       .andWhere('user.deleted_at IS NULL')
       .getOne();
   }

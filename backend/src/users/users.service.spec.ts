@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { verifyPassword } from '../common/utils/password.util';
 import { UsersService } from './users.service';
@@ -317,13 +318,15 @@ describe('UsersService', () => {
   });
 
   describe('storeResetToken / clearResetToken', () => {
-    it('armazena token e expiry corretamente', async () => {
+    it('armazena o HASH (sha256) do token, nunca o valor cru — achado real: banco vazado não pode virar um reset de senha pronto pra uso', async () => {
       const expiry = new Date(Date.now() + 3_600_000);
       await service.storeResetToken('user-1', 'tok-abc', expiry);
+      const hashEsperado = createHash('sha256').update('tok-abc').digest('hex');
       expect(mockRepo.update).toHaveBeenCalledWith('user-1', {
-        resetPasswordToken: 'tok-abc',
+        resetPasswordToken: hashEsperado,
         resetPasswordExpiry: expiry,
       });
+      expect(mockRepo.update).not.toHaveBeenCalledWith('user-1', expect.objectContaining({ resetPasswordToken: 'tok-abc' }));
     });
 
     it('limpa token após uso', async () => {
@@ -410,11 +413,12 @@ describe('UsersService', () => {
   });
 
   describe('findByResetToken', () => {
-    it('busca por token de reset incluindo os campos sensíveis', async () => {
+    it('busca pelo HASH (sha256) do token cru recebido, nunca pelo valor em claro', async () => {
       mockQueryBuilder.getOne.mockResolvedValue(makeUser());
       await service.findByResetToken('token-123');
+      const hashEsperado = createHash('sha256').update('token-123').digest('hex');
       expect(mockQueryBuilder.addSelect).toHaveBeenCalledWith(['user.resetPasswordToken', 'user.resetPasswordExpiry']);
-      expect(mockQueryBuilder.where).toHaveBeenCalledWith('user.reset_password_token = :token', { token: 'token-123' });
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith('user.reset_password_token = :token', { token: hashEsperado });
     });
   });
 
@@ -459,10 +463,11 @@ describe('UsersService', () => {
       expect(mockRepo.update).toHaveBeenCalledWith('user-1', expect.objectContaining({ lastDeviceId: 'device-abc', lastBiometricLoginAt: expect.any(Date) }));
     });
 
-    it('storeResetToken grava token e expiração', async () => {
+    it('storeResetToken grava o hash do token e a expiração', async () => {
       const expiry = new Date();
       await service.storeResetToken('user-1', 'token-123', expiry);
-      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { resetPasswordToken: 'token-123', resetPasswordExpiry: expiry });
+      const hashEsperado = createHash('sha256').update('token-123').digest('hex');
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { resetPasswordToken: hashEsperado, resetPasswordExpiry: expiry });
     });
 
     it('clearResetToken limpa token e expiração', async () => {
