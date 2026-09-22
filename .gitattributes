@@ -1,0 +1,11 @@
+# Scripts executados dentro de containers Linux (Docker) precisam de LF puro.
+# Sem isto, `core.autocrlf=true` (padrão recomendado no Windows) converte o
+# shebang para "#!/bin/sh\r" no checkout, e o container falha com
+# "exec ...: no such file or directory" em loop de restart — reproduzido em
+# docker/postgres-entrypoint.sh, docker/replica-entrypoint.sh,
+# docker/td-archive-wal.sh, backend/docker-entrypoint.sh e nos scripts de
+# backup/gate abaixo.
+*.sh text eol=lf
+Dockerfile text eol=lf
+Dockerfile.* text eol=lf
+docker-entrypoint.sh text eol=lf
