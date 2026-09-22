@@ -60,6 +60,39 @@ describe('S3CompatibleProvider — MinIO/S3/R2 via protocolo S3 puro', () => {
     expect(result.key).toMatch(/\.webm$/);
   });
 
+  // Achado real (Auditoria Analytics/AI/Comunicação) — `fileName` vem do
+  // cliente sem sanitização; um valor com `/`/`..` não pode vazar pra dentro
+  // da key do objeto (path traversal em backends S3-compatíveis baseados em
+  // filesystem, como MinIO). Cai pro mimeType — nunca pro nome bruto.
+  it('upload() rejeita "extensão" com path traversal (../) e cai pro mimeType', async () => {
+    const provider = new S3CompatibleProvider(makeConfig());
+    mockSend.mockResolvedValue({});
+    const result = await provider.upload({
+      dataUrl: 'data:image/png;base64,QUJD', fileName: 'x.png/../../outro-tenant/segredo', mimeType: 'image/png', folder: 'central-comunicacao',
+    });
+    expect(result.key).not.toContain('..');
+    expect(result.key).not.toMatch(/\/central-comunicacao\/[0-9a-f-]+\.png\/\.\./);
+    expect(result.key).toMatch(/^central-comunicacao\/[0-9a-f-]+\.png$/);
+  });
+
+  it('upload() rejeita "extensão" com barra/espaço/caracteres especiais e cai pro mimeType', async () => {
+    const provider = new S3CompatibleProvider(makeConfig());
+    mockSend.mockResolvedValue({});
+    const result = await provider.upload({
+      dataUrl: 'data:image/jpeg;base64,QUJD', fileName: 'a.b c/d', mimeType: 'image/jpeg', folder: 'central-comunicacao',
+    });
+    expect(result.key).toMatch(/^central-comunicacao\/[0-9a-f-]+\.jpeg$/);
+  });
+
+  it('upload() aceita extensão simples normal (case-insensitive) do nome do arquivo', async () => {
+    const provider = new S3CompatibleProvider(makeConfig());
+    mockSend.mockResolvedValue({});
+    const result = await provider.upload({
+      dataUrl: 'data:image/png;base64,QUJD', fileName: 'foto.PNG', mimeType: 'image/png', folder: 'central-comunicacao',
+    });
+    expect(result.key).toMatch(/^central-comunicacao\/[0-9a-f-]+\.png$/);
+  });
+
   it('upload() usa STORAGE_S3_PUBLIC_URL_BASE quando configurado (CDN na frente do bucket)', async () => {
     const provider = new S3CompatibleProvider(makeConfig({ STORAGE_S3_PUBLIC_URL_BASE: 'https://cdn.techdriver.app' }));
     mockSend.mockResolvedValue({});
