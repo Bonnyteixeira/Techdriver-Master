@@ -109,5 +109,21 @@ describe('AiService — doc/14 orquestrador + RN-IA-001/002', () => {
         expect.objectContaining({ where: { tenantId: 'tenant-X' } }),
       );
     });
+
+    // Fechamento pra produção (2026-09-22) — achado real: tenantId era
+    // sempre repassado do JWT da Matriz (null), e where: { tenantId: null }
+    // nunca casava com um log real — GET /ai/logs sempre voltava vazio pro
+    // único público deste endpoint. undefined omite o filtro.
+    it('tenantId undefined (Matriz sem filtro) devolve o histórico de toda a rede', async () => {
+      const logs = [{ id: 'log-1', tenantId: 'a' }, { id: 'log-2', tenantId: 'b' }];
+      mockLogRepo.findAndCount.mockResolvedValue([logs, 2]);
+
+      const result = await service.getLogs(undefined, 1, 20);
+
+      expect(mockLogRepo.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { tenantId: undefined } }),
+      );
+      expect(result.data).toHaveLength(2);
+    });
   });
 });

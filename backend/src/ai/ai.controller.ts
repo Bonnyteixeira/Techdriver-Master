@@ -68,18 +68,32 @@ export class AiController {
     return { success: true, data };
   }
 
-  // RN-IA-001 + RN-IA-002: histórico auditável de todas as análises
+  // RN-IA-001 + RN-IA-002: histórico auditável de todas as análises.
+  //
+  // Fechamento pra produção (2026-09-22) — achado real: todos os 4 papéis
+  // permitidos aqui são Matriz (nenhum papel de franquia tem acesso), e o
+  // JWT deles carrega tenantId: null (jwt.strategy.ts). Repassar isso pra
+  // `where: { tenantId: null }` no service nunca casava com um log real
+  // (ai_logs.tenant_id sempre é o tenant real que disparou a análise, nunca
+  // NULL) — GET /ai/logs sempre devolvia uma lista vazia pra Matriz, o único
+  // público deste endpoint. Mesmo padrão já usado em getInsights: Matriz
+  // pode passar ?tenantId= pra inspecionar uma franquia específica ou omitir
+  // pra ver o histórico de toda a rede.
   @Get('logs')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.AUDITOR_ADMIN)
   @ApiOperation({ summary: 'Histórico de análises de IA (auditável) — RN-IA-001/002' })
+  @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async getLogs(
-    @CurrentUser('tenantId') tenantId: string,
+    @Query('tenantId') queryTenantId?: string,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
   ) {
-    const result = await this.aiService.getLogs(tenantId, +page, +limit);
+    if (queryTenantId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryTenantId)) {
+      throw new BadRequestException('tenantId inválido — deve ser um UUID');
+    }
+    const result = await this.aiService.getLogs(queryTenantId || undefined, +page, +limit);
     return { success: true, ...result };
   }
 }

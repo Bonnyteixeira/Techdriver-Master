@@ -92,12 +92,34 @@ describe('AiController', () => {
     });
   });
 
-  it('getLogs repassa tenantId e paginação numérica', async () => {
-    mockAiService.getLogs.mockResolvedValue({ data: [{ id: 'log1' }], total: 1 });
+  describe('getLogs', () => {
+    const tenantIdValido = '11111111-1111-4111-8111-111111111111';
 
-    const result = await controller.getLogs('t1', 2 as any, 10 as any);
+    it('repassa ?tenantId= (UUID válido) e paginação numérica', async () => {
+      mockAiService.getLogs.mockResolvedValue({ data: [{ id: 'log1' }], total: 1 });
 
-    expect(mockAiService.getLogs).toHaveBeenCalledWith('t1', 2, 10);
-    expect(result).toEqual({ success: true, data: [{ id: 'log1' }], total: 1 });
+      const result = await controller.getLogs(tenantIdValido, 2 as any, 10 as any);
+
+      expect(mockAiService.getLogs).toHaveBeenCalledWith(tenantIdValido, 2, 10);
+      expect(result).toEqual({ success: true, data: [{ id: 'log1' }], total: 1 });
+    });
+
+    // Fechamento pra produção (2026-09-22) — achado real: getLogs usava
+    // @CurrentUser('tenantId') direto, sempre null pros 4 papéis Matriz
+    // permitidos aqui — GET /ai/logs nunca devolvia nada. Agora, sem
+    // ?tenantId=, a Matriz vê o histórico de toda a rede (undefined, nunca
+    // null, pro TypeORM omitir o filtro).
+    it('sem ?tenantId= vê o histórico de toda a rede (undefined, nunca null)', async () => {
+      mockAiService.getLogs.mockResolvedValue({ data: [{ id: 'log1' }, { id: 'log2' }], total: 2 });
+
+      await controller.getLogs(undefined, 1 as any, 20 as any);
+
+      expect(mockAiService.getLogs).toHaveBeenCalledWith(undefined, 1, 20);
+    });
+
+    it('rejeita ?tenantId= que não é um UUID válido', async () => {
+      await expect(controller.getLogs('nao-e-uuid', 1 as any, 20 as any)).rejects.toThrow('tenantId inválido');
+      expect(mockAiService.getLogs).not.toHaveBeenCalled();
+    });
   });
 });
