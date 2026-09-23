@@ -60,10 +60,10 @@ const SegmentacaoPage: React.FC = () => {
   }, [corridas]);
 
   const estimarAlcance = (f: FiltrosSegmento): number => {
-    let base: { city?: string | null; birthDate?: string | null; id: string }[] = [];
-    if (f.publico === "PASSAGEIROS") base = passageiros;
-    else if (f.publico === "MOTORISTAS") base = motoristas;
-    else base = [...passageiros, ...motoristas];
+    const base: { city?: string | null; birthDate?: string | null; id: string }[] =
+      f.publico === "PASSAGEIROS" ? passageiros
+        : f.publico === "MOTORISTAS" ? motoristas
+          : [...passageiros, ...motoristas];
 
     return base.filter((p) => {
       if (f.cidade && p.city !== f.cidade) return false;
