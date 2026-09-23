@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { useSocket } from "./useSocket";
 
 // Item 04 (certificação) — substitui o polling (setInterval) das telas de
@@ -24,7 +24,9 @@ const RIDE_LIFECYCLE_EVENTS = [
 
 export function useCorridasRealtime(onEvent: () => void): void {
   const onEventRef = useRef(onEvent);
-  onEventRef.current = onEvent;
+  // Ref atualizada no commit (não durante o render) — os handlers do socket
+  // sempre chamam o onEvent mais recente sem precisar re-registrar listeners.
+  useLayoutEffect(() => { onEventRef.current = onEvent; });
 
   const events = useMemo(
     () => Object.fromEntries(RIDE_LIFECYCLE_EVENTS.map((ev) => [ev, () => onEventRef.current()])),

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { Socket } from "socket.io-client";
 import { getSocket, connectSocket, disconnectSocket } from "../services/socket";
 
@@ -16,7 +16,9 @@ export function useSocket(
 ): { socket: Socket | null; emit: (event: string, data?: any) => void } {
   const socketRef = useRef<Socket | null>(null);
   const eventsRef = useRef(events);
-  eventsRef.current = events;
+  // Ref atualizada no commit (não durante o render); o layout effect roda antes
+  // do effect abaixo, então o attach continua vendo os handlers mais recentes.
+  useLayoutEffect(() => { eventsRef.current = events; });
 
   useEffect(() => {
     if (!active) return;

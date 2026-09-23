@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 /**
  * Executa `fn` uma vez ao montar / quando `deps` mudam, e a cada `intervalMs`
@@ -14,7 +14,9 @@ import { useEffect, useRef } from "react";
  */
 export function useVisiblePolling(fn: () => void, intervalMs: number, deps: unknown[]): void {
   const fnRef = useRef(fn);
-  fnRef.current = fn;
+  // Ref atualizada no commit (não durante o render) — o timer e o listener de
+  // visibilidade sempre chamam a `fn` mais recente sem reiniciar o intervalo.
+  useLayoutEffect(() => { fnRef.current = fn; });
 
   useEffect(() => {
     let vivo = true;
