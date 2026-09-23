@@ -57,7 +57,9 @@ const PagamentosDashboard: React.FC = () => {
     return pagamentos.filter((p) => new Date(p.createdAt) >= inicio);
   }, [pagamentos]);
 
-  const aprovados = pagamentos.filter((p) => p.status === "APROVADO");
+  // Memoizado: `graficoMetodo` depende de `aprovados`; sendo um array novo a cada
+  // render, aquele useMemo recalculava sempre (a memoização era só aparente).
+  const aprovados = useMemo(() => pagamentos.filter((p) => p.status === "APROVADO"), [pagamentos]);
   const volumeProcessado = aprovados.reduce((s, p) => s + Number(p.amount), 0);
   const pixProcessados = aprovados.filter((p) => p.method === "PIX").length;
   const boletosPagos = aprovados.filter((p) => p.method === "BOLETO").length;
