@@ -19,7 +19,6 @@ import { ValidatorConstraint, ValidatorConstraintInterface, ValidationOptions, r
 // (só o limite genérico de 25MB do body parser barrava). 6.000.000
 // caracteres de base64 ≈ 4,5MB de binário — folgado para uma imagem de
 // notificação push, sem permitir abuso de armazenamento por campanha.
-export const IMAGEM_DATA_URI_REGEX = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+=*$/;
 export const IMAGEM_MAX_LENGTH = 6_000_000;
 export const IMAGEM_MENSAGEM_INVALIDA = 'Imagem inválida — apenas PNG, JPG ou WEBP em base64 (data URI), até ~4,5MB.';
 
@@ -41,18 +40,67 @@ const ASSINATURAS: Record<string, (buf: Buffer) => boolean> = {
   webp: (b) => b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP',
 };
 
+// Formato aceito: data:image/(png|jpg|jpeg|webp);base64,<A-Z a-z 0-9 + /...> seguido de '=' opcionais.
+// Antes isso era uma regex aplicada ao payload INTEIRO (até 6M caracteres):
+// no Node 20 (runtime de produção e do CI) o motor de regex estourava a pilha
+// de backtracking — "RangeError: Maximum call stack size exceeded" —, e como
+// o class-validator roda todos os decorators mesmo com @MaxLength já falho,
+// um upload grande virava HTTP 500 em vez de 400. Agora a regex só olha o
+// prefixo curto e o corpo base64 é conferido num laço linear, sem backtracking.
+const PREFIXO_DATA_URI = /^data:image[/](png|jpe?g|webp);base64,/;
+
+function ehCaractereBase64(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 43 || c === 47; // A-Z a-z 0-9 + /
+}
+
+export function separarImagemDataUri(dataUri: string): { formato: string; base64: string } | null {
+  if (typeof dataUri !== 'string') return null;
+  const prefixo = PREFIXO_DATA_URI.exec(dataUri.slice(0, 32));
+  if (!prefixo) return null;
+  const corpo = dataUri.slice(prefixo[0].length);
+  let i = 0;
+  while (i < corpo.length && ehCaractereBase64(corpo.charCodeAt(i))) i++;
+  if (i === 0) return null; // ao menos 1 caractere base64
+  while (i < corpo.length && corpo.charCodeAt(i) === 61) i++; // '=' só no final
+  if (i !== corpo.length) return null;
+  return { formato: prefixo[1].toLowerCase(), base64: corpo };
+}
+
 export function imagemBytesBatemComORotulo(dataUri: string): boolean {
-  const match = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(dataUri);
-  if (!match) return false;
-  const checador = ASSINATURAS[match[1].toLowerCase()];
+  const partes = separarImagemDataUri(dataUri);
+  if (!partes) return false;
+  const checador = ASSINATURAS[partes.formato];
   if (!checador) return false;
   let buffer: Buffer;
   try {
-    buffer = Buffer.from(match[2], 'base64');
+    buffer = Buffer.from(partes.base64, 'base64');
   } catch {
     return false;
   }
   return checador(buffer);
+}
+
+@ValidatorConstraint({ name: 'imagemDataUriValida', async: false })
+class ImagemDataUriConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return typeof value === 'string' && separarImagemDataUri(value) !== null;
+  }
+  defaultMessage(): string {
+    return IMAGEM_MENSAGEM_INVALIDA;
+  }
+}
+
+/** Data URI de imagem PNG/JPG/WEBP em base64 — validação linear (substitui o antigo @Matches(regex) sobre o payload inteiro). */
+export function IsImagemDataUri(validationOptions?: ValidationOptions) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      constraints: [],
+      validator: ImagemDataUriConstraint,
+    });
+  };
 }
 
 @ValidatorConstraint({ name: 'imagemBytesBatemComORotulo', async: false })

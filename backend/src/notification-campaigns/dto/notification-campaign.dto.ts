@@ -3,12 +3,12 @@ import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { NotificationTipoEnvio, NotificationDestinatarioTipo } from '../entities/notification-campaign.entity';
 import { CriteriosSegmentacaoDto } from './criterios-segmentacao.dto';
-import { IMAGEM_DATA_URI_REGEX, IMAGEM_MAX_LENGTH, IMAGEM_MENSAGEM_INVALIDA, IsImagemComBytesValidos } from './imagem-notificacao.validator';
+import { IMAGEM_MAX_LENGTH, IsImagemComBytesValidos, IsImagemDataUri } from './imagem-notificacao.validator';
 
 export class CreateNotificationCampaignDto {
   @ApiProperty() @IsString() @MaxLength(65) titulo: string;
   @ApiProperty() @IsString() @MaxLength(240) mensagem: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(IMAGEM_MAX_LENGTH) @Matches(IMAGEM_DATA_URI_REGEX, { message: IMAGEM_MENSAGEM_INVALIDA }) @IsImagemComBytesValidos() imagem?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(IMAGEM_MAX_LENGTH) @IsImagemDataUri() @IsImagemComBytesValidos() imagem?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsString() imagemNome?: string | null;
   // AUDITORIA ENTERPRISE (achado real) — sem restrição de esquema, era
   // possível gravar urlDestino='javascript:alert(1)' ou 'data:text/html,...'.
