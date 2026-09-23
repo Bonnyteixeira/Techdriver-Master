@@ -47,13 +47,16 @@ const ExtratoFinanceiro: React.FC = () => {
   // saldo corrente calculado em ordem cronológica ascendente, depois invertido para exibição (mais recentes primeiro)
   const comSaldo = useMemo(() => {
     const asc = [...filtradas].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    // Loop explícito (não .map com closure mutando `saldo`) — o acumulador fica
+    // local ao cálculo e não pode ser reatribuído depois do render.
+    const linhas: { t: (typeof asc)[number]; entrada: number; saida: number; saldo: number }[] = [];
     let saldo = 0;
-    const linhas = asc.map((t) => {
+    for (const t of asc) {
       const entrada = ENTRADA_TIPOS.includes(t.type) ? Number(t.amount) : 0;
       const saida = ENTRADA_TIPOS.includes(t.type) ? 0 : Number(t.amount);
       saldo += entrada - saida;
-      return { t, entrada, saida, saldo };
-    });
+      linhas.push({ t, entrada, saida, saldo });
+    }
     return linhas.reverse();
   }, [filtradas]);
 
