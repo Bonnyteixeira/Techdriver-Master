@@ -1,0 +1,98 @@
+import { CanActivate, ExecutionContext, INestApplication } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { PerUserThrottlerGuard } from './per-user-throttler.guard';
+import { AuthController } from '../../auth/auth.controller';
+import { AuthService } from '../../auth/auth.service';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { LocalAuthGuard } from '../../auth/guards/local.guard';
+import { JwtRefreshGuard } from '../../auth/guards/jwt-refresh.guard';
+
+// Prova de que o rate-limit por rota DISPARA de verdade — não só que o
+// decorator foi escrito. Sobe uma aplicação Nest real (HTTP de verdade, porta
+// efêmera) com o MESMO ThrottlerModule.forRoot do app.module e o MESMO guard
+// global (PerUserThrottlerGuard, balde por `sub` do JWT), usando os
+// controllers reais; só os services são mocks e o JwtAuthGuard é trocado por
+// um que popula req.user a partir do token (a assinatura não importa aqui —
+// o throttler roda antes e só usa o `sub` como chave do balde).
+//
+// Limite esperado nas rotas cobertas: 10 req / 60 s por usuário — mesmo
+// padrão de POST /withdrawal-requests(/minha) e /passengers/me/wallet/topup-pix.
+
+const LIMITE = 10;
+
+function bearer(sub: string): string {
+  const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  return `Bearer ${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub })}.assinatura-irrelevante`;
+}
+
+// Popula req.user como o JwtStrategy faria (sub vindo do payload do token).
+const jwtFake: CanActivate = {
+  canActivate(ctx: ExecutionContext) {
+    const req = ctx.switchToHttp().getRequest();
+    const token = String(req.headers.authorization ?? '').split('.')[1] ?? '';
+    const payload = JSON.parse(Buffer.from(token, 'base64url').toString('utf8') || '{}');
+    req.user = { sub: payload.sub, role: 'MASTER_ADMIN', tenantId: null };
+    return true;
+  },
+};
+
+async function subirApp(controllers: any[], providers: any[]): Promise<{ app: INestApplication; url: string }> {
+  const moduleRef = await Test.createTestingModule({
+    // Mesma configuração global do app.module.ts.
+    imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 300, blockDuration: 5000 }])],
+    controllers,
+    providers: [...providers, { provide: APP_GUARD, useClass: PerUserThrottlerGuard }],
+  })
+    .overrideGuard(JwtAuthGuard).useValue(jwtFake)
+    .overrideGuard(LocalAuthGuard).useValue(jwtFake)
+    .overrideGuard(JwtRefreshGuard).useValue(jwtFake)
+    .compile();
+  const app = moduleRef.createNestApplication({ logger: false });
+  await app.listen(0);
+  return { app, url: await app.getUrl() };
+}
+
+async function rajada(url: string, method: string, path: string, sub: string, n: number, body: object = {}): Promise<number[]> {
+  const status: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const r = await fetch(`${url}${path}`, {
+      method,
+      headers: { authorization: bearer(sub), 'content-type': 'application/json' },
+      body: method === 'GET' ? undefined : JSON.stringify(body),
+    });
+    status.push(r.status);
+  }
+  return status;
+}
+
+describe('Rate-limit das rotas sensíveis (HTTP real, ThrottlerModule + PerUserThrottlerGuard)', () => {
+  describe('PATCH /auth/change-password', () => {
+    let app: INestApplication;
+    let url: string;
+    const authService = { changePassword: jest.fn().mockResolvedValue({ success: true }), me: jest.fn().mockResolvedValue({}) };
+
+    beforeAll(async () => {
+      ({ app, url } = await subirApp([AuthController], [{ provide: AuthService, useValue: authService }]));
+    });
+    afterAll(async () => { await app.close(); });
+
+    it(`aceita ${LIMITE} trocas de senha por minuto e devolve 429 na ${LIMITE + 1}ª`, async () => {
+      const status = await rajada(url, 'PATCH', '/auth/change-password', 'user-cp-a', LIMITE + 1, { currentPassword: 'x', newPassword: 'y', confirmPassword: 'y' });
+      expect(status.slice(0, LIMITE)).toEqual(Array(LIMITE).fill(200));
+      expect(status[LIMITE]).toBe(429);
+      expect(authService.changePassword).toHaveBeenCalledTimes(LIMITE); // a 11ª nem chega ao service
+    });
+
+    it('o balde é por usuário: outro usuário continua livre depois que o primeiro estourou', async () => {
+      const status = await rajada(url, 'PATCH', '/auth/change-password', 'user-cp-b', 1, { currentPassword: 'x', newPassword: 'y', confirmPassword: 'y' });
+      expect(status).toEqual([200]);
+    });
+
+    it('controle: rota sem @Throttle próprio (GET /auth/me) segue só o global de 300/min', async () => {
+      const status = await rajada(url, 'GET', '/auth/me', 'user-cp-a', LIMITE + 5);
+      expect(status.every((s) => s === 200)).toBe(true);
+    });
+  });
+});
