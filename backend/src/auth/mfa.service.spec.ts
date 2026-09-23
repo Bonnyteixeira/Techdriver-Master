@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
 import * as speakeasy from 'speakeasy';
 import * as bcrypt from 'bcryptjs';
 import { MfaService, MFA_REQUIRED_ROLES } from './mfa.service';
@@ -85,6 +85,20 @@ describe('MfaService', () => {
     it('lança BadRequestException quando usuário não existe', async () => {
       mockUserRepo.findOne.mockResolvedValue(null);
       await expect(service.generateSecret('ghost')).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('generateSecret — MFA já ativo (achado de segurança)', () => {
+    it('recusa com 409 e NÃO sobrescreve o mfaSecret quando o MFA já está ativo', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ ...baseUser, mfaEnabled: true });
+      await expect(service.generateSecret('user-1')).rejects.toThrow(ConflictException);
+      expect(mockUserRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('continua gerando normalmente quando o MFA ainda não foi ativado', async () => {
+      mockUserRepo.findOne.mockResolvedValueOnce({ ...baseUser, mfaEnabled: false });
+      await expect(service.generateSecret('user-1')).resolves.toHaveProperty('secret');
+      expect(mockUserRepo.update).toHaveBeenCalledWith('user-1', expect.objectContaining({ mfaSecret: expect.any(String) }));
     });
   });
 

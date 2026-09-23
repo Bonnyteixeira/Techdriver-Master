@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as speakeasy from 'speakeasy';
@@ -30,6 +30,13 @@ export class MfaService {
   async generateSecret(userId: string): Promise<{ otpauthUrl: string; qrCode: string; secret: string }> {
     const user = await this.usersRepo.findOne({ where: { id: userId } });
     if (!user) throw new BadRequestException('Usuário não encontrado');
+    // Com MFA já ativo, gerar um segredo novo SOBRESCREVIA o mfaSecret em uso:
+    // quem tivesse só um access token (sem senha nem o 2º fator) trocava o TOTP
+    // da vítima pelo dele. Reemitir o segredo agora exige desativar antes via
+    // POST /auth/mfa/disable, que pede senha + código TOTP corrente.
+    if (user.mfaEnabled) {
+      throw new ConflictException('MFA já está ativo. Desative-o (senha + código atual) antes de gerar um novo segredo.');
+    }
 
     const secret = speakeasy.generateSecret({
       name: `TechDriver (${user.email})`,
