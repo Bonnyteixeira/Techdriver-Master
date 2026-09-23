@@ -59,7 +59,14 @@ export async function assertPublicUrl(rawUrl: string): Promise<ResolvedAddress[]
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('Apenas URLs http/https são permitidas.');
   }
-  const hostname = parsed.hostname;
+  // WHATWG URL devolve IPv6 literal COM colchetes (`[2001:db8::1]`) — sem
+  // tirá-los, isIPv6() dava false e o valor ia para dns.lookup(), que no Linux
+  // (produção/CI) falha com ENOTFOUND: todo IPv6 literal era recusado como
+  // "não resolvível", e os IPv6 internos (::1, fd00::/8) só eram barrados por
+  // acidente, sem passar pela checagem de rede interna.
+  const hostname = parsed.hostname.startsWith('[') && parsed.hostname.endsWith(']')
+    ? parsed.hostname.slice(1, -1)
+    : parsed.hostname;
   if (hostname === 'localhost') throw new Error('Endereço não permitido (rede interna).');
 
   let addresses: ResolvedAddress[];

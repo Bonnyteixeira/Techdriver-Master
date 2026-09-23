@@ -23,10 +23,14 @@ describe('assertPublicUrl (achado real — SSRF em testWhatsApp/urlBase)', () =>
     await expect(assertPublicUrl('http://169.254.169.254/latest/meta-data/')).rejects.toThrow();
   });
 
-  it('rejeita IPv6 loopback e unique-local', async () => {
-    await expect(assertPublicUrl('http://[::1]')).rejects.toThrow();
-    await expect(assertPublicUrl('http://[fd00::1]')).rejects.toThrow();
-  });
+  // Barrados pela checagem de REDE INTERNA — não por falha de DNS. Antes do fix
+  // dos colchetes, estes casos só "passavam" porque dns.lookup('[::1]') falhava.
+  it.each(['http://[::1]', 'http://[fd00::1]', 'http://[fe80::1]', 'http://[::ffff:127.0.0.1]', 'http://[::ffff:10.0.0.1]'])(
+    'rejeita IPv6 interno %s como rede interna (não como DNS)',
+    async (url) => {
+      await expect(assertPublicUrl(url)).rejects.toThrow('Endereço não permitido (rede interna/reservada).');
+    },
+  );
 
   it('aceita um IP público direto e devolve o(s) endereço(s) resolvidos', async () => {
     await expect(assertPublicUrl('http://8.8.8.8')).resolves.toEqual([{ address: '8.8.8.8', family: 4 }]);
