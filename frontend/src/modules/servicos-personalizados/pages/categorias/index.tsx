@@ -12,6 +12,40 @@ import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500";
 
+// Editor em nível de módulo: declarado dentro de CategoriasServico, virava um
+// componente NOVO a cada render do pai e remontava — o que o usuário já tinha
+// digitado era descartado em qualquer re-render (toast, carregamento, etc.).
+const Editor: React.FC<{ value: CategoriaServico; onCancel: () => void; onSalvar: (c: CategoriaServico) => Promise<void> }> = ({ value, onCancel, onSalvar }) => {
+  const [c, setC] = useState(value);
+  return (
+    <div className="rounded-lg border border-[#0055FF]/40 bg-neutral-950 p-3">
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
+        <div><label className="mb-1 block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Nome</label><input value={c.nome} onChange={(e) => setC({ ...c, nome: e.target.value })} className={inputCls} autoFocus /></div>
+        <div><label className="mb-1 block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Ordem</label><NumberInput value={c.ordem} onChange={(n) => setC({ ...c, ordem: n })} decimal={false} className={`${inputCls} w-20`} /></div>
+        <div className="flex items-end"><label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300"><input type="checkbox" checked={c.status === "ATIVO"} onChange={(e) => setC({ ...c, status: e.target.checked ? "ATIVO" : "INATIVO" })} className="h-4 w-4" /> Ativa</label></div>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="mb-1 block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Ícone</label>
+          <div className="flex flex-wrap gap-1.5">
+            {ICONES_SERVICO.slice(0, 12).map((ic) => <button key={ic} type="button" onClick={() => setC({ ...c, icone: ic })} className={`flex h-8 w-8 items-center justify-center rounded-lg border ${c.icone === ic ? "border-[#0055FF] bg-[#0055FF]/15 text-white" : "border-neutral-700 bg-neutral-800 text-neutral-400"}`}><ServicoIcon name={ic} size={15} /></button>)}
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Cor</label>
+          <div className="flex flex-wrap gap-1.5">
+            {CORES_SERVICO.map((col) => <button key={col} type="button" onClick={() => setC({ ...c, cor: col })} className={`h-8 w-8 rounded-lg border-2 ${c.cor === col ? "border-white" : "border-transparent"}`} style={{ backgroundColor: col }} />)}
+          </div>
+        </div>
+      </div>
+      <div className="mt-3 flex justify-end gap-2">
+        <button onClick={onCancel} className="inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-neutral-300"><X size={13} /> Cancelar</button>
+        <button onClick={() => void onSalvar(c)} className="inline-flex items-center gap-1 rounded-lg bg-[#0055FF] px-3 py-1.5 text-xs font-semibold text-white"><Check size={13} /> Salvar</button>
+      </div>
+    </div>
+  );
+};
+
 const CategoriasServico: React.FC = () => {
   const rede = useRedeVisao();
   const { toast } = useToast();
@@ -43,37 +77,6 @@ const CategoriasServico: React.FC = () => {
     catch { toast({ variant: "destructive", title: "Erro ao excluir" }); }
   };
 
-  const Editor: React.FC<{ value: CategoriaServico; onCancel: () => void }> = ({ value, onCancel }) => {
-    const [c, setC] = useState(value);
-    return (
-      <div className="rounded-lg border border-[#0055FF]/40 bg-neutral-950 p-3">
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
-          <div><label className="mb-1 block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Nome</label><input value={c.nome} onChange={(e) => setC({ ...c, nome: e.target.value })} className={inputCls} autoFocus /></div>
-          <div><label className="mb-1 block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Ordem</label><NumberInput value={c.ordem} onChange={(n) => setC({ ...c, ordem: n })} decimal={false} className={`${inputCls} w-20`} /></div>
-          <div className="flex items-end"><label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300"><input type="checkbox" checked={c.status === "ATIVO"} onChange={(e) => setC({ ...c, status: e.target.checked ? "ATIVO" : "INATIVO" })} className="h-4 w-4" /> Ativa</label></div>
-        </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Ícone</label>
-            <div className="flex flex-wrap gap-1.5">
-              {ICONES_SERVICO.slice(0, 12).map((ic) => <button key={ic} type="button" onClick={() => setC({ ...c, icone: ic })} className={`flex h-8 w-8 items-center justify-center rounded-lg border ${c.icone === ic ? "border-[#0055FF] bg-[#0055FF]/15 text-white" : "border-neutral-700 bg-neutral-800 text-neutral-400"}`}><ServicoIcon name={ic} size={15} /></button>)}
-            </div>
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] uppercase tracking-[0.15em] text-neutral-500">Cor</label>
-            <div className="flex flex-wrap gap-1.5">
-              {CORES_SERVICO.map((col) => <button key={col} type="button" onClick={() => setC({ ...c, cor: col })} className={`h-8 w-8 rounded-lg border-2 ${c.cor === col ? "border-white" : "border-transparent"}`} style={{ backgroundColor: col }} />)}
-            </div>
-          </div>
-        </div>
-        <div className="mt-3 flex justify-end gap-2">
-          <button onClick={onCancel} className="inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-neutral-300"><X size={13} /> Cancelar</button>
-          <button onClick={() => void salvar(c)} className="inline-flex items-center gap-1 rounded-lg bg-[#0055FF] px-3 py-1.5 text-xs font-semibold text-white"><Check size={13} /> Salvar</button>
-        </div>
-      </div>
-    );
-  };
-
   return (
     <div className="space-y-4 p-6 text-white">
       <ServicosPageHeader
@@ -88,10 +91,10 @@ const CategoriasServico: React.FC = () => {
         <SectionCard>
           {loading ? <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p> : (
             <div className="space-y-2.5">
-              {criando && <Editor value={novaBase()} onCancel={() => setCriando(false)} />}
+              {criando && <Editor value={novaBase()} onCancel={() => setCriando(false)} onSalvar={salvar} />}
               {categorias.length === 0 && !criando && <p className="py-8 text-center text-sm text-neutral-400">Nenhuma categoria cadastrada.</p>}
               {categorias.map((cat) => editando?.id === cat.id ? (
-                <Editor key={cat.id} value={cat} onCancel={() => setEditando(null)} />
+                <Editor key={cat.id} value={cat} onCancel={() => setEditando(null)} onSalvar={salvar} />
               ) : (
                 <div key={cat.id} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2.5">
                   <div className="flex items-center gap-2.5">
