@@ -42,8 +42,29 @@ jobs:
           VITE_API_BASE_URL: /api/v1
           VITE_DEV_BYPASS_AUTH: 'false'
 
+      # ── Verifica se o servidor de produção já está configurado ──
+      # Mesmo padrão do deploy-staging.yml: enquanto os secrets
+      # PRODUCTION_HOST/_USER/_SSH_KEY não existirem (VPS ainda não
+      # provisionada), o deploy é PULADO com aviso em vez de falhar o workflow.
+      # Isso NÃO substitui cadastrar os secrets — basta cadastrá-los no
+      # environment "production" para o deploy voltar a rodar.
+      - name: Verificar secrets de deploy
+        id: secrets_check
+        env:
+          DEPLOY_HOST: ${{ secrets.PRODUCTION_HOST }}
+          DEPLOY_USER: ${{ secrets.PRODUCTION_USER }}
+          DEPLOY_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+        run: |
+          if [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Deploy Produção pulado::Secrets PRODUCTION_HOST/PRODUCTION_USER/PRODUCTION_SSH_KEY não configurados — testes e build rodaram, mas nada foi enviado ao servidor."
+          fi
+
       # ── Deploy por SSH ───────────────────────────────────────
       - name: Deploy via SSH
+        if: steps.secrets_check.outputs.enabled == 'true'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host:     ${{ secrets.PRODUCTION_HOST }}
@@ -96,7 +117,8 @@ jobs:
             $COMPOSE ps
 
       - name: Notificar sucesso
-        if: success()
+        # Só anuncia deploy quando ele de fato rodou (secrets presentes).
+        if: success() && steps.secrets_check.outputs.enabled == 'true'
         run: |
           echo "::notice title=Deploy Produção::Deploy realizado com sucesso para produção — commit ${{ github.sha }}"
 
