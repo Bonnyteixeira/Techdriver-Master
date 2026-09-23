@@ -21,10 +21,14 @@ import { WalletsService } from '../../wallets/wallets.service';
 // um que popula req.user a partir do token (a assinatura não importa aqui —
 // o throttler roda antes e só usa o `sub` como chave do balde).
 //
-// Limite esperado nas rotas cobertas: 10 req / 60 s por usuário — mesmo
-// padrão de POST /withdrawal-requests(/minha) e /passengers/me/wallet/topup-pix.
+// Limites esperados (por usuário, janela de 60 s):
+//  - 10 req: mfa/setup e ajustes de carteira — mesmo padrão de
+//    POST /withdrawal-requests(/minha) e /passengers/me/wallet/topup-pix;
+//  - 5 req: as duas rotas que conferem a senha atual (change-password e
+//    verify-password), alinhadas no teto mais restritivo.
 
 const LIMITE = 10;
+const LIMITE_SENHA = 5;
 
 function bearer(sub: string): string {
   const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -75,18 +79,28 @@ describe('Rate-limit das rotas sensíveis (HTTP real, ThrottlerModule + PerUserT
   describe('PATCH /auth/change-password', () => {
     let app: INestApplication;
     let url: string;
-    const authService = { changePassword: jest.fn().mockResolvedValue({ success: true }), me: jest.fn().mockResolvedValue({}) };
+    const authService = {
+      changePassword: jest.fn().mockResolvedValue({ success: true }),
+      verifyCurrentPassword: jest.fn().mockResolvedValue(true),
+      me: jest.fn().mockResolvedValue({}),
+    };
 
     beforeAll(async () => {
       ({ app, url } = await subirApp([AuthController], [{ provide: AuthService, useValue: authService }]));
     });
     afterAll(async () => { await app.close(); });
 
-    it(`aceita ${LIMITE} trocas de senha por minuto e devolve 429 na ${LIMITE + 1}ª`, async () => {
-      const status = await rajada(url, 'PATCH', '/auth/change-password', 'user-cp-a', LIMITE + 1, { currentPassword: 'x', newPassword: 'y', confirmPassword: 'y' });
-      expect(status.slice(0, LIMITE)).toEqual(Array(LIMITE).fill(200));
-      expect(status[LIMITE]).toBe(429);
-      expect(authService.changePassword).toHaveBeenCalledTimes(LIMITE); // a 11ª nem chega ao service
+    it(`aceita ${LIMITE_SENHA} trocas de senha por minuto e devolve 429 na ${LIMITE_SENHA + 1}ª`, async () => {
+      const status = await rajada(url, 'PATCH', '/auth/change-password', 'user-cp-a', LIMITE_SENHA + 1, { currentPassword: 'x', newPassword: 'y', confirmPassword: 'y' });
+      expect(status.slice(0, LIMITE_SENHA)).toEqual(Array(LIMITE_SENHA).fill(200));
+      expect(status[LIMITE_SENHA]).toBe(429);
+      expect(authService.changePassword).toHaveBeenCalledTimes(LIMITE_SENHA); // a 6ª nem chega ao service
+    });
+
+    it(`verify-password tem o MESMO teto: ${LIMITE_SENHA} por minuto e 429 na ${LIMITE_SENHA + 1}ª`, async () => {
+      const status = await rajada(url, 'POST', '/auth/verify-password', 'user-vp-a', LIMITE_SENHA + 1, { password: 'x' });
+      expect(status.slice(0, LIMITE_SENHA)).toEqual(Array(LIMITE_SENHA).fill(200));
+      expect(status[LIMITE_SENHA]).toBe(429);
     });
 
     it('o balde é por usuário: outro usuário continua livre depois que o primeiro estourou', async () => {

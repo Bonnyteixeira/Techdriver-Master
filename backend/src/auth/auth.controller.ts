@@ -60,9 +60,10 @@ export class AuthController {
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.OK)
   // Confere a senha atual contra o hash — sem teto próprio, um token roubado podia
-  // martelar tentativas de senha atual a 300 req/min (limite global). Mesmo
-  // padrão/valor de saque do motorista e recarga Pix (10/min por usuário).
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  // martelar tentativas de senha atual a 300 req/min (limite global). 5/min por
+  // usuário: mesmo teto de POST /auth/verify-password, a outra rota que confere
+  // a senha atual — as duas são oráculos de senha e ficam alinhadas.
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Alterar senha' })
   async changePassword(@CurrentUser('sub') userId: string, @Body() dto: ChangePasswordDto, @Req() req: Request) {
     return this.authService.changePassword(userId, dto, req.ip, req.headers['user-agent']);
