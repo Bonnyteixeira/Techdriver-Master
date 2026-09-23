@@ -13,6 +13,10 @@ export class MfaController {
   constructor(private readonly mfaService: MfaService) {}
 
   @Post('setup')
+  // Cada chamada grava um mfaSecret pendente novo no usuário e renderiza um QR
+  // code — sem teto próprio ficava só no global de 300 req/min. Mesmo
+  // padrão/valor de saque do motorista e recarga Pix (10/min por usuário).
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Gerar secret TOTP e QR code — doc/10 §MFA' })
   async setup(@CurrentUser('sub') userId: string) {
     const data = await this.mfaService.generateSecret(userId);

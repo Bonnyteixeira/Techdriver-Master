@@ -8,6 +8,8 @@ import { AuthService } from '../../auth/auth.service';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { LocalAuthGuard } from '../../auth/guards/local.guard';
 import { JwtRefreshGuard } from '../../auth/guards/jwt-refresh.guard';
+import { MfaController } from '../../auth/mfa.controller';
+import { MfaService } from '../../auth/mfa.service';
 
 // Prova de que o rate-limit por rota DISPARA de verdade — não só que o
 // decorator foi escrito. Sobe uma aplicação Nest real (HTTP de verdade, porta
@@ -93,6 +95,29 @@ describe('Rate-limit das rotas sensíveis (HTTP real, ThrottlerModule + PerUserT
     it('controle: rota sem @Throttle próprio (GET /auth/me) segue só o global de 300/min', async () => {
       const status = await rajada(url, 'GET', '/auth/me', 'user-cp-a', LIMITE + 5);
       expect(status.every((s) => s === 200)).toBe(true);
+    });
+  });
+
+  describe('POST /auth/mfa/setup', () => {
+    let app: INestApplication;
+    let url: string;
+    const mfaService = { generateSecret: jest.fn().mockResolvedValue({ otpauthUrl: 'otpauth://x', qrCode: 'data:', secret: 'S' }) };
+
+    beforeAll(async () => {
+      ({ app, url } = await subirApp([MfaController], [{ provide: MfaService, useValue: mfaService }]));
+    });
+    afterAll(async () => { await app.close(); });
+
+    it(`aceita ${LIMITE} gerações de secret TOTP por minuto e devolve 429 na ${LIMITE + 1}ª`, async () => {
+      const status = await rajada(url, 'POST', '/auth/mfa/setup', 'user-mfa-a', LIMITE + 1);
+      expect(status.slice(0, LIMITE)).toEqual(Array(LIMITE).fill(201));
+      expect(status[LIMITE]).toBe(429);
+      expect(mfaService.generateSecret).toHaveBeenCalledTimes(LIMITE); // a 11ª não grava secret novo
+    });
+
+    it('o balde é por usuário: outro usuário continua livre depois que o primeiro estourou', async () => {
+      const status = await rajada(url, 'POST', '/auth/mfa/setup', 'user-mfa-b', 1);
+      expect(status).toEqual([201]);
     });
   });
 });
