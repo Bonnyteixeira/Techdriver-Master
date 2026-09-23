@@ -109,22 +109,33 @@ describe('HealthController', () => {
   // alguém reintroduzir um for...of sequencial, o tempo total volta a somar
   // em vez de ficar limitado ao atraso do mais lento.
   describe('paralelismo das checagens (achado real — 8s→~pior individual)', () => {
-    it('checa Redis e as 3 filas BullMQ em paralelo, não em série', async () => {
+    // Asserção determinística: mede quantas checagens ficam EM VOO ao mesmo
+    // tempo, não o tempo de relógio. A versão antiga cronometrava a execução
+    // (teto de 160ms para 4 atrasos de 80ms) e falhava sob disputa de CPU —
+    // medido nesta base: 165ms numa rodada com outra suíte rodando em paralelo.
+    // Em paralelo as 5 (Redis + 4 filas) começam antes de qualquer uma
+    // terminar (pico = 5); um for...of sequencial reintroduzido derrubaria o
+    // pico para 2 (filas em série) ou 1 (tudo em série).
+    it('checa Redis e as 4 filas BullMQ em paralelo, não em série', async () => {
       mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
-      const ATRASO_MS = 80;
-      const lento = () => new Promise((resolve) => setTimeout(() => resolve('PONG'), ATRASO_MS));
-      const lentoQueue = () => new Promise((resolve) => setTimeout(() => resolve({ failed: 0, active: 0, waiting: 0 }), ATRASO_MS));
-      mockRedis.ping.mockImplementation(lento);
-      mockRoyaltiesQueue.getJobCounts.mockImplementation(lentoQueue);
-      mockNotificationQueue.getJobCounts.mockImplementation(lentoQueue);
-      mockCorridasAgendadasQueue.getJobCounts.mockImplementation(lentoQueue);
+      let emVoo = 0;
+      let pico = 0;
+      const rastreado = <T,>(valor: T) => () => {
+        emVoo++;
+        pico = Math.max(pico, emVoo);
+        return new Promise<T>((resolve) => setImmediate(() => { emVoo--; resolve(valor); }));
+      };
+      mockRedis.ping.mockImplementation(rastreado('PONG'));
+      mockRoyaltiesQueue.getJobCounts.mockImplementation(rastreado({ failed: 0, active: 0, waiting: 0 }));
+      mockNotificationQueue.getJobCounts.mockImplementation(rastreado({ failed: 0, active: 0, waiting: 0 }));
+      mockCorridasAgendadasQueue.getJobCounts.mockImplementation(rastreado({ failed: 0, active: 0, waiting: 0 }));
+      mockDispatchFollowUpQueue.getJobCounts.mockImplementation(rastreado({ failed: 0, active: 0, waiting: 0 }));
 
-      const inicio = Date.now();
-      await controller.check();
-      const duracao = Date.now() - inicio;
+      const result = await controller.check();
 
-      // Em série seriam ~4×80ms=320ms; em paralelo, ~80ms + folga de execução.
-      expect(duracao).toBeLessThan(ATRASO_MS * 2);
+      expect(pico).toBe(5);
+      expect(emVoo).toBe(0);
+      expect(result.services.redis).toBe('ok');
     });
   });
 
