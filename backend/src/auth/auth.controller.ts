@@ -9,6 +9,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { EnableBiometricDto } from './dto/enable-biometric.dto';
 import { BiometricLoginDto } from './dto/biometric-login.dto';
+import { BiometricTokenLoginDto } from './dto/biometric-token-login.dto';
 import { LocalAuthGuard } from './guards/local.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { JwtRefreshGuard } from './guards/jwt-refresh.guard';
@@ -95,6 +96,19 @@ export class AuthController {
   async biometricLogin(@CurrentUser('sub') userId: string, @Body() dto: BiometricLoginDto, @Req() req: Request) {
     const data = await this.authService.biometricLogin(userId, dto.deviceId, req.ip, req.headers['user-agent']);
     return { success: true, data };
+  }
+
+  // Tela de Login do app, sem sessão: troca o segredo de aparelho (liberado
+  // pela biometria no SecureStore) pelos tokens. Mesmo teto de tentativas das
+  // outras rotas de credencial sem sessão (mfa/*), por IP; o service ainda
+  // aplica bloqueio progressivo por usuário.
+  @Post('biometric/token')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'Login biométrico na tela de Login — troca o segredo de aparelho por access_token' })
+  async biometricTokenLogin(@Body() dto: BiometricTokenLoginDto, @Req() req: Request) {
+    const data = await this.authService.biometricTokenLogin(dto.userId, dto.deviceId, dto.secret, req.ip, req.headers['user-agent']);
+    return { success: true, message: 'Login realizado com sucesso', data };
   }
 
   @Post('mfa/validate')

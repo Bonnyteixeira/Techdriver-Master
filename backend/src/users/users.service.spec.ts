@@ -296,16 +296,38 @@ describe('UsersService', () => {
   });
 
   describe('setBiometricEnabled', () => {
+    // Regressão: sem estes campos no select, AuthService.biometricLogin lia
+    // biometricEnabled=undefined e recusava (403) toda conta com biometria ativa.
+    it('findOne traz biometricEnabled/lastDeviceId/lastBiometricLoginAt (lidos pelo login biométrico)', async () => {
+      mockRepo.findOne.mockResolvedValue(makeUser());
+      await service.findOne('user-1');
+      expect(mockRepo.findOne).toHaveBeenCalledWith(expect.objectContaining({
+        select: expect.objectContaining({ biometricEnabled: true, lastDeviceId: true, lastBiometricLoginAt: true }),
+      }));
+    });
+
     it('ativa a biometria e grava o deviceId informado', async () => {
       mockRepo.update.mockResolvedValue({ affected: 1 });
       await service.setBiometricEnabled('user-1', true, 'device-abc');
-      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: true, lastDeviceId: 'device-abc' });
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: true, lastDeviceId: 'device-abc', biometricSecretHash: null });
+    });
+
+    it('ativa gravando o hash do segredo de aparelho', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      await service.setBiometricEnabled('user-1', true, 'device-abc', 'a'.repeat(64));
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: true, lastDeviceId: 'device-abc', biometricSecretHash: 'a'.repeat(64) });
+    });
+
+    it('desativar zera o hash do segredo junto (trocar/redefinir senha invalida o login biométrico)', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      await service.setBiometricEnabled('user-1', false, 'device-abc', 'a'.repeat(64));
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: false, lastDeviceId: null, biometricSecretHash: null });
     });
 
     it('desativa a biometria e limpa o lastDeviceId, mesmo se um deviceId for passado', async () => {
       mockRepo.update.mockResolvedValue({ affected: 1 });
       await service.setBiometricEnabled('user-1', false, 'device-abc');
-      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: false, lastDeviceId: null });
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: false, lastDeviceId: null, biometricSecretHash: null });
     });
   });
 
@@ -450,12 +472,12 @@ describe('UsersService', () => {
 
     it('setBiometricEnabled grava o deviceId ao ativar', async () => {
       await service.setBiometricEnabled('user-1', true, 'device-abc');
-      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: true, lastDeviceId: 'device-abc' });
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: true, lastDeviceId: 'device-abc', biometricSecretHash: null });
     });
 
     it('setBiometricEnabled limpa o lastDeviceId ao desativar, mesmo se um deviceId for passado', async () => {
       await service.setBiometricEnabled('user-1', false, 'device-abc');
-      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: false, lastDeviceId: null });
+      expect(mockRepo.update).toHaveBeenCalledWith('user-1', { biometricEnabled: false, lastDeviceId: null, biometricSecretHash: null });
     });
 
     it('registerBiometricLogin grava o horário e o deviceId', async () => {

@@ -102,6 +102,14 @@ export class User {
   @Column({ name: 'last_device_id', nullable: true })
   lastDeviceId: string | null;
 
+  // Login biométrico na tela de Login (depois de "Sair"): SHA-256 do segredo
+  // de aparelho emitido em enableBiometric. O segredo cru só existe no
+  // SecureStore do aparelho, protegido pela própria biometria (Keystore/
+  // Keychain com autenticação obrigatória) — nunca é gravado aqui. Zerado
+  // junto com biometricEnabled (desativar, trocar/redefinir senha).
+  @Column({ name: 'biometric_secret_hash', type: 'varchar', nullable: true, select: false })
+  biometricSecretHash: string | null;
+
   // Idioma de interface individual (Central de Idiomas, app mobile) —
   // BR-LANG-001/002: pertence só a este usuário, nunca afeta outros. Livre
   // (não FK pra app_languages) de propósito: se um idioma for desativado no

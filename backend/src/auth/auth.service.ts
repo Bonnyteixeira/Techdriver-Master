@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException, BadRequestException, ForbiddenExcept
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { UsersService } from '../users/users.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { EmailService } from '../email/email.service';
@@ -347,12 +347,61 @@ export class AuthService {
   }
 
   // BR-BIO-001/002: só chega aqui quem já tem uma sessão JWT válida (rota
-  // atrás de JwtAuthGuard) — biometria nunca substitui o login tradicional,
-  // só evita repeti-lo enquanto a sessão continuar válida.
+  // atrás de JwtAuthGuard) — a ativação sempre nasce de um login completo.
+  // Emite um segredo de aparelho novo a cada ativação (256 bits; só o
+  // SHA-256 fica no banco): o app o guarda no SecureStore protegido pela
+  // biometria e o apresenta em biometricTokenLogin quando não há mais sessão
+  // (depois de "Sair"). Reativar em outro aparelho invalida o anterior.
   async enableBiometric(userId: string, deviceId: string, ip?: string, userAgent?: string, deviceModel?: string, platform?: string) {
-    await this.usersService.setBiometricEnabled(userId, true, deviceId);
+    const biometricSecret = randomBytes(32).toString('base64url');
+    await this.usersService.setBiometricEnabled(userId, true, deviceId, this.hashBiometricSecret(biometricSecret));
     void this.siemService.emit({ userId, action: SiemAction.BIOMETRIC_ENABLED, ip, userAgent, metadata: { deviceId, deviceModel, platform } });
-    return { success: true, message: 'Biometria ativada com sucesso' };
+    return { success: true, message: 'Biometria ativada com sucesso', data: { userId, biometricSecret } };
+  }
+
+  private hashBiometricSecret(secret: string): string {
+    return createHash('sha256').update(secret).digest('hex');
+  }
+
+  // Login pela digital/rosto na tela de Login, sem sessão viva. Fatores: o
+  // segredo de aparelho (posse — só sai do SecureStore depois que o sistema
+  // confirma a biometria) + o deviceId registrado na ativação (BR-BIO-007).
+  // Resposta de falha única pra todo motivo (sem enumerar conta/aparelho) e
+  // bloqueio progressivo por usuário. O sucesso passa pelo MESMO login() do
+  // e-mail/senha: status da conta, franquia suspensa, troca de senha
+  // obrigatória e MFA continuam valendo — biometria nunca pula essas travas.
+  async biometricTokenLogin(userId: string, deviceId: string, secret: string, ip?: string, userAgent?: string) {
+    const chave = `bio:${userId}`;
+    await this.loginThrottle.assertNaoBloqueado(chave);
+
+    const cred = await this.usersService.findBiometricCredential(userId);
+    const motivo = !cred ? 'user_not_found'
+      : !cred.biometricEnabled || !cred.biometricSecretHash ? 'not_enabled'
+      : cred.lastDeviceId !== deviceId ? 'device_mismatch'
+      : !this.segredoConfere(secret, cred.biometricSecretHash) ? 'invalid_secret'
+      : null;
+
+    if (motivo) {
+      await this.loginThrottle.registrarFalha(chave);
+      void this.siemService.emit({
+        userId: cred ? userId : undefined, ip, userAgent,
+        action: motivo === 'device_mismatch' ? SiemAction.BIOMETRIC_DEVICE_MISMATCH : SiemAction.BIOMETRIC_LOGIN_FAILED,
+        metadata: { reason: motivo, mode: 'login_screen', deviceId },
+      });
+      throw new UnauthorizedException('Login biométrico indisponível neste aparelho. Entre com e-mail e senha.');
+    }
+
+    await this.loginThrottle.registrarSucesso(chave);
+    await this.usersService.registerBiometricLogin(userId, deviceId);
+    const user = await this.usersService.findOne(userId);
+    void this.siemService.emit({ tenantId: user.tenantId, userId, action: SiemAction.BIOMETRIC_LOGIN_SUCCESS, ip, userAgent, metadata: { deviceId, mode: 'login_screen' } });
+    return this.login(user, ip, userAgent);
+  }
+
+  private segredoConfere(secret: string, hashGravado: string): boolean {
+    const recebido = Buffer.from(this.hashBiometricSecret(secret), 'hex');
+    const esperado = Buffer.from(hashGravado, 'hex');
+    return recebido.length === esperado.length && timingSafeEqual(recebido, esperado);
   }
 
   async disableBiometric(userId: string, ip?: string, userAgent?: string) {

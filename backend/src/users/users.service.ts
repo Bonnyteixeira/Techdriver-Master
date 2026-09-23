@@ -76,10 +76,13 @@ export class UsersService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
+  // biometricEnabled/lastDeviceId/lastBiometricLoginAt faltavam nesta lista:
+  // AuthService.biometricLogin lia biometricEnabled=undefined e respondia 403
+  // "não está ativada" para toda conta, e getMyDevices nunca marcava o aparelho.
   async findOne(id: string): Promise<User> {
     const user = await this.usersRepository.findOne({
       where: { id },
-      select: { id: true, name: true, email: true, phone: true, role: true, status: true, tenantId: true, lastLoginAt: true, mfaEnabled: true, cargoId: true, permissoes: true, createdAt: true, updatedAt: true, tokenVersion: true, mustChangePassword: true },
+      select: { id: true, name: true, email: true, phone: true, role: true, status: true, tenantId: true, lastLoginAt: true, mfaEnabled: true, cargoId: true, permissoes: true, createdAt: true, updatedAt: true, tokenVersion: true, mustChangePassword: true, biometricEnabled: true, lastDeviceId: true, lastBiometricLoginAt: true },
     });
     if (!user) throw new NotFoundException('Usuário não encontrado');
     return user;
@@ -235,11 +238,27 @@ export class UsersService {
   // Ativar sempre grava o deviceId (aparelho autorizado); desativar limpa
   // lastDeviceId junto — reativar depois conta como um "novo" registro de
   // aparelho, nunca reaproveita um valor antigo de uma desativação anterior.
-  async setBiometricEnabled(id: string, enabled: boolean, deviceId?: string | null): Promise<void> {
+  // O hash do segredo biométrico segue a mesma regra: desativar sempre o
+  // zera, então trocar/redefinir senha invalida o login biométrico da tela
+  // de Login em todo aparelho.
+  async setBiometricEnabled(id: string, enabled: boolean, deviceId?: string | null, secretHash?: string | null): Promise<void> {
     await this.usersRepository.update(id, {
       biometricEnabled: enabled,
       lastDeviceId: enabled ? (deviceId ?? null) : null,
+      biometricSecretHash: enabled ? (secretHash ?? null) : null,
     });
+  }
+
+  // Única leitura do hash (coluna select:false) — usada só pelo login
+  // biométrico da tela de Login. null para usuário inexistente ou excluído.
+  async findBiometricCredential(id: string): Promise<Pick<User, 'id' | 'biometricEnabled' | 'lastDeviceId' | 'biometricSecretHash'> | null> {
+    return this.usersRepository
+      .createQueryBuilder('user')
+      .select(['user.id', 'user.biometricEnabled', 'user.lastDeviceId'])
+      .addSelect('user.biometricSecretHash')
+      .where('user.id = :id', { id })
+      .andWhere('user.deleted_at IS NULL')
+      .getOne();
   }
 
   async registerBiometricLogin(id: string, deviceId: string): Promise<void> {
