@@ -19,7 +19,22 @@ export class Gate6LeastPrivilegeAndImmutableAudit1700000122000 implements Migrat
   name = 'Gate6LeastPrivilegeAndImmutableAudit1700000122000';
 
   async up(qr: QueryRunner): Promise<void> {
-    const appPw = (process.env.APP_DB_PASSWORD || 'techdriver_app_dev_only_change_me').replace(/'/g, "''");
+    // Fail-fast: sem APP_DB_PASSWORD esta migration caía num fallback fixo de
+    // dev e fazia ALTER ROLE techdriver_app com ele. ALTER ROLE vale para o
+    // CLUSTER inteiro — um `migration:run` feito de um shell sem a variável
+    // (mesmo contra outro banco do mesmo servidor) rebaixava a senha do papel
+    // da aplicação para um valor público do repositório. Incidente real em
+    // 2026-09-23: o backend recriado não subia (PgBouncer: password
+    // authentication failed) porque o papel estava com essa senha fraca.
+    const appPwEnv = process.env.APP_DB_PASSWORD;
+    if (!appPwEnv || !appPwEnv.trim()) {
+      throw new Error(
+        'Gate6LeastPrivilegeAndImmutableAudit: APP_DB_PASSWORD não está definida. ' +
+          'Esta migration define a senha do papel techdriver_app (vale para o cluster inteiro) ' +
+          'e não usa mais senha padrão. Defina APP_DB_PASSWORD (a mesma do .env do deploy) e rode de novo.',
+      );
+    }
+    const appPw = appPwEnv.replace(/'/g, "''");
 
     await qr.query(`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
 
