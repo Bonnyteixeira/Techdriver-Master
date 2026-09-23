@@ -33,6 +33,8 @@ const CorporativoDashboard: React.FC = () => {
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [funcionarios, setFuncionarios] = useState<FuncionarioCorporativo[]>([]);
   const [contratos, setContratos] = useState<Contrato[]>([]);
+  // Instante em que os dados chegaram — referência de "hoje" para "vencendo em 30 dias".
+  const [dadosEm, setDadosEm] = useState(() => Date.now());
   const [corridas, setCorridas] = useState<CorridaCorporativa[]>([]);
   const [faturas, setFaturas] = useState<Fatura[]>([]);
   const [centrosCusto, setCentrosCusto] = useState<CentroCusto[]>([]);
@@ -46,6 +48,7 @@ const CorporativoDashboard: React.FC = () => {
       faturasService.list(rede.tenantId), centrosCustoService.list(rede.tenantId),
     ]).then(([emp, func, ctr, cor, fat, cc]) => {
       setEmpresas(emp); setFuncionarios(func); setContratos(ctr); setCorridas(cor); setFaturas(fat); setCentrosCusto(cc);
+      setDadosEm(Date.now());
     });
   }, [rede.tenantId]);
 
@@ -60,7 +63,7 @@ const CorporativoDashboard: React.FC = () => {
   const contratosAtivos = contratos.filter((c) => c.status === "ATIVO").length;
   const contratosVencendo = contratos.filter((c) => {
     if (c.status !== "ATIVO") return false;
-    const dias = (new Date(c.dataFinal).getTime() - Date.now()) / (24 * 3600 * 1000);
+    const dias = (new Date(c.dataFinal).getTime() - dadosEm) / (24 * 3600 * 1000);
     return dias >= 0 && dias <= 30;
   }).length;
 

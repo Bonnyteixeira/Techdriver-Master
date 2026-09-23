@@ -51,6 +51,10 @@ const AlertasInteligentes: React.FC = () => {
   const [prioridade, setPrioridade] = useState<string>("TODAS");
   const [franquia, setFranquia] = useState<string>("TODAS");
   const [periodo, setPeriodo] = useState<string>("TODOS");
+  // Referência de "agora" da janela de período: fixada ao abrir a tela e a cada
+  // troca de período (antes era lida do relógio dentro do useMemo).
+  const [agora, setAgora] = useState(() => Date.now());
+  const trocarPeriodo = (v: string) => { setPeriodo(v); setAgora(Date.now()); };
 
   const alertas = useMemo(() => {
     const combinado = combinarAnalises(operacional.analise, financeiro.analise, comercial.analise, motoristas.analise, passageiros.analise, juridico.analise);
@@ -65,11 +69,11 @@ const AlertasInteligentes: React.FC = () => {
     if (franquia !== "TODAS" && a.tenantNome !== franquia) return false;
     if (periodo !== "TODOS") {
       const dias = periodo === "HOJE" ? 1 : periodo === "7D" ? 7 : 30;
-      const limite = Date.now() - dias * 24 * 60 * 60 * 1000;
+      const limite = agora - dias * 24 * 60 * 60 * 1000;
       if (new Date(a.geradoEm).getTime() < limite) return false;
     }
     return true;
-  }), [alertas, tipo, prioridade, franquia, periodo]);
+  }), [alertas, tipo, prioridade, franquia, periodo, agora]);
 
   return (
     <div className="space-y-4 p-6 text-white">
@@ -103,7 +107,7 @@ const AlertasInteligentes: React.FC = () => {
               </SelectContent>
             </Select>
           )}
-          <Select value={periodo} onValueChange={setPeriodo}>
+          <Select value={periodo} onValueChange={trocarPeriodo}>
             <SelectTrigger label="Período"><SelectValue /></SelectTrigger>
             <SelectContent>
               {PERIODOS.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}

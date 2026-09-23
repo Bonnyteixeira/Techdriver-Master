@@ -54,6 +54,9 @@ const CentralOperacionalLive: React.FC = () => {
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [corridas, setCorridas] = useState<Corrida[]>([]);
+  // Instante em que `corridas` chegou do backend — referência de "agora" dos
+  // hotspots (idade da corrida), em vez de ler o relógio dentro do useMemo.
+  const [corridasEm, setCorridasEm] = useState(() => Date.now());
   const [cercas, setCercas] = useState<CercaGeografica[]>([]);
   const [posicoes, setPosicoes] = useState<DriverPosition[]>([]);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
@@ -95,7 +98,7 @@ const CentralOperacionalLive: React.FC = () => {
       if (m.status === "fulfilled") setMotoristas(m.value.data);
       if (p.status === "fulfilled") setPassageiros(p.value.data);
       if (v.status === "fulfilled") setVeiculos(v.value.data);
-      if (c.status === "fulfilled") setCorridas(c.value.data);
+      if (c.status === "fulfilled") { setCorridas(c.value.data); setCorridasEm(Date.now()); }
       if (cer.status === "fulfilled") setCercas(cer.value);
       if (pos.status === "fulfilled") setPosicoes(pos.value);
     });
@@ -240,7 +243,7 @@ const CentralOperacionalLive: React.FC = () => {
 
   /* ─── Hotspots: densidade de corridas por recência (Alta ≤30min · Média ≤6h · Baixa ≤24h) ─── */
   const heatPoints = useMemo(() => {
-    const now = Date.now();
+    const now = corridasEm;
     const pontos: { lat: number; lng: number; weight: number }[] = [];
     corridas.forEach((c) => {
       if (c.origemLat == null || c.origemLng == null) return;
@@ -250,7 +253,7 @@ const CentralOperacionalLive: React.FC = () => {
       else if (idadeMin <= 1440 && camadas.hotspots.baixa) pontos.push({ lat: c.origemLat, lng: c.origemLng, weight: 1 });
     });
     return pontos;
-  }, [corridas, camadas.hotspots]);
+  }, [corridas, corridasEm, camadas.hotspots]);
 
   /* ─── Resumo operacional (KPIs globais — independentes dos filtros de exibição) ─── */
   const resumo = useMemo(() => {

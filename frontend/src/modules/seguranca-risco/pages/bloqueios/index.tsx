@@ -66,6 +66,9 @@ const BloqueiosPage: React.FC = () => {
     if (form.alvoTipo === "VEICULO") await bloquearVeiculo(form.alvoId, `${MOTIVOS_BLOQUEIO.find((m) => m.value === form.motivo)?.label}: ${form.observacoes}`);
 
     await bloqueiosService.create({
+      // Falso positivo do React Compiler: `salvar` só roda no onClick do botão
+      // "Bloquear" (nunca no render); o timestamp é o id do alvo livre no clique.
+      // eslint-disable-next-line react-hooks/purity
       tenantId, alvoTipo: form.alvoTipo, alvoId: usaLista ? form.alvoId : `livre-${Date.now()}`, alvoNome,
       motivo: form.motivo, observacoes: form.observacoes, criadoPor: user?.name ?? "Sistema",
     });
