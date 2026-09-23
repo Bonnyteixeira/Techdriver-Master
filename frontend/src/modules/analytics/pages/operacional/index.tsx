@@ -1,19 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { ListChecks, CheckCircle2, Flag, XCircle, Clock, Hourglass, Timer } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getOperacional, OperacionalData } from "../../../../services/analytics.service";
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const OperacionalPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<OperacionalData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getOperacional(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getOperacional(rede.tenantId).then(setDados);
   }, [rede.tenantId]);
 
   return (

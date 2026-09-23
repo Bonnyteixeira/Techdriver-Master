@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Plus, Edit3, Trash2, Check, X } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -8,6 +8,7 @@ import { ServicosPageHeader, ServicosTopNav, SectionCard, ServicoIcon, FranquiaG
 import {
   categoriasServicoService, CategoriaServico, CORES_SERVICO, ICONES_SERVICO,
 } from "../../../../services/servicos-personalizados-mock.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white outline-none focus:border-blue-500";
 
@@ -15,15 +16,12 @@ const CategoriasServico: React.FC = () => {
   const rede = useRedeVisao();
   const { toast } = useToast();
   const [categorias, setCategorias] = useState<CategoriaServico[]>([]);
-  const [loading, setLoading] = useState(true);
   const [editando, setEditando] = useState<CategoriaServico | null>(null);
   const [criando, setCriando] = useState(false);
 
-  const load = () => {
-    setLoading(true);
-    categoriasServicoService.list(rede.tenantId).then(setCategorias).finally(() => setLoading(false));
-  };
-  useEffect(load, [rede.tenantId]);
+  const { loading, recarregar: load } = useCarregamento(() => {
+    return categoriasServicoService.list(rede.tenantId).then(setCategorias);
+  }, [rede.tenantId]);
 
   const podeCriar = !(rede.isMaster && !rede.tenantId);
   const tid = rede.tenantId ?? rede.tenants[0]?.id ?? "";

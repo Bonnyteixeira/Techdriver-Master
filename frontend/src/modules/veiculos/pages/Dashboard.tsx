@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AlertTriangle, Car, CheckCircle2, Clock, ShieldX, Wrench } from "lucide-react";
 import { estatisticasVeiculos, listarVeiculos, Veiculo, VeiculoCategoria } from "../../../services/veiculos.service";
 import { VeiculosTopNav, VeiculosPageHeader, StatTile, SectionCard } from "../components/shared";
@@ -10,6 +10,7 @@ import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendCha
 import CategoriaBreakdown from "../../dashboard-corporativo/components/CategoriaBreakdown";
 import { CompositionChart } from "../../../components/ui/composition-chart";
 import { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PERIODOS = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"] as const;
 type Periodo = typeof PERIODOS[number];
@@ -97,12 +98,10 @@ const VeiculosDashboard: React.FC = () => {
   const [amostra, setAmostra] = useState<Veiculo[]>([]);
   const [stats, setStats] = useState({ total: 0, ativos: 0, inativos: 0, bloqueados: 0 });
   const [pendentes, setPendentes] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("7 Dias");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       estatisticasVeiculos(tenantId),
       listarVeiculos({ tenantId, limit: 100 }),
       listarVeiculos({ tenantId, status: "EM_MANUTENCAO", limit: 1 }),
@@ -111,8 +110,7 @@ const VeiculosDashboard: React.FC = () => {
         setStats(statsRes);
         setAmostra(listaRes.data);
         setPendentes(manutRes.meta.total);
-      })
-      .finally(() => setLoading(false));
+      });
   }, [tenantId]);
 
   const documentacao = useMemo(() => {

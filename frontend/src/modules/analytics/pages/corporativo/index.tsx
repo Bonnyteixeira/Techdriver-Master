@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Building2, Users, Briefcase, DollarSign, Layers } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -6,15 +6,14 @@ import { getCorporativoAnalytics, CorporativoAnalyticsData } from "../../../../s
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CorporativoAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<CorporativoAnalyticsData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getCorporativoAnalytics(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getCorporativoAnalytics(rede.tenantId).then(setDados);
   }, [rede.tenantId]);
 
   return (

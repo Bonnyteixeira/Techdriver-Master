@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Download } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
 import { Input } from "../../../../components/ui/input";
@@ -6,6 +6,7 @@ import { liquidacaoService, LiquidacaoRelatorio, PeriodoLiquidacao } from "../..
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard, StatTile, fmtBRL, fmtData, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PERIODOS: { value: PeriodoLiquidacao; label: string }[] = [
   { value: "diario", label: "Diário" }, { value: "semanal", label: "Semanal" }, { value: "mensal", label: "Mensal" },
@@ -16,11 +17,9 @@ const LiquidacaoPage: React.FC = () => {
   const [periodo, setPeriodo] = useState<PeriodoLiquidacao>("mensal");
   const [data, setData] = useState(new Date().toISOString().slice(0, 10));
   const [relatorio, setRelatorio] = useState<LiquidacaoRelatorio | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    liquidacaoService.relatorio(periodo, data, rede.tenantId).then(setRelatorio).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return liquidacaoService.relatorio(periodo, data, rede.tenantId).then(setRelatorio);
   }, [periodo, data, rede.tenantId]);
 
   const linhas = () => relatorio ? [

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, Download, Paperclip, FileSignature, RefreshCcw, Ban } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { CategoriaSelect } from "../../../../components/ui/categoria-select";
@@ -12,6 +12,7 @@ import { useTenantObrigatorio } from "../../../../hooks/useTenantObrigatorio";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatusVencimentoBadge, UploadArea, exportarCsv, useJanelaVencimentoDias } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIAS_CONTRATO = ["Comercial", "Operacional", "Administrativo", "Trabalhista", "Financeiro", "Outros"];
 
@@ -37,17 +38,14 @@ const Contratos: React.FC = () => {
   const { precisaFranquia, exigirFranquia } = useTenantObrigatorio();
   const janela = useJanelaVencimentoDias(rede.tenantId);
   const [contratos, setContratos] = useState<Contrato[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormContrato>(FORM_VAZIO);
   const [filtroTipo, setFiltroTipo] = useState<"TODOS" | TipoContrato>("TODOS");
 
-  const carregar = () => {
-    setLoading(true);
-    contratosService.list(rede.tenantId).then(setContratos).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return contratosService.list(rede.tenantId).then(setContratos);
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroTipo === "TODOS" ? contratos : contratos.filter((c) => c.tipoContrato === filtroTipo), [contratos, filtroTipo]);
 

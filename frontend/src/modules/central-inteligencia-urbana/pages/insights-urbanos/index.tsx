@@ -1,18 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { AlertTriangle, CalendarClock, CheckCircle2, Hexagon, Percent, TrendingUp, Users } from "lucide-react";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { urbanIntelligenceService, InsightsUrbanos } from "../../../../services/urban-intelligence.service";
 import { CiuPageHeader, CiuTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const InsightsUrbanosPage: React.FC = () => {
   const { user } = useAuth();
   const tenantId = user?.tenantId ?? undefined;
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<InsightsUrbanos | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    urbanIntelligenceService.getInsights(tenantId).then(setDados).catch(() => setDados(null)).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return urbanIntelligenceService.getInsights(tenantId).then(setDados).catch(() => setDados(null));
   }, [tenantId]);
 
   return (

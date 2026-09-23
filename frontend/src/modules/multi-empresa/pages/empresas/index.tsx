@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -12,6 +12,7 @@ import {
 } from "../../../../services/corporativo-mock.service";
 import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatusEmpresaBadge, TenantSelectField, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORMAS_PAGAMENTO: { value: FormaPagamentoEmpresa; label: string }[] = [
   { value: "BOLETO", label: "Boleto" }, { value: "PIX", label: "PIX" }, { value: "CARTAO_CREDITO", label: "Cartão de Crédito" }, { value: "TRANSFERENCIA", label: "Transferência" },
@@ -29,7 +30,6 @@ const EmpresasPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<Empresa | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -45,11 +45,9 @@ const EmpresasPage: React.FC = () => {
   const [portalContratos, setPortalContratos] = useState<Contrato[]>([]);
   const [portalCentrosCusto, setPortalCentrosCusto] = useState<CentroCusto[]>([]);
 
-  const carregar = () => {
-    setLoading(true);
-    empresasService.list(rede.tenantId).then(setEmpresas).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return empresasService.list(rede.tenantId).then(setEmpresas);
+  }, [rede.tenantId]);
 
   const filtradas = useMemo(() => busca ? empresas.filter((e) => e.nomeFantasia.toLowerCase().includes(busca.toLowerCase()) || e.cnpj.includes(busca)) : empresas, [empresas, busca]);
 

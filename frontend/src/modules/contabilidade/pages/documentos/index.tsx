@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Upload, Eye, Download, Share2, Trash2, FileText, Files, Clock, CheckCircle2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { CategoriaSelect } from "../../../../components/ui/categoria-select";
@@ -10,6 +10,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDateTime } from "../../../../lib/utils";
 import { ContabPageHeader, ContabTopNav, StatTile, StatusDocumentoBadge, lerArquivoComoDataUrl } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormUpload { nome: string; categoria: CategoriaDocumento; arquivo: File | null; }
 const FORM_VAZIO: FormUpload = { nome: "", categoria: "Outros", arquivo: null };
@@ -21,7 +22,6 @@ const Documentos: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [documentos, setDocumentos] = useState<DocumentoContabil[]>([]);
-  const [loading, setLoading] = useState(true);
   const [categoriaFiltro, setCategoriaFiltro] = useState<"TODAS" | CategoriaDocumento>("TODAS");
   const [modalAberto, setModalAberto] = useState(false);
   const [form, setForm] = useState<FormUpload>(FORM_VAZIO);
@@ -30,12 +30,10 @@ const Documentos: React.FC = () => {
   const [compartilhando, setCompartilhando] = useState<DocumentoContabil | null>(null);
   const [mensagem, setMensagem] = useState<string | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    documentosContabeisService.list(rede.tenantId).then(setDocumentos).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return documentosContabeisService.list(rede.tenantId).then(setDocumentos);
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const filtrados = useMemo(() => categoriaFiltro === "TODAS" ? documentos : documentos.filter((d) => d.categoria === categoriaFiltro), [documentos, categoriaFiltro]);
 

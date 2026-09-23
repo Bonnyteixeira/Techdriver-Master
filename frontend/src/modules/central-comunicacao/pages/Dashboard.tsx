@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { MessageSquare, MailWarning, Users, UsersRound, Paperclip, Megaphone, MessagesSquare, Building2 } from "lucide-react";
 import { getConversations, getContacts, getDashboardComunicacao, DashboardComunicacao, Conversation, Contact } from "../../../services/messaging.service";
 import { comunicadosService } from "../../../services/central-comunicacao.service";
@@ -7,6 +7,7 @@ import { useMessaging } from "../../../hooks/useMessaging";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, SectionCard, StatTile } from "../components/shared";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 type Periodo = "Hoje" | "7 Dias" | "30 Dias" | "90 Dias" | "12 Meses";
 const PERIODOS: Periodo[] = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"];
@@ -29,20 +30,17 @@ const CentralComunicacaoDashboard: React.FC = () => {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [dash, setDash] = useState<DashboardComunicacao | null>(null);
   const [comunicadosPublicados, setComunicadosPublicados] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("30 Dias");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([getConversations(), getContacts(), listarTenants(), comunicadosService.list(), getDashboardComunicacao(periodo)])
+  const { loading } = useCarregamento(() => {
+    return Promise.all([getConversations(), getContacts(), listarTenants(), comunicadosService.list(), getDashboardComunicacao(periodo)])
       .then(([convs, cont, tens, comunicados, dashboard]) => {
         setConversas(convs);
         setContatos(cont);
         setTenants(tens);
         setComunicadosPublicados(comunicados.length);
         setDash(dashboard);
-      })
-      .finally(() => setLoading(false));
+      });
   }, [periodo]);
 
   const naoLidas = useMemo(() => conversas.reduce((s, c) => s + c.unreadCount, 0), [conversas]);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Filter, Plus, Trash2, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -10,6 +10,7 @@ import { listarCorridas, Corrida } from "../../../../services/corridas.service";
 import { serviceCategoriesService, ServiceCategory } from "../../../../services/service-categories.service";
 import { FiltrosSegmento, Segmento, segmentosService } from "../../../../services/marketing-mock.service";
 import { MarketingPageHeader, MarketingTopNav, SectionCard, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FILTROS_VAZIO: FiltrosSegmento = { cidade: "", publico: "AMBOS", categoria: "", faixaEtariaMin: null, faixaEtariaMax: null, semCorridaHaDias: null };
 
@@ -27,16 +28,14 @@ const SegmentacaoPage: React.FC = () => {
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [tenantId, setTenantId] = useState("");
   const [nome, setNome] = useState("");
   const [filtros, setFiltros] = useState<FiltrosSegmento>({ ...FILTROS_VAZIO });
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       segmentosService.list(rede.tenantId),
       listarPassageiros({ tenantId: rede.tenantId, limit: 500 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 500 }),
@@ -44,9 +43,8 @@ const SegmentacaoPage: React.FC = () => {
       serviceCategoriesService.list(rede.tenantId),
     ]).then(([seg, pax, mot, cor, cat]) => {
       setSegmentos(seg); setPassageiros(pax.data); setMotoristas(mot.data); setCorridas(cor.data); setCategorias(cat);
-    }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    });
+  }, [rede.tenantId]);
 
   const cidades = useMemo(() => Array.from(new Set([...passageiros.map((p) => p.city), ...motoristas.map((m) => m.city)].filter(Boolean))).sort() as string[], [passageiros, motoristas]);
 

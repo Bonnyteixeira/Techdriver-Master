@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Activity, Banknote, QrCode, CreditCard, FileText, AlertTriangle, Undo2, Percent } from "lucide-react";
 import { listarPagamentos, Payment, PaymentStatus } from "../../../services/payments.service";
 import { fmtBRL } from "../../../lib/utils";
@@ -8,6 +8,7 @@ import { PagamentosPageHeader, PagamentosTopNav, SectionCard, StatTile, METODO_L
 import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
 import { DonutBreakdown } from "../../../components/ui/donut-breakdown";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 type Periodo = "Hoje" | "7 Dias" | "30 Dias" | "90 Dias" | "12 Meses";
 const PERIODOS: Periodo[] = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"];
@@ -44,14 +45,11 @@ function transacoesPorPeriodo(pagamentos: Payment[], periodo: Periodo): BarDatum
 const PagamentosDashboard: React.FC = () => {
   const rede = useRedeVisao();
   const [pagamentos, setPagamentos] = useState<Payment[]>([]);
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("30 Dias");
 
-  useEffect(() => {
-    setLoading(true);
-    listarPagamentos({ tenantId: rede.tenantId, limit: 500 })
-      .then((p) => setPagamentos(p.data))
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return listarPagamentos({ tenantId: rede.tenantId, limit: 500 })
+      .then((p) => setPagamentos(p.data));
   }, [rede.tenantId]);
 
   const hoje = useMemo(() => {

@@ -1,20 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { RefreshCw, XCircle } from "lucide-react";
 import { billingPlansService, SubscriptionWithDetails } from "../../../../services/billing-plans.service";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard, StatTile, AssinaturaStatusBadge, fmtBRL, fmtData } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const AssinaturasPage: React.FC = () => {
   const rede = useRedeVisao();
   const [assinaturas, setAssinaturas] = useState<SubscriptionWithDetails[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  const carregar = () => {
-    setLoading(true);
-    billingPlansService.listarAssinaturas(rede.tenantId).then(setAssinaturas).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return billingPlansService.listarAssinaturas(rede.tenantId).then(setAssinaturas);
+  }, [rede.tenantId]);
 
   const ativas = assinaturas.filter((a) => a.status === "ATIVO").length;
   const inadimplentes = assinaturas.filter((a) => a.status === "INADIMPLENTE").length;

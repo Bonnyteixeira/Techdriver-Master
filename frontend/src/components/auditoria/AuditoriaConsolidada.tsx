@@ -6,6 +6,7 @@ import { fmtDateTime } from "../../lib/utils";
 import { useAuth } from "../../contexts/AuthContext";
 import { CardGlow } from "../ui/card-glow";
 import { exportarCsv } from "../../utils/csv-export.util";
+import { useCarregamento } from "../../hooks/useCarregamento";
 
 // GET /users só é permitido pra papéis Matriz (MASTER_ADMIN/SUPER_ADMIN/
 // SUPPORT_ADMIN) — ver backend/src/users/users.controller.ts. Espelhado aqui
@@ -52,7 +53,6 @@ const AuditoriaConsolidada: React.FC<AuditoriaConsolidadaProps> = ({
 }) => {
   const { user } = useAuth();
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
-  const [loading, setLoading] = useState(true);
   const [nomesPorId, setNomesPorId] = useState<Record<string, string>>({});
 
   const [filtroAutor, setFiltroAutor] = useState("");
@@ -61,12 +61,10 @@ const AuditoriaConsolidada: React.FC<AuditoriaConsolidadaProps> = ({
   const [periodoInicio, setPeriodoInicio] = useState("");
   const [periodoFim, setPeriodoFim] = useState("");
 
-  useEffect(() => {
-    setLoading(true);
-    listAuditLogs({ tenantId, resource, limit })
+  const { loading } = useCarregamento(() => {
+    return listAuditLogs({ tenantId, resource, limit })
       .then((r) => setLogs(r.data ?? []))
-      .catch(() => setLogs([]))
-      .finally(() => setLoading(false));
+      .catch(() => setLogs([]));
   }, [tenantId, resource, limit]);
 
   // Resolução de userId → nome é best-effort: papéis restritos a um tenant

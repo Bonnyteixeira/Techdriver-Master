@@ -5,6 +5,7 @@ import { getConversations, getContacts, buscarMensagens, sendMessageREST, delete
 import { fmtDateTime } from "../../../../lib/utils";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, exportarCsv } from "../../components/shared";
 import { isImagemDataUrl, isAudioDataUrl, tamanhoDataUrl, tamanhoLegivel } from "../conversas/utils";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIAS_CONHECIDAS = ["Contratos", "Treinamentos", "Marketing", "Operações", "Financeiro", "Manuais", "Documentação"];
 
@@ -25,7 +26,6 @@ const ArquivosCompartilhados: React.FC = () => {
   const [totalRegistros, setTotalRegistros] = useState(0);
   const [contatos, setContatos] = useState<Contact[]>([]);
   const [conversas, setConversas] = useState<Conversation[]>([]);
-  const [loading, setLoading] = useState(true);
   const [categoriaFiltro, setCategoriaFiltro] = useState("TODAS");
   const [pagina, setPagina] = useState(1);
   const [visualizando, setVisualizando] = useState<MensagemComContexto | null>(null);
@@ -36,9 +36,8 @@ const ArquivosCompartilhados: React.FC = () => {
     Promise.all([getConversations(), getContacts()]).then(([convs, cont]) => { setConversas(convs); setContatos(cont); });
   }, []);
 
-  const carregar = () => {
-    setLoading(true);
-    buscarMensagens({ apenasAnexos: true, periodo: "Todos", page: pagina, limit: PAGE_SIZE })
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return buscarMensagens({ apenasAnexos: true, periodo: "Todos", page: pagina, limit: PAGE_SIZE })
       .then(({ data, meta }) => {
         // O filtro de categoria é derivado do nome da conversa (heurística de
         // palavra-chave) — não existe coluna equivalente no servidor, então
@@ -46,11 +45,9 @@ const ArquivosCompartilhados: React.FC = () => {
         setLinhas(data);
         setTotalPaginas(meta.totalPages);
         setTotalRegistros(meta.total);
-      })
-      .finally(() => setLoading(false));
-  };
+      });
+  }, [pagina]);
 
-  useEffect(carregar, [pagina]);
 
   const contatoPorId = useMemo(() => new Map(contatos.map((c) => [c.id, c])), [contatos]);
 

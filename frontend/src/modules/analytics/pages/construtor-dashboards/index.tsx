@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Copy, LayoutDashboard, Plus, Save, X } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getExecutivo, ExecutivoData } from "../../../../services/analytics.service";
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type WidgetTipo = "CARD" | "GRAFICO" | "TABELA" | "MAPA" | "INDICADOR" | "RANKING";
 
@@ -34,7 +35,6 @@ const LABEL_TIPO: Record<WidgetTipo, string> = {
 
 const ConstrutorDashboardsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<ExecutivoData | null>(null);
   const [layout, setLayout] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]"); } catch { return []; }
@@ -42,9 +42,8 @@ const ConstrutorDashboardsPage: React.FC = () => {
   const [copiado, setCopiado] = useState(false);
   const [salvo, setSalvo] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
-    getExecutivo(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getExecutivo(rede.tenantId).then(setDados);
   }, [rede.tenantId, rede.isMaster]);
 
   const catalogoDisponivel = useMemo(() => CATALOGO.filter((c) => !c.master || rede.isMaster), [rede.isMaster]);

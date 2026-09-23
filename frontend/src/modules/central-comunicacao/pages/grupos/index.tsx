@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Plus, Users, Sparkles, MessageSquare, UserPlus, Image as ImageIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
@@ -10,6 +10,7 @@ import { GRUPOS_PADRAO } from "../../../../services/central-comunicacao.service"
 import { useAuth } from "../../../../contexts/AuthContext";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, SectionCard } from "../../components/shared";
 import { iniciais, fileToDataUrl } from "../conversas/utils";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // Auditoria Central de Comunicação (2026-09) — achado CRÍTICO fechado: a
 // permissão do grupo agora é o campo real `Conversation.permissionMode`
@@ -27,7 +28,6 @@ const Grupos: React.FC = () => {
   const { user } = useAuth();
   const [grupos, setGrupos] = useState<Conversation[]>([]);
   const [contatos, setContatos] = useState<Contact[]>([]);
-  const [loading, setLoading] = useState(true);
   const [inicializando, setInicializando] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
   const [mensagem, setMensagem] = useState<string | null>(null);
@@ -38,14 +38,11 @@ const Grupos: React.FC = () => {
   const [participantes, setParticipantes] = useState<Set<string>>(new Set());
   const [permissao, setPermissao] = useState<GroupPermissionMode>("TODOS");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([getConversations(), getContacts()])
-      .then(([convs, cont]) => { setGrupos(convs.filter((c) => c.type === "GROUP")); setContatos(cont); })
-      .finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([getConversations(), getContacts()])
+      .then(([convs, cont]) => { setGrupos(convs.filter((c) => c.type === "GROUP")); setContatos(cont); });
+  }, []);
 
-  useEffect(carregar, []);
 
   const gruposFaltando = useMemo(() => GRUPOS_PADRAO.filter((g) => !grupos.some((c) => c.name === g.nome)), [grupos]);
 

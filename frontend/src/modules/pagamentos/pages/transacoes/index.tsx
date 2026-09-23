@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Download, Eye, MoreHorizontal, RefreshCw, ScrollText, Search, Server } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../../../components/ui/dropdown-menu";
@@ -10,6 +10,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { PagamentosPageHeader, PagamentosTopNav, PagamentoStatusBadge, METODO_LABEL, exportarCsv } from "../../components/shared";
 import VisualizarTransacaoModal from "../../components/VisualizarTransacaoModal";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PAGE_SIZE = 10;
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias" | "90 Dias";
@@ -20,7 +21,6 @@ const Transacoes: React.FC = () => {
   const [pagamentos, setPagamentos] = useState<Payment[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
-  const [loading, setLoading] = useState(true);
   const [processando, setProcessando] = useState<string | null>(null);
   const [mensagem, setMensagem] = useState<string | null>(null);
 
@@ -33,16 +33,13 @@ const Transacoes: React.FC = () => {
   const [pagina, setPagina] = useState(1);
   const [visualizandoId, setVisualizandoId] = useState<string | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       listarPagamentos({ tenantId: rede.tenantId, limit: 500 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 300 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 300 }),
-    ]).then(([p, pa, m]) => { setPagamentos(p.data); setPassageiros(pa.data); setMotoristas(m.data); }).finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([p, pa, m]) => { setPagamentos(p.data); setPassageiros(pa.data); setMotoristas(m.data); });
+  }, [rede.tenantId]);
 
   const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);

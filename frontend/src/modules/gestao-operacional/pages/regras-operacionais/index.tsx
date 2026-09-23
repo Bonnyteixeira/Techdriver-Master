@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Input } from "../../../../components/ui/input";
 import { Checkbox } from "../../../../components/ui/checkbox";
@@ -10,6 +10,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard } from "../../components/shared";
 import CategoriaEscopoSelect, { useCategoriasCorrida, rotuloEscopo } from "../../components/CategoriaEscopoSelect";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MODOS_SAQUE: { value: ModoSaque; label: string }[] = [
   { value: "MANUAL", label: "Manual" }, { value: "SEMIAUTOMATICO", label: "Semiautomático" }, { value: "AUTOMATICO", label: "Automático" },
@@ -22,7 +23,6 @@ const RegrasOperacionaisPage: React.FC = () => {
   const rede = useRedeVisao();
   const { categorias, carregando: catLoading, nomePorId } = useCategoriasCorrida(rede.tenantId);
   const [regras, setRegras] = useState<OperationalRule[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [categoria, setCategoria] = useState("");
   const [cidade, setCidade] = useState("");
@@ -41,11 +41,9 @@ const RegrasOperacionaisPage: React.FC = () => {
   const [bloqueioContaSuspensa, setBloqueioContaSuspensa] = useState(true);
   const [salvando, setSalvando] = useState(false);
 
-  const carregar = () => {
-    setLoading(true);
-    regrasOperacionaisService.list(rede.tenantId).then(setRegras).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return regrasOperacionaisService.list(rede.tenantId).then(setRegras);
+  }, [rede.tenantId]);
 
   const num = (v: string) => (v === "" ? null : Number(v));
 

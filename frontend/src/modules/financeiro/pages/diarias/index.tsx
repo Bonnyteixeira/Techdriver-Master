@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Banknote, Clock3, Users, Plus, CheckCircle2 } from "lucide-react";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
 import { billingPlansService } from "../../../../services/billing-plans.service";
@@ -9,6 +9,7 @@ import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FinanceiroPageHeader, FinanceiroTopNav, SectionCard, StatTile, DiariaStatusBadge, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PAGE_SIZE = 10;
 
@@ -19,7 +20,6 @@ const Diarias: React.FC = () => {
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [pixObrigatorio, setPixObrigatorio] = useState(true);
   const [liberacaoAutomatica, setLiberacaoAutomatica] = useState(true);
-  const [loading, setLoading] = useState(true);
   const [statusFiltro, setStatusFiltro] = useState<DiariaPagamento["status"] | "TODOS">("TODOS");
   const [pagina, setPagina] = useState(1);
 
@@ -29,9 +29,8 @@ const Diarias: React.FC = () => {
   const [erroRegistro, setErroRegistro] = useState<string | null>(null);
   const [pagando, setPagando] = useState<string | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       listarMotoristas({ tenantId: rede.tenantId, status: "ATIVO", limit: 300 }),
       billingPlansService.listarDiarias(rede.tenantId),
       billingPlansService.diariaStats(rede.tenantId),
@@ -42,9 +41,8 @@ const Diarias: React.FC = () => {
       setStats(s);
       setPixObrigatorio(cfg.pixObrigatorioDiarias);
       setLiberacaoAutomatica(cfg.liberacaoAutomaticaDiarias);
-    }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    });
+  }, [rede.tenantId]);
 
   const registrar = async () => {
     if (!driverId) return;

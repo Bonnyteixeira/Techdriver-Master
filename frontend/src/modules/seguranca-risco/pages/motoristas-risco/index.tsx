@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ShieldAlert, Eye, Ban, Unlock, Siren } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -10,6 +10,7 @@ import {
   advertirAlvo, bloqueiosService, Bloqueio, fraudesService, Fraude, ocorrenciasService, Ocorrencia, riscoOverlayService, RiscoOverlay,
 } from "../../../../services/seguranca-risco-mock.service";
 import { classificarRisco, NivelRiscoBadge, SectionCard, SegurancaPageHeader, SegurancaTopNav } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MotoristasRiscoPage: React.FC = () => {
   const rede = useRedeVisao();
@@ -20,13 +21,11 @@ const MotoristasRiscoPage: React.FC = () => {
   const [fraudes, setFraudes] = useState<Fraude[]>([]);
   const [bloqueios, setBloqueios] = useState<Bloqueio[]>([]);
   const [overlay, setOverlay] = useState<RiscoOverlay[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<{ motorista: Motorista; acao: "SUSPENDER" | "BLOQUEAR" } | null>(null);
   const [motivo, setMotivo] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
       listarCorridas({ tenantId: rede.tenantId, limit: 500 }),
       ocorrenciasService.list(rede.tenantId),
@@ -35,10 +34,9 @@ const MotoristasRiscoPage: React.FC = () => {
       riscoOverlayService.list("MOTORISTA", rede.tenantId),
     ]).then(([mo, co, oc, fr, bl, ov]) => {
       setMotoristas(mo.data); setCorridas(co.data); setOcorrencias(oc); setFraudes(fr); setBloqueios(bl); setOverlay(ov);
-    }).finally(() => setLoading(false));
-  };
+    });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const linhas = useMemo(() => motoristas.map((m) => {
     const reclamacoes = ocorrencias.filter((o) => o.motoristaId === m.id && o.tipo === "PROBLEMA_MOTORISTA").length;

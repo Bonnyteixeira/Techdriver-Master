@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -10,6 +10,7 @@ import {
   FuncionarioCorporativo, funcionariosCorporativosService, StatusCorridaCorporativa,
 } from "../../../../services/corporativo-mock.service";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatusCorridaCorporativaBadge, TenantSelectField, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIAS = ["Econômico", "Executivo", "SUV", "Black", "Van", "Moto"];
 
@@ -25,21 +26,18 @@ const CorridasCorporativasPage: React.FC = () => {
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [funcionarios, setFuncionarios] = useState<FuncionarioCorporativo[]>([]);
   const [centrosCusto, setCentrosCusto] = useState<CentroCusto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroEmpresa, setFiltroEmpresa] = useState("");
   const [filtroStatus, setFiltroStatus] = useState<StatusCorridaCorporativa | "">("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       corridasCorporativasService.list(rede.tenantId), empresasService.list(rede.tenantId),
       funcionariosCorporativosService.list(rede.tenantId), centrosCustoService.list(rede.tenantId),
-    ]).then(([c, e, f, cc]) => { setCorridas(c); setEmpresas(e); setFuncionarios(f); setCentrosCusto(cc); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([c, e, f, cc]) => { setCorridas(c); setEmpresas(e); setFuncionarios(f); setCentrosCusto(cc); });
+  }, [rede.tenantId]);
 
   const filtradas = useMemo(() => corridas.filter((c) => {
     if (filtroEmpresa && c.empresaId !== filtroEmpresa) return false;

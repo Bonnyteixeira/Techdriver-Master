@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Plus, Building2, Phone, Mail, MoreVertical, Eye, Pencil, Power, PowerOff, Lock, Unlock, KeyRound, Send, Trash2, Users, ShieldCheck } from "lucide-react";
 import { escritoriosContabeisService, EscritorioContabil } from "../../../../services/contabilidade-mock.service";
@@ -7,6 +7,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { ContabPageHeader, ContabTopNav, StatTile, StatusEscritorioBadge, StatusAcessoBadge } from "../../components/shared";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../../components/ui/dropdown-menu";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const Escritorios: React.FC = () => {
   const navigate = useNavigate();
@@ -15,15 +16,12 @@ const Escritorios: React.FC = () => {
   const autor = user?.name ?? "Sistema";
 
   const [escritorios, setEscritorios] = useState<EscritorioContabil[]>([]);
-  const [loading, setLoading] = useState(true);
   const [mensagem, setMensagem] = useState<string | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    escritoriosContabeisService.list(rede.tenantId).then(setEscritorios).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return escritoriosContabeisService.list(rede.tenantId).then(setEscritorios);
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const executarAcao = async (acao: () => Promise<unknown>, sucesso: string) => {
     try {

@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import PermissoesTree from "../../../components/PermissoesTree";
 import { PermissoesState, permissoesVazias, clonarPermissoes, temAlgumaPermissaoAtiva } from "../../../lib/modulosPermissao";
 import { fmtDateTime } from "../../../lib/utils";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PODE_VER: UserRole[] = ["MASTER_ADMIN", "SUPER_ADMIN", "SUPPORT_ADMIN"];
 const PODE_GERENCIAR: UserRole[] = ["MASTER_ADMIN", "SUPER_ADMIN"];
@@ -59,7 +60,6 @@ const UsuariosAdministrativos: React.FC = () => {
   const [usuarios, setUsuarios] = useState<AdminUser[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [cargosDoTenant, setCargosDoTenant] = useState<AdminCargo[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filtroRole, setFiltroRole] = useState<UserRole | "TODOS">("TODOS");
   const [modalAberto, setModalAberto] = useState(false);
@@ -69,14 +69,11 @@ const UsuariosAdministrativos: React.FC = () => {
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
 
-  const carregar = () => {
-    if (!podeVer) { setLoading(false); return; }
-    setLoading(true);
-    listarUsuarios({ role: filtroRole === "TODOS" ? undefined : filtroRole, limit: 200 })
-      .then((res) => setUsuarios(res.data))
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, [podeVer, filtroRole]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    if (!podeVer) { return; }
+    return listarUsuarios({ role: filtroRole === "TODOS" ? undefined : filtroRole, limit: 200 })
+      .then((res) => setUsuarios(res.data));
+  }, [podeVer, filtroRole]);
   useEffect(() => { if (podeVer) listarTenants().then(setTenants).catch(() => setTenants([])); }, [podeVer]);
   useEffect(() => {
     if (!form.tenantId) { setCargosDoTenant([]); return; }

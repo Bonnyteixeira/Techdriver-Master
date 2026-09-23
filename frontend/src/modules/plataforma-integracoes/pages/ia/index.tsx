@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { Input } from "../../../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
 import { fmtDateTime } from "../../../../lib/utils";
 import { integracoesIaService, IntegracaoIA, PROVEDORES_IA } from "../../../../services/plataforma-integracoes-mock.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard, ConfirmarSenhaModal } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_CFG: Record<IntegracaoIA["status"], string> = {
   ATIVO: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40",
@@ -16,14 +17,12 @@ const VAZIO = { nome: "", fornecedor: PROVEDORES_IA[0] as string, apiKey: "", mo
 
 const InteligenciaArtificial: React.FC = () => {
   const [lista, setLista] = useState<IntegracaoIA[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(VAZIO);
   const [testando, setTestando] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
 
-  const carregar = () => { setLoading(true); integracoesIaService.list().then(setLista).finally(() => setLoading(false)); };
-  useEffect(carregar, []);
+  const { loading, recarregar: carregar } = useCarregamento(() => { return integracoesIaService.list().then(setLista); }, []);
 
   const criar = async () => {
     if (!form.nome.trim() || !form.apiKey.trim()) return;

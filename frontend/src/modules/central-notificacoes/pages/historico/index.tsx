@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Eye, Copy, RotateCw, Download } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -6,6 +6,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDateTime, fmtNum } from "../../../../lib/utils";
 import { notificacoesService, Notificacao, TIPOS_DESTINATARIO } from "../../../../services/central-notificacoes-mock.service";
 import { CentralNotifPageHeader, CentralNotifTopNav, SectionCard, StatusNotificacaoBadge, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const rotuloDestinatario = (n: Notificacao) => n.segmentacaoNome ?? TIPOS_DESTINATARIO.find((t) => t.value === n.destinatarioTipo)?.label ?? n.destinatarioTipo;
 
@@ -13,16 +14,13 @@ const Historico: React.FC = () => {
   const navigate = useNavigate();
   const rede = useRedeVisao();
   const [notifs, setNotifs] = useState<Notificacao[]>([]);
-  const [loading, setLoading] = useState(true);
   const [detalhe, setDetalhe] = useState<Notificacao | null>(null);
   const [reenviando, setReenviando] = useState<string | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    notificacoesService.list(rede.tenantId).then((all) => setNotifs(all.filter((n) => n.status === "CONCLUIDA" || n.status === "CANCELADA"))).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return notificacoesService.list(rede.tenantId).then((all) => setNotifs(all.filter((n) => n.status === "CONCLUIDA" || n.status === "CANCELADA")));
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const reenviar = async (id: string) => {
     setReenviando(id);

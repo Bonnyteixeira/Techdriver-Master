@@ -1,22 +1,20 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { CATEGORIAS_TICKET, SlaConfig, slaConfigService } from "../../../../services/central-suporte-mock.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const SlaPage: React.FC = () => {
   const rede = useRedeVisao();
   const [configs, setConfigs] = useState<SlaConfig[]>([]);
-  const [loading, setLoading] = useState(true);
   const [salvo, setSalvo] = useState<string | null>(null);
 
-  const carregar = () => {
-    if (!rede.tenantId) { setConfigs([]); setLoading(false); return; }
-    setLoading(true);
-    slaConfigService.list(rede.tenantId).then(setConfigs).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    if (!rede.tenantId) { setConfigs([]); return; }
+    return slaConfigService.list(rede.tenantId).then(setConfigs);
+  }, [rede.tenantId]);
 
   const atualizar = (categoria: string, campo: keyof SlaConfig, valor: number | boolean) => {
     setConfigs((prev) => prev.map((c) => c.categoria === categoria ? { ...c, [campo]: valor } : c));

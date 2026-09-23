@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, Download, Landmark, Receipt, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { CategoriaSelect } from "../../../../components/ui/categoria-select";
@@ -11,6 +11,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import { ControladoriaPageHeader, ControladoriaTopNav, StatTile, AutomaticaBadge, ManualBadge, exportarCsv } from "../../components/shared";
 import { useReceitasAutomaticas } from "../../hooks";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormReceita { descricao: string; categoria: CategoriaReceitaManual; centroCustoId: string; valor: string; data: string; observacao: string; }
 const FORM_VAZIO: FormReceita = { descricao: "", categoria: "Outras Receitas", centroCustoId: "", valor: "", data: new Date().toISOString().slice(0, 10), observacao: "" };
@@ -20,20 +21,16 @@ const Receitas: React.FC = () => {
   const { receitas: automaticas, loading: loadingAuto } = useReceitasAutomaticas(rede.tenantId, rede.isMaster, rede.tenants);
   const [manuais, setManuais] = useState<ReceitaManual[]>([]);
   const [centros, setCentros] = useState<CentroCusto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormReceita>(FORM_VAZIO);
   const [filtroOrigem, setFiltroOrigem] = useState<"TODAS" | "AUTOMATICA" | "MANUAL">("TODAS");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([receitasManuaisService.list(rede.tenantId), centrosCustoService.list(rede.tenantId)])
-      .then(([r, c]) => { setManuais(r); setCentros(c); })
-      .finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([receitasManuaisService.list(rede.tenantId), centrosCustoService.list(rede.tenantId)])
+      .then(([r, c]) => { setManuais(r); setCentros(c); });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const nomeCentro = useMemo(() => new Map(centros.map((c) => [c.id, c.nome])), [centros]);
 

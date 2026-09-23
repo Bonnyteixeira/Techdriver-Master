@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AlertTriangle, Bike, Car, CheckCircle2, Clock, ShieldAlert, ShieldX, Star, Users, WifiOff } from "lucide-react";
 import { estatisticasMotoristas, listarMotoristas, Motorista } from "../../../services/motoristas.service";
 import { listarPosicoesMotoristas, DriverPosition } from "../../../services/tracking.service";
@@ -9,6 +9,7 @@ import { MotoristasTopNav, MotoristasPageHeader, StatTile } from "../components/
 import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const ATIVAS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
@@ -230,12 +231,10 @@ const MotoristasDashboard: React.FC = () => {
   const [stats, setStats] = useState({ total: 0, ativos: 0, pendentes: 0, suspensos: 0 });
   const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
   const [categoriasCount, setCategoriasCount] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("7 Dias");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       estatisticasMotoristas(tenantId),
       listarMotoristas({ tenantId, limit: 100 }),
       listarMotoristas({ tenantId, status: "BLOQUEADO", limit: 1 }),
@@ -264,8 +263,7 @@ const MotoristasDashboard: React.FC = () => {
           }
         });
         setCategoriasCount(contagem);
-      })
-      .finally(() => setLoading(false));
+      });
   }, [tenantId]);
 
   const statusOperacional = useMemo(() => {

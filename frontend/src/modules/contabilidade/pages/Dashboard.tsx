@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Building2, Users, FileClock, FileCheck2, AlertTriangle, ReceiptText, FileSpreadsheet, Landmark } from "lucide-react";
 import {
   escritoriosContabeisService, EscritorioContabil,
@@ -15,6 +15,7 @@ import { SeletorPeriodo } from "../../dashboard-corporativo/components/shared";
 import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import CategoriaBreakdown from "../../dashboard-corporativo/components/CategoriaBreakdown";
 import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 type PeriodoDocumentos = "6M" | "12M" | "24M";
 const MESES_POR_PERIODO: Record<PeriodoDocumentos, number> = { "6M": 6, "12M": 12, "24M": 24 };
@@ -36,12 +37,10 @@ const ContabilidadeDashboard: React.FC = () => {
   const [documentos, setDocumentos] = useState<DocumentoContabil[]>([]);
   const [obrigacoes, setObrigacoes] = useState<ObrigacaoFiscal[]>([]);
   const [folha, setFolha] = useState<LancamentoFolha[]>([]);
-  const [loading, setLoading] = useState(true);
   const [periodoDocumentos, setPeriodoDocumentos] = useState<PeriodoDocumentos>("12M");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       escritoriosContabeisService.list(rede.tenantId),
       usuariosContabeisService.list(rede.tenantId),
       documentosContabeisService.list(rede.tenantId),
@@ -49,7 +48,7 @@ const ContabilidadeDashboard: React.FC = () => {
       folhaPagamentoService.list(rede.tenantId),
     ]).then(([e, u, d, o, f]) => {
       setEscritorios(e); setUsuarios(u); setDocumentos(d); setObrigacoes(o); setFolha(f);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId]);
 
   const documentosPendentes = documentos.filter((d) => d.status === "PENDENTE").length;

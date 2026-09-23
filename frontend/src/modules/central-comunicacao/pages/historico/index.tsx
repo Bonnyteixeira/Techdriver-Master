@@ -5,6 +5,7 @@ import { fmtDateTime } from "../../../../lib/utils";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, exportarCsv } from "../../components/shared";
 import { isAudioDataUrl } from "../conversas/utils";
 import GlobalHelp from "../../../../components/help/GlobalHelp";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias" | "90 Dias";
 const PAGE_SIZE = 15;
@@ -31,7 +32,6 @@ const Historico: React.FC = () => {
   const [totalRegistros, setTotalRegistros] = useState(0);
   const [contatos, setContatos] = useState<Contact[]>([]);
   const [conversas, setConversas] = useState<Conversation[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [usuarioFiltro, setUsuarioFiltro] = useState("TODOS");
   const [grupoFiltro, setGrupoFiltro] = useState("TODOS");
@@ -46,9 +46,8 @@ const Historico: React.FC = () => {
     });
   }, []);
 
-  useEffect(() => {
-    setLoading(true);
-    buscarMensagens({
+  const { loading } = useCarregamento(() => {
+    return buscarMensagens({
       usuarioId: usuarioFiltro !== "TODOS" ? usuarioFiltro : undefined,
       conversaId: grupoFiltro !== "TODOS" ? grupoFiltro : undefined,
       tipo: tipoFiltro !== "TODOS" ? tipoFiltro : undefined,
@@ -60,8 +59,7 @@ const Historico: React.FC = () => {
         setMensagens(data);
         setTotalPaginas(meta.totalPages);
         setTotalRegistros(meta.total);
-      })
-      .finally(() => setLoading(false));
+      });
   }, [usuarioFiltro, grupoFiltro, periodo, tipoFiltro, pagina]);
 
   const contatoPorId = new Map(contatos.map((c) => [c.id, c]));

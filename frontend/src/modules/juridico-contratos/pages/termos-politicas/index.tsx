@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Trash2, Download, Paperclip, CheckCircle2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { termosPoliticasService, TermoPolitica, TIPOS_TERMO, TipoTermo } from "../../../../services/juridico-mock.service";
@@ -6,6 +6,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, UploadArea, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormTermo {
   tipo: TipoTermo; versao: string; data: string; responsavel: string; ativo: boolean; arquivo: string | null; arquivoNome: string | null; conteudo: string;
@@ -15,15 +16,12 @@ const FORM_VAZIO: FormTermo = { tipo: "Termos de Uso", versao: "", data: new Dat
 const TermosPoliticas: React.FC = () => {
   const rede = useRedeVisao();
   const [termos, setTermos] = useState<TermoPolitica[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [form, setForm] = useState<FormTermo>(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    termosPoliticasService.list(rede.tenantId).then(setTermos).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return termosPoliticasService.list(rede.tenantId).then(setTermos);
+  }, [rede.tenantId]);
 
   const porTipo = useMemo(() => {
     const grupos = new Map<TipoTermo, TermoPolitica[]>();

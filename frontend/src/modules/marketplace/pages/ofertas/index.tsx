@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -9,6 +9,7 @@ import {
   TipoAlvoOferta, TipoDescontoOferta, TipoDisponibilidade,
 } from "../../../../services/marketplace-mock.service";
 import { MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatusItemBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = {
   tenantId: "", nome: "", descricao: "", tipoAlvo: "PRODUTO" as TipoAlvoOferta, itemId: "", tipoDesconto: "PERCENTUAL" as TipoDescontoOferta,
@@ -22,18 +23,15 @@ const OfertasPage: React.FC = () => {
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [servicos, setServicos] = useState<Servico[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<Oferta | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([ofertasService.list(rede.tenantId), produtosService.list(rede.tenantId), servicosService.list(rede.tenantId)])
-      .then(([o, p, s]) => { setOfertas(o); setProdutos(p); setServicos(s); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([ofertasService.list(rede.tenantId), produtosService.list(rede.tenantId), servicosService.list(rede.tenantId)])
+      .then(([o, p, s]) => { setOfertas(o); setProdutos(p); setServicos(s); });
+  }, [rede.tenantId]);
 
   const opcoesItem = form.tipoAlvo === "PRODUTO" ? produtos.map((p) => ({ id: p.id, nome: p.nome })) : servicos.map((s) => ({ id: s.id, nome: s.nome }));
 

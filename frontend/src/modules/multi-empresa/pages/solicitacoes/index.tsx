@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -10,6 +10,7 @@ import {
   solicitacoesService, StatusSolicitacao, TIPOS_SOLICITACAO, TipoSolicitacao,
 } from "../../../../services/corporativo-mock.service";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatusSolicitacaoBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
@@ -24,18 +25,15 @@ const SolicitacoesPage: React.FC = () => {
   const [solicitacoes, setSolicitacoes] = useState<Solicitacao[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [funcionarios, setFuncionarios] = useState<FuncionarioCorporativo[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroStatus, setFiltroStatus] = useState<StatusSolicitacao | "">("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([solicitacoesService.list(rede.tenantId), empresasService.list(rede.tenantId), funcionariosCorporativosService.list(rede.tenantId)])
-      .then(([s, e, f]) => { setSolicitacoes(s); setEmpresas(e); setFuncionarios(f); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([solicitacoesService.list(rede.tenantId), empresasService.list(rede.tenantId), funcionariosCorporativosService.list(rede.tenantId)])
+      .then(([s, e, f]) => { setSolicitacoes(s); setEmpresas(e); setFuncionarios(f); });
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroStatus ? solicitacoes.filter((s) => s.status === filtroStatus) : solicitacoes, [solicitacoes, filtroStatus]);
   const funcionariosDaEmpresa = useMemo(() => funcionarios.filter((f) => f.empresaId === form.empresaId), [funcionarios, form.empresaId]);

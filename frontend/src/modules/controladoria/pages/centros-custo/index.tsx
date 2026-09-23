@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, Folders, TrendingUp, TrendingDown, Scale } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { centrosCustoService, CentroCusto, receitasManuaisService, ReceitaManual, despesasService, Despesa } from "../../../../services/controladoria-mock.service";
@@ -6,6 +6,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL } from "../../../../lib/utils";
 import { ControladoriaPageHeader, ControladoriaTopNav, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormCentro { nome: string; descricao: string; responsavel: string; }
 const FORM_VAZIO: FormCentro = { nome: "", descricao: "", responsavel: "" };
@@ -15,19 +16,15 @@ const CentrosCusto: React.FC = () => {
   const [centros, setCentros] = useState<CentroCusto[]>([]);
   const [receitas, setReceitas] = useState<ReceitaManual[]>([]);
   const [despesas, setDespesas] = useState<Despesa[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormCentro>(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([centrosCustoService.list(rede.tenantId), receitasManuaisService.list(rede.tenantId), despesasService.list(rede.tenantId)])
-      .then(([c, r, d]) => { setCentros(c); setReceitas(r); setDespesas(d); })
-      .finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([centrosCustoService.list(rede.tenantId), receitasManuaisService.list(rede.tenantId), despesasService.list(rede.tenantId)])
+      .then(([c, r, d]) => { setCentros(c); setReceitas(r); setDespesas(d); });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const resultadoPorCentro = useMemo(() => {
     const mapa = new Map<string, { receitas: number; despesas: number }>();

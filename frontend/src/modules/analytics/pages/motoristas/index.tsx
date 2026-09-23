@@ -1,19 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Users, UserCheck, Wifi, Percent, XCircle, Star } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getMotoristasAnalytics, MotoristasAnalyticsData } from "../../../../services/analytics.service";
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MotoristasAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<MotoristasAnalyticsData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getMotoristasAnalytics(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getMotoristasAnalytics(rede.tenantId).then(setDados);
   }, [rede.tenantId]);
 
   return (

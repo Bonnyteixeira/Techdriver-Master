@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { CheckCheck, ExternalLink, Plus, Siren } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
@@ -10,6 +10,7 @@ import { listarMotoristas, Motorista } from "../../../../services/motoristas.ser
 import { listarCorridas, Corrida, CorridaStatus } from "../../../../services/corridas.service";
 import { PanicoEvento, panicoService } from "../../../../services/seguranca-risco-mock.service";
 import { SectionCard, SegurancaPageHeader, SegurancaTopNav, StatusPanicoBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ATIVAS: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
@@ -22,22 +23,18 @@ const PanicoPage: React.FC = () => {
   const [panicos, setPanicos] = useState<PanicoEvento[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [corridas, setCorridas] = useState<Corrida[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroStatus, setFiltroStatus] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       panicoService.list(rede.tenantId),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
       listarCorridas({ tenantId: rede.tenantId, limit: 200 }),
-    ]).then(([pa, mo, co]) => { setPanicos(pa); setMotoristas(mo.data); setCorridas(co.data); })
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([pa, mo, co]) => { setPanicos(pa); setMotoristas(mo.data); setCorridas(co.data); });
+  }, [rede.tenantId]);
 
   const corridasAtivas = useMemo(() => corridas.filter((c) => ATIVAS.includes(c.status)), [corridas]);
 

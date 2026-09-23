@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { DollarSign, Wallet, Receipt, Landmark, TrendingUp, Percent, Layers } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -6,6 +6,7 @@ import { getFinanceiroReal, FinanceiroRealData } from "../../../../services/anal
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // Gate 10 (G10-03) — esta tela NÃO calcula nada. Volume transacionado, receita
 // por franquia/cidade vêm de GET /analytics/financeiro (SQL agregado); o bloco
@@ -13,14 +14,11 @@ import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../
 // da Controladoria que alimenta GET /controladoria/dre. Sem mock, sem reduce.
 const FinanceiroAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<FinanceiroRealData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getFinanceiroReal(rede.tenantId)
-      .then(setDados)
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getFinanceiroReal(rede.tenantId)
+      .then(setDados);
   }, [rede.tenantId, rede.isMaster]);
 
   const dre = dados?.dre;

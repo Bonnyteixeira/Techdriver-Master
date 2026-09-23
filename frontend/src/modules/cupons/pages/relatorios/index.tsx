@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Printer, Mail } from "lucide-react";
 import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -11,6 +11,7 @@ import { campanhasService, Campanha, cashbackService, Cashback, TIPOS_CAMPANHA }
 import MiniBarChart, { BarDatum } from "../../../financeiro/components/MiniBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { exportarCsv, MarketingPageHeader, MarketingTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 function isEsteMes(iso: string): boolean {
   const d = new Date(iso), h = new Date();
@@ -19,7 +20,6 @@ function isEsteMes(iso: string): boolean {
 
 const RelatoriosPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [campanhas, setCampanhas] = useState<Campanha[]>([]);
   const [cupons, setCupons] = useState<Cupom[]>([]);
   const [cashbacks, setCashbacks] = useState<Cashback[]>([]);
@@ -27,15 +27,14 @@ const RelatoriosPage: React.FC = () => {
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       campanhasService.list(rede.tenantId), listarCupons({ tenantId: rede.tenantId, limit: 200 }),
       cashbackService.list(rede.tenantId), listarPassageiros({ tenantId: rede.tenantId, limit: 500 }),
       listarCorridas({ tenantId: rede.tenantId, limit: 500 }), rede.isMaster ? listarTenants() : Promise.resolve([]),
     ]).then(([camp, cup, cb, pax, cor, tn]) => {
       setCampanhas(camp); setCupons(cup.data); setCashbacks(cb); setPassageiros(pax.data); setCorridas(cor.data); setTenants(tn);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId, rede.isMaster]);
 
   const graficoCampanhasTipo: BarDatum[] = useMemo(() => {

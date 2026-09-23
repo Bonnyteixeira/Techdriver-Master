@@ -1,27 +1,25 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, HelpCircle, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { CATEGORIAS_CONHECIMENTO, CategoriaConhecimento, FaqItem, faqService } from "../../../../services/central-suporte-mock.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = { tenantId: "", pergunta: "", resposta: "", categoria: "APLICATIVO" as CategoriaConhecimento };
 
 const FaqPage: React.FC = () => {
   const rede = useRedeVisao();
   const [itens, setItens] = useState<FaqItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroCategoria, setFiltroCategoria] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    faqService.list(rede.tenantId).then(setItens).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return faqService.list(rede.tenantId).then(setItens);
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroCategoria ? itens.filter((i) => i.categoria === filtroCategoria) : itens, [itens, filtroCategoria]);
 

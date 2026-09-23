@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, FileSpreadsheet, FileText, Printer, Mail } from "lucide-react";
 import { imprimirRelatorio, compartilharRelatorioPorEmail, corpoEmailTabela } from "../../../../lib/reportShare";
 import {
@@ -11,6 +11,7 @@ import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
 import { useReceitasAutomaticas } from "../../hooks";
 import { controladoriaMotorService, DreResultado, IndicadoresResultado, FluxoCaixaResultado } from "../../../../services/controladoria.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type TipoRelatorio = "RECEITAS" | "DESPESAS" | "DRE" | "FLUXO_CAIXA" | "INDICADORES" | "CENTROS_CUSTO";
 const TIPOS: { value: TipoRelatorio; label: string }[] = [
@@ -29,7 +30,6 @@ const Relatorios: React.FC = () => {
   const [manuais, setManuais] = useState<ReceitaManual[]>([]);
   const [despesas, setDespesas] = useState<Despesa[]>([]);
   const [centros, setCentros] = useState<CentroCusto[]>([]);
-  const [loading, setLoading] = useState(true);
   // FASE 2 — DRE / Indicadores / Fluxo dos relatórios vêm do MESMO motor de
   // agregação da tela de DRE (backend, SQL, mês corrente, competência) —
   // bloqueador C25: o relatório exportado passa a bater com a tela.
@@ -38,16 +38,14 @@ const Relatorios: React.FC = () => {
   const [motorInd, setMotorInd] = useState<IndicadoresResultado | null>(null);
   const [motorFluxo, setMotorFluxo] = useState<FluxoCaixaResultado | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       receitasManuaisService.list(rede.tenantId), despesasService.list(rede.tenantId), centrosCustoService.list(rede.tenantId),
       controladoriaMotorService.dre(agora.getFullYear(), agora.getMonth() + 1, "competencia", rede.tenantId).catch(() => null),
       controladoriaMotorService.indicadores(agora.getFullYear(), agora.getMonth() + 1, "competencia", rede.tenantId).catch(() => null),
       controladoriaMotorService.fluxoCaixa(agora.getFullYear(), agora.getMonth() + 1, rede.tenantId).catch(() => null),
     ])
-      .then(([r, d, c, dre, ind, fl]) => { setManuais(r); setDespesas(d); setCentros(c); setMotorDre(dre); setMotorInd(ind); setMotorFluxo(fl); })
-      .finally(() => setLoading(false));
+      .then(([r, d, c, dre, ind, fl]) => { setManuais(r); setDespesas(d); setCentros(c); setMotorDre(dre); setMotorInd(ind); setMotorFluxo(fl); });
   }, [rede.tenantId]);
 
   const nomeCentro = useMemo(() => new Map(centros.map((c) => [c.id, c.nome])), [centros]);

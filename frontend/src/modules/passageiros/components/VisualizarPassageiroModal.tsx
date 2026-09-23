@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { UserRound } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { buscarPassageiro, Passageiro } from "../../../services/passageiros.service";
 import { PassageiroStatusBadge, StarRating } from "./shared";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const InfoCard = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
@@ -25,12 +26,10 @@ export interface VisualizarPassageiroModalProps {
 
 const VisualizarPassageiroModal: React.FC<VisualizarPassageiroModalProps> = ({ passageiroId, onClose }) => {
   const [passageiro, setPassageiro] = useState<Passageiro | null>(null);
-  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!passageiroId) { setPassageiro(null); return; }
-    setLoading(true);
-    buscarPassageiro(passageiroId).then(setPassageiro).finally(() => setLoading(false));
+    return buscarPassageiro(passageiroId).then(setPassageiro);
   }, [passageiroId]);
 
   return (

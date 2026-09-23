@@ -8,6 +8,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { listarCidades, City } from "../../../../services/cities.service";
 import { segmentacoesService, Segmentacao, criteriosVazios, CriteriosSegmentacao } from "../../../../services/central-notificacoes-mock.service";
 import { CentralNotifPageHeader, CentralNotifTopNav, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const resumoCriterios = (c: CriteriosSegmentacao): string => {
   const partes: string[] = [];
@@ -21,7 +22,6 @@ const resumoCriterios = (c: CriteriosSegmentacao): string => {
 const Segmentacoes: React.FC = () => {
   const rede = useRedeVisao();
   const [segmentacoes, setSegmentacoes] = useState<Segmentacao[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [nome, setNome] = useState("");
   const [descricao, setDescricao] = useState("");
@@ -29,12 +29,10 @@ const Segmentacoes: React.FC = () => {
   const [cidades, setCidades] = useState<City[]>([]);
   const [salvando, setSalvando] = useState(false);
 
-  const carregar = () => {
-    setLoading(true);
-    segmentacoesService.list(rede.tenantId).then(setSegmentacoes).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return segmentacoesService.list(rede.tenantId).then(setSegmentacoes);
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
   useEffect(() => {
     listarCidades({ tenantId: rede.tenantId }).then(setCidades).catch(() => setCidades([]));
   }, [rede.tenantId]);

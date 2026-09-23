@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { PiggyBank, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -8,6 +8,7 @@ import { Switch } from "../../../../components/ui/switch";
 import { fmtBRL } from "../../../../lib/utils";
 import { Cashback, cashbackService, TipoValor } from "../../../../services/marketing-mock.service";
 import { MarketingPageHeader, MarketingTopNav, SectionCard, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 function fmtValor(valor: number, tipo: TipoValor) {
   return tipo === "PERCENTUAL" ? `${valor}%` : fmtBRL(valor);
@@ -22,16 +23,13 @@ const CashbackPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [cashbacks, setCashbacks] = useState<Cashback[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    cashbackService.list(rede.tenantId).then(setCashbacks).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return cashbackService.list(rede.tenantId).then(setCashbacks);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -11,6 +11,7 @@ import {
   STATUS_PEDIDO, TipoItemPedido,
 } from "../../../../services/marketplace-mock.service";
 import { exportarCsv, MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatusPedidoBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORMAS_PAGAMENTO: { value: FormaPagamento; label: string }[] = [
   { value: "PIX", label: "PIX" }, { value: "CARTAO_CREDITO", label: "Cartão de Crédito" }, { value: "CARTAO_DEBITO", label: "Cartão de Débito" },
@@ -29,20 +30,17 @@ const PedidosPage: React.FC = () => {
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [servicos, setServicos] = useState<Servico[]>([]);
   const [parceiros, setParceiros] = useState<MarketplacePartner[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroStatus, setFiltroStatus] = useState<StatusPedido | "">("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       pedidosService.list(rede.tenantId), produtosService.list(rede.tenantId), servicosService.list(rede.tenantId),
       marketplacePartnersService.list({ tenantId: rede.tenantId, limit: 200 }).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: 200, totalPages: 1 } })),
-    ]).then(([ped, prod, serv, parc]) => { setPedidos(ped); setProdutos(prod); setServicos(serv); setParceiros(parc.data); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([ped, prod, serv, parc]) => { setPedidos(ped); setProdutos(prod); setServicos(serv); setParceiros(parc.data); });
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroStatus ? pedidos.filter((p) => p.status === filtroStatus) : pedidos, [pedidos, filtroStatus]);
   const opcoesItem = form.tipoItem === "PRODUTO" ? produtos.map((p) => ({ id: p.id, nome: p.nome, preco: p.preco })) : servicos.map((s) => ({ id: s.id, nome: s.nome, preco: s.valor }));

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Download, Send, UserCheck, UserPlus2, RotateCcw, CheckCircle2, XCircle, PackageSearch } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -12,6 +12,7 @@ import {
   EtapaObjetoPerdidoBadge, ETAPA_OBJETO_PERDIDO_LABEL, exportarCsv, METODO_ENTREGA_LABEL, RESPOSTA_MOTORISTA_LABEL,
   SectionCard, StatusChamadoBadge, SuportePageHeader, SuporteTopNav,
 } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ETAPAS: LostItemStage[] = ["ABERTO", "EM_ANALISE", "MOTORISTA_NOTIFICADO", "OBJETO_ENCONTRADO", "EM_DEVOLUCAO", "CONCLUIDO", "ENCERRADO"];
 
@@ -19,7 +20,6 @@ const ObjetosPerdidosPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selecionado, setSelecionado] = useState<SupportTicket | null>(null);
   const [mensagens, setMensagens] = useState<TicketMessage[]>([]);
   const [carregandoMsgs, setCarregandoMsgs] = useState(false);
@@ -33,11 +33,9 @@ const ObjetosPerdidosPage: React.FC = () => {
   const [modalTransferir, setModalTransferir] = useState(false);
   const [novoResponsavel, setNovoResponsavel] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    supportService.list({ tenantId: rede.tenantId, tipo: "OBJETO_PERDIDO" }).then(setTickets).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return supportService.list({ tenantId: rede.tenantId, tipo: "OBJETO_PERDIDO" }).then(setTickets);
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => tickets.filter((t) => {
     if (filtroEtapa && t.lostItemStage !== filtroEtapa) return false;

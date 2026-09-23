@@ -1,26 +1,24 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Plus, Pencil, Trash2, PackageSearch } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { LostItemCategory, lostItemCategoriesService } from "../../../../services/support.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = { tenantId: "", nome: "" };
 
 const CategoriasObjetoPerdidoPage: React.FC = () => {
   const rede = useRedeVisao();
   const [itens, setItens] = useState<LostItemCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<LostItemCategory | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    lostItemCategoriesService.list(rede.tenantId).then(setItens).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return lostItemCategoriesService.list(rede.tenantId).then(setItens);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
   const abrirEdicao = (c: LostItemCategory) => { setEditando(c); setForm({ tenantId: c.tenantId ?? "", nome: c.nome }); setModalAberto(true); };

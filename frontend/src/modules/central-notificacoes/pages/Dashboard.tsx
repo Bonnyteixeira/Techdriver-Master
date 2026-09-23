@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Send, CalendarClock, Percent, MailOpen, Radio, AlertTriangle, Clock3, Trophy } from "lucide-react";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -6,6 +6,7 @@ import { fmtDateTime, fmtNum } from "../../../lib/utils";
 import { CentralNotifPageHeader, CentralNotifTopNav, SectionCard, StatTile, StatusNotificacaoBadge } from "../components/shared";
 import { notificacoesService, Notificacao } from "../../../services/central-notificacoes-mock.service";
 import MiniBarChart from "../../financeiro/components/MiniBarChart";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 function isHoje(iso: string): boolean {
   const d = new Date(iso), h = new Date();
@@ -15,11 +16,9 @@ function isHoje(iso: string): boolean {
 const CentralNotificacoesDashboard: React.FC = () => {
   const rede = useRedeVisao();
   const [notifs, setNotifs] = useState<Notificacao[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    notificacoesService.list(rede.tenantId).then(setNotifs).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return notificacoesService.list(rede.tenantId).then(setNotifs);
   }, [rede.tenantId]);
 
   const concluidas = useMemo(() => notifs.filter((n) => n.status === "CONCLUIDA"), [notifs]);

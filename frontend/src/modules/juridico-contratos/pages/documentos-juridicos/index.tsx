@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Trash2, Download, FileText } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { documentosJuridicosService, DocumentoJuridico, CATEGORIAS_DOCUMENTO_JURIDICO } from "../../../../services/juridico-mock.service";
@@ -6,6 +6,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, UploadArea, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormDocumento {
   titulo: string; categoria: string; responsavel: string; observacoes: string; arquivo: string | null; arquivoNome: string | null;
@@ -15,16 +16,13 @@ const FORM_VAZIO: FormDocumento = { titulo: "", categoria: "Contratos", responsa
 const DocumentosJuridicos: React.FC = () => {
   const rede = useRedeVisao();
   const [documentos, setDocumentos] = useState<DocumentoJuridico[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [form, setForm] = useState<FormDocumento>(FORM_VAZIO);
   const [filtroCategoria, setFiltroCategoria] = useState<"TODAS" | string>("TODAS");
 
-  const carregar = () => {
-    setLoading(true);
-    documentosJuridicosService.list(rede.tenantId).then(setDocumentos).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return documentosJuridicosService.list(rede.tenantId).then(setDocumentos);
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroCategoria === "TODAS" ? documentos : documentos.filter((d) => d.categoria === filtroCategoria), [documentos, filtroCategoria]);
 

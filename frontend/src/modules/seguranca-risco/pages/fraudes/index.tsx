@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -11,6 +11,7 @@ import {
 import {
   exportarCsv, NivelRiscoBadge, SectionCard, SegurancaPageHeader, SegurancaTopNav, StatusFraudeBadge, TenantSelectField,
 } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_OPCOES: { value: StatusFraude; label: string }[] = [
   { value: "ABERTA", label: "Aberta" }, { value: "EM_ANALISE", label: "Em Análise" },
@@ -31,7 +32,6 @@ const FraudesPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [fraudes, setFraudes] = useState<Fraude[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
@@ -40,11 +40,9 @@ const FraudesPage: React.FC = () => {
   const [filtroNivel, setFiltroNivel] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    fraudesService.list(rede.tenantId).then(setFraudes).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return fraudesService.list(rede.tenantId).then(setFraudes);
+  }, [rede.tenantId]);
 
   const filtradas = useMemo(() => fraudes.filter((f) => {
     if (filtroTipo && f.tipo !== filtroTipo) return false;

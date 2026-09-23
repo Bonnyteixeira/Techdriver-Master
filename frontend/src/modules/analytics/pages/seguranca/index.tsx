@@ -1,19 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { AlertTriangle, FileWarning, Lock, ShieldAlert, Siren } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getSegurancaAnalytics, SegurancaAnalyticsData } from "../../../../services/analytics-mock.service";
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const SegurancaAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<SegurancaAnalyticsData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getSegurancaAnalytics(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getSegurancaAnalytics(rede.tenantId).then(setDados);
   }, [rede.tenantId]);
 
   return (

@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { listarTransacoesRede, WalletTransaction } from "../../../../services/wallets.service";
 import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FinanceiroPageHeader, FinanceiroTopNav, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPO_LABEL: Record<WalletTransaction["type"], string> = {
   CREDITO: "Crédito", DEBITO: "Débito", SAQUE: "Saque", ESTORNO: "Estorno", COMISSAO: "Comissão", ROYALTY: "Royalty",
@@ -18,17 +19,14 @@ const PAGE_SIZE = 15;
 const ExtratoFinanceiro: React.FC = () => {
   const rede = useRedeVisao();
   const [transacoes, setTransacoes] = useState<WalletTransaction[]>([]);
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("30 Dias");
   const [tipoFiltro, setTipoFiltro] = useState<WalletTransaction["type"] | "TODOS">("TODOS");
   const [franquia, setFranquia] = useState<string>("TODAS");
   const [pagina, setPagina] = useState(1);
 
-  useEffect(() => {
-    setLoading(true);
-    listarTransacoesRede({ tenantId: rede.tenantId, limit: 500 })
-      .then((r) => setTransacoes(r.data))
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return listarTransacoesRede({ tenantId: rede.tenantId, limit: 500 })
+      .then((r) => setTransacoes(r.data));
   }, [rede.tenantId]);
 
   const filtradas = useMemo(() => {

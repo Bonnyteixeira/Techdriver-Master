@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, User, Users, UserCheck, Building2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import {
@@ -10,6 +10,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
 import { ContabPageHeader, ContabTopNav, StatTile, formatTelefone } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormUsuario { escritorioId: string; nome: string; cargo: string; email: string; telefone: string; status: StatusUsuarioContabil; }
 const FORM_VAZIO: FormUsuario = { escritorioId: "", nome: "", cargo: "", email: "", telefone: "", status: "ATIVO" };
@@ -21,19 +22,15 @@ const UsuariosContabeis: React.FC = () => {
 
   const [usuarios, setUsuarios] = useState<UsuarioContabil[]>([]);
   const [escritorios, setEscritorios] = useState<EscritorioContabil[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormUsuario>(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([usuariosContabeisService.list(rede.tenantId), escritoriosContabeisService.list(rede.tenantId)])
-      .then(([u, e]) => { setUsuarios(u); setEscritorios(e); })
-      .finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([usuariosContabeisService.list(rede.tenantId), escritoriosContabeisService.list(rede.tenantId)])
+      .then(([u, e]) => { setUsuarios(u); setEscritorios(e); });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const nomeEscritorio = useMemo(() => new Map(escritorios.map((e) => [e.id, e.nomeFantasia])), [escritorios]);
 

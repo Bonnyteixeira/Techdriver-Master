@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Megaphone, CheckCircle2, XCircle, Ticket, TicketX, PiggyBank, Wallet, UserPlus, RotateCcw, DollarSign, TrendingUp, Sparkles,
 } from "lucide-react";
@@ -15,6 +15,7 @@ import { RecomendacaoMarketing } from "../engine/types";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { fmtBRL } from "../../../lib/utils";
 import { MarketingPageHeader, MarketingTopNav, SectionCard, StatTile } from "../components/shared";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 function isEsteMes(iso: string): boolean {
   const d = new Date(iso), h = new Date();
@@ -29,7 +30,6 @@ const PRIORIDADE_COR: Record<RecomendacaoMarketing["prioridade"], string> = {
 
 const MarketingDashboard: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [campanhas, setCampanhas] = useState<Campanha[]>([]);
   const [cupons, setCupons] = useState<Cupom[]>([]);
   const [cashbacks, setCashbacks] = useState<Cashback[]>([]);
@@ -38,9 +38,8 @@ const MarketingDashboard: React.FC = () => {
   const [eventosCalendario, setEventosCalendario] = useState<EventoCalendario[]>([]);
   const [cidadeFiltro, setCidadeFiltro] = useState("");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       campanhasService.list(rede.tenantId),
       listarCupons({ tenantId: rede.tenantId, limit: 200 }),
       cashbackService.list(rede.tenantId),
@@ -49,7 +48,7 @@ const MarketingDashboard: React.FC = () => {
       calendarioService.list(rede.tenantId),
     ]).then(([camp, cup, cb, pax, cor, evt]) => {
       setCampanhas(camp); setCupons(cup.data); setCashbacks(cb); setPassageiros(pax.data); setCorridas(cor.data); setEventosCalendario(evt);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId]);
 
   const cidades = useMemo(() => Array.from(new Set(passageiros.map((p) => p.city).filter(Boolean))).sort() as string[], [passageiros]);

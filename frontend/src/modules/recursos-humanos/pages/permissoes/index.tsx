@@ -10,6 +10,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
 import PermissoesTree from "../../components/PermissoesTree";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type Alvo = "FUNCIONARIO" | "FUNCAO";
 
@@ -20,21 +21,16 @@ const Permissoes: React.FC = () => {
 
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
   const [funcoes, setFuncoes] = useState<Funcao[]>([]);
-  const [loading, setLoading] = useState(true);
   const [alvo, setAlvo] = useState<Alvo>("FUNCIONARIO");
   const [selecionadoId, setSelecionadoId] = useState("");
   const [permissoes, setPermissoes] = useState<PermissoesState | null>(null);
   const [copiarDe, setCopiarDe] = useState("");
   const [mensagem, setMensagem] = useState<string | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([funcionariosService.list(rede.tenantId), funcoesService.list(rede.tenantId)])
-      .then(([f, fn]) => { setFuncionarios(f); setFuncoes(fn); })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([funcionariosService.list(rede.tenantId), funcoesService.list(rede.tenantId)])
+      .then(([f, fn]) => { setFuncionarios(f); setFuncoes(fn); });
+  }, [rede.tenantId]);
 
   useEffect(() => {
     setSelecionadoId("");

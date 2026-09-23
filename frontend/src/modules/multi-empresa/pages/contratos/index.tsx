@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,6 +7,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { fmtBRL } from "../../../../lib/utils";
 import { Contrato, contratosService, Empresa, empresasService, STATUS_CONTRATO, StatusContrato } from "../../../../services/corporativo-mock.service";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatusContratoBadge, TenantSelectField, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = {
   tenantId: "", empresaId: "", numero: "", dataInicial: new Date().toISOString().slice(0, 10),
@@ -24,19 +25,16 @@ const ContratosPage: React.FC = () => {
   const { user } = useAuth();
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<Contrato | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroStatus, setFiltroStatus] = useState<StatusContrato | "">("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([contratosService.list(rede.tenantId), empresasService.list(rede.tenantId)])
-      .then(([c, e]) => { setContratos(c); setEmpresas(e); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([contratosService.list(rede.tenantId), empresasService.list(rede.tenantId)])
+      .then(([c, e]) => { setContratos(c); setEmpresas(e); });
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => {
     const comStatusReal = contratos.map((c) => ({ ...c, status: statusVencido(c) }));

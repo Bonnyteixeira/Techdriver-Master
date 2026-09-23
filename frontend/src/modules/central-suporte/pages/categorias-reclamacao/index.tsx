@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Plus, Pencil, Trash2, MessageSquareWarning } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { ComplaintCategory, complaintCategoriesService, TicketCategory } from "../../../../services/support.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TICKET_CATEGORIAS: { value: TicketCategory; label: string }[] = [
   { value: "OPERACIONAL", label: "Operacional" },
@@ -19,17 +20,14 @@ const FORM_VAZIO = { tenantId: "", nome: "", ticketCategory: "OUTRO" as TicketCa
 const CategoriasReclamacaoPage: React.FC = () => {
   const rede = useRedeVisao();
   const [itens, setItens] = useState<ComplaintCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<ComplaintCategory | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    complaintCategoriesService.list(rede.tenantId).then(setItens).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return complaintCategoriesService.list(rede.tenantId).then(setItens);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
   const abrirEdicao = (c: ComplaintCategory) => { setEditando(c); setForm({ tenantId: c.tenantId ?? "", nome: c.nome, ticketCategory: c.ticketCategory }); setModalAberto(true); };

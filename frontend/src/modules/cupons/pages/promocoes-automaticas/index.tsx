@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Plus, Trash2, Zap } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -9,6 +9,7 @@ import {
   AcaoPromocao, ACOES_PROMOCAO, GatilhoPromocao, GATILHOS_PROMOCAO, PromocaoAutomatica, promocoesAutomaticasService,
 } from "../../../../services/marketing-mock.service";
 import { MarketingPageHeader, MarketingTopNav, SectionCard, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = { tenantId: "", nome: "", gatilho: "SEM_CORRIDA_7D" as GatilhoPromocao, acao: "ENVIAR_CUPOM" as AcaoPromocao, detalheAcao: "", metaCorridas: "" };
 
@@ -16,16 +17,13 @@ const PromocoesAutomaticasPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [promocoes, setPromocoes] = useState<PromocaoAutomatica[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    promocoesAutomaticasService.list(rede.tenantId).then(setPromocoes).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return promocoesAutomaticasService.list(rede.tenantId).then(setPromocoes);
+  }, [rede.tenantId]);
 
   const abrirNova = () => { setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
 

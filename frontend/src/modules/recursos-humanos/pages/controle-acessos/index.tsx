@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Lock, Unlock, KeyRound, Send, UserCheck, UserX, History } from "lucide-react";
 import { funcionariosService, Funcionario, PERFIS_ACESSO } from "../../../../services/recursos-humanos-mock.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDateTime } from "../../../../lib/utils";
 import { RHPageHeader, RHTopNav, SectionCard, StatTile, StatusAcessoBadge } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 function isHoje(iso: string): boolean {
   const d = new Date(iso), h = new Date();
@@ -14,16 +15,12 @@ function isHoje(iso: string): boolean {
 const ControleAcessos: React.FC = () => {
   const rede = useRedeVisao();
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
-  const [loading, setLoading] = useState(true);
   const [processandoId, setProcessandoId] = useState<string | null>(null);
   const [mensagem, setMensagem] = useState<string | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    funcionariosService.list(rede.tenantId).then(setFuncionarios).finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return funcionariosService.list(rede.tenantId).then(setFuncionarios);
+  }, [rede.tenantId]);
 
   const comAcesso = useMemo(() => funcionarios.filter((f) => f.possuiAcesso), [funcionarios]);
 

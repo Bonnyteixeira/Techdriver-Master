@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Download, Upload, RefreshCw, Plus, User, Phone, Mail, MoreVertical, Eye, Pencil, Lock, Unlock, KeyRound, Send, Trash2 } from "lucide-react";
 import {
@@ -14,6 +14,7 @@ import { RHPageHeader, RHTopNav, StatusFuncionarioBadge, StatusAcessoBadge, expo
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "../../../../components/ui/dropdown-menu";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CSV_HEADER = ["Nome", "CPF", "E-mail", "Telefone", "Departamento", "Função", "Cargo", "Matrícula", "Data de Admissão", "Tipo de Vínculo", "Status"];
 
@@ -28,7 +29,6 @@ const Funcionarios: React.FC = () => {
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
   const [funcoes, setFuncoes] = useState<Funcao[]>([]);
-  const [loading, setLoading] = useState(true);
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
 
   const [busca, setBusca] = useState("");
@@ -38,17 +38,13 @@ const Funcionarios: React.FC = () => {
   const [periodoInicio, setPeriodoInicio] = useState("");
   const [periodoFim, setPeriodoFim] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       funcionariosService.list(rede.tenantId),
       departamentosService.list(rede.tenantId),
       funcoesService.list(rede.tenantId),
-    ]).then(([f, d, fu]) => { setFuncionarios(f); setDepartamentos(d); setFuncoes(fu); })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([f, d, fu]) => { setFuncionarios(f); setDepartamentos(d); setFuncoes(fu); });
+  }, [rede.tenantId]);
 
   const nomeDepartamento = useMemo(() => new Map(departamentos.map((d) => [d.id, d.nome])), [departamentos]);
   const nomeFuncao = useMemo(() => new Map(funcoes.map((f) => [f.id, f.nome])), [funcoes]);

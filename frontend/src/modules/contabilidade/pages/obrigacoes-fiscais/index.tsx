@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, ClipboardList, Clock, CheckCircle2, AlertTriangle } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { obrigacoesFiscaisService, ObrigacaoFiscal, StatusObrigacao, NOMES_OBRIGACAO } from "../../../../services/contabilidade-mock.service";
@@ -7,6 +7,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
 import { ContabPageHeader, ContabTopNav, StatTile, StatusObrigacaoBadge } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormObrigacao { nome: string; competencia: string; vencimento: string; status: StatusObrigacao; responsavel: string; }
 const FORM_VAZIO: FormObrigacao = { nome: "DAS", competencia: "", vencimento: "", status: "PENDENTE", responsavel: "" };
@@ -17,18 +18,15 @@ const ObrigacoesFiscais: React.FC = () => {
   const autor = user?.name ?? "Sistema";
 
   const [obrigacoes, setObrigacoes] = useState<ObrigacaoFiscal[]>([]);
-  const [loading, setLoading] = useState(true);
   const [filtroStatus, setFiltroStatus] = useState<"TODAS" | StatusObrigacao>("TODAS");
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormObrigacao>(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    obrigacoesFiscaisService.list(rede.tenantId).then(setObrigacoes).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return obrigacoesFiscaisService.list(rede.tenantId).then(setObrigacoes);
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const filtradas = useMemo(() => filtroStatus === "TODAS" ? obrigacoes : obrigacoes.filter((o) => o.status === filtroStatus), [obrigacoes, filtroStatus]);
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Calculator, Save, AlertTriangle } from "lucide-react";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -7,6 +7,7 @@ import AvisoFranquiaObrigatoria from "../../../components/AvisoFranquiaObrigator
 import { useTenantObrigatorio } from "../../../hooks/useTenantObrigatorio";
 import { Input } from "../../../components/ui/input";
 import { pricingRulesService, PricingRule } from "../../../services/pricing-rules.service";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const TarifaBase: React.FC = () => {
   const navigate = useNavigate();
@@ -15,7 +16,6 @@ const TarifaBase: React.FC = () => {
   const { precisaFranquia } = useTenantObrigatorio();
 
   const [regra, setRegra] = useState<PricingRule | null>(null);
-  const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
 
@@ -29,10 +29,9 @@ const TarifaBase: React.FC = () => {
   const [simResultado, setSimResultado] = useState<number | null>(null);
   const [simulando, setSimulando] = useState(false);
 
-  useEffect(() => {
-    if (!tenantId) { setCarregando(false); return; }
-    setCarregando(true);
-    pricingRulesService.findActive(tenantId)
+  const { loading: carregando } = useCarregamento(() => {
+    if (!tenantId) { return; }
+    return pricingRulesService.findActive(tenantId)
       .then((r) => {
         setRegra(r);
         if (r) {
@@ -41,8 +40,7 @@ const TarifaBase: React.FC = () => {
           setPricePerMinute(Number(r.pricePerMinute));
           setMinimumFare(Number(r.minimumFare));
         }
-      })
-      .finally(() => setCarregando(false));
+      });
   }, [tenantId]);
 
   const salvar = async () => {

@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, Clock, ShieldX, Star, UserPlus, Users, Zap } from "lucide-react";
 import { estatisticasPassageiros, listarPassageiros, Passageiro } from "../../../services/passageiros.service";
 import { PassageirosTopNav, PassageirosPageHeader, StatTile } from "../components/shared";
 import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PERIODOS = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"] as const;
 type Periodo = typeof PERIODOS[number];
@@ -87,14 +88,11 @@ const PassageirosDashboard: React.FC = () => {
   const rede = useRedeVisao();
   const [amostra, setAmostra] = useState<Passageiro[]>([]);
   const [stats, setStats] = useState({ total: 0, ativos: 0, inativos: 0, bloqueados: 0 });
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("7 Dias");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([estatisticasPassageiros(rede.tenantId), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
-      .then(([statsRes, listaRes]) => { setStats(statsRes); setAmostra(listaRes.data); })
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return Promise.all([estatisticasPassageiros(rede.tenantId), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
+      .then(([statsRes, listaRes]) => { setStats(statsRes); setAmostra(listaRes.data); });
   }, [rede.tenantId]);
 
   const novosCadastros30d = useMemo(() => {

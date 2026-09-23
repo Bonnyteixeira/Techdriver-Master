@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Award, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -8,6 +8,7 @@ import { Switch } from "../../../../components/ui/switch";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import { BonusMotorista, bonusMotoristaService, METAS_BONUS_MOTORISTA, MetaBonusMotorista } from "../../../../services/marketing-mock.service";
 import { MarketingPageHeader, MarketingTopNav, SectionCard, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = {
   tenantId: "", nome: "", metaTipo: "META_CORRIDAS" as MetaBonusMotorista, metaValor: 0, recompensaValor: 0,
@@ -18,16 +19,13 @@ const BonusMotoristasPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [bonus, setBonus] = useState<BonusMotorista[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    bonusMotoristaService.list(rede.tenantId).then(setBonus).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return bonusMotoristaService.list(rede.tenantId).then(setBonus);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
 

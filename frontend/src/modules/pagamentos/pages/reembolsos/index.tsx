@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Info, Undo2 } from "lucide-react";
 import { listarPagamentos, Payment, estornarPagamento } from "../../../../services/payments.service";
 import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
@@ -6,6 +6,7 @@ import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { PagamentosPageHeader, PagamentosTopNav, SectionCard, METODO_LABEL, MotivoDialog, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias" | "90 Dias";
 const PAGE_SIZE = 10;
@@ -15,7 +16,6 @@ const Reembolsos: React.FC = () => {
   const rede = useRedeVisao();
   const [pagamentos, setPagamentos] = useState<Payment[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
-  const [loading, setLoading] = useState(true);
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [solicitandoId, setSolicitandoId] = useState<string | null>(null);
 
@@ -25,15 +25,13 @@ const Reembolsos: React.FC = () => {
   const [pagina, setPagina] = useState(1);
   const [paginaElegiveis, setPaginaElegiveis] = useState(1);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       listarPagamentos({ tenantId: rede.tenantId, limit: 500 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 300 }),
-    ]).then(([p, u]) => { setPagamentos(p.data); setPassageiros(u.data); }).finally(() => setLoading(false));
-  };
+    ]).then(([p, u]) => { setPagamentos(p.data); setPassageiros(u.data); });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);
 

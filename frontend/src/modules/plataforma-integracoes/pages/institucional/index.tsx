@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Trash2, Save, Share2, Smartphone } from "lucide-react";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard } from "../../components/shared";
 import {
   companyService, CompanyListItem, CompanyProfile, CompanySocialLink, AppVersion,
   AppPlatform, SocialNetwork, REDES_SOCIAIS, ICONES_TECNOLOGIA, ICONES_SEGURANCA,
 } from "../../../../services/company.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // Conteúdo institucional da tela "Sobre o TechDriver" (app do motorista).
 // É configuração GLOBAL da rede (tenant_id NULL no backend) — uma franquia que
@@ -25,24 +26,20 @@ const InstitucionalPage: React.FC = () => {
   const [perfil, setPerfil] = useState<Partial<CompanyProfile>>({});
   const [links, setLinks] = useState<CompanySocialLink[]>([]);
   const [versoes, setVersoes] = useState<AppVersion[]>([]);
-  const [loading, setLoading] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
 
   const [novoLink, setNovoLink] = useState<{ rede: SocialNetwork; url: string }>({ rede: "INSTAGRAM", url: "" });
   const [novaVersao, setNovaVersao] = useState({ plataforma: "ANDROID" as AppPlatform, versao: "", build: "", dataLancamento: "", notas: "" });
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       companyService.getProfile(),
       companyService.listSocialLinks(),
       companyService.listVersions(),
     ])
-      .then(([p, l, v]) => { setPerfil(p ?? {}); setLinks(l); setVersoes(v); })
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, []);
+      .then(([p, l, v]) => { setPerfil(p ?? {}); setLinks(l); setVersoes(v); });
+  }, []);
 
   const salvarPerfil = async () => {
     setSalvando(true);

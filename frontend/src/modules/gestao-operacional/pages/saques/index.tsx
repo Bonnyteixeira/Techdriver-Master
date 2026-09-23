@@ -8,6 +8,7 @@ import { listarMotoristas, Motorista } from "../../../../services/motoristas.ser
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard, StatTile, SaqueStatusBadge, fmtBRL, fmtData } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_OPCOES: { value: WithdrawalStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -24,7 +25,6 @@ const SaquesPage: React.FC = () => {
   const [saques, setSaques] = useState<WithdrawalRequest[]>([]);
   const [stats, setStats] = useState<{ pendentesValor: number; pendentesCount: number; pagosValor: number; pagosCount: number } | null>(null);
   const [filtroStatus, setFiltroStatus] = useState<WithdrawalStatus | "TODOS">("TODOS");
-  const [loading, setLoading] = useState(true);
 
   const [modalNovo, setModalNovo] = useState(false);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
@@ -36,15 +36,13 @@ const SaquesPage: React.FC = () => {
   const [modalRejeitar, setModalRejeitar] = useState<WithdrawalRequest | null>(null);
   const [motivoRejeicao, setMotivoRejeicao] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       saquesService.list(rede.tenantId, filtroStatus === "TODOS" ? undefined : filtroStatus, 1, 50),
       saquesService.stats(rede.tenantId),
-    ]).then(([s, st]) => { setSaques(s.data); setStats(st); }).finally(() => setLoading(false));
-  };
+    ]).then(([s, st]) => { setSaques(s.data); setStats(st); });
+  }, [rede.tenantId, filtroStatus]);
 
-  useEffect(carregar, [rede.tenantId, filtroStatus]);
   useEffect(() => { listarMotoristas({ tenantId: rede.tenantId, limit: 100 }).then((r) => setMotoristas(r.data)); }, [rede.tenantId]);
 
   const solicitar = async () => {

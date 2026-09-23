@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Megaphone, TrendingUp, Gift, Users, Award } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -6,15 +6,14 @@ import { getMarketingAnalytics, MarketingAnalyticsData } from "../../../../servi
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MarketingAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<MarketingAnalyticsData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getMarketingAnalytics(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getMarketingAnalytics(rede.tenantId).then(setDados);
   }, [rede.tenantId]);
 
   return (

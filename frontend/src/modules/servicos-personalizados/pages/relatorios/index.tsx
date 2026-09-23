@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Printer, Mail } from "lucide-react";
 import { fmtBRL } from "../../../../lib/utils";
 import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
@@ -8,6 +8,7 @@ import { useToast } from "../../../../components/ui/toast";
 import MiniBarChart, { BarDatum } from "../../../financeiro/components/MiniBarChart";
 import { ServicosPageHeader, ServicosTopNav, SectionCard, StatTile, exportarCsv } from "../../components/shared";
 import { servicosPersonalizadosService, resumoServicos, Servico } from "../../../../services/servicos-personalizados-mock.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type Aba = "UTILIZACAO" | "FINANCEIRO" | "OPERACIONAL";
 
@@ -21,12 +22,10 @@ const RelatoriosPage: React.FC = () => {
   const rede = useRedeVisao();
   const { toast } = useToast();
   const [servicos, setServicos] = useState<Servico[]>([]);
-  const [loading, setLoading] = useState(true);
   const [aba, setAba] = useState<Aba>("UTILIZACAO");
 
-  useEffect(() => {
-    setLoading(true);
-    servicosPersonalizadosService.list(rede.tenantId).then(setServicos).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return servicosPersonalizadosService.list(rede.tenantId).then(setServicos);
   }, [rede.tenantId]);
 
   const resumo = useMemo(() => resumoServicos(servicos), [servicos]);

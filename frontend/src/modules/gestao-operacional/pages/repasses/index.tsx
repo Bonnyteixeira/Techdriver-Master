@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Percent, History } from "lucide-react";
 import { Input } from "../../../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
@@ -10,6 +10,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard, StatTile, fmtBRL, fmtData } from "../../components/shared";
 import CategoriaEscopoSelect, { useCategoriasCorrida, rotuloEscopo } from "../../components/CategoriaEscopoSelect";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MODELOS: { value: ModeloOperacao; label: string }[] = [
   { value: "PERCENTUAL", label: "Percentual" }, { value: "ASSINATURA", label: "Assinatura" },
@@ -23,7 +24,6 @@ const RepassesPage: React.FC = () => {
   const { categorias, carregando: catLoading, nomePorId } = useCategoriasCorrida(rede.tenantId);
   const [regras, setRegras] = useState<OperationalRule[]>([]);
   const [historico, setHistorico] = useState<Transacao[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [categoria, setCategoria] = useState("");
   const [cidade, setCidade] = useState("");
@@ -34,14 +34,12 @@ const RepassesPage: React.FC = () => {
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       regrasOperacionaisService.list(rede.tenantId),
       api.get("/wallets/transactions", { params: { tenantId: rede.tenantId, type: "COMISSAO", limit: 50 } }),
-    ]).then(([r, tx]) => { setRegras(r); setHistorico(tx.data.data ?? []); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([r, tx]) => { setRegras(r); setHistorico(tx.data.data ?? []); });
+  }, [rede.tenantId]);
 
   const salvar = async () => {
     setErro("");

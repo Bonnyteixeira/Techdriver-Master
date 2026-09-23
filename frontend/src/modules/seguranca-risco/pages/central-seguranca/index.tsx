@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, ShieldCheck } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { SecurityTip, SecurityTipCategoria, securityTipsService } from "../../../../services/seguranca-risco-mock.service";
 import { SectionCard, SegurancaPageHeader, SegurancaTopNav, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIAS: { value: SecurityTipCategoria; label: string }[] = [
   { value: "DICA", label: "Dica de Segurança" },
@@ -17,18 +18,15 @@ const FORM_VAZIO = { tenantId: "", titulo: "", conteudo: "", categoria: "DICA" a
 const CentralSegurancaPage: React.FC = () => {
   const rede = useRedeVisao();
   const [itens, setItens] = useState<SecurityTip[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<SecurityTip | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroCategoria, setFiltroCategoria] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    securityTipsService.list(rede.tenantId).then(setItens).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return securityTipsService.list(rede.tenantId).then(setItens);
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroCategoria ? itens.filter((i) => i.categoria === filtroCategoria) : itens, [itens, filtroCategoria]);
 

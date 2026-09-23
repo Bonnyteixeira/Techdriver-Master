@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileEdit, KeyRound, ShieldX, Ticket, UserPlus } from "lucide-react";
 import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
 import { atividadesPassageirosService, AtividadePassageiro, TipoAtividade } from "../../../../services/passageiros-mock.service";
 import { PassageirosPageHeader, PassageirosTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPO_CFG: Record<TipoAtividade, { label: string; icon: React.ReactNode; cls: string }> = {
   CADASTRO: { label: "Cadastro", icon: <UserPlus size={13} />, cls: "text-[#0055FF] bg-blue-500/10 border-blue-800/40" },
@@ -26,17 +27,14 @@ const HistoricoAtividades: React.FC = () => {
   const rede = useRedeVisao();
   const [atividades, setAtividades] = useState<AtividadePassageiro[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [periodo, setPeriodo] = useState<typeof PERIODOS[number]>("Todos");
   const [tipoFiltro, setTipoFiltro] = useState<TipoAtividade | "TODOS">("TODOS");
   const [passageiroFiltro, setPassageiroFiltro] = useState<string>("TODOS");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([atividadesPassageirosService.list(rede.tenantId), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
-      .then(([lista, res]) => { setAtividades(lista); setPassageiros(res.data); })
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return Promise.all([atividadesPassageirosService.list(rede.tenantId), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
+      .then(([lista, res]) => { setAtividades(lista); setPassageiros(res.data); });
   }, [rede.tenantId]);
 
   const filtradas = useMemo(() => {

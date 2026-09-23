@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Plus, ShieldAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
@@ -6,6 +6,7 @@ import { AcaoDisciplinar, disciplinaService, TipoAcaoDisciplinar } from "../../.
 import { MotoristasPageHeader, MotoristasTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MOTIVOS = ["Documentação Vencida", "Baixa Avaliação", "Fraude", "Solicitação Administrativa", "Inatividade"];
 const TIPOS: { value: TipoAcaoDisciplinar; label: string }[] = [
@@ -24,17 +25,14 @@ const BloqueiosSuspensoes: React.FC = () => {
   const rede = useRedeVisao();
   const [acoes, setAcoes] = useState<AcaoDisciplinar[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
   const [form, setForm] = useState({ motoristaId: "", tipo: "ADVERTENCIA" as TipoAcaoDisciplinar, motivo: MOTIVOS[0], dataInicial: "", dataFinal: "", observacoes: "" });
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([disciplinaService.list(rede.tenantId), listarMotoristas({ tenantId: rede.tenantId, limit: 100 })])
-      .then(([lista, res]) => { setAcoes(lista); setMotoristas(res.data); })
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return Promise.all([disciplinaService.list(rede.tenantId), listarMotoristas({ tenantId: rede.tenantId, limit: 100 })])
+      .then(([lista, res]) => { setAcoes(lista); setMotoristas(res.data); });
   }, [rede.tenantId]);
 
   const abrirNovo = () => {

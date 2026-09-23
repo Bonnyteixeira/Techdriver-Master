@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Car, CheckCircle2, XCircle, CalendarClock, Briefcase, Gift } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -8,6 +8,7 @@ import { corridasCorporativasService } from "../../../../services/corporativo-mo
 import { servicosPersonalizadosService, resumoServicos } from "../../../../services/servicos-personalizados-mock.service";
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface Extras {
   agendadas: number;
@@ -28,15 +29,12 @@ async function carregarExtras(tenantId: string | undefined): Promise<Extras> {
 
 const CorridasAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<CorridasRealData | null>(null);
   const [extras, setExtras] = useState<Extras | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([getCorridasReal(rede.tenantId), carregarExtras(rede.tenantId)])
-      .then(([real, ext]) => { setDados(real); setExtras(ext); })
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return Promise.all([getCorridasReal(rede.tenantId), carregarExtras(rede.tenantId)])
+      .then(([real, ext]) => { setDados(real); setExtras(ext); });
   }, [rede.tenantId]);
 
   return (

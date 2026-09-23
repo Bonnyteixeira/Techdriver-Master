@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Plus, Edit3, Trash2, Power, PowerOff, Archive, Copy, DollarSign, Shield, Split, FileClock } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { useToast } from "../../../../components/ui/toast";
 import { ServicosPageHeader, ServicosTopNav, SectionCard, exportarCsv } from "../../components/shared";
 import { auditoriaServicosService, RegistroAuditoria, AcaoAuditoria, LABEL_ACAO } from "../../../../services/servicos-personalizados-mock.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ICONE_ACAO: Record<AcaoAuditoria, React.ReactNode> = {
   CRIACAO: <Plus size={15} className="text-emerald-400" />,
@@ -25,12 +26,10 @@ const AuditoriaPage: React.FC = () => {
   const rede = useRedeVisao();
   const { toast } = useToast();
   const [registros, setRegistros] = useState<RegistroAuditoria[]>([]);
-  const [loading, setLoading] = useState(true);
   const [filtro, setFiltro] = useState<AcaoAuditoria | "TODAS">("TODAS");
 
-  useEffect(() => {
-    setLoading(true);
-    auditoriaServicosService.list(rede.tenantId).then(setRegistros).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return auditoriaServicosService.list(rede.tenantId).then(setRegistros);
   }, [rede.tenantId]);
 
   const filtrados = useMemo(() => registros.filter((r) => filtro === "TODAS" || r.acao === filtro), [registros, filtro]);

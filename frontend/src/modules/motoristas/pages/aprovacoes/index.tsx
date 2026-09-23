@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ClipboardCheck, Search, UserRound } from "lucide-react";
 import { listarMotoristas, Motorista, MotoristaStatus } from "../../../../services/motoristas.service";
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // Tela 01 — Listagem de Aprovações: todo motorista que ainda não está
 // ATIVO/BLOQUEADO/INATIVO passa por aqui. "Analisar Cadastro" abre a página
@@ -27,15 +28,12 @@ const Aprovacoes: React.FC = () => {
   const navigate = useNavigate();
   const rede = useRedeVisao();
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
-  const [loading, setLoading] = useState(true);
   const [filtro, setFiltro] = useState<MotoristaStatus | "TODOS">("TODOS");
   const [busca, setBusca] = useState("");
 
-  useEffect(() => {
-    setLoading(true);
-    listarMotoristas({ tenantId: rede.tenantId, limit: 500 })
-      .then((res) => setMotoristas(res.data))
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return listarMotoristas({ tenantId: rede.tenantId, limit: 500 })
+      .then((res) => setMotoristas(res.data));
   }, [rede.tenantId]);
 
   const filtrados = useMemo(() => {

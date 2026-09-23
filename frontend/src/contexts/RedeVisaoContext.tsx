@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useContext, useMemo, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { listarTenants, Tenant } from "../services/tenants.service";
 import { ADMIN_ROLES } from "../hooks/useVisibilidadeModulos";
+import { useCarregamento } from "../hooks/useCarregamento";
 
 // Componente global "Visualização da Rede" — permite que usuários da Matriz
 // alternem entre "Toda a Rede" e uma franquia específica, em qualquer módulo
@@ -34,16 +35,13 @@ export function RedeVisaoProvider({ children }: { children: React.ReactNode }) {
   const isMaster = !!user?.role && MASTER_ROLES.includes(user.role);
 
   const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [tenantsLoading, setTenantsLoading] = useState(false);
   const [franquiaId, setFranquiaIdState] = useState<string>(() => localStorage.getItem(STORAGE_KEY) ?? "");
 
-  useEffect(() => {
+  const { loading: tenantsLoading } = useCarregamento(() => {
     if (!isMaster) return;
-    setTenantsLoading(true);
-    listarTenants()
+    return listarTenants()
       .then(setTenants)
-      .catch(() => setTenants([]))
-      .finally(() => setTenantsLoading(false));
+      .catch(() => setTenants([]));
   }, [isMaster]);
 
   const setFranquiaId = (id: string) => {

@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Edit2, Eye, XCircle, CalendarClock } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { corridasAgendadasService, CorridaAgendada, StatusAgendamento } from "../../../../services/corridas-mock.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, TableCard, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_CFG: Record<StatusAgendamento, { label: string; cls: string }> = {
   AGENDADA: { label: "Agendada", cls: "text-neutral-300 bg-neutral-800 border-neutral-700" },
@@ -17,17 +18,14 @@ const STATUS_CFG: Record<StatusAgendamento, { label: string; cls: string }> = {
 const CentralAgendadas: React.FC = () => {
   const rede = useRedeVisao();
   const [agendadas, setAgendadas] = useState<CorridaAgendada[]>([]);
-  const [loading, setLoading] = useState(true);
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [editando, setEditando] = useState<CorridaAgendada | null>(null);
   const [visualizando, setVisualizando] = useState<CorridaAgendada | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    corridasAgendadasService.list(rede.tenantId).then(setAgendadas).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return corridasAgendadasService.list(rede.tenantId).then(setAgendadas);
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const ativas = useMemo(() => agendadas.filter((a) => a.status !== "CANCELADA"), [agendadas]);
 

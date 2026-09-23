@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Plus, ShieldAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
@@ -6,6 +6,7 @@ import { AcaoDisciplinar, disciplinaPassageirosService, TipoAcaoDisciplinar } fr
 import { PassageirosPageHeader, PassageirosTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MOTIVOS = ["Fraude", "Pagamentos Contestados", "Uso Indevido", "Comportamento Inadequado", "Solicitação Administrativa"];
 const TIPOS: { value: TipoAcaoDisciplinar; label: string }[] = [
@@ -24,17 +25,14 @@ const BloqueiosSuspensoes: React.FC = () => {
   const rede = useRedeVisao();
   const [acoes, setAcoes] = useState<AcaoDisciplinar[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
   const [form, setForm] = useState({ passageiroId: "", tipo: "ADVERTENCIA" as TipoAcaoDisciplinar, motivo: MOTIVOS[0], dataInicial: "", dataFinal: "", observacoes: "" });
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([disciplinaPassageirosService.list(rede.tenantId), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
-      .then(([lista, res]) => { setAcoes(lista); setPassageiros(res.data); })
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return Promise.all([disciplinaPassageirosService.list(rede.tenantId), listarPassageiros({ tenantId: rede.tenantId, limit: 100 })])
+      .then(([lista, res]) => { setAcoes(lista); setPassageiros(res.data); });
   }, [rede.tenantId]);
 
   const abrirNovo = () => {

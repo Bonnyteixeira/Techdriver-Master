@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Printer, Mail } from "lucide-react";
 import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -11,22 +11,21 @@ import {
 import { BarDatum } from "../../../financeiro/components/MiniBarChart";
 import CorporativoBarChart from "../../components/CorporativoBarChart";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const RelatoriosPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [funcionarios, setFuncionarios] = useState<FuncionarioCorporativo[]>([]);
   const [corridas, setCorridas] = useState<CorridaCorporativa[]>([]);
   const [faturas, setFaturas] = useState<Fatura[]>([]);
   const [centrosCusto, setCentrosCusto] = useState<CentroCusto[]>([]);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       empresasService.list(rede.tenantId), funcionariosCorporativosService.list(rede.tenantId),
       corridasCorporativasService.list(rede.tenantId), faturasService.list(rede.tenantId), centrosCustoService.list(rede.tenantId),
-    ]).then(([e, f, c, fat, cc]) => { setEmpresas(e); setFuncionarios(f); setCorridas(c); setFaturas(fat); setCentrosCusto(cc); }).finally(() => setLoading(false));
+    ]).then(([e, f, c, fat, cc]) => { setEmpresas(e); setFuncionarios(f); setCorridas(c); setFaturas(fat); setCentrosCusto(cc); });
   }, [rede.tenantId]);
 
   const concluidas = useMemo(() => corridas.filter((c) => c.status === "CONCLUIDA"), [corridas]);

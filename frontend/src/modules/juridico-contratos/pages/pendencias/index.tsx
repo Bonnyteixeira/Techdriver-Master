@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, FileClock, FileX, ShieldAlert, ShieldX, PenLine } from "lucide-react";
 import {
   contratosService, Contrato, licencasService, Licenca, autorizacoesService, Autorizacao,
@@ -8,6 +8,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatTile, StatusVencimentoBadge, exportarCsv, useJanelaVencimentoDias } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface Pendencia { origem: string; titulo: string; vencimento: string; status: "VENCENDO" | "VENCIDO"; }
 
@@ -18,14 +19,12 @@ const Pendencias: React.FC = () => {
   const [licencas, setLicencas] = useState<Licenca[]>([]);
   const [autorizacoes, setAutorizacoes] = useState<Autorizacao[]>([]);
   const [assinaturas, setAssinaturas] = useState<Assinatura[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       contratosService.list(rede.tenantId), licencasService.list(rede.tenantId),
       autorizacoesService.list(rede.tenantId), assinaturasService.list(rede.tenantId),
-    ]).then(([c, l, a, s]) => { setContratos(c); setLicencas(l); setAutorizacoes(a); setAssinaturas(s); }).finally(() => setLoading(false));
+    ]).then(([c, l, a, s]) => { setContratos(c); setLicencas(l); setAutorizacoes(a); setAssinaturas(s); });
   }, [rede.tenantId]);
 
   const pendencias = useMemo<Pendencia[]>(() => {

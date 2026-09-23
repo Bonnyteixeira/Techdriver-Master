@@ -1,22 +1,20 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Activity, CalendarClock, CloudSun, Flame, Hexagon, MapPinned, TrendingDown, Users2 } from "lucide-react";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { urbanIntelligenceService, DashboardUrbano as DashboardUrbanoData } from "../../../../services/urban-intelligence.service";
 import { CiuPageHeader, CiuTopNav, SectionCard, StatTile } from "../../components/shared";
 import { TableCard } from "../../../../components/ui/panel";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const DashboardUrbano: React.FC = () => {
   const { user } = useAuth();
   const tenantId = user?.tenantId ?? undefined;
   const [data, setData] = useState<DashboardUrbanoData | null>(null);
-  const [carregando, setCarregando] = useState(true);
 
-  useEffect(() => {
-    setCarregando(true);
-    urbanIntelligenceService.getDashboard(tenantId)
+  const { loading: carregando } = useCarregamento(() => {
+    return urbanIntelligenceService.getDashboard(tenantId)
       .then(setData)
-      .catch(() => setData(null))
-      .finally(() => setCarregando(false));
+      .catch(() => setData(null));
   }, [tenantId]);
 
   return (

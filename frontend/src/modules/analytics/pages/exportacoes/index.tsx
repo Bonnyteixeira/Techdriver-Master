@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { FileSpreadsheet, FileText, ImageOff, Table, Printer, Mail } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getExecutivo, ExecutivoData, getFinanceiroReal, FinanceiroRealData } from "../../../../services/analytics.service";
@@ -6,6 +6,7 @@ import { auditoriaAnalyticsService } from "../../../../services/analytics-mock.s
 import { fmtBRL } from "../../../../lib/utils";
 import { imprimirRelatorio, compartilharRelatorioPorEmail, corpoEmailTabela } from "../../../../lib/reportShare";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface RelatorioDef {
   titulo: string;
@@ -17,17 +18,14 @@ interface RelatorioDef {
 
 const ExportacoesPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [executivo, setExecutivo] = useState<ExecutivoData | null>(null);
   const [financeiro, setFinanceiro] = useState<FinanceiroRealData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    // Gate 10 (G10-03): relatório financeiro = DRE oficial da Controladoria,
+  const { loading } = useCarregamento(() => {
+    return // Gate 10 (G10-03): relatório financeiro = DRE oficial da Controladoria,
     // não mais despesas mock somadas no browser.
     Promise.all([getExecutivo(rede.tenantId), getFinanceiroReal(rede.tenantId)])
-      .then(([e, f]) => { setExecutivo(e); setFinanceiro(f); })
-      .finally(() => setLoading(false));
+      .then(([e, f]) => { setExecutivo(e); setFinanceiro(f); });
   }, [rede.tenantId, rede.isMaster]);
 
   const registrar = (nomeRelatorio: string, formato: string) => {

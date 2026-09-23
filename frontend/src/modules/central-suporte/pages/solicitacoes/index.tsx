@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -8,6 +8,7 @@ import { supportService, SupportTicket, TicketCategory } from "../../../../servi
 import {
   exportarCsv, PrioridadeBadge, SectionCard, StatusChamadoBadge, SuportePageHeader, SuporteTopNav, TenantSelectField,
 } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPOS_SOLICITACAO: { label: string; category: TicketCategory }[] = [
   { label: "Solicitação Comercial", category: "MARKETING" },
@@ -23,17 +24,14 @@ const FORM_VAZIO = { tenantId: "", subject: "", tipo: TIPOS_SOLICITACAO[0].label
 const SolicitacoesPage: React.FC = () => {
   const rede = useRedeVisao();
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroTipo, setFiltroTipo] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    supportService.list({ tenantId: rede.tenantId, tipo: "SOLICITACAO" }).then(setTickets).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return supportService.list({ tenantId: rede.tenantId, tipo: "SOLICITACAO" }).then(setTickets);
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroTipo ? tickets.filter((t) => t.subcategoria === filtroTipo) : tickets, [tickets, filtroTipo]);
 

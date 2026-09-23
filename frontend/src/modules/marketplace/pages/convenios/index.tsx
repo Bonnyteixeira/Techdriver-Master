@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Building2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -6,6 +6,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { Convenio, conveniosService, StatusItem, TIPOS_CONVENIO, TipoConvenio } from "../../../../services/marketplace-mock.service";
 import { MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatusItemBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = {
   tenantId: "", tipo: "EMPRESA" as TipoConvenio, nome: "", cnpj: "", responsavel: "", telefone: "", email: "",
@@ -16,18 +17,15 @@ const ConveniosPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [convenios, setConvenios] = useState<Convenio[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<Convenio | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroTipo, setFiltroTipo] = useState<TipoConvenio | "">("");
 
-  const carregar = () => {
-    setLoading(true);
-    conveniosService.list(rede.tenantId).then(setConvenios).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return conveniosService.list(rede.tenantId).then(setConvenios);
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroTipo ? convenios.filter((c) => c.tipo === filtroTipo) : convenios, [convenios, filtroTipo]);
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2, Link2, Pencil, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { Input } from "../../../../components/ui/input";
 import { Textarea } from "../../../../components/ui/textarea";
@@ -9,6 +9,7 @@ import {
   gatewaysService, catalogoProvedores, Gateway, SERVICOS_GATEWAY, ServicoGateway, CatalogoProvedor,
 } from "../../../../services/payment-providers.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard, ConfirmarSenhaModal } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_CFG: Record<Gateway["status"], string> = {
   ATIVO: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40",
@@ -37,20 +38,16 @@ const CAMPOS_SECRETOS: (keyof FormState)[] = ["secretKey", "accessToken", "webho
 const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantId, embedded }) => {
   const [gateways, setGateways] = useState<Gateway[]>([]);
   const [catalogo, setCatalogo] = useState<CatalogoProvedor[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(VAZIO);
   const [testando, setTestando] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([gatewaysService.list(tenantId), catalogoProvedores()])
-      .then(([g, c]) => { setGateways(g); setCatalogo(c); })
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, [tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([gatewaysService.list(tenantId), catalogoProvedores()])
+      .then(([g, c]) => { setGateways(g); setCatalogo(c); });
+  }, [tenantId]);
 
   const fecharForm = () => { setShowForm(false); setEditId(null); setForm(VAZIO); };
 

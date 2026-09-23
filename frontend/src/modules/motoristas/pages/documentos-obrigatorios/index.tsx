@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, Edit3, FileText, Plus, Trash2, XCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import NumberInput from "../../../../components/ui/number-input";
 import { tiposDocumentoService, TipoDocumento } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const DEFAULT_FORM: Omit<TipoDocumento, "id"> = {
   nome: "", descricao: "", tipoArquivo: "PDF, JPG, PNG", quantidadeArquivos: 1, tamanhoMaximoMb: 5, ordem: 1,
@@ -12,17 +13,13 @@ const DEFAULT_FORM: Omit<TipoDocumento, "id"> = {
 
 const DocumentosObrigatorios: React.FC = () => {
   const [tipos, setTipos] = useState<TipoDocumento[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<Omit<TipoDocumento, "id">>(DEFAULT_FORM);
 
-  const load = () => {
-    setLoading(true);
-    tiposDocumentoService.list().then(setTipos).finally(() => setLoading(false));
-  };
-
-  useEffect(load, []);
+  const { loading, recarregar: load } = useCarregamento(() => {
+    return tiposDocumentoService.list().then(setTipos);
+  }, []);
 
   const abrirNovo = () => {
     setEditandoId(null);

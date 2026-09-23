@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Calendar, Car, ChevronLeft, ChevronRight, Edit3, Eye, Layers, MoreHorizontal, Plus, Search, ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
@@ -11,6 +11,7 @@ import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import VisualizarVeiculoModal from "../components/VisualizarVeiculoModal";
 import { useToast } from "../../../components/ui/toast";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const STATUS_FILTROS: { value: VeiculoStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -39,7 +40,6 @@ const VeiculosListagem: React.FC = () => {
 
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [busca, setBusca] = useState("");
   const [anoFiltro, setAnoFiltro] = useState("");
@@ -52,15 +52,13 @@ const VeiculosListagem: React.FC = () => {
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
   const [processando, setProcessando] = useState(false);
 
-  const load = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: load } = useCarregamento(() => {
+    return Promise.all([
       listarVeiculos({ tenantId: rede.tenantId, limit: 200 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
-    ]).then(([resV, resM]) => { setVeiculos(resV.data); setMotoristas(resM.data); }).finally(() => setLoading(false));
-  };
+    ]).then(([resV, resM]) => { setVeiculos(resV.data); setMotoristas(resM.data); });
+  }, [rede.tenantId]);
 
-  useEffect(load, [rede.tenantId]);
 
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);
 

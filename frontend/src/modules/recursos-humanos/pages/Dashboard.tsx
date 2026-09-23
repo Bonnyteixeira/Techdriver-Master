@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Users, UserCheck, UserX, UserPlus, Building2, Briefcase, ShieldCheck, LogIn } from "lucide-react";
 import {
   departamentosService, Departamento,
@@ -9,6 +9,7 @@ import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { RHPageHeader, RHTopNav, SectionCard, StatTile } from "../components/shared";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 type Periodo = "7 Dias" | "30 Dias" | "90 Dias" | "12 Meses";
 const PERIODOS: Periodo[] = ["7 Dias", "30 Dias", "90 Dias", "12 Meses"];
@@ -53,12 +54,10 @@ const RecursosHumanosDashboard: React.FC = () => {
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
   const [funcoes, setFuncoes] = useState<Funcao[]>([]);
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("30 Dias");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       departamentosService.list(rede.tenantId),
       funcoesService.list(rede.tenantId),
       funcionariosService.list(rede.tenantId),
@@ -66,7 +65,7 @@ const RecursosHumanosDashboard: React.FC = () => {
       setDepartamentos(d);
       setFuncoes(f);
       setFuncionarios(fu);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId]);
 
   const comAcesso = useMemo(() => funcionarios.filter((f) => f.possuiAcesso), [funcionarios]);

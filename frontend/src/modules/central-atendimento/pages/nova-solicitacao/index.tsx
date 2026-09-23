@@ -20,6 +20,7 @@ import ConfiguracaoCard from "./ConfiguracaoCard";
 import EstimativaCard from "./EstimativaCard";
 import AgendamentoCard from "./AgendamentoCard";
 import { FORM_INICIAL, FormState, enderecoCompleto } from "./types";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
 // lança "Loader must not be called again with different options" se receber
@@ -60,7 +61,6 @@ const NovaSolicitacao: React.FC = () => {
   const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
   const [clientesFrequentes, setClientesFrequentes] = useState<ClienteFrequente[]>([]);
   const [config, setConfig] = useState<ConfiguracaoAtendimento | null>(null);
-  const [carregandoBase, setCarregandoBase] = useState(true);
 
   const [form, setForm] = useState<FormState>(FORM_INICIAL);
   const [valorEstimado, setValorEstimado] = useState<number | null>(null);
@@ -71,9 +71,8 @@ const NovaSolicitacao: React.FC = () => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
   }, []);
 
-  const carregarBase = () => {
-    setCarregandoBase(true);
-    Promise.all([
+  const { loading: carregandoBase, recarregar: carregarBase } = useCarregamento(() => {
+    return Promise.all([
       listarPassageiros({ tenantId: rede.tenantId, limit: 500 }),
       listarCorridas({ tenantId: rede.tenantId, limit: 500 }),
       serviceCategoriesService.list(rede.tenantId, true),
@@ -81,10 +80,9 @@ const NovaSolicitacao: React.FC = () => {
       configuracoesAtendimentoService.get(rede.tenantId).catch(() => null),
     ]).then(([p, c, cat, cf, cfg]) => {
       setPassageiros(p.data); setCorridas(c.data); setCategorias(cat); setClientesFrequentes(cf); setConfig(cfg);
-    }).finally(() => setCarregandoBase(false));
-  };
+    });
+  }, [rede.tenantId]);
 
-  useEffect(carregarBase, [rede.tenantId]);
 
   const resetForm = () => { setForm(FORM_INICIAL); setValorEstimado(null); };
 

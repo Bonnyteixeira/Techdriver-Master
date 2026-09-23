@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { CheckCircle2, ClipboardCopy, Pencil } from "lucide-react";
 import {
@@ -15,6 +15,7 @@ import DadosEmpresaCard from "./DadosEmpresaCard";
 import ResponsavelTecnicoCard from "./ResponsavelTecnicoCard";
 import AcessoSistemaCard from "./AcessoSistemaCard";
 import { contarPermissoesAtivas } from "../../../../services/recursos-humanos-mock.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface Props {
   modo: "novo" | "editar" | "visualizar";
@@ -44,18 +45,16 @@ const Formulario: React.FC<Props> = ({ modo }) => {
 
   const [form, setForm] = useState<FormState>(FORM_VAZIO);
   const [escritorioAtual, setEscritorioAtual] = useState<EscritorioContabil | null>(null);
-  const [loading, setLoading] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [credenciais, setCredenciais] = useState<{ nome: string; login: string; senha: string } | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    (modo !== "novo" && id ? escritoriosContabeisService.get(id) : Promise.resolve(null)).then((atual) => {
+  const { loading } = useCarregamento(() => {
+    return (modo !== "novo" && id ? escritoriosContabeisService.get(id) : Promise.resolve(null)).then((atual) => {
       setEscritorioAtual(atual);
       if (atual) setForm(escritorioParaForm(atual));
       else setForm(FORM_VAZIO);
-    }).finally(() => setLoading(false));
+    });
   }, [id, modo]);
 
   const contagemPermissoes = contarPermissoesAtivas(form.permissoes);

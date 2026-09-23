@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Percent, PieChart, TrendingUp, Scale, Ticket, Car, Users, Landmark } from "lucide-react";
 import { controladoriaMotorService, IndicadoresResultado, RegimeContabil } from "../../../../services/controladoria.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL } from "../../../../lib/utils";
 import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
@@ -15,12 +16,10 @@ const Indicadores: React.FC = () => {
   const [ano, setAno] = useState(agora.getFullYear());
   const [regime, setRegime] = useState<RegimeContabil>("competencia");
   const [ind, setInd] = useState<IndicadoresResultado | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    controladoriaMotorService.indicadores(ano, mes + 1, regime, rede.tenantId)
-      .then(setInd).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return controladoriaMotorService.indicadores(ano, mes + 1, regime, rede.tenantId)
+      .then(setInd);
   }, [ano, mes, regime, rede.tenantId]);
 
   return (

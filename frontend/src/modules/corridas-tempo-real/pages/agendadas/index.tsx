@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Calendar, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
@@ -9,6 +9,7 @@ import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
 import { TableCard } from "../../../../components/ui/panel";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIAS = ["Econômico", "Executivo", "SUV", "Táxi", "Moto"];
 
@@ -27,7 +28,6 @@ const CorridasAgendadas: React.FC = () => {
   const [agendadas, setAgendadas] = useState<CorridaAgendada[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
 
   const [dataFiltro, setDataFiltro] = useState("");
@@ -36,16 +36,14 @@ const CorridasAgendadas: React.FC = () => {
 
   const [form, setForm] = useState({ data: "", hora: "", passageiroId: "", origem: "", destino: "", categoria: CATEGORIAS[0] });
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       corridasAgendadasService.list(rede.tenantId),
       listarPassageiros({ tenantId: rede.tenantId, limit: 200 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
-    ]).then(([ag, p, m]) => { setAgendadas(ag); setPassageiros(p.data); setMotoristas(m.data); }).finally(() => setLoading(false));
-  };
+    ]).then(([ag, p, m]) => { setAgendadas(ag); setPassageiros(p.data); setMotoristas(m.data); });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const filtradas = useMemo(() => {
     return agendadas.filter((a) => {

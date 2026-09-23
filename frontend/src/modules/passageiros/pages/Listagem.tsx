@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Edit3, Eye, KeyRound, MoreHorizontal, Plus, Search, ShieldX, Trash2, UserRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
@@ -13,6 +13,7 @@ import VisualizarPassageiroModal from "../components/VisualizarPassageiroModal";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { useToast } from "../../../components/ui/toast";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const STATUS_FILTROS: { value: PassageiroStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -30,7 +31,6 @@ const PassageirosListagem: React.FC = () => {
   const rede = useRedeVisao();
 
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [busca, setBusca] = useState("");
   const [cidadeFiltro, setCidadeFiltro] = useState("");
@@ -43,12 +43,9 @@ const PassageirosListagem: React.FC = () => {
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
   const [processando, setProcessando] = useState(false);
 
-  const load = () => {
-    setLoading(true);
-    listarPassageiros({ tenantId: rede.tenantId, limit: 200 }).then((res) => setPassageiros(res.data)).finally(() => setLoading(false));
-  };
-
-  useEffect(load, [rede.tenantId]);
+  const { loading, recarregar: load } = useCarregamento(() => {
+    return listarPassageiros({ tenantId: rede.tenantId, limit: 200 }).then((res) => setPassageiros(res.data));
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => {
     return passageiros.filter((p) => {

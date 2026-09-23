@@ -8,6 +8,7 @@ import {
   Empresa, empresasService, PermissoesUtilizacao, RegraUtilizacao, regrasUtilizacaoService,
 } from "../../../../services/corporativo-mock.service";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PERMISSOES_LABEL: Record<keyof PermissoesUtilizacao, string> = {
   urbanas: "Corridas Urbanas", intermunicipais: "Viagens Intermunicipais", aeroporto: "Aeroporto",
@@ -22,12 +23,10 @@ const RegrasUtilizacaoPage: React.FC = () => {
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [empresaId, setEmpresaId] = useState("");
   const [regra, setRegra] = useState<RegraUtilizacao | null>(null);
-  const [loading, setLoading] = useState(true);
   const [salvo, setSalvo] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
-    empresasService.list(rede.tenantId).then((emp) => { setEmpresas(emp); if (emp[0]) setEmpresaId(emp[0].id); }).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return empresasService.list(rede.tenantId).then((emp) => { setEmpresas(emp); if (emp[0]) setEmpresaId(emp[0].id); });
   }, [rede.tenantId]);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,6 +7,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { fmtBRL } from "../../../../lib/utils";
 import { Produto, produtosService, StatusItem, TipoDisponibilidade } from "../../../../services/marketplace-mock.service";
 import { exportarCsv, MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatusItemBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = {
   tenantId: "", nome: "", sku: "", categoria: "", subcategoria: "", descricao: "", fornecedor: "", marca: "",
@@ -19,7 +20,6 @@ const ProdutosPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [produtos, setProdutos] = useState<Produto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<Produto | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -27,11 +27,9 @@ const ProdutosPage: React.FC = () => {
   const [filtroCategoria, setFiltroCategoria] = useState("");
   const [busca, setBusca] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    produtosService.list(rede.tenantId).then(setProdutos).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return produtosService.list(rede.tenantId).then(setProdutos);
+  }, [rede.tenantId]);
 
   const categorias = useMemo(() => Array.from(new Set(produtos.map((p) => p.categoria))).sort(), [produtos]);
 

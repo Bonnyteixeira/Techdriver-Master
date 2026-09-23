@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { CheckCircle2, Clock3, AlertTriangle, XCircle, RefreshCw, Info } from "lucide-react";
 import { listarPagamentos, Payment, consultarGateway } from "../../../../services/payments.service";
 import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { PagamentosPageHeader, PagamentosTopNav, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type StatusConciliacao = "CONCILIADO" | "PENDENTE" | "DIVERGENCIA" | "FALHA";
 
@@ -28,11 +29,9 @@ const Conciliacao: React.FC = () => {
   const rede = useRedeVisao();
   const [linhas, setLinhas] = useState<LinhaConciliacao[]>([]);
   const [pendentesForaAmostra, setPendentesForaAmostra] = useState(0);
-  const [loading, setLoading] = useState(true);
 
-  const executar = () => {
-    setLoading(true);
-    listarPagamentos({ tenantId: rede.tenantId, limit: 300 }).then(async (r) => {
+  const { loading, recarregar: executar } = useCarregamento(() => {
+    return listarPagamentos({ tenantId: rede.tenantId, limit: 300 }).then(async (r) => {
       const comGateway = r.data.filter((p) => p.asaasPaymentId);
       const amostra = comGateway.slice(0, AMOSTRA);
       setPendentesForaAmostra(Math.max(0, comGateway.length - AMOSTRA));
@@ -48,10 +47,9 @@ const Conciliacao: React.FC = () => {
         }
       }));
       setLinhas(resultados);
-    }).finally(() => setLoading(false));
-  };
+    });
+  }, [rede.tenantId]);
 
-  useEffect(executar, [rede.tenantId]);
 
   const conciliadas = linhas.filter((l) => l.status === "CONCILIADO").length;
   const divergencias = linhas.filter((l) => l.status === "DIVERGENCIA").length;

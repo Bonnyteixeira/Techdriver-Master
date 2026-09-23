@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -12,6 +12,7 @@ import {
 import {
   exportarCsv, MarketingPageHeader, MarketingTopNav, SectionCard, StatusCampanhaBadge, TenantSelectField,
 } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = {
   tenantId: "", nome: "", codigoInterno: "", descricao: "", objetivo: "",
@@ -24,18 +25,15 @@ const CampanhasPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [campanhas, setCampanhas] = useState<Campanha[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroTipo, setFiltroTipo] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    campanhasService.list(rede.tenantId).then(setCampanhas).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return campanhasService.list(rede.tenantId).then(setCampanhas);
+  }, [rede.tenantId]);
 
   const filtradas = useMemo(() => campanhas.filter((c) => {
     if (filtroTipo && c.tipo !== filtroTipo) return false;

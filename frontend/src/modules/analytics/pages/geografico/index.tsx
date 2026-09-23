@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ExternalLink, MapPin, TrendingUp, Users } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { mapaCalorService, FranquiaHeatStats, HeatmapTotais, PERIODOS, PeriodoFiltro, TIPOS_VISUALIZACAO, TipoVisualizacao } from "../../../../services/mapa-calor.service";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PALETA_FRANQUIAS = ["#3C82FF", "#00C896", "#C084FC", "#FBBF24", "#38BDF8", "#FB7185", "#A855F7", "#34D399"];
 
@@ -22,13 +23,11 @@ const GeograficoAnalyticsPage: React.FC = () => {
   const [franquias, setFranquias] = useState<FranquiaHeatStats[]>([]);
   const [resumo, setResumo] = useState<HeatmapTotais>(TOTAIS_ZERO);
   const [diaMaisMovimentado, setDiaMaisMovimentado] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
 
   const tenantIdEscopo = rede.isMaster ? (cidade === "TODAS" ? undefined : cidade) : rede.tenantId;
 
-  useEffect(() => {
-    setLoading(true);
-    mapaCalorService
+  const { loading } = useCarregamento(() => {
+    return mapaCalorService
       .getHeatmapData({
         tenantId: tenantIdEscopo,
         periodo,
@@ -41,8 +40,7 @@ const GeograficoAnalyticsPage: React.FC = () => {
         setResumo(dados.totais ?? TOTAIS_ZERO);
         setDiaMaisMovimentado(dados.diaMaisMovimentado);
       })
-      .catch(() => { setFranquias([]); setResumo(TOTAIS_ZERO); setDiaMaisMovimentado(null); })
-      .finally(() => setLoading(false));
+      .catch(() => { setFranquias([]); setResumo(TOTAIS_ZERO); setDiaMaisMovimentado(null); });
   }, [tenantIdEscopo, periodo, dataInicial, dataFinal, tipoVisualizacao]);
 
   // Gate 10 (G10-03): ranking exibido = o que o backend já devolve ordenado

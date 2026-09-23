@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Award, Plus, Trash2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -9,6 +9,7 @@ import {
   fidelidadeService, NivelFidelidade, ProgramaFidelidade, TIPOS_RECOMPENSA, TipoRecompensa,
 } from "../../../../services/marketing-mock.service";
 import { MarketingPageHeader, MarketingTopNav, SectionCard, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const NIVEL_VAZIO: NivelFidelidade = { corridasNecessarias: 10, recompensaTipo: "CUPOM", recompensaDescricao: "" };
 
@@ -16,18 +17,15 @@ const FidelidadePage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [programas, setProgramas] = useState<ProgramaFidelidade[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [tenantId, setTenantId] = useState("");
   const [nome, setNome] = useState("");
   const [niveis, setNiveis] = useState<NivelFidelidade[]>([{ ...NIVEL_VAZIO }]);
 
-  const carregar = () => {
-    setLoading(true);
-    fidelidadeService.list(rede.tenantId).then(setProgramas).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return fidelidadeService.list(rede.tenantId).then(setProgramas);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => {
     setTenantId(rede.tenantId ?? "");

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -6,6 +6,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { Switch } from "../../../../components/ui/switch";
 import { RegraSeguranca, regrasSegurancaService } from "../../../../services/seguranca-risco-mock.service";
 import { SectionCard, SegurancaPageHeader, SegurancaTopNav } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CheckRow: React.FC<{ label: string; checked: boolean; onChange: (v: boolean) => void }> = ({ label, checked, onChange }) => (
   <label className="flex items-center justify-between gap-3 rounded-lg border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-300">
@@ -18,13 +19,11 @@ const RegrasSegurancaPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [regra, setRegra] = useState<RegraSeguranca | null>(null);
-  const [loading, setLoading] = useState(true);
   const [salvo, setSalvo] = useState(false);
 
-  useEffect(() => {
-    if (!rede.tenantId) { setRegra(null); setLoading(false); return; }
-    setLoading(true);
-    regrasSegurancaService.get(rede.tenantId).then(setRegra).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    if (!rede.tenantId) { setRegra(null); return; }
+    return regrasSegurancaService.get(rede.tenantId).then(setRegra);
   }, [rede.tenantId]);
 
   const update = <K extends keyof RegraSeguranca>(key: K, value: RegraSeguranca[K]) => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Download, FileSpreadsheet, FileText, ArrowUpRight, Printer, Mail } from "lucide-react";
 import { imprimirRelatorio, compartilharRelatorioPorEmail, corpoEmailTabela } from "../../../../lib/reportShare";
@@ -12,6 +12,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate, fmtDateTime, fmtBRL } from "../../../../lib/utils";
 import { ContabPageHeader, ContabTopNav, SectionCard, exportarCsv } from "../../components/shared";
 import { exportarExcel, exportarPdf } from "../../../financeiro/components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type TipoRelatorio = "FISCAIS" | "FOLHA" | "DOCUMENTOS";
 const TIPOS: { value: TipoRelatorio; label: string }[] = [
@@ -28,15 +29,13 @@ const Relatorios: React.FC = () => {
   const [obrigacoes, setObrigacoes] = useState<ObrigacaoFiscal[]>([]);
   const [folha, setFolha] = useState<LancamentoFolha[]>([]);
   const [documentos, setDocumentos] = useState<DocumentoContabil[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       obrigacoesFiscaisService.list(rede.tenantId),
       folhaPagamentoService.list(rede.tenantId),
       documentosContabeisService.list(rede.tenantId),
-    ]).then(([o, f, d]) => { setObrigacoes(o); setFolha(f); setDocumentos(d); }).finally(() => setLoading(false));
+    ]).then(([o, f, d]) => { setObrigacoes(o); setFolha(f); setDocumentos(d); });
   }, [rede.tenantId]);
 
   const relatorio = useMemo(() => {

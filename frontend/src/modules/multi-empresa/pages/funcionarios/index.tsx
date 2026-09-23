@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Pencil, Plus, Trash2, User } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -9,6 +9,7 @@ import {
   centrosCustoService, CentroCusto, Empresa, empresasService, FuncionarioCorporativo, funcionariosCorporativosService, StatusItem,
 } from "../../../../services/corporativo-mock.service";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatusItemBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = {
   tenantId: "", empresaId: "", nome: "", cpf: "", email: "", telefone: "", centroCustoId: "", cargo: "", departamento: "",
@@ -21,19 +22,16 @@ const FuncionariosPage: React.FC = () => {
   const [funcionarios, setFuncionarios] = useState<FuncionarioCorporativo[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [centrosCusto, setCentrosCusto] = useState<CentroCusto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<FuncionarioCorporativo | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroEmpresa, setFiltroEmpresa] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([funcionariosCorporativosService.list(rede.tenantId), empresasService.list(rede.tenantId), centrosCustoService.list(rede.tenantId)])
-      .then(([f, e, cc]) => { setFuncionarios(f); setEmpresas(e); setCentrosCusto(cc); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([funcionariosCorporativosService.list(rede.tenantId), empresasService.list(rede.tenantId), centrosCustoService.list(rede.tenantId)])
+      .then(([f, e, cc]) => { setFuncionarios(f); setEmpresas(e); setCentrosCusto(cc); });
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroEmpresa ? funcionarios.filter((f) => f.empresaId === filtroEmpresa) : funcionarios, [funcionarios, filtroEmpresa]);
   const centrosDaEmpresa = useMemo(() => centrosCusto.filter((cc) => cc.empresaId === form.empresaId), [centrosCusto, form.empresaId]);

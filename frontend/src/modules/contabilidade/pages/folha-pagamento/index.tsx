@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Users, Wallet, Landmark, CheckCircle2, Plus, Pencil, Trash2, Info } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import NumberInput from "../../../../components/ui/number-input";
@@ -11,6 +11,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate, fmtBRL } from "../../../../lib/utils";
 import { ContabPageHeader, ContabTopNav, SectionCard, StatTile, StatusFolhaBadge } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500";
 const labelCls = "text-xs uppercase tracking-[0.15em] text-neutral-400";
@@ -42,21 +43,18 @@ const FolhaPagamento: React.FC = () => {
 
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
   const [lancamentos, setLancamentos] = useState<LancamentoFolha[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormLancamento>(FORM_VAZIO);
   const [mensagem, setMensagem] = useState<string | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       funcionariosService.list(rede.tenantId),
       folhaPagamentoService.list(rede.tenantId),
-    ]).then(([f, l]) => { setFuncionarios(f); setLancamentos(l); }).finally(() => setLoading(false));
-  };
+    ]).then(([f, l]) => { setFuncionarios(f); setLancamentos(l); });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const valorLiquidoPreview = useMemo(() => {
     const descontos = form.descontoInss + form.descontoIrrf + form.outrosDescontos;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Gift, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,6 +7,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { marketplacePartnersService, MarketplacePartner } from "../../../../services/marketplace-partners.service";
 import { Beneficio, beneficiosService, PublicoBeneficio, PUBLICOS_BENEFICIO, StatusItem } from "../../../../services/marketplace-mock.service";
 import { MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatusItemBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = {
   tenantId: "", nome: "", parceiroId: "", descricao: "", percentualDesconto: 10, publico: [] as PublicoBeneficio[],
@@ -18,20 +19,17 @@ const BeneficiosPage: React.FC = () => {
   const { user } = useAuth();
   const [beneficios, setBeneficios] = useState<Beneficio[]>([]);
   const [parceiros, setParceiros] = useState<MarketplacePartner[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<Beneficio | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       beneficiosService.list(rede.tenantId),
       marketplacePartnersService.list({ tenantId: rede.tenantId, limit: 200 }).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: 200, totalPages: 1 } })),
-    ]).then(([b, p]) => { setBeneficios(b); setParceiros(p.data); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([b, p]) => { setBeneficios(b); setParceiros(p.data); });
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "", parceiroId: parceiros[0]?.id ?? "" }); setModalAberto(true); };
   const abrirEdicao = (b: Beneficio) => {

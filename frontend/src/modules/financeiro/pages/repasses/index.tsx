@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { listarTransacoesRede, WalletTransaction } from "../../../../services/wallets.service";
 import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FinanceiroPageHeader, FinanceiroTopNav, RepasseStatusBadge, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_PARA_REPASSE: Record<WalletTransaction["status"], string> = {
   PENDENTE: "PENDENTE", CONCLUIDO: "PAGO", FALHA: "PENDENTE", CANCELADO: "PENDENTE",
@@ -15,15 +16,12 @@ const PAGE_SIZE = 10;
 const Repasses: React.FC = () => {
   const rede = useRedeVisao();
   const [transacoes, setTransacoes] = useState<WalletTransaction[]>([]);
-  const [loading, setLoading] = useState(true);
   const [statusFiltro, setStatusFiltro] = useState<WalletTransaction["status"] | "TODOS">("TODOS");
   const [pagina, setPagina] = useState(1);
 
-  useEffect(() => {
-    setLoading(true);
-    listarTransacoesRede({ tenantId: rede.tenantId, type: "SAQUE", limit: 300 })
-      .then((r) => setTransacoes(r.data))
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return listarTransacoesRede({ tenantId: rede.tenantId, type: "SAQUE", limit: 300 })
+      .then((r) => setTransacoes(r.data));
   }, [rede.tenantId]);
 
   const filtradas = useMemo(

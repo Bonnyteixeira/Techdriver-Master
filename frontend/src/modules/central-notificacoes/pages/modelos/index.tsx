@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Plus, Send, Trash2, FileText } from "lucide-react";
 import { Input } from "../../../../components/ui/input";
@@ -8,6 +8,7 @@ import {
 } from "../../../../services/central-notificacoes-mock.service";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { CentralNotifPageHeader, CentralNotifTopNav, SectionCard, CategoriaModeloBadge, ImageUploadArea } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const VAZIO = { nome: "", categoria: "Comunicado" as CategoriaModelo, titulo: "", mensagem: "", imagem: null as string | null, imagemNome: null as string | null };
 
@@ -15,17 +16,14 @@ const Modelos: React.FC = () => {
   const navigate = useNavigate();
   const rede = useRedeVisao();
   const [modelos, setModelos] = useState<ModeloNotificacao[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(VAZIO);
   const [salvando, setSalvando] = useState(false);
 
-  const carregar = () => {
-    setLoading(true);
-    modelosService.list(rede.tenantId).then(setModelos).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return modelosService.list(rede.tenantId).then(setModelos);
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const criar = async () => {
     if (!form.nome.trim() || !form.titulo.trim() || !form.mensagem.trim()) return;

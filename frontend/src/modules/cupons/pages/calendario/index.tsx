@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -8,6 +8,7 @@ import {
   calendarioService, EventoCalendario, StatusEventoCalendario, TIPOS_EVENTO_CALENDARIO, TipoEventoCalendario,
 } from "../../../../services/marketing-mock.service";
 import { MarketingPageHeader, MarketingTopNav, SectionCard, StatusEventoBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
@@ -18,7 +19,6 @@ const CalendarioPage: React.FC = () => {
   const { user } = useAuth();
   const [mesAtual, setMesAtual] = useState(() => { const d = new Date(); d.setDate(1); return d; });
   const [eventos, setEventos] = useState<EventoCalendario[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<EventoCalendario | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -26,11 +26,9 @@ const CalendarioPage: React.FC = () => {
   const [duplicando, setDuplicando] = useState<EventoCalendario | null>(null);
   const [novaDataDuplicar, setNovaDataDuplicar] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    calendarioService.list(rede.tenantId).then(setEventos).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return calendarioService.list(rede.tenantId).then(setEventos);
+  }, [rede.tenantId]);
 
   const diasDoMes = useMemo(() => {
     const ano = mesAtual.getFullYear(), mes = mesAtual.getMonth();

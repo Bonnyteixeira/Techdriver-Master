@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Copy, Hexagon, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
 import CercaForm, { CercaFormValues, cercaToFormValues } from "../CercaForm";
 import { cercasGeograficasService, CercaGeografica } from "../../../../services/cercas-geograficas.service";
 import { useAuth } from "../../../../contexts/AuthContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const EditarCerca: React.FC = () => {
   const navigate = useNavigate();
@@ -12,14 +13,12 @@ const EditarCerca: React.FC = () => {
   const tenantId = user?.tenantId ?? undefined;
 
   const [cerca, setCerca] = useState<CercaGeografica | null>(null);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!id) return;
-    setLoading(true);
-    cercasGeograficasService.get(id).then(setCerca).finally(() => setLoading(false));
+    return cercasGeograficasService.get(id).then(setCerca);
   }, [id]);
 
   const handleSubmit = async (values: CercaFormValues) => {

@@ -1,23 +1,21 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Plus, Trash2, Star, Languages as LanguagesIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { AppLanguage, languagesService } from "../../../../services/languages.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = { codigo: "", nome: "", bandeira: "", ordem: 0 };
 
 const IdiomasPage: React.FC = () => {
   const [itens, setItens] = useState<AppLanguage[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    languagesService.listAll().then(setItens).finally(() => setLoading(false));
-  };
-  useEffect(carregar, []);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return languagesService.listAll().then(setItens);
+  }, []);
 
   const abrirNovo = () => { setForm({ ...FORM_VAZIO, ordem: itens.length }); setModalAberto(true); };
 

@@ -11,6 +11,7 @@ import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendCha
 import CategoriaBreakdown from "../../dashboard-corporativo/components/CategoriaBreakdown";
 import { CompositionChart } from "../../../components/ui/composition-chart";
 import { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PERIODOS = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"] as const;
 type Periodo = typeof PERIODOS[number];
@@ -120,12 +121,10 @@ const CorridasDashboard: React.FC = () => {
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [stats, setStats] = useState({ total: 0, emAndamento: 0, finalizadas: 0, canceladas: 0, receitaTotal: 0 });
   const [agendadasCount, setAgendadasCount] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("7 Dias");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       estatisticasCorridas(rede.tenantId),
       listarCorridas({ tenantId: rede.tenantId, limit: 100 }),
       listarVeiculos({ tenantId: rede.tenantId, limit: 200 }),
@@ -136,8 +135,7 @@ const CorridasDashboard: React.FC = () => {
         setAmostra(corridasRes.data);
         setVeiculos(veiculosRes.data);
         setAgendadasCount(agendadas.filter((a) => a.status === "AGENDADA" || a.status === "CONFIRMADA").length);
-      })
-      .finally(() => setLoading(false));
+      });
   }, [rede.tenantId]);
 
   const veiculoPorId = useMemo(() => new Map(veiculos.map((v) => [v.id, v])), [veiculos]);

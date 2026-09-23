@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -12,6 +12,7 @@ import {
 import {
   EtapaIncidenteBadge, NivelRiscoBadge, SectionCard, SegurancaPageHeader, SegurancaTopNav, TenantSelectField,
 } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = { tenantId: "", titulo: "", ocorrenciaId: "", classificacao: "MEDIO" as NivelRisco, descricao: "", responsavel: "" };
 
@@ -20,7 +21,6 @@ const IncidentesPage: React.FC = () => {
   const { user } = useAuth();
   const [incidentes, setIncidentes] = useState<Incidente[]>([]);
   const [ocorrencias, setOcorrencias] = useState<Ocorrencia[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
@@ -28,14 +28,11 @@ const IncidentesPage: React.FC = () => {
   const [filtroClassificacao, setFiltroClassificacao] = useState("");
   const [filtroEtapa, setFiltroEtapa] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([incidentesService.list(rede.tenantId), ocorrenciasService.list(rede.tenantId)])
-      .then(([inc, oc]) => { setIncidentes(inc); setOcorrencias(oc); })
-      .finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([incidentesService.list(rede.tenantId), ocorrenciasService.list(rede.tenantId)])
+      .then(([inc, oc]) => { setIncidentes(inc); setOcorrencias(oc); });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const filtrados = useMemo(() => incidentes.filter((i) => {
     if (filtroClassificacao && i.classificacao !== filtroClassificacao) return false;

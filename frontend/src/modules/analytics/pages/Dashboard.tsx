@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Car, Users, UserCircle, DollarSign, Wallet, Receipt, Percent, XCircle, Clock, Timer,
 } from "lucide-react";
@@ -8,15 +8,14 @@ import { getExecutivo, ExecutivoData } from "../../../services/analytics.service
 import AnalyticsBarChart from "../components/AnalyticsBarChart";
 import { fmtBRL } from "../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../components/shared";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const AnalyticsDashboard: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<ExecutivoData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getExecutivo(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getExecutivo(rede.tenantId).then(setDados);
   }, [rede.tenantId, rede.isMaster]);
 
   return (

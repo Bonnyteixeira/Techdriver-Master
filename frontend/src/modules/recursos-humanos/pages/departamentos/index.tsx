@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, Users2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { departamentosService, Departamento, funcionariosService, Funcionario } from "../../../../services/recursos-humanos-mock.service";
@@ -6,6 +6,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormDepartamento { nome: string; descricao: string; gestorResponsavelId: string; }
 const FORM_VAZIO: FormDepartamento = { nome: "", descricao: "", gestorResponsavelId: "" };
@@ -17,19 +18,14 @@ const Departamentos: React.FC = () => {
 
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormDepartamento>(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([departamentosService.list(rede.tenantId), funcionariosService.list(rede.tenantId)])
-      .then(([d, f]) => { setDepartamentos(d); setFuncionarios(f); })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([departamentosService.list(rede.tenantId), funcionariosService.list(rede.tenantId)])
+      .then(([d, f]) => { setDepartamentos(d); setFuncionarios(f); });
+  }, [rede.tenantId]);
 
   const nomeFuncionario = useMemo(() => new Map(funcionarios.map((f) => [f.id, f.nome])), [funcionarios]);
   const qtdPorDepartamento = useMemo(() => {

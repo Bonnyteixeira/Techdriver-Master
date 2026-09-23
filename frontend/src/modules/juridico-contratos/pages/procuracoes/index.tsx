@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Plus, Trash2, Download, Paperclip } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { procuracoesService, Procuracao, calcularStatusVencimento } from "../../../../services/juridico-mock.service";
@@ -6,6 +6,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatusVencimentoBadge, UploadArea, exportarCsv, useJanelaVencimentoDias } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormProcuracao {
   titulo: string; outorgante: string; outorgado: string; dataInicial: string; dataFinal: string;
@@ -17,15 +18,12 @@ const Procuracoes: React.FC = () => {
   const rede = useRedeVisao();
   const janela = useJanelaVencimentoDias(rede.tenantId);
   const [procuracoes, setProcuracoes] = useState<Procuracao[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [form, setForm] = useState<FormProcuracao>(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    procuracoesService.list(rede.tenantId).then(setProcuracoes).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return procuracoesService.list(rede.tenantId).then(setProcuracoes);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setForm(FORM_VAZIO); setModalAberto(true); };
   const salvar = async () => {

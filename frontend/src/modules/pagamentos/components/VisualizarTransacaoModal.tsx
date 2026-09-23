@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { Payment, buscarPagamento } from "../../../services/payments.service";
 import { buscarPassageiro, Passageiro } from "../../../services/passageiros.service";
 import { fmtBRL, fmtDate, fmtDateTime } from "../../../lib/utils";
 import { PagamentoStatusBadge, METODO_LABEL } from "./shared";
 import GlobalHelp from "../../../components/help/GlobalHelp";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const Campo: React.FC<{ label: string; value: React.ReactNode; helpKey?: string }> = ({ label, value, helpKey }) => (
   <div>
@@ -19,15 +20,12 @@ const Campo: React.FC<{ label: string; value: React.ReactNode; helpKey?: string 
 const VisualizarTransacaoModal: React.FC<{ paymentId: string | null; onClose: () => void }> = ({ paymentId, onClose }) => {
   const [payment, setPayment] = useState<Payment | null>(null);
   const [passageiro, setPassageiro] = useState<Passageiro | null>(null);
-  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!paymentId) { setPayment(null); setPassageiro(null); return; }
-    setLoading(true);
-    buscarPagamento(paymentId)
+    return buscarPagamento(paymentId)
       .then((p) => { setPayment(p); return buscarPassageiro(p.passengerId).catch(() => null); })
-      .then(setPassageiro)
-      .finally(() => setLoading(false));
+      .then(setPassageiro);
   }, [paymentId]);
 
   return (

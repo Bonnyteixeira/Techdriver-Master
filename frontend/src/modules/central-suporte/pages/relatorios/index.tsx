@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Printer, Mail } from "lucide-react";
 import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -8,6 +8,7 @@ import { supportService, SupportTicket } from "../../../../services/support.serv
 import { CATEGORIAS_TICKET, slaConfigService, SlaConfig } from "../../../../services/central-suporte-mock.service";
 import MiniBarChart, { BarDatum } from "../../../financeiro/components/MiniBarChart";
 import { exportarCsv, SectionCard, SuportePageHeader, SuporteTopNav, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 function horasEntre(a: string, b: string): number {
   return (new Date(b).getTime() - new Date(a).getTime()) / 3600000;
@@ -15,18 +16,16 @@ function horasEntre(a: string, b: string): number {
 
 const RelatoriosPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [slaConfigs, setSlaConfigs] = useState<SlaConfig[]>([]);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       supportService.list({ tenantId: rede.tenantId }),
       rede.isMaster ? listarTenants() : Promise.resolve([]),
       slaConfigService.list(rede.tenantId),
-    ]).then(([tk, tn, sla]) => { setTickets(tk); setTenants(tn); setSlaConfigs(sla); }).finally(() => setLoading(false));
+    ]).then(([tk, tn, sla]) => { setTickets(tk); setTenants(tn); setSlaConfigs(sla); });
   }, [rede.tenantId, rede.isMaster]);
 
   const chamados = useMemo(() => tickets.filter((t) => t.tipo === "CHAMADO"), [tickets]);

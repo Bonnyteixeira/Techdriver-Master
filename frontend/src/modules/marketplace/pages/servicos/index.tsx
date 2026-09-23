@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,6 +7,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { fmtBRL } from "../../../../lib/utils";
 import { Servico, servicosService, StatusItem } from "../../../../services/marketplace-mock.service";
 import { exportarCsv, MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatusItemBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIAS_SUGERIDAS = ["Despachante", "Regularização", "Consultoria", "Marketing", "Assessoria Jurídica", "Assessoria Contábil"];
 
@@ -16,17 +17,14 @@ const ServicosPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [servicos, setServicos] = useState<Servico[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<Servico | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    servicosService.list(rede.tenantId).then(setServicos).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return servicosService.list(rede.tenantId).then(setServicos);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
   const abrirEdicao = (s: Servico) => {

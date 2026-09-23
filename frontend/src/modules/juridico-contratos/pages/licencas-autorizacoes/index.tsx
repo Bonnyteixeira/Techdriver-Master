@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, Download, Paperclip } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { CategoriaSelect } from "../../../../components/ui/categoria-select";
@@ -10,6 +10,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatusVencimentoBadge, UploadArea, exportarCsv, useJanelaVencimentoDias } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPOS_LICENCA = ["Alvará de Funcionamento", "Licença Ambiental", "Licença Sanitária", "Corpo de Bombeiros", "Licença Municipal", "Outros"];
 const ESTADOS_BR = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
@@ -38,7 +39,6 @@ const LicencasAutorizacoes: React.FC = () => {
   const [aba, setAba] = useState<Aba>("LICENCAS");
   const [licencas, setLicencas] = useState<Licenca[]>([]);
   const [autorizacoes, setAutorizacoes] = useState<Autorizacao[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [modalLicencaAberto, setModalLicencaAberto] = useState(false);
   const [editandoLicencaId, setEditandoLicencaId] = useState<string | null>(null);
@@ -48,13 +48,10 @@ const LicencasAutorizacoes: React.FC = () => {
   const [editandoAutorizacaoId, setEditandoAutorizacaoId] = useState<string | null>(null);
   const [formAutorizacao, setFormAutorizacao] = useState<FormAutorizacao>(FORM_AUTORIZACAO_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([licencasService.list(rede.tenantId), autorizacoesService.list(rede.tenantId)])
-      .then(([l, a]) => { setLicencas(l); setAutorizacoes(a); })
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([licencasService.list(rede.tenantId), autorizacoesService.list(rede.tenantId)])
+      .then(([l, a]) => { setLicencas(l); setAutorizacoes(a); });
+  }, [rede.tenantId]);
 
   const abrirNovaLicenca = () => { setFormLicenca(FORM_LICENCA_VAZIO); setEditandoLicencaId(null); setModalLicencaAberto(true); };
   const abrirEdicaoLicenca = (l: Licenca) => {

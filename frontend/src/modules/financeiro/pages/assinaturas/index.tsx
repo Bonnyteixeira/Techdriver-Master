@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, CheckCircle2, AlertTriangle, Clock3, Banknote, Plus } from "lucide-react";
 import { billingPlansService, SubscriptionWithDetails, SubscriptionPaymentMethod, BillingPlan } from "../../../../services/billing-plans.service";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
@@ -7,6 +7,7 @@ import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FinanceiroPageHeader, FinanceiroTopNav, SectionCard, StatTile, AssinaturaStatusBadge, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORMA_LABEL: Record<SubscriptionPaymentMethod, string> = {
   A_VISTA: "Pagamento à Vista", DEBITO: "Débito", CREDITO: "Crédito", PARCELADO: "Parcelamento",
@@ -19,7 +20,6 @@ const Assinaturas: React.FC = () => {
   const [assinaturas, setAssinaturas] = useState<SubscriptionWithDetails[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [planos, setPlanos] = useState<BillingPlan[]>([]);
-  const [loading, setLoading] = useState(true);
   const [statusFiltro, setStatusFiltro] = useState<SubscriptionWithDetails["status"] | "TODOS">("TODOS");
   const [pagina, setPagina] = useState(1);
 
@@ -31,9 +31,8 @@ const Assinaturas: React.FC = () => {
   const [criando, setCriando] = useState(false);
   const [erroCriar, setErroCriar] = useState<string | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       billingPlansService.listarAssinaturas(rede.tenantId),
       listarMotoristas({ tenantId: rede.tenantId, status: "ATIVO", limit: 300 }),
       rede.tenantId ? billingPlansService.listAll(rede.tenantId) : Promise.resolve([]),
@@ -41,9 +40,8 @@ const Assinaturas: React.FC = () => {
       setAssinaturas(subs.filter((a) => a.billingType === "MONTHLY_SUBSCRIPTION"));
       setMotoristas(mot.data);
       setPlanos(plans.filter((p) => p.billingType === "MONTHLY_SUBSCRIPTION"));
-    }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    });
+  }, [rede.tenantId]);
 
   const criar = async () => {
     if (!driverId || !planId) return;

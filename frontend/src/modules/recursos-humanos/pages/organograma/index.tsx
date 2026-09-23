@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Building2, User, Crown } from "lucide-react";
 import {
   departamentosService, Departamento,
@@ -8,6 +8,7 @@ import {
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 function agruparPorGestor(lista: Funcionario[]): Map<string | null, Funcionario[]> {
   const porGestor = new Map<string | null, Funcionario[]>();
@@ -46,13 +47,10 @@ const Organograma: React.FC = () => {
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
   const [funcoes, setFuncoes] = useState<Funcao[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([departamentosService.list(rede.tenantId), funcionariosService.list(rede.tenantId), funcoesService.list(rede.tenantId)])
-      .then(([d, f, fn]) => { setDepartamentos(d); setFuncionarios(f); setFuncoes(fn); })
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return Promise.all([departamentosService.list(rede.tenantId), funcionariosService.list(rede.tenantId), funcoesService.list(rede.tenantId)])
+      .then(([d, f, fn]) => { setDepartamentos(d); setFuncionarios(f); setFuncoes(fn); });
   }, [rede.tenantId]);
 
   const nomeFuncao = useMemo(() => new Map(funcoes.map((f) => [f.id, f.nome])), [funcoes]);

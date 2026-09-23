@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
 import { categoriasHabilitadasService, CategoriasHabilitadas } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIAS: { key: keyof Omit<CategoriasHabilitadas, "motoristaId">; label: string }[] = [
   { key: "moto", label: "Moto" },
@@ -17,18 +18,16 @@ const CategoriasHabilitadasPage: React.FC = () => {
   const rede = useRedeVisao();
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [mapa, setMapa] = useState<Map<string, CategoriasHabilitadas>>(new Map());
-  const [loading, setLoading] = useState(true);
   const [salvando, setSalvando] = useState<string | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       listarMotoristas({ tenantId: rede.tenantId, limit: 100 }),
       categoriasHabilitadasService.list(rede.tenantId),
     ]).then(([res, cats]) => {
       setMotoristas(res.data);
       setMapa(new Map(cats.map((c) => [c.motoristaId, c])));
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId]);
 
   const toggle = async (motoristaId: string, key: keyof Omit<CategoriasHabilitadas, "motoristaId">, valorAtual: boolean) => {

@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Download, ShieldOff, Plus, X } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { SegurancaPageHeader, SegurancaTopNav, SectionCard, TenantSelectField } from "../../components/shared";
 import { lgpdService, LgpdRequest, LgpdRequestStatus, LgpdRequestType, LGPD_REQUEST_TYPES } from "../../../../services/lgpd.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // GATE FINAL (Zero Ressalvas) — ressalva 02: máquina de estados formal no
 // backend (LgpdService.LGPD_TRANSICOES) — PENDENTE → EM_ANDAMENTO → APROVADO
@@ -20,7 +21,6 @@ const STATUS_CFG: Record<LgpdRequestStatus, { label: string; cls: string }> = {
 const LgpdPage: React.FC = () => {
   const rede = useRedeVisao();
   const [pedidos, setPedidos] = useState<LgpdRequest[]>([]);
-  const [loading, setLoading] = useState(true);
   const [mostrarForm, setMostrarForm] = useState(false);
   const [processando, setProcessando] = useState<string | null>(null);
   const [exportado, setExportado] = useState<{ id: string; json: string } | null>(null);
@@ -31,12 +31,10 @@ const LgpdPage: React.FC = () => {
   const [novaDescricao, setNovaDescricao] = useState("");
   const [criando, setCriando] = useState(false);
 
-  const carregar = () => {
-    setLoading(true);
-    lgpdService.listar(rede.tenantId).then((r) => setPedidos(r.data)).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return lgpdService.listar(rede.tenantId).then((r) => setPedidos(r.data));
+  }, [rede.tenantId]);
 
-  useEffect(() => { carregar(); }, [rede.tenantId]);
 
   const criarSolicitacao = async () => {
     if (!novoUserId.trim()) return;

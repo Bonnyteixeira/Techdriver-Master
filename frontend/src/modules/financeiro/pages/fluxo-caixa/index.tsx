@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ArrowDownCircle, ArrowUpCircle, PiggyBank, TrendingUp } from "lucide-react";
 import { listarTransacoesRede, estatisticasCarteiras, WalletStats, WalletTransaction } from "../../../../services/wallets.service";
 import { fmtBRL } from "../../../../lib/utils";
@@ -7,6 +7,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FinanceiroPageHeader, FinanceiroTopNav, SectionCard, StatTile } from "../../components/shared";
 import { BarDatum } from "../../components/MiniBarChart";
 import { TimeSeriesPanel } from "../../../dashboard-corporativo/components/TrendChart";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ENTRADA_TIPOS: WalletTransaction["type"][] = ["CREDITO", "COMISSAO"];
 type Granularidade = "Fluxo Diário" | "Fluxo Semanal" | "Fluxo Mensal";
@@ -34,15 +35,13 @@ const FluxoCaixa: React.FC = () => {
   const rede = useRedeVisao();
   const [stats, setStats] = useState<WalletStats | null>(null);
   const [transacoes, setTransacoes] = useState<WalletTransaction[]>([]);
-  const [loading, setLoading] = useState(true);
   const [granularidade, setGranularidade] = useState<Granularidade>("Fluxo Diário");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       estatisticasCarteiras(rede.tenantId),
       listarTransacoesRede({ tenantId: rede.tenantId, limit: 500 }),
-    ]).then(([s, t]) => { setStats(s); setTransacoes(t.data); }).finally(() => setLoading(false));
+    ]).then(([s, t]) => { setStats(s); setTransacoes(t.data); });
   }, [rede.tenantId]);
 
   const saldoProjetado = useMemo(() => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -12,6 +12,7 @@ import {
 import {
   exportarCsv, SectionCard, SegurancaPageHeader, SegurancaTopNav, StatusOcorrenciaBadge, TenantSelectField,
 } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_OPCOES: { value: StatusOcorrencia; label: string }[] = [
   { value: "ABERTA", label: "Aberta" }, { value: "EM_ANALISE", label: "Em Análise" },
@@ -31,7 +32,6 @@ const OcorrenciasPage: React.FC = () => {
   const { user } = useAuth();
   const [ocorrencias, setOcorrencias] = useState<Ocorrencia[]>([]);
   const [corridas, setCorridas] = useState<Corrida[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
@@ -41,14 +41,11 @@ const OcorrenciasPage: React.FC = () => {
   const [filtroStatus, setFiltroStatus] = useState("");
   const [filtroCidade, setFiltroCidade] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([ocorrenciasService.list(rede.tenantId), listarCorridas({ tenantId: rede.tenantId, limit: 200 })])
-      .then(([oc, co]) => { setOcorrencias(oc); setCorridas(co.data); })
-      .finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([ocorrenciasService.list(rede.tenantId), listarCorridas({ tenantId: rede.tenantId, limit: 200 })])
+      .then(([oc, co]) => { setOcorrencias(oc); setCorridas(co.data); });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const cidades = useMemo(() => Array.from(new Set(ocorrencias.map((o) => o.cidade).filter(Boolean))).sort(), [ocorrencias]);
 

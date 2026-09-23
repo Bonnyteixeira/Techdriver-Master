@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { listarPagamentos, Payment, PaymentMethod } from "../../../../services/payments.service";
 import { listarCorridas, Corrida } from "../../../../services/corridas.service";
@@ -7,6 +7,7 @@ import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FinanceiroPageHeader, FinanceiroTopNav, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIA_LABEL: Record<VeiculoCategoria, string> = {
   ECONOMICO: "Econômico", CONFORTO: "Executivo", PREMIUM: "Taxi", SUV: "SUV", VAN: "Van", MOTO: "Moto",
@@ -24,7 +25,6 @@ const Receitas: React.FC = () => {
   const [pagamentos, setPagamentos] = useState<Payment[]>([]);
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [periodo, setPeriodo] = useState<Periodo>("30 Dias");
   const [categoria, setCategoria] = useState<VeiculoCategoria | "TODAS">("TODAS");
@@ -32,13 +32,12 @@ const Receitas: React.FC = () => {
   const [formaOperacao, setFormaOperacao] = useState<PaymentMethod | "TODAS">("TODAS");
   const [pagina, setPagina] = useState(1);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       listarPagamentos({ tenantId: rede.tenantId, status: "APROVADO", limit: 500 }),
       listarCorridas({ tenantId: rede.tenantId, limit: 500 }),
       listarVeiculos({ tenantId: rede.tenantId, limit: 300 }),
-    ]).then(([p, c, v]) => { setPagamentos(p.data); setCorridas(c.data); setVeiculos(v.data); }).finally(() => setLoading(false));
+    ]).then(([p, c, v]) => { setPagamentos(p.data); setCorridas(c.data); setVeiculos(v.data); });
   }, [rede.tenantId]);
 
   const corridaPorId = useMemo(() => new Map(corridas.map((c) => [c.id, c])), [corridas]);

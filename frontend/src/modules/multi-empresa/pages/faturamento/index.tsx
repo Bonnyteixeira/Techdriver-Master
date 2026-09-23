@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -9,6 +9,7 @@ import {
   Empresa, empresasService, Fatura, faturasService, STATUS_FATURA, StatusFatura, TipoFechamento,
 } from "../../../../services/corporativo-mock.service";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatTile, StatusFaturaBadge, TenantSelectField, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPOS_FECHAMENTO: { value: TipoFechamento; label: string }[] = [
   { value: "MENSAL", label: "Mensal" }, { value: "QUINZENAL", label: "Quinzenal" }, { value: "SEMANAL", label: "Semanal" },
@@ -24,18 +25,15 @@ const FaturamentoPage: React.FC = () => {
   const { user } = useAuth();
   const [faturas, setFaturas] = useState<Fatura[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroStatus, setFiltroStatus] = useState<StatusFatura | "">("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([faturasService.list(rede.tenantId), empresasService.list(rede.tenantId)])
-      .then(([f, e]) => { setFaturas(f); setEmpresas(e); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([faturasService.list(rede.tenantId), empresasService.list(rede.tenantId)])
+      .then(([f, e]) => { setFaturas(f); setEmpresas(e); });
+  }, [rede.tenantId]);
 
   const filtradas = useMemo(() => filtroStatus ? faturas.filter((f) => f.status === filtroStatus) : faturas, [faturas, filtroStatus]);
 

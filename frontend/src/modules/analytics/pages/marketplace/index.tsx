@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { ShoppingCart, Package, Wrench, Percent } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -6,15 +6,14 @@ import { getMarketplaceAnalytics, MarketplaceAnalyticsData } from "../../../../s
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MarketplaceAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<MarketplaceAnalyticsData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getMarketplaceAnalytics(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getMarketplaceAnalytics(rede.tenantId).then(setDados);
   }, [rede.tenantId]);
 
   return (

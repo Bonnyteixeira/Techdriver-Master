@@ -13,6 +13,7 @@ import { BarDatum } from "../../../financeiro/components/MiniBarChart";
 import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
 import { ChartCard, exportarCsv, SectionCard, SegurancaPageHeader, SegurancaTopNav, StatTile } from "../../components/shared";
 import RiscoMonitoramentoMap from "../../components/RiscoMonitoramentoMap";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // Mesma rampa ordinal de um hue (vermelho, claro→escuro) do Dashboard — BAIXO→
 // CRITICO é ordem com significado, não identidade categórica (dataviz skill).
@@ -21,7 +22,6 @@ const PALETA_RANKING = ["#3C82FF", "#00C896", "#C084FC", "#FBBF24", "#38BDF8", "
 
 const RelatoriosPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
   const [ocorrencias, setOcorrencias] = useState<Ocorrencia[]>([]);
   const [incidentes, setIncidentes] = useState<Incidente[]>([]);
@@ -31,15 +31,14 @@ const RelatoriosPage: React.FC = () => {
   const [areasRisco, setAreasRisco] = useState<AreaRisco[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       ocorrenciasService.list(rede.tenantId), incidentesService.list(rede.tenantId), fraudesService.list(rede.tenantId),
       bloqueiosService.list(rede.tenantId), panicoService.list(rede.tenantId), areasRiscoService.list(rede.tenantId),
       rede.isMaster ? listarTenants() : Promise.resolve([]),
     ]).then(([oc, inc, fr, bl, pa, ar, tn]) => {
       setOcorrencias(oc); setIncidentes(inc); setFraudes(fr); setBloqueios(bl); setPanicos(pa); setAreasRisco(ar); setTenants(tn);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId, rede.isMaster]);
 
   useEffect(() => {

@@ -1,20 +1,18 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Star } from "lucide-react";
 import { avaliacoesService, Avaliacao } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav, StatTile } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const Avaliacoes: React.FC = () => {
   const rede = useRedeVisao();
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    avaliacoesService.list(rede.tenantId)
-      .then(setAvaliacoes)
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return avaliacoesService.list(rede.tenantId)
+      .then(setAvaliacoes);
   }, [rede.tenantId]);
 
   const stats = useMemo(() => {

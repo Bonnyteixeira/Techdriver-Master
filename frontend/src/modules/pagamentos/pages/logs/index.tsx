@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CheckCircle2, Circle, Info, Send, Server, PlayCircle, FileCheck } from "lucide-react";
 import { listarPagamentos, Payment, PaymentStatus } from "../../../../services/payments.service";
@@ -6,6 +6,7 @@ import { fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { PagamentosPageHeader, PagamentosTopNav, SectionCard, PagamentoStatusBadge, METODO_LABEL } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias";
 const PAGE_SIZE = 10;
@@ -33,7 +34,6 @@ const LogsTransacoes: React.FC = () => {
   const rede = useRedeVisao();
   const [searchParams, setSearchParams] = useSearchParams();
   const [pagamentos, setPagamentos] = useState<Payment[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [busca, setBusca] = useState(searchParams.get("codigo") ?? "");
   const [gatewayFiltro, setGatewayFiltro] = useState<"TODOS" | "ASAAS" | "SEM_GATEWAY">("TODOS");
@@ -42,9 +42,8 @@ const LogsTransacoes: React.FC = () => {
   const [selecionadoId, setSelecionadoId] = useState<string | null>(searchParams.get("codigo"));
   const [pagina, setPagina] = useState(1);
 
-  useEffect(() => {
-    setLoading(true);
-    listarPagamentos({ tenantId: rede.tenantId, limit: 500 }).then((r) => setPagamentos(r.data)).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return listarPagamentos({ tenantId: rede.tenantId, limit: 500 }).then((r) => setPagamentos(r.data));
   }, [rede.tenantId]);
 
   const filtrados = useMemo(() => {

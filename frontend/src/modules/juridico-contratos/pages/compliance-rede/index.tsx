@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import {
   contratosService, Contrato, licencasService, Licenca, autorizacoesService, Autorizacao,
@@ -7,6 +7,7 @@ import {
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, SituacaoComplianceBadge, situacaoDeStatus, exportarCsv, useJanelaVencimentoDias } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ComplianceRede: React.FC = () => {
   const rede = useRedeVisao();
@@ -14,15 +15,13 @@ const ComplianceRede: React.FC = () => {
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [licencas, setLicencas] = useState<Licenca[]>([]);
   const [autorizacoes, setAutorizacoes] = useState<Autorizacao[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       contratosService.list(rede.tenantId),
       licencasService.list(rede.tenantId),
       autorizacoesService.list(rede.tenantId),
-    ]).then(([c, l, a]) => { setContratos(c); setLicencas(l); setAutorizacoes(a); }).finally(() => setLoading(false));
+    ]).then(([c, l, a]) => { setContratos(c); setLicencas(l); setAutorizacoes(a); });
   }, [rede.tenantId]);
 
   const tenantsAlvo = useMemo(() => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Gift, CheckCircle2, XCircle, Star, DollarSign, Car, Users, Building2, Landmark, Percent } from "lucide-react";
 import { fmtBRL } from "../../../lib/utils";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
@@ -11,6 +11,7 @@ import { ServicosPageHeader, ServicosTopNav, SectionCard, StatTile, ChartCard, R
 import {
   servicosPersonalizadosService, categoriasServicoService, resumoServicos, Servico, CategoriaServico,
 } from "../../../services/servicos-personalizados-mock.service";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PERIODOS = ["7 dias", "30 dias", "90 dias", "12 meses"] as const;
 
@@ -18,15 +19,13 @@ const ServicosDashboard: React.FC = () => {
   const rede = useRedeVisao();
   const [servicos, setServicos] = useState<Servico[]>([]);
   const [categorias, setCategorias] = useState<CategoriaServico[]>([]);
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<typeof PERIODOS[number]>("30 dias");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       servicosPersonalizadosService.list(rede.tenantId),
       categoriasServicoService.list(rede.tenantId),
-    ]).then(([s, c]) => { setServicos(s); setCategorias(c); }).finally(() => setLoading(false));
+    ]).then(([s, c]) => { setServicos(s); setCategorias(c); });
   }, [rede.tenantId]);
 
   const resumo = useMemo(() => resumoServicos(servicos), [servicos]);

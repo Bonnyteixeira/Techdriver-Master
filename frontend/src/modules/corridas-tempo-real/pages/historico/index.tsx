@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { CheckCircle2, Flag, PlayCircle, Send, XCircle } from "lucide-react";
 import { listarCorridas, Corrida } from "../../../../services/corridas.service";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
@@ -8,6 +8,7 @@ import { CorridasPageHeader, CorridasTopNav, SectionCard } from "../../component
 import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type TipoEvento = "SOLICITACAO" | "ACEITE" | "INICIO" | "FINALIZACAO" | "CANCELAMENTO";
 
@@ -53,21 +54,19 @@ const HistoricoCorridas: React.FC = () => {
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [periodo, setPeriodo] = useState<"Todos" | "Hoje" | "7 Dias" | "30 Dias">("7 Dias");
   const [passageiroFiltro, setPassageiroFiltro] = useState("TODOS");
   const [motoristaFiltro, setMotoristaFiltro] = useState("TODOS");
   const [categoriaFiltro, setCategoriaFiltro] = useState<VeiculoCategoria | "TODAS">("TODAS");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       listarCorridas({ tenantId: rede.tenantId, limit: 200 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 200 }),
       listarVeiculos({ tenantId: rede.tenantId, limit: 200 }),
-    ]).then(([c, m, p, v]) => { setCorridas(c.data); setMotoristas(m.data); setPassageiros(p.data); setVeiculos(v.data); }).finally(() => setLoading(false));
+    ]).then(([c, m, p, v]) => { setCorridas(c.data); setMotoristas(m.data); setPassageiros(p.data); setVeiculos(v.data); });
   }, [rede.tenantId]);
 
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);

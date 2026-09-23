@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import MotoristaForm, { MotoristaFormValues } from "../MotoristaForm";
@@ -9,6 +9,7 @@ import {
 import { categoriasHabilitadasService } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, MotivoDialog } from "../../components/shared";
 import { useToast } from "../../../../components/ui/toast";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const EditarMotorista: React.FC = () => {
   const navigate = useNavigate();
@@ -16,7 +17,6 @@ const EditarMotorista: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [motorista, setMotorista] = useState<Motorista | null>(null);
   const [initialValue, setInitialValue] = useState<Partial<MotoristaFormValues> | null>(null);
-  const [loading, setLoading] = useState(true);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
 
   // M-16: erros do backend (403 de tenant, 400 de validação, 409 de conflito)
@@ -26,10 +26,9 @@ const EditarMotorista: React.FC = () => {
       ? (Array.isArray(e.response.data.message) ? e.response.data.message.join(" · ") : String(e.response.data.message))
       : fallback;
 
-  const carregar = () => {
+  const { loading, recarregar: carregar } = useCarregamento(() => {
     if (!id) return;
-    setLoading(true);
-    Promise.all([buscarMotorista(id), categoriasHabilitadasService.get(id)])
+    return Promise.all([buscarMotorista(id), categoriasHabilitadasService.get(id)])
       .then(([m, cats]) => {
         setMotorista(m);
         setInitialValue({
@@ -42,11 +41,9 @@ const EditarMotorista: React.FC = () => {
       })
       .catch((e) => {
         toast({ variant: "destructive", title: "Erro ao carregar", description: msgErro(e, "Não foi possível carregar o motorista.") });
-      })
-      .finally(() => setLoading(false));
-  };
+      });
+  }, [id]);
 
-  useEffect(carregar, [id]);
 
   const handleSubmit = async (values: MotoristaFormValues) => {
     if (!id) return;

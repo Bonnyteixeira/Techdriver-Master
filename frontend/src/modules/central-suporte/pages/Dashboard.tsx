@@ -11,6 +11,7 @@ import { analisarSuporte } from "../engine/rules";
 import { InsightSuporte } from "../engine/types";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { SectionCard, SuportePageHeader, SuporteTopNav, StatTile } from "../components/shared";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PRIORIDADE_COR: Record<InsightSuporte["prioridade"], string> = {
   CRITICA: "text-red-300 bg-red-500/10 border-red-800/40",
@@ -25,20 +26,18 @@ function horasEntre(a: string, b: string): number {
 
 const CentralSuporteDashboard: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [slaConfigs, setSlaConfigs] = useState<SlaConfig[]>([]);
   const [categoriaFiltro, setCategoriaFiltro] = useState<TicketCategory | "">("");
   const [tempoMedioResposta, setTempoMedioResposta] = useState<number | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       supportService.list({ tenantId: rede.tenantId }),
       rede.isMaster ? listarTenants() : Promise.resolve([]),
       slaConfigService.list(rede.tenantId),
-    ]).then(([tk, tn, sla]) => { setTickets(tk); setTenants(tn); setSlaConfigs(sla); }).finally(() => setLoading(false));
+    ]).then(([tk, tn, sla]) => { setTickets(tk); setTenants(tn); setSlaConfigs(sla); });
   }, [rede.tenantId, rede.isMaster]);
 
   useEffect(() => {

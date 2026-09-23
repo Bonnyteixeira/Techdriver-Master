@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,6 +7,7 @@ import {
   ArtigoConhecimento, baseConhecimentoService, CATEGORIAS_CONHECIMENTO, CategoriaConhecimento, StatusArtigo,
 } from "../../../../services/central-suporte-mock.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_OPCOES: { value: StatusArtigo; label: string; cls: string }[] = [
   { value: "RASCUNHO", label: "Rascunho", cls: "text-neutral-400 bg-neutral-800 border-neutral-700" },
@@ -19,7 +20,6 @@ const FORM_VAZIO = { tenantId: "", titulo: "", categoria: "APLICATIVO" as Catego
 const BaseConhecimentoPage: React.FC = () => {
   const rede = useRedeVisao();
   const [artigos, setArtigos] = useState<ArtigoConhecimento[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<ArtigoConhecimento | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -27,11 +27,9 @@ const BaseConhecimentoPage: React.FC = () => {
   const [filtroCategoria, setFiltroCategoria] = useState("");
   const [busca, setBusca] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    baseConhecimentoService.list(rede.tenantId).then(setArtigos).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return baseConhecimentoService.list(rede.tenantId).then(setArtigos);
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => artigos.filter((a) => {
     if (filtroCategoria && a.categoria !== filtroCategoria) return false;

@@ -1,19 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { AlertTriangle, Car, CheckCircle2, DollarSign, LineChart, Percent, Receipt, Shield, TrendingUp, Users } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getAiInsights, AiInsights } from "../../../../services/ai.service";
 import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const IaOperacionalPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<AiInsights | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getAiInsights(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getAiInsights(rede.tenantId).then(setDados);
   }, [rede.tenantId]);
 
   return (

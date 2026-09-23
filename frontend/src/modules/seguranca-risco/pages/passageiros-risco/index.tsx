@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ShieldAlert, Eye, Ban, Unlock } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -10,6 +10,7 @@ import {
   advertirAlvo, fraudesService, Fraude, ocorrenciasService, Ocorrencia, riscoOverlayService, RiscoOverlay,
 } from "../../../../services/seguranca-risco-mock.service";
 import { classificarRisco, NivelRiscoBadge, SectionCard, SegurancaPageHeader, SegurancaTopNav } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PassageirosRiscoPage: React.FC = () => {
   const rede = useRedeVisao();
@@ -19,13 +20,11 @@ const PassageirosRiscoPage: React.FC = () => {
   const [ocorrencias, setOcorrencias] = useState<Ocorrencia[]>([]);
   const [fraudes, setFraudes] = useState<Fraude[]>([]);
   const [overlay, setOverlay] = useState<RiscoOverlay[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<Passageiro | null>(null);
   const [motivo, setMotivo] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       listarPassageiros({ tenantId: rede.tenantId, limit: 200 }),
       listarCorridas({ tenantId: rede.tenantId, limit: 500 }),
       ocorrenciasService.list(rede.tenantId),
@@ -33,10 +32,9 @@ const PassageirosRiscoPage: React.FC = () => {
       riscoOverlayService.list("PASSAGEIRO", rede.tenantId),
     ]).then(([pa, co, oc, fr, ov]) => {
       setPassageiros(pa.data); setCorridas(co.data); setOcorrencias(oc); setFraudes(fr); setOverlay(ov);
-    }).finally(() => setLoading(false));
-  };
+    });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const linhas = useMemo(() => passageiros.map((p) => {
     const reclamacoes = ocorrencias.filter((o) => o.passageiroId === p.id && o.tipo === "PROBLEMA_PASSAGEIRO").length;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Eye, Route } from "lucide-react";
 import { listarCorridas, Corrida, CorridaStatus } from "../../../../services/corridas.service";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
@@ -9,6 +9,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, CorridaAtendimentoStatusBadge, STATUS_ATENDIMENTO_LABEL, TableCard } from "../../components/shared";
 import VisualizarCorridaModal from "../../../corridas-tempo-real/components/VisualizarCorridaModal";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ATIVOS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 const PAGE_SIZE = 10;
@@ -19,16 +20,14 @@ const CorridasEmAtendimento: React.FC = () => {
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [visualizandoId, setVisualizandoId] = useState<string | null>(null);
 
   const [statusFiltro, setStatusFiltro] = useState<CorridaStatus | "TODOS">("TODOS");
   const [categoriaFiltro, setCategoriaFiltro] = useState("TODAS");
   const [pagina, setPagina] = useState(1);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       centralAtendimentoService.listarAtendimentos({ tenantId: rede.tenantId, limit: 500 }),
       listarCorridas({ tenantId: rede.tenantId, limit: 500 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 300 }),
@@ -38,10 +37,9 @@ const CorridasEmAtendimento: React.FC = () => {
       setCorridas(c.data);
       setMotoristas(m.data);
       setCategorias(cat);
-    }).finally(() => setLoading(false));
-  };
+    });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);
   const corridaPorId = useMemo(() => new Map(corridas.map((c) => [c.id, c])), [corridas]);

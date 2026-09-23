@@ -11,6 +11,7 @@ import {
   referralsFranquiaService, ResumoFranquia, TIPOS_INDICACAO, TipoIndicacao,
 } from "../../../../services/marketing-mock.service";
 import { MarketingPageHeader, MarketingTopNav, SectionCard, StatTile, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // Certificação Final de Evidências — Item 6 (Franquia→Franquia precisa de
 // UI?): sim — sem isto, o motor/API (já reais e testados) eram inacessíveis
@@ -80,16 +81,13 @@ const IndiqueGanhePage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [programas, setProgramas] = useState<IndiqueGanhe[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    indiqueGanheService.list(rede.tenantId).then(setProgramas).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return indiqueGanheService.list(rede.tenantId).then(setProgramas);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
 

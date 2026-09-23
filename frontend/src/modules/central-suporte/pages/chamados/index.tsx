@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Download, Plus, Send, UserCheck, UserPlus2, RotateCcw, CheckCircle2, XCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -14,6 +14,7 @@ import {
   exportarCsv, PrioridadeBadge, PRIORIDADE_LABEL, RatingStars, SectionCard, StatusChamadoBadge, STATUS_LABEL,
   SuportePageHeader, SuporteTopNav, TenantSelectField,
 } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PRIORIDADES: TicketPriority[] = ["BAIXA", "MEDIA", "ALTA", "URGENTE", "CRITICA"];
 const STATUS_OPCOES: SupportTicket["status"][] = ["ABERTO", "EM_ATENDIMENTO", "AGUARDANDO_CLIENTE", "RESOLVIDO", "FECHADO"];
@@ -31,7 +32,6 @@ const ChamadosPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selecionado, setSelecionado] = useState<SupportTicket | null>(null);
   const [mensagens, setMensagens] = useState<TicketMessage[]>([]);
   const [carregandoMsgs, setCarregandoMsgs] = useState(false);
@@ -51,11 +51,9 @@ const ChamadosPage: React.FC = () => {
   const [comentarioAvaliacao, setComentarioAvaliacao] = useState("");
   const [notaAvaliacao, setNotaAvaliacao] = useState(0);
 
-  const carregar = () => {
-    setLoading(true);
-    supportService.list({ tenantId: rede.tenantId, tipo: "CHAMADO" }).then(setTickets).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return supportService.list({ tenantId: rede.tenantId, tipo: "CHAMADO" }).then(setTickets);
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => tickets.filter((t) => {
     if (filtroCategoria && t.category !== filtroCategoria) return false;

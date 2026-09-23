@@ -1,21 +1,20 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getComparativos, ComparativoFranquia } from "../../../../services/analytics.service";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, SomenteMatrizAviso } from "../../components/shared";
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PALETA_FRANQUIAS = ["#3C82FF", "#00C896", "#C084FC", "#FBBF24", "#38BDF8", "#FB7185", "#A855F7", "#34D399"];
 
 const ComparativosPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [linhas, setLinhas] = useState<ComparativoFranquia[]>([]);
 
-  useEffect(() => {
-    if (!rede.isMaster) { setLoading(false); return; }
-    setLoading(true);
-    getComparativos().then(setLinhas).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    if (!rede.isMaster) { return; }
+    return getComparativos().then(setLinhas);
   }, [rede.isMaster]);
 
   const receitaChart = useMemo(

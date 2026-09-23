@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Trash2, Download, Check, X as XIcon, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { assinaturasService, Assinatura, StatusAssinatura } from "../../../../services/juridico-mock.service";
@@ -6,6 +6,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatusAssinaturaBadge, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormAssinatura {
   documentoNome: string; assinanteNome: string; assinanteEmail: string; dataEnvio: string; validade: string;
@@ -15,16 +16,13 @@ const FORM_VAZIO: FormAssinatura = { documentoNome: "", assinanteNome: "", assin
 const Assinaturas: React.FC = () => {
   const rede = useRedeVisao();
   const [assinaturas, setAssinaturas] = useState<Assinatura[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [form, setForm] = useState<FormAssinatura>(FORM_VAZIO);
   const [filtroStatus, setFiltroStatus] = useState<"TODAS" | StatusAssinatura>("TODAS");
 
-  const carregar = () => {
-    setLoading(true);
-    assinaturasService.list(rede.tenantId).then(setAssinaturas).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return assinaturasService.list(rede.tenantId).then(setAssinaturas);
+  }, [rede.tenantId]);
 
   const filtradas = useMemo(() => filtroStatus === "TODAS" ? assinaturas : assinaturas.filter((a) => a.status === filtroStatus), [assinaturas, filtroStatus]);
 

@@ -38,6 +38,7 @@ import CategoriaBreakdown from "../components/CategoriaBreakdown";
 import RankingFranquias from "../components/RankingFranquias";
 import { AlertasInteligentes, AtividadesRecentes } from "../components/FeedCorporativo";
 import ResumoFinanceiroCards from "../components/ResumoFinanceiro";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const Carregando: React.FC = () => <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>;
 
@@ -62,7 +63,6 @@ const DashboardCorporativo: React.FC = () => {
 
   const [evolucaoPeriodo, setEvolucaoPeriodo] = useState<PeriodoEvolucao>("7D");
   const [evolucao, setEvolucao] = useState<EvolucaoRedeData | null>(null);
-  const [loadingEvolucao, setLoadingEvolucao] = useState(true);
   const [evolucaoVisao, setEvolucaoVisao] = useState<"GRAFICO" | "TABELA">("GRAFICO");
 
   const [corridasGranularidade, setCorridasGranularidade] = useState<GranularidadeCorridas>("DIA");
@@ -138,9 +138,8 @@ const DashboardCorporativo: React.FC = () => {
     getCrescimentoRede(rede.tenantId).then(setCrescimento).catch(() => setCrescimento(null));
   }, [rede.tenantId]);
 
-  useEffect(() => {
-    setLoadingEvolucao(true);
-    getEvolucaoRede(rede.tenantId, evolucaoPeriodo).then(setEvolucao).catch(() => setEvolucao(null)).finally(() => setLoadingEvolucao(false));
+  const { loading: loadingEvolucao } = useCarregamento(() => {
+    return getEvolucaoRede(rede.tenantId, evolucaoPeriodo).then(setEvolucao).catch(() => setEvolucao(null));
   }, [rede.tenantId, rede.isMaster, evolucaoPeriodo]);
 
   useEffect(() => {

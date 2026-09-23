@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { PiggyBank, ArrowDownCircle, ArrowUpCircle, Wallet as WalletIcon } from "lucide-react";
 import { controladoriaMotorService, FluxoCaixaResultado } from "../../../../services/controladoria.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL } from "../../../../lib/utils";
 import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
@@ -14,12 +15,10 @@ const FluxoCaixa: React.FC = () => {
   const [mes, setMes] = useState(agora.getMonth());
   const [ano, setAno] = useState(agora.getFullYear());
   const [fluxo, setFluxo] = useState<FluxoCaixaResultado | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    controladoriaMotorService.fluxoCaixa(ano, mes + 1, rede.tenantId)
-      .then(setFluxo).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return controladoriaMotorService.fluxoCaixa(ano, mes + 1, rede.tenantId)
+      .then(setFluxo);
   }, [ano, mes, rede.tenantId]);
 
   return (

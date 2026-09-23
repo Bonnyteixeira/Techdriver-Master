@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import PassageiroForm, { PassageiroFormValues } from "../PassageiroForm";
@@ -8,6 +8,7 @@ import {
 import { disciplinaPassageirosService } from "../../../../services/passageiros-mock.service";
 import { PassageirosPageHeader, PassageirosTopNav, PassageiroStatusBadge, MotivoDialog } from "../../components/shared";
 import { useToast } from "../../../../components/ui/toast";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const EditarPassageiro: React.FC = () => {
   const navigate = useNavigate();
@@ -15,13 +16,11 @@ const EditarPassageiro: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [passageiro, setPassageiro] = useState<Passageiro | null>(null);
   const [initialValue, setInitialValue] = useState<Partial<PassageiroFormValues> | null>(null);
-  const [loading, setLoading] = useState(true);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
 
-  const carregar = () => {
+  const { loading, recarregar: carregar } = useCarregamento(() => {
     if (!id) return;
-    setLoading(true);
-    buscarPassageiro(id)
+    return buscarPassageiro(id)
       .then((p) => {
         setPassageiro(p);
         setInitialValue({
@@ -29,11 +28,8 @@ const EditarPassageiro: React.FC = () => {
           phone: p.phone ?? "", email: p.email, zipCode: p.zipCode ?? "", address: p.address ?? "",
           city: p.city ?? "", state: p.state ?? "", status: p.status,
         });
-      })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [id]);
+      });
+  }, [id]);
 
   const handleSubmit = async (values: PassageiroFormValues) => {
     if (!id) return;

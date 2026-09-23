@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Plus, Search, MoreHorizontal, Edit3, Copy, Archive, Power, PowerOff, Trash2, Download } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../../components/ui/dropdown-menu";
@@ -12,6 +12,7 @@ import {
   servicosPersonalizadosService, categoriasServicoService, LABEL_PRECO,
   Servico, CategoriaServico, ServicoStatus,
 } from "../../../../services/servicos-personalizados-mock.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_FILTROS: { value: ServicoStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -38,19 +39,16 @@ const ServicosLista: React.FC = () => {
 
   const [servicos, setServicos] = useState<Servico[]>([]);
   const [categorias, setCategorias] = useState<CategoriaServico[]>([]);
-  const [loading, setLoading] = useState(true);
   const [busca, setBusca] = useState("");
   const [statusFiltro, setStatusFiltro] = useState<ServicoStatus | "TODOS">("TODOS");
   const [categoriaFiltro, setCategoriaFiltro] = useState<string>("TODAS");
 
-  const load = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: load } = useCarregamento(() => {
+    return Promise.all([
       servicosPersonalizadosService.list(rede.tenantId),
       categoriasServicoService.list(rede.tenantId),
-    ]).then(([s, c]) => { setServicos(s); setCategorias(c); }).finally(() => setLoading(false));
-  };
-  useEffect(load, [rede.tenantId]);
+    ]).then(([s, c]) => { setServicos(s); setCategorias(c); });
+  }, [rede.tenantId]);
 
   const catNome = (id: string | null) => categorias.find((c) => c.id === id)?.nome ?? "—";
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, CalendarDays, CalendarRange, Calendar } from "lucide-react";
 import { listarCorridas, Corrida } from "../../../../services/corridas.service";
 import { listarMotoristas, Motorista } from "../../../../services/motoristas.service";
@@ -6,6 +6,7 @@ import { fmtBRL } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FinanceiroPageHeader, FinanceiroTopNav, StatTile, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PAGE_SIZE = 10;
 
@@ -13,15 +14,13 @@ const Comissoes: React.FC = () => {
   const rede = useRedeVisao();
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
-  const [loading, setLoading] = useState(true);
   const [pagina, setPagina] = useState(1);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       listarCorridas({ tenantId: rede.tenantId, status: "FINALIZADA", limit: 500 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 300 }),
-    ]).then(([c, m]) => { setCorridas(c.data); setMotoristas(m.data); }).finally(() => setLoading(false));
+    ]).then(([c, m]) => { setCorridas(c.data); setMotoristas(m.data); });
   }, [rede.tenantId]);
 
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);

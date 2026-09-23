@@ -10,6 +10,7 @@ import { listarUsuarios } from "../../../services/users.service";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import PermissoesTree from "../../../components/PermissoesTree";
 import { PermissoesState, permissoesVazias, contarPermissoesAtivas } from "../../../lib/modulosPermissao";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PODE_GERENCIAR: string[] = ["MASTER_ADMIN", "SUPER_ADMIN"];
 
@@ -35,7 +36,6 @@ const FuncoesCargos: React.FC = () => {
   const [tenantId, setTenantId] = useState("");
   const [cargos, setCargos] = useState<AdminCargo[]>([]);
   const [qtdPorCargo, setQtdPorCargo] = useState<Map<string, number>>(new Map());
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormCargo>(FORM_VAZIO);
@@ -43,19 +43,16 @@ const FuncoesCargos: React.FC = () => {
 
   useEffect(() => { listarTenants().then((list) => { setTenants(list); if (list.length && !tenantId) setTenantId(list[0].id); }).catch(() => setTenants([])); }, []);
 
-  const carregar = () => {
-    if (!tenantId) { setCargos([]); setLoading(false); return; }
-    setLoading(true);
-    Promise.all([listarCargos(tenantId), listarUsuarios({ tenantId, limit: 500 })])
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    if (!tenantId) { setCargos([]); return; }
+    return Promise.all([listarCargos(tenantId), listarUsuarios({ tenantId, limit: 500 })])
       .then(([c, usuarios]) => {
         setCargos(c);
         const contagem = new Map<string, number>();
         usuarios.data.forEach((u: any) => { if (u.cargoId) contagem.set(u.cargoId, (contagem.get(u.cargoId) ?? 0) + 1); });
         setQtdPorCargo(contagem);
-      })
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, [tenantId]);
+      });
+  }, [tenantId]);
 
   const abrirNovo = () => { setForm(FORM_VAZIO); setPermissoes(permissoesVazias()); setEditandoId(null); setModalAberto(true); };
   const abrirEdicao = (c: AdminCargo) => {

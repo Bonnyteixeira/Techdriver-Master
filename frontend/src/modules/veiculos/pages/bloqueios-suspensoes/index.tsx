@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Plus, ShieldAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { bloquearVeiculo, listarVeiculos, Veiculo } from "../../../../services/veiculos.service";
@@ -6,6 +6,7 @@ import { AcaoDisciplinarVeiculo, atividadesVeiculoService, disciplinaVeiculoServ
 import { VeiculosPageHeader, VeiculosTopNav, TableCard } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MOTIVOS = ["Documento Vencido", "Veículo Reprovado", "Solicitação Administrativa", "Irregularidade Operacional"];
 const TIPOS: { value: TipoAcaoDisciplinarVeiculo; label: string }[] = [
@@ -24,17 +25,14 @@ const BloqueiosSuspensoes: React.FC = () => {
   const rede = useRedeVisao();
   const [acoes, setAcoes] = useState<AcaoDisciplinarVeiculo[]>([]);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
   const [form, setForm] = useState({ veiculoId: "", tipo: "ADVERTENCIA" as TipoAcaoDisciplinarVeiculo, motivo: MOTIVOS[0], dataInicial: "", dataFinal: "", observacoes: "" });
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([disciplinaVeiculoService.list(), listarVeiculos({ tenantId: rede.tenantId, limit: 100 })])
-      .then(([lista, res]) => { setAcoes(lista); setVeiculos(res.data); })
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return Promise.all([disciplinaVeiculoService.list(), listarVeiculos({ tenantId: rede.tenantId, limit: 100 })])
+      .then(([lista, res]) => { setAcoes(lista); setVeiculos(res.data); });
   }, [rede.tenantId]);
 
   const abrirNovo = () => {

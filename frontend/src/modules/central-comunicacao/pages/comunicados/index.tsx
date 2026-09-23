@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Megaphone, Paperclip, Trash2, Download } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { comunicadosService, Comunicado, CategoriaComunicado } from "../../../../services/central-comunicacao.service";
@@ -7,6 +7,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate } from "../../../../lib/utils";
 import { CentralComunicacaoPageHeader, CentralComunicacaoTopNav, SectionCard } from "../../components/shared";
 import { fileToDataUrl } from "../conversas/utils";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIAS: CategoriaComunicado[] = ["Atualizações", "Operações", "Financeiro", "Marketing", "Tecnologia", "Treinamentos", "Expansão"];
 const CATEGORIA_COR: Record<CategoriaComunicado, string> = {
@@ -25,7 +26,6 @@ const Comunicados: React.FC = () => {
   const { user } = useAuth();
   const rede = useRedeVisao();
   const [comunicados, setComunicados] = useState<Comunicado[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [categoriaFiltro, setCategoriaFiltro] = useState<CategoriaComunicado | "TODAS">("TODAS");
   const [form, setForm] = useState(FORM_VAZIO);
@@ -34,12 +34,10 @@ const Comunicados: React.FC = () => {
 
   const podePublicar = rede.isMaster;
 
-  const carregar = () => {
-    setLoading(true);
-    comunicadosService.list().then(setComunicados).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return comunicadosService.list().then(setComunicados);
+  }, []);
 
-  useEffect(carregar, []);
 
   const filtrados = useMemo(() => comunicados.filter((c) => categoriaFiltro === "TODAS" || c.categoria === categoriaFiltro), [comunicados, categoriaFiltro]);
 

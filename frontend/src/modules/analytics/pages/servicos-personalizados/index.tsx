@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Gift, DollarSign, Star, Percent } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -6,15 +6,14 @@ import { getServicosPersonalizadosAnalytics, ServicosPersonalizadosAnalyticsData
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { fmtBRL } from "../../../../lib/utils";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ServicosPersonalizadosAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<ServicosPersonalizadosAnalyticsData | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    getServicosPersonalizadosAnalytics(rede.tenantId).then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return getServicosPersonalizadosAnalytics(rede.tenantId).then(setDados);
   }, [rede.tenantId]);
 
   return (

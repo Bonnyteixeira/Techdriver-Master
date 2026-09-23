@@ -11,6 +11,7 @@ import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard, StatTile, situacaoDeStatus, useJanelaVencimentoDias } from "../components/shared";
 import MiniBarChart, { BarDatum } from "../../financeiro/components/MiniBarChart";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const JuridicoDashboard: React.FC = () => {
   const rede = useRedeVisao();
@@ -23,7 +24,6 @@ const JuridicoDashboard: React.FC = () => {
   const [autorizacoes, setAutorizacoes] = useState<Autorizacao[]>([]);
   const [assinaturasPendentes, setAssinaturasPendentes] = useState(0);
   const [documentosCount, setDocumentosCount] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [cidade, setCidade] = useState("");
   const [estado, setEstado] = useState("");
   // Endpoint real (GET /contracts/expiring), MASTER_ADMIN/SUPER_ADMIN/
@@ -31,9 +31,8 @@ const JuridicoDashboard: React.FC = () => {
   // visão de rede (Matriz sem franquia selecionada).
   const [contratosVencendoRede, setContratosVencendoRede] = useState<Contrato[] | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       contratosService.list(rede.tenantId),
       licencasService.list(rede.tenantId),
       autorizacoesService.list(rede.tenantId),
@@ -43,7 +42,7 @@ const JuridicoDashboard: React.FC = () => {
       setContratos(c); setLicencas(l); setAutorizacoes(a);
       setAssinaturasPendentes(s.filter((x) => x.status === "AGUARDANDO").length);
       setDocumentosCount(d.length);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId]);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { GraduationCap, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,6 +7,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { Switch } from "../../../../components/ui/switch";
 import { Curso, cursosService, FormatoCurso, StatusItem } from "../../../../services/marketplace-mock.service";
 import { MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatusItemBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORMATOS: { value: FormatoCurso; label: string }[] = [
   { value: "PRESENCIAL", label: "Presencial" }, { value: "ONLINE", label: "Online" }, { value: "HIBRIDO", label: "Híbrido" },
@@ -18,17 +19,14 @@ const CursosPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [cursos, setCursos] = useState<Curso[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<Curso | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    cursosService.list(rede.tenantId).then(setCursos).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return cursosService.list(rede.tenantId).then(setCursos);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
   const abrirEdicao = (c: Curso) => {

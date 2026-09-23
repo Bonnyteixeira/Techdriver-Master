@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Pencil, Copy, Trash2, Briefcase } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import {
@@ -12,6 +12,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
 import PermissoesTree from "../../components/PermissoesTree";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormFuncao {
   nome: string;
@@ -29,26 +30,21 @@ const FuncoesCargos: React.FC = () => {
   const [funcoes, setFuncoes] = useState<Funcao[]>([]);
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
   const [qtdPorFuncao, setQtdPorFuncao] = useState<Map<string, number>>(new Map());
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormFuncao>(FORM_VAZIO);
   const [permissoesPadrao, setPermissoesPadrao] = useState(permissoesVazias());
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([funcoesService.list(rede.tenantId), departamentosService.list(rede.tenantId), funcionariosService.list(rede.tenantId)])
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([funcoesService.list(rede.tenantId), departamentosService.list(rede.tenantId), funcionariosService.list(rede.tenantId)])
       .then(([f, d, func]) => {
         setFuncoes(f);
         setDepartamentos(d);
         const contagem = new Map<string, number>();
         func.forEach((fu) => { if (fu.funcaoId) contagem.set(fu.funcaoId, (contagem.get(fu.funcaoId) ?? 0) + 1); });
         setQtdPorFuncao(contagem);
-      })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [rede.tenantId]);
+      });
+  }, [rede.tenantId]);
 
   const nomeDepartamento = useMemo(() => new Map(departamentos.map((d) => [d.id, d.nome])), [departamentos]);
 

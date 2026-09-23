@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Building2, Building, Users, Car, DollarSign, FileWarning, FileCheck2, AlarmClock, Sparkles,
   LayoutGrid, List as ListIcon,
@@ -15,6 +15,7 @@ import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import CorporativoBarChart from "../components/CorporativoBarChart";
 import { fmtBRL } from "../../../lib/utils";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatTile } from "../components/shared";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PRIORIDADE_COR: Record<InsightCorporativo["prioridade"], string> = {
   ALTA: "text-orange-300 bg-orange-500/10 border-orange-800/40",
@@ -29,7 +30,6 @@ function isEsteMes(iso: string): boolean {
 
 const CorporativoDashboard: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [funcionarios, setFuncionarios] = useState<FuncionarioCorporativo[]>([]);
   const [contratos, setContratos] = useState<Contrato[]>([]);
@@ -39,15 +39,14 @@ const CorporativoDashboard: React.FC = () => {
   const [cidadeFiltro, setCidadeFiltro] = useState("");
   const [visaoInsights, setVisaoInsights] = useState<"cards" | "lista">("cards");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       empresasService.list(rede.tenantId), funcionariosCorporativosService.list(rede.tenantId),
       contratosService.list(rede.tenantId), corridasCorporativasService.list(rede.tenantId),
       faturasService.list(rede.tenantId), centrosCustoService.list(rede.tenantId),
     ]).then(([emp, func, ctr, cor, fat, cc]) => {
       setEmpresas(emp); setFuncionarios(func); setContratos(ctr); setCorridas(cor); setFaturas(fat); setCentrosCusto(cc);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId]);
 
   const cidades = useMemo(() => Array.from(new Set(empresas.map((e) => e.cidade).filter(Boolean))).sort(), [empresas]);

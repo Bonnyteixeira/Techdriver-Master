@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2, Trash2 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
 import {
@@ -6,6 +6,7 @@ import {
   ContextoNegocio, MetodoPagamento, CONTEXTOS_NEGOCIO, METODOS_PAGAMENTO,
 } from "../../../../services/payment-providers.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CONTEXTO_LABEL = Object.fromEntries(CONTEXTOS_NEGOCIO.map((c) => [c.value, c.label])) as Record<ContextoNegocio, string>;
 const METODO_LABEL = Object.fromEntries(METODOS_PAGAMENTO.map((m) => [m.value, m.label])) as Record<MetodoPagamento, string>;
@@ -19,7 +20,6 @@ const METODO_LABEL = Object.fromEntries(METODOS_PAGAMENTO.map((m) => [m.value, m
 const RoteamentoFinanceiroPage: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantId, embedded }) => {
   const [gateways, setGateways] = useState<Gateway[]>([]);
   const [regras, setRegras] = useState<RegraRoteamento[]>([]);
-  const [loading, setLoading] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
 
@@ -30,14 +30,10 @@ const RoteamentoFinanceiroPage: React.FC<{ tenantId?: string; embedded?: boolean
   const [prioridade3, setPrioridade3] = useState<string>("NENHUM");
   const [prioridade4, setPrioridade4] = useState<string>("NENHUM");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([gatewaysService.list(tenantId), roteamentoFinanceiroService.list(tenantId)])
-      .then(([g, r]) => { setGateways(g); setRegras(r); })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([gatewaysService.list(tenantId), roteamentoFinanceiroService.list(tenantId)])
+      .then(([g, r]) => { setGateways(g); setRegras(r); });
+  }, [tenantId]);
 
   const nomeGateway = (id: string | null) => gateways.find((g) => g.id === id)?.nome ?? null;
 

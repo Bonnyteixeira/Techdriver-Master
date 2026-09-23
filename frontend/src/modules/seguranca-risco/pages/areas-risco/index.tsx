@@ -11,6 +11,7 @@ import {
 } from "../../../../services/seguranca-risco-mock.service";
 import { NivelRiscoBadge, SectionCard, SegurancaPageHeader, SegurancaTopNav, TenantSelectField } from "../../components/shared";
 import AreaRiscoMapEditor from "../../components/AreaRiscoMapEditor";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const DEFAULT_CENTER = { lat: -22.4, lng: -48.8 };
 
@@ -29,17 +30,14 @@ const AreasRiscoPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [areas, setAreas] = useState<AreaRisco[]>([]);
-  const [loading, setLoading] = useState(true);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
   const [modo, setModo] = useState<"LISTA" | "FORM">("LISTA");
   const [form, setForm] = useState(FORM_VAZIO);
   const [salvando, setSalvando] = useState(false);
 
-  const carregar = () => {
-    setLoading(true);
-    areasRiscoService.list(rede.tenantId).then(setAreas).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return areasRiscoService.list(rede.tenantId).then(setAreas);
+  }, [rede.tenantId]);
 
   useEffect(() => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));

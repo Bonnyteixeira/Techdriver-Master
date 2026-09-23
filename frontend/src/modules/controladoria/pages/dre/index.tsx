@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Receipt, Lock, LockOpen, CheckCircle2, AlertTriangle } from "lucide-react";
 import { despesasService, Despesa, centrosCustoService, CentroCusto } from "../../../../services/controladoria-mock.service";
 import {
@@ -8,6 +8,7 @@ import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtBRL, fmtDate } from "../../../../lib/utils";
 import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatusDespesaBadge } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
@@ -23,14 +24,12 @@ const Dre: React.FC = () => {
   const [periodo, setPeriodo] = useState<PeriodoContabil | null>(null);
   const [despesas, setDespesas] = useState<Despesa[]>([]);
   const [centros, setCentros] = useState<CentroCusto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [acao, setAcao] = useState(false);
 
   const competencia = `${ano}-${String(mes + 1).padStart(2, "0")}`;
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       controladoriaMotorService.dre(ano, mes + 1, regime, rede.tenantId),
       controladoriaMotorService.reconciliacao(ano, mes + 1, regime, rede.tenantId).catch(() => null),
       controladoriaMotorService.listPeriodos(rede.tenantId).catch(() => []),
@@ -42,10 +41,9 @@ const Dre: React.FC = () => {
       setPeriodo(periodos.find((p) => p.ano === ano && p.mes === mes + 1 && (p.tenantId ?? null) === (rede.tenantId ?? null)) ?? null);
       setDespesas(desp);
       setCentros(c);
-    }).finally(() => setLoading(false));
-  };
+    });
+  }, [ano, mes, regime, rede.tenantId]);
 
-  useEffect(carregar, [ano, mes, regime, rede.tenantId]);
 
   const despesasPeriodo = useMemo(
     () => despesas.filter((d) => (d.competencia ?? "").slice(0, 7) === competencia),

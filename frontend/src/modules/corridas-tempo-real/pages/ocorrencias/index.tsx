@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { AlertOctagon, Paperclip, Plus, X } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { listarCorridas, Corrida } from "../../../../services/corridas.service";
@@ -8,6 +8,7 @@ import { ocorrenciasService, Ocorrencia, TipoOcorrencia, StatusOcorrencia } from
 import { CorridasPageHeader, CorridasTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPOS: { value: TipoOcorrencia; label: string }[] = [
   { value: "RECLAMACAO", label: "Reclamação" },
@@ -31,23 +32,20 @@ const Ocorrencias: React.FC = () => {
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [statusFiltro, setStatusFiltro] = useState<StatusOcorrencia | "TODOS">("TODOS");
 
   const [form, setForm] = useState({ corridaId: "", tipo: "RECLAMACAO" as TipoOcorrencia, descricao: "", anexos: [] as string[] });
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       ocorrenciasService.list(rede.tenantId),
       listarCorridas({ tenantId: rede.tenantId, limit: 100 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 200 }),
-    ]).then(([o, c, m, p]) => { setOcorrencias(o); setCorridas(c.data); setMotoristas(m.data); setPassageiros(p.data); }).finally(() => setLoading(false));
-  };
+    ]).then(([o, c, m, p]) => { setOcorrencias(o); setCorridas(c.data); setMotoristas(m.data); setPassageiros(p.data); });
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const motoristaPorId = new Map(motoristas.map((m) => [m.id, m]));
   const passageiroPorId = new Map(passageiros.map((p) => [p.id, p]));

@@ -1,19 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Building2 } from "lucide-react";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { getFranquiasAnalytics, FranquiasAnalyticsData } from "../../../../services/analytics.service";
 import AnalyticsBarChart from "../../components/AnalyticsBarChart";
 import { AnalyticsPageHeader, AnalyticsTopNav, SectionCard, SomenteMatrizAviso, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FranquiasAnalyticsPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [dados, setDados] = useState<FranquiasAnalyticsData | null>(null);
 
-  useEffect(() => {
-    if (!rede.isMaster) { setLoading(false); return; }
-    setLoading(true);
-    getFranquiasAnalytics().then(setDados).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    if (!rede.isMaster) { return; }
+    return getFranquiasAnalytics().then(setDados);
   }, [rede.isMaster]);
 
   return (

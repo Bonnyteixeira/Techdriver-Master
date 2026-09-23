@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Printer, Mail } from "lucide-react";
 import { imprimirRelatorio, compartilharRelatorioPorEmail } from "../../../../lib/reportShare";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -12,10 +12,10 @@ import {
 import { BarDatum } from "../../../financeiro/components/MiniBarChart";
 import MarketplaceBarChart from "../../components/MarketplaceBarChart";
 import { MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatTile } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const RelatoriosPage: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [servicos, setServicos] = useState<Servico[]>([]);
@@ -25,15 +25,14 @@ const RelatoriosPage: React.FC = () => {
   const [assinaturas, setAssinaturas] = useState<Assinatura[]>([]);
   const [comissoes, setComissoes] = useState<Comissao[]>([]);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       pedidosService.list(rede.tenantId), produtosService.list(rede.tenantId), servicosService.list(rede.tenantId),
       marketplacePartnersService.list({ tenantId: rede.tenantId, limit: 200 }).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: 200, totalPages: 1 } })),
       beneficiosService.list(rede.tenantId), conveniosService.list(rede.tenantId), assinaturasService.list(rede.tenantId), comissoesService.list(rede.tenantId),
     ]).then(([ped, prod, serv, parc, benef, conv, assin, com]) => {
       setPedidos(ped); setProdutos(prod); setServicos(serv); setParceiros(parc.data); setBeneficios(benef); setConvenios(conv); setAssinaturas(assin); setComissoes(com);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId]);
 
   const concluidos = useMemo(() => pedidos.filter((p) => p.status === "CONCLUIDO" || p.status === "PAGO"), [pedidos]);

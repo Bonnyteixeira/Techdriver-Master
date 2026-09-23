@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { UserMinus, Users } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -6,25 +6,23 @@ import { Switch } from "../../../../components/ui/switch";
 import { departamentosService, Departamento, Funcionario, funcionariosService } from "../../../../services/recursos-humanos-mock.service";
 import { AREAS_SUPORTE, AreaSuporte, EquipeOverlay, equipeSuporteService } from "../../../../services/central-suporte-mock.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const EquipesPage: React.FC = () => {
   const rede = useRedeVisao();
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
   const [overlay, setOverlay] = useState<EquipeOverlay[]>([]);
-  const [loading, setLoading] = useState(true);
   const [adicionarId, setAdicionarId] = useState("");
   const [areaNova, setAreaNova] = useState<AreaSuporte>("TECNOLOGIA");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       funcionariosService.list(rede.tenantId),
       departamentosService.list(rede.tenantId),
       equipeSuporteService.list(rede.tenantId),
-    ]).then(([f, d, o]) => { setFuncionarios(f); setDepartamentos(d); setOverlay(o); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([f, d, o]) => { setFuncionarios(f); setDepartamentos(d); setOverlay(o); });
+  }, [rede.tenantId]);
 
   const nomeDepartamento = useMemo(() => new Map(departamentos.map((d) => [d.id, d.nome])), [departamentos]);
   const funcionarioPorId = useMemo(() => new Map(funcionarios.map((f) => [f.id, f])), [funcionarios]);

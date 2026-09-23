@@ -11,6 +11,7 @@ import {
 import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
 import { SectionCard, SegurancaPageHeader, SegurancaTopNav, StatTile } from "../../components/shared";
 import RiscoMonitoramentoMap from "../../components/RiscoMonitoramentoMap";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ATIVAS: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
@@ -23,7 +24,6 @@ const MonitoramentoPage: React.FC = () => {
   const [incidentes, setIncidentes] = useState<Incidente[]>([]);
   const [areasRisco, setAreasRisco] = useState<AreaRisco[]>([]);
   const [bloqueios, setBloqueios] = useState<Bloqueio[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [camadas, setCamadas] = useState({ corridas: true, panico: true, ocorrencias: true, areasRisco: true });
 
@@ -31,9 +31,8 @@ const MonitoramentoPage: React.FC = () => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
   }, []);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       listarCorridas({ tenantId: rede.tenantId, limit: 500 }),
       panicoService.list(rede.tenantId),
       ocorrenciasService.list(rede.tenantId),
@@ -42,7 +41,7 @@ const MonitoramentoPage: React.FC = () => {
       bloqueiosService.list(rede.tenantId),
     ]).then(([co, pa, oc, inc, ar, bl]) => {
       setCorridas(co.data); setPanicos(pa); setOcorrencias(oc); setIncidentes(inc); setAreasRisco(ar); setBloqueios(bl);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId]);
 
   const corridasAtivas = useMemo(() => corridas.filter((c) => ATIVAS.includes(c.status) && c.origemLat != null && c.origemLng != null), [corridas]);

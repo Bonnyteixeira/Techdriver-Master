@@ -7,6 +7,7 @@ import { cuponsVinculadosService, CupomVinculado, StatusCupomVinculado } from ".
 import { PassageirosPageHeader, PassageirosTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_CLS: Record<StatusCupomVinculado, string> = {
   DISPONIVEL: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40",
@@ -32,19 +33,16 @@ const CuponsVinculados: React.FC = () => {
   const [vinculados, setVinculados] = useState<CupomVinculado[]>([]);
   const [passageiroId, setPassageiroId] = useState("");
   const [filtro, setFiltro] = useState<StatusCupomVinculado | "TODOS">("TODOS");
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [cupomEscolhido, setCupomEscolhido] = useState("");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([listarPassageiros({ tenantId: rede.tenantId, limit: 100 }), listarCupons({ tenantId: rede.tenantId, limit: 100 })])
+  const { loading } = useCarregamento(() => {
+    return Promise.all([listarPassageiros({ tenantId: rede.tenantId, limit: 100 }), listarCupons({ tenantId: rede.tenantId, limit: 100 })])
       .then(([resPass, resCupons]) => {
         setPassageiros(resPass.data);
         setCupons(resCupons.data.filter((c) => c.status === "ATIVO"));
         if (resPass.data.length > 0) setPassageiroId(resPass.data[0].id);
-      })
-      .finally(() => setLoading(false));
+      });
   }, [rede.tenantId]);
 
   const carregarVinculados = (id: string) => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CreditCard, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,6 +7,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { fmtBRL } from "../../../../lib/utils";
 import { Assinatura, assinaturasService, Periodicidade, StatusItem } from "../../../../services/marketplace-mock.service";
 import { MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatusItemBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PERIODICIDADES: { value: Periodicidade; label: string }[] = [
   { value: "MENSAL", label: "Mensal" }, { value: "TRIMESTRAL", label: "Trimestral" }, { value: "ANUAL", label: "Anual" },
@@ -20,17 +21,14 @@ const AssinaturasPage: React.FC = () => {
   const rede = useRedeVisao();
   const { user } = useAuth();
   const [assinaturas, setAssinaturas] = useState<Assinatura[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<Assinatura | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    assinaturasService.list(rede.tenantId).then(setAssinaturas).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return assinaturasService.list(rede.tenantId).then(setAssinaturas);
+  }, [rede.tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setModalAberto(true); };
   const abrirEdicao = (a: Assinatura) => {

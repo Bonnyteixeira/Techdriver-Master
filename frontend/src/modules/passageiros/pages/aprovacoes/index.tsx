@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { CheckCircle2, MessageCircleWarning, XCircle } from "lucide-react";
 import { ativarPassageiro, bloquearPassageiro, listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
 import { StatusAprovacao } from "../../../../services/passageiros-mock.service";
 import { PassageirosPageHeader, PassageirosTopNav, MotivoDialog } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FILTROS: { value: StatusAprovacao | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -23,18 +24,13 @@ const Aprovacoes: React.FC = () => {
   const rede = useRedeVisao();
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [filtro, setFiltro] = useState<StatusAprovacao | "TODOS">("PENDENTE");
-  const [loading, setLoading] = useState(true);
   const [reprovando, setReprovando] = useState<Passageiro | null>(null);
   const [feedback, setFeedback] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    listarPassageiros({ tenantId: rede.tenantId, limit: 200 })
-      .then((res) => setPassageiros(res.data))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return listarPassageiros({ tenantId: rede.tenantId, limit: 200 })
+      .then((res) => setPassageiros(res.data));
+  }, [rede.tenantId]);
 
   // Deriva direto do status real do passageiro — sem registro paralelo de
   // "decisão": PENDENTE ainda não avaliado, BLOQUEADO (com motivo) é a

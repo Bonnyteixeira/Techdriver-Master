@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Layers, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -6,6 +6,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { centrosCustoService, CentroCusto, Empresa, empresasService, StatusItem } from "../../../../services/corporativo-mock.service";
 import { CorporativoPageHeader, CorporativoTopNav, SectionCard, StatusItemBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const NOMES_SUGERIDOS = ["RH", "Comercial", "Diretoria", "Operações", "Financeiro"];
 
@@ -16,19 +17,16 @@ const CentrosCustoPage: React.FC = () => {
   const { user } = useAuth();
   const [centros, setCentros] = useState<CentroCusto[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<CentroCusto | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroEmpresa, setFiltroEmpresa] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([centrosCustoService.list(rede.tenantId), empresasService.list(rede.tenantId)])
-      .then(([c, e]) => { setCentros(c); setEmpresas(e); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([centrosCustoService.list(rede.tenantId), empresasService.list(rede.tenantId)])
+      .then(([c, e]) => { setCentros(c); setEmpresas(e); });
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => filtroEmpresa ? centros.filter((c) => c.empresaId === filtroEmpresa) : centros, [centros, filtroEmpresa]);
 

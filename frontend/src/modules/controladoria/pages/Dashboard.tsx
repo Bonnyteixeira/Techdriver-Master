@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Banknote, TrendingDown, TrendingUp, PieChart, Percent, Wallet as WalletIcon, Ticket, Landmark, Sparkles, Scale, Car, Users,
 } from "lucide-react";
@@ -10,6 +10,7 @@ import { ControladoriaPageHeader, ControladoriaTopNav, SectionCard, StatTile } f
 import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { RankBarChart } from "../../dashboard-corporativo/components/TrendChart";
 import CategoriaBreakdown from "../../dashboard-corporativo/components/CategoriaBreakdown";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const ControladoriaDashboard: React.FC = () => {
   const rede = useRedeVisao();
@@ -17,18 +18,16 @@ const ControladoriaDashboard: React.FC = () => {
   const [dreReal, setDre] = useState<DreResultado | null>(null);
   const [indReal, setInd] = useState<IndicadoresResultado | null>(null);
   const [fluxoReal, setFluxo] = useState<FluxoCaixaResultado | null>(null);
-  const [loading, setLoading] = useState(true);
 
   const ano = agora.getFullYear();
   const mes = agora.getMonth() + 1;
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       controladoriaMotorService.dre(ano, mes, "competencia", rede.tenantId),
       controladoriaMotorService.indicadores(ano, mes, "competencia", rede.tenantId),
       controladoriaMotorService.fluxoCaixa(ano, mes, rede.tenantId),
-    ]).then(([d, i, f]) => { setDre(d); setInd(i); setFluxo(f); }).finally(() => setLoading(false));
+    ]).then(([d, i, f]) => { setDre(d); setInd(i); setFluxo(f); });
   }, [rede.tenantId, ano, mes]);
 
   const carregandoReal = loading || !dreReal || !indReal || !fluxoReal;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AlertTriangle, Calendar, Car, CheckCircle2, FileEdit, ListFilter, Shuffle, ShieldX, UploadCloud, UserPlus, XCircle } from "lucide-react";
 import { listarVeiculos, Veiculo } from "../../../../services/veiculos.service";
 import { atividadesVeiculoService, AtividadeVeiculo, TipoAtividadeVeiculo } from "../../../../services/veiculos-mock.service";
@@ -6,6 +6,7 @@ import { VeiculosPageHeader, VeiculosTopNav, SectionCard } from "../../component
 import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPO_CFG: Record<TipoAtividadeVeiculo, { label: string; icon: React.ReactNode; cls: string }> = {
   CADASTRO: { label: "Cadastro", icon: <UserPlus size={13} />, cls: "text-[#0055FF] bg-blue-500/10 border-blue-800/40" },
@@ -24,17 +25,14 @@ const HistoricoAtividades: React.FC = () => {
   const rede = useRedeVisao();
   const [atividades, setAtividades] = useState<AtividadeVeiculo[]>([]);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [periodo, setPeriodo] = useState<typeof PERIODOS[number]>("Todos");
   const [tipoFiltro, setTipoFiltro] = useState<TipoAtividadeVeiculo | "TODOS">("TODOS");
   const [veiculoFiltro, setVeiculoFiltro] = useState<string>("TODOS");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([atividadesVeiculoService.list(), listarVeiculos({ tenantId: rede.tenantId, limit: 100 })])
-      .then(([lista, res]) => { setAtividades(lista); setVeiculos(res.data); })
-      .finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
+    return Promise.all([atividadesVeiculoService.list(), listarVeiculos({ tenantId: rede.tenantId, limit: 100 })])
+      .then(([lista, res]) => { setAtividades(lista); setVeiculos(res.data); });
   }, [rede.tenantId]);
 
   const filtradas = useMemo(() => {

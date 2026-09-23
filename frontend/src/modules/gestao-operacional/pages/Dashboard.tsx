@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Wallet, Users, Building2, Landmark, Clock3, CheckCircle2, Repeat, AlertTriangle, CalendarCheck, CalendarClock, TrendingUp } from "lucide-react";
 import { dashboardOperacionalService, IndicadoresOperacionais, SeriesOperacionais } from "../../../services/gestao-operacional.service";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
@@ -6,6 +6,7 @@ import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
 import { SeletorPeriodo } from "../../dashboard-corporativo/components/shared";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard, StatTile, fmtBRL } from "../components/shared";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PERIODO_OPCOES = [
   { value: "7", label: "7 dias" },
@@ -20,15 +21,13 @@ const GestaoOperacionalDashboard: React.FC = () => {
   const rede = useRedeVisao();
   const [indicadores, setIndicadores] = useState<IndicadoresOperacionais | null>(null);
   const [series, setSeries] = useState<SeriesOperacionais | null>(null);
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState(7);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       dashboardOperacionalService.indicadores(rede.tenantId),
       dashboardOperacionalService.series(rede.tenantId),
-    ]).then(([i, s]) => { setIndicadores(i); setSeries(s); }).finally(() => setLoading(false));
+    ]).then(([i, s]) => { setIndicadores(i); setSeries(s); });
   }, [rede.tenantId]);
 
   return (

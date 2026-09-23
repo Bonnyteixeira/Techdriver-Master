@@ -11,6 +11,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, TableCard } from "../../components/shared";
 import EnderecoCard from "../nova-solicitacao/EnderecoCard";
 import { EnderecoState, ENDERECO_VAZIO, enderecoCompleto } from "../nova-solicitacao/types";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormCliente {
   nome: string;
@@ -46,7 +47,6 @@ const ClientesFrequentes: React.FC = () => {
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
 
   const [clientes, setClientes] = useState<ClienteFrequente[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormCliente>(FORM_VAZIO);
@@ -59,14 +59,11 @@ const ClientesFrequentes: React.FC = () => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
   }, []);
 
-  const carregar = () => {
-    setLoading(true);
-    clientesFrequentesService.list(rede.tenantId)
-      .then(setClientes)
-      .finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return clientesFrequentesService.list(rede.tenantId)
+      .then(setClientes);
+  }, [rede.tenantId]);
 
-  useEffect(carregar, [rede.tenantId]);
 
   const filtrados = useMemo(
     () => clientes.filter((c) => !busca || c.nome.toLowerCase().includes(busca.toLowerCase()) || c.telefone.includes(busca)),

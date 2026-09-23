@@ -10,6 +10,7 @@ import { serviceCategoriesService } from "../../../../services/service-categorie
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, StarRating, SectionCard } from "../../components/shared";
 import { InfoCard, VeiculoSection, DocumentosSection, BancariosSection, ContratoSection, ModalidadeSection, ServicosSection } from "../../components/cadastroSections";
 import { HistoricoCorridasSection, CarteiraSection, GanhosSection } from "../../components/operacionalSections";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const VisualizarMotorista: React.FC = () => {
   const navigate = useNavigate();
@@ -22,15 +23,12 @@ const VisualizarMotorista: React.FC = () => {
   const [contrato, setContrato] = useState<Contract | null>(null);
   const [plano, setPlano] = useState<BillingPlan | null>(null);
   const [servicos, setServicos] = useState<ServicoPersonalizadoMotorista[]>([]);
-  const [loading, setLoading] = useState(true);
   const [loadingExtras, setLoadingExtras] = useState(true);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!id) return;
-    setLoading(true);
-    Promise.all([buscarMotorista(id), categoriasHabilitadasService.get(id)])
-      .then(([m, c]) => { setMotorista(m); setCategorias(c); })
-      .finally(() => setLoading(false));
+    return Promise.all([buscarMotorista(id), categoriasHabilitadasService.get(id)])
+      .then(([m, c]) => { setMotorista(m); setCategorias(c); });
   }, [id]);
 
   // Pendência de homologação (Master Frontend): a tela só mostrava dados

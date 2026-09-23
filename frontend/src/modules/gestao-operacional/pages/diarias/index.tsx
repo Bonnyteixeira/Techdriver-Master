@@ -8,6 +8,7 @@ import { listarMotoristas, Motorista } from "../../../../services/motoristas.ser
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard, StatTile, DiariaStatusBadge, fmtBRL, fmtData } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_OPCOES: { value: DiariaStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" }, { value: "PENDENTE", label: "Pendente" }, { value: "ATRASADA", label: "Atrasada" }, { value: "PAGA", label: "Paga" },
@@ -18,7 +19,6 @@ const DiariasPage: React.FC = () => {
   const [diarias, setDiarias] = useState<DiariaPagamento[]>([]);
   const [stats, setStats] = useState<DiariaStats | null>(null);
   const [filtro, setFiltro] = useState<DiariaStatus | "TODOS">("TODOS");
-  const [loading, setLoading] = useState(true);
 
   const [modalNovo, setModalNovo] = useState(false);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
@@ -27,14 +27,12 @@ const DiariasPage: React.FC = () => {
   const [valor, setValor] = useState("");
   const [salvando, setSalvando] = useState(false);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       billingPlansService.listarDiarias(rede.tenantId, filtro === "TODOS" ? undefined : filtro),
       billingPlansService.diariaStats(rede.tenantId),
-    ]).then(([d, s]) => { setDiarias(d); setStats(s); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId, filtro]);
+    ]).then(([d, s]) => { setDiarias(d); setStats(s); });
+  }, [rede.tenantId, filtro]);
   useEffect(() => { listarMotoristas({ tenantId: rede.tenantId, limit: 100 }).then((r) => setMotoristas(r.data)); }, [rede.tenantId]);
 
   const registrar = async () => {

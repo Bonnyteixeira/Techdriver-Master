@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Unlock } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -12,6 +12,7 @@ import {
   AlvoBloqueio, ALVOS_BLOQUEIO, Bloqueio, bloqueiosService, MOTIVOS_BLOQUEIO, MotivoBloqueio,
 } from "../../../../services/seguranca-risco-mock.service";
 import { exportarCsv, SectionCard, SegurancaPageHeader, SegurancaTopNav, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = { tenantId: "", alvoTipo: "MOTORISTA" as AlvoBloqueio, alvoId: "", alvoNomeLivre: "", motivo: "FRAUDE" as MotivoBloqueio, observacoes: "" };
 
@@ -22,24 +23,20 @@ const BloqueiosPage: React.FC = () => {
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [filtroAlvo, setFiltroAlvo] = useState("");
   const [filtroAtivo, setFiltroAtivo] = useState("ATIVOS");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       bloqueiosService.list(rede.tenantId),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 200 }),
       listarVeiculos({ tenantId: rede.tenantId, limit: 200 }),
-    ]).then(([bl, mo, pa, ve]) => { setBloqueios(bl); setMotoristas(mo.data); setPassageiros(pa.data); setVeiculos(ve.data); })
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([bl, mo, pa, ve]) => { setBloqueios(bl); setMotoristas(mo.data); setPassageiros(pa.data); setVeiculos(ve.data); });
+  }, [rede.tenantId]);
 
   const filtrados = useMemo(() => bloqueios.filter((b) => {
     if (filtroAlvo && b.alvoTipo !== filtroAlvo) return false;

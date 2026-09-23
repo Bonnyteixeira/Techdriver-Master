@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import VeiculoForm, { VeiculoFormValues, CATEGORIA_BACKEND } from "../VeiculoForm";
@@ -8,6 +8,7 @@ import {
 import { categoriasPermitidasVeiculoService, detalhesExtrasVeiculoService, atividadesVeiculoService, disciplinaVeiculoService } from "../../../../services/veiculos-mock.service";
 import { VeiculosPageHeader, VeiculosTopNav, VeiculoStatusBadge, MotivoDialog } from "../../components/shared";
 import { useToast } from "../../../../components/ui/toast";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const EditarVeiculo: React.FC = () => {
   const navigate = useNavigate();
@@ -15,13 +16,11 @@ const EditarVeiculo: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
   const [initialValue, setInitialValue] = useState<Partial<VeiculoFormValues> | null>(null);
-  const [loading, setLoading] = useState(true);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
 
-  const carregar = () => {
+  const { loading, recarregar: carregar } = useCarregamento(() => {
     if (!id) return;
-    setLoading(true);
-    Promise.all([buscarVeiculo(id), categoriasPermitidasVeiculoService.get(id), detalhesExtrasVeiculoService.get(id)])
+    return Promise.all([buscarVeiculo(id), categoriasPermitidasVeiculoService.get(id), detalhesExtrasVeiculoService.get(id)])
       .then(([v, cats, extras]) => {
         setVeiculo(v);
         setInitialValue({
@@ -35,11 +34,9 @@ const EditarVeiculo: React.FC = () => {
           fotoFrontal: v.fotoUrl ?? "", fotoTraseira: extras.fotoTraseira, fotoLateralDireita: extras.fotoLateralDireita,
           fotoLateralEsquerda: extras.fotoLateralEsquerda, fotoInterna: extras.fotoInterna,
         });
-      })
-      .finally(() => setLoading(false));
-  };
+      });
+  }, [id]);
 
-  useEffect(carregar, [id]);
 
   const handleSubmit = async (values: VeiculoFormValues) => {
     if (!id) return;

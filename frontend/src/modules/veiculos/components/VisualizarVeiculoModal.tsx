@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Car } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { buscarVeiculo, Veiculo } from "../../../services/veiculos.service";
@@ -6,6 +6,7 @@ import { buscarMotorista, Motorista } from "../../../services/motoristas.service
 import { categoriasPermitidasVeiculoService, CategoriasPermitidasVeiculo, detalhesExtrasVeiculoService, DetalhesExtrasVeiculo } from "../../../services/veiculos-mock.service";
 import { VeiculoStatusBadge } from "./shared";
 import { MotoristaStatusBadge } from "../../motoristas/components/shared";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const InfoCard = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
@@ -31,12 +32,10 @@ const VisualizarVeiculoModal: React.FC<VisualizarVeiculoModalProps> = ({ veiculo
   const [motorista, setMotorista] = useState<Motorista | null>(null);
   const [categorias, setCategorias] = useState<CategoriasPermitidasVeiculo | null>(null);
   const [extras, setExtras] = useState<DetalhesExtrasVeiculo | null>(null);
-  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!veiculoId) { setVeiculo(null); setMotorista(null); return; }
-    setLoading(true);
-    Promise.all([
+    return Promise.all([
       buscarVeiculo(veiculoId),
       categoriasPermitidasVeiculoService.get(veiculoId),
       detalhesExtrasVeiculoService.get(veiculoId),
@@ -47,8 +46,7 @@ const VisualizarVeiculoModal: React.FC<VisualizarVeiculoModalProps> = ({ veiculo
         setExtras(ext);
         return v.motoristaId ? buscarMotorista(v.motoristaId).catch(() => null) : null;
       })
-      .then(setMotorista)
-      .finally(() => setLoading(false));
+      .then(setMotorista);
   }, [veiculoId]);
 
   return (

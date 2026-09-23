@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AlertTriangle, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -6,6 +6,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDateTime } from "../../../../lib/utils";
 import { IncidentStage, supportService, SupportTicket, TicketCategory, TicketPriority } from "../../../../services/support.service";
 import { EtapaIncidenteBadge, ETAPA_INCIDENTE_LABEL, PrioridadeBadge, SectionCard, SuportePageHeader, SuporteTopNav, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPOS_INCIDENTE: { label: string; category: TicketCategory; prioridade: TicketPriority }[] = [
   { label: "Sistema Fora do Ar", category: "TECNICO", prioridade: "CRITICA" },
@@ -23,16 +24,13 @@ const FORM_VAZIO = { tenantId: "", subject: "", tipo: TIPOS_INCIDENTE[0].label, 
 const IncidentesPage: React.FC = () => {
   const rede = useRedeVisao();
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    supportService.list({ tenantId: rede.tenantId, tipo: "INCIDENTE" }).then(setTickets).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return supportService.list({ tenantId: rede.tenantId, tipo: "INCIDENTE" }).then(setTickets);
+  }, [rede.tenantId]);
 
   const ativos = useMemo(() => tickets.filter((t) => t.incidentStage !== "RESOLVIDO"), [tickets]);
   const resolvidos = useMemo(() => tickets.filter((t) => t.incidentStage === "RESOLVIDO"), [tickets]);

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Eye, Pencil, XCircle, Plus } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,21 +7,18 @@ import { Input } from "../../../../components/ui/input";
 import { fmtNum } from "../../../../lib/utils";
 import { notificacoesService, Notificacao } from "../../../../services/central-notificacoes-mock.service";
 import { CentralNotifPageHeader, CentralNotifTopNav, SectionCard, StatusNotificacaoBadge } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const Agendamentos: React.FC = () => {
   const navigate = useNavigate();
   const rede = useRedeVisao();
   const [notifs, setNotifs] = useState<Notificacao[]>([]);
-  const [loading, setLoading] = useState(true);
   const [visualizando, setVisualizando] = useState<Notificacao | null>(null);
   const [editando, setEditando] = useState<Notificacao | null>(null);
 
-  const carregar = () => {
-    setLoading(true);
-    notificacoesService.list(rede.tenantId).then((all) => setNotifs(all.filter((n) => n.tipoEnvio === "AGENDADO"))).finally(() => setLoading(false));
-  };
-
-  useEffect(carregar, [rede.tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return notificacoesService.list(rede.tenantId).then((all) => setNotifs(all.filter((n) => n.tipoEnvio === "AGENDADO")));
+  }, [rede.tenantId]);
 
   const cancelar = async (id: string) => {
     if (!window.confirm("Cancelar este agendamento?")) return;

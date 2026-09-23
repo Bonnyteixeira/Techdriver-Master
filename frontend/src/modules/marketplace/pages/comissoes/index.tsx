@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { CheckCircle2, DollarSign, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -8,6 +8,7 @@ import { fmtBRL } from "../../../../lib/utils";
 import { marketplacePartnersService, MarketplacePartner } from "../../../../services/marketplace-partners.service";
 import { Comissao, comissoesService } from "../../../../services/marketplace-mock.service";
 import { MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatTile, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FORM_VAZIO = { tenantId: "", parceiroId: "", itemNome: "", percentual: 10, valorFixo: 0, valorGerado: 0 };
 
@@ -16,19 +17,16 @@ const ComissoesPage: React.FC = () => {
   const { user } = useAuth();
   const [comissoes, setComissoes] = useState<Comissao[]>([]);
   const [parceiros, setParceiros] = useState<MarketplacePartner[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       comissoesService.list(rede.tenantId),
       marketplacePartnersService.list({ tenantId: rede.tenantId, limit: 200 }).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: 200, totalPages: 1 } })),
-    ]).then(([c, p]) => { setComissoes(c); setParceiros(p.data); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [rede.tenantId]);
+    ]).then(([c, p]) => { setComissoes(c); setParceiros(p.data); });
+  }, [rede.tenantId]);
 
   const geradas = comissoes.reduce((acc, c) => acc + c.valorGerado, 0);
   const pagas = comissoes.filter((c) => c.status === "PAGA").reduce((acc, c) => acc + c.valorGerado, 0);

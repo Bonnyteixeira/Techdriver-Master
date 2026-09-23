@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Package, Wrench, Handshake, Gift, FileCheck2, ShoppingCart, DollarSign, Percent, Repeat, TrendingUp, Sparkles,
   LayoutGrid, List as ListIcon,
@@ -17,6 +17,7 @@ import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import MarketplaceBarChart from "../components/MarketplaceBarChart";
 import { fmtBRL } from "../../../lib/utils";
 import { MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatTile } from "../components/shared";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PRIORIDADE_COR: Record<InsightMarketplace["prioridade"], string> = {
   ALTA: "text-orange-300 bg-orange-500/10 border-orange-800/40",
@@ -31,7 +32,6 @@ function isEsteMes(iso: string): boolean {
 
 const MarketplaceDashboard: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [servicos, setServicos] = useState<Servico[]>([]);
   const [parceiros, setParceiros] = useState<MarketplacePartner[]>([]);
@@ -45,9 +45,8 @@ const MarketplaceDashboard: React.FC = () => {
   const [categoriaFiltro, setCategoriaFiltro] = useState("");
   const [visaoInsights, setVisaoInsights] = useState<"cards" | "lista">("cards");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       produtosService.list(rede.tenantId),
       servicosService.list(rede.tenantId),
       marketplacePartnersService.list({ tenantId: rede.tenantId, limit: 200 }).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: 200, totalPages: 1 } })),
@@ -61,7 +60,7 @@ const MarketplaceDashboard: React.FC = () => {
     ]).then(([prod, serv, parc, benef, conv, assin, ofer, ped, com, tn]) => {
       setProdutos(prod); setServicos(serv); setParceiros(parc.data); setBeneficios(benef); setConvenios(conv);
       setAssinaturas(assin); setOfertas(ofer); setPedidos(ped); setComissoes(com); setTenants(tn);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId, rede.isMaster]);
 
   const categorias = useMemo(() => Array.from(new Set(produtos.map((p) => p.categoria))).sort(), [produtos]);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, CreditCard, Landmark, CheckCircle2, XCircle } from "lucide-react";
 import { listarPagamentos, Payment } from "../../../../services/payments.service";
 import { listarPassageiros, Passageiro } from "../../../../services/passageiros.service";
@@ -6,6 +6,7 @@ import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { PagamentosPageHeader, PagamentosTopNav, StatTile, PagamentoStatusBadge, exportarCsv } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const PAGE_SIZE = 10;
 
@@ -13,18 +14,16 @@ const Cartoes: React.FC = () => {
   const rede = useRedeVisao();
   const [pagamentos, setPagamentos] = useState<Payment[]>([]);
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
-  const [loading, setLoading] = useState(true);
   const [pagina, setPagina] = useState(1);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       listarPagamentos({ tenantId: rede.tenantId, limit: 500 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 300 }),
     ]).then(([p, u]) => {
       setPagamentos(p.data.filter((x) => x.method === "CARTAO_CREDITO" || x.method === "CARTAO_DEBITO"));
       setPassageiros(u.data);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId]);
 
   const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);

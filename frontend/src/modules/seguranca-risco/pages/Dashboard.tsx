@@ -18,6 +18,7 @@ import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { FullscreenMapContainer } from "../../../components/FullscreenMapContainer";
 import { ChartCard, InsightsViewToggle, SectionCard, SegurancaPageHeader, SegurancaTopNav, StatTile } from "../components/shared";
 import RiscoMonitoramentoMap from "../components/RiscoMonitoramentoMap";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const ATIVAS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
@@ -39,7 +40,6 @@ const PRIORIDADE_COR: Record<InsightSeguranca["prioridade"], string> = {
 
 const SegurancaRiscoDashboard: React.FC = () => {
   const rede = useRedeVisao();
-  const [loading, setLoading] = useState(true);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
 
   const [ocorrencias, setOcorrencias] = useState<Ocorrencia[]>([]);
@@ -53,9 +53,8 @@ const SegurancaRiscoDashboard: React.FC = () => {
   const [cidadeFiltro, setCidadeFiltro] = useState("");
   const [visaoInsights, setVisaoInsights] = useState<"cards" | "lista">("cards");
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       ocorrenciasService.list(rede.tenantId),
       incidentesService.list(rede.tenantId),
       fraudesService.list(rede.tenantId),
@@ -67,7 +66,7 @@ const SegurancaRiscoDashboard: React.FC = () => {
     ]).then(([oc, inc, fr, bl, pa, ar, co, tn]) => {
       setOcorrencias(oc); setIncidentes(inc); setFraudes(fr); setBloqueios(bl);
       setPanicos(pa); setAreasRisco(ar); setCorridas(co.data); setTenants(tn);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId, rede.isMaster]);
 
   useEffect(() => {
