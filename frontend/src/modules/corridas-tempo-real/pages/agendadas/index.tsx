@@ -36,7 +36,7 @@ const CorridasAgendadas: React.FC = () => {
 
   const [form, setForm] = useState({ data: "", hora: "", passageiroId: "", origem: "", destino: "", categoria: CATEGORIAS[0] });
 
-  const { loading, recarregar: carregar } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     return Promise.all([
       corridasAgendadasService.list(rede.tenantId),
       listarPassageiros({ tenantId: rede.tenantId, limit: 200 }),

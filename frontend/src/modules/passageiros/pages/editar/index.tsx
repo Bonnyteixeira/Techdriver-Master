@@ -18,7 +18,7 @@ const EditarPassageiro: React.FC = () => {
   const [initialValue, setInitialValue] = useState<Partial<PassageiroFormValues> | null>(null);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
 
-  const { loading, recarregar: carregar } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     if (!id) return;
     return buscarPassageiro(id)
       .then((p) => {

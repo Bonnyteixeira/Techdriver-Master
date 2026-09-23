@@ -37,7 +37,7 @@ const Ocorrencias: React.FC = () => {
 
   const [form, setForm] = useState({ corridaId: "", tipo: "RECLAMACAO" as TipoOcorrencia, descricao: "", anexos: [] as string[] });
 
-  const { loading, recarregar: carregar } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     return Promise.all([
       ocorrenciasService.list(rede.tenantId),
       listarCorridas({ tenantId: rede.tenantId, limit: 100 }),

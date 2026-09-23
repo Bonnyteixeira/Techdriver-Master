@@ -43,7 +43,7 @@ const PassageirosListagem: React.FC = () => {
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
   const [processando, setProcessando] = useState(false);
 
-  const { loading, recarregar: load } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     return listarPassageiros({ tenantId: rede.tenantId, limit: 200 }).then((res) => setPassageiros(res.data));
   }, [rede.tenantId]);
 

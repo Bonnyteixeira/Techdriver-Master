@@ -28,7 +28,7 @@ const Aprovacoes: React.FC = () => {
   const [visualizando, setVisualizando] = useState<DocumentoVeiculoEnviado | null>(null);
   const [reprovando, setReprovando] = useState<DocumentoVeiculoEnviado | null>(null);
 
-  const { loading, recarregar: carregar } = useCarregamento(async () => {
+  const { loading } = useCarregamento(async () => {
     const [veiculosRes, tipos] = await Promise.all([
       listarVeiculos({ tenantId: rede.tenantId, limit: 8 }),
       tiposDocumentoVeiculoService.list(),

@@ -22,7 +22,7 @@ const CercasListagem: React.FC = () => {
   const [filtro, setFiltro] = useState<Filtro>("Todos");
   const [processing, setProcessing] = useState(false);
 
-  const { loading, recarregar: load } = useCarregamento(async () => {
+  const { loading } = useCarregamento(async () => {
     const list = await cercasGeograficasService.list(tenantId).catch(() => []);
     setCercas(list);
   }, [tenantId]);

@@ -11,7 +11,7 @@ const SlaPage: React.FC = () => {
   const [configs, setConfigs] = useState<SlaConfig[]>([]);
   const [salvo, setSalvo] = useState<string | null>(null);
 
-  const { loading, recarregar: carregar } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     if (!rede.tenantId) { setConfigs([]); return; }
     return slaConfigService.list(rede.tenantId).then(setConfigs);
   }, [rede.tenantId]);

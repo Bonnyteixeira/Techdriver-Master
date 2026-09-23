@@ -47,7 +47,7 @@ const AnaliseCadastro: React.FC = () => {
   const [reprovandoCadastro, setReprovandoCadastro] = useState(false);
   const [processando, setProcessando] = useState(false);
 
-  const { loading, recarregar: carregar } = useCarregamento(async () => {
+  const { loading } = useCarregamento(async () => {
     if (!id) return;
     const m = await buscarMotorista(id);
     // Franquia abriu a análise — sai de PENDENTE pra EM_ANALISE (idempotente,

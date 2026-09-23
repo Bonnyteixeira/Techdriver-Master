@@ -26,7 +26,7 @@ const CorridasEmAtendimento: React.FC = () => {
   const [categoriaFiltro, setCategoriaFiltro] = useState("TODAS");
   const [pagina, setPagina] = useState(1);
 
-  const { loading, recarregar: carregar } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     return Promise.all([
       centralAtendimentoService.listarAtendimentos({ tenantId: rede.tenantId, limit: 500 }),
       listarCorridas({ tenantId: rede.tenantId, limit: 500 }),

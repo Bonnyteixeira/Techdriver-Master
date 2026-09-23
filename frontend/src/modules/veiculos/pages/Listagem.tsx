@@ -52,7 +52,7 @@ const VeiculosListagem: React.FC = () => {
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
   const [processando, setProcessando] = useState(false);
 
-  const { loading, recarregar: load } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     return Promise.all([
       listarVeiculos({ tenantId: rede.tenantId, limit: 200 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),

@@ -26,7 +26,7 @@ const EditarMotorista: React.FC = () => {
       ? (Array.isArray(e.response.data.message) ? e.response.data.message.join(" · ") : String(e.response.data.message))
       : fallback;
 
-  const { loading, recarregar: carregar } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     if (!id) return;
     return Promise.all([buscarMotorista(id), categoriasHabilitadasService.get(id)])
       .then(([m, cats]) => {

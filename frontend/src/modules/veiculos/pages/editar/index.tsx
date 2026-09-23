@@ -18,7 +18,7 @@ const EditarVeiculo: React.FC = () => {
   const [initialValue, setInitialValue] = useState<Partial<VeiculoFormValues> | null>(null);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
 
-  const { loading, recarregar: carregar } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     if (!id) return;
     return Promise.all([buscarVeiculo(id), categoriasPermitidasVeiculoService.get(id), detalhesExtrasVeiculoService.get(id)])
       .then(([v, cats, extras]) => {

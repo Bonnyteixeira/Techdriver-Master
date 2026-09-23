@@ -32,7 +32,7 @@ const UrbanZoneList: React.FC<UrbanZoneListProps> = ({ categoriaUrbana, titulo, 
   const [search, setSearch] = useState("");
   const [processing, setProcessing] = useState(false);
 
-  const { loading, recarregar: load } = useCarregamento(async () => {
+  const { loading } = useCarregamento(async () => {
     const list = await cercasGeograficasService.list(tenantId, categoriaUrbana).catch(() => []);
     setZonas(list);
   }, [tenantId, categoriaUrbana]);

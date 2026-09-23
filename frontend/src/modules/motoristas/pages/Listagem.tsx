@@ -58,7 +58,7 @@ const MotoristasListagem: React.FC = () => {
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
   const [processando, setProcessando] = useState(false);
 
-  const { loading, recarregar: load } = useCarregamento(() => {
+  const { loading } = useCarregamento(() => {
     return Promise.all([
       listarMotoristas({ tenantId, limit: 200 }),
       categoriasHabilitadasService.list(tenantId),
