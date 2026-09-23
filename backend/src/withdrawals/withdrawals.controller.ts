@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe, Ip } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsNumber, IsPositive, IsOptional, IsString } from 'class-validator';
 import { WithdrawalsService, RequestingUser } from './withdrawals.service';
@@ -29,6 +30,7 @@ export class WithdrawalsController {
 
   @Post()
   @Roles(...APROVACAO_ROLES)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Solicitar saque em nome de um motorista' })
   async solicitar(@Body() dto: CreateWithdrawalRequestDto, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.solicitar(dto, user);
@@ -38,6 +40,7 @@ export class WithdrawalsController {
   // Menu do Motorista — Carteira.
   @Post('minha')
   @Roles(Role.DRIVER)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Motorista logado solicita o próprio saque' })
   async solicitarComoMotorista(@Body() dto: SolicitarSaqueMotoristaDto, @CurrentUser() user: RequestingUser & { sub: string }) {
     const data = await this.svc.solicitarComoMotorista(user.sub, dto.amount, dto.pixKey);

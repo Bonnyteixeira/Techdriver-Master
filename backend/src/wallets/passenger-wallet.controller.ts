@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiProperty } from '@nestjs/swagger';
 import { IsBoolean, IsNumber, Min } from 'class-validator';
 import { WalletsService } from './wallets.service';
@@ -53,6 +54,7 @@ export class PassengerWalletController {
   }
 
   @Post('topup-pix')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Gera uma cobrança Pix real pra recarregar a carteira — crédito só acontece quando o webhook do gateway confirmar o pagamento' })
   async criarRecargaPix(@CurrentUser() user: { sub: string }, @Body() dto: CriarRecargaDto) {
     const data = await this.walletsService.criarRecargaPix(user.sub, dto.amount);
