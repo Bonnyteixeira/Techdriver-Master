@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArchiveRestore, Copy, Download, Edit3, Eye, MoreHorizontal, Plus, Search, Trash2, ToggleLeft, ToggleRight, Layers, CheckCircle2, CircleSlash, Archive, LayoutGrid, List, Clock, ImageOff } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../components/ui/dropdown-menu';
@@ -8,6 +8,7 @@ import RedeVisaoBar from '../../../components/RedeVisaoBar';
 import AvisoFranquiaObrigatoria from '../../../components/AvisoFranquiaObrigatoria';
 import { useTenantObrigatorio } from '../../../hooks/useTenantObrigatorio';
 import { useToast } from '../../../components/ui/toast';
+import { useCarregamento } from '../../../hooks/useCarregamento';
 
 const msgErro = (e: unknown, fallback: string): string =>
   (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? fallback;
@@ -43,7 +44,6 @@ const Categorias: React.FC = () => {
   // na aba "Arquivadas" o "Total" virava a contagem de arquivadas.
   const [vivas, setVivas] = useState<ServiceCategory[]>([]);
   const [arquivadasList, setArquivadasList] = useState<ServiceCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('Todas');
@@ -73,8 +73,7 @@ const Categorias: React.FC = () => {
   const arquivadas = statusFilter === 'Arquivadas';
   const categories = arquivadas ? arquivadasList : vivas;
 
-  const load = async () => {
-    setLoading(true);
+  const { loading, recarregar: load } = useCarregamento(async () => {
     setLoadError(null);
     try {
       const [v, a] = await Promise.all([
@@ -89,14 +88,7 @@ const Categorias: React.FC = () => {
       setVivas([]);
       setArquivadasList([]);
       setLoadError(e?.response?.data?.message ?? 'Não foi possível carregar as categorias.');
-    } finally {
-      setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
 
   const filtered = useMemo(() => {

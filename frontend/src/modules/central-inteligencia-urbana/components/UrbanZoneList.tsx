@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Edit3, MoreHorizontal, Plus, Search, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
@@ -6,6 +6,7 @@ import { cercasGeograficasService, CercaGeografica, CategoriaUrbana } from "../.
 import { useAuth } from "../../../contexts/AuthContext";
 import { CiuPageHeader, CiuTopNav, EmptyState } from "./shared";
 import { PanelCard, TableCard } from "../../../components/ui/panel";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 export interface UrbanZoneListProps {
   categoriaUrbana: CategoriaUrbana;
@@ -28,20 +29,12 @@ const UrbanZoneList: React.FC<UrbanZoneListProps> = ({ categoriaUrbana, titulo, 
   const tenantId = user?.tenantId ?? undefined;
 
   const [zonas, setZonas] = useState<CercaGeografica[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [processing, setProcessing] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
+  const { loading, recarregar: load } = useCarregamento(async () => {
     const list = await cercasGeograficasService.list(tenantId, categoriaUrbana).catch(() => []);
     setZonas(list);
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId, categoriaUrbana]);
 
   const filtradas = useMemo(

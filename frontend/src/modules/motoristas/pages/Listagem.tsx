@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, ClipboardCheck, Edit3, Eye, KeyRound, MoreHorizontal, Plus, Search, ShieldX, Trash2, UserRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
@@ -10,6 +10,7 @@ import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, StarRatin
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { useToast } from "../../../components/ui/toast";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const STATUS_FILTROS: { value: MotoristaStatus | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -45,7 +46,6 @@ const MotoristasListagem: React.FC = () => {
 
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [categorias, setCategorias] = useState<CategoriasHabilitadas[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [busca, setBusca] = useState("");
   const [cidadeFiltro, setCidadeFiltro] = useState("");
@@ -58,22 +58,15 @@ const MotoristasListagem: React.FC = () => {
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
   const [processando, setProcessando] = useState(false);
 
-  const load = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: load } = useCarregamento(() => {
+    return Promise.all([
       listarMotoristas({ tenantId, limit: 200 }),
       categoriasHabilitadasService.list(tenantId),
     ])
       .then(([res, cats]) => {
         setMotoristas(res.data);
         setCategorias(cats);
-      })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      });
   }, [tenantId]);
 
   const categoriaPorMotorista = useMemo(() => {

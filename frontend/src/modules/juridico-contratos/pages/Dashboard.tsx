@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   FileText, FileClock, FileX, ShieldCheck, ShieldAlert, ShieldX, PenLine, FolderOpen,
   BadgeCheck, AlertTriangle, XCircle,
@@ -45,9 +45,9 @@ const JuridicoDashboard: React.FC = () => {
     });
   }, [rede.tenantId]);
 
-  useEffect(() => {
+  useCarregamento(() => {
     if (!rede.isMaster || rede.tenantId) { setContratosVencendoRede(null); return; }
-    contratosService.expiring(30).then(setContratosVencendoRede).catch(() => setContratosVencendoRede(null));
+    return contratosService.expiring(30).then(setContratosVencendoRede).catch(() => setContratosVencendoRede(null));
   }, [rede.isMaster, rede.tenantId]);
 
   const cidades = useMemo(() => Array.from(new Set(licencas.map((l) => l.cidade))).sort(), [licencas]);

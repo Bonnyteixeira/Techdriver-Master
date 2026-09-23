@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Copy, Gift, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import NumberInput from "../../../../components/ui/number-input";
@@ -22,9 +22,9 @@ const CardIndiqueGanheFranquia: React.FC<{ tenantId: string }> = ({ tenantId }) 
   const [resumo, setResumo] = useState<ResumoFranquia | null>(null);
   const [copiado, setCopiado] = useState(false);
 
-  useEffect(() => {
+  useCarregamento(() => {
     setResumo(null);
-    referralsFranquiaService.getResumo(tenantId).then(setResumo).catch(() => setResumo(null));
+    return referralsFranquiaService.getResumo(tenantId).then(setResumo).catch(() => setResumo(null));
   }, [tenantId]);
 
   if (!resumo) return null;

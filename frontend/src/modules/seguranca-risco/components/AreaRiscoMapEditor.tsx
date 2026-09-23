@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, ExternalLink, Eraser } from "lucide-react";
 import { Circle, GoogleMap, Marker, useJsApiLoader } from "@react-google-maps/api";
@@ -48,7 +48,6 @@ const AreaRiscoMapEditor: React.FC<AreaRiscoMapEditorProps> = (props) => {
 const AreaRiscoMapEditorCarregado: React.FC<Omit<AreaRiscoMapEditorProps, "apiKey"> & { apiKey: string }> = ({ apiKey, center, nivel, centro, raioMetros, outrasAreas = [], onChangeCirculo, onClear }) => {
   const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
   const circleRef = useRef<google.maps.Circle | null>(null);
-  const [raioKm, setRaioKm] = useState(0);
 
   // A Maps JavaScript API removeu de vez o DrawingManager na v3.65 (ver
   // CercaMapEditor.tsx pelo mesmo achado) — sem substituto oficial do Google,
@@ -56,7 +55,12 @@ const AreaRiscoMapEditorCarregado: React.FC<Omit<AreaRiscoMapEditorProps, "apiKe
   // segundo clique define o raio pela distância até o ponto clicado.
   const [draftCentro, setDraftCentro] = useState<{ lat: number; lng: number } | null>(null);
 
-  useEffect(() => setDraftCentro(null), [centro]);
+  // Círculo confirmado/limpo pelo pai descarta o rascunho — ajuste no próprio render.
+  const [centroAnterior, setCentroAnterior] = useState(centro);
+  if (centroAnterior !== centro) {
+    setCentroAnterior(centro);
+    setDraftCentro(null);
+  }
 
   const handleMapClick = (e: google.maps.MapMouseEvent) => {
     if (centro) return;
@@ -75,7 +79,7 @@ const AreaRiscoMapEditorCarregado: React.FC<Omit<AreaRiscoMapEditorProps, "apiKe
     }
   };
 
-  useEffect(() => setRaioKm(raioMetros / 1000), [raioMetros]);
+  const raioKm = raioMetros / 1000;
 
   const emitCircleChange = () => {
     const circle = circleRef.current;

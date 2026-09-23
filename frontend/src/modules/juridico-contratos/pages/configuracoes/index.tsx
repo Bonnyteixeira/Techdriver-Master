@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Save } from "lucide-react";
 import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesJuridicoService, ConfiguracoesJuridico } from "../../../../services/juridico-mock.service";
@@ -7,6 +7,7 @@ import AvisoFranquiaObrigatoria from "../../../../components/AvisoFranquiaObriga
 import { useTenantObrigatorio } from "../../../../hooks/useTenantObrigatorio";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { JuridicoPageHeader, JuridicoTopNav, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // Auditoria Enterprise Gold Definitiva (Jurídico & Contratos) — achado real:
 // esta tela era 100% localStorage (sem tenant, sem RBAC, sem persistência
@@ -34,10 +35,10 @@ const Configuracoes: React.FC = () => {
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
 
-  useEffect(() => {
+  useCarregamento(() => {
     setConfig(null);
     if (!rede.tenantId) return;
-    configuracoesJuridicoService.get(rede.tenantId).then(setConfig);
+    return configuracoesJuridicoService.get(rede.tenantId).then(setConfig);
   }, [rede.tenantId]);
 
   const salvar = async () => {

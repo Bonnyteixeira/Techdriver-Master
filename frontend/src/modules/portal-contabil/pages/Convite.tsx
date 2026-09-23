@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { portalContabilService } from "../../../services/portal-contabil.service";
 import { usePortal } from "../PortalContext";
 import { Card, ErrorBox, Loading, PageTitle } from "../ui";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 // GATE 7.3 (R-4/R-5) — o CONTADOR chega aqui pelo link do convite
 // (/portal-contabil/convite?token=…), confere e aceita.
@@ -12,16 +13,14 @@ const Convite: React.FC = () => {
   const navigate = useNavigate();
   const { recarregar } = usePortal();
   const [preview, setPreview] = useState<{ franquia: string | null; cidade: string | null; cnpj: string } | null>(null);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [aceitando, setAceitando] = useState(false);
 
-  useEffect(() => {
-    if (!token) { setErro("Link de convite inválido — token ausente."); setLoading(false); return; }
-    portalContabilService.previewConvite(token)
+  const { loading } = useCarregamento(() => {
+    if (!token) { setErro("Link de convite inválido — token ausente."); return; }
+    return portalContabilService.previewConvite(token)
       .then(setPreview)
-      .catch((e) => setErro(e?.response?.data?.message ?? "Convite não encontrado, expirado ou já utilizado."))
-      .finally(() => setLoading(false));
+      .catch((e) => setErro(e?.response?.data?.message ?? "Convite não encontrado, expirado ou já utilizado."));
   }, [token]);
 
   const aceitar = async () => {

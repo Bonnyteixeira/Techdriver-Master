@@ -15,6 +15,7 @@ import MessageBubble from "./MessageBubble";
 import Composer from "./Composer";
 import NovaConversaDialog from "./NovaConversaDialog";
 import { nomeConversa, iniciais, agrupaPorDia } from "./utils";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const Conversas: React.FC = () => {
   const { user } = useAuth();
@@ -44,9 +45,9 @@ const Conversas: React.FC = () => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, activeConvId]);
 
-  useEffect(() => {
+  useCarregamento(() => {
     if (!activeConvId) { setMembrosAtivos([]); return; }
-    getConversationDetails(activeConvId).then((d) => setMembrosAtivos(d.members)).catch(() => setMembrosAtivos([]));
+    return getConversationDetails(activeConvId).then((d) => setMembrosAtivos(d.members)).catch(() => setMembrosAtivos([]));
   }, [activeConvId]);
 
   // Suporta abrir uma conversa diretamente por link (ex.: vindo da tela Grupos)

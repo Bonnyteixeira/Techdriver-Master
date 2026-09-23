@@ -22,6 +22,7 @@ import {
 import HeatMapView from './HeatMapView';
 import DetalhesRegiao from './DetalhesRegiao';
 import ComparativoView from './ComparativoView';
+import { useCarregamento } from '../../../hooks/useCarregamento';
 
 const CENTRO_BRASIL = { lat: -14.235, lng: -51.9253 };
 
@@ -51,7 +52,6 @@ const MapaCalor: React.FC = () => {
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
   const [dados, setDados] = useState<HeatmapData | null>(null);
   const [comparativo, setComparativo] = useState<ComparativoData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
   useEffect(() => {
@@ -77,11 +77,10 @@ const MapaCalor: React.FC = () => {
       : undefined;
 
   // MODO 1 / 2 — mapa
-  useEffect(() => {
+  const { loading: loadingMapa } = useCarregamento(() => {
     if (modo === 'Comparativo') return;
-    setLoading(true);
     setErro(false);
-    mapaCalorService
+    return mapaCalorService
       .getHeatmapData({
         tenantId: tenantIdEscopo,
         periodo,
@@ -91,16 +90,14 @@ const MapaCalor: React.FC = () => {
         camadas,
       })
       .then(setDados)
-      .catch(() => setErro(true))
-      .finally(() => setLoading(false));
+      .catch(() => setErro(true));
   }, [modo, tenantIdEscopo, periodo, dataInicial, dataFinal, tipoVisualizacao, camadas]);
 
   // MODO 3 — comparativo
-  useEffect(() => {
+  const { loading: loadingComparativo } = useCarregamento(() => {
     if (modo !== 'Comparativo' || comparar.length < 2) return;
-    setLoading(true);
     setErro(false);
-    mapaCalorService
+    return mapaCalorService
       .getComparativo({
         tenantIds: comparar,
         periodo,
@@ -108,9 +105,11 @@ const MapaCalor: React.FC = () => {
         dataFinal: periodo === 'Personalizado' ? dataFinal : undefined,
       })
       .then(setComparativo)
-      .catch(() => setErro(true))
-      .finally(() => setLoading(false));
+      .catch(() => setErro(true));
   }, [modo, comparar, periodo, dataInicial, dataFinal]);
+
+  // Cada modo tem seu próprio carregamento; comparativo com < 2 franquias não busca nada.
+  const loading = modo === 'Comparativo' ? comparar.length >= 2 && loadingComparativo : loadingMapa;
 
   const tenantsFiltrados = useMemo(
     () => tenants.filter((t) => t.name.toLowerCase().includes(buscaFranquia.toLowerCase())),

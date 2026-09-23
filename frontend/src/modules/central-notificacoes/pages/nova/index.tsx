@@ -14,6 +14,7 @@ import {
   CriteriosSegmentacao, criteriosVazios, CATEGORIAS_MODELO, CategoriaModelo, Notificacao, ModeloNotificacao,
 } from "../../../../services/central-notificacoes-mock.service";
 import { CentralNotifPageHeader, CentralNotifTopNav, SectionCard, ImageUploadArea, NotificationPreviewCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const NovaNotificacao: React.FC = () => {
   const navigate = useNavigate();
@@ -39,7 +40,6 @@ const NovaNotificacao: React.FC = () => {
 
   const [cidades, setCidades] = useState<City[]>([]);
   const [audiencia, setAudiencia] = useState<number | null>(null);
-  const [calculandoAudiencia, setCalculandoAudiencia] = useState(false);
 
   const [enviando, setEnviando] = useState(false);
   const [enviado, setEnviado] = useState(false);
@@ -54,13 +54,9 @@ const NovaNotificacao: React.FC = () => {
     listarCidades({ tenantId: rede.tenantId }).then(setCidades).catch(() => setCidades([]));
   }, [rede.tenantId]);
 
-  useEffect(() => {
-    let cancelado = false;
-    setCalculandoAudiencia(true);
-    previewAudiencia(rede.tenantId, destinatarioTipo, destinatarioTipo === "SEGMENTACAO_PERSONALIZADA" ? criterios : undefined)
-      .then((total) => { if (!cancelado) setAudiencia(total); })
-      .finally(() => { if (!cancelado) setCalculandoAudiencia(false); });
-    return () => { cancelado = true; };
+  const { loading: calculandoAudiencia } = useCarregamento((ativo) => {
+    return previewAudiencia(rede.tenantId, destinatarioTipo, destinatarioTipo === "SEGMENTACAO_PERSONALIZADA" ? criterios : undefined)
+      .then((total) => { if (ativo()) setAudiencia(total); });
   }, [destinatarioTipo, criterios, rede.tenantId]);
 
   const formValido = titulo.trim().length > 0 && mensagem.trim().length > 0 && (tipoEnvio === "AGORA" || (dataAgendada && horaAgendada));

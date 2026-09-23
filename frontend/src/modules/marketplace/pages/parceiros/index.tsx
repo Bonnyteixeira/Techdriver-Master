@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { CheckCircle2, Download, Pause, Pencil, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -7,6 +7,7 @@ import {
   BeneficioOferecido, CreatePartnerPayload, marketplacePartnersService, MarketplacePartner, PartnerCategory,
 } from "../../../../services/marketplace-partners.service";
 import { exportarCsv, MarketplacePageHeader, MarketplaceTopNav, SectionCard, StatusParceiroBadge, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CATEGORIAS: { value: PartnerCategory; label: string }[] = [
   { value: "OFICINA", label: "Oficina" }, { value: "LAVA_RAPIDO", label: "Lava-Rápido" }, { value: "SEGURADORA", label: "Seguradora" },
@@ -31,7 +32,6 @@ const ParceirosPage: React.FC = () => {
   const rede = useRedeVisao();
   const [parceiros, setParceiros] = useState<MarketplacePartner[]>([]);
   const [meta, setMeta] = useState({ total: 0, page: 1, limit: 20, totalPages: 1 });
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<MarketplacePartner | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -40,14 +40,22 @@ const ParceirosPage: React.FC = () => {
   const [cepErro, setCepErro] = useState("");
   const [filtroCategoria, setFiltroCategoria] = useState<PartnerCategory | "">("");
 
-  const carregar = (page = 1) => {
-    setLoading(true);
-    marketplacePartnersService.list({ tenantId: rede.tenantId, category: filtroCategoria || undefined, page, limit: 20 })
+  // Página pedida vale só para o escopo (franquia + filtro) em que foi pedida —
+  // trocar de franquia/filtro volta para a página 1 sem precisar de effect de reset.
+  const escopo = `${rede.tenantId ?? ""}|${filtroCategoria}`;
+  const [pedido, setPedido] = useState({ escopo, pagina: 1 });
+  const pagina = pedido.escopo === escopo ? pedido.pagina : 1;
+
+  const { loading, recarregar } = useCarregamento(() => {
+    return marketplacePartnersService.list({ tenantId: rede.tenantId, category: filtroCategoria || undefined, page: pagina, limit: 20 })
       .then((res) => { setParceiros(res.data); setMeta(res.meta); })
-      .catch(() => setParceiros([]))
-      .finally(() => setLoading(false));
+      .catch(() => setParceiros([]));
+  }, [rede.tenantId, filtroCategoria, pagina]);
+
+  const carregar = (page = 1) => {
+    if (page === pagina) void recarregar();
+    else setPedido({ escopo, pagina: page });
   };
-  useEffect(() => { carregar(1); }, [rede.tenantId, filtroCategoria]);
 
   const abrirNovo = () => { setEditando(null); setForm({ ...FORM_VAZIO, tenantId: rede.tenantId ?? "" }); setCepErro(""); setModalAberto(true); };
   const abrirEdicao = (p: MarketplacePartner) => {

@@ -564,20 +564,14 @@ const CadastroFranquia: React.FC = () => {
   const [activeStep, setActiveStep] = useState(0);
   const [saved, setSaved] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [draftFound, setDraftFound] = useState(false);
+  // Rascunho salvo é lido uma vez, na criação do estado — não precisa de effect.
+  const [draftFound, setDraftFound] = useState(() => !!localStorage.getItem(STORAGE_KEY));
   const [cepLoading, setCepLoading] = useState(false);
   const [cepError, setCepError] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [erroEnvio, setErroEnvio] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ tenantId: string; tenantName: string; adminEmail: string; painelUrl: string; welcomeEmailSent: boolean } | null>(null);
   const [linkCopiado, setLinkCopiado] = useState(false);
-
-  useEffect(() => {
-    const draft = localStorage.getItem(STORAGE_KEY);
-    if (draft) {
-      setDraftFound(true);
-    }
-  }, []);
 
   const handleChange = (field: keyof FormState, value: string | boolean) => {
     setForm((current) => ({ ...current, [field]: value }));

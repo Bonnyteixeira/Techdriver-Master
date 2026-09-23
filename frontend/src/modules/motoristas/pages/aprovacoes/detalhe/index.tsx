@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, MessageSquare, RefreshCw, UserRound, XCircle } from "lucide-react";
 import { buscarMotorista, Motorista, aprovarMotorista, reprovarCadastroMotorista, enviarMensagemMotorista, iniciarAnaliseMotorista, buscarServicosPersonalizadosMotorista, ServicoPersonalizadoMotorista } from "../../../../../services/motoristas.service";
@@ -10,6 +10,7 @@ import { serviceCategoriesService } from "../../../../../services/service-catego
 import { MotoristasPageHeader, MotoristasTopNav, MotoristaStatusBadge, StarRating, MotivoDialog } from "../../../components/shared";
 import { InfoCard, VeiculoSection, DocumentosSection, BancariosSection, ContratoSection, ModalidadeSection, ServicosSection } from "../../../components/cadastroSections";
 import { MensagemDialog } from "../../../components/MensagemDialog";
+import { useCarregamento } from "../../../../../hooks/useCarregamento";
 
 // Antes eram 6 abas separadas — quem está decidindo um cadastro precisa
 // comparar informação entre seções (foto x documento, veículo x categoria
@@ -39,7 +40,6 @@ const AnaliseCadastro: React.FC = () => {
   const [contrato, setContrato] = useState<Contract | null>(null);
   const [plano, setPlano] = useState<BillingPlan | null>(null);
   const [servicos, setServicos] = useState<ServicoPersonalizadoMotorista[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [reprovandoDoc, setReprovandoDoc] = useState<DocumentoEnviado | null>(null);
   const [mensagemDoc, setMensagemDoc] = useState<DocumentoEnviado | null>(null);
@@ -47,9 +47,8 @@ const AnaliseCadastro: React.FC = () => {
   const [reprovandoCadastro, setReprovandoCadastro] = useState(false);
   const [processando, setProcessando] = useState(false);
 
-  const carregar = async () => {
+  const { loading, recarregar: carregar } = useCarregamento(async () => {
     if (!id) return;
-    setLoading(true);
     const m = await buscarMotorista(id);
     // Franquia abriu a análise — sai de PENDENTE pra EM_ANALISE (idempotente,
     // não faz nada se já passou desse ponto).
@@ -75,10 +74,7 @@ const AnaliseCadastro: React.FC = () => {
       const cat = await serviceCategoriesService.get(v.serviceCategoryId).catch(() => null);
       setCategoriaNome(cat?.name ?? null);
     }
-    setLoading(false);
-  };
-
-  useEffect(() => { void carregar(); }, [id]);
+  }, [id]);
 
   // Central de Pendências — derivada dos documentos, sem tabela própria:
   // obrigatório sem envio = "pendente", enviado e reprovado = "reprovado".

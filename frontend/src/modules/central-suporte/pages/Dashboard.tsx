@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Inbox, Loader2, CheckCircle2, AlarmClock, ShieldAlert, Clock3, Timer, Star, ShieldCheck, ShieldX, Sparkles,
 } from "lucide-react";
@@ -32,24 +32,31 @@ const CentralSuporteDashboard: React.FC = () => {
   const [categoriaFiltro, setCategoriaFiltro] = useState<TicketCategory | "">("");
   const [tempoMedioResposta, setTempoMedioResposta] = useState<number | null>(null);
 
-  const { loading } = useCarregamento(() => {
-    return Promise.all([
-      supportService.list({ tenantId: rede.tenantId }),
-      rede.isMaster ? listarTenants() : Promise.resolve([]),
-      slaConfigService.list(rede.tenantId),
-    ]).then(([tk, tn, sla]) => { setTickets(tk); setTenants(tn); setSlaConfigs(sla); });
-  }, [rede.tenantId, rede.isMaster]);
-
-  useEffect(() => {
-    const tocados = tickets.filter((t) => t.status !== "ABERTO").slice(0, 40);
+  // Tempo médio de resposta = 1ª mensagem de cada ticket já tocado. Calculado a
+  // partir da MESMA lista que acabou de chegar (antes um effect sobre `tickets`
+  // disparava isso num segundo passo, com setState síncrono no corpo).
+  const calcularTempoMedioResposta = (tk: SupportTicket[], ativo: () => boolean) => {
+    const tocados = tk.filter((t) => t.status !== "ABERTO").slice(0, 40);
     if (tocados.length === 0) { setTempoMedioResposta(null); return; }
     Promise.all(tocados.map((t) => supportService.getMessages(t.id).then((msgs) => ({ t, msgs })))).then((resultados) => {
+      if (!ativo()) return;
       const tempos = resultados
         .filter((r) => r.msgs.length > 0)
         .map((r) => horasEntre(r.t.createdAt, r.msgs[0].createdAt));
       setTempoMedioResposta(tempos.length > 0 ? tempos.reduce((a, b) => a + b, 0) / tempos.length : null);
-    }).catch(() => setTempoMedioResposta(null));
-  }, [tickets]);
+    }).catch(() => { if (ativo()) setTempoMedioResposta(null); });
+  };
+
+  const { loading } = useCarregamento((ativo) => {
+    return Promise.all([
+      supportService.list({ tenantId: rede.tenantId }),
+      rede.isMaster ? listarTenants() : Promise.resolve([]),
+      slaConfigService.list(rede.tenantId),
+    ]).then(([tk, tn, sla]) => {
+      setTickets(tk); setTenants(tn); setSlaConfigs(sla);
+      calcularTempoMedioResposta(tk, ativo);
+    });
+  }, [rede.tenantId, rede.isMaster]);
 
   const filtrados = useMemo(() => categoriaFiltro ? tickets.filter((t) => t.category === categoriaFiltro) : tickets, [tickets, categoriaFiltro]);
 

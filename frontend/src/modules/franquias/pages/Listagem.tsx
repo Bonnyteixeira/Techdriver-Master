@@ -16,6 +16,7 @@ import { listFranchises, activateTenant, suspendTenant, blockTenant, deleteTenan
 import type { Tenant, TenantStatus, TenantType } from "../../../services/franchisees.service";
 import { fmtDateTime } from "../../../lib/utils";
 import { CardGlow } from "../../../components/ui/card-glow";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const ACCENT = "#3C82FF";
 
@@ -123,7 +124,6 @@ const ListagemFranquias: React.FC = () => {
 
   const [franquias, setFranquias] = useState<Tenant[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [franquiaParaExcluir, setFranquiaParaExcluir] = useState<Tenant | null>(null);
   const [processando, setProcessando] = useState<string | null>(null);
@@ -139,8 +139,7 @@ const ListagemFranquias: React.FC = () => {
     try { localStorage.setItem(VIEW_KEY, view); } catch { /* ignore */ }
   }, [view]);
 
-  const carregar = async () => {
-    setLoading(true);
+  const { loading, recarregar: carregar } = useCarregamento(async () => {
     setErro(null);
     try {
       const result = await listFranchises({ page: 1, limit: 200 });
@@ -148,12 +147,8 @@ const ListagemFranquias: React.FC = () => {
       setTotal(result.meta?.total ?? result.data.length);
     } catch {
       setErro("Não foi possível carregar as franquias. Verifique sua conexão com o servidor.");
-    } finally {
-      setLoading(false);
     }
-  };
-
-  useEffect(() => { void carregar(); }, []);
+  }, []);
 
   const confirmarExclusao = async () => {
     if (!franquiaParaExcluir) return;

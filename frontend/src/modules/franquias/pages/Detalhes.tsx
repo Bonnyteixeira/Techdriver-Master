@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Loader2, Save, Store } from "lucide-react";
 import { Badge } from "../../../components/ui/badge";
@@ -21,6 +21,7 @@ import GlobalHelp from "../../../components/help/GlobalHelp";
 import PermissoesTree from "../../../components/PermissoesTree";
 import { permissoesVazias, PermissoesState } from "../../../lib/modulosPermissao";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const STATUS_VARIANT: Record<TenantStatus, "success" | "warning" | "destructive" | "outline" | "secondary"> = {
   ATIVO: "success",
@@ -65,7 +66,6 @@ const DetalhesFranquia: React.FC = () => {
   const abaInicial = searchParams.get("tab") ?? "royalty";
 
   const [franquia, setFranquia] = useState<Tenant | null>(null);
-  const [carregando, setCarregando] = useState(true);
   const [naoEncontrada, setNaoEncontrada] = useState(false);
   const [processando, setProcessando] = useState(false);
   const [erroAcao, setErroAcao] = useState<string | null>(null);
@@ -98,8 +98,9 @@ const DetalhesFranquia: React.FC = () => {
   const [pagamentoForm, setPagamentoForm] = useState<string[]>(METODOS_PAGAMENTO.map((m) => m.value));
   const [salvandoPagamento, setSalvandoPagamento] = useState(false);
 
-  const carregarTudo = async (tenantId: string) => {
-    setCarregando(true);
+  const { loading: carregando } = useCarregamento(async () => {
+    if (!id) return;
+    const tenantId = id;
     setNaoEncontrada(false);
     try {
       const t = await getTenant(tenantId);
@@ -135,13 +136,7 @@ const DetalhesFranquia: React.FC = () => {
       setFinanceiro(fin);
     } catch (err: any) {
       if (err?.response?.status === 404) setNaoEncontrada(true);
-    } finally {
-      setCarregando(false);
     }
-  };
-
-  useEffect(() => {
-    if (id) void carregarTudo(id);
   }, [id]);
 
   const alterarStatus = async (acao: "ativar" | "suspender" | "bloquear") => {

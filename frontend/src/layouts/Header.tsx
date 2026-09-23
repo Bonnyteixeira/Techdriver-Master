@@ -19,7 +19,7 @@ const ROLE_LABEL: Record<string, string> = {
 };
 
 const Header: React.FC = () => {
-  const [currentDateTime, setCurrentDateTime] = useState<string>('');
+  const [currentDateTime, setCurrentDateTime] = useState<string>(getFormattedDateTime);
   const [menuAberto, setMenuAberto] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { theme, toggleTheme } = useTheme();
@@ -27,8 +27,6 @@ const Header: React.FC = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    setCurrentDateTime(getFormattedDateTime());
-
     const timer = setInterval(() => {
       setCurrentDateTime(getFormattedDateTime());
     }, 1000);

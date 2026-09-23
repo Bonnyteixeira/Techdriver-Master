@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Route, Clock3, Banknote, TrendingUp, Info } from "lucide-react";
 import { estimarCorrida, EstimativaCorrida } from "../../../../services/corridas.service";
 import { fmtBRL } from "../../../../lib/utils";
 import { SectionCard } from "../../components/shared";
 import { EnderecoState } from "./types";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 export interface EstimativaCardProps {
   tenantId: string | undefined;
@@ -20,29 +21,24 @@ export interface EstimativaCardProps {
 // ao registrar o atendimento; divergência exibido×faturado aparece no Histórico.
 const EstimativaCard: React.FC<EstimativaCardProps> = ({ tenantId, categoriaId, origem, destino, serviceOptionIds, onValorCalculado }) => {
   const [est, setEst] = useState<EstimativaCorrida | null>(null);
-  const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState(false);
 
   const pronto = !!tenantId && !!categoriaId && origem.lat != null && origem.lng != null && destino.lat != null && destino.lng != null;
 
-  useEffect(() => {
+  const carregamento = useCarregamento((ativo) => {
     if (!pronto) { setEst(null); onValorCalculado?.(null); return; }
-    let ativo = true;
-    setLoading(true);
     setErro(false);
-    estimarCorrida({
+    return estimarCorrida({
       tenantId: tenantId as string,
       origemLat: origem.lat as number, origemLng: origem.lng as number,
       destinoLat: destino.lat as number, destinoLng: destino.lng as number,
       categoriaId,
       serviceOptionIds,
     })
-      .then((r) => { if (ativo) { setEst(r); onValorCalculado?.(r.total); } })
-      .catch(() => { if (ativo) { setEst(null); setErro(true); onValorCalculado?.(null); } })
-      .finally(() => { if (ativo) setLoading(false); });
-    return () => { ativo = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pronto, tenantId, categoriaId, origem.lat, origem.lng, destino.lat, destino.lng, JSON.stringify(serviceOptionIds ?? [])]);
+      .then((r) => { if (ativo()) { setEst(r); onValorCalculado?.(r.total); } })
+      .catch(() => { if (ativo()) { setEst(null); setErro(true); onValorCalculado?.(null); } });
+  }, [pronto, tenantId, categoriaId, origem.lat, origem.lng, destino.lat, destino.lng, serviceOptionIds ?? []]);
+  const loading = pronto && carregamento.loading;
 
   return (
     <SectionCard title="Estimativa Automática" description="Calculada pelo servidor (PricingEngine) — inclui tarifa dinâmica e serviços." accent>

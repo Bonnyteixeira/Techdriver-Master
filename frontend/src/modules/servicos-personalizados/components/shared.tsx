@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, PawPrint, Wifi, Snowflake, BatteryCharging, Luggage, ShoppingCart, ShoppingBasket,
@@ -8,6 +8,7 @@ import {
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { CardGlow } from "../../../components/ui/card-glow";
 import { ServicoStatus, Servico, servicosPersonalizadosService } from "../../../services/servicos-personalizados-mock.service";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 export { exportarCsv } from "../../../utils/csv-export.util";
 
 /* ─── Navegação entre as telas do módulo ───────────────────────────────── */
@@ -108,35 +109,33 @@ export const ServicoSeletorPaginado: React.FC<{
   const [page, setPage] = useState(0);
   const [results, setResults] = useState<Servico[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
   const autoSelecionouRef = useRef(false);
 
   // Troca de busca sempre volta pra 1ª página — resultado da página 3 de uma
-  // busca anterior não faz sentido pro filtro novo.
-  useEffect(() => { setPage(0); }, [query]);
+  // busca anterior não faz sentido pro filtro novo (ajuste no próprio render).
+  const [queryPaginada, setQueryPaginada] = useState(query);
+  if (queryPaginada !== query) {
+    setQueryPaginada(query);
+    setPage(0);
+  }
 
-  useEffect(() => {
-    let cancelado = false;
-    setLoading(true);
-    const id = setTimeout(() => {
-      servicosPersonalizadosService.search(tenantId, { q: query, limit: SELETOR_PAGE_SIZE, offset: page * SELETOR_PAGE_SIZE })
-        .then(({ data, total: t }) => {
-          if (cancelado) return;
-          setResults(data);
-          setTotal(t);
-          // Seleção padrão (1ª carga, sem busca/página ainda escolhida) — só
-          // uma vez, pra não sobrescrever a escolha do operador depois.
-          if (!autoSelecionouRef.current && !selectedId && data[0]) {
-            autoSelecionouRef.current = true;
-            onSelectRef.current(data[0]);
-          }
-        })
-        .finally(() => { if (!cancelado) setLoading(false); });
-    }, query ? SELETOR_DEBOUNCE_MS : 0);
-    return () => { cancelado = true; clearTimeout(id); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  // O loader roda via useEffectEvent, então enxerga sempre o `onSelect`/`selectedId`
+  // mais recentes sem precisar de ref espelhada no render.
+  const { loading } = useCarregamento(async (ativo) => {
+    if (query) {
+      await new Promise((r) => setTimeout(r, SELETOR_DEBOUNCE_MS));
+      if (!ativo()) return; // digitou de novo antes do debounce — nem dispara a busca
+    }
+    const { data, total: t } = await servicosPersonalizadosService.search(tenantId, { q: query, limit: SELETOR_PAGE_SIZE, offset: page * SELETOR_PAGE_SIZE });
+    if (!ativo()) return;
+    setResults(data);
+    setTotal(t);
+    // Seleção padrão (1ª carga, sem busca/página ainda escolhida) — só
+    // uma vez, pra não sobrescrever a escolha do operador depois.
+    if (!autoSelecionouRef.current && !selectedId && data[0]) {
+      autoSelecionouRef.current = true;
+      onSelect(data[0]);
+    }
   }, [tenantId, query, page]);
 
   const totalPaginas = Math.max(1, Math.ceil(total / SELETOR_PAGE_SIZE));

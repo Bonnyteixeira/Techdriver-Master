@@ -8,6 +8,7 @@ import {
   urbanIntelligenceService, StrategicPoint, StrategicPointTipo,
 } from "../../../../services/urban-intelligence.service";
 import { CiuPageHeader, CiuTopNav, EmptyState, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPO_LABEL: Record<StrategicPointTipo, string> = {
   HOSPITAL: "Hospital",
@@ -39,18 +40,15 @@ const PontosEstrategicos: React.FC = () => {
 
   const [pontos, setPontos] = useState<StrategicPoint[]>([]);
   const [cidades, setCidades] = useState<City[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<StrategicPoint | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState<FormState>(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    urbanIntelligenceService.listStrategicPoints(tenantId).then(setPontos).catch(() => setPontos([])).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return urbanIntelligenceService.listStrategicPoints(tenantId).then(setPontos).catch(() => setPontos([]));
+  }, [tenantId]);
 
-  useEffect(() => { carregar(); }, [tenantId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { listarCidades({ tenantId }).then(setCidades).catch(() => setCidades([])); }, [tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm(FORM_VAZIO); setModalAberto(true); };

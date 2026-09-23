@@ -70,10 +70,8 @@ const DashboardCorporativo: React.FC = () => {
 
   const [receitaGranularidade, setReceitaGranularidade] = useState<GranularidadeReceita | "FRANQUIA">("DIARIA");
   const [receitaGranDados, setReceitaGranDados] = useState<BarDatum[]>([]);
-  const [loadingReceitaGran, setLoadingReceitaGran] = useState(true);
 
   const [categorias, setCategorias] = useState<BarDatum[]>([]);
-  const [loadingCategorias, setLoadingCategorias] = useState(true);
   // Período próprio da seção "Categorias Mais Utilizadas" — arranca sincronizado
   // com o filtro global (igual à "Evolução da Rede"), mas o seletor no cabeçalho
   // da seção pode sobrepor sem mexer no resto da página.
@@ -81,7 +79,6 @@ const DashboardCorporativo: React.FC = () => {
 
   const [rankingModo, setRankingModo] = useState<ModoRanking>("RECEITA");
   const [ranking, setRanking] = useState<FranquiaRanking[]>([]);
-  const [loadingRanking, setLoadingRanking] = useState(true);
 
   const [alertas, setAlertas] = useState<AlertaInteligente[]>([]);
   const [atividades, setAtividades] = useState<AtividadeRecente[]>([]);
@@ -95,15 +92,21 @@ const DashboardCorporativo: React.FC = () => {
 
   const [franchiseeStats, setFranchiseeStats] = useState<FranchiseeStats | null>(null);
   const [royalties, setRoyalties] = useState<FranchiseeRoyalty[]>([]);
-  const [loadingFranquia, setLoadingFranquia] = useState(true);
 
   const [filtroPeriodo, setFiltroPeriodo] = useState<PeriodoEvolucao>("7D");
   const [filtroCidade, setFiltroCidade] = useState("TODAS");
   const [filtroCategoria, setFiltroCategoria] = useState<VeiculoCategoria | "TODAS">("TODAS");
   const [filtroModelo, setFiltroModelo] = useState<"TODOS" | "PROPRIA" | "FRANQUIA" | "WHITE_LABEL">("TODOS");
 
-  useEffect(() => { setEvolucaoPeriodo(filtroPeriodo); }, [filtroPeriodo]);
-  useEffect(() => { setCategoriasPeriodo(filtroPeriodo); }, [filtroPeriodo]);
+  // Evolução e Categorias têm período próprio, mas voltam a acompanhar o filtro
+  // global sempre que ele muda — ajuste feito no render (padrão "ajustar estado
+  // quando uma prop muda" da doc do React), sem effect + render extra.
+  const [filtroPeriodoAplicado, setFiltroPeriodoAplicado] = useState(filtroPeriodo);
+  if (filtroPeriodoAplicado !== filtroPeriodo) {
+    setFiltroPeriodoAplicado(filtroPeriodo);
+    setEvolucaoPeriodo(filtroPeriodo);
+    setCategoriasPeriodo(filtroPeriodo);
+  }
 
   // Etapa 8 — cada indicador carrega e degrada isolado (allSettled). §4 — só
   // faz polling com a aba visível. §10 — marca a fonte como "com falha" em vez
@@ -132,9 +135,9 @@ const DashboardCorporativo: React.FC = () => {
 
   useVisiblePolling(carregarPrincipal, 30000, [carregarPrincipal]);
 
-  useEffect(() => {
+  useCarregamento(() => {
     setCrescimento(null);
-    getCrescimentoRede(rede.tenantId).then(setCrescimento).catch(() => setCrescimento(null));
+    return getCrescimentoRede(rede.tenantId).then(setCrescimento).catch(() => setCrescimento(null));
   }, [rede.tenantId]);
 
   const { loading: loadingEvolucao } = useCarregamento(() => {
@@ -145,27 +148,24 @@ const DashboardCorporativo: React.FC = () => {
     return getCorridasPorGranularidade(rede.tenantId, corridasGranularidade).then(setCorridasGranDados);
   }, [rede.tenantId, corridasGranularidade]);
 
-  useEffect(() => {
-    if (receitaGranularidade === "FRANQUIA") { setReceitaGranDados([]); setLoadingReceitaGran(false); return; }
-    setLoadingReceitaGran(true);
-    getReceitaPorGranularidade(rede.tenantId, receitaGranularidade).then(setReceitaGranDados).finally(() => setLoadingReceitaGran(false));
+  const { loading: loadingReceitaGran } = useCarregamento(() => {
+    if (receitaGranularidade === "FRANQUIA") { setReceitaGranDados([]); return; }
+    return getReceitaPorGranularidade(rede.tenantId, receitaGranularidade).then(setReceitaGranDados);
   }, [rede.tenantId, receitaGranularidade]);
 
-  useEffect(() => {
-    setLoadingCategorias(true);
-    getCategoriasMaisUtilizadas(rede.tenantId, {
+  const { loading: loadingCategorias } = useCarregamento(() => {
+    return getCategoriasMaisUtilizadas(rede.tenantId, {
       periodo: categoriasPeriodo,
       // Cidade/Modelo só existem na barra de filtros da visão Matriz; na visão
       // de franquia ficam nos defaults ("TODAS"/"TODOS") e o serviço os descarta.
       cidade: filtroCidade,
       modelo: filtroModelo,
-    }).then(setCategorias).finally(() => setLoadingCategorias(false));
+    }).then(setCategorias);
   }, [rede.tenantId, categoriasPeriodo, filtroCidade, filtroModelo]);
 
-  useEffect(() => {
-    if (!rede.isMaster) { setRanking([]); setLoadingRanking(false); return; }
-    setLoadingRanking(true);
-    getRankingFranquias(rankingModo).then(setRanking).finally(() => setLoadingRanking(false));
+  const { loading: loadingRanking } = useCarregamento(() => {
+    if (!rede.isMaster) { setRanking([]); return; }
+    return getRankingFranquias(rankingModo).then(setRanking);
   }, [rede.isMaster, rankingModo]);
 
   // Etapa 17 — Alertas e Atividades vêm 100% do backend (dashboard-corporativo.service:
@@ -197,21 +197,18 @@ const DashboardCorporativo: React.FC = () => {
 
   // Painel exclusivo da franquia — dados do próprio tenant (dashboard financeiro do
   // portal do franqueado + histórico de royalty), não faz sentido/não é buscado na visão Matriz.
-  useEffect(() => {
-    if (rede.isMaster || !rede.tenantId) { setLoadingFranquia(false); return; }
-    let cancelado = false;
-    setLoadingFranquia(true);
-    Promise.all([
+  const { loading: loadingFranquia } = useCarregamento((ativo) => {
+    if (rede.isMaster || !rede.tenantId) return;
+    return Promise.all([
       getDashboardFranqueado(rede.tenantId),
       listarRoyalties(rede.tenantId),
     ]).then(([stats, roy]) => {
-      if (cancelado) return;
+      if (!ativo()) return;
       setFranchiseeStats(stats);
       setRoyalties(roy);
     }).catch(() => {
-      if (!cancelado) { setFranchiseeStats(null); setRoyalties([]); }
-    }).finally(() => { if (!cancelado) setLoadingFranquia(false); });
-    return () => { cancelado = true; };
+      if (ativo()) { setFranchiseeStats(null); setRoyalties([]); }
+    });
   }, [rede.tenantId, rede.isMaster]);
 
   const receitaPorFranquiaDados = dados?.receitaPorFranquia ?? [];

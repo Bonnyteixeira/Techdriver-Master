@@ -11,6 +11,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { useCorridasRealtime } from "../../../../hooks/useCorridasRealtime";
 import CorridasFrotaMap from "../../components/CorridasFrotaMap";
 import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ATIVOS: CorridaStatus[] = ["MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 const CATEGORIA_LABEL: Record<VeiculoCategoria, string> = {
@@ -24,7 +25,6 @@ const CorridasAoVivo: React.FC = () => {
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null);
 
   // Monitoramento ao vivo não pode misturar corridas de franquias diferentes
@@ -39,9 +39,10 @@ const CorridasAoVivo: React.FC = () => {
 
   const aguardandoFranquia = rede.isMaster && !rede.tenantId;
 
-  const carregar = () => {
-    if (aguardandoFranquia) { setLoading(false); return; }
-    Promise.all([
+  // Atualização silenciosa (sem spinner) — também é o que os eventos de WebSocket disparam.
+  const atualizar = () => {
+    if (aguardandoFranquia) return;
+    return Promise.all([
       listarCorridas({ tenantId: rede.tenantId, limit: 200 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 200 }),
@@ -49,20 +50,18 @@ const CorridasAoVivo: React.FC = () => {
     ]).then(([c, m, p, v]) => {
       setCorridas(c.data.filter((x) => ATIVOS.includes(x.status)));
       setMotoristas(m.data); setPassageiros(p.data); setVeiculos(v.data);
-    }).finally(() => setLoading(false));
+    });
   };
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
-    carregar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return atualizar();
   }, [rede.tenantId]);
 
   // Item 04 — sem polling: reage a eventos reais de WebSocket (aceite,
   // chegada, início, finalização, cancelamento etc.) em vez de recarregar a
   // cada 15s independente de algo ter mudado.
-  useCorridasRealtime(carregar);
+  useCorridasRealtime(() => { void atualizar(); });
 
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);
   const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);

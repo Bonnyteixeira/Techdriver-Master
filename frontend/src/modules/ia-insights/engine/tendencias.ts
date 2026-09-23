@@ -3,11 +3,12 @@
 // CorridasService.getTendenciaOperacional) e receita mensal (reaproveita o
 // mesmo motor de DRE oficial da Controladoria que useFinanceiroInsights já
 // usa — nenhum cálculo paralelo, só uma janela mais larga de meses).
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useVisibilidadeModulos } from "../../../hooks/useVisibilidadeModulos";
 import { tendenciaOperacional, TendenciaOperacional } from "../../../services/corridas.service";
 import { controladoriaMotorService } from "../../../services/controladoria.service";
 import { Tendencia, DirecaoTendencia, RiscoTendencia } from "./types";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const MESES_POR_JANELA: Record<30 | 90 | 180, number> = { 30: 1, 90: 3, 180: 6 };
 
@@ -49,11 +50,9 @@ export function useTendencias(tenantId: string | undefined, janelaDias: 30 | 90 
   const podeVer = useVisibilidadeModulos();
   const habilitado = podeVer({ moduleId: "corridas" }) || podeVer({ moduleId: "controladoria" });
   const [tendencias, setTendencias] = useState<Tendencia[]>([]);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
     const agora = new Date();
     const meses = MESES_POR_JANELA[janelaDias];
@@ -63,7 +62,7 @@ export function useTendencias(tenantId: string | undefined, janelaDias: 30 | 90 
         .then((dre) => ({ data: d.toISOString().slice(0, 10), valor: dre?.receitaBruta ?? 0 }));
     });
 
-    Promise.all([
+    return Promise.all([
       tendenciaOperacional(tenantId, janelaDias),
       Promise.all(pedidosDre),
     ]).then(([opTendencia, serieFinanceira]) => {
@@ -71,8 +70,7 @@ export function useTendencias(tenantId: string | undefined, janelaDias: 30 | 90 
       if (podeVer({ moduleId: "corridas" })) lista.push(analisarOperacional(opTendencia));
       if (podeVer({ moduleId: "controladoria" })) lista.push(analisarFinanceira(serieFinanceira, janelaDias));
       setTendencias(lista);
-    }).catch(() => setErro(true)).finally(() => setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }).catch(() => setErro(true));
   }, [tenantId, janelaDias]);
 
   return { tendencias: habilitado ? tendencias : [], loading: habilitado && loading, erro: habilitado && erro, habilitado };

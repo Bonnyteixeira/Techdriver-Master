@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Inbox, Clock, CheckCircle2, Archive } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDateTime } from "../../../../lib/utils";
 import { ContabPageHeader, ContabTopNav, StatTile } from "../../components/shared";
 import { solicitacoesContabeisService, SolicitacaoContabil } from "../../../../services/contabilidade-mock.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // GATE 7.3 (R-5) — tela da FRANQUIA para responder às solicitações abertas pelo
 // escritório de contabilidade no Portal Contábil.
@@ -20,18 +21,15 @@ const STATUS_COR: Record<string, string> = {
 const Solicitacoes: React.FC = () => {
   const rede = useRedeVisao();
   const [lista, setLista] = useState<SolicitacaoContabil[]>([]);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
 
-  const carregar = useCallback(() => {
-    setLoading(true); setErro(null);
-    solicitacoesContabeisService.list(rede.tenantId ?? undefined)
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    setErro(null);
+    return solicitacoesContabeisService.list(rede.tenantId ?? undefined)
       .then(setLista)
-      .catch((e) => setErro(e?.response?.data?.message ?? "Selecione uma franquia para ver as solicitações."))
-      .finally(() => setLoading(false));
+      .catch((e) => setErro(e?.response?.data?.message ?? "Selecione uma franquia para ver as solicitações."));
   }, [rede.tenantId]);
-  useEffect(() => { carregar(); }, [carregar]);
 
   const responder = async (id: string, texto: string, status?: string) => {
     await solicitacoesContabeisService.responder(id, { texto, status }, rede.tenantId ?? undefined);

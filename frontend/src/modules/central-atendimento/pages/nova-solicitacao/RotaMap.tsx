@@ -26,7 +26,13 @@ const RotaMap: React.FC<RotaMapProps> = ({ isLoaded, origem, destino, onRotaCalc
   const temAmbos = origem.lat != null && origem.lng != null && destino.lat != null && destino.lng != null;
   const chave = `${origem.lat},${origem.lng}-${destino.lat},${destino.lng}`;
 
-  useEffect(() => { setDirections(null); }, [chave]);
+  // Origem/destino novos invalidam a rota desenhada — ajuste no próprio render
+  // (antes um effect zerava depois de pintar a rota velha por um frame).
+  const [chaveDaRota, setChaveDaRota] = useState(chave);
+  if (chaveDaRota !== chave) {
+    setChaveDaRota(chave);
+    setDirections(null);
+  }
 
   // Fallback sem Google: quando o mapa/Directions não está disponível, estima
   // distância (Haversine × fator de trajeto urbano) e tempo (~28 km/h médios),

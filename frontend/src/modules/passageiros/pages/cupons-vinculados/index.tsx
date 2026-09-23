@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Ticket, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { listarCupons, Cupom } from "../../../../services/cupons.service";
@@ -45,12 +45,10 @@ const CuponsVinculados: React.FC = () => {
       });
   }, [rede.tenantId]);
 
-  const carregarVinculados = (id: string) => {
-    if (!id) { setVinculados([]); return; }
-    cuponsVinculadosService.listPorPassageiro(id).then(setVinculados);
-  };
-
-  useEffect(() => { carregarVinculados(passageiroId); }, [passageiroId]);
+  const { recarregar: recarregarVinculados } = useCarregamento(() => {
+    if (!passageiroId) { setVinculados([]); return; }
+    return cuponsVinculadosService.listPorPassageiro(passageiroId).then(setVinculados);
+  }, [passageiroId]);
 
   const filtrados = useMemo(() => filtro === "TODOS" ? vinculados : vinculados.filter((c) => c.status === filtro), [vinculados, filtro]);
   const passageiroAtual = passageiros.find((p) => p.id === passageiroId);
@@ -59,7 +57,7 @@ const CuponsVinculados: React.FC = () => {
     const cupom = cupons.find((c) => c.id === cupomEscolhido);
     if (!cupom || !passageiroId) return;
     await cuponsVinculadosService.vincular({ passageiroId, cupomId: cupom.id });
-    carregarVinculados(passageiroId);
+    void recarregarVinculados();
     setModalAberto(false);
     setCupomEscolhido("");
   };
@@ -67,7 +65,7 @@ const CuponsVinculados: React.FC = () => {
   const removerCupom = async (id: string) => {
     if (!window.confirm("Remover este cupom vinculado?")) return;
     await cuponsVinculadosService.remover(id);
-    carregarVinculados(passageiroId);
+    void recarregarVinculados();
   };
 
   return (

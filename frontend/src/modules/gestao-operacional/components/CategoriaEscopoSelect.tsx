@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
 import { serviceCategoriesService, ServiceCategory } from "../../../services/service-categories.service";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 // Ressalva 1 — o escopo "categoria" de uma Regra Operacional / Repasse é o
 // `service_categories.id` real da franquia (é o que a corrida carrega e o que
@@ -10,17 +11,11 @@ const VALOR_TODAS = "__todas__";
 
 export function useCategoriasCorrida(tenantId?: string) {
   const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
-  const [carregando, setCarregando] = useState(true);
-
-  useEffect(() => {
-    let vivo = true;
-    setCarregando(true);
-    serviceCategoriesService
+  const { loading: carregando } = useCarregamento((ativo) => {
+    return serviceCategoriesService
       .list(tenantId, true)
-      .then((cats) => { if (vivo) setCategorias(cats); })
-      .catch(() => { if (vivo) setCategorias([]); })
-      .finally(() => { if (vivo) setCarregando(false); });
-    return () => { vivo = false; };
+      .then((cats) => { if (ativo()) setCategorias(cats); })
+      .catch(() => { if (ativo()) setCategorias([]); });
   }, [tenantId]);
 
   const nomePorId = useMemo(() => {

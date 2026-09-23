@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, ClipboardList } from "lucide-react";
 import { centralAtendimentoService, Atendimento, exportarAtendimentosCsv } from "../../../../services/central-atendimento.service";
 import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
@@ -25,7 +25,14 @@ const HistoricoAtendimentos: React.FC = () => {
   const [telefoneFiltro, setTelefoneFiltro] = useState("");
   const [pagina, setPagina] = useState(1);
 
-  useEffect(() => { setPagina(1); }, [periodo, clienteFiltro, telefoneFiltro, rede.tenantId]);
+  // Filtro/franquia novos sempre voltam para a página 1 — ajuste no próprio render,
+  // antes da busca, em vez de um effect que buscava a página velha primeiro.
+  const escopoFiltros = JSON.stringify([periodo, clienteFiltro, telefoneFiltro, rede.tenantId]);
+  const [escopoPaginado, setEscopoPaginado] = useState(escopoFiltros);
+  if (escopoPaginado !== escopoFiltros) {
+    setEscopoPaginado(escopoFiltros);
+    setPagina(1);
+  }
 
   const { loading } = useCarregamento(() => {
     const dias = JANELA_DIAS[periodo];

@@ -20,12 +20,14 @@ const AnalyticsBarChart: React.FC<{
   emptyLabel?: string;
   formatValue?: (v: number) => string;
 }> = ({ data, altura = 220, emptyLabel = "Sem dados para o período selecionado.", formatValue = fmtBRL }) => {
-  const [montado, setMontado] = useState(false);
+  // Animação de entrada refeita a cada `data` novo: `montado` é derivado de qual
+  // `data` já passou pelo double-rAF (sem setState síncrono no effect).
+  const [dataAnimada, setDataAnimada] = useState<BarDatum[] | null>(null);
+  const montado = dataAnimada === data;
   const [hover, setHover] = useState<string | null>(null);
 
   useEffect(() => {
-    setMontado(false);
-    const id = requestAnimationFrame(() => requestAnimationFrame(() => setMontado(true)));
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => setDataAnimada(data)));
     return () => cancelAnimationFrame(id);
   }, [data]);
 

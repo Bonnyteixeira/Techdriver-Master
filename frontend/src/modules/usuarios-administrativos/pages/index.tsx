@@ -75,9 +75,9 @@ const UsuariosAdministrativos: React.FC = () => {
       .then((res) => setUsuarios(res.data));
   }, [podeVer, filtroRole]);
   useEffect(() => { if (podeVer) listarTenants().then(setTenants).catch(() => setTenants([])); }, [podeVer]);
-  useEffect(() => {
+  useCarregamento(() => {
     if (!form.tenantId) { setCargosDoTenant([]); return; }
-    listarCargos(form.tenantId).then(setCargosDoTenant).catch(() => setCargosDoTenant([]));
+    return listarCargos(form.tenantId).then(setCargosDoTenant).catch(() => setCargosDoTenant([]));
   }, [form.tenantId]);
 
   const tenantNome = useMemo(() => new Map(tenants.map((t) => [t.id, t.name])), [tenants]);

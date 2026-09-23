@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2, Eye, RefreshCw, XCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { listarVeiculos } from "../../../../services/veiculos.service";
@@ -6,6 +6,7 @@ import { documentosVeiculoService, DocumentoVeiculoEnviado, StatusDocumentoVeicu
 import { VeiculosPageHeader, VeiculosTopNav, MotivoDialog, TableCard } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const FILTROS: { value: StatusDocumentoVeiculo | "TODOS"; label: string }[] = [
   { value: "TODOS", label: "Todos" },
@@ -24,12 +25,10 @@ const Aprovacoes: React.FC = () => {
   const rede = useRedeVisao();
   const [documentos, setDocumentos] = useState<DocumentoVeiculoEnviado[]>([]);
   const [filtro, setFiltro] = useState<StatusDocumentoVeiculo | "TODOS">("PENDENTE");
-  const [loading, setLoading] = useState(true);
   const [visualizando, setVisualizando] = useState<DocumentoVeiculoEnviado | null>(null);
   const [reprovando, setReprovando] = useState<DocumentoVeiculoEnviado | null>(null);
 
-  const carregar = async () => {
-    setLoading(true);
+  const { loading, recarregar: carregar } = useCarregamento(async () => {
     const [veiculosRes, tipos] = await Promise.all([
       listarVeiculos({ tenantId: rede.tenantId, limit: 8 }),
       tiposDocumentoVeiculoService.list(),
@@ -37,10 +36,7 @@ const Aprovacoes: React.FC = () => {
     veiculosRes.data.forEach((v) => documentosVeiculoService.seedParaVeiculo(v.id, v.placa, tipos));
     const lista = await documentosVeiculoService.list();
     setDocumentos(lista);
-    setLoading(false);
-  };
-
-  useEffect(() => { void carregar(); }, [rede.tenantId]);
+  }, [rede.tenantId]);
 
   const filtrados = filtro === "TODOS" ? documentos : documentos.filter((d) => d.status === filtro);
 

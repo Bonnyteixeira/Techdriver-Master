@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertOctagon, Eye, RefreshCw, User, UserCog, Wifi, WifiOff } from "lucide-react";
 import { listarCorridas, Corrida, CorridaStatus } from "../../../../services/corridas.service";
@@ -13,6 +13,7 @@ import { useCorridasRealtime } from "../../../../hooks/useCorridasRealtime";
 import CorridasFrotaMap from "../../components/CorridasFrotaMap";
 import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
 import VisualizarCorridaModal from "../../components/VisualizarCorridaModal";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const ATIVOS: CorridaStatus[] = ["BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 const ATIVOS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
@@ -25,12 +26,12 @@ const CentralMonitoramento: React.FC = () => {
   const [passageiros, setPassageiros] = useState<Passageiro[]>([]);
   const [posicoes, setPosicoes] = useState<DriverPosition[]>([]);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
   const [selecionada, setSelecionada] = useState<Corrida | null>(null);
   const [visualizandoId, setVisualizandoId] = useState<string | null>(null);
 
-  const carregar = () => {
-    Promise.all([
+  // Atualização silenciosa (sem spinner) — também é o que os eventos de WebSocket disparam.
+  const atualizar = () => {
+    return Promise.all([
       listarCorridas({ tenantId: rede.tenantId, limit: 200 }),
       listarMotoristas({ tenantId: rede.tenantId, limit: 200 }),
       listarPassageiros({ tenantId: rede.tenantId, limit: 200 }),
@@ -38,14 +39,12 @@ const CentralMonitoramento: React.FC = () => {
     ]).then(([c, m, p, pos]) => {
       setCorridas(c.data.filter((x) => ATIVOS.includes(x.status)));
       setMotoristas(m.data); setPassageiros(p.data); setPosicoes(pos);
-    }).finally(() => setLoading(false));
+    });
   };
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
-    carregar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return atualizar();
   }, [rede.tenantId]);
 
   // Item 04 — sem polling: reage a eventos reais de WebSocket em vez de
@@ -53,7 +52,7 @@ const CentralMonitoramento: React.FC = () => {
   // mesma chamada REST — streaming contínuo de localização pro Painel Master
   // (fora da sala `ride:<id>`) é um evento à parte, não coberto por esta
   // certificação (o prompt só listou eventos de status do ciclo de vida).
-  useCorridasRealtime(carregar);
+  useCorridasRealtime(() => { void atualizar(); });
 
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);
   const passageiroPorId = useMemo(() => new Map(passageiros.map((p) => [p.id, p])), [passageiros]);

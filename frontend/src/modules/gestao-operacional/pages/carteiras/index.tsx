@@ -9,6 +9,7 @@ import { listarMotoristas, Motorista } from "../../../../services/motoristas.ser
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { GestaoOperacionalPageHeader, GestaoOperacionalTopNav, SectionCard, StatTile, fmtBRL, fmtData } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type AcaoModal = "AJUSTAR" | "BLOQUEAR" | "LIBERAR" | null;
 
@@ -31,13 +32,13 @@ const CarteirasPage: React.FC = () => {
     listarMotoristas({ tenantId: rede.tenantId, limit: 100 }).then((r) => setMotoristas(r.data));
   }, [rede.tenantId]);
 
-  useEffect(() => {
+  useCarregamento(() => {
     if (rede.tenantId) {
-      carteirasService.resumoFranquia(rede.tenantId).then(setResumoFranquia);
       setResumoMatriz(null);
+      return carteirasService.resumoFranquia(rede.tenantId).then(setResumoFranquia);
     } else if (rede.isMaster) {
-      carteirasService.resumoMatriz().then(setResumoMatriz);
       setResumoFranquia(null);
+      return carteirasService.resumoMatriz().then(setResumoMatriz);
     }
   }, [rede.tenantId, rede.isMaster]);
 

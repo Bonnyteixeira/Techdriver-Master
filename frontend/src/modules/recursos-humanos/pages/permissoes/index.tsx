@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useState } from "react";
 import { Save, ClipboardCopy } from "lucide-react";
 import {
   funcionariosService, Funcionario,
@@ -32,21 +32,27 @@ const Permissoes: React.FC = () => {
       .then(([f, fn]) => { setFuncionarios(f); setFuncoes(fn); });
   }, [rede.tenantId]);
 
-  useEffect(() => {
+  // Trocar o alvo (funcionário ↔ função) limpa a seleção — ajuste no próprio render.
+  const [alvoAnterior, setAlvoAnterior] = useState(alvo);
+  if (alvoAnterior !== alvo) {
+    setAlvoAnterior(alvo);
     setSelecionadoId("");
     setPermissoes(null);
-  }, [alvo]);
+  }
 
-  useEffect(() => {
-    if (!selecionadoId) { setPermissoes(null); return; }
-    if (alvo === "FUNCIONARIO") {
-      const f = funcionarios.find((x) => x.id === selecionadoId);
-      setPermissoes(f ? clonarPermissoes(f.permissoes) : null);
-    } else {
-      const f = funcoes.find((x) => x.id === selecionadoId);
-      setPermissoes(f ? clonarPermissoes(f.permissoesPadrao) : null);
-    }
-  }, [selecionadoId, alvo, funcionarios, funcoes]);
+  // `permissoes` é a cópia editável da árvore do item selecionado: re-clonada
+  // sempre que a origem muda (outra seleção ou lista recarregada do backend),
+  // no próprio render em vez de um effect que pintava a árvore antiga antes.
+  const origemPermissoes = !selecionadoId
+    ? null
+    : alvo === "FUNCIONARIO"
+      ? funcionarios.find((x) => x.id === selecionadoId)?.permissoes ?? null
+      : funcoes.find((x) => x.id === selecionadoId)?.permissoesPadrao ?? null;
+  const [origemAplicada, setOrigemAplicada] = useState(origemPermissoes);
+  if (origemAplicada !== origemPermissoes) {
+    setOrigemAplicada(origemPermissoes);
+    setPermissoes(origemPermissoes ? clonarPermissoes(origemPermissoes) : null);
+  }
 
   const listaAlvo = alvo === "FUNCIONARIO" ? funcionarios : funcoes;
 

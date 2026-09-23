@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useContext, useMemo, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { helpContentService, HelpContent } from "../services/help-content.service";
+import { useCarregamento } from "../hooks/useCarregamento";
 
 // TGHS — TechDriver Global Help System. Busca TODO o conteúdo ATIVO uma única
 // vez por sessão (não por tooltip) e mantém em memória — é exatamente o que a
@@ -19,40 +20,31 @@ const GlobalHelpContext = createContext<GlobalHelpContextValue | null>(null);
 export function GlobalHelpProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth();
   const [porCodigo, setPorCodigo] = useState<Map<string, HelpContent>>(new Map());
-  const [loading, setLoading] = useState(false);
-  const [versao, setVersao] = useState(0);
-
-  useEffect(() => {
+  const carregamento = useCarregamento((ativo) => {
     if (!isAuthenticated) {
       setPorCodigo(new Map());
       return;
     }
-    let cancelado = false;
-    setLoading(true);
-    helpContentService
+    return helpContentService
       .list({ status: "ATIVO" })
       .then((itens) => {
-        if (cancelado) return;
-        setPorCodigo(new Map(itens.map((h) => [h.codigo, h])));
+        if (ativo()) setPorCodigo(new Map(itens.map((h) => [h.codigo, h])));
       })
       .catch(() => {
-        if (!cancelado) setPorCodigo(new Map());
-      })
-      .finally(() => {
-        if (!cancelado) setLoading(false);
+        if (ativo()) setPorCodigo(new Map());
       });
-    return () => {
-      cancelado = true;
-    };
-  }, [isAuthenticated, versao]);
+  }, [isAuthenticated]);
+  // Deslogado não há o que buscar — nunca "carregando".
+  const loading = isAuthenticated && carregamento.loading;
+  const { recarregar } = carregamento;
 
   const value = useMemo<GlobalHelpContextValue>(
     () => ({
       loading,
       getHelp: (codigo: string) => porCodigo.get(codigo),
-      reload: () => setVersao((v) => v + 1),
+      reload: () => { void recarregar(); },
     }),
-    [loading, porCodigo],
+    [loading, porCodigo, recarregar],
   );
 
   return <GlobalHelpContext.Provider value={value}>{children}</GlobalHelpContext.Provider>;

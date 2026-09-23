@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle, Radar } from "lucide-react";
 import CercaForm, { CercaFormValues, cercaToFormValues } from "../../cercas-geograficas/pages/CercaForm";
 import { cercasGeograficasService, CercaGeografica, CategoriaUrbana } from "../../../services/cercas-geograficas.service";
 import { useAuth } from "../../../contexts/AuthContext";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 export interface UrbanZoneFormProps {
   categoriaUrbana: CategoriaUrbana;
@@ -21,14 +22,15 @@ const UrbanZoneForm: React.FC<UrbanZoneFormProps> = ({ categoriaUrbana, titulo, 
   const tenantId = user?.tenantId ?? undefined;
 
   const [cerca, setCerca] = useState<CercaGeografica | null>(null);
-  const [loading, setLoading] = useState(!!id);
+
   const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
+  const carregamento = useCarregamento(() => {
     if (!id) return;
-    setLoading(true);
-    cercasGeograficasService.get(id).then(setCerca).finally(() => setLoading(false));
+    return cercasGeograficasService.get(id).then(setCerca);
   }, [id]);
+  // Sem id (criação) não há nada a carregar — nem por um tick.
+  const loading = !!id && carregamento.loading;
 
   const handleSubmit = async (values: CercaFormValues) => {
     if (id) {

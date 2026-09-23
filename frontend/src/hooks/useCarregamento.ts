@@ -1,10 +1,14 @@
-import { DependencyList, useCallback, useEffect, useEffectEvent, useState } from "react";
+import { DependencyList, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 export interface Carregamento {
   /** true desde o render em que `deps` mudaram (ou `recarregar()` foi chamado) até o loader terminar. */
   loading: boolean;
-  /** Dispara o loader de novo com as mesmas deps (ex.: depois de salvar/excluir). */
-  recarregar: () => void;
+  /**
+   * Dispara o loader de novo com as mesmas deps (ex.: depois de salvar/excluir).
+   * A Promise resolve quando esse recarregamento termina — `await recarregar()`
+   * equivale ao antigo `await carregar()`.
+   */
+  recarregar: () => Promise<void>;
 }
 
 /**
@@ -29,16 +33,29 @@ export function useCarregamento(carregar: (ativo: () => boolean) => unknown, dep
   const chave = JSON.stringify([versao, ...deps]);
   const [concluida, setConcluida] = useState<string | null>(null);
   const executar = useEffectEvent(carregar);
+  const aguardando = useRef<Array<() => void>>([]);
 
   useEffect(() => {
     let ativo = true;
     Promise.resolve()
       .then(() => executar(() => ativo))
-      .finally(() => { if (ativo) setConcluida(chave); });
+      .finally(() => {
+        if (!ativo) return;
+        setConcluida(chave);
+        const resolver = aguardando.current;
+        aguardando.current = [];
+        resolver.forEach((r) => r());
+      });
     return () => { ativo = false; };
   }, [chave]);
 
-  const recarregar = useCallback(() => setVersao((v) => v + 1), []);
+  const recarregar = useCallback(
+    () => new Promise<void>((resolve) => {
+      aguardando.current.push(resolve);
+      setVersao((v) => v + 1);
+    }),
+    [],
+  );
 
   return { loading: concluida !== chave, recarregar };
 }

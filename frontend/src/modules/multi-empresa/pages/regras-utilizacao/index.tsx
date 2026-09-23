@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
@@ -29,9 +29,9 @@ const RegrasUtilizacaoPage: React.FC = () => {
     return empresasService.list(rede.tenantId).then((emp) => { setEmpresas(emp); if (emp[0]) setEmpresaId(emp[0].id); });
   }, [rede.tenantId]);
 
-  useEffect(() => {
+  useCarregamento(() => {
     if (!empresaId || !rede.tenantId) { setRegra(null); return; }
-    regrasUtilizacaoService.get(empresaId, rede.tenantId).then(setRegra);
+    return regrasUtilizacaoService.get(empresaId, rede.tenantId).then(setRegra);
   }, [empresaId, rede.tenantId]);
 
   const empresaAtual = useMemo(() => empresas.find((e) => e.id === empresaId), [empresas, empresaId]);

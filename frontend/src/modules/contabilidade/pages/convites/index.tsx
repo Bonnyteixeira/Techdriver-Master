@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Copy, Send, X, Mail, Clock, CheckCircle2, XCircle } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDateTime } from "../../../../lib/utils";
 import { ContabPageHeader, ContabTopNav, SectionCard, StatTile } from "../../components/shared";
 import { convitesContabeisService, ConviteContabil } from "../../../../services/contabilidade-mock.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 // GATE 7.3 (R-5) — tela da FRANQUIA para convidar escritórios de contabilidade.
 // O backend gera o token (SHA-256 no banco); aqui a franquia repassa o link ao
@@ -29,20 +30,17 @@ const STATUS_COR: Record<string, string> = {
 const Convites: React.FC = () => {
   const rede = useRedeVisao();
   const [lista, setLista] = useState<ConviteContabil[]>([]);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [form, setForm] = useState({ cnpj: "", emailConvidado: "", razaoSocial: "" });
   const [enviando, setEnviando] = useState(false);
   const [tokenGerado, setTokenGerado] = useState<{ email: string; link: string } | null>(null);
 
-  const carregar = useCallback(() => {
-    setLoading(true); setErro(null);
-    convitesContabeisService.list(rede.tenantId ?? undefined)
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    setErro(null);
+    return convitesContabeisService.list(rede.tenantId ?? undefined)
       .then(setLista)
-      .catch((e) => setErro(e?.response?.data?.message ?? "Selecione uma franquia para gerenciar convites."))
-      .finally(() => setLoading(false));
+      .catch((e) => setErro(e?.response?.data?.message ?? "Selecione uma franquia para gerenciar convites."));
   }, [rede.tenantId]);
-  useEffect(() => { carregar(); }, [carregar]);
 
   const criar = async (e: React.FormEvent) => {
     e.preventDefault();

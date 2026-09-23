@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Copy, Edit3, Eye, Hexagon, MoreHorizontal, Plus, Search, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../../components/ui/dropdown-menu";
 import { cercasGeograficasService, CercaGeografica } from "../../../services/cercas-geograficas.service";
 import { useAuth } from "../../../contexts/AuthContext";
 import { PanelCard, TableCard } from "../../../components/ui/panel";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const ACCENT = "#3C82FF";
 
@@ -17,20 +18,13 @@ const CercasListagem: React.FC = () => {
   const tenantId = user?.tenantId ?? undefined;
 
   const [cercas, setCercas] = useState<CercaGeografica[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("Todos");
   const [processing, setProcessing] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
+  const { loading, recarregar: load } = useCarregamento(async () => {
     const list = await cercasGeograficasService.list(tenantId).catch(() => []);
     setCercas(list);
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    void load();
   }, [tenantId]);
 
   const filtradas = useMemo(() => {

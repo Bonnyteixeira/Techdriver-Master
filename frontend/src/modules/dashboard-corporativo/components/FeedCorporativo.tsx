@@ -166,8 +166,9 @@ export const AtividadesRecentes: React.FC<{ atividades: AtividadeRecente[] }> = 
   const [pagina, setPagina] = useState(0);
 
   const totalPaginas = Math.max(1, Math.ceil(atividades.length / ATIVIDADES_POR_PAGINA));
-  // Se o filtro externo reduzir a lista, garante que a página atual continua válida.
-  useEffect(() => { setPagina((p) => Math.min(p, totalPaginas - 1)); }, [totalPaginas]);
+  // Se o filtro externo reduzir a lista, garante que a página atual continua válida
+  // (ajuste no próprio render — sem effect + render extra com a página inválida).
+  if (pagina > totalPaginas - 1) setPagina(totalPaginas - 1);
 
   const visiveis = useMemo(
     () => atividades.slice(pagina * ATIVIDADES_POR_PAGINA, pagina * ATIVIDADES_POR_PAGINA + ATIVIDADES_POR_PAGINA),

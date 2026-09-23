@@ -10,6 +10,7 @@ import {
 import { listarCidades, City } from "../../../../services/cities.service";
 import { serviceCategoriesService, ServiceCategory } from "../../../../services/service-categories.service";
 import { exportarCsv, MarketingPageHeader, MarketingTopNav, SectionCard, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_CONFIG: Record<CupomStatus, { label: string; cls: string }> = {
   ATIVO: { label: "Ativo", cls: "text-emerald-300 bg-emerald-500/10 border-emerald-800/40" },
@@ -36,7 +37,6 @@ const CuponsPage: React.FC = () => {
   const [cidades, setCidades] = useState<City[]>([]);
   const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
   const [meta, setMeta] = useState({ total: 0, page: 1, limit: 20, totalPages: 1 });
-  const [loading, setLoading] = useState(true);
   const [filtroStatus, setFiltroStatus] = useState<CupomStatus | "">("");
 
   const [modalAberto, setModalAberto] = useState(false);
@@ -46,15 +46,22 @@ const CuponsPage: React.FC = () => {
   const [erro, setErro] = useState<string | null>(null);
   const [confirmarExclusao, setConfirmarExclusao] = useState<Cupom | null>(null);
 
-  const carregar = (page = 1) => {
-    setLoading(true);
-    listarCupons({ tenantId: rede.tenantId, status: filtroStatus || undefined, page, limit: 20 })
-      .then((res) => { setCupons(res.data); setMeta(res.meta); })
-      .catch(() => setCupons([]))
-      .finally(() => setLoading(false));
-  };
+  // Página pedida vale só para o escopo (franquia + filtro) em que foi pedida —
+  // trocar de franquia/filtro volta para a página 1 sem precisar de effect de reset.
+  const escopo = `${rede.tenantId ?? ""}|${filtroStatus}`;
+  const [pedido, setPedido] = useState({ escopo, pagina: 1 });
+  const pagina = pedido.escopo === escopo ? pedido.pagina : 1;
 
-  useEffect(() => { carregar(1); }, [rede.tenantId, filtroStatus]);
+  const { loading, recarregar } = useCarregamento(() => {
+    return listarCupons({ tenantId: rede.tenantId, status: filtroStatus || undefined, page: pagina, limit: 20 })
+      .then((res) => { setCupons(res.data); setMeta(res.meta); })
+      .catch(() => setCupons([]));
+  }, [rede.tenantId, filtroStatus, pagina]);
+
+  const carregar = (page = 1) => {
+    if (page === pagina) void recarregar();
+    else setPedido({ escopo, pagina: page });
+  };
   useEffect(() => {
     listarCidades({ tenantId: rede.tenantId }).then(setCidades).catch(() => setCidades([]));
     serviceCategoriesService.list(rede.tenantId).then(setCategorias).catch(() => setCategorias([]));

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, ExternalLink, Eraser, Undo2 } from "lucide-react";
 import { Circle, GoogleMap, Marker, Polygon, Polyline, useJsApiLoader } from "@react-google-maps/api";
@@ -79,7 +79,6 @@ const CercaMapEditorCarregado: React.FC<Omit<CercaMapEditorProps, "apiKey"> & { 
   const polygonRef = useRef<google.maps.Polygon | null>(null);
   const polygonPathListeners = useRef<google.maps.MapsEventListener[]>([]);
   const circleRef = useRef<google.maps.Circle | null>(null);
-  const [areaKm2, setAreaKm2] = useState(0);
 
   // A Maps JavaScript API removeu de vez o DrawingManager na v3.65 (ver
   // HeatMapView.tsx/CentralLiveMap.tsx pelo mesmo achado com HeatmapLayer) —
@@ -89,10 +88,15 @@ const CercaMapEditorCarregado: React.FC<Omit<CercaMapEditorProps, "apiKey"> & { 
   const [draftPoligono, setDraftPoligono] = useState<LatLng[]>([]);
   const [draftCentroCirculo, setDraftCentroCirculo] = useState<LatLng | null>(null);
 
-  useEffect(() => {
+  // Trocar o tipo de desenho / modo cidade inteira descarta o rascunho — ajuste
+  // no próprio render em vez de effect + render extra com o rascunho velho.
+  const modoDesenho = `${tipoDesenho}|${modoCidadeInteira}`;
+  const [modoDesenhoAnterior, setModoDesenhoAnterior] = useState(modoDesenho);
+  if (modoDesenhoAnterior !== modoDesenho) {
+    setModoDesenhoAnterior(modoDesenho);
     setDraftPoligono([]);
     setDraftCentroCirculo(null);
-  }, [tipoDesenho, modoCidadeInteira]);
+  }
 
   const desenhandoPoligono = !modoCidadeInteira && !readOnly && tipoDesenho === "POLIGONO" && poligono.length === 0;
   const desenhandoCirculo = !modoCidadeInteira && !readOnly && tipoDesenho === "CIRCULO" && !circuloCentro;
@@ -128,8 +132,9 @@ const CercaMapEditorCarregado: React.FC<Omit<CercaMapEditorProps, "apiKey"> & { 
   const opacidade = transparencia / 100;
   const shapeOptions = { fillColor: cor, fillOpacity: opacidade, strokeColor: cor, strokeWeight: 2, clickable: !readOnly };
 
-  useEffect(() => {
-    if (!isLoaded || modoCidadeInteira) return;
+  // Área é derivada da geometria (null = mapa não carregado / cidade inteira — nada a medir).
+  const areaKm2Calculada = useMemo(() => {
+    if (!isLoaded || modoCidadeInteira) return null;
     let areaM2 = 0;
     if (tipoDesenho === "POLIGONO" && poligono.length >= 3) {
       const path = poligono.map((p) => new google.maps.LatLng(p.lat, p.lng));
@@ -137,11 +142,15 @@ const CercaMapEditorCarregado: React.FC<Omit<CercaMapEditorProps, "apiKey"> & { 
     } else if (tipoDesenho === "CIRCULO" && circuloRaioMetros > 0) {
       areaM2 = Math.PI * circuloRaioMetros * circuloRaioMetros;
     }
-    const km2 = areaM2 / 1_000_000;
-    setAreaKm2(km2);
-    onAreaChange?.(km2);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return areaM2 / 1_000_000;
   }, [isLoaded, modoCidadeInteira, tipoDesenho, poligono, circuloRaioMetros]);
+  const areaKm2 = areaKm2Calculada ?? 0;
+
+  // Só o aviso ao pai continua em effect (sincroniza com fora do componente).
+  const avisarArea = useEffectEvent((km2: number) => onAreaChange?.(km2));
+  useEffect(() => {
+    if (areaKm2Calculada != null) avisarArea(areaKm2Calculada);
+  }, [areaKm2Calculada]);
 
   const emitPolygonPath = () => {
     const polygon = polygonRef.current;

@@ -4,6 +4,7 @@ import {
   getConversations, getMessages, markRead, getTotalUnread,
   Conversation, Message, MessageType,
 } from '../services/messaging.service';
+import { useCarregamento } from './useCarregamento';
 
 export interface TypingUser {
   userId: string;
@@ -17,21 +18,18 @@ export function useMessaging() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);
-  const [loadingConvs, setLoadingConvs] = useState(false);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [connected, setConnected] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const typingTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // ─── Load conversations ──────────────────────────────────────────────────
-  const loadConversations = useCallback(async () => {
-    setLoadingConvs(true);
+  const { loading: loadingConvs, recarregar: loadConversations } = useCarregamento(async () => {
     try {
       const [convs, unread] = await Promise.all([getConversations(), getTotalUnread()]);
       setConversations(convs);
       setTotalUnread(unread);
     } catch { /* silent */ }
-    finally { setLoadingConvs(false); }
   }, []);
 
   // ─── Open a conversation ─────────────────────────────────────────────────
@@ -123,8 +121,6 @@ export function useMessaging() {
         setTypingUsers(prev => prev.filter(t => !(t.userId === payload.userId && t.conversationId === payload.conversationId)));
       }
     });
-
-    void loadConversations();
 
     return () => {
       s.off('connect');

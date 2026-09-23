@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   BookOpen, HelpCircle, FolderKanban, Plus, Pencil, Trash2, Star, Eye, ThumbsUp, ThumbsDown, ArrowDown, ArrowUp,
 } from "lucide-react";
@@ -9,6 +9,7 @@ import {
   HelpArticle, HelpArticleStatus, HelpCategory, HelpFaqItem, helpArticlesAdminService,
 } from "../../../../services/help-articles.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav, TenantSelectField } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type Aba = "categorias" | "artigos" | "faq";
 
@@ -65,17 +66,14 @@ const FORM_CATEGORIA_VAZIO = { tenantId: "", nome: "", icone: "", ordem: 0 };
 const CategoriasTab: React.FC<{ tenantId: string | null }> = ({ tenantId }) => {
   const rede = useRedeVisao();
   const [itens, setItens] = useState<HelpCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<HelpCategory | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_CATEGORIA_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    helpArticlesAdminService.listCategories(tenantId).then(setItens).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [tenantId]);
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return helpArticlesAdminService.listCategories(tenantId).then(setItens);
+  }, [tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm({ ...FORM_CATEGORIA_VAZIO, tenantId: tenantId ?? "" }); setModalAberto(true); };
   const abrirEdicao = (c: HelpCategory) => { setEditando(c); setForm({ tenantId: c.tenantId ?? "", nome: c.nome, icone: c.icone ?? "", ordem: c.ordem }); setModalAberto(true); };
@@ -166,21 +164,18 @@ const ArtigosTab: React.FC<{ tenantId: string | null }> = ({ tenantId }) => {
   const rede = useRedeVisao();
   const [artigos, setArtigos] = useState<HelpArticle[]>([]);
   const [categorias, setCategorias] = useState<HelpCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<HelpArticle | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_ARTIGO_VAZIO);
   const [busca, setBusca] = useState("");
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       helpArticlesAdminService.listArticles(tenantId),
       helpArticlesAdminService.listCategories(tenantId),
-    ]).then(([a, c]) => { setArtigos(a); setCategorias(c); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [tenantId]);
+    ]).then(([a, c]) => { setArtigos(a); setCategorias(c); });
+  }, [tenantId]);
 
   const filtrados = useMemo(() => artigos.filter((a) => !busca || a.titulo.toLowerCase().includes(busca.toLowerCase())), [artigos, busca]);
 
@@ -326,19 +321,16 @@ const FaqTab: React.FC<{ tenantId: string | null }> = ({ tenantId }) => {
   const rede = useRedeVisao();
   const [itens, setItens] = useState<HelpFaqItem[]>([]);
   const [categorias, setCategorias] = useState<HelpCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_FAQ_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    Promise.all([
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return Promise.all([
       helpArticlesAdminService.listFaq(tenantId),
       helpArticlesAdminService.listCategories(tenantId),
-    ]).then(([f, c]) => { setItens(f); setCategorias(c); }).finally(() => setLoading(false));
-  };
-  useEffect(carregar, [tenantId]);
+    ]).then(([f, c]) => { setItens(f); setCategorias(c); });
+  }, [tenantId]);
 
   const abrirNovo = () => { setForm({ ...FORM_FAQ_VAZIO, tenantId: tenantId ?? "" }); setModalAberto(true); };
 

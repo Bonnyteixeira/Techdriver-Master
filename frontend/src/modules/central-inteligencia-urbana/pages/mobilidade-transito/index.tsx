@@ -6,6 +6,7 @@ import { listarCidades, City } from "../../../../services/cities.service";
 import { urbanIntelligenceService, CriticalRoute, MobilidadeAvaliacao } from "../../../../services/urban-intelligence.service";
 import { CiuPageHeader, CiuTopNav, EmptyState, SectionCard } from "../../components/shared";
 import { TableCard } from "../../../../components/ui/panel";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormState {
   nome: string;
@@ -34,9 +35,12 @@ const MobilidadeTransito: React.FC = () => {
   const [cidades, setCidades] = useState<City[]>([]);
   const [cidadeSelecionada, setCidadeSelecionada] = useState("");
   const [rotas, setRotas] = useState<CriticalRoute[]>([]);
-  const [avaliacoes, setAvaliacoes] = useState<MobilidadeAvaliacao[] | null>(null);
+  // Avaliações valem só para a cidade/franquia em que foram geradas — trocar o
+  // escopo as esconde (antes um effect zerava o estado depois do render).
+  const escopoAvaliacao = `${tenantId ?? ""}|${cidadeSelecionada}`;
+  const [avaliacoesGeradas, setAvaliacoesGeradas] = useState<{ escopo: string; lista: MobilidadeAvaliacao[] } | null>(null);
+  const avaliacoes = avaliacoesGeradas?.escopo === escopoAvaliacao ? avaliacoesGeradas.lista : null;
   const [avaliando, setAvaliando] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<CriticalRoute | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -44,12 +48,9 @@ const MobilidadeTransito: React.FC = () => {
 
   useEffect(() => { listarCidades({ tenantId }).then(setCidades).catch(() => setCidades([])); }, [tenantId]);
 
-  const carregarRotas = (cidadeId?: string) => {
-    setLoading(true);
-    urbanIntelligenceService.listCriticalRoutes(cidadeId, tenantId).then(setRotas).catch(() => setRotas([])).finally(() => setLoading(false));
-  };
-
-  useEffect(() => { carregarRotas(cidadeSelecionada || undefined); setAvaliacoes(null); }, [cidadeSelecionada, tenantId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { loading, recarregar: recarregarRotas } = useCarregamento(() => {
+    return urbanIntelligenceService.listCriticalRoutes(cidadeSelecionada || undefined, tenantId).then(setRotas).catch(() => setRotas([]));
+  }, [cidadeSelecionada, tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm({ ...FORM_VAZIO, cidadeId: cidadeSelecionada }); setModalAberto(true); };
   const abrirEdicao = (r: CriticalRoute) => {
@@ -75,20 +76,20 @@ const MobilidadeTransito: React.FC = () => {
     else await urbanIntelligenceService.createCriticalRoute(payload).catch(() => null);
     setSalvando(false);
     setModalAberto(false);
-    carregarRotas(cidadeSelecionada || undefined);
+    void recarregarRotas();
   };
 
   const remover = async (r: CriticalRoute) => {
     if (!window.confirm(`Excluir "${r.nome}"?`)) return;
     await urbanIntelligenceService.removeCriticalRoute(r.id);
-    carregarRotas(cidadeSelecionada || undefined);
+    void recarregarRotas();
   };
 
   const avaliarTransito = async () => {
     if (!cidadeSelecionada) return;
     setAvaliando(true);
     const result = await urbanIntelligenceService.getMobilidade(cidadeSelecionada, tenantId).catch(() => []);
-    setAvaliacoes(result);
+    setAvaliacoesGeradas({ escopo: escopoAvaliacao, lista: result });
     setAvaliando(false);
   };
 

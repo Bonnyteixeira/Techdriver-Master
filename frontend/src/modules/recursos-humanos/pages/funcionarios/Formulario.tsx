@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { CheckCircle2, ClipboardCopy, Pencil } from "lucide-react";
 import {
@@ -18,6 +18,7 @@ import DadosPessoaisCard from "./DadosPessoaisCard";
 import DadosProfissionaisCard from "./DadosProfissionaisCard";
 import AcessoSistemaCard from "./AcessoSistemaCard";
 import FuncaoCargoCard from "./FuncaoCargoCard";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface Props {
   modo: "novo" | "editar" | "visualizar";
@@ -55,16 +56,14 @@ const Formulario: React.FC<Props> = ({ modo }) => {
   const [funcoes, setFuncoes] = useState<Funcao[]>([]);
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
   const [funcionarioAtual, setFuncionarioAtual] = useState<Funcionario | null>(null);
-  const [loading, setLoading] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [copiarUsuarioId, setCopiarUsuarioId] = useState("");
   const [copiarFuncaoId, setCopiarFuncaoId] = useState("");
   const [credenciais, setCredenciais] = useState<{ nome: string; login: string; senha: string } | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
+  const { loading } = useCarregamento(() => {
+    return Promise.all([
       departamentosService.list(rede.tenantId),
       funcoesService.list(rede.tenantId),
       funcionariosService.list(rede.tenantId),
@@ -76,8 +75,7 @@ const Formulario: React.FC<Props> = ({ modo }) => {
       setFuncionarioAtual(atual);
       if (atual) setForm(funcionarioParaForm(atual));
       else setForm({ ...FORM_VAZIO, matricula: gerarMatricula(func) });
-    }).finally(() => setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    });
   }, [rede.tenantId, id, modo]);
 
   const carregarPermissoesPadrao = () => {

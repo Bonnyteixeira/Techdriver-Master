@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { serviceCategoriesService, ServiceCategory } from "../../../services/service-categories.service";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 // CAT-01 — seleção de Categorias de Corrida compatíveis com um Serviço
 // Personalizado. As opções são as ServiceCategory REAIS e ativas do tenant
@@ -17,18 +18,12 @@ const CategoriasCorridaChips: React.FC<Props> = ({ selected, onChange }) => {
   const tenantId = rede.tenantId;
   const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
   const [erro, setErro] = useState(false);
-  const [carregando, setCarregando] = useState(true);
-
-  useEffect(() => {
-    let vivo = true;
-    setCarregando(true);
+  const { loading: carregando } = useCarregamento((ativo) => {
     setErro(false);
-    serviceCategoriesService
+    return serviceCategoriesService
       .list(tenantId, true)
-      .then((cats) => { if (vivo) setCategorias(cats); })
-      .catch(() => { if (vivo) setErro(true); })
-      .finally(() => { if (vivo) setCarregando(false); });
-    return () => { vivo = false; };
+      .then((cats) => { if (ativo()) setCategorias(cats); })
+      .catch(() => { if (ativo()) setErro(true); });
   }, [tenantId]);
 
   const toggle = (id: string) =>

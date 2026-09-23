@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { listarCorridas, Corrida, CorridaStatus, buscarGanhosMotorista, ResumoGanhosMotorista } from "../../../services/corridas.service";
 import { carteirasService, ResumoMotorista, WalletTransaction } from "../../../services/gestao-operacional.service";
 import { SectionCard } from "./shared";
 import { InfoCard } from "./cadastroSections";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 // Seções operacionais do motorista (Histórico/Carteira/Ganhos) — separadas de
 // cadastroSections.tsx porque são dados operacionais (corridas/carteira), não
@@ -27,14 +28,11 @@ const fmtData = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-
 export const HistoricoCorridasSection: React.FC<{ motoristaId: string }> = ({ motoristaId }) => {
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    listarCorridas({ motoristaId, limit: 15 })
+  const { loading } = useCarregamento(() => {
+    return listarCorridas({ motoristaId, limit: 15 })
       .then((res) => { setCorridas(res.data); setTotal(res.meta.total); })
-      .catch(() => { setCorridas([]); setTotal(0); })
-      .finally(() => setLoading(false));
+      .catch(() => { setCorridas([]); setTotal(0); });
   }, [motoristaId]);
 
   return (
@@ -86,20 +84,17 @@ const TX_NEGATIVE: WalletTransaction["type"][] = ["DEBITO", "SAQUE", "ROYALTY"];
 export const CarteiraSection: React.FC<{ motoristaId: string }> = ({ motoristaId }) => {
   const [resumo, setResumo] = useState<ResumoMotorista | null>(null);
   const [transacoes, setTransacoes] = useState<WalletTransaction[]>([]);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
-    carteirasService.resumoMotorista(motoristaId)
+    return carteirasService.resumoMotorista(motoristaId)
       .then(async (r) => {
         setResumo(r);
         const ext = await carteirasService.transacoesCarteira(r.wallet.id, 1, 10).catch(() => null);
         setTransacoes(ext?.data ?? []);
       })
-      .catch(() => setErro(true))
-      .finally(() => setLoading(false));
+      .catch(() => setErro(true));
   }, [motoristaId]);
 
   return (
@@ -147,16 +142,13 @@ const PERIOD_LABEL: Record<ResumoGanhosMotorista["period"], string> = { today: "
 export const GanhosSection: React.FC<{ motoristaId: string }> = ({ motoristaId }) => {
   const [period, setPeriod] = useState<ResumoGanhosMotorista["period"]>("week");
   const [ganhos, setGanhos] = useState<ResumoGanhosMotorista | null>(null);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
-    buscarGanhosMotorista(motoristaId, period)
+    return buscarGanhosMotorista(motoristaId, period)
       .then(setGanhos)
-      .catch(() => setErro(true))
-      .finally(() => setLoading(false));
+      .catch(() => setErro(true));
   }, [motoristaId, period]);
 
   return (

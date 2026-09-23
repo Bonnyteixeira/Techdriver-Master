@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Calculator, ImagePlus, Info, X } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../../components/ui/tooltip';
 import { Switch } from '../../../components/ui/switch';
 import { cn } from '../../../lib/utils';
 import GlobalHelp from '../../../components/help/GlobalHelp';
 import { ServiceType, serviceCategoriesService, CategoryFareSimulation } from '../../../services/service-categories.service';
+import { useCarregamento } from '../../../hooks/useCarregamento';
 
 export type VehicleType =
   | 'CARRO'
@@ -152,7 +153,6 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
   const [simDistancia, setSimDistancia] = useState(10);
   const [simTempo, setSimTempo] = useState(15);
   const [simResult, setSimResult] = useState<CategoryFareSimulation | null>(null);
-  const [simLoading, setSimLoading] = useState(false);
   const [simErro, setSimErro] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -161,32 +161,29 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
   // CAT-04 — o simulador chama o MESMO motor de tarifa da corrida real
   // (PricingRule → categoria → tarifa dinâmica → serviços). Nunca mais um
   // cálculo local que diverge do que o passageiro paga.
-  useEffect(() => {
+  const simulacao = useCarregamento(async (ativo) => {
     if (!pricingReady) { setSimResult(null); return; }
-    let vivo = true;
-    setSimLoading(true);
     setSimErro(null);
-    const t = setTimeout(() => {
-      serviceCategoriesService
-        .simulatePayload(
-          {
-            vehicleType: form.vehicleType,
-            baseFare: form.baseFare,
-            pricePerKm: form.pricePerKm,
-            pricePerMinute: form.pricePerMinute,
-            minimumFare: form.minimumFare,
-          },
-          simDistancia,
-          simTempo,
-        )
-        .then((r) => { if (vivo) setSimResult(r); })
-        .catch((e: unknown) => {
-          if (vivo) setSimErro((e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Não foi possível simular.');
-        })
-        .finally(() => { if (vivo) setSimLoading(false); });
-    }, 400);
-    return () => { vivo = false; clearTimeout(t); };
+    await new Promise((r) => setTimeout(r, 400)); // debounce: só simula quando o usuário para de digitar
+    if (!ativo()) return;
+    try {
+      const r = await serviceCategoriesService.simulatePayload(
+        {
+          vehicleType: form.vehicleType,
+          baseFare: form.baseFare,
+          pricePerKm: form.pricePerKm,
+          pricePerMinute: form.pricePerMinute,
+          minimumFare: form.minimumFare,
+        },
+        simDistancia,
+        simTempo,
+      );
+      if (ativo()) setSimResult(r);
+    } catch (e: unknown) {
+      if (ativo()) setSimErro((e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Não foi possível simular.');
+    }
   }, [pricingReady, simDistancia, simTempo, form.vehicleType, form.baseFare, form.pricePerKm, form.pricePerMinute, form.minimumFare]);
+  const simLoading = pricingReady && simulacao.loading;
 
   const validate = (): boolean => {
     const nextErrors: Record<string, string> = {};

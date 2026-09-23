@@ -38,17 +38,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<MeResponse | null>(DEV_BYPASS ? DEV_MOCK_USER : null);
-  const [isLoading, setIsLoading] = useState(!DEV_BYPASS);
+  // Só há sessão a restaurar se existir token salvo — sem token o app já nasce
+  // "carregado" (antes: nascia carregando e um effect desligava no mesmo tick).
+  const [isLoading, setIsLoading] = useState(() => !DEV_BYPASS && !!localStorage.getItem(TOKEN_KEY));
 
   // On mount, try to restore session from localStorage (skipped in dev bypass mode)
   useEffect(() => {
     if (DEV_BYPASS) return;
 
     const token = localStorage.getItem(TOKEN_KEY);
-    if (!token) {
-      setIsLoading(false);
-      return;
-    }
+    if (!token) return;
     me()
       .then(setUser)
       .catch(() => {

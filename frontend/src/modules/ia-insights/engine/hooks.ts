@@ -15,6 +15,7 @@ import {
   PassageirosStats, Serie,
 } from "./types";
 import { Analise, analisarComercial, analisarFinanceiro, analisarJuridico, analisarMotoristas, analisarOperacional, analisarPassageiros } from "./rules";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 type TenantRef = { id: string; name: string };
 
@@ -103,13 +104,11 @@ export function useOperacionalInsights(tenantId: string | undefined) {
     tempoMedioAceiteMin: null as number | null,
   });
   const [categoriasFrota, setCategoriasFrota] = useState<Serie[]>([]);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
-    Promise.all([
+    return Promise.all([
       estatisticasCorridas(tenantId),
       listarVeiculos({ tenantId, limit: 300 }),
     ]).then(([stats, veicRes]) => {
@@ -119,7 +118,7 @@ export function useOperacionalInsights(tenantId: string | undefined) {
         corridasPorDia: stats.corridasPorDia ?? [], tempoMedioAceiteMin: stats.tempoMedioAceiteMin ?? null,
       });
       setCategoriasFrota(contarPor(veicRes.data, (v) => v.categoria));
-    }).catch(() => setErro(true)).finally(() => setLoading(false));
+    }).catch(() => setErro(true));
   }, [tenantId]);
 
   const stats: OperacionalStats = useMemo(() => {
@@ -159,11 +158,9 @@ export function useFinanceiroInsights(tenantId: string | undefined, _isMaster: b
     receitaMes: 0, despesaMes: 0, receitaMesAnterior: 0, despesaMesAnterior: 0,
     lucroOperacional: 0, lucroOperacionalAnterior: 0, margemLiquida: 0, margemLiquidaAnterior: 0, fluxoCaixa: 0,
   });
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
     const agora = new Date();
     const ant = new Date(agora.getFullYear(), agora.getMonth() - 1, 1);
@@ -171,7 +168,7 @@ export function useFinanceiroInsights(tenantId: string | undefined, _isMaster: b
     // virar "receita zero" silenciosamente (o mês pode até ter dado zero de
     // verdade, mas isso o backend já devolve como 200 com valores 0 — um catch
     // aqui só acontece em erro real, e precisa ficar visível como erro).
-    Promise.all([
+    return Promise.all([
       controladoriaMotorService.dre(agora.getFullYear(), agora.getMonth() + 1, "competencia", tenantId),
       controladoriaMotorService.dre(ant.getFullYear(), ant.getMonth() + 1, "competencia", tenantId),
       controladoriaMotorService.fluxoCaixa(agora.getFullYear(), agora.getMonth() + 1, tenantId),
@@ -187,7 +184,7 @@ export function useFinanceiroInsights(tenantId: string | undefined, _isMaster: b
         margemLiquidaAnterior: dreAnt?.margemLiquida ?? 0,
         fluxoCaixa: fluxo ? fluxo.entradas - fluxo.saidas : (dre?.resultadoOperacional ?? 0),
       });
-    }).catch(() => setErro(true)).finally(() => setLoading(false));
+    }).catch(() => setErro(true));
   }, [tenantId]);
 
   const analise: Analise = useMemo(() => (habilitado ? analisarFinanceiro(stats) : ANALISE_VAZIA), [stats, habilitado]);
@@ -201,13 +198,11 @@ export function useComercialInsights(tenantId: string | undefined, isMaster: boo
   const habilitado = useDominioHabilitado("financeiro");
   const { receitas: receitasAuto, loading: loadingAuto, erro: erroAuto } = useReceitasAutomaticas(tenantId, isMaster, tenants);
   const [cidadesInativas, setCidadesInativas] = useState<City[]>([]);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
-    listarCidades({ tenantId, status: "INATIVA" }).then(setCidadesInativas).catch(() => setErro(true)).finally(() => setLoading(false));
+    return listarCidades({ tenantId, status: "INATIVA" }).then(setCidadesInativas).catch(() => setErro(true));
   }, [tenantId]);
 
   const stats: ComercialStats = useMemo(() => {
@@ -250,13 +245,11 @@ export function useMotoristasInsights(tenantId: string | undefined) {
   const [stats, setStats] = useState<MotoristasStats>({
     total: 0, ativos: 0, inativos: 0, documentacaoVencendo: [], melhoresAvaliacoes: [], maiorCancelamento: [],
   });
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
-    Promise.all([
+    return Promise.all([
       estatisticasMotoristas(tenantId),
       motoristasRanking(tenantId),
     ]).then(([motStats, ranking]) => {
@@ -266,7 +259,7 @@ export function useMotoristasInsights(tenantId: string | undefined) {
         melhoresAvaliacoes: motStats.melhoresAvaliacoes ?? [],
         maiorCancelamento: ranking,
       });
-    }).catch(() => setErro(true)).finally(() => setLoading(false));
+    }).catch(() => setErro(true));
   }, [tenantId]);
 
   const analise: Analise = useMemo(() => (habilitado ? analisarMotoristas(stats) : ANALISE_VAZIA), [stats, habilitado]);
@@ -289,13 +282,11 @@ export function usePassageirosInsights(tenantId: string | undefined) {
     total: 0, ativos: 0, inativos: 0, novos: 0, recorrentes: 0, taxaRetencao: 0,
     concentracaoPorCidade: [], horariosPreferenciais: [],
   });
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
-    Promise.all([
+    return Promise.all([
       estatisticasPassageiros(tenantId),
       estatisticasCorridas(tenantId),
     ]).then(([paxStats, corrStats]) => {
@@ -308,7 +299,7 @@ export function usePassageirosInsights(tenantId: string | undefined) {
         // backend, então reordena por volume antes de cortar o top 6.
         horariosPreferenciais: [...(corrStats.demandaPorHora ?? [])].sort((a, b) => b.value - a.value).slice(0, 6),
       });
-    }).catch(() => setErro(true)).finally(() => setLoading(false));
+    }).catch(() => setErro(true));
   }, [tenantId]);
 
   const analise: Analise = useMemo(() => (habilitado ? analisarPassageiros(stats) : ANALISE_VAZIA), [stats, habilitado]);
@@ -323,17 +314,15 @@ export function useJuridicoInsights(tenantId: string | undefined, isMaster: bool
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [licencas, setLicencas] = useState<Licenca[]>([]);
   const [autorizacoes, setAutorizacoes] = useState<Autorizacao[]>([]);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
-    Promise.all([
+    return Promise.all([
       contratosService.list(tenantId),
       licencasService.list(tenantId),
       autorizacoesService.list(tenantId),
-    ]).then(([c, l, a]) => { setContratos(c); setLicencas(l); setAutorizacoes(a); }).catch(() => setErro(true)).finally(() => setLoading(false));
+    ]).then(([c, l, a]) => { setContratos(c); setLicencas(l); setAutorizacoes(a); }).catch(() => setErro(true));
   }, [tenantId]);
 
   const stats: JuridicoStats = useMemo(() => {

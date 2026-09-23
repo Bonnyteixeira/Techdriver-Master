@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ShieldAlert, Plus, Edit3, History, ToggleLeft, ToggleRight, X } from "lucide-react";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useGlobalHelp } from "../../../../contexts/GlobalHelpContext";
@@ -8,6 +8,7 @@ import { Input } from "../../../../components/ui/input";
 import { useToast } from "../../../../components/ui/toast";
 import { fmtDateTime } from "../../../../lib/utils";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type UserRole = "MASTER_ADMIN" | "SUPER_ADMIN" | string;
 const PODE_GERENCIAR: UserRole[] = ["MASTER_ADMIN", "SUPER_ADMIN"];
@@ -24,7 +25,6 @@ const CentralAjudaGlobal: React.FC = () => {
   const podeGerenciar = PODE_GERENCIAR.includes(user?.role ?? "");
 
   const [itens, setItens] = useState<HelpContent[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [filtroModulo, setFiltroModulo] = useState("");
   const [filtroSubpagina, setFiltroSubpagina] = useState("");
@@ -40,18 +40,12 @@ const CentralAjudaGlobal: React.FC = () => {
   const [historico, setHistorico] = useState<HelpContentVersion[]>([]);
   const [carregandoHistorico, setCarregandoHistorico] = useState(false);
 
-  const carregar = () => {
-    setLoading(true);
-    helpContentService
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    if (!podeGerenciar) return;
+    return helpContentService
       .list()
       .then(setItens)
-      .catch(() => setItens([]))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    if (podeGerenciar) carregar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      .catch(() => setItens([]));
   }, [podeGerenciar]);
 
   const modulos = useMemo(() => Array.from(new Set(itens.map((i) => i.modulo))).sort(), [itens]);

@@ -18,12 +18,14 @@ export const ColumnChart: React.FC<{
   formatValue?: (v: number) => string;
   emptyLabel?: string;
 }> = ({ data, color, altura = 220, formatValue = (v) => v.toLocaleString("pt-BR"), emptyLabel = "Sem dados para o período selecionado." }) => {
-  const [montado, setMontado] = useState(false);
+  // Animação de entrada refeita a cada `data` novo: `montado` é derivado de qual
+  // `data` já passou pelo double-rAF (sem setState síncrono no effect).
+  const [dataAnimada, setDataAnimada] = useState<BarDatum[] | null>(null);
+  const montado = dataAnimada === data;
   const [hover, setHover] = useState<string | null>(null);
 
   useEffect(() => {
-    setMontado(false);
-    const id = requestAnimationFrame(() => requestAnimationFrame(() => setMontado(true)));
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => setDataAnimada(data)));
     return () => cancelAnimationFrame(id);
   }, [data]);
 

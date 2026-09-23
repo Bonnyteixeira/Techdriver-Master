@@ -8,6 +8,7 @@ import {
 } from "../../../../services/urban-intelligence.service";
 import { CiuPageHeader, CiuTopNav, EmptyState, SectionCard } from "../../components/shared";
 import { TableCard } from "../../../../components/ui/panel";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const TIPO_LABEL: Record<UrbanEventTipo, string> = {
   SHOW: "Show", FEIRA: "Feira", CONGRESSO: "Congresso", EXPOSICAO: "Exposição", ESPORTIVO: "Esportivo", FESTA_REGIONAL: "Festa Regional",
@@ -50,18 +51,15 @@ const EventosUrbanos: React.FC = () => {
 
   const [eventos, setEventos] = useState<UrbanEvent[]>([]);
   const [cidades, setCidades] = useState<City[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState<UrbanEvent | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState<FormState>(FORM_VAZIO);
 
-  const carregar = () => {
-    setLoading(true);
-    urbanIntelligenceService.listUrbanEvents(tenantId).then(setEventos).catch(() => setEventos([])).finally(() => setLoading(false));
-  };
+  const { loading, recarregar: carregar } = useCarregamento(() => {
+    return urbanIntelligenceService.listUrbanEvents(tenantId).then(setEventos).catch(() => setEventos([]));
+  }, [tenantId]);
 
-  useEffect(() => { carregar(); }, [tenantId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { listarCidades({ tenantId }).then(setCidades).catch(() => setCidades([])); }, [tenantId]);
 
   const abrirNovo = () => { setEditando(null); setForm(FORM_VAZIO); setModalAberto(true); };
