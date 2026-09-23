@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useContext, useMemo, useState } from "react";
 import { FranquiaPortal, portalContabilService } from "../../services/portal-contabil.service";
+import { useCarregamento } from "../../hooks/useCarregamento";
 
 // GATE 7.2 · §7/§22/§83 — o contexto do Portal Contábil.
 // A franquia selecionada e o período são conveniência de NAVEGAÇÃO. A seleção
@@ -25,7 +26,6 @@ const KEY_PER = "portal-contabil.periodo";
 
 export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [franquias, setFranquias] = useState<FranquiaPortal[]>([]);
-  const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [selId, setSelId] = useState<string | null>(() => {
     try { return sessionStorage.getItem(KEY_SEL); } catch { return null; }
@@ -39,18 +39,16 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return [d.getFullYear(), d.getMonth() === 0 ? 12 : d.getMonth()];
   });
 
-  const carregar = () => {
-    setCarregando(true); setErro(null);
-    portalContabilService.minhasFranquias()
+  const { loading: carregando, recarregar: carregar } = useCarregamento(() => {
+    setErro(null);
+    return portalContabilService.minhasFranquias()
       .then((fs) => {
         setFranquias(fs);
         // se a seleção salva não está mais autorizada, limpa
         setSelId((cur) => (cur && fs.some((f) => f.tenantId === cur) ? cur : fs[0]?.tenantId ?? null));
       })
-      .catch((e) => setErro(e?.response?.data?.message ?? "Falha ao carregar suas franquias."))
-      .finally(() => setCarregando(false));
-  };
-  useEffect(carregar, []);
+      .catch((e) => setErro(e?.response?.data?.message ?? "Falha ao carregar suas franquias."));
+  }, []);
 
   const selecionarFranquia = (tenantId: string | null) => {
     setSelId(tenantId);

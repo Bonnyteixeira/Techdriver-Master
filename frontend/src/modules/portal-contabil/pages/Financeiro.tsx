@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { usePortal } from "../PortalContext";
 import { portalContabilService, DrePortal } from "../../../services/portal-contabil.service";
 import { brl, Card, ErrorBox, Loading, PageTitle, SemFranquia } from "../ui";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 type Aba = "dre" | "fluxo" | "indicadores" | "conciliacao";
 
@@ -12,21 +13,19 @@ const Financeiro: React.FC = () => {
   const [fluxo, setFluxo] = useState<Record<string, number> | null>(null);
   const [indic, setIndic] = useState<Record<string, unknown> | null>(null);
   const [reco, setReco] = useState<{ ok: boolean; diferenca: number; oficial: number; portal: number } | null>(null);
-  const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!atual) return;
-    setLoading(true); setErro(null);
-    Promise.all([
+    setErro(null);
+    return Promise.all([
       portalContabilService.dre(atual.tenantId, ano, mes),
       portalContabilService.fluxoCaixa(atual.tenantId, ano, mes).catch(() => null),
       portalContabilService.indicadores(atual.tenantId, ano, mes).catch(() => null),
       portalContabilService.reconciliacao(atual.tenantId, ano, mes).catch(() => null),
     ])
       .then(([d, f, i, r]) => { setDre(d); setFluxo(f); setIndic(i); setReco(r); })
-      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão ou falha ao carregar."))
-      .finally(() => setLoading(false));
+      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão ou falha ao carregar."));
   }, [atual, ano, mes]);
 
   if (ctxLoad) return <Loading />;

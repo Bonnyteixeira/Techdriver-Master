@@ -67,7 +67,6 @@ const DashboardCorporativo: React.FC = () => {
 
   const [corridasGranularidade, setCorridasGranularidade] = useState<GranularidadeCorridas>("DIA");
   const [corridasGranDados, setCorridasGranDados] = useState<BarDatum[]>([]);
-  const [loadingCorridasGran, setLoadingCorridasGran] = useState(true);
 
   const [receitaGranularidade, setReceitaGranularidade] = useState<GranularidadeReceita | "FRANQUIA">("DIARIA");
   const [receitaGranDados, setReceitaGranDados] = useState<BarDatum[]>([]);
@@ -142,9 +141,8 @@ const DashboardCorporativo: React.FC = () => {
     return getEvolucaoRede(rede.tenantId, evolucaoPeriodo).then(setEvolucao).catch(() => setEvolucao(null));
   }, [rede.tenantId, rede.isMaster, evolucaoPeriodo]);
 
-  useEffect(() => {
-    setLoadingCorridasGran(true);
-    getCorridasPorGranularidade(rede.tenantId, corridasGranularidade).then(setCorridasGranDados).finally(() => setLoadingCorridasGran(false));
+  const { loading: loadingCorridasGran } = useCarregamento(() => {
+    return getCorridasPorGranularidade(rede.tenantId, corridasGranularidade).then(setCorridasGranDados);
   }, [rede.tenantId, corridasGranularidade]);
 
   useEffect(() => {

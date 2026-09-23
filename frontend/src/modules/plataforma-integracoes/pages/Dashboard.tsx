@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plug, CreditCard, Cable, ServerCog, MessageCircle, MapPinned, Brain, Clock3 } from "lucide-react";
 import { settingsService } from "../../../services/settings.service";
 import { fmtDateTime } from "../../../lib/utils";
@@ -13,6 +13,7 @@ import {
 // verdade. Corrigido pra usar o mesmo serviço real que a tela de Gateways.
 import { gatewaysService, Gateway } from "../../../services/payment-providers.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard, StatTile, StatusBadge, StatusGeral } from "../components/shared";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PlataformaDashboard: React.FC = () => {
   const [mapsKey, setMapsKey] = useState<string | null>(null);
@@ -21,16 +22,14 @@ const PlataformaDashboard: React.FC = () => {
   const [gateways, setGateways] = useState<Gateway[]>([]);
   const [ias, setIas] = useState<IntegracaoIA[]>([]);
   const [app, setApp] = useState<AplicativoMobileConfig | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     settingsService.getAll()
       .then((s) => { setMapsKey(s.GOOGLE_MAPS_API_KEY || null); setServidorOk(true); })
       .catch(() => setServidorOk(false));
-    Promise.all([
+    return Promise.all([
       whatsappService.get(), gatewaysService.list(), integracoesIaService.list(), aplicativoMobileService.get(),
-    ]).then(([wa, gw, ia, ap]) => { setWhatsapp(wa); setGateways(gw); setIas(ia); setApp(ap); }).finally(() => setLoading(false));
+    ]).then(([wa, gw, ia, ap]) => { setWhatsapp(wa); setGateways(gw); setIas(ia); setApp(ap); });
   }, []);
 
   const gatewaysAtivos = gateways.filter((g) => g.status === "ATIVO").length;

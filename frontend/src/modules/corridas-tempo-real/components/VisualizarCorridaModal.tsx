@@ -8,6 +8,7 @@ import { connectSocket, getSocket } from "../../../services/socket";
 import { CorridaStatusBadge } from "./shared";
 import CorridaTrajetoMap from "./CorridaTrajetoMap";
 import GlobalHelp from "../../../components/help/GlobalHelp";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 // Estados 01–09 do ciclo operacional, na ordem em que devem aparecer na
 // linha do tempo — mesmos 8 nomes emitidos por RideEventsService no backend.
@@ -66,14 +67,13 @@ const VisualizarCorridaModal: React.FC<VisualizarCorridaModalProps> = ({ corrida
   const [motorista, setMotorista] = useState<Motorista | null>(null);
   const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
-  const [loading, setLoading] = useState(false);
   const [eventos, setEventos] = useState<RideEvent[]>([]);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!corridaId) { setCorrida(null); setMotorista(null); setVeiculo(null); setEventos([]); return; }
-    setLoading(true);
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
-    buscarCorrida(corridaId)
+    listarEventosCorrida(corridaId).then(setEventos).catch(() => setEventos([]));
+    return buscarCorrida(corridaId)
       .then((c) => {
         setCorrida(c);
         return Promise.all([
@@ -81,9 +81,7 @@ const VisualizarCorridaModal: React.FC<VisualizarCorridaModalProps> = ({ corrida
           c.veiculoId ? buscarVeiculo(c.veiculoId).catch(() => null) : null,
         ]);
       })
-      .then(([m, v]) => { setMotorista(m); setVeiculo(v); })
-      .finally(() => setLoading(false));
-    listarEventosCorrida(corridaId).then(setEventos).catch(() => setEventos([]));
+      .then(([m, v]) => { setMotorista(m); setVeiculo(v); });
   }, [corridaId]);
 
   // Linha do tempo ao vivo: entra na sala ride:<id> (mesma sala que o app do

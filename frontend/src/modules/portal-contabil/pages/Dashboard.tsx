@@ -1,29 +1,28 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Banknote, Landmark, TrendingDown, TrendingUp } from "lucide-react";
 import { usePortal } from "../PortalContext";
 import { portalContabilService, DrePortal } from "../../../services/portal-contabil.service";
 import { brl, Card, ErrorBox, Loading, PageTitle, SemFranquia, Badge, StatTile } from "../ui";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const Dashboard: React.FC = () => {
   const { atual, ano, mes, carregando: ctxLoad, erro: ctxErro, franquias } = usePortal();
   const [dre, setDre] = useState<DrePortal | null>(null);
   const [reco, setReco] = useState<{ ok: boolean; diferenca: number } | null>(null);
   const [periodos, setPeriodos] = useState<Array<{ ano: number; mes: number; status: string }>>([]);
-  const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!atual) return;
-    setLoading(true); setErro(null);
-    Promise.all([
+    setErro(null);
+    return Promise.all([
       portalContabilService.dre(atual.tenantId, ano, mes),
       portalContabilService.reconciliacao(atual.tenantId, ano, mes).catch(() => null),
       portalContabilService.periodos(atual.tenantId).catch(() => []),
     ])
       .then(([d, r, p]) => { setDre(d); setReco(r); setPeriodos(p); })
-      .catch((e) => setErro(e?.response?.data?.message ?? "Falha ao carregar o painel."))
-      .finally(() => setLoading(false));
+      .catch((e) => setErro(e?.response?.data?.message ?? "Falha ao carregar o painel."));
   }, [atual, ano, mes]);
 
   if (ctxLoad) return <Loading />;

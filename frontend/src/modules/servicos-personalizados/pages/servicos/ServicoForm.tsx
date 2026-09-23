@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Save, XCircle } from "lucide-react";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
@@ -11,6 +11,7 @@ import {
   servicosPersonalizadosService, categoriasServicoService, servicoVazio,
   Servico, CategoriaServico, DisponibilidadeAlvo, CORES_SERVICO, ICONES_SERVICO,
 } from "../../../../services/servicos-personalizados-mock.service";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type FormState = Omit<Servico, "id" | "criadoEm" | "atualizadoEm"> & { id?: string };
 
@@ -33,19 +34,17 @@ const ServicoFormPage: React.FC = () => {
 
   const [form, setForm] = useState<FormState | null>(null);
   const [categorias, setCategorias] = useState<CategoriaServico[]>([]);
-  const [loading, setLoading] = useState(true);
   const [salvando, setSalvando] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     const tid = rede.tenantId ?? rede.tenants[0]?.id ?? "";
-    Promise.all([
+    return Promise.all([
       categoriasServicoService.list(rede.tenantId),
       isEdit ? servicosPersonalizadosService.get(id!) : Promise.resolve(null),
     ]).then(([cats, svc]) => {
       setCategorias(cats);
       setForm(svc ? { ...svc } : { ...servicoVazio(tid) });
-    }).finally(() => setLoading(false));
+    });
   }, [id, isEdit, rede.tenantId]);
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));

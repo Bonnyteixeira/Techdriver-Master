@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, TrendingUp, CheckCircle2, Clock3 } from "lucide-react";
 import { getRoyaltyConfig, getFinancialSummary, FranchiseeRoyalty } from "../../../../services/franchisees.service";
 import { listarTransacoesRede } from "../../../../services/wallets.service";
@@ -6,6 +6,7 @@ import { fmtBRL } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FinanceiroPageHeader, FinanceiroTopNav, StatTile, RepasseStatusBadge, exportarCsv, exportarExcel, exportarPdf } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface LinhaRoyalty {
   tenantId: string;
@@ -21,10 +22,8 @@ const ROYALTY_TYPE_LABEL: Record<string, string> = { PERCENTUAL: "Percentual", F
 const Royalties: React.FC = () => {
   const rede = useRedeVisao();
   const [linhas, setLinhas] = useState<LinhaRoyalty[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     const tenantsEscopo = rede.tenantId
       ? [{ id: rede.tenantId, name: rede.franquiaSelecionadaNome ?? "Franquia" }]
       : rede.isMaster
@@ -33,7 +32,7 @@ const Royalties: React.FC = () => {
 
     const inicioMes = new Date(); inicioMes.setDate(1); inicioMes.setHours(0, 0, 0, 0);
 
-    Promise.all(
+    return Promise.all(
       tenantsEscopo.filter((t) => t.id).map(async (t) => {
         const [config, resumo, transacoesRoyalty] = await Promise.all([
           getRoyaltyConfig(t.id),
@@ -50,7 +49,7 @@ const Royalties: React.FC = () => {
           status: pagoNoMes ? "PAGO" : "PENDENTE",
         } as LinhaRoyalty;
       })
-    ).then(setLinhas).finally(() => setLoading(false));
+    ).then(setLinhas);
   }, [rede.tenantId, rede.isMaster, rede.tenants, rede.franquiaSelecionadaNome]);
 
   const previsto = useMemo(() => linhas.reduce((s, l) => s + l.royaltyValor, 0), [linhas]);

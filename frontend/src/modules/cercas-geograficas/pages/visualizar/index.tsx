@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Edit3, Hexagon } from "lucide-react";
 import { cercasGeograficasService, CercaGeografica } from "../../../../services/cercas-geograficas.service";
@@ -8,6 +8,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import CercaMapEditor from "../../components/CercaMapEditor";
 import { FullscreenMapContainer } from "../../../../components/FullscreenMapContainer";
 import { PanelCard } from "../../../../components/ui/panel";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const InfoCard = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="relative overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950 p-3.5">
@@ -31,14 +32,12 @@ const VisualizarCerca: React.FC = () => {
   const [cerca, setCerca] = useState<CercaGeografica | null>(null);
   const [categorias, setCategorias] = useState<ServiceCategory[]>([]);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!id) return;
-    setLoading(true);
-    cercasGeograficasService.get(id).then(setCerca).finally(() => setLoading(false));
     serviceCategoriesService.list(user?.tenantId ?? undefined, true).then(setCategorias).catch(() => setCategorias([]));
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
+    return cercasGeograficasService.get(id).then(setCerca);
   }, [id, user?.tenantId]);
 
   if (loading) return <div className="p-6 text-white">Carregando cerca...</div>;

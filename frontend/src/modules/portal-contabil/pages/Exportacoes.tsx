@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Download } from "lucide-react";
 import { usePortal } from "../PortalContext";
 import { portalContabilService, ExportacaoPortal } from "../../../services/portal-contabil.service";
 import { Badge, Card, Empty, ErrorBox, Loading, PageTitle, SemFranquia, baixarDataUrl } from "../ui";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const MODULOS = [
   { id: "dre", label: "DRE (linhas)" },
@@ -13,21 +14,18 @@ const MODULOS = [
 const Exportacoes: React.FC = () => {
   const { atual, franquias, ano, mes, carregando: ctxLoad, pode } = usePortal();
   const [lista, setLista] = useState<ExportacaoPortal[]>([]);
-  const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [modulo, setModulo] = useState("dre");
   const [formato, setFormato] = useState("CSV");
   const [criando, setCriando] = useState(false);
 
-  const carregar = () => {
+  const { loading, recarregar: carregar } = useCarregamento(() => {
     if (!atual) return;
-    setLoading(true); setErro(null);
-    portalContabilService.exportacoes(atual.tenantId)
+    setErro(null);
+    return portalContabilService.exportacoes(atual.tenantId)
       .then(setLista)
-      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão para exportações nesta franquia."))
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, [atual]);
+      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão para exportações nesta franquia."));
+  }, [atual]);
 
   const criar = async () => {
     if (!atual) return;

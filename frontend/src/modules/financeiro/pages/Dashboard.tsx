@@ -12,6 +12,7 @@ import { FinanceiroPageHeader, FinanceiroTopNav, SectionCard, StatTile } from ".
 import { BarDatum } from "../components/MiniBarChart";
 import { TimeSeriesPanel, RankBarChart } from "../../dashboard-corporativo/components/TrendChart";
 import CategoriaBreakdown from "../../dashboard-corporativo/components/CategoriaBreakdown";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const CATEGORIA_LABEL: Record<VeiculoCategoria, string> = {
   ECONOMICO: "Econômico", CONFORTO: "Executivo", PREMIUM: "Taxi", SUV: "SUV", VAN: "Van", MOTO: "Moto",
@@ -92,13 +93,11 @@ const FinanceiroDashboard: React.FC = () => {
   const [royaltiesRecebidos, setRoyaltiesRecebidos] = useState(0);
   const [walletStats, setWalletStats] = useState<WalletStats | null>(null);
   const [repassesPendentes, setRepassesPendentes] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>("30 Dias");
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     const tenantId = rede.tenantId;
-    Promise.all([
+    return Promise.all([
       estatisticasCorridas(tenantId),
       listarCorridas({ tenantId, status: "FINALIZADA", limit: 500 }),
       listarVeiculos({ tenantId, limit: 300 }),
@@ -120,7 +119,7 @@ const FinanceiroDashboard: React.FC = () => {
       setWalletStats(wStats);
       setRepassesPendentes(saques.data.filter((tx) => tx.status === "PENDENTE").length);
       setRoyaltiesRecebidos(royalties);
-    }).finally(() => setLoading(false));
+    });
   }, [rede.tenantId, rede.tenants]);
 
   const veiculoPorId = useMemo(() => new Map(veiculos.map((v) => [v.id, v])), [veiculos]);

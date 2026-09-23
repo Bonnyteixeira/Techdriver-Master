@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { controladoriaMotorService } from "../../services/controladoria.service";
 import { LinhaReceitaAutomatica } from "../../services/controladoria-mock.service";
+import { useCarregamento } from "../../hooks/useCarregamento";
 
 /**
  * FASE 2 — as "Receitas/Despesas Automáticas" agora vêm das LINHAS DA DRE
@@ -12,18 +13,16 @@ import { LinhaReceitaAutomatica } from "../../services/controladoria-mock.servic
 export function useReceitasAutomaticas(tenantId: string | undefined, _isMaster: boolean, _tenants: { id: string; name: string }[]) {
   const [receitas, setReceitas] = useState<LinhaReceitaAutomatica[]>([]);
   const [despesas, setDespesas] = useState<LinhaReceitaAutomatica[]>([]);
-  const [loading, setLoading] = useState(true);
   // GATE IA & INSIGHTS (§19) — um erro real de rede/permissão não pode virar
   // "nenhuma receita automática este mês" silenciosamente; `erro` deixa isso
   // visível pra quem consumir (IA & Insights já usa; Controladoria pode passar
   // a usar também, campo é aditivo).
   const [erro, setErro] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(false);
     const agora = new Date();
-    controladoriaMotorService.dre(agora.getFullYear(), agora.getMonth() + 1, "competencia", tenantId)
+    return controladoriaMotorService.dre(agora.getFullYear(), agora.getMonth() + 1, "competencia", tenantId)
       .then((dre) => {
         const iso = new Date(agora.getFullYear(), agora.getMonth(), 1).toISOString();
         const mapear = (l: { conta: string; valor: number; origem?: string }): LinhaReceitaAutomatica => ({
@@ -38,8 +37,7 @@ export function useReceitasAutomaticas(tenantId: string | undefined, _isMaster: 
         setReceitas(dre.linhas.filter((l) => l.grupo === "RECEITA" && Math.abs(l.valor) > 0).map(mapear));
         setDespesas(dre.linhas.filter((l) => (l.grupo === "DESPESA" || l.grupo === "CUSTO") && Math.abs(l.valor) > 0).map(mapear));
       })
-      .catch(() => { setErro(true); })
-      .finally(() => setLoading(false));
+      .catch(() => { setErro(true); });
   }, [tenantId]);
 
   return { receitas, despesas, loading, erro };

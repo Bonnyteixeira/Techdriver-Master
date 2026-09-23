@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Edit3, UserRound } from "lucide-react";
 import { buscarMotorista, Motorista, buscarServicosPersonalizadosMotorista, ServicoPersonalizadoMotorista } from "../../../../services/motoristas.service";
@@ -23,7 +23,6 @@ const VisualizarMotorista: React.FC = () => {
   const [contrato, setContrato] = useState<Contract | null>(null);
   const [plano, setPlano] = useState<BillingPlan | null>(null);
   const [servicos, setServicos] = useState<ServicoPersonalizadoMotorista[]>([]);
-  const [loadingExtras, setLoadingExtras] = useState(true);
 
   const { loading } = useCarregamento(() => {
     if (!id) return;
@@ -34,10 +33,9 @@ const VisualizarMotorista: React.FC = () => {
   // Pendência de homologação (Master Frontend): a tela só mostrava dados
   // pessoais — nada de Veículo/Documentos/Dados Bancários/Modalidade/
   // Contrato, mesmo esses dados já existindo via API desde o autocadastro.
-  useEffect(() => {
+  const { loading: loadingExtras } = useCarregamento(() => {
     if (!id || !motorista) return;
-    setLoadingExtras(true);
-    Promise.all([
+    return Promise.all([
       listarVeiculos({ motoristaId: id, limit: 1 }),
       documentosEnviadosService.list(undefined, motorista.tenantId, id),
       motorista.contractId ? contractsService.get(motorista.contractId).catch(() => null) : Promise.resolve(null),
@@ -54,7 +52,7 @@ const VisualizarMotorista: React.FC = () => {
         const cat = await serviceCategoriesService.get(v.serviceCategoryId).catch(() => null);
         setCategoriaNome(cat?.name ?? null);
       }
-    }).finally(() => setLoadingExtras(false));
+    });
   }, [id, motorista]);
 
   if (loading) return <div className="p-6 text-white">Carregando motorista...</div>;

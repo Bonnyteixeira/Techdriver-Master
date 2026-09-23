@@ -5,6 +5,7 @@ import { fmtBRL, fmtDateTime } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, CanalBadge, STATUS_ATENDIMENTO_LABEL, TableCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias" | "90 Dias";
 const PAGE_SIZE = 15;
@@ -18,7 +19,6 @@ const HistoricoAtendimentos: React.FC = () => {
   const rede = useRedeVisao();
   const [rows, setRows] = useState<Atendimento[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
 
   const [periodo, setPeriodo] = useState<Periodo>("30 Dias");
   const [clienteFiltro, setClienteFiltro] = useState("");
@@ -27,10 +27,9 @@ const HistoricoAtendimentos: React.FC = () => {
 
   useEffect(() => { setPagina(1); }, [periodo, clienteFiltro, telefoneFiltro, rede.tenantId]);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     const dias = JANELA_DIAS[periodo];
-    centralAtendimentoService
+    return centralAtendimentoService
       .listarAtendimentos({
         tenantId: rede.tenantId,
         clienteNome: clienteFiltro.trim() || undefined,
@@ -39,8 +38,7 @@ const HistoricoAtendimentos: React.FC = () => {
         page: pagina,
         limit: PAGE_SIZE,
       })
-      .then((r) => { setRows(r.data); setTotal(r.meta.total); })
-      .finally(() => setLoading(false));
+      .then((r) => { setRows(r.data); setTotal(r.meta.total); });
   }, [rede.tenantId, periodo, clienteFiltro, telefoneFiltro, pagina]);
 
   const totalPaginas = Math.max(1, Math.ceil(total / PAGE_SIZE));

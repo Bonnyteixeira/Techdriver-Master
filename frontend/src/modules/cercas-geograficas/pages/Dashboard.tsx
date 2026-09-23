@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Building2, ChevronRight, Circle, Hexagon, MapPin, MapPinned, Plus, ShieldCheck } from "lucide-react";
 import { cercasGeograficasService, CercaGeografica } from "../../../services/cercas-geograficas.service";
@@ -7,6 +7,7 @@ import { useAuth } from "../../../contexts/AuthContext";
 import CercasResumoMap from "../components/CercasResumoMap";
 import { FullscreenMapContainer } from "../../../components/FullscreenMapContainer";
 import { PanelCard, StatTile } from "../../../components/ui/panel";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const ACCENT = "#3C82FF";
 
@@ -16,13 +17,11 @@ const CercasDashboard: React.FC = () => {
   const tenantId = user?.tenantId ?? undefined;
 
   const [cercas, setCercas] = useState<CercaGeografica[]>([]);
-  const [loading, setLoading] = useState(true);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
 
-  useEffect(() => {
-    setLoading(true);
-    cercasGeograficasService.list(tenantId).then(setCercas).finally(() => setLoading(false));
+  const { loading } = useCarregamento(() => {
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
+    return cercasGeograficasService.list(tenantId).then(setCercas);
   }, [tenantId]);
 
   const stats = useMemo(() => ({

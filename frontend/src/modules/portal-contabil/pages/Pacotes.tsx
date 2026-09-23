@@ -1,26 +1,24 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { usePortal } from "../PortalContext";
 import { portalContabilService, PacotePortal } from "../../../services/portal-contabil.service";
 import { Badge, Card, Empty, ErrorBox, Loading, PageTitle, SemFranquia } from "../ui";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const Pacotes: React.FC = () => {
   const { atual, franquias, ano, mes, carregando: ctxLoad, pode } = usePortal();
   const [lista, setLista] = useState<PacotePortal[]>([]);
   const [detalhe, setDetalhe] = useState<PacotePortal | null>(null);
-  const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [gerando, setGerando] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const carregar = () => {
+  const { loading, recarregar: carregar } = useCarregamento(() => {
     if (!atual) return;
-    setLoading(true); setErro(null);
-    portalContabilService.pacotes(atual.tenantId)
+    setErro(null);
+    return portalContabilService.pacotes(atual.tenantId)
       .then(setLista)
-      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão para pacotes nesta franquia."))
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, [atual]);
+      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão para pacotes nesta franquia."));
+  }, [atual]);
 
   const gerar = async () => {
     if (!atual) return;

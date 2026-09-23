@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { LayoutDashboard, Headset, Send, Route, CheckCircle2, CalendarClock, Users, Clock3 } from "lucide-react";
 import { centralAtendimentoService, DashboardCentral, PeriodoDashboard } from "../../../services/central-atendimento.service";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
@@ -7,6 +7,7 @@ import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard, St
 import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
 import { DonutBreakdown } from "../../../components/ui/donut-breakdown";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const PERIODOS: PeriodoDashboard[] = ["Hoje", "7 Dias", "30 Dias", "90 Dias", "12 Meses"];
 const CANAL_LABEL: Record<string, string> = { TELEFONE: "Telefone", WHATSAPP: "WhatsApp" };
@@ -14,18 +15,15 @@ const CANAL_LABEL: Record<string, string> = { TELEFONE: "Telefone", WHATSAPP: "W
 const CentralAtendimentoDashboard: React.FC = () => {
   const rede = useRedeVisao();
   const [dash, setDash] = useState<DashboardCentral | null>(null);
-  const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<PeriodoDashboard>("30 Dias");
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(null);
-    centralAtendimentoService
+    return centralAtendimentoService
       .dashboard(rede.tenantId, periodo)
       .then(setDash)
-      .catch(() => setErro("Não foi possível carregar os indicadores."))
-      .finally(() => setLoading(false));
+      .catch(() => setErro("Não foi possível carregar os indicadores."));
   }, [rede.tenantId, periodo]);
 
   const ind = dash?.indicadores;

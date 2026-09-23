@@ -1,25 +1,24 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Download } from "lucide-react";
 import { usePortal } from "../PortalContext";
 import { portalContabilService } from "../../../services/portal-contabil.service";
 import { Badge, Card, ErrorBox, Loading, PageTitle, Empty, SemFranquia, baixarDataUrl } from "../ui";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 type Doc = { id: string; nome: string; categoria: string; tipoArquivo: string; tamanhoBytes: number; status: string; criadoEm: string };
 
 const Documentos: React.FC = () => {
   const { atual, franquias, carregando: ctxLoad, pode } = usePortal();
   const [docs, setDocs] = useState<Doc[]>([]);
-  const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [baixando, setBaixando] = useState<string | null>(null);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!atual) return;
-    setLoading(true); setErro(null);
-    portalContabilService.documentos(atual.tenantId)
+    setErro(null);
+    return portalContabilService.documentos(atual.tenantId)
       .then(setDocs)
-      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão de visualização de documentos nesta franquia."))
-      .finally(() => setLoading(false));
+      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão de visualização de documentos nesta franquia."));
   }, [atual]);
 
   const baixar = async (d: Doc) => {

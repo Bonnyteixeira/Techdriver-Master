@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { usePortal } from "../PortalContext";
 import { portalContabilService } from "../../../services/portal-contabil.service";
 import { Card, Empty, ErrorBox, Loading, PageTitle, SemFranquia } from "../ui";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const ACAO_LABEL: Record<string, string> = {
   CONTAB_PORTAL_INVITE_ACCEPT: "Convite aceito",
@@ -19,16 +20,14 @@ type Log = { id: string; action: string; resource_id: string; created_at: string
 const Auditoria: React.FC = () => {
   const { atual, franquias, carregando: ctxLoad } = usePortal();
   const [logs, setLogs] = useState<Log[]>([]);
-  const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  useEffect(() => {
+  const { loading } = useCarregamento(() => {
     if (!atual) return;
-    setLoading(true); setErro(null);
-    portalContabilService.auditoria(atual.tenantId)
+    setErro(null);
+    return portalContabilService.auditoria(atual.tenantId)
       .then(setLogs)
-      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão para auditoria nesta franquia."))
-      .finally(() => setLoading(false));
+      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão para auditoria nesta franquia."));
   }, [atual]);
 
   if (ctxLoad) return <Loading />;

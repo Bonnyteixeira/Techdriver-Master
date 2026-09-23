@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2, SlidersHorizontal } from "lucide-react";
 import { Switch } from "../../../../components/ui/switch";
 import { configuracoesAtendimentoService, ConfiguracaoAtendimento } from "../../../../services/central-atendimento.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard } from "../../components/shared";
+import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const CheckRow: React.FC<{ label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }> = ({ label, hint, checked, onChange }) => (
   <label className="flex items-start justify-between gap-3 rounded-lg border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-300">
@@ -26,18 +27,15 @@ const CAMPOS: (keyof ConfiguracaoAtendimento)[] = [
 const ConfiguracoesAtendimentoPage: React.FC = () => {
   const rede = useRedeVisao();
   const [config, setConfig] = useState<ConfiguracaoAtendimento | null>(null);
-  const [loading, setLoading] = useState(true);
   const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
 
-  useEffect(() => {
-    setLoading(true);
+  const { loading } = useCarregamento(() => {
     setErro(null);
-    configuracoesAtendimentoService.get(rede.tenantId)
+    return configuracoesAtendimentoService.get(rede.tenantId)
       .then(setConfig)
-      .catch((err) => setErro((err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Não foi possível carregar as configurações."))
-      .finally(() => setLoading(false));
+      .catch((err) => setErro((err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Não foi possível carregar as configurações."));
   }, [rede.tenantId]);
 
   const update = <K extends keyof ConfiguracaoAtendimento>(key: K, value: ConfiguracaoAtendimento[K]) => {

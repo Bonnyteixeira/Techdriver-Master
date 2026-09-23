@@ -1,26 +1,24 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { usePortal } from "../PortalContext";
 import { portalContabilService, SolicitacaoPortal } from "../../../services/portal-contabil.service";
 import { Badge, Card, Empty, ErrorBox, Loading, PageTitle, SemFranquia } from "../ui";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 
 const Solicitacoes: React.FC = () => {
   const { atual, franquias, ano, mes, carregando: ctxLoad, pode } = usePortal();
   const [lista, setLista] = useState<SolicitacaoPortal[]>([]);
   const [sel, setSel] = useState<SolicitacaoPortal | null>(null);
-  const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [form, setForm] = useState({ assunto: "", descricao: "", prioridade: "NORMAL" });
   const [enviando, setEnviando] = useState(false);
 
-  const carregar = () => {
+  const { loading, recarregar: carregar } = useCarregamento(() => {
     if (!atual) return;
-    setLoading(true); setErro(null);
-    portalContabilService.solicitacoes(atual.tenantId)
+    setErro(null);
+    return portalContabilService.solicitacoes(atual.tenantId)
       .then(setLista)
-      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão para solicitações nesta franquia."))
-      .finally(() => setLoading(false));
-  };
-  useEffect(carregar, [atual]);
+      .catch((e) => setErro(e?.response?.data?.message ?? "Sem permissão para solicitações nesta franquia."));
+  }, [atual]);
 
   const criar = async (e: React.FormEvent) => {
     e.preventDefault();
