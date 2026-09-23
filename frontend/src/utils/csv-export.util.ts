@@ -74,6 +74,6 @@ export function exportarCsv(nomeArquivo: string, header: string[], rows: (string
   const csv = [header, ...rows]
     .map((row) => row.map((cell) => `"${neutralizarFormula(cell ?? '').replace(/"/g, '""')}"`).join(';'))
     .join('\n');
-  // BOM (﻿) — Excel só reconhece UTF-8 sem isso quando o CSV tem acentos.
-  baixarBlob(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8;' }), `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`);
+  // BOM (U+FEFF) — Excel só reconhece UTF-8 sem isso quando o CSV tem acentos.
+  baixarBlob(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' }), `${nomeArquivo}-${new Date().toISOString().slice(0, 10)}.csv`);
 }

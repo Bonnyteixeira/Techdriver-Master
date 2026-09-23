@@ -149,7 +149,7 @@ function parseCsvLinha(linha: string): string[] {
 }
 
 export function importarCsv(texto: string): string[][] {
-  const linhas = texto.replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim().length > 0);
+  const linhas = texto.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim().length > 0);
   return linhas.slice(1).map(parseCsvLinha);
 }
 
