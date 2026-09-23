@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Patch, Body, Query, UseGuards, Param, ParseUUIDPipe, Ip } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { WalletsService, RequestingUser } from './wallets.service';
 import { UpdatePixKeyDto } from './dto/update-pix-key.dto';
 import { AdjustBalanceDto } from './dto/adjust-balance.dto';
@@ -128,9 +129,13 @@ export class WalletsController {
   // frontend usava esta rota (grep confirmou).
 
   // ─── Gestão Operacional — submódulo Carteiras ──────────────────────────
+  // Ajustes administrativos de saldo (ajustar/bloquear/liberar) movem dinheiro
+  // de carteira real e só tinham o limite global de 300 req/min — mesmo
+  // padrão/valor de saque do motorista e recarga Pix (10/min por usuário).
 
   @Post('ajustar-saldo')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.TENANT_ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Ajuste manual de saldo (crédito ou débito administrativo, com motivo)' })
   async ajustarSaldo(@Body() dto: AdjustBalanceDto, @CurrentUser() requester: RequestingUser, @Ip() ip?: string) {
     const data = await this.walletsService.ajustarSaldo(dto, requester, ip);
@@ -139,6 +144,7 @@ export class WalletsController {
 
   @Post('bloquear-saldo')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.TENANT_ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Bloquear parte do saldo disponível (ex.: investigação, pendência documental)' })
   async bloquearSaldo(@Body() dto: BlockBalanceDto, @CurrentUser() requester: RequestingUser) {
     const data = await this.walletsService.bloquearSaldo(dto, requester);
@@ -147,6 +153,7 @@ export class WalletsController {
 
   @Post('liberar-saldo')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.TENANT_ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Liberar saldo bloqueado de volta pro disponível' })
   async liberarSaldo(@Body() dto: ReleaseBalanceDto, @CurrentUser() requester: RequestingUser) {
     const data = await this.walletsService.liberarSaldo(dto, requester);

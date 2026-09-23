@@ -10,6 +10,8 @@ import { LocalAuthGuard } from '../../auth/guards/local.guard';
 import { JwtRefreshGuard } from '../../auth/guards/jwt-refresh.guard';
 import { MfaController } from '../../auth/mfa.controller';
 import { MfaService } from '../../auth/mfa.service';
+import { WalletsController } from '../../wallets/wallets.controller';
+import { WalletsService } from '../../wallets/wallets.service';
 
 // Prova de que o rate-limit por rota DISPARA de verdade — não só que o
 // decorator foi escrito. Sobe uma aplicação Nest real (HTTP de verdade, porta
@@ -118,6 +120,45 @@ describe('Rate-limit das rotas sensíveis (HTTP real, ThrottlerModule + PerUserT
     it('o balde é por usuário: outro usuário continua livre depois que o primeiro estourou', async () => {
       const status = await rajada(url, 'POST', '/auth/mfa/setup', 'user-mfa-b', 1);
       expect(status).toEqual([201]);
+    });
+  });
+
+  // Ajustes administrativos de carteira (Gestão Operacional > Carteiras). O
+  // RolesGuard é o REAL (req.user = MASTER_ADMIN via jwtFake).
+  describe.each([
+    ['ajustar-saldo', 'ajustarSaldo', { walletId: 'w-1', amount: 10, motivo: 'teste', mfaCode: '123456' }],
+    ['bloquear-saldo', 'bloquearSaldo', { walletId: 'w-1', amount: 10, motivo: 'teste' }],
+    ['liberar-saldo', 'liberarSaldo', { walletId: 'w-1', amount: 10, motivo: 'teste' }],
+  ] as const)('POST /wallets/%s', (rota, metodo, body) => {
+    let app: INestApplication;
+    let url: string;
+    const walletsService = {
+      ajustarSaldo: jest.fn().mockResolvedValue({}),
+      bloquearSaldo: jest.fn().mockResolvedValue({}),
+      liberarSaldo: jest.fn().mockResolvedValue({}),
+      resumoMatriz: jest.fn().mockResolvedValue({}),
+    };
+
+    beforeAll(async () => {
+      ({ app, url } = await subirApp([WalletsController], [{ provide: WalletsService, useValue: walletsService }]));
+    });
+    afterAll(async () => { await app.close(); });
+
+    it(`aceita ${LIMITE} por minuto e devolve 429 na ${LIMITE + 1}ª`, async () => {
+      const status = await rajada(url, 'POST', `/wallets/${rota}`, `user-${rota}-a`, LIMITE + 1, body);
+      expect(status.slice(0, LIMITE)).toEqual(Array(LIMITE).fill(201));
+      expect(status[LIMITE]).toBe(429);
+      expect(walletsService[metodo]).toHaveBeenCalledTimes(LIMITE); // a 11ª não mexe em saldo
+    });
+
+    it('o balde é por usuário: outro usuário continua livre depois que o primeiro estourou', async () => {
+      const status = await rajada(url, 'POST', `/wallets/${rota}`, `user-${rota}-b`, 1, body);
+      expect(status).toEqual([201]);
+    });
+
+    it('controle: leitura sem @Throttle próprio (GET /wallets/matriz/resumo) segue só o global', async () => {
+      const status = await rajada(url, 'GET', '/wallets/matriz/resumo', `user-${rota}-a`, LIMITE + 5);
+      expect(status.every((s) => s === 200)).toBe(true);
     });
   });
 });
