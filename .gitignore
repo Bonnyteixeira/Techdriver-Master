@@ -67,3 +67,12 @@ mobile/android/app/google-services.json
 
 # Credenciais de tenants-semente de load-test (geradas, tenant já removido)
 backend/scripts/audit/**/creds.json
+
+# Artefatos descartáveis de teste manual/auditoria (2026-09-24):
+#  - tok_*.txt: JWTs mintados localmente p/ testes de RBAC/expiração
+#  - ui*.xml:  dumps do `adb shell uiautomator dump` (podem conter o que foi
+#    digitado na tela — já vazou senha de conta de teste num deles).
+#    Ancorado na raiz e em mobile/ para não ignorar um res/layout/ui_*.xml real.
+tok_*.txt
+/ui*.xml
+/mobile/ui*.xml
