@@ -1,6 +1,7 @@
 // Fase 4 — Volume Enterprise. Popula via SQL em lote (rápido, sem competir
 // com o pool de conexões do backend) e mede p50/p95/p99 dos endpoints reais
 // que a tela consome, na escala populada.
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

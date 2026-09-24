@@ -3,6 +3,7 @@
  * GATE 9 — Marketplace · concorrência REAL (N=20) contra API + Postgres.
  *   último item de estoque · última unidade de oferta · nº do pedido · pagar comissão.
  */
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import * as argon2 from 'argon2';
 import AppDataSource from '../../../src/database/typeorm.config';

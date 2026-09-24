@@ -13,6 +13,7 @@
 //   DB_HOST=localhost DB_PORT=5434 DB_USERNAME=techdriver DB_PASSWORD=... DB_NAME=techdriver_db \
 //   REDIS_HOST=localhost REDIS_PORT=6379 \
 //   npx ts-node -r tsconfig-paths/register scripts/audit/gate-central-atendimento/e2e.ts
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import { randomUUID } from 'crypto';
 import { NestFactory } from '@nestjs/core';

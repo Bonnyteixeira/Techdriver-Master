@@ -4,6 +4,7 @@
 // FRANCHISEE por tenant; 1 DRIVER e 1 PASSENGER reais por tenant, vinculados
 // a User via userId) e salva tudo (ids + tokens) num fixture JSON reutilizado
 // por todos os scripts de fase deste gate.
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

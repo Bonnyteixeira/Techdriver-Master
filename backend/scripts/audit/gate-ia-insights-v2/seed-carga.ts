@@ -21,6 +21,7 @@
  *   DB_HOST=localhost DB_PORT=5434 npx ts-node -r tsconfig-paths/register \
  *     scripts/audit/gate-ia-insights-v2/seed-carga.ts
  */
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import * as argon2 from 'argon2';
 import * as fs from 'fs';

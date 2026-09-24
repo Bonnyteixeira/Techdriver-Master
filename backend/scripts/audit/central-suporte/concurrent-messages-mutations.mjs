@@ -1,6 +1,7 @@
 // Gate Definitivo — 2 testes que faltavam: mensagens concorrentes em massa
 // (mesmo ticket + tickets diferentes) e mutações concorrentes disputando o
 // MESMO ticket (assign/resolve/close/reopen/rate/addMessage ao mesmo tempo).
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

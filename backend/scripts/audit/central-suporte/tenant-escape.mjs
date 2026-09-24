@@ -1,6 +1,7 @@
 // Prova real de tenant escape no módulo Central de Suporte (backend/src/support).
 // Cria 2 tenants reais + TENANT_ADMIN em cada, loga de verdade, e tenta ler/mutar
 // tickets do tenant B usando o token do tenant A.
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

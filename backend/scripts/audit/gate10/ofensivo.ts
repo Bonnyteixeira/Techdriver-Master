@@ -10,6 +10,7 @@
  *   DB_PASSWORD=... API=http://localhost:3001/api/v1 \
  *   ./node_modules/.bin/ts-node -r tsconfig-paths/register scripts/audit/gate10/ofensivo.ts
  */
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import * as argon2 from 'argon2';
 import * as speakeasy from 'speakeasy';

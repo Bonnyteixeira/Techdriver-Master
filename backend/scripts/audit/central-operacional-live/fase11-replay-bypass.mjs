@@ -1,6 +1,7 @@
 // Gate de Certificação — Fase 11 (segurança): replay de evento WS + tentativa
 // de bypass de rate limit abrindo múltiplos sockets do MESMO usuário (o rate
 // limiter é chaveado por userId, não por socket — ver ws-rate-limiter).
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

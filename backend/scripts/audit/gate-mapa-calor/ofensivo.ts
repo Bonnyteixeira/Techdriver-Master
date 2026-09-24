@@ -17,6 +17,7 @@
  * Rodar (a partir de backend/):
  *   npx ts-node -r tsconfig-paths/register scripts/audit/gate-mapa-calor/ofensivo.ts
  */
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import * as argon2 from 'argon2';
 import * as speakeasy from 'speakeasy';

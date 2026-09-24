@@ -1,6 +1,7 @@
 // Gate Definitivo — rate limit (burst real, não simulado) e replay contra o
 // módulo Central de Suporte especificamente (o mecanismo é da plataforma,
 // mas nunca tinha sido disparado contra ESTAS rotas).
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

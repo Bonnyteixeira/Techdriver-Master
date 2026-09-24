@@ -1,4 +1,5 @@
 /* eslint-disable no-console */
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import * as argon2 from 'argon2';
 import * as speakeasy from 'speakeasy';
 

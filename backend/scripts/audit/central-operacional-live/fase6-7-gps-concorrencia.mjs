@@ -15,6 +15,7 @@
 // revalida sub/role/tenant/status contra o banco a cada request, então um
 // token forjado só passa se o usuário REAL existir e estiver ATIVO (não é
 // bypass de autenticação, é só pular a chamada HTTP de login em si).
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

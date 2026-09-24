@@ -1,5 +1,6 @@
 // Fase 4 — rodada isolada de N=100000 (índice temporário já criado por fora
 // pra evitar o achado F-04 travar a limpeza).
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

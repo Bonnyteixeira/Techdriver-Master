@@ -2,6 +2,7 @@
 // o handshake de transporte ANTES do handleConnection validar o token; um
 // token inválido gera client.emit('exception') seguido de client.disconnect()
 // no MESMO tick de handleConnection — não basta observar 'connect'.
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const { io } = require('socket.io-client');

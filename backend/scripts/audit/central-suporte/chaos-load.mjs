@@ -3,6 +3,7 @@
 // meio do caminho. Usado tanto pro teste de restart do backend quanto do
 // Postgres. Nunca lança em paralelo puro — sequencial com pequeno intervalo,
 // pra garantir que HAJA operações em voo exatamente no instante do restart.
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

@@ -1,6 +1,7 @@
 // Concorrência real: N criações simultâneas de ticket no mesmo tenant, mesmo
 // tipo (CHAMADO) — protocolo é gerado via count()+1, não atômico. Objetivo:
 // provar (ou refutar) protocolo duplicado, 500s, e perda de registros.
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

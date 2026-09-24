@@ -4,6 +4,7 @@
 // pontual pro setup e outra pontual pro relatório final — nenhuma delas fica
 // aberta durante os restarts, então a queda da conexão do PRÓPRIO Postgres
 // não derruba o harness (1ª tentativa: derrubou, por isso o redesenho).
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

@@ -10,6 +10,7 @@
  * provar que o plano é indexado e o custo escala linearmente, não fazer carga
  * de 1M num laptop). Ajuste N_CORRIDAS via env se quiser.
  */
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import * as argon2 from 'argon2';
 import AppDataSource from '../../../src/database/typeorm.config';

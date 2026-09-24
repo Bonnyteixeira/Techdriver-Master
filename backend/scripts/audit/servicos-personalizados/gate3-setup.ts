@@ -7,6 +7,7 @@
 //
 // Uso:
 //   npx ts-node -r tsconfig-paths/register scripts/audit/servicos-personalizados/gate3-setup.ts
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';

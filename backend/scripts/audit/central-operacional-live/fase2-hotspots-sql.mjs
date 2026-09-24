@@ -3,6 +3,7 @@
 // pages/index.tsx (heatPoints useMemo). Reproduz a MESMA regra aqui em Node,
 // aplicada a corridas com timestamps CONTROLADOS gravados direto no banco,
 // e compara contra uma contagem SQL independente com os mesmos limiares.
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

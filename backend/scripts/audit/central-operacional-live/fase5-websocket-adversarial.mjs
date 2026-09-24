@@ -2,6 +2,7 @@
 // (namespace /events, único gateway relevante ao Central Operacional Live —
 // o mapa não recebe GPS via WS diretamente, mas useCorridasRealtime() reage
 // a eventos de corrida que SÃO GPS-bearing quando emitidos por RideEventsService).
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

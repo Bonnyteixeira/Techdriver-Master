@@ -2,6 +2,7 @@
 // a mesma métrica calculada via SQL independente direto no Postgres. Cria uma
 // massa conhecida (30 tickets com status/prioridade controlados) num tenant
 // novo, e verifica que API === SQL, diferença 0%.
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

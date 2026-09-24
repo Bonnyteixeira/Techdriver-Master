@@ -1,6 +1,7 @@
 // FASE 10 — segurança ofensiva real contra os endpoints que o Central
 // Operacional Live de fato consome (SQLi/XSS nos filtros; demais classes
 // provadas N/A por inspeção de código, documentada abaixo).
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');

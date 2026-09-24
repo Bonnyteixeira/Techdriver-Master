@@ -8,6 +8,7 @@
  * Σ dos status == total, ranking monotônico, toBarData respeita o teto,
  * heatmap != negativo. API + Postgres reais.
  */
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import * as argon2 from 'argon2';
 import AppDataSource from '../../../src/database/typeorm.config';

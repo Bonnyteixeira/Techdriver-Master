@@ -11,6 +11,7 @@
  *   DB_PASSWORD=... API=http://localhost:3001/api/v1 \
  *   npx ts-node -r tsconfig-paths/register scripts/audit/gate72/concorrencia.ts
  */
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import * as argon2 from 'argon2';
 import AppDataSource from '../../../src/database/typeorm.config';

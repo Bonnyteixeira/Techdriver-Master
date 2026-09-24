@@ -11,6 +11,7 @@
  *   - escritório ABC + relação ATIVA + grant com todas as permissões
  *   - 2 documentos, 1 solicitação
  */
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import 'reflect-metadata';
 import * as argon2 from 'argon2';
 import AppDataSource from '../../../src/database/typeorm.config';

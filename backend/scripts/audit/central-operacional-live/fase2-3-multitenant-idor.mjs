@@ -1,6 +1,7 @@
 // FASE 2 (multi-tenant) + FASE 3 (IDOR) — Central Operacional Live.
 // Ataca as 6 chamadas REST reais que a tela faz em carregar():
 //   motoristas, passageiros, veiculos, corridas, cercas-geograficas, tracking/drivers/positions
+import '../_guard/assert-not-production.cjs'; // trava anti-produção — sempre o 1º import
 import { createRequire } from 'node:module';
 const require = createRequire('file:///C:/Users/Usuario/TechDriver-Master/backend/');
 const argon2 = require('argon2');
