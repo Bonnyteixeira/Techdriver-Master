@@ -39,18 +39,29 @@ mkdir -p "$BACKUP_DIR"
 case "$MODE" in
   full)
     log "full backup → $BACKUP_DIR/base_$TS"
+    # Escrita atômica: tudo nasce com prefixo inprogress_ e só ganha o nome
+    # final (base_*/dump_*) depois de completo. Achado real (2026-09-23): um
+    # full interrompido no meio do pg_dump deixou um dump_*.dump truncado
+    # (625 KB, sem .sha256) com nome de snapshot válido — o `verify` e o
+    # td-pitr-restore.sh (que pegam "o mais recente" por glob) o escolheriam.
+    find "$BACKUP_DIR" -maxdepth 1 -name 'inprogress_*' -mmin +360 -exec rm -rf {} +
+    TMP_BASE="$BACKUP_DIR/inprogress_base_$TS"
+    TMP_DUMP="$BACKUP_DIR/inprogress_dump_${TS}.dump"
+
     # 1. base backup físico (para PITR)
     pg_basebackup -h "${PGHOST:-postgres}" -U "${PGUSER:-techdriver}" \
-      -D "$BACKUP_DIR/base_$TS" -Ft -z -Xs -P -c fast
-    echo "$TS" > "$BACKUP_DIR/base_$TS/BACKUP_LABEL_TS"
+      -D "$TMP_BASE" -Ft -z -Xs -P -c fast
+    echo "$TS" > "$TMP_BASE/BACKUP_LABEL_TS"
 
     # 2. dump lógico (restauração seletiva / portabilidade / verificação rápida)
     pg_dump -h "${PGHOST:-postgres}" -U "${PGUSER:-techdriver}" -d "$PGDATABASE" \
-      -Fc -f "$BACKUP_DIR/dump_${TS}.dump"
-    SIZE=$(du -sh "$BACKUP_DIR/base_$TS" | cut -f1)
+      -Fc -f "$TMP_DUMP"
 
-    # 3. checksum de integridade
+    # 3. checksum de integridade + publicação atômica (rename no mesmo volume)
+    mv "$TMP_DUMP" "$BACKUP_DIR/dump_${TS}.dump"
     sha256sum "$BACKUP_DIR/dump_${TS}.dump" > "$BACKUP_DIR/dump_${TS}.dump.sha256"
+    mv "$TMP_BASE" "$BACKUP_DIR/base_$TS"
+    SIZE=$(du -sh "$BACKUP_DIR/base_$TS" | cut -f1)
 
     # 4. retenção
     find "$BACKUP_DIR" -maxdepth 1 -name 'base_*'  -type d -mtime "+$RETAIN_FULL_DAYS" -exec rm -rf {} +
@@ -78,7 +89,9 @@ case "$MODE" in
     ;;
 
   verify)
-    LATEST=$(ls -1t "$BACKUP_DIR"/dump_*.dump 2>/dev/null | head -1)
+    # só dumps publicados (com .sha256) — nunca um resto de execução interrompida
+    LATEST=$(for f in $(ls -1t "$BACKUP_DIR"/dump_*.dump 2>/dev/null); do
+               [ -f "$f.sha256" ] && { echo "$f"; break; }; done)
     [ -z "$LATEST" ] && { echo "nenhum dump para verificar"; exit 1; }
     log "verify → $LATEST"
     sha256sum -c "${LATEST}.sha256"
