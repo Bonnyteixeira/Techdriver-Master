@@ -8,7 +8,7 @@ export const API = process.env.API || 'http://localhost:3001/api/v1';
 // Segredo REAL do container (≠ backend/.env). Passar via:
 //   RS=$(docker exec techdriver_backend printenv JWT_SECRET) JWT_SECRET="$RS" npx ts-node ...
 export const JWT_SECRET = process.env.JWT_SECRET || 'change-me';
-export const METRICS_TOKEN = process.env.METRICS_TOKEN || 'heatmap-gate-final-9819747b2c32b3a3';
+export const METRICS_TOKEN = process.env.METRICS_TOKEN ?? '' // do .env — nunca literal (valor antigo vazou e foi rotacionado);
 
 export const H = (t: string) => ({ authorization: `Bearer ${t}`, 'content-type': 'application/json' });
 export const j = async (r: Response) => ({ status: r.status, body: (await r.json().catch(() => ({}))) as any });

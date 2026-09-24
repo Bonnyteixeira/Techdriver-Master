@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import AppDataSource from '../../../src/database/typeorm.config';
 import { API, seedUser } from './_lib';
 const S = process.env.JWT_SECRET!;
-const MT = 'heatmap-gate-final-9819747b2c32b3a3';
+const MT = process.env.METRICS_TOKEN ?? '' /* do .env — nunca literal (valor antigo vazou e foi rotacionado) */;
 const B = [0.01,0.025,0.05,0.1,0.25,0.5,1,2.5,5,Infinity];
 const H=(t:string)=>({authorization:`Bearer ${t}`});
 async function hist(){const txt=await(await fetch(`${API}/metrics`,{headers:{authorization:`Bearer ${MT}`}})).text();const le:any={};let c=0,s=0;for(const l of txt.split('\n')){if(!l.startsWith('techdriver_heatmap_request_duration_seconds'))continue;if(!l.includes('modo="rede"'))continue;const v=Number(l.trim().split(/\s+/).pop());if(l.includes('_bucket{')){const m=l.match(/le="([^"]+)"/);if(m)le[m[1]]=(le[m[1]]||0)+v;}else if(l.includes('_count{'))c+=v;else if(l.includes('_sum{'))s+=v;}return{c,s,le};}

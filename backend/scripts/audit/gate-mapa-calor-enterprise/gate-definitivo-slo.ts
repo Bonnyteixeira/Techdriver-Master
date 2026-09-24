@@ -29,8 +29,8 @@ import AppDataSource from '../../../src/database/typeorm.config';
 import { API, seedUser } from './_lib';
 
 const OUT = path.join(__dirname, 'gate-definitivo-slo-resultado.json');
-const METRICS_TOKEN = 'heatmap-gate-final-9819747b2c32b3a3';
-const JWT_SECRET = process.env.JWT_SECRET || 'techdriver_jwt_secret_super_seguro_2024';
+const METRICS_TOKEN = process.env.METRICS_TOKEN ?? '' /* do .env — nunca literal (valor antigo vazou e foi rotacionado) */;
+const JWT_SECRET = process.env.JWT_SECRET ?? '' /* do backend/.env — nunca literal */;
 const ROUNDS = Number(process.env.ROUNDS || 5);
 const BUCKETS = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, Infinity];
 const H = (t: string) => ({ authorization: `Bearer ${t}` });

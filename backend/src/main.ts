@@ -10,6 +10,7 @@ import { initSentry, captureException } from './common/observability/sentry';
 import { getAllowedOrigins } from './common/utils/cors-origins.util';
 import { StructuredLogger } from './common/observability/structured-logger.service';
 import { RedisIoAdapter } from './common/websocket/redis-io.adapter';
+import { findProductionSecretProblem } from './common/config/production-secrets';
 
 // Falha o boot imediatamente se um segredo crítico não estiver setado — melhor
 // travar aqui, com uma mensagem clara, do que deixar módulos individuais
@@ -17,24 +18,6 @@ import { RedisIoAdapter } from './common/websocket/redis-io.adapter';
 // `cfg.get('JWT_SECRET', 'fallback-secret')`) ou em erros só na primeira
 // requisição/conexão WebSocket.
 const REQUIRED_ENV_VARS = ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'DB_HOST', 'DB_USERNAME', 'DB_PASSWORD', 'DB_NAME'];
-// Valores conhecidos de dev/exemplo (.env, .env.example, docker-compose.yml) — nunca devem ir para produção.
-const KNOWN_WEAK_SECRETS = [
-  'fallback-secret',
-  'techdriver_jwt_secret_super_seguro_2024',
-  'mude_este_secret_em_producao',
-  'mude_este_refresh_secret_em_producao',
-  'techdriver_jwt_secret_super_seguro_producao_2024',
-  'techdriver_refresh_secret_super_seguro_producao_2024',
-  'changeme',
-  'secret',
-  // TD-M07: senhas de seed que já foram default no código (ver run-seeds.ts).
-  'TechDriver@2024',
-  'SuperAdmin@2024',
-  // TD-A13/TD-M07: senha de banco hardcoded no compose antigo.
-  'techdriver_password',
-  // TD-M07: ENCRYPTION_KEY de exemplo do .env.example.
-  'mude_esta_chave_em_producao_use_pelo_menos_32_caracteres',
-];
 
 function validateEnv(): void {
   const logger = new Logger('Bootstrap');
@@ -44,13 +27,11 @@ function validateEnv(): void {
   }
   if (process.env.NODE_ENV === 'production') {
     // TD-M07: além de JWT_SECRET*, agora também ENCRYPTION_KEY, DB_PASSWORD e
-    // as senhas de admin de seed são barradas se usarem um valor conhecido.
-    for (const key of ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'ENCRYPTION_KEY', 'DB_PASSWORD', 'MASTER_ADMIN_PASSWORD', 'SUPER_ADMIN_PASSWORD']) {
-      const val = process.env[key];
-      if (val && KNOWN_WEAK_SECRETS.includes(val)) {
-        throw new Error(`${key} está usando um valor de exemplo/dev conhecido — gere um segredo forte e único para produção antes de subir.`);
-      }
-    }
+    // as senhas de admin de seed são barradas se usarem um valor conhecido,
+    // um placeholder do .env.production.example, JWT curto ou JWT repetido
+    // (regras em common/config/production-secrets.ts).
+    const problemaSegredo = findProductionSecretProblem(process.env);
+    if (problemaSegredo) throw new Error(problemaSegredo);
     // P7 (hardening — certificação nacional): sem ENCRYPTION_KEY,
     // encrypted-column.transformer.ts cai numa chave de dev fixa e conhecida
     // (só emite console.warn) — qualquer credencial de gateway/MFA secret
