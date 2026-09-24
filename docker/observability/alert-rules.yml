@@ -49,8 +49,47 @@ groups:
         annotations:
           summary: "WAL archiving parado com falhas — PITR comprometido (F-02)"
 
+      # Antes só olhava node_filesystem_*, mas não há node_exporter na stack:
+      # 0 séries, a regra nunca disparava (verificado em 2026-09-24). Agora
+      # cobre o volume de backups (mesmo disco do banco nesta topologia) e
+      # continua valendo se um node_exporter for adicionado.
       - alert: DiskFillingUp
-        expr: (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.15
+        expr: >
+          (td_backup_fs_avail_bytes / td_backup_fs_size_bytes) < 0.15
+          or (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.15
         for: 10m
         labels: { severity: warning }
-        annotations: { summary: "Menos de 15% de disco livre" }
+        annotations: { summary: "Menos de 15% de disco livre (volume de backups / host)" }
+
+  # C1 (2026-09-24): o container de backup ficou ~5,5 dias parado sem nenhum
+  # alerta, porque o WALArchiveStalled olha só o arquivamento (feito pelo
+  # Postgres, que seguiu normal). Estas regras medem o que foi PUBLICADO.
+  - name: techdriver-backup
+    rules:
+      - alert: BackupAgentDown
+        expr: up{job="backup"} == 0 or absent(up{job="backup"})
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "Container de backup fora do ar ou fora da stack — nenhum full/verify/retenção está rodando"
+
+      - alert: BackupFullStale
+        expr: time() - td_backup_newest_base_timestamp_seconds > 26 * 3600
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "Último base backup publicado tem mais de 26h — PITR a partir de base velho, RPO de dump estourado"
+
+      - alert: BackupDumpStale
+        expr: time() - td_backup_newest_dump_timestamp_seconds > 26 * 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Último dump lógico publicado (com .sha256) tem mais de 26h"
+
+      - alert: BackupMetricsStale
+        expr: time() - td_backup_metrics_generated_timestamp_seconds > 2 * 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Métricas de backup sem atualização há mais de 2h — cron do container de backup parado?"

@@ -1,0 +1,102 @@
+# Testes das regras de alerta — rodar com:
+#   docker exec techdriver_prometheus promtool test rules /etc/prometheus/alert-rules.test.yml
+# (ou `promtool test rules docker/observability/alert-rules.test.yml` no host)
+rule_files:
+  - alert-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # C1 — container de backup sumiu da stack: o alvo responde 0.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="backup", instance="backup:9111"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BackupAgentDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: BackupAgentDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: backup, instance: "backup:9111" }
+            exp_annotations:
+              summary: "Container de backup fora do ar ou fora da stack — nenhum full/verify/retenção está rodando"
+
+  # C1 — alvo nem configurado/descoberto (absent) também dispara.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="postgres"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: BackupAgentDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: backup }
+            exp_annotations:
+              summary: "Container de backup fora do ar ou fora da stack — nenhum full/verify/retenção está rodando"
+
+  # Full parado: timestamp do último base congelado em t=0 → dispara após 26h + for.
+  - interval: 1m
+    input_series:
+      - series: 'td_backup_newest_base_timestamp_seconds'
+        values: '0x1700'
+      - series: 'td_backup_newest_dump_timestamp_seconds'
+        values: '0x1700'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: BackupFullStale
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BackupFullStale
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "Último base backup publicado tem mais de 26h — PITR a partir de base velho, RPO de dump estourado"
+      - eval_time: 27h
+        alertname: BackupDumpStale
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Último dump lógico publicado (com .sha256) tem mais de 26h"
+
+  # Negativo: full diário em dia (timestamp acompanha o relógio a cada 24h).
+  - interval: 1m
+    input_series:
+      - series: 'td_backup_newest_base_timestamp_seconds'
+        values: '0x1439 86400x1439 172800x100'
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: BackupFullStale
+        exp_alerts: []
+
+  # Cron do container parado com o httpd ainda de pé: métricas congelam.
+  - interval: 1m
+    input_series:
+      - series: 'td_backup_metrics_generated_timestamp_seconds'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: BackupMetricsStale
+        exp_alerts: []
+      - eval_time: 2h15m
+        alertname: BackupMetricsStale
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Métricas de backup sem atualização há mais de 2h — cron do container de backup parado?"
+
+  # DiskFillingUp agora funciona SEM node_exporter (antes: regra morta).
+  - interval: 1m
+    input_series:
+      - series: 'td_backup_fs_avail_bytes'
+        values: '10x20'
+      - series: 'td_backup_fs_size_bytes'
+        values: '100x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DiskFillingUp
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Menos de 15% de disco livre (volume de backups / host)"

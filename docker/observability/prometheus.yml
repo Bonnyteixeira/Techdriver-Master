@@ -30,6 +30,13 @@ scrape_configs:
     static_configs:
       - targets: ['redis-exporter:9121']
 
+  # Frescor dos backups (C1, 2026-09-24): arquivo de métricas gerado pelo
+  # td-backup.sh e servido pelo httpd do container de backup.
+  - job_name: backup
+    metrics_path: /metrics.txt
+    static_configs:
+      - targets: ['backup:9111']
+
   - job_name: prometheus
     static_configs:
       - targets: ['localhost:9090']

@@ -21,6 +21,18 @@
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
+# Bash lê o script aos poucos enquanto executa: se o arquivo for trocado no
+# meio de um full de minutos (git reset --hard do deploy coincidindo com o
+# cron das 03:00, ou edição do bind mount), ele continua do deslocamento de
+# bytes antigo no conteúdo novo. Achado real em 2026-09-24, ao editar este
+# arquivo durante um full. Por isso roda sempre de uma cópia congelada.
+if [ -z "${TD_BACKUP_FROZEN:-}" ]; then
+  FROZEN="$(mktemp /tmp/td-backup.XXXXXX)"
+  cp "$0" "$FROZEN"
+  TD_BACKUP_FROZEN="$FROZEN" exec bash "$FROZEN" "$@"
+fi
+trap 'rm -f "$TD_BACKUP_FROZEN"' EXIT
+
 MODE="${1:-full}"
 BACKUP_DIR="${BACKUP_DIR:-/var/lib/postgresql/backups}"
 WAL_ARCHIVE_DIR="${WAL_ARCHIVE_DIR:-/var/lib/postgresql/wal_archive}"
@@ -38,6 +50,49 @@ alert() {
 trap 'alert "FALHA no backup ($MODE) — ver logs"; exit 1' ERR
 
 mkdir -p "$BACKUP_DIR"
+
+# Métricas para o Prometheus (job "backup", servidas pelo httpd do container
+# em :9111/metrics.txt). Derivadas dos ARQUIVOS publicados, não de "rodou ok":
+# se o container morre, o alvo some (up==0 → BackupAgentDown); se o full
+# falha dias seguidos, o timestamp envelhece (BackupFullStale). Ver
+# docker/observability/alert-rules.yml, grupo techdriver-backup.
+METRICS_DIR="${METRICS_DIR:-/var/lib/td-metrics}"
+write_metrics() {
+  mkdir -p "$METRICS_DIR" 2>/dev/null || return 0
+  local b d w ts_b=0 ts_d=0 ts_w=0 avail=0 size=0 last_ok=0
+  b=$(ls -1td "$BACKUP_DIR"/base_* 2>/dev/null | head -1 || true)
+  d=$(for f in $(ls -1t "$BACKUP_DIR"/dump_*.dump 2>/dev/null); do [ -f "$f.sha256" ] && { echo "$f"; break; }; done)
+  w=$(ls -1t "$WAL_ARCHIVE_DIR" 2>/dev/null | grep -E '^[0-9A-F]{24}$' | head -1 || true)
+  [ -n "$b" ] && ts_b=$(stat -c %Y "$b")
+  [ -n "$d" ] && ts_d=$(stat -c %Y "$d")
+  [ -n "$w" ] && ts_w=$(stat -c %Y "$WAL_ARCHIVE_DIR/$w")
+  [ -f "$BACKUP_DIR/.last_full_ok" ] && last_ok=$(cat "$BACKUP_DIR/.last_full_ok")
+  read -r size avail <<<"$(df -Pk "$BACKUP_DIR" | awk 'NR==2{print $2*1024, $4*1024}')"
+  cat > "$METRICS_DIR/metrics.txt.tmp" <<EOM
+# HELP td_backup_newest_base_timestamp_seconds mtime do base_* publicado mais recente (fim do pg_basebackup).
+# TYPE td_backup_newest_base_timestamp_seconds gauge
+td_backup_newest_base_timestamp_seconds $ts_b
+# HELP td_backup_newest_dump_timestamp_seconds mtime do dump_*.dump publicado (com .sha256) mais recente.
+# TYPE td_backup_newest_dump_timestamp_seconds gauge
+td_backup_newest_dump_timestamp_seconds $ts_d
+# HELP td_backup_newest_wal_timestamp_seconds mtime do segmento de WAL arquivado mais recente.
+# TYPE td_backup_newest_wal_timestamp_seconds gauge
+td_backup_newest_wal_timestamp_seconds $ts_w
+# HELP td_backup_last_full_success_timestamp_seconds fim do último td-backup.sh full bem-sucedido.
+# TYPE td_backup_last_full_success_timestamp_seconds gauge
+td_backup_last_full_success_timestamp_seconds $last_ok
+# HELP td_backup_fs_avail_bytes espaço livre no volume de backups.
+# TYPE td_backup_fs_avail_bytes gauge
+td_backup_fs_avail_bytes $avail
+# HELP td_backup_fs_size_bytes tamanho do volume de backups.
+# TYPE td_backup_fs_size_bytes gauge
+td_backup_fs_size_bytes $size
+# HELP td_backup_metrics_generated_timestamp_seconds quando estas métricas foram geradas.
+# TYPE td_backup_metrics_generated_timestamp_seconds gauge
+td_backup_metrics_generated_timestamp_seconds $(date +%s)
+EOM
+  mv "$METRICS_DIR/metrics.txt.tmp" "$METRICS_DIR/metrics.txt"
+}
 
 case "$MODE" in
   full)
@@ -74,6 +129,8 @@ case "$MODE" in
     # 5. offsite (S3/R2 com versionamento + object-lock em produção)
     [ -n "${OFFSITE_CMD:-}" ] && { log "offsite: $OFFSITE_CMD"; eval "$OFFSITE_CMD"; }
 
+    date +%s > "$BACKUP_DIR/.last_full_ok"
+    write_metrics
     log "full backup OK — base $SIZE + dump $(du -sh "$BACKUP_DIR/dump_${TS}.dump" | cut -f1)"
     ;;
 
@@ -132,6 +189,7 @@ case "$MODE" in
       WAL_AGE_MIN=$(( (NOW - $(stat -c %Y "$WAL_ARCHIVE_DIR/$WAL")) / 60 ))
       [ "$WAL_AGE_MIN" -ge "$MAX_WAL_AGE_MIN" ] && PROBLEMS="$PROBLEMS; último WAL arquivado há ${WAL_AGE_MIN}min (limite ${MAX_WAL_AGE_MIN}min)"
     fi
+    write_metrics
     log "status — base=$(basename "${BASE:-nenhum}") dump=$(basename "${DUMP:-nenhum}") wal=${WAL:-nenhum}"
     if [ -n "$PROBLEMS" ]; then
       trap - ERR
@@ -142,5 +200,9 @@ case "$MODE" in
     log "status OK — full < ${MAX_FULL_AGE_H}h, WAL < ${MAX_WAL_AGE_MIN}min"
     ;;
 
-  *) echo "uso: td-backup.sh {full|incremental|verify|status}"; exit 2 ;;
+  metrics)
+    write_metrics
+    ;;
+
+  *) echo "uso: td-backup.sh {full|incremental|verify|status|metrics}"; exit 2 ;;
 esac
