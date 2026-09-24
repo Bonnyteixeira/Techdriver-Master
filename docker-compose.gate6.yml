@@ -170,6 +170,17 @@ services:
     # é a forma suportada pelo Compose Spec de remover um valor herdado do
     # arquivo base num overlay.
     container_name: !reset null
+    # Mesma classe de problema, na porta (achado real 2026-09-24): a porta de
+    # host fixa herdada ('127.0.0.1:3001:3001') só pode ser publicada por UMA
+    # réplica. Após restart do daemon, a 2ª réplica falhava em "Bind for
+    # 127.0.0.1:3001 failed: port is already allocated", subia SEM rede nenhuma
+    # e ficava unhealthy para sempre — e o `--scale backend=2` do deploy nunca
+    # alcançaria 2 healthy. Faixa = uma porta de host por réplica, ainda só em
+    # loopback; o nginx/frontend fala com "backend" pela rede interna. A faixa
+    # vai até 3003 porque 3002 é do Grafana (docker-compose.backup-observability)
+    # — o Docker escolhe as livres dentro dela (na prática 3001 e 3003).
+    ports: !override
+      - '127.0.0.1:${BACKEND_HOST_PORT:-3001}-${BACKEND_HOST_PORT_MAX:-3003}:3001'
     environment:
       # F-04: a API conecta como o papel de menor privilégio, via PgBouncer.
       APP_DB_USERNAME: techdriver_app
