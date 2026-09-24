@@ -110,6 +110,17 @@ jobs:
             echo "🔄 Demais serviços..."
             $COMPOSE up -d --remove-orphans
 
+            # C1 (2026-09-24): o container de backup já ficou dias fora da stack
+            # sem ninguém perceber. O deploy só termina se o backup estiver de pé
+            # neste conjunto de compose e com full/WAL recentes. Retry porque o
+            # container recém-recriado instala bash/curl antes de aceitar exec.
+            echo "🛟 Backup ativo e em dia?"
+            ok=0; for i in $(seq 1 30); do
+              if $COMPOSE exec -T backup /scripts/td-backup.sh status; then ok=1; break; fi
+              sleep 5
+            done
+            [ "$ok" = 1 ] || { echo "::error::Backup ausente ou desatualizado após o deploy (td-backup.sh status)"; exit 1; }
+
             echo "🧹 Limpando imagens antigas..."
             docker image prune -f
 

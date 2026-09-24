@@ -7,6 +7,9 @@
 #    td-backup.sh incremental  → força troca de WAL + verifica arquivo (horário)
 #    td-backup.sh verify       → restaura o último backup num DB descartável e
 #                                confere contagens + integridade (semanal / CI)
+#    td-backup.sh status       → falha (e alerta) se o último full/dump publicado
+#                                tiver > MAX_FULL_AGE_HOURS (26) ou o último WAL
+#                                > MAX_WAL_AGE_MINUTES (15) (horário / pós-deploy)
 #
 #  Env:
 #    PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE
@@ -105,5 +108,39 @@ case "$MODE" in
     log "verify OK — audit_logs src=$SRC == rst=$RST"
     ;;
 
-  *) echo "uso: td-backup.sh {full|incremental|verify}"; exit 2 ;;
+  status)
+    # Causa C1 (2026-09-24): o container de backup ficou ~5,5 dias fora da
+    # stack (recriada com outro conjunto de compose) e nada acusou, porque o
+    # WALArchiveStalled só olha o arquivamento (feito pelo próprio Postgres,
+    # que seguiu normal). Este modo mede a idade do que foi PUBLICADO: roda de
+    # hora em hora no cron (alerta se um full falhar dias seguidos) e no fim
+    # do deploy-production.yml (falha o deploy se o backup não estiver de pé).
+    MAX_FULL_AGE_H="${MAX_FULL_AGE_HOURS:-26}"
+    MAX_WAL_AGE_MIN="${MAX_WAL_AGE_MINUTES:-15}"
+    NOW=$(date +%s); PROBLEMS=""
+    BASE=$(ls -1td "$BACKUP_DIR"/base_* 2>/dev/null | head -1 || true)
+    DUMP=$(for f in $(ls -1t "$BACKUP_DIR"/dump_*.dump 2>/dev/null); do
+             [ -f "$f.sha256" ] && { echo "$f"; break; }; done)
+    WAL=$(ls -1t "$WAL_ARCHIVE_DIR" 2>/dev/null | grep -E '^[0-9A-F]{24}$' | head -1 || true)
+    age_h() { echo $(( (NOW - $(stat -c %Y "$1")) / 3600 )); }
+    if [ -z "$BASE" ]; then PROBLEMS="$PROBLEMS; nenhum base backup publicado"
+    elif [ "$(age_h "$BASE")" -ge "$MAX_FULL_AGE_H" ]; then PROBLEMS="$PROBLEMS; último base tem $(age_h "$BASE")h (limite ${MAX_FULL_AGE_H}h)"; fi
+    if [ -z "$DUMP" ]; then PROBLEMS="$PROBLEMS; nenhum dump publicado (com .sha256)"
+    elif [ "$(age_h "$DUMP")" -ge "$MAX_FULL_AGE_H" ]; then PROBLEMS="$PROBLEMS; último dump tem $(age_h "$DUMP")h (limite ${MAX_FULL_AGE_H}h)"; fi
+    if [ -z "$WAL" ]; then PROBLEMS="$PROBLEMS; nenhum segmento de WAL arquivado"
+    else
+      WAL_AGE_MIN=$(( (NOW - $(stat -c %Y "$WAL_ARCHIVE_DIR/$WAL")) / 60 ))
+      [ "$WAL_AGE_MIN" -ge "$MAX_WAL_AGE_MIN" ] && PROBLEMS="$PROBLEMS; último WAL arquivado há ${WAL_AGE_MIN}min (limite ${MAX_WAL_AGE_MIN}min)"
+    fi
+    log "status — base=$(basename "${BASE:-nenhum}") dump=$(basename "${DUMP:-nenhum}") wal=${WAL:-nenhum}"
+    if [ -n "$PROBLEMS" ]; then
+      trap - ERR
+      alert "backup DESATUALIZADO:${PROBLEMS#;}"
+      echo "status FALHOU:${PROBLEMS#;}"
+      exit 1
+    fi
+    log "status OK — full < ${MAX_FULL_AGE_H}h, WAL < ${MAX_WAL_AGE_MIN}min"
+    ;;
+
+  *) echo "uso: td-backup.sh {full|incremental|verify|status}"; exit 2 ;;
 esac

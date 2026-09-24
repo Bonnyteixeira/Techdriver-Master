@@ -148,6 +148,8 @@ services:
         echo "0 * * * *   /scripts/td-backup.sh incremental >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
         echo "30 4 * * 0  /scripts/td-backup.sh verify      >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
         echo "30 3 * * *  /scripts/td-retention.sh          >> /var/log/td-retention.log 2>&1" >> /etc/crontabs/root
+        # C1: frescor do que foi PUBLICADO — alerta se o full falhar dias seguidos
+        echo "15 * * * *  /scripts/td-backup.sh status      >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
         # primeiro full imediatamente — mas só depois do Postgres aceitar
         # conexões. Achado real (2026-09-24): quando o daemon Docker reinicia,
         # a restart policy sobe tudo junto e IGNORA depends_on/service_healthy;
