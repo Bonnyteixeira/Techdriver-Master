@@ -148,8 +148,15 @@ services:
         echo "0 * * * *   /scripts/td-backup.sh incremental >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
         echo "30 4 * * 0  /scripts/td-backup.sh verify      >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
         echo "30 3 * * *  /scripts/td-retention.sh          >> /var/log/td-retention.log 2>&1" >> /etc/crontabs/root
-        # primeiro full imediatamente
-        /scripts/td-backup.sh full >> /var/log/td-backup.log 2>&1 || true
+        # primeiro full imediatamente — mas só depois do Postgres aceitar
+        # conexões. Achado real (2026-09-24): quando o daemon Docker reinicia,
+        # a restart policy sobe tudo junto e IGNORA depends_on/service_healthy;
+        # o full inicial batia no Postgres ainda em crash recovery ("Connection
+        # refused") e o `|| true` escondia a falha (3x no log: 17/09, 23/09, 24/09).
+        n=0; until pg_isready -h "$$PGHOST" -U "$$PGUSER" -q; do
+          n=$$((n+1)); [ $$n -ge 180 ] && break; sleep 5; done
+        /scripts/td-backup.sh full >> /var/log/td-backup.log 2>&1 ||
+          echo "[$$(date -u +%H:%M:%S)] full inicial FALHOU (alerta enviado pelo trap) — cron segue ativo" >> /var/log/td-backup.log
         exec crond -f -l 8
     networks:
       - techdriver_network
