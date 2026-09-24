@@ -22,7 +22,7 @@ const mockRedis = {
 // Fase 2 (observabilidade de produção): mesma lógica para as 3 filas BullMQ —
 // getJobCounts mockado, sem precisar de Redis/worker real no CI.
 function mockQueue() {
-  return { getJobCounts: jest.fn() };
+  return { getJobCounts: jest.fn(), getFailed: jest.fn() };
 }
 const mockRoyaltiesQueue = mockQueue();
 const mockNotificationQueue = mockQueue();
@@ -90,15 +90,54 @@ describe('HealthController', () => {
     expect(result.services.redis).toBe('error');
   });
 
-  it('retorna status "degraded" quando alguma fila BullMQ tem jobs falhados', async () => {
+  it('retorna status "degraded" quando alguma fila BullMQ tem job falhado RECENTE', async () => {
     mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
     mockRoyaltiesQueue.getJobCounts.mockResolvedValue({ failed: 2, active: 0, waiting: 0 });
+    const recente = Date.now() - 60_000;
+    mockRoyaltiesQueue.getFailed.mockResolvedValue([{ finishedOn: recente }]);
 
     const result = await controller.check();
 
     expect(result.status).toBe('degraded');
     expect(result.services.bullmq.status).toBe('degraded');
-    expect(result.services.bullmq.queues.royalties).toEqual({ failed: 2, active: 0, waiting: 0 });
+    expect(result.services.bullmq.queues.royalties).toEqual({
+      failed: 2, active: 0, waiting: 0, lastFailedAt: new Date(recente).toISOString(),
+    });
+    expect(mockRoyaltiesQueue.getFailed).toHaveBeenCalledWith(0, 0);
+  });
+
+  // Achado real 2026-09-24: 1.100 falhas de um incidente já resolvido
+  // deixavam o health degradado para sempre, mascarando falhas novas.
+  it('falhas ANTIGAS (fora da janela de 1h) não degradam o health, mas seguem expostas', async () => {
+    mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
+    mockCorridasAgendadasQueue.getJobCounts.mockResolvedValue({ failed: 625, active: 0, waiting: 0 });
+    const antiga = Date.now() - 26 * 3600_000;
+    mockCorridasAgendadasQueue.getFailed.mockResolvedValue([{ finishedOn: antiga }]);
+
+    const result = await controller.check();
+
+    expect(result.services.bullmq.status).toBe('ok');
+    expect(result.status).toBe('ok');
+    expect(result.services.bullmq.queues.corridasAgendadas).toMatchObject({ failed: 625, lastFailedAt: new Date(antiga).toISOString() });
+  });
+
+  it('HEALTH_BULLMQ_FAILED_WINDOW_MS amplia a janela', async () => {
+    process.env.HEALTH_BULLMQ_FAILED_WINDOW_MS = String(48 * 3600_000);
+    try {
+      mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
+      mockCorridasAgendadasQueue.getJobCounts.mockResolvedValue({ failed: 1, active: 0, waiting: 0 });
+      mockCorridasAgendadasQueue.getFailed.mockResolvedValue([{ finishedOn: Date.now() - 26 * 3600_000 }]);
+      expect((await controller.check()).services.bullmq.status).toBe('degraded');
+    } finally {
+      delete process.env.HEALTH_BULLMQ_FAILED_WINDOW_MS;
+    }
+  });
+
+  it('falha sem horário conhecido conta como recente (fail-safe)', async () => {
+    mockDataSource.query.mockResolvedValue([{ '?column?': 1 }]);
+    mockNotificationQueue.getJobCounts.mockResolvedValue({ failed: 1, active: 0, waiting: 0 });
+    mockNotificationQueue.getFailed.mockResolvedValue([]);
+    expect((await controller.check()).services.bullmq.status).toBe('degraded');
   });
 
   // Certificação de produção (Gestão Operacional — 4ª passada, achado real

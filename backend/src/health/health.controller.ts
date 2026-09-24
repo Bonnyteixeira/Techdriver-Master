@@ -136,22 +136,42 @@ export class HealthController {
     // próxima começar, somando até 6s só nesta função (+ mais 2s de
     // pingRedis fora dela). Promise.all roda as 3 em paralelo — pior caso
     // ~2s pra função inteira, não 6s.
+    //
+    // Achado real (2026-09-24): "failed > 0 → degraded" deixava o health
+    // degradado PARA SEMPRE depois de qualquer incidente — 1.100 jobs
+    // `check-due` falhados num incidente de 23/09 (PgBouncer "server login
+    // has been failing", já resolvido) mantinham tudo `degraded`, o que
+    // mascarava falhas novas. Agora só conta falha RECENTE (a última dentro
+    // de HEALTH_BULLMQ_FAILED_WINDOW_MS, padrão 1h). O total acumulado
+    // continua exposto, com o horário da última falha, para investigação.
+    const janelaMs = Number(process.env.HEALTH_BULLMQ_FAILED_WINDOW_MS) || 60 * 60 * 1000;
+    const comTimeout = <T>(p: Promise<T>) => Promise.race([
+      p,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000)),
+    ]);
     const entradas = await Promise.all(
       Object.entries(queues).map(async ([nome, queue]) => {
         try {
-          const jobCounts = await Promise.race([
-            queue.getJobCounts('failed', 'active', 'waiting'),
-            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000)),
-          ]);
-          return [nome, { failed: jobCounts.failed ?? 0, active: jobCounts.active ?? 0, waiting: jobCounts.waiting ?? 0 }] as const;
+          const jobCounts = await comTimeout(queue.getJobCounts('failed', 'active', 'waiting'));
+          const base = { failed: jobCounts.failed ?? 0, active: jobCounts.active ?? 0, waiting: jobCounts.waiting ?? 0 };
+          if (base.failed === 0) return [nome, base] as const;
+          // getFailed devolve do mais novo para o mais antigo (score = finishedOn).
+          const [ultimo] = await comTimeout(queue.getFailed(0, 0));
+          const ts = ultimo?.finishedOn ?? ultimo?.timestamp;
+          return [nome, { ...base, lastFailedAt: ts ? new Date(ts).toISOString() : null }] as const;
         } catch {
           return [nome, 'error'] as const;
         }
       }),
     );
-    const counts: Record<string, { failed: number; active: number; waiting: number } | 'error'> = Object.fromEntries(entradas);
-    const anyFailed = entradas.some(([, v]) => v === 'error' || (typeof v === 'object' && v.failed > 0));
-    return { status: (anyFailed ? 'degraded' : 'ok') as 'ok' | 'degraded', queues: counts };
+    const counts: Record<string, { failed: number; active: number; waiting: number; lastFailedAt?: string | null } | 'error'> =
+      Object.fromEntries(entradas);
+    const agora = Date.now();
+    const falhaRecente = Object.values(counts).some((v) =>
+      v === 'error' ||
+      (v.failed > 0 && (v.lastFailedAt == null || agora - Date.parse(v.lastFailedAt) < janelaMs)),
+    );
+    return { status: (falhaRecente ? 'degraded' : 'ok') as 'ok' | 'degraded', queues: counts };
   }
 
   private alertarSeMudou(servico: 'database' | 'redis' | 'bullmq', novoStatus: 'ok' | 'error' | 'degraded', descricao: string): void {
