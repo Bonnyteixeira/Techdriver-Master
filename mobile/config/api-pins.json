@@ -1,0 +1,19 @@
+{
+  "dominio": "api.techdriver.com.br",
+  "geradoEm": null,
+  "expiracao": "2027-09-22",
+  "pins": [
+    {
+      "spki": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "papel": "PLACEHOLDER — rode: node scripts/pinning/pins.mjs aplicar",
+      "subject": null,
+      "validoAte": null
+    },
+    {
+      "spki": "//////////////////////////////////////////8=",
+      "papel": "PLACEHOLDER — backup",
+      "subject": null,
+      "validoAte": null
+    }
+  ]
+}

@@ -15,23 +15,15 @@ const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_MAPS_API_KEY ?? '';
 // é a API oficial da Apple (ATS pinning, TN3151) desde iOS 14, materializada no
 // Info.plist gerado pelo prebuild.
 //
-// TODO(security, obrigatório antes de produção): os hashes abaixo são PLACEHOLDERS
-// (32 bytes 0x00 / 32 bytes 0xFF em base64) — esta sessão não tem acesso ao
-// certificado real de produção. Gerar o(s) SPKI hash(es) reais com:
-//
-//   openssl s_client -connect api.techdriver.com.br:443 -servername api.techdriver.com.br </dev/null 2>/dev/null \
-//     | openssl x509 -pubkey -noout \
-//     | openssl pkey -pubin -outform der \
-//     | openssl dgst -sha256 -binary \
-//     | openssl enc -base64
-//
-// Gerar pelo menos 2 (certificado ativo + backup, mesma razão do lado Android em
-// android/app/src/main/res/xml/network_security_config.xml) antes de habilitar isto
-// contra produção — com os hashes placeholder, QUALQUER conexão real a este domínio
-// falha a validação TLS.
-const API_PINNED_DOMAIN = 'api.techdriver.com.br';
-const API_PIN_SHA256_BASE64_PRIMARY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; // PLACEHOLDER
-const API_PIN_SHA256_BASE64_BACKUP = '//////////////////////////////////////////8='; // PLACEHOLDER
+// Fonte única dos pins: config/api-pins.json, gerado junto com o <pin-set> do
+// Android por `node scripts/pinning/pins.mjs aplicar` a partir da cadeia REAL
+// servida pelo domínio (CA intermediária + raiz + raiz de backup — nunca a folha,
+// que o Caddy troca a cada renovação Let's Encrypt). Enquanto o arquivo tiver os
+// placeholders, o build de produção é BLOQUEADO pelo hook eas-build-pre-install
+// (`pins.mjs checar-build`, TD_EXIGIR_PINS_REAIS=1 no profile production).
+// Passo a passo: mobile/docs/BUILD_PRODUCAO.md.
+const API_PINS = require('./config/api-pins.json');
+const API_PINNED_DOMAIN = API_PINS.dominio;
 
 // Central de Som de Notificação (BR-SOUND-003) — mesmos 10 ids de
 // mobile/src/modules/driver/sounds/soundLibrary.ts. Empacota os sons como
@@ -124,6 +116,8 @@ module.exports = {
     ],
     ios: {
       supportsTablet: true,
+      // Obrigatório para build iOS no EAS (não existia) — mesmo id do Android.
+      bundleIdentifier: 'com.techdrivermobile',
       config: {
         googleMapsApiKey: GOOGLE_MAPS_API_KEY,
       },
@@ -132,15 +126,12 @@ module.exports = {
       infoPlist: {
         UIBackgroundModes: ['remote-notification'],
         // Certificate pinning real do domínio da API própria — ver comentário de
-        // API_PINNED_DOMAIN acima (TODO: hashes ainda são placeholder).
+        // API_PINNED_DOMAIN acima (pins em config/api-pins.json).
         NSAppTransportSecurity: {
           NSPinnedDomains: {
             [API_PINNED_DOMAIN]: {
               NSIncludesSubdomains: true,
-              NSPinnedCAIdentities: [
-                { 'SPKI-SHA256-BASE64': API_PIN_SHA256_BASE64_PRIMARY },
-                { 'SPKI-SHA256-BASE64': API_PIN_SHA256_BASE64_BACKUP },
-              ],
+              NSPinnedCAIdentities: API_PINS.pins.map((pin) => ({ 'SPKI-SHA256-BASE64': pin.spki })),
             },
           },
         },

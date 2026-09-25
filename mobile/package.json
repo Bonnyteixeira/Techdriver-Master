@@ -8,7 +8,13 @@
     "start:clear": "expo start --clear",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "pins:extrair": "node scripts/pinning/pins.mjs extrair",
+    "pins:aplicar": "node scripts/pinning/pins.mjs aplicar",
+    "pins:verificar": "node scripts/pinning/pins.mjs verificar",
+    "eas-build-pre-install": "node scripts/pinning/pins.mjs checar-build",
+    "preflight:producao": "node scripts/pinning/pins.mjs verificar && node scripts/check-android-resources.js && npx expo install --check",
+    "build:producao": "eas build --profile production --platform android"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
