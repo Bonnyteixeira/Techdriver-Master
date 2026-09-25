@@ -3,17 +3,21 @@ import type { Request, Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { AllowAnyAuthenticated } from '../common/decorators/allow-any-authenticated.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { LgpdSelfExportService } from './lgpd-self-export.service';
 import { ConfirmarExportDto, IniciarExportDto } from './dto/self-export.dto';
 
 // Portabilidade em autoatendimento (LGPD art. 18, V) — qualquer titular com
 // conta (passageiro, motorista, funcionário, admin) exporta os PRÓPRIOS
-// dados. Sem RolesGuard de propósito: todo papel é titular de dados. O
-// titular é sempre o `sub` do JWT, nunca um id vindo da requisição.
+// dados. Todo papel é titular de dados — por isso @AllowAnyAuthenticated,
+// explícito e ainda sob o RolesGuard (rbac-coverage.spec: ALLOW_ANY, não uma
+// exceção AUTH_ONLY). O titular é sempre o `sub` do JWT, nunca um id da requisição.
 @ApiTags('LGPD — Autoatendimento do Titular')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@AllowAnyAuthenticated()
 @Controller('lgpd/me/export')
 export class LgpdSelfExportController {
   constructor(private readonly svc: LgpdSelfExportService) {}
