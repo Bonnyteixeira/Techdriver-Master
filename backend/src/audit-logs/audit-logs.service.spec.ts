@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { AuditLogsService } from './audit-logs.service';
 import { AuditLog } from './entities/audit-log.entity';
+import { rlsStore } from '../common/rls/rls-context';
 
 // RN-BD-003: toda movimentação financeira deve ser auditada
 
@@ -56,6 +57,20 @@ describe('AuditLogsService — RN-BD-003', () => {
 
       expect(mockRepo.create).toHaveBeenCalledWith(params);
       expect(mockRepo.save).toHaveBeenCalledWith(entry);
+    });
+
+    // RLS Fase B: dentro de um request de franquia, a política do banco só
+    // aceita linha do próprio tenant — log sem tenant herda o de quem agiu.
+    it('sem tenant explícito, dentro do contexto RLS, grava o tenant de quem agiu', async () => {
+      mockRepo.create.mockImplementation((x: unknown) => x);
+      await rlsStore.run({ tenantId: 'tenant-B' }, () => service.log({ userId: 'u', action: 'X' }));
+      expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-B' }));
+    });
+
+    it('tenant explícito sempre vence o do contexto', async () => {
+      mockRepo.create.mockImplementation((x: unknown) => x);
+      await rlsStore.run({ tenantId: 'tenant-B' }, () => service.log({ tenantId: 'tenant-A', action: 'X' }));
+      expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-A' }));
     });
 
     it('aceita log sem userId (ações do sistema)', async () => {

@@ -226,8 +226,9 @@ services:
       METRICS_TOKEN: ${METRICS_TOKEN:?Defina METRICS_TOKEN no .env}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/backend}
       ALLOW_DEGRADED_OBSERVABILITY: ${ALLOW_DEGRADED_OBSERVABILITY:-false}
-      # RLS: mantém bypass ligado até o interceptor estar 100% validado em staging
-      DB_RLS_ENFORCED: ${DB_RLS_ENFORCED:-false}
+      # RLS Fase B (2026-09-25): papéis de franquia travados no tenant também pelo
+      # Postgres (common/rls/). "false" = interruptor de emergência, volta à Fase A.
+      DB_RLS_ENFORCED: ${DB_RLS_ENFORCED:-true}
     depends_on:
       pgbouncer:
         condition: service_healthy

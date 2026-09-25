@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { RlsInterceptor } from './common/rls/rls.interceptor';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -318,7 +319,12 @@ import { QueueModule } from './queue/queue.module';
   // PerUserThrottlerGuard (P2 — certificação nacional): rastreia por usuário
   // autenticado (JWT sub) em vez de só por IP, pra CGNAT não throttlar
   // usuários legítimos não-relacionados entre si.
-  providers: [{ provide: APP_GUARD, useClass: PerUserThrottlerGuard }],
+  // RLS Fase B (2026-09-25): tenant do JWT vale dentro do Postgres para papéis de
+  // franquia — ver common/rls/rls.interceptor.ts e ADR-0001.
+  providers: [
+    { provide: APP_GUARD, useClass: PerUserThrottlerGuard },
+    { provide: APP_INTERCEPTOR, useClass: RlsInterceptor },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

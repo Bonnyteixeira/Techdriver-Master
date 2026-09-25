@@ -1,0 +1,98 @@
+{
+  "geradoEm": "2026-09-25T21:41:58.052Z",
+  "tenantA": "005fdbf7-c940-416f-a060-af98f9d87de9",
+  "tenantB": "00354803-7e93-4c1e-b5d9-068c43948cf6",
+  "aprovado": true,
+  "resultados": [
+    {
+      "teste": "conectado como o papel real da API, sem superusuário",
+      "ok": true,
+      "detalhe": {
+        "papel": "techdriver_app"
+      }
+    },
+    {
+      "teste": "ANTES (Fase A): padrão do papel é bypass=on e a franquia B fica visível",
+      "ok": true,
+      "detalhe": {
+        "bypassPadrao": "on",
+        "corridasDeB": 120
+      }
+    },
+    {
+      "teste": "DEPOIS (Fase B): request da franquia A NÃO lê corridas da franquia B",
+      "ok": true,
+      "detalhe": {
+        "corridasDeB": 0
+      }
+    },
+    {
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 120,
+        "totalA": 120
+      }
+    },
+    {
+      "teste": "UPDATE em linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "teste": "payments de outra franquia: visíveis na Fase A, invisíveis na Fase B",
+      "ok": true,
+      "detalhe": {
+        "faseA": 73,
+        "faseB": 0
+      }
+    },
+    {
+      "teste": "INSERT de linha da franquia B é recusado pelo Postgres (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"audit_logs\""
+    },
+    {
+      "teste": "papel de franquia sem tenant vinculado: o banco não devolve nenhuma corrida (fail-closed)",
+      "ok": true,
+      "detalhe": {
+        "corridas": 0
+      }
+    },
+    {
+      "teste": "após o COMMIT a conexão volta ao padrão (SET LOCAL não gruda na conexão)",
+      "ok": true,
+      "detalhe": {
+        "bypassDepois": "on",
+        "tenantDepois": ""
+      }
+    },
+    {
+      "teste": "TypeORM sem contexto (Matriz/job): vê a rede inteira, como antes",
+      "ok": true,
+      "detalhe": {
+        "total": 60147
+      }
+    },
+    {
+      "teste": "TypeORM no contexto da franquia A: dataSource.query sem filtro → só A",
+      "ok": true,
+      "detalhe": {
+        "avulsa": 120,
+        "deB": 0,
+        "emTransacao": 120
+      }
+    },
+    {
+      "teste": "TypeORM no contexto da franquia A: transação da aplicação → só A",
+      "ok": true,
+      "detalhe": {
+        "avulsa": 120,
+        "deB": 0,
+        "emTransacao": 120
+      }
+    }
+  ]
+}

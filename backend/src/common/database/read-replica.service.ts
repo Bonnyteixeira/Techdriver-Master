@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { Pool } from 'pg';
+import { contextoRls, SQL_TENANT_LOCAL } from '../rls/rls-context';
 
 // Gate 12.1 (FASE 6) — separação leitura/escrita SÓ para Analytics.
 //
@@ -92,11 +93,32 @@ export class ReadReplicaService implements OnModuleDestroy {
     return this.lagStale;
   }
 
+  // RLS Fase B: este pool não passa pelo QueryRunner do TypeORM, então o tenant
+  // do request (papel de franquia) é aplicado aqui, numa transação somente
+  // leitura com SET LOCAL na mesma conexão. Sem contexto, consulta direta.
+  private async consultarNaReplica(sql: string, params?: any[]) {
+    const ctx = contextoRls();
+    if (!ctx) return this.pool!.query(sql, params);
+    const cliente = await this.pool!.connect();
+    try {
+      await cliente.query('BEGIN READ ONLY');
+      await cliente.query(SQL_TENANT_LOCAL, [ctx.tenantId]);
+      const res = await cliente.query(sql, params);
+      await cliente.query('COMMIT');
+      return res;
+    } catch (e) {
+      await cliente.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally {
+      cliente.release();
+    }
+  }
+
   /** Executa `sql` na réplica; se ela falhar/estiver fora/atrasada, cai no primary. */
   async query<T = any>(sql: string, params?: any[]): Promise<T> {
     if (this.enabled && this.pool && this.replicaHealthy && this.replicaFreshEnough()) {
       try {
-        const res = await this.pool.query(sql, params);
+        const res = await this.consultarNaReplica(sql, params);
         return res.rows as T;
       } catch (e) {
         this.replicaHealthy = false;

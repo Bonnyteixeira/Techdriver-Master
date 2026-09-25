@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from './entities/audit-log.entity';
+import { contextoRls } from '../common/rls/rls-context';
 
 export interface AuditLogParams {
   tenantId?: string;
@@ -21,7 +22,11 @@ export class AuditLogsService {
   ) {}
 
   async log(params: AuditLogParams): Promise<void> {
-    await this.auditLogsRepository.save(this.auditLogsRepository.create(params));
+    // RLS Fase B: num request de papel de franquia, a política do banco só aceita
+    // linha do tenant do próprio usuário (WITH CHECK). Um log sem tenant explícito
+    // pertence ao tenant de quem agiu — sem isto o INSERT seria recusado.
+    const tenantId = params.tenantId ?? contextoRls()?.tenantId ?? undefined;
+    await this.auditLogsRepository.save(this.auditLogsRepository.create({ ...params, tenantId: tenantId || undefined }));
   }
 
   // GATE 6 (F-05) — revalida a cadeia de hash SHA-256 da trilha de auditoria
