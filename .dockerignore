@@ -9,3 +9,8 @@ backend
 mobile
 docker
 docker-compose*.yml
+
+# Worktrees/estado local do Claude Code (>1 GB) — nunca no contexto de build.
+.claude
+# node_modules em qualquer nível (o padrão acima só casa o da raiz).
+**/node_modules
