@@ -14,6 +14,9 @@ describe('RLS Fase B — contexto, interceptor e patch do QueryRunner', () => {
   const originais: Record<string, unknown> = {};
 
   beforeAll(() => {
+    // require() de propósito: os módulos têm de ser carregados DENTRO do
+    // isolateModules, depois dos stubs, para o patch capturar os stubs.
+    /* eslint-disable @typescript-eslint/no-require-imports */
     jest.isolateModules(() => {
       ({ PostgresQueryRunner } = require('typeorm/driver/postgres/PostgresQueryRunner'));
       const proto = PostgresQueryRunner.prototype;
@@ -33,6 +36,7 @@ describe('RLS Fase B — contexto, interceptor e patch do QueryRunner', () => {
       ({ RlsInterceptor } = require('./rls.interceptor'));
       new RlsInterceptor(); // instala o patch sobre os stubs
     });
+    /* eslint-enable @typescript-eslint/no-require-imports */
   });
 
   afterAll(() => {
