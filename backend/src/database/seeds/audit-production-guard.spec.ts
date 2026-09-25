@@ -8,7 +8,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+// .cjs sem tipos, compartilhado com scripts .mjs/.ts — por isso require.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const guard = require('../../../scripts/audit/_guard/production-guard.cjs');
 
 describe('audit production guard', () => {
