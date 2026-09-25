@@ -23,15 +23,12 @@
 	}
 }
 
-# Produção — um bloco por domínio:
-# painel.techdriver.com.br, api.techdriver.com.br {
-#     import security_headers
-#     reverse_proxy frontend:80
-# }
-
-# Local / staging sem DNS — certificado interno.
-:443 {
-	tls internal
+# Site parametrizado pelo .env (escrito por infra/vps/provision.sh):
+#   produção: TD_DOMINIOS="painel.x.com.br, api.x.com.br"  TD_TLS=ops@x.com.br  → Let's Encrypt
+#   local/staging (default): TD_DOMINIOS=":443"  TD_TLS=internal              → CA interna do Caddy
+# Nenhuma edição manual deste arquivo em produção.
+{$TD_DOMINIOS::443} {
+	tls {$TD_TLS:internal}
 	import security_headers
 	reverse_proxy frontend:80
 }

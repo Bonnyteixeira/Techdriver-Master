@@ -247,6 +247,11 @@ services:
     ports:
       - '443:443'
       - '80:80'
+    environment:
+      # Escritos no .env por infra/vps/provision.sh. Default = local/staging (CA interna).
+      TD_DOMINIOS: ${TD_DOMINIOS:-:443}
+      TD_TLS: ${TD_TLS:-internal}
+      ACME_EMAIL: ${ACME_EMAIL:-ops@techdriver.com.br}
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
