@@ -1,3 +1,4 @@
+import { accessDoHandshake } from '../auth/session-cookies';
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -495,7 +496,10 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private verifyToken(client: Socket): JwtPayload | null {
     const raw =
       (client.handshake.auth as any)?.token ??
-      client.handshake.headers?.authorization?.replace(/^Bearer\s+/i, '');
+      client.handshake.headers?.authorization?.replace(/^Bearer\s+/i, '') ??
+      // Painel: token só no cookie HttpOnly — o navegador o envia no handshake
+      // da mesma origem (nginx faz proxy de /socket.io). Ver auth/session-cookies.ts.
+      accessDoHandshake(client.handshake.headers?.cookie);
 
     if (!raw) return null;
     try {

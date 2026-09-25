@@ -1,3 +1,4 @@
+import { accessDoCookie } from '../../auth/session-cookies';
 import { Injectable, ExecutionContext } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 
@@ -49,7 +50,11 @@ function extractUserIdFromBearer(authHeader: string | undefined): string | null 
 @Injectable()
 export class PerUserThrottlerGuard extends ThrottlerGuard {
   protected async getTracker(req: Record<string, any>): Promise<string> {
-    const userId = extractUserIdFromBearer(req.headers?.authorization);
+    // Painel em sessão por cookie (auth/session-cookies.ts): mesmo token, outro
+    // transporte — sem isto o painel voltaria a ser contado por IP (CGNAT).
+    const doCookie = accessDoCookie(req as any);
+    const userId = extractUserIdFromBearer(req.headers?.authorization)
+      ?? (doCookie ? extractUserIdFromBearer(`Bearer ${doCookie}`) : null);
     if (userId) return `user:${userId}`;
     return `ip:${req.ip}`;
   }

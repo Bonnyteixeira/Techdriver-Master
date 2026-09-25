@@ -1,5 +1,6 @@
-import { Controller, Post, Get, Patch, Body, Req, Query, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
-import type { Request } from 'express';
+import { Controller, Post, Get, Patch, Body, Req, Res, Query, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { limparSessao, responderSessao } from './session-cookies';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
@@ -25,25 +26,27 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: 'Login — retorna access_token e refresh_token' })
-  async login(@Body() _dto: LoginDto, @CurrentUser() user: any, @Req() req: Request) {
+  async login(@Body() _dto: LoginDto, @CurrentUser() user: any, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const data = await this.authService.login(user, req.ip, req.headers['user-agent']);
-    return { success: true, message: 'Login realizado com sucesso', data };
+    return { success: true, message: 'Login realizado com sucesso', data: responderSessao(req, res, data) };
   }
 
   @Post('refresh')
   @UseGuards(JwtRefreshGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Renovar tokens com refresh_token' })
-  async refresh(@Body() dto: RefreshDto, @CurrentUser() user: any) {
-    const data = await this.authService.refresh(user.sub, dto.refreshToken);
-    return { success: true, data };
+  async refresh(@Body() _dto: RefreshDto, @CurrentUser() user: any, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const data = await this.authService.refresh(user.sub, user.refreshToken);
+    // Refresh lido do cookie → resposta SEMPRE só em cookie (nunca token no corpo).
+    return { success: true, data: responderSessao(req, res, data, user.refreshOrigem === 'cookie') };
   }
 
   @Post('logout')
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Encerrar sessão' })
-  async logout(@CurrentUser('sub') userId: string, @Req() req: Request) {
+  async logout(@CurrentUser('sub') userId: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    limparSessao(res);
     return this.authService.logout(userId, req.ip, req.headers['user-agent']);
   }
 
@@ -115,9 +118,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Validar código MFA após login — troca tempToken por access_token' })
-  async validateMfa(@Body() body: { tempToken: string; code: string }, @Req() req: Request) {
+  async validateMfa(@Body() body: { tempToken: string; code: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const data = await this.authService.loginWithMfa(body.tempToken, body.code, req.ip, req.headers['user-agent']);
-    return { success: true, data };
+    return { success: true, data: responderSessao(req, res, data) };
   }
 
   @Post('mfa/setup-token')
@@ -133,9 +136,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'RN-SEC-005: confirmar setup obrigatório de MFA e emitir os tokens finais' })
-  async mfaVerifySetupToken(@Body() body: { tempToken: string; code: string }, @Req() req: Request) {
+  async mfaVerifySetupToken(@Body() body: { tempToken: string; code: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const data = await this.authService.mfaSetupComplete(body.tempToken, body.code, req.ip, req.headers['user-agent']);
-    return { success: true, data };
+    return { success: true, data: responderSessao(req, res, data) };
   }
 
   // GATE HR — Configurações real enforcement ("Forçar Troca de Senha no
@@ -146,9 +149,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Troca de senha obrigatória no primeiro acesso — troca o tempToken de login() pelos tokens finais' })
-  async completePasswordChange(@Body() body: { tempToken: string; newPassword: string; confirmPassword: string }, @Req() req: Request) {
+  async completePasswordChange(@Body() body: { tempToken: string; newPassword: string; confirmPassword: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const data = await this.authService.completePasswordChange(body.tempToken, body.newPassword, body.confirmPassword, req.ip, req.headers['user-agent']);
-    return { success: true, data };
+    return { success: true, data: responderSessao(req, res, data) };
   }
 
   // Confirmação de Identidade — "Excluir Conta" e outros fluxos sensíveis do
@@ -189,7 +192,8 @@ export class AuthController {
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Encerrar todas as sessões (revoga acesso em todos os aparelhos)' })
-  async logoutAll(@CurrentUser('sub') userId: string, @Req() req: Request) {
+  async logoutAll(@CurrentUser('sub') userId: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    limparSessao(res);
     return this.authService.logoutAllDevices(userId, req.ip, req.headers['user-agent']);
   }
 

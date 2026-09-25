@@ -23,6 +23,7 @@ const mockAuthService = {
 };
 
 const mockReq = { ip: '127.0.0.1', headers: { 'user-agent': 'jest-test-agent' } } as any;
+const mockRes = { cookie: jest.fn(), clearCookie: jest.fn() } as any;
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -42,7 +43,7 @@ describe('AuthController', () => {
       const user = { sub: 'user-1', email: 'a@b.com' };
       mockAuthService.login.mockResolvedValue({ accessToken: 'at', refreshToken: 'rt' });
 
-      const result = await controller.login({ email: 'a@b.com', password: '123456' } as any, user, mockReq);
+      const result = await controller.login({ email: 'a@b.com', password: '123456' } as any, user, mockReq, mockRes);
 
       expect(mockAuthService.login).toHaveBeenCalledWith(user, mockReq.ip, mockReq.headers['user-agent']);
       expect(result).toEqual({
@@ -57,7 +58,7 @@ describe('AuthController', () => {
     it('passa o sub do usuário e o refreshToken do body para AuthService.refresh', async () => {
       mockAuthService.refresh.mockResolvedValue({ accessToken: 'new-at' });
 
-      const result = await controller.refresh({ refreshToken: 'rt-123' } as any, { sub: 'user-1' });
+      const result = await controller.refresh({ refreshToken: 'rt-123' } as any, { sub: 'user-1', refreshToken: 'rt-123', refreshOrigem: 'corpo' }, mockReq, mockRes);
 
       expect(mockAuthService.refresh).toHaveBeenCalledWith('user-1', 'rt-123');
       expect(result).toEqual({ success: true, data: { accessToken: 'new-at' } });
@@ -68,7 +69,7 @@ describe('AuthController', () => {
     it('delega ao AuthService.logout com o userId', async () => {
       mockAuthService.logout.mockResolvedValue({ success: true });
 
-      const result = await controller.logout('user-1', mockReq);
+      const result = await controller.logout('user-1', mockReq, mockRes);
 
       expect(mockAuthService.logout).toHaveBeenCalledWith('user-1', mockReq.ip, mockReq.headers['user-agent']);
       expect(result).toEqual({ success: true });
@@ -102,7 +103,7 @@ describe('AuthController', () => {
     it('troca tempToken + code por tokens finais via loginWithMfa', async () => {
       mockAuthService.loginWithMfa.mockResolvedValue({ accessToken: 'at' });
 
-      const result = await controller.validateMfa({ tempToken: 'temp-1', code: '123456' }, mockReq);
+      const result = await controller.validateMfa({ tempToken: 'temp-1', code: '123456' }, mockReq, mockRes);
 
       expect(mockAuthService.loginWithMfa).toHaveBeenCalledWith('temp-1', '123456', mockReq.ip, mockReq.headers['user-agent']);
       expect(result).toEqual({ success: true, data: { accessToken: 'at' } });
@@ -124,7 +125,7 @@ describe('AuthController', () => {
     it('confirma o setup de MFA e retorna os tokens finais', async () => {
       mockAuthService.mfaSetupComplete.mockResolvedValue({ accessToken: 'at' });
 
-      const result = await controller.mfaVerifySetupToken({ tempToken: 'temp-1', code: '654321' }, mockReq);
+      const result = await controller.mfaVerifySetupToken({ tempToken: 'temp-1', code: '654321' }, mockReq, mockRes);
 
       expect(mockAuthService.mfaSetupComplete).toHaveBeenCalledWith('temp-1', '654321', mockReq.ip, mockReq.headers['user-agent']);
       expect(result).toEqual({ success: true, data: { accessToken: 'at' } });
@@ -241,7 +242,7 @@ describe('AuthController', () => {
     it('delega ao AuthService.logoutAllDevices', async () => {
       mockAuthService.logoutAllDevices.mockResolvedValue({ success: true, message: 'Todas as sessões foram encerradas' });
 
-      const result = await controller.logoutAll('user-1', mockReq);
+      const result = await controller.logoutAll('user-1', mockReq, mockRes);
 
       expect(mockAuthService.logoutAllDevices).toHaveBeenCalledWith('user-1', mockReq.ip, mockReq.headers['user-agent']);
       expect(result).toEqual({ success: true, message: 'Todas as sessões foram encerradas' });
