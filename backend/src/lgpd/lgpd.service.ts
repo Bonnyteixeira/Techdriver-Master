@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, EntityManager } from 'typeorm';
+import { MAPA_DADOS_PESSOAIS } from './lgpd-data-map';
 import { ConsentRecord } from './entities/consent-record.entity';
 import { LgpdRequest, LgpdRequestType, LgpdRequestStatus } from './entities/lgpd-request.entity';
 import { AccountDeletionReason } from './entities/account-deletion-reason.entity';
@@ -292,55 +293,120 @@ export class LgpdService {
   // bloqueada, sem exceção de no-op). O controller continua responsável por
   // mover pra CONCLUIDO depois (updateRequestStatus), mesma sequência de
   // antes — só a guarda de "pode executar?" é nova.
-  async exportUserData(request: LgpdRequest, requester?: LgpdRequester, respondedByUserId?: string): Promise<Record<string, unknown>> {
+  async exportUserData(request: LgpdRequest, requester?: LgpdRequester, respondedByUserId?: string): Promise<PacotePortabilidade> {
     const { userId, tenantId } = request;
     if (requester) await this.assertOwnership(userId, requester);
     await this.assertAprovado(request, respondedByUserId, 'exportar dados (portabilidade)');
-    const [user, motorista, passageiro, hrEmployee, consents, requests] = await Promise.allSettled([
-      this.dataSource.query(
-        `SELECT id, name, email, phone, role, status, created_at FROM users WHERE id = $1`,
-        [userId],
-      ),
-      this.dataSource.query(
-        `SELECT id, name, email, phone, cpf, status, created_at FROM motoristas WHERE id = $1`,
-        [userId],
-      ),
-      this.dataSource.query(
-        `SELECT id, name, email, phone, cpf, status, created_at FROM passageiros WHERE id = $1`,
-        [userId],
-      ),
-      // GATE HR — funcionário de RH com login real (hr_employees.user_id) carrega
-      // PII própria (CPF/RG/endereço/telefone/nascimento) fora de `users`; a
-      // portabilidade precisa alcançar essa tabela também, não só as 3 de sempre.
-      this.dataSource.query(
-        `SELECT id, nome, cpf, rg, data_nascimento, sexo, estado_civil, telefone, celular, whatsapp, email,
-                cep, rua, numero, complemento, bairro, cidade, estado, matricula, data_admissao, created_at
-         FROM hr_employees WHERE user_id = $1`,
-        [userId],
-      ),
-      this.consentRepo.find({ where: { userId } }),
-      this.requestRepo.find({ where: { userId } }),
-    ]);
+    const ids = await this.resolverTitular(userId);
+    const pacote = await this.montarPacotePortabilidade(ids);
 
     void this.auditLogsService.log({
       tenantId,
-      userId,
+      userId: respondedByUserId,
       action: 'DATA_EXPORT',
       resource: 'users',
       resourceId: userId,
+      metadata: { via: 'painel', lgpdRequestId: request.id, secoes: pacote.resumo.secoes, registros: pacote.resumo.registros },
     });
+    return pacote;
+  }
 
-    const first = (r: PromiseSettledResult<unknown[]>) => (r.status === 'fulfilled' ? (r.value[0] ?? null) : null);
+  // ─── Motor do Mapa de Dados Pessoais (lgpd-data-map.ts) ─────────────────────
 
+  // Um titular é identificado pelo `userId` da solicitação, que pode ser um
+  // users.id (autocadastro/app — perfis ligados por user_id) OU, em cadastros
+  // legados feitos pelo Painel sem conta de login, o próprio motoristas.id/
+  // passageiros.id. Resolve os DOIS casos — casar só `id = userId` (como era)
+  // deixava todo perfil de autocadastro fora da exportação e da anonimização.
+  async resolverTitular(userId: string, manager?: EntityManager): Promise<IdsTitular> {
+    const q = (sql: string) => (manager ?? this.dataSource).query(sql, [userId]) as Promise<Array<{ id: string }>>;
+    const [u, m, p, h] = await Promise.all([
+      q(`SELECT id FROM users WHERE id = $1`),
+      q(`SELECT id FROM motoristas WHERE user_id = $1 OR id = $1`),
+      q(`SELECT id FROM passageiros WHERE user_id = $1 OR id = $1`),
+      q(`SELECT id FROM hr_employees WHERE user_id = $1`),
+    ]);
+    const ids = (rows: Array<{ id: string }>) => rows.map((r) => r.id);
+    const titular: IdsTitular = { U: ids(u), M: ids(m), P: ids(p), H: ids(h), TODOS: [] };
+    titular.TODOS = [...new Set([...titular.U, ...titular.M, ...titular.P])];
+    if (titular.TODOS.length === 0 && titular.H.length === 0) {
+      throw new NotFoundException('Titular não encontrado (sem conta, perfil de motorista/passageiro ou cadastro de RH)');
+    }
+    return titular;
+  }
+
+  // Portabilidade (RN-LGPD-004, art. 18 V): JSON estruturado por seção/tabela,
+  // cada uma dizendo o que acontece com ela numa exclusão. Qualquer erro de SQL
+  // PROPAGA — um export incompleto entregue como se fosse completo é pior que
+  // uma falha (antes: Promise.allSettled engolia a falha e devolvia null).
+  async montarPacotePortabilidade(ids: IdsTitular): Promise<PacotePortabilidade> {
+    const secoes: SecaoPortabilidade[] = [];
+    for (const regra of MAPA_DADOS_PESSOAIS) {
+      if (!regra.exportar) continue;
+      for (const chave of regra.chaves) {
+        const alvo = ids[chave.conjunto];
+        if (alvo.length === 0) continue;
+        const limite = regra.limiteExport ?? 1000;
+        const colunas = regra.exportar.map((c) => `"${c}"`).join(', ');
+        const rows: Record<string, unknown>[] = await this.dataSource.query(
+          `SELECT ${colunas} FROM "${regra.tabela}" WHERE "${chave.coluna}" = ANY($1::uuid[]) LIMIT ${limite + 1}`,
+          [alvo],
+        );
+        if (rows.length === 0) continue;
+        secoes.push({
+          categoria: regra.categoria,
+          tabela: regra.tabela,
+          vinculo: chave.coluna,
+          tratamentoNaExclusao: regra.acao,
+          ...(regra.baseLegal ? { baseLegalRetencao: regra.baseLegal } : {}),
+          truncado: rows.length > limite,
+          registros: rows.slice(0, limite),
+        });
+      }
+    }
+    const registros = secoes.reduce((s, x) => s + x.registros.length, 0);
     return {
-      exportedAt: new Date().toISOString(),
-      user: first(user),
-      motorista: first(motorista),
-      passageiro: first(passageiro),
-      funcionarioRH: first(hrEmployee),
-      consents: consents.status === 'fulfilled' ? consents.value : [],
-      lgpdRequests: requests.status === 'fulfilled' ? requests.value : [],
+      formato: 'techdriver.lgpd.portabilidade/v1',
+      geradoEm: new Date().toISOString(),
+      fundamento: 'Lei 13.709/2018 (LGPD), art. 18, II e V — acesso e portabilidade',
+      titular: { contas: ids.U, perfisMotorista: ids.M, perfisPassageiro: ids.P, cadastrosRH: ids.H },
+      resumo: { secoes: secoes.length, registros, truncadas: secoes.filter((s) => s.truncado).map((s) => s.tabela) },
+      secoes,
     };
+  }
+
+  // Exclusão (RN-LGPD-005, art. 18 VI): aplica o mapa inteiro numa ÚNICA
+  // transação — ou o titular sai por completo, ou nada muda (antes: 4
+  // UPDATEs soltos em Promise.all; uma falha no meio deixava anonimização
+  // parcial). Devolve linhas afetadas por tabela, gravadas na auditoria.
+  async anonimizarTitular(userId: string): Promise<Record<string, number>> {
+    return this.dataSource.transaction(async (manager) => {
+      const ids = await this.resolverTitular(userId, manager);
+      const rotulo = `ANONIMIZADO_${userId.replace(/-/g, '').slice(0, 12)}`;
+      const afetadas: Record<string, number> = {};
+      for (const regra of MAPA_DADOS_PESSOAIS) {
+        if (regra.acao === 'RETER' && !regra.set) continue;
+        for (const chave of regra.chaves) {
+          const alvo = ids[chave.conjunto];
+          if (alvo.length === 0) continue;
+          const where = `"${chave.coluna}" = ANY($1::uuid[])`;
+          let sql: string;
+          if (regra.acao === 'EXCLUIR') {
+            sql = `DELETE FROM "${regra.tabela}" WHERE ${where}`;
+          } else {
+            const sets = Object.entries(regra.set ?? {}).map(([col, expr]) => `"${col}" = ${expr}`).join(', ');
+            sql = `UPDATE "${regra.tabela}" SET ${sets} WHERE ${where}`;
+          }
+          const usaRotulo = regra.acao !== 'EXCLUIR' && Object.values(regra.set ?? {}).some((e) => e.includes('$2'));
+          const res = await manager.query(sql, usaRotulo ? [alvo, rotulo] : [alvo]);
+          // pg devolve [rows, rowCount] para UPDATE/DELETE via TypeORM.
+          const n = Array.isArray(res) && typeof res[1] === 'number' ? res[1] : 0;
+          const k = `${regra.tabela}.${chave.coluna}`;
+          afetadas[k] = (afetadas[k] ?? 0) + n;
+        }
+      }
+      return afetadas;
+    });
   }
 
   // ─── §Anonimização ──────────────────────────────────────────────────────────
@@ -349,33 +415,41 @@ export class LgpdService {
     const { userId, tenantId } = request;
     if (requester) await this.assertOwnership(userId, requester);
     await this.assertAprovado(request, respondedByUserId, 'anonimizar titular (irreversível)');
-    const anon = `ANONIMIZADO_${userId.slice(0, 8)}`;
-    const email = `${anon}@excluido.invalid`;
-    await Promise.all([
-      this.dataSource.query(`UPDATE users SET name = $1, email = $2, phone = NULL WHERE id = $3`, [anon, email, userId]),
-      this.dataSource.query(`UPDATE motoristas SET name = $1, email = $2, phone = NULL WHERE id = $3`, [anon, email, userId]),
-      this.dataSource.query(`UPDATE passageiros SET name = $1, email = $2, phone = NULL WHERE id = $3`, [anon, email, userId]),
-      // GATE HR — mesma anonimização precisa alcançar hr_employees (CPF/RG/
-      // endereço/telefone/nascimento ficariam intactos e reidentificáveis senão).
-      // `cpf` é NOT NULL, varchar(20) e tem índice único parcial por tenant —
-      // vira um placeholder anonimizado curto porém único por linha (prefixo
-      // fixo + os 15 primeiros chars do próprio id sem hífen), nunca NULL; os
-      // demais campos de PII aceitam NULL de verdade.
-      this.dataSource.query(
-        `UPDATE hr_employees SET nome = $1, email = $2, telefone = NULL, celular = NULL, whatsapp = NULL,
-                cpf = substring('ANON-' || replace(id::text, '-', ''), 1, 20),
-                rg = NULL, data_nascimento = NULL, cep = NULL, rua = NULL, numero = NULL,
-                complemento = NULL, bairro = NULL, cidade = NULL, estado = NULL
-         WHERE user_id = $3`,
-        [anon, email, userId],
-      ),
-    ]);
+    const afetadas = await this.anonimizarTitular(userId);
     void this.auditLogsService.log({
       tenantId,
-      userId,
+      userId: respondedByUserId,
       action: 'USER_ANONYMIZED',
       resource: 'users',
       resourceId: userId,
+      metadata: { lgpdRequestId: request.id, linhasAfetadas: afetadas },
     });
   }
+}
+
+export interface IdsTitular {
+  U: string[];
+  M: string[];
+  P: string[];
+  H: string[];
+  TODOS: string[];
+}
+
+export interface SecaoPortabilidade {
+  categoria: string;
+  tabela: string;
+  vinculo: string;
+  tratamentoNaExclusao: string;
+  baseLegalRetencao?: string;
+  truncado: boolean;
+  registros: Record<string, unknown>[];
+}
+
+export interface PacotePortabilidade {
+  formato: string;
+  geradoEm: string;
+  fundamento: string;
+  titular: { contas: string[]; perfisMotorista: string[]; perfisPassageiro: string[]; cadastrosRH: string[] };
+  resumo: { secoes: number; registros: number; truncadas: string[] };
+  secoes: SecaoPortabilidade[];
 }

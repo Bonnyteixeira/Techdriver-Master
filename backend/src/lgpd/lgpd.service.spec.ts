@@ -15,7 +15,7 @@ const mockRequestRepo  = { findOne: jest.fn(), find: jest.fn(), save: jest.fn(),
 const mockDeletionReasonRepo = { findOne: jest.fn(), createQueryBuilder: jest.fn() };
 const mockMotoristaRepo = { findOne: jest.fn() };
 const mockPassageiroRepo = { findOne: jest.fn() };
-const mockDataSource   = { query: jest.fn() };
+const mockDataSource: any = { query: jest.fn(), transaction: jest.fn() };
 const mockAuditLogs    = { log: jest.fn() };
 
 const mockQBReq: any = {
@@ -47,6 +47,8 @@ describe('LgpdService', () => {
 
     service = module.get<LgpdService>(LgpdService);
     jest.clearAllMocks();
+    mockDataSource.query.mockReset();
+    mockDataSource.transaction.mockImplementation(async (cb: any) => cb({ query: mockDataSource.query }));
     mockRequestRepo.createQueryBuilder.mockReturnValue(mockQBReq);
     mockQBReq.andWhere.mockReturnThis();
     mockQBReq.orderBy.mockReturnThis();
@@ -95,30 +97,104 @@ describe('LgpdService', () => {
     respondedAt: null, ip: null, createdAt: new Date(), updatedAt: new Date(), ...overrides,
   } as LgpdRequest);
 
-  describe('exportUserData — §Portabilidade', () => {
-    it('retorna objeto com dados do usuário', async () => {
-      mockDataSource.query.mockResolvedValue([{ id: 'user-1', email: 'x@x.com' }]);
+  // Roteador de SQL do mock: simula um titular de AUTOCADASTRO — conta em
+  // users ('user-1') e perfil de motorista com id PRÓPRIO ('mot-1', ligado por
+  // motoristas.user_id). Era exatamente o caso que a versão anterior errava
+  // (casava motoristas.id = users.id e nunca achava o perfil).
+  const rotearTitular = (opts: { falharEm?: RegExp } = {}) => {
+    mockDataSource.query.mockImplementation(async (sql: string) => {
+      if (opts.falharEm && opts.falharEm.test(sql)) throw new Error('relation does not exist');
+      if (/^SELECT id FROM users/.test(sql)) return [{ id: 'user-1' }];
+      if (/^SELECT id FROM motoristas/.test(sql)) return [{ id: 'mot-1' }];
+      if (/^SELECT id FROM (passageiros|hr_employees)/.test(sql)) return [];
+      if (/^SELECT tenant_id FROM users/.test(sql)) return [{ tenant_id: 'tenant-A' }];
+      if (/^(UPDATE|DELETE)/.test(sql)) return [[], 1];
+      return [{ campo: 'valor' }];
+    });
+  };
+  const sqls = (): string[] => mockDataSource.query.mock.calls.map((c: unknown[]) => c[0] as string);
+  const chamada = (prefixo: string) => mockDataSource.query.mock.calls.find((c: unknown[]) => (c[0] as string).startsWith(prefixo));
+
+  describe('exportUserData — §Portabilidade (mapa único de dados pessoais)', () => {
+    it('resolve o perfil de motorista pelo user_id (autocadastro: motoristas.id ≠ users.id)', async () => {
+      rotearTitular();
       const data = await service.exportUserData(reqAprovado());
-      expect(data).toBeDefined();
-      expect(typeof data).toBe('object');
+      expect(sqls().find((q) => q.startsWith('SELECT id FROM motoristas'))).toMatch(/user_id = \$1 OR id = \$1/);
+      expect(data.titular.perfisMotorista).toEqual(['mot-1']);
+      expect(data.secoes.find((s) => s.tabela === 'motoristas')).toBeDefined();
+      expect(chamada('SELECT "id", "tenant_id", "name", "email", "phone", "phone_secondary"')![1]).toEqual([['mot-1']]);
+    });
+
+    it('cada seção diz o tratamento na exclusão e a base legal quando retida', async () => {
+      rotearTitular();
+      const data = await service.exportUserData(reqAprovado());
+      expect(data.formato).toBe('techdriver.lgpd.portabilidade/v1');
+      for (const s of data.secoes) {
+        expect(['ANONIMIZAR', 'EXCLUIR', 'RETER']).toContain(s.tratamentoNaExclusao);
+        if (s.tratamentoNaExclusao === 'RETER') expect(s.baseLegalRetencao).toBeTruthy();
+      }
+    });
+
+    it('falha de SQL PROPAGA — nunca entrega export incompleto como se fosse completo', async () => {
+      rotearTitular({ falharEm: /FROM "tracking_locations"/ });
+      await expect(service.exportUserData(reqAprovado())).rejects.toThrow(/relation does not exist/);
+    });
+
+    it('titular inexistente → NotFound', async () => {
+      mockDataSource.query.mockResolvedValue([]);
+      await expect(service.exportUserData(reqAprovado())).rejects.toThrow(/Titular não encontrado/);
     });
   });
 
-  describe('anonymizeUser — §Anonimização', () => {
-    it('executa query de anonimização com userId correto', async () => {
-      mockDataSource.query.mockResolvedValue(undefined);
+  describe('anonymizeUser — §Anonimização (mapa único, transação única)', () => {
+    it('roda tudo dentro de UMA transação', async () => {
+      rotearTitular();
       await service.anonymizeUser(reqAprovado());
-      expect(mockDataSource.query).toHaveBeenCalled();
-      const queryCall = mockDataSource.query.mock.calls[0][0] as string;
-      expect(queryCall.toLowerCase()).toContain('update');
+      expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
     });
 
-    it('não anonimiza dados de outro tenant (RN-QA-006)', async () => {
-      mockDataSource.query.mockResolvedValue(undefined);
+    it('anonimiza o perfil de motorista pelo id do PERFIL (mot-1), não pelo users.id', async () => {
+      rotearTitular();
       await service.anonymizeUser(reqAprovado());
-      // a query deve incluir o tenantId como parâmetro de escopo
-      const params: unknown[] = mockDataSource.query.mock.calls[0][1] ?? [];
-      expect(params).toContain('user-1');
+      const upd = chamada('UPDATE "motoristas"');
+      expect(upd).toBeDefined();
+      expect(upd![1][0]).toEqual(['mot-1']);
+      expect(upd![0]).toMatch(/"cpf" = NULL/);
+      expect(upd![0]).toMatch(/"pix_key" = NULL/);
+      expect(upd![0]).toMatch(/"cnh_number" = NULL/);
+    });
+
+    it('exclui contatos de emergência e trilha de GPS do motorista', async () => {
+      rotearTitular();
+      await service.anonymizeUser(reqAprovado());
+      expect(sqls()).toContain('DELETE FROM "driver_emergency_contacts" WHERE "motorista_id" = ANY($1::uuid[])');
+      expect(sqls()).toContain('DELETE FROM "tracking_locations" WHERE "driver_id" = ANY($1::uuid[])');
+    });
+
+    it('revoga a conta: token_version+1, senha inválida, MFA/biometria/refresh zerados', async () => {
+      rotearTitular();
+      await service.anonymizeUser(reqAprovado());
+      const upd = chamada('UPDATE "users"')!;
+      expect(upd[0]).toMatch(/"token_version" = token_version \+ 1/);
+      expect(upd[0]).toMatch(/"password_hash" = 'ANONIMIZADO'/);
+      expect(upd[0]).toMatch(/"mfa_secret" = NULL/);
+      expect(upd[0]).toMatch(/"refresh_token" = NULL/);
+      expect(upd[1]).toEqual([['user-1'], expect.stringMatching(/^ANONIMIZADO_/)]);
+    });
+
+    it('nunca toca audit_logs (trilha imutável — retida por base legal)', async () => {
+      rotearTitular();
+      await service.anonymizeUser(reqAprovado());
+      expect(sqls().some((q) => /(UPDATE|DELETE FROM) "audit_logs"/.test(q))).toBe(false);
+    });
+
+    it('audita linhas afetadas por tabela, com o operador como autor', async () => {
+      rotearTitular();
+      await service.anonymizeUser(reqAprovado(), undefined, 'staff-1');
+      expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'USER_ANONYMIZED', userId: 'staff-1', resourceId: 'user-1',
+        metadata: expect.objectContaining({ linhasAfetadas: expect.objectContaining({ 'motoristas.id': 1 }) }),
+      }));
     });
   });
 
@@ -153,7 +229,7 @@ describe('LgpdService', () => {
     });
 
     it('exportUserData executa normalmente quando a solicitação está APROVADO', async () => {
-      mockDataSource.query.mockResolvedValue([]);
+      rotearTitular();
       await expect(service.exportUserData(reqAprovado())).resolves.toBeDefined();
     });
 
@@ -226,15 +302,14 @@ describe('LgpdService', () => {
     });
 
     it('permite quando o titular pertence ao mesmo tenant do requisitante', async () => {
-      mockDataSource.query.mockResolvedValueOnce([{ tenant_id: 'tenant-A' }]);
-      mockDataSource.query.mockResolvedValue(undefined);
+      rotearTitular();
       await expect(
         service.anonymizeUser(reqAprovado(), { role: 'TENANT_ADMIN', tenantId: 'tenant-A' }),
       ).resolves.toBeUndefined();
     });
 
     it('MASTER_ADMIN (papel de rede) não é travado pela checagem de posse', async () => {
-      mockDataSource.query.mockResolvedValue(undefined);
+      rotearTitular();
       await expect(
         service.anonymizeUser(reqAprovado(), { role: 'MASTER_ADMIN', tenantId: null }),
       ).resolves.toBeUndefined();
