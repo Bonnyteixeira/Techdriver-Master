@@ -1,6 +1,6 @@
 {
   "api": "http://127.0.0.1:3011/api/v1",
-  "marcador": "LGPDC4BBD25C",
+  "marcador": "LGPD76E4D3BD",
   "aprovado": true,
   "antes": {
     "passenger_emergency_contacts.nome": 1,
@@ -101,7 +101,7 @@
     },
     {
       "fase": "1-fixture",
-      "teste": "2 titulares de autocadastro + 21 tabelas acessórias, marcador LGPDC4BBD25C",
+      "teste": "2 titulares de autocadastro + 21 tabelas acessórias, marcador LGPD76E4D3BD",
       "ok": true
     },
     {
@@ -251,7 +251,7 @@
       "teste": "audit_logs DATA_EXPORT_SELF gravado com protocolo + sha256 iguais aos entregues",
       "ok": true,
       "detalhe": {
-        "protocolo": "POR-20260925-7593F2F7",
+        "protocolo": "POR-20260925-BD9F42D3",
         "registros": 19,
         "metodo": "TOTP"
       }
@@ -308,7 +308,7 @@
       "fase": "3-exclusao",
       "teste": "motorista abre \"Excluir Conta\" pelo app → protocolo",
       "ok": true,
-      "detalhe": "EXC-2026-00012"
+      "detalhe": "EXC-2026-00014"
     },
     {
       "fase": "3-exclusao",
@@ -347,7 +347,7 @@
         "cpf": null,
         "birth_date": null,
         "pix_key": null,
-        "deleted_at": "2026-09-25T17:00:12.106Z",
+        "deleted_at": "2026-09-25T18:39:44.428Z",
         "status": "INATIVO"
       }
     },
@@ -358,7 +358,7 @@
       "detalhe": {
         "cpf": null,
         "birth_date": null,
-        "deleted_at": "2026-09-25T17:00:12.665Z"
+        "deleted_at": "2026-09-25T18:39:44.943Z"
       }
     },
     {
