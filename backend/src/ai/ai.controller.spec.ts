@@ -94,14 +94,34 @@ describe('AiController', () => {
 
   describe('getLogs', () => {
     const tenantIdValido = '11111111-1111-4111-8111-111111111111';
+    const matriz = { role: Role.MASTER_ADMIN, tenantId: null };
 
     it('repassa ?tenantId= (UUID válido) e paginação numérica', async () => {
       mockAiService.getLogs.mockResolvedValue({ data: [{ id: 'log1' }], total: 1 });
 
-      const result = await controller.getLogs(tenantIdValido, 2 as any, 10 as any);
+      const result = await controller.getLogs(matriz, tenantIdValido, 2 as any, 10 as any);
 
       expect(mockAiService.getLogs).toHaveBeenCalledWith(tenantIdValido, 2, 10);
       expect(result).toEqual({ success: true, data: [{ id: 'log1' }], total: 1 });
+    });
+
+    // Auditoria de fechamento (2026-09-25): defesa em profundidade — mesmo se
+    // um papel de franquia for adicionado ao @Roles no futuro, ele fica
+    // travado no próprio tenant (ignora ?tenantId= e nunca vê a rede toda).
+    it('papel de franquia fica travado no tenant do JWT, mesmo passando outro ?tenantId=', async () => {
+      mockAiService.getLogs.mockResolvedValue({ data: [], total: 0 });
+      const franquia = { role: Role.TENANT_ADMIN, tenantId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' };
+
+      await controller.getLogs(franquia, tenantIdValido, 1 as any, 20 as any);
+      expect(mockAiService.getLogs).toHaveBeenCalledWith('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 20);
+
+      await controller.getLogs(franquia, undefined, 1 as any, 20 as any);
+      expect(mockAiService.getLogs).toHaveBeenLastCalledWith('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 20);
+    });
+
+    it('papel de franquia sem tenant vinculado → 403 (fail-closed)', async () => {
+      await expect(controller.getLogs({ role: Role.MANAGER, tenantId: null }, undefined, 1 as any, 20 as any)).rejects.toThrow(/sem operação/);
+      expect(mockAiService.getLogs).not.toHaveBeenCalled();
     });
 
     // Fechamento pra produção (2026-09-22) — achado real: getLogs usava
@@ -112,13 +132,13 @@ describe('AiController', () => {
     it('sem ?tenantId= vê o histórico de toda a rede (undefined, nunca null)', async () => {
       mockAiService.getLogs.mockResolvedValue({ data: [{ id: 'log1' }, { id: 'log2' }], total: 2 });
 
-      await controller.getLogs(undefined, 1 as any, 20 as any);
+      await controller.getLogs(matriz, undefined, 1 as any, 20 as any);
 
       expect(mockAiService.getLogs).toHaveBeenCalledWith(undefined, 1, 20);
     });
 
     it('rejeita ?tenantId= que não é um UUID válido', async () => {
-      await expect(controller.getLogs('nao-e-uuid', 1 as any, 20 as any)).rejects.toThrow('tenantId inválido');
+      await expect(controller.getLogs(matriz, 'nao-e-uuid', 1 as any, 20 as any)).rejects.toThrow('tenantId inválido');
       expect(mockAiService.getLogs).not.toHaveBeenCalled();
     });
   });

@@ -8,6 +8,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
+import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 
 @ApiTags('AI — Inteligência Artificial')
 @ApiBearerAuth('JWT')
@@ -86,6 +87,7 @@ export class AiController {
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async getLogs(
+    @CurrentUser() user: { role: Role; tenantId?: string | null },
     @Query('tenantId') queryTenantId?: string,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
@@ -93,7 +95,13 @@ export class AiController {
     if (queryTenantId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryTenantId)) {
       throw new BadRequestException('tenantId inválido — deve ser um UUID');
     }
-    const result = await this.aiService.getLogs(queryTenantId || undefined, +page, +limit);
+    // Auditoria de fechamento (2026-09-25): o escopo dependia só do @Roles
+    // acima — incluir um papel de franquia ali no futuro abriria o histórico
+    // de IA da rede inteira (?tenantId= livre ou omitido). resolveTenantScope
+    // trava papel não-Matriz no tenant do JWT (fail-closed), independente da
+    // lista de papéis; para a Matriz o comportamento é o mesmo de antes.
+    const escopo = resolveTenantScope(user, queryTenantId);
+    const result = await this.aiService.getLogs(escopo, +page, +limit);
     return { success: true, ...result };
   }
 }
