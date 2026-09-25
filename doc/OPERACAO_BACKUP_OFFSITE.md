@@ -103,6 +103,11 @@ docker exec techdriver_backup /scripts/td-backup.sh status
 Esperado: `OK — snapshots enviados e conferidos`, `restore-test OK … sha256 confere`,
 `status OK`. No Grafana/Prometheus: `td_backup_offsite_enabled 1`.
 
+> ⚠️ Faça esta validação **antes do próximo deploy**: com `OFFSITE_S3_BUCKET`
+> definido, o `td-backup.sh status` que o deploy roda no final passa a exigir um
+> envio offsite concluído (snapshot < 26 h e WAL < 2 h). Sem o 1º envio, o deploy
+> termina com erro de backup (a aplicação sobe, mas o workflow fica vermelho).
+
 ## 4. Restaurar a partir do bucket (servidor novo)
 
 ```bash

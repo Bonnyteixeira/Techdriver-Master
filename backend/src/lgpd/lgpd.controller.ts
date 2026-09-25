@@ -27,9 +27,10 @@ const LGPD_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.AUDITOR_ADMIN, Rol
 const LGPD_EXECUCAO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.SUPPORT_ADMIN, Role.TENANT_ADMIN];
 
 // Solicitações de titulares de dados (acesso/correção/portabilidade/revogação/exclusão)
-// são registradas e processadas pela equipe de suporte/compliance — ainda não existe
-// portal de autoatendimento pro titular (app mobile pendente). Franquia (TENANT_ADMIN) só
-// enxerga/processa solicitações do próprio tenant; Matriz/Auditor opera globalmente.
+// registradas e processadas pela equipe de suporte/compliance. A portabilidade também
+// existe em AUTOATENDIMENTO (POST /lgpd/me/export — lgpd-self-export.controller.ts) e a
+// exclusão pelo "Excluir Conta" dos apps. Franquia (TENANT_ADMIN) só enxerga/processa
+// solicitações do próprio tenant; Matriz/Auditor opera globalmente.
 @ApiTags('LGPD')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard)
