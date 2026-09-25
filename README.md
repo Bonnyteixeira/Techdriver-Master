@@ -1,208 +1,108 @@
+# TechDriver
+
+Plataforma SaaS **multi-tenant** de mobilidade urbana. Um único código atende
+operações próprias, **franquias** e parceiros **White Label**: cada cidade/operação
+é um *tenant* com dados isolados, e a Matriz governa a rede enquanto cada
+franqueado administra o próprio negócio (preços, tarifas, promoções).
+
+| | |
+|---|---|
+| **Backend** | NestJS 11 · TypeORM · PostgreSQL 16 · Redis 7 · BullMQ · Socket.IO |
+| **Painel (Matriz e franquias)** | React 19 · Vite 6 · Tailwind · shadcn/ui |
+| **App (passageiro + motorista)** | Expo SDK 54 / React Native · EAS Build |
+| **Operação** | Docker Compose · Caddy (TLS) · PgBouncer · réplica de leitura · Prometheus/Grafana/Loki · backup com PITR + offsite cifrado |
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    subgraph Clientes
+        APP[App Expo<br/>passageiro · motorista]
+        WEB[Painel React<br/>Matriz · franquias]
+    end
+    APP -- HTTPS + cert pinning --> CADDY
+    WEB -- HTTPS --> CADDY
+    CADDY[Caddy<br/>TLS automático] --> NGINX[nginx<br/>SPA + proxy /api /socket.io]
+    NGINX --> API1[Backend NestJS<br/>réplica 1]
+    NGINX --> API2[Backend NestJS<br/>réplica N]
+    API1 & API2 -- papel techdriver_app --> PGB[PgBouncer] --> PG[(PostgreSQL<br/>primário)]
+    PG -- streaming --> RPL[(Réplica<br/>de leitura)]
+    API1 & API2 -. leituras pesadas .-> RPL
+    API1 & API2 <--> REDIS[(Redis<br/>filas BullMQ · Socket.IO adapter<br/>lockout de login · cache)]
+    PG -- WAL --> BK[Container de backup<br/>base + WAL + dump]
+    BK -- rclone crypt --> S3[(Bucket offsite<br/>S3/R2)]
+    API1 & API2 --> PROM[Prometheus · Loki · Grafana<br/>Alertmanager]
+```
+
+Decisões estruturais e o porquê de cada uma: **[ARCHITECTURE.md](ARCHITECTURE.md)** e
+os registros de decisão em **[docs/adr/](docs/adr/README.md)**.
+
+## Estrutura do repositório
+
+```
+backend/            API NestJS (porta 3001) — src/<domínio>/{module,controller,service,entities,dto}
+  src/database/     config TypeORM + migrations (única forma de mudar o schema)
+  scripts/audit/    harnesses de auditoria contra Postgres/API reais (travados contra produção)
+frontend/           Painel React (rotas em src/routes/index.tsx, módulos em src/modules/)
+mobile/             App Expo (android/ nativo commitado — ver mobile/docs/BUILD_PRODUCAO.md)
+docker/             Caddyfile, Postgres (WAL/PITR), Prometheus/Alertmanager/Grafana/Loki
+scripts/backup/     td-backup.sh · td-offsite.sh · td-pitr-restore.sh · td-retention.sh
+scripts/secrets/    td-secrets.mjs — segredos de produção (gerar, rotacionar, backup cifrado, Vault)
+infra/vps/          provision.sh — VPS do zero em 1 comando
+doc/                especificação de produto (PRD, regras de negócio, permissões…)
+docs/               auditorias (docs/audits/) e ADRs (docs/adr/)
+```
+
+## Rodar localmente
+
+Pré-requisitos: Docker Desktop, Node 20+.
+
+```bash
+cp backend/.env.example backend/.env          # defaults funcionam com o compose
+cp .env.production.example .env               # e preencha POSTGRES_PASSWORD, REDIS_PASSWORD…
+docker compose up -d --build                  # postgres + redis + backend + frontend
+cd backend && npm ci && npm run migration:run && npm run seed
+```
+
+- Painel: <http://localhost:3000> · API: <http://localhost:3001/api/v1> · Swagger: `/api/docs`
+- Desenvolvimento com hot reload: `cd backend && npm run start:dev` e, na raiz, `npm run dev` (Vite em :5173, proxy para :3001).
+- Stack "de produção" local (2 réplicas, PgBouncer, backup, observabilidade):
+  `docker compose -f docker-compose.yml -f docker-compose.gate6.yml up -d`.
+- App: `cd mobile && npm ci && npm run start` (ver `mobile/docs/README.md`).
+
+## Testes
+
+```bash
+cd backend
+npm test                                        # Jest — unitários e de integração de módulo
+npx tsc --noEmit && npm run lint && npm run build
+cd .. && npm run lint && npm run build          # frontend (lint é gate obrigatório no CI)
+```
+
+Além do Jest, cada módulo certificado tem **harness de auditoria** que roda contra
+Postgres e API reais (concorrência, IDOR, carga, caos) em `backend/scripts/audit/` —
+todos importam `_guard/assert-not-production.cjs` primeiro e **abortam fora de
+ambiente local**. Exemplo: `backend/scripts/audit/lgpd-sweep/sweep.ts` (varredura
+LGPD de ponta a ponta). Regras de alerta: `promtool test rules docker/observability/alert-rules.test.yml`.
+
+O CI (`.github/workflows/ci.yml`) roda lint, typecheck, testes e build de backend e
+frontend em todo push/PR.
+
+## Deploy
+
+| Passo | Como | Documento |
+|---|---|---|
+| 1. VPS | `ssh root@IP 'bash -s' -- … < infra/vps/provision.sh` (firewall, fail2ban, Docker, usuário deploy, TLS) | [infra/README.md](infra/README.md) |
+| 2. Segredos | `node scripts/secrets/td-secrets.mjs init/backup/vault-push` | [doc/SEGREDOS_PRODUCAO.md](doc/SEGREDOS_PRODUCAO.md) |
+| 3. Backup offsite | bucket S3/R2 + 8 variáveis no `.env` | [doc/OPERACAO_BACKUP_OFFSITE.md](doc/OPERACAO_BACKUP_OFFSITE.md) |
+| 4. Deploy contínuo | push em `main` → `deploy-production.yml`: backup pré-deploy → migrations → verificação da trilha de auditoria → rolling update → checagem do backup | `.github/workflows/` |
+| 5. App | `npm run pins:aplicar` → `eas build --profile production` | [mobile/docs/BUILD_PRODUCAO.md](mobile/docs/BUILD_PRODUCAO.md) |
+
+## Segurança
 
-# 🚖 TechDriver
+Política de divulgação e histórico de auditorias: **[SECURITY.md](SECURITY.md)**.
+Para contribuir: **[CONTRIBUTING.md](CONTRIBUTING.md)**. Mudanças: **[CHANGELOG.md](CHANGELOG.md)**.
 
-> Plataforma Inteligente de Mobilidade Urbana com arquitetura SaaS Multi-Tenant para operações próprias, franquias e White Label.
+## Licença
 
-![TechDriver Banner]![alt text](image.png)
-
----
-
-## 📖 Sobre o Projeto
-
-O **TechDriver** é uma plataforma completa de mobilidade urbana desenvolvida para conectar passageiros e motoristas através de uma infraestrutura moderna, segura e altamente escalável.
-
-A solução foi projetada para atender diferentes modelos de negócio:
-
-* 🚖 Operações Próprias
-* 🏢 Franquias Regionais
-* 🌐 White Label
-* 🤝 Parceiros Corporativos
-
-Tudo gerenciado através de um ecossistema centralizado e preparado para expansão nacional e internacional.
-
----
-
-## ✨ Principais Funcionalidades
-
-### Passageiros
-
-* Solicitação de corridas
-* Corridas agendadas
-* Rastreamento em tempo real
-* Pagamentos digitais
-* Histórico de viagens
-* Avaliações e feedbacks
-* Cupons promocionais
-* Programa de fidelidade
-
-### Motoristas
-
-* Cadastro digital
-* Upload de documentos
-* Recebimento de corridas
-* Controle financeiro
-* Carteira digital
-* Solicitação de saques
-* Histórico completo de viagens
-
-### Administração
-
-* Gestão de passageiros
-* Gestão de motoristas
-* Gestão de corridas
-* Gestão financeira
-* Relatórios operacionais
-* Configuração de tarifas
-* Atendimento e suporte
-
----
-
-## 🏗 Arquitetura
-
-O TechDriver utiliza arquitetura **SaaS Multi-Tenant**, permitindo que cada cidade opere de forma independente.
-
-Cada operação possui:
-
-* Usuários próprios
-* Motoristas próprios
-* Corridas próprias
-* Financeiro próprio
-* Configurações próprias
-
-Garantindo total isolamento de dados entre operações.
-
----
-
-## 🌎 Modelos de Negócio
-
-### 🚖 Unidade Própria
-
-Operação administrada diretamente pela TechDriver.
-
-### 🏢 Franquia
-
-Empreendedores podem operar utilizando a marca TechDriver.
-
-### 🌐 White Label
-
-Empresas podem utilizar toda a tecnologia com sua própria marca, identidade visual e domínio.
-
----
-
-## 🤖 Inteligência Artificial
-
-O projeto conta com recursos avançados de IA:
-
-* Precificação dinâmica
-* Previsão de demanda
-* Relatórios inteligentes
-* Detecção de fraudes
-* Insights operacionais automáticos
-
----
-
-## 💳 Sistema Financeiro
-
-* PIX
-* Cartão de Crédito
-* Cartão de Débito
-* Carteira Digital
-
-Modelos de monetização:
-
-* Comissão por corrida
-* Taxa diária
-* Assinatura mensal
-* Modelo híbrido
-
----
-
-## 🔒 Segurança
-
-* JWT Authentication
-* Refresh Tokens
-* Controle de Permissões
-* Logs de Auditoria
-* LGPD
-* Backups Automáticos
-* Criptografia de Dados
-
----
-
-## 📱 Aplicativos
-
-### Passageiro
-
-![App Passageiro](docs/images/app-passageiro.png)
-
-### Motorista
-
-![App Motorista](docs/images/app-motorista.png)
-
----
-
-## 🖥 Painéis Administrativos
-
-### Painel Local
-
-![Painel Local](docs/images/painel-local.png)
-
-### Painel Master Global
-
-![Painel Master](docs/images/painel-master.png)
-
----
-
-## 🚀 Roadmap
-
-* ✅ Site Institucional
-* ✅ Painel Master
-* 🔄 Backend Central Multi-Tenant
-* 🔄 API Global
-* 🔄 Aplicativo Unificado
-* 🔄 Integrações Financeiras
-* 🔄 Geolocalização em Tempo Real
-* 🔄 Inteligência Artificial
-* 🔄 Expansão Nacional
-* 🔄 Expansão Internacional
-
----
-
-## 📈 Escalabilidade
-
-Projetado para suportar:
-
-* Milhares de usuários simultâneos
-* Centenas de cidades
-* Centenas de franquias
-* Operações White Label
-* Crescimento nacional e internacional
-
----
-
-## 🎯 Visão
-
-Construir a maior plataforma de mobilidade urbana baseada em franquias e licenciamento White Label da América Latina, oferecendo tecnologia de ponta para passageiros, motoristas, empreendedores e empresas.
-
----
-
-## 🛠 Tecnologias
-
-* React
-* React Native
-* Node.js
-* PostgreSQL
-* Docker
-* Redis
-* WebSockets
-* JWT
-* APIs REST
-* SaaS Multi-Tenant
-
----
-
-## 📄 Licença
-
-Este projeto é proprietário e de uso exclusivo da plataforma TechDriver.
-
-© 2026 TechDriver. Todos os direitos reservados.
+Proprietário — todos os direitos reservados.

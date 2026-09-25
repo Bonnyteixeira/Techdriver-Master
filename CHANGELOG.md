@@ -1,0 +1,81 @@
+# Changelog
+
+Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
+O projeto ainda não tem versões publicadas; as entradas são agrupadas por marco.
+Detalhe de cada mudança: `git log` (commits atômicos em Conventional Commits).
+
+## [Não lançado] — Fechamento "Pronta para Produção" (2026-09-25)
+
+### Adicionado
+- **LGPD — portabilidade em autoatendimento** (`POST /lgpd/me/export/challenge` → `POST /lgpd/me/export`):
+  senha + 2º fator (TOTP ou código por e-mail), desafio de uso único, lockout
+  progressivo, cota de 3 exports/24 h no banco, auditoria na mesma transação
+  (protocolo, IP, linhas por tabela, SHA-256 do pacote).
+- **Mapa único de dados pessoais** (`backend/src/lgpd/lgpd-data-map.ts`, 64 regras) +
+  varredura real `backend/scripts/audit/lgpd-sweep` (32 verificações).
+- **Backup offsite** `scripts/backup/td-offsite.sh`: rclone para qualquer S3,
+  criptografia no cliente obrigatória, retry, `cryptcheck`, `restore-test`,
+  métricas e alertas `BackupOffsiteStale`/`BackupOffsiteWalStale`.
+- **Segredos de produção** `scripts/secrets/td-secrets.mjs`: gerar, verificar,
+  rotacionar, backup AES-256-GCM em ≥ 2 destinos, push/pull Vault/OpenBao.
+- **Infraestrutura como código** `infra/vps/provision.sh`: VPS do zero em 1 comando
+  (usuário deploy, SSH endurecido, UFW + DOCKER-USER, fail2ban, Docker, TLS).
+- **Mobile**: `scripts/pinning/pins.mjs` (pins SPKI de CA a partir da cadeia real),
+  `eas.json` com profiles `production`/`production-apk`, hook que bloqueia build de
+  produção com pin placeholder, `ios.bundleIdentifier`.
+- Documentação: README reescrito, `ARCHITECTURE.md`, `SECURITY.md`,
+  `CONTRIBUTING.md`, 16 ADRs em `docs/adr/`, guias de backup offsite, segredos,
+  infra e build do app.
+
+### Corrigido
+- **LGPD — exclusão incompleta (crítico)**: "Excluir Conta" respondia 201 mas não
+  anonimizava perfis de autocadastro (`motoristas.user_id ≠ id`) — 68 colunas de
+  PII sobreviviam. Agora 0 (varredura de todas as colunas texto/jsonb).
+- LGPD — export engolia erro de SQL e entregava pacote incompleto.
+- `GET /ai/logs`: escopo passa por `resolveTenantScope` (não depende só do `@Roles`).
+- `Caddyfile` parametrizado por `TD_DOMINIOS`/`TD_TLS` (produção sem edição manual).
+
+## 2026-09-22 a 2026-09-24 — Fechamento pré-deploy
+
+### Segurança
+- MFA: `mfa/setup` não reemite segredo com MFA ativo (409); desativar exige senha + TOTP.
+- SSRF: IP validado é fixado na conexão (fecha DNS rebinding); IPv6 literal tratado.
+- Token de redefinição de senha armazenado como SHA-256.
+- Credenciais de IA da Matriz mascaradas para papéis de franquia em `GET /settings`.
+- Rate limit em `change-password`, `mfa/setup`, ajustes de carteira e saques.
+- Boot em produção recusa placeholders, segredos já publicados e JWT fracos/iguais.
+- Trava anti-produção em todos os scripts de auditoria que criam contas.
+- Escape de HTML nos e-mails; anexos de suporte validados por assinatura de arquivo;
+  CSV/planilhas contábeis neutralizam fórmulas; extensão de arquivo sanitizada no S3.
+
+### Operação
+- Backup: full atômico, espera o Postgres, modo `status`, alerta externo quando o
+  container para, PITR escolhe o base anterior ao alvo.
+- Health do BullMQ só degrada com falha recente.
+- Login biométrico na tela de Login (segredo de aparelho em hash).
+- Deploy pula SSH com aviso quando os secrets de produção não existem.
+
+## 2026-09 — Gates de certificação por módulo
+
+Central de Atendimento, Pagamentos (chaos físico), Controladoria (snapshot
+linearizável, PITR, menor privilégio, auditoria imutável), Contabilidade e
+Portal Contábil B2B, Corporativo, Marketplace, Analytics (rollups, réplica),
+Recursos Humanos, IA & Insights, Segurança & Risco, Mapa de Calor, Tarifas
+Dinâmicas, Cercas Geográficas, Central de Despacho, Central de Comunicação,
+Central de Suporte, Central Operacional Live, Serviços Personalizados.
+Resultados em [SECURITY.md](SECURITY.md#histórico-de-auditorias).
+
+## 2026-08 — Auditorias de domínio e go-live
+
+Motoristas, Passageiros/Corridas, Veículos, Categorias, Corridas (concorrência
+atômica, cupom ponta a ponta), Central Urbana, Financeiro (k6), Gestão
+Operacional (novo módulo), revisão de RBAC da plataforma e remediação go-live.
+
+## 2026-06 a 2026-07 — Construção dos módulos e saneamento
+
+31 módulos do painel ligados à API real; reconciliação completa schema ×
+entidades (`synchronize` eliminado dos seeds); suíte e rotas validadas.
+
+## 2025-11 a 2025-12 — Início
+
+Estrutura do monorepo (NestJS + React), multi-tenancy por `tenant_id`, RBAC.
