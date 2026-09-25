@@ -86,6 +86,52 @@ tests:
             exp_annotations:
               summary: "Métricas de backup sem atualização há mais de 2h — cron do container de backup parado?"
 
+  # Offsite configurado e parado: snapshot e WAL congelados em t=0.
+  - interval: 1m
+    input_series:
+      - series: 'td_backup_offsite_enabled'
+        values: '1x1700'
+      - series: 'td_backup_last_offsite_success_timestamp_seconds'
+        values: '0x1700'
+      - series: 'td_backup_last_offsite_wal_success_timestamp_seconds'
+        values: '0x1700'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: BackupOffsiteWalStale
+        exp_alerts: []
+      - eval_time: 2h15m
+        alertname: BackupOffsiteWalStale
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "WAL não chega ao bucket offsite há mais de 2h — PITR fora do servidor com RPO estourado"
+      - eval_time: 25h
+        alertname: BackupOffsiteStale
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BackupOffsiteStale
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "Nenhuma cópia de snapshot enviada e conferida no bucket offsite há mais de 26h — perda do servidor = perda do backup"
+
+  # Offsite NÃO configurado (enabled 0): timestamps zerados não disparam nada.
+  - interval: 1m
+    input_series:
+      - series: 'td_backup_offsite_enabled'
+        values: '0x1700'
+      - series: 'td_backup_last_offsite_success_timestamp_seconds'
+        values: '0x1700'
+      - series: 'td_backup_last_offsite_wal_success_timestamp_seconds'
+        values: '0x1700'
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: BackupOffsiteStale
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BackupOffsiteWalStale
+        exp_alerts: []
+
   # DiskFillingUp agora funciona SEM node_exporter (antes: regra morta).
   - interval: 1m
     input_series:

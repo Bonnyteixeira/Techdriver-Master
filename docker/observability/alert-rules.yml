@@ -87,6 +87,22 @@ groups:
         annotations:
           summary: "Último dump lógico publicado (com .sha256) tem mais de 26h"
 
+      # Offsite (td-offsite.sh) — só avalia quando está configurado
+      # (td_backup_offsite_enabled == 1); sem bucket, nada dispara.
+      - alert: BackupOffsiteStale
+        expr: td_backup_offsite_enabled == 1 and (time() - td_backup_last_offsite_success_timestamp_seconds > 26 * 3600)
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "Nenhuma cópia de snapshot enviada e conferida no bucket offsite há mais de 26h — perda do servidor = perda do backup"
+
+      - alert: BackupOffsiteWalStale
+        expr: td_backup_offsite_enabled == 1 and (time() - td_backup_last_offsite_wal_success_timestamp_seconds > 2 * 3600)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "WAL não chega ao bucket offsite há mais de 2h — PITR fora do servidor com RPO estourado"
+
       - alert: BackupMetricsStale
         expr: time() - td_backup_metrics_generated_timestamp_seconds > 2 * 3600
         for: 10m

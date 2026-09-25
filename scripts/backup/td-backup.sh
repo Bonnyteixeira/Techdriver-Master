@@ -17,7 +17,9 @@
 #    WAL_ARCHIVE_DIR    (default /var/lib/postgresql/wal_archive)
 #    RETAIN_FULL_DAYS   (default 30)  — full backups
 #    RETAIN_WAL_DAYS    (default 35)  — segmentos de WAL (RETAIN_FULL + folga)
-#    OFFSITE_CMD        (opcional) — ex.: 'aws s3 sync $BACKUP_DIR s3://td-backups/'
+#    OFFSITE_S3_*       (opcional) — cópia criptografada fora do servidor, ver
+#                       td-offsite.sh e doc/OPERACAO_BACKUP_OFFSITE.md
+#    OFFSITE_CMD        (legado, opcional) — comando livre; se definido, substitui td-offsite.sh
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
@@ -29,11 +31,12 @@ set -euo pipefail
 if [ -z "${TD_BACKUP_FROZEN:-}" ]; then
   FROZEN="$(mktemp /tmp/td-backup.XXXXXX)"
   cp "$0" "$FROZEN"
-  TD_BACKUP_FROZEN="$FROZEN" exec bash "$FROZEN" "$@"
+  TD_BACKUP_SRC_DIR="$(cd "$(dirname "$0")" && pwd)" TD_BACKUP_FROZEN="$FROZEN" exec bash "$FROZEN" "$@"
 fi
 trap 'rm -f "$TD_BACKUP_FROZEN"' EXIT
 
 MODE="${1:-full}"
+SCRIPTS_DIR="${TD_BACKUP_SRC_DIR:-/scripts}"
 BACKUP_DIR="${BACKUP_DIR:-/var/lib/postgresql/backups}"
 WAL_ARCHIVE_DIR="${WAL_ARCHIVE_DIR:-/var/lib/postgresql/wal_archive}"
 RETAIN_FULL_DAYS="${RETAIN_FULL_DAYS:-30}"
@@ -67,6 +70,10 @@ write_metrics() {
   [ -n "$d" ] && ts_d=$(stat -c %Y "$d")
   [ -n "$w" ] && ts_w=$(stat -c %Y "$WAL_ARCHIVE_DIR/$w")
   [ -f "$BACKUP_DIR/.last_full_ok" ] && last_ok=$(cat "$BACKUP_DIR/.last_full_ok")
+  local off_en=0 off_ok=0 off_wal=0
+  [ -n "${OFFSITE_S3_BUCKET:-}" ] && off_en=1
+  [ -f "$BACKUP_DIR/.last_offsite_ok" ] && off_ok=$(cat "$BACKUP_DIR/.last_offsite_ok")
+  [ -f "$BACKUP_DIR/.last_offsite_wal_ok" ] && off_wal=$(cat "$BACKUP_DIR/.last_offsite_wal_ok")
   read -r size avail <<<"$(df -Pk "$BACKUP_DIR" | awk 'NR==2{print $2*1024, $4*1024}')"
   cat > "$METRICS_DIR/metrics.txt.tmp" <<EOM
 # HELP td_backup_newest_base_timestamp_seconds mtime do base_* publicado mais recente (fim do pg_basebackup).
@@ -87,6 +94,15 @@ td_backup_fs_avail_bytes $avail
 # HELP td_backup_fs_size_bytes tamanho do volume de backups.
 # TYPE td_backup_fs_size_bytes gauge
 td_backup_fs_size_bytes $size
+# HELP td_backup_offsite_enabled 1 se a cópia offsite (td-offsite.sh) está configurada.
+# TYPE td_backup_offsite_enabled gauge
+td_backup_offsite_enabled $off_en
+# HELP td_backup_last_offsite_success_timestamp_seconds fim do último envio+conferência de snapshots ao bucket.
+# TYPE td_backup_last_offsite_success_timestamp_seconds gauge
+td_backup_last_offsite_success_timestamp_seconds $off_ok
+# HELP td_backup_last_offsite_wal_success_timestamp_seconds fim do último envio de WAL ao bucket.
+# TYPE td_backup_last_offsite_wal_success_timestamp_seconds gauge
+td_backup_last_offsite_wal_success_timestamp_seconds $off_wal
 # HELP td_backup_metrics_generated_timestamp_seconds quando estas métricas foram geradas.
 # TYPE td_backup_metrics_generated_timestamp_seconds gauge
 td_backup_metrics_generated_timestamp_seconds $(date +%s)
@@ -126,10 +142,18 @@ case "$MODE" in
     find "$BACKUP_DIR" -maxdepth 1 -name 'dump_*'  -type f -mtime "+$RETAIN_FULL_DAYS" -delete
     find "$WAL_ARCHIVE_DIR" -type f -mtime "+$RETAIN_WAL_DAYS" -delete 2>/dev/null || true
 
-    # 5. offsite (S3/R2 com versionamento + object-lock em produção)
-    [ -n "${OFFSITE_CMD:-}" ] && { log "offsite: $OFFSITE_CMD"; eval "$OFFSITE_CMD"; }
-
     date +%s > "$BACKUP_DIR/.last_full_ok"
+
+    # 5. offsite — cópia criptografada fora do servidor (td-offsite.sh: rclone
+    #    + crypt, retry, conferência pós-upload, alerta próprio). Falha do
+    #    offsite NÃO desfaz o full local já publicado: tem métrica/alerta
+    #    próprios (BackupOffsiteStale) em vez de marcar o full como falho.
+    if [ -n "${OFFSITE_CMD:-}" ]; then
+      log "offsite (OFFSITE_CMD legado): $OFFSITE_CMD"
+      eval "$OFFSITE_CMD" || alert "OFFSITE_CMD falhou — cópia fora do servidor NÃO foi feita"
+    else
+      "$SCRIPTS_DIR/td-offsite.sh" full || log "offsite falhou (alerta já enviado por td-offsite.sh)"
+    fi
     write_metrics
     log "full backup OK — base $SIZE + dump $(du -sh "$BACKUP_DIR/dump_${TS}.dump" | cut -f1)"
     ;;
@@ -188,6 +212,19 @@ case "$MODE" in
     else
       WAL_AGE_MIN=$(( (NOW - $(stat -c %Y "$WAL_ARCHIVE_DIR/$WAL")) / 60 ))
       [ "$WAL_AGE_MIN" -ge "$MAX_WAL_AGE_MIN" ] && PROBLEMS="$PROBLEMS; último WAL arquivado há ${WAL_AGE_MIN}min (limite ${MAX_WAL_AGE_MIN}min)"
+    fi
+    # Offsite configurado → a cópia fora do servidor também precisa estar em dia.
+    if [ -n "${OFFSITE_S3_BUCKET:-}" ]; then
+      MAX_OFF_WAL_MIN="${MAX_OFFSITE_WAL_AGE_MINUTES:-120}"
+      if [ ! -f "$BACKUP_DIR/.last_offsite_ok" ]; then PROBLEMS="$PROBLEMS; offsite configurado mas nenhum envio de snapshot concluído"
+      else
+        OFF_H=$(( (NOW - $(cat "$BACKUP_DIR/.last_offsite_ok")) / 3600 ))
+        [ "$OFF_H" -ge "$MAX_FULL_AGE_H" ] && PROBLEMS="$PROBLEMS; último envio offsite de snapshot há ${OFF_H}h (limite ${MAX_FULL_AGE_H}h)"
+      fi
+      if [ -f "$BACKUP_DIR/.last_offsite_wal_ok" ]; then
+        OFF_WAL_MIN=$(( (NOW - $(cat "$BACKUP_DIR/.last_offsite_wal_ok")) / 60 ))
+        [ "$OFF_WAL_MIN" -ge "$MAX_OFF_WAL_MIN" ] && PROBLEMS="$PROBLEMS; último envio offsite de WAL há ${OFF_WAL_MIN}min (limite ${MAX_OFF_WAL_MIN}min)"
+      else PROBLEMS="$PROBLEMS; offsite configurado mas nenhum envio de WAL concluído"; fi
     fi
     write_metrics
     log "status — base=$(basename "${BASE:-nenhum}") dump=$(basename "${DUMP:-nenhum}") wal=${WAL:-nenhum}"

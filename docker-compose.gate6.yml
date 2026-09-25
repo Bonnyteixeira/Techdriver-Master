@@ -134,7 +134,19 @@ services:
       RETAIN_FULL_DAYS: '30'
       RETAIN_WAL_DAYS: '35'
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-inbox:9099/backup}
-      # OFFSITE_CMD: 'aws s3 sync /var/lib/postgresql/backups s3://td-backups/ --delete'
+      # Offsite (td-offsite.sh) — cópia CRIPTOGRAFADA fora do servidor. Vazio =
+      # desligado (nada muda). Como ativar: doc/OPERACAO_BACKUP_OFFSITE.md.
+      OFFSITE_S3_BUCKET: ${OFFSITE_S3_BUCKET:-}
+      OFFSITE_S3_ENDPOINT: ${OFFSITE_S3_ENDPOINT:-}
+      OFFSITE_S3_PROVIDER: ${OFFSITE_S3_PROVIDER:-Other}
+      OFFSITE_S3_REGION: ${OFFSITE_S3_REGION:-us-east-1}
+      OFFSITE_S3_PREFIX: ${OFFSITE_S3_PREFIX:-techdriver}
+      OFFSITE_S3_ACCESS_KEY_ID: ${OFFSITE_S3_ACCESS_KEY_ID:-}
+      OFFSITE_S3_SECRET_ACCESS_KEY: ${OFFSITE_S3_SECRET_ACCESS_KEY:-}
+      OFFSITE_CRYPT_PASSWORD: ${OFFSITE_CRYPT_PASSWORD:-}
+      OFFSITE_CRYPT_SALT: ${OFFSITE_CRYPT_SALT:-}
+      OFFSITE_MAX_AGE: ${OFFSITE_MAX_AGE:-}
+      OFFSITE_BWLIMIT: ${OFFSITE_BWLIMIT:-}
     volumes:
       - ./scripts/backup:/scripts:ro
       - db_backups:/var/lib/postgresql/backups
@@ -143,13 +155,15 @@ services:
       - /bin/sh
       - -c
       - |
-        apk add --no-cache bash curl busybox-extras >/dev/null
+        apk add --no-cache bash curl busybox-extras rclone >/dev/null
         echo "0 3 * * *   /scripts/td-backup.sh full        >> /var/log/td-backup.log 2>&1" >  /etc/crontabs/root
         echo "0 * * * *   /scripts/td-backup.sh incremental >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
         echo "30 4 * * 0  /scripts/td-backup.sh verify      >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
         echo "30 3 * * *  /scripts/td-retention.sh          >> /var/log/td-retention.log 2>&1" >> /etc/crontabs/root
         # C1: frescor do que foi PUBLICADO — alerta se o full falhar dias seguidos
         echo "15 * * * *  /scripts/td-backup.sh status      >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
+        # Offsite do WAL de hora em hora (RPO do PITR fora do servidor). No-op sem bucket.
+        echo "5 * * * *   /scripts/td-offsite.sh wal         >> /var/log/td-backup.log 2>&1" >> /etc/crontabs/root
         # C1: métricas para o Prometheus (job backup) — se este container parar,
         # o alvo some e BackupAgentDown dispara; ver alert-rules.yml.
         mkdir -p /var/lib/td-metrics
