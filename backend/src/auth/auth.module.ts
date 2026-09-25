@@ -35,6 +35,6 @@ import { SettingsModule } from '../settings/settings.module';
   ],
   controllers: [AuthController, MfaController],
   providers: [AuthService, MfaService, LoginThrottleService, JwtStrategy, JwtRefreshStrategy, LocalStrategy],
-  exports: [AuthService, MfaService],
+  exports: [AuthService, MfaService, LoginThrottleService],
 })
 export class AuthModule {}

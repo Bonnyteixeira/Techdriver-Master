@@ -49,6 +49,7 @@ import { CuponsModule } from './cupons/cupons.module';
 import { SettingsModule } from './settings/settings.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { LgpdModule } from './lgpd/lgpd.module';
+import { LgpdSelfServiceModule } from './lgpd/lgpd-self-service.module';
 import { PricingRulesModule } from './pricing-rules/pricing-rules.module';
 import { BillingPlansModule } from './billing-plans/billing-plans.module';
 import { BrandingModule } from './branding/branding.module';
@@ -160,6 +161,7 @@ import { QueueModule } from './queue/queue.module';
     EmailModule,
     AuditLogsModule,
     LgpdModule,
+    LgpdSelfServiceModule,
     AccessControlModule,
 
     // Health

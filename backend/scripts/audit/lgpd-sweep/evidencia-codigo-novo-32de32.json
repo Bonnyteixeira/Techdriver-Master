@@ -1,0 +1,403 @@
+{
+  "api": "http://127.0.0.1:3011/api/v1",
+  "marcador": "LGPDC4BBD25C",
+  "aprovado": true,
+  "antes": {
+    "passenger_emergency_contacts.nome": 1,
+    "passenger_emergency_contacts.telefone": 1,
+    "passenger_pix_keys.key_value": 1,
+    "passenger_favorite_places.label": 1,
+    "passenger_favorite_places.address": 1,
+    "withdrawal_requests.pix_key": 1,
+    "ratings.comment": 1,
+    "wallets.pix_key": 2,
+    "passenger_card_tokens.holder_name": 1,
+    "ticket_messages.author_name": 1,
+    "atendimentos.cliente_nome": 1,
+    "atendimentos.cliente_telefone": 1,
+    "atendimentos.observacoes": 1,
+    "security_frauds.alvo_nome": 1,
+    "security_blocks.alvo_nome": 1,
+    "security_panic_events.motorista_nome": 1,
+    "security_panic_events.passageiro_nome": 1,
+    "clientes_frequentes.nome": 1,
+    "clientes_frequentes.telefone": 1,
+    "clientes_frequentes.whatsapp": 1,
+    "clientes_frequentes.endereco_principal": 1,
+    "corrida_mensagens.texto": 1,
+    "passageiros.name": 1,
+    "passageiros.email": 1,
+    "passageiros.phone": 1,
+    "passageiros.cpf": 1,
+    "passageiros.profile_photo_url": 1,
+    "passageiros.address": 1,
+    "passageiros.zip_code": 1,
+    "passageiros.referral_code": 1,
+    "passageiros.fcm_token": 1,
+    "passageiros.address_number": 1,
+    "passageiros.neighborhood": 1,
+    "veiculos.foto_url": 1,
+    "veiculos.crlv_url": 1,
+    "notifications.title": 1,
+    "notifications.body": 1,
+    "driver_bank_accounts.bank_name": 1,
+    "driver_bank_accounts.account": 1,
+    "driver_bank_accounts.holder_name": 1,
+    "driver_bank_accounts.holder_cpf": 1,
+    "driver_pix_keys.key_value": 1,
+    "driver_documents.arquivo_nome": 1,
+    "driver_documents.arquivo_base64": 1,
+    "driver_emergency_contacts.nome": 1,
+    "driver_emergency_contacts.telefone": 1,
+    "corridas.origem_endereco": 1,
+    "corridas.destino_endereco": 1,
+    "corridas.comentario_passageiro": 1,
+    "corridas.observacao_passageiro": 1,
+    "motoristas.name": 1,
+    "motoristas.email": 1,
+    "motoristas.phone": 1,
+    "motoristas.cpf": 1,
+    "motoristas.pix_key": 1,
+    "motoristas.cnh_number": 1,
+    "motoristas.profile_photo_url": 1,
+    "motoristas.cnh_front_url": 1,
+    "motoristas.address": 1,
+    "motoristas.zip_code": 1,
+    "motoristas.fcm_token": 1,
+    "motoristas.bank": 1,
+    "motoristas.agency": 1,
+    "motoristas.account": 1,
+    "motoristas.contract_accepted_ip": 1,
+    "motoristas.referral_code": 1,
+    "motoristas.sexo": 1,
+    "motoristas.estado_civil": 1,
+    "motoristas.phone_secondary": 1,
+    "motoristas.address_number": 1,
+    "motoristas.address_complement": 1,
+    "motoristas.neighborhood": 1,
+    "users.name": 2,
+    "users.email": 2,
+    "users.phone": 2,
+    "users.fcm_token": 1,
+    "users.last_device_id": 1
+  },
+  "depois": {
+    "withdrawal_requests.pix_key": 1,
+    "corrida_mensagens.texto": 1,
+    "corridas.origem_endereco": 1,
+    "corridas.destino_endereco": 1
+  },
+  "resultados": [
+    {
+      "fase": "0-cobertura",
+      "teste": "109 colunas de referência a pessoa no schema; todas mapeadas ou classificadas",
+      "ok": true,
+      "detalhe": []
+    },
+    {
+      "fase": "0-cobertura",
+      "teste": "todas as colunas citadas nas 64 regras existem no schema",
+      "ok": true
+    },
+    {
+      "fase": "1-fixture",
+      "teste": "2 titulares de autocadastro + 21 tabelas acessórias, marcador LGPDC4BBD25C",
+      "ok": true
+    },
+    {
+      "fase": "1-fixture",
+      "teste": "marcador presente em 77 colunas antes da exclusão",
+      "ok": true,
+      "detalhe": [
+        "atendimentos.cliente_nome",
+        "atendimentos.cliente_telefone",
+        "atendimentos.observacoes",
+        "clientes_frequentes.endereco_principal",
+        "clientes_frequentes.nome",
+        "clientes_frequentes.telefone",
+        "clientes_frequentes.whatsapp",
+        "corrida_mensagens.texto",
+        "corridas.comentario_passageiro",
+        "corridas.destino_endereco",
+        "corridas.observacao_passageiro",
+        "corridas.origem_endereco",
+        "driver_bank_accounts.account",
+        "driver_bank_accounts.bank_name",
+        "driver_bank_accounts.holder_cpf",
+        "driver_bank_accounts.holder_name",
+        "driver_documents.arquivo_base64",
+        "driver_documents.arquivo_nome",
+        "driver_emergency_contacts.nome",
+        "driver_emergency_contacts.telefone",
+        "driver_pix_keys.key_value",
+        "motoristas.account",
+        "motoristas.address",
+        "motoristas.address_complement",
+        "motoristas.address_number",
+        "motoristas.agency",
+        "motoristas.bank",
+        "motoristas.cnh_front_url",
+        "motoristas.cnh_number",
+        "motoristas.contract_accepted_ip",
+        "motoristas.cpf",
+        "motoristas.email",
+        "motoristas.estado_civil",
+        "motoristas.fcm_token",
+        "motoristas.name",
+        "motoristas.neighborhood",
+        "motoristas.phone",
+        "motoristas.phone_secondary",
+        "motoristas.pix_key",
+        "motoristas.profile_photo_url",
+        "motoristas.referral_code",
+        "motoristas.sexo",
+        "motoristas.zip_code",
+        "notifications.body",
+        "notifications.title",
+        "passageiros.address",
+        "passageiros.address_number",
+        "passageiros.cpf",
+        "passageiros.email",
+        "passageiros.fcm_token",
+        "passageiros.name",
+        "passageiros.neighborhood",
+        "passageiros.phone",
+        "passageiros.profile_photo_url",
+        "passageiros.referral_code",
+        "passageiros.zip_code",
+        "passenger_card_tokens.holder_name",
+        "passenger_emergency_contacts.nome",
+        "passenger_emergency_contacts.telefone",
+        "passenger_favorite_places.address",
+        "passenger_favorite_places.label",
+        "passenger_pix_keys.key_value",
+        "ratings.comment",
+        "security_blocks.alvo_nome",
+        "security_frauds.alvo_nome",
+        "security_panic_events.motorista_nome",
+        "security_panic_events.passageiro_nome",
+        "ticket_messages.author_name",
+        "users.email",
+        "users.fcm_token",
+        "users.last_device_id",
+        "users.name",
+        "users.phone",
+        "veiculos.crlv_url",
+        "veiculos.foto_url",
+        "wallets.pix_key",
+        "withdrawal_requests.pix_key"
+      ]
+    },
+    {
+      "fase": "2-export",
+      "teste": "sem JWT → 401",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "fase": "2-export",
+      "teste": "senha errada → 401",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "fase": "2-export",
+      "teste": "conta com MFA → desafio TOTP",
+      "ok": true,
+      "detalhe": "TOTP"
+    },
+    {
+      "fase": "2-export",
+      "teste": "TOTP errado → 401",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "fase": "2-export",
+      "teste": "desafio de OUTRO titular (IDOR) → 401",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "fase": "2-export",
+      "teste": "5 POSTs simultâneos com o mesmo desafio → exatamente 1 export",
+      "ok": true,
+      "detalhe": [
+        200,
+        401,
+        401,
+        401,
+        429
+      ]
+    },
+    {
+      "fase": "2-export",
+      "teste": "export contém as 16 tabelas com dado do motorista",
+      "ok": true,
+      "detalhe": "19 registros em 17 seções"
+    },
+    {
+      "fase": "2-export",
+      "teste": "export não contém segredo (hash de senha / segredo MFA / token de gateway)",
+      "ok": true
+    },
+    {
+      "fase": "2-export",
+      "teste": "export contém o CPF/endereço reais do perfil (user_id ≠ id resolvido)",
+      "ok": true
+    },
+    {
+      "fase": "2-export",
+      "teste": "audit_logs DATA_EXPORT_SELF gravado com protocolo + sha256 iguais aos entregues",
+      "ok": true,
+      "detalhe": {
+        "protocolo": "POR-20260925-7593F2F7",
+        "registros": 19,
+        "metodo": "TOTP"
+      }
+    },
+    {
+      "fase": "2-export",
+      "teste": "cota 3/24h: 2º e 3º exports 200, 4º → 429",
+      "ok": true,
+      "detalhe": [
+        200,
+        200,
+        429
+      ]
+    },
+    {
+      "fase": "2-export",
+      "teste": "1 linha de auditoria e 1 solicitação CONCLUIDO por export entregue (3 = 3 = 3)",
+      "ok": true,
+      "detalhe": {
+        "auditoria": 3,
+        "solicitacoes": 3
+      }
+    },
+    {
+      "fase": "2-export",
+      "teste": "conta sem MFA → desafio por e-mail, destino mascarado",
+      "ok": true,
+      "detalhe": "lg**************@teste.invalid"
+    },
+    {
+      "fase": "2-export",
+      "teste": "banco guarda só o HMAC do código (64 hex), nunca o código",
+      "ok": true
+    },
+    {
+      "fase": "2-export",
+      "teste": "código de e-mail errado → 401",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "fase": "2-export",
+      "teste": "passageiro: código certo → export com todas as tabelas dele",
+      "ok": true,
+      "detalhe": "18 registros"
+    },
+    {
+      "fase": "2-export",
+      "teste": "lockout: após 5 senhas erradas, a senha certa é recusada (423) por 15 min",
+      "ok": true,
+      "detalhe": 423
+    },
+    {
+      "fase": "3-exclusao",
+      "teste": "motorista abre \"Excluir Conta\" pelo app → protocolo",
+      "ok": true,
+      "detalhe": "EXC-2026-00012"
+    },
+    {
+      "fase": "3-exclusao",
+      "teste": "anonymize do motorista (aprovado) → 201/200",
+      "ok": true,
+      "detalhe": 201
+    },
+    {
+      "fase": "3-exclusao",
+      "teste": "anonymize da passageira (aprovado) → 201/200",
+      "ok": true,
+      "detalhe": 201
+    },
+    {
+      "fase": "4-varredura",
+      "teste": "PII órfã após exclusão (fora de base legal): 0 colunas",
+      "ok": true,
+      "detalhe": {}
+    },
+    {
+      "fase": "4-varredura",
+      "teste": "retido por base legal documentada: 4 colunas",
+      "ok": true,
+      "detalhe": {
+        "withdrawal_requests.pix_key": 1,
+        "corrida_mensagens.texto": 1,
+        "corridas.origem_endereco": 1,
+        "corridas.destino_endereco": 1
+      }
+    },
+    {
+      "fase": "4-varredura",
+      "teste": "perfil do motorista: CPF/nascimento/PIX nulos, INATIVO, soft-deleted",
+      "ok": true,
+      "detalhe": {
+        "cpf": null,
+        "birth_date": null,
+        "pix_key": null,
+        "deleted_at": "2026-09-25T17:00:12.106Z",
+        "status": "INATIVO"
+      }
+    },
+    {
+      "fase": "4-varredura",
+      "teste": "perfil da passageira: CPF/nascimento nulos, soft-deleted",
+      "ok": true,
+      "detalhe": {
+        "cpf": null,
+        "birth_date": null,
+        "deleted_at": "2026-09-25T17:00:12.665Z"
+      }
+    },
+    {
+      "fase": "4-varredura",
+      "teste": "GPS, favoritos, contatos, documentos, cartões e notificações: 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "gps": 0,
+        "favoritos": 0,
+        "contatos_mot": 0,
+        "contatos_pas": 0,
+        "documentos": 0,
+        "cartoes": 0,
+        "notificacoes": 0
+      }
+    },
+    {
+      "fase": "4-varredura",
+      "teste": "conta do motorista: INATIVO, token_version incrementado, MFA removido, soft-deleted",
+      "ok": true,
+      "detalhe": {
+        "status": "INATIVO",
+        "token_version": 1,
+        "mfa_enabled": false,
+        "sem_mfa": true,
+        "apagado": true
+      }
+    },
+    {
+      "fase": "4-varredura",
+      "teste": "JWT emitido antes da exclusão não funciona mais (401)",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "fase": "4-varredura",
+      "teste": "login com e-mail/senha antigos → 401",
+      "ok": true,
+      "detalhe": 401
+    }
+  ]
+}

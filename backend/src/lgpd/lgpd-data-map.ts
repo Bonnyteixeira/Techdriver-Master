@@ -186,6 +186,11 @@ export const MAPA_DADOS_PESSOAIS: RegraPii[] = [
     categoria: 'Artigos de ajuda favoritos', exportar: ['article_id', 'created_at'], acao: 'EXCLUIR',
   },
   {
+    // Desafios de 2º fator do próprio autoatendimento de portabilidade.
+    tabela: 'lgpd_export_challenges', chaves: [{ coluna: 'user_id', conjunto: 'U' }], categoria: 'Desafios de reautenticação LGPD',
+    exportar: null, acao: 'EXCLUIR',
+  },
+  {
     tabela: 'help_article_feedback',
     chaves: [{ coluna: 'motorista_id', conjunto: 'M' }, { coluna: 'passageiro_id', conjunto: 'P' }],
     categoria: 'Avaliações de artigos de ajuda', exportar: ['article_id', 'util', 'created_at'], acao: 'EXCLUIR',
