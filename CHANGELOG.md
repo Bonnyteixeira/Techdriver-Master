@@ -4,7 +4,25 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 O projeto ainda não tem versões publicadas; as entradas são agrupadas por marco.
 Detalhe de cada mudança: `git log` (commits atômicos em Conventional Commits).
 
-## [Não lançado] — Fechamento "Pronta para Produção" (2026-09-25)
+## [Não lançado] — Riscos residuais antes do lançamento (2026-09-26)
+
+### Adicionado
+- **RLS Fase B**: o tenant do JWT vale dentro do Postgres para `TENANT_ADMIN`,
+  `MANAGER`, `FRANCHISEE` e `ATTENDANT` (`SET LOCAL` na mesma transação — seguro com
+  PgBouncer). Interruptor `DB_RLS_ENFORCED`. Fase C pendente — ver ADR-0001.
+- **Sessão do painel em cookie** `HttpOnly; Secure; SameSite=Strict` — nenhum token
+  acessível a JavaScript; WebSocket autenticado pelo cookie; app mobile inalterado.
+- **Content-Security-Policy** no Caddy (report-only por padrão, `TD_CSP_CABECALHO`)
+  + `POST /api/v1/security/csp-report` e métrica `csp_violations_total`.
+
+### Corrigido
+- Rotação do refresh token não invalidava tokens antigos (bcrypt só lê 72 bytes) e
+  dois refresh do mesmo segundo eram idênticos (`jti` aleatório).
+- Corpo acima do limite devolvia 500 em vez de 413.
+- Rotas públicas do autocadastro de motorista devolviam 500 sem `tenantId` (agora 400).
+- Site padrão local do Caddy (`:443` + `tls internal`) nunca completava o handshake.
+
+## Fechamento "Pronta para Produção" (2026-09-25)
 
 ### Adicionado
 - **LGPD — portabilidade em autoatendimento** (`POST /lgpd/me/export/challenge` → `POST /lgpd/me/export`):
