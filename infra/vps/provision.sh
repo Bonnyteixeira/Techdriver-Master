@@ -245,7 +245,7 @@ if [ -n "$REPO" ] && [ ! -d "$APP_DIR/.git" ]; then
 fi
 ENV_FILE="$APP_DIR/.env"
 touch "$ENV_FILE"; chown deploy:deploy "$ENV_FILE"; chmod 600 "$ENV_FILE"
-if [ "$TLS_INTERNO" = 1 ]; then SITE="${DOMINIOS:-:443}"; TLS=internal; else SITE="$DOMINIOS"; TLS="$EMAIL_ACME"; fi
+if [ "$TLS_INTERNO" = 1 ]; then SITE="${DOMINIOS:-localhost}"; TLS=internal; else SITE="$DOMINIOS"; TLS="$EMAIL_ACME"; fi
 # Só as chaves do edge; o resto do .env (segredos) vem de doc/SEGREDOS_PRODUCAO.md.
 for kv in "TD_DOMINIOS=${SITE//,/, }" "TD_TLS=$TLS" "ACME_EMAIL=${EMAIL_ACME:-ops@localhost}"; do
   k="${kv%%=*}"

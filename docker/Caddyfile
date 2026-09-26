@@ -21,13 +21,36 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 		-Server
 	}
+	import csp
+}
+
+# ── Content-Security-Policy (2026-09-25) ────────────────────────────────────
+# Modo pelo .env (TD_CSP_CABECALHO):
+#   Content-Security-Policy-Report-Only  (padrão) → só observa e reporta
+#   Content-Security-Policy                       → bloqueia de verdade
+# Quando e como apertar: SECURITY.md → "CSP". Cada violação vai para
+# POST /api/v1/security/csp-report (log estruturado + csp_violations_total).
+#
+# Origens liberadas = inventário real do painel:
+#   script   self · Google Maps JS                    (sem 'unsafe-inline'/'eval')
+#   style    self · inline (React/Leaflet/Maps injetam style) · Google Fonts CSS
+#   font     self · Google Fonts · data:
+#   img      self · data: · blob: · https: (logos de franquia por URL, tiles OSM,
+#            ícones do Leaflet, imagens do Maps)
+#   connect  self (API + WebSocket same-origin) · Maps · ViaCEP · Sentry
+#   frame    self · data: · blob: (visualização de PDF)
+(csp) {
+	header {$TD_CSP_CABECALHO:Content-Security-Policy-Report-Only} "default-src 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://maps.googleapis.com https://viacep.com.br https://*.sentry.io; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; report-uri /api/v1/security/csp-report; report-to csp"
+	header Reporting-Endpoints "csp=\"https://{host}/api/v1/security/csp-report\""
 }
 
 # Site parametrizado pelo .env (escrito por infra/vps/provision.sh):
 #   produção: TD_DOMINIOS="painel.x.com.br, api.x.com.br"  TD_TLS=ops@x.com.br  → Let's Encrypt
-#   local/staging (default): TD_DOMINIOS=":443"  TD_TLS=internal              → CA interna do Caddy
+#   local/staging (default): TD_DOMINIOS="localhost"  TD_TLS=internal          → CA interna do Caddy
+#   (":443" sem nome não funciona com tls internal: sem nome o Caddy não emite
+#   certificado e recusa o handshake — achado em 2026-09-25)
 # Nenhuma edição manual deste arquivo em produção.
-{$TD_DOMINIOS::443} {
+{$TD_DOMINIOS:localhost} {
 	tls {$TD_TLS:internal}
 	import security_headers
 	reverse_proxy frontend:80

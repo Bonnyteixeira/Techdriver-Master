@@ -1,6 +1,7 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { RlsInterceptor } from './common/rls/rls.interceptor';
+import { CspReportModule } from './csp-report/csp-report.module';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -163,6 +164,7 @@ import { QueueModule } from './queue/queue.module';
     AuditLogsModule,
     LgpdModule,
     LgpdSelfServiceModule,
+    CspReportModule,
     AccessControlModule,
 
     // Health

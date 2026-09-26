@@ -134,6 +134,11 @@ async function bootstrap() {
   // motorista manda selfie + até 5 documentos numa única requisição — uma
   // única foto real de câmera já passa de 100kb em base64. 25mb cobre esse
   // caso com folga sem abrir a porta pra payloads arbitrariamente grandes.
+  // Relatórios de CSP chegam como application/csp-report (report-uri) ou
+  // application/reports+json (report-to) — tipos que o json() padrão ignora.
+  // Parser próprio, só nesta rota, com teto de 32 KB (csp-report.controller.ts).
+  app.use(`/${(process.env.API_PREFIX || 'api/v1').replace(/^\/+|\/+$/g, '')}/security/csp-report`,
+    json({ type: ['application/csp-report', 'application/reports+json'], limit: '32kb' }));
   app.use(json({ limit: '25mb' }));
   app.use(urlencoded({ limit: '25mb', extended: true }));
 

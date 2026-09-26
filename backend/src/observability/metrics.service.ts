@@ -218,6 +218,17 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  // CSP (2026-09-25): violações reportadas pelos navegadores do painel. Em
+  // report-only, ver este contador subir por diretiva = o que ainda precisa
+  // entrar na política antes de virar estrita (SECURITY.md).
+  readonly cspViolationsTotal = new Counter({
+    name: 'csp_violations_total',
+    help: 'Relatórios de violação de Content-Security-Policy recebidos, por diretiva e modo',
+    labelNames: ['diretiva', 'modo'],
+    registers: [this.registry],
+  });
+  incCspViolation(diretiva: string, modo: 'report' | 'enforce'): void { this.cspViolationsTotal.inc({ diretiva, modo }); }
+
   startDynamicFareCalc(): () => void {
     return this.dynamicFareCalculationDuration.startTimer();
   }

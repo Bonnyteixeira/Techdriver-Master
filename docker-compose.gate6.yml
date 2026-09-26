@@ -250,9 +250,11 @@ services:
       - '80:80'
     environment:
       # Escritos no .env por infra/vps/provision.sh. Default = local/staging (CA interna).
-      TD_DOMINIOS: ${TD_DOMINIOS:-:443}
+      TD_DOMINIOS: ${TD_DOMINIOS:-localhost}
       TD_TLS: ${TD_TLS:-internal}
       ACME_EMAIL: ${ACME_EMAIL:-ops@techdriver.com.br}
+      # CSP: report-only até o período de observação terminar (SECURITY.md → CSP).
+      TD_CSP_CABECALHO: ${TD_CSP_CABECALHO:-Content-Security-Policy-Report-Only}
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
