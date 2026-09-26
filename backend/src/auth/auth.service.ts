@@ -535,7 +535,11 @@ export class AuthService {
         secret: this.configService.get('JWT_SECRET'),
         expiresIn: accessExpiresIn,
       }),
-      this.jwtService.signAsync(payload, {
+      // jti aleatório: sem ele, dois refresh emitidos no mesmo segundo para o
+      // mesmo usuário eram byte a byte IGUAIS (payload idêntico → assinatura
+      // idêntica) e "reusar o refresh antigo" era reusar o atual — a rotação
+      // só invalida o anterior se cada refresh for único (2026-09-25).
+      this.jwtService.signAsync({ ...payload, jti: randomBytes(16).toString('hex') }, {
         secret: this.configService.get('JWT_REFRESH_SECRET'),
         expiresIn: this.configService.get('JWT_REFRESH_EXPIRES_IN', '7d'),
       }),

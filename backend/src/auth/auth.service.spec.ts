@@ -149,6 +149,21 @@ describe('AuthService', () => {
       expect(mockUsersService.updateRefreshToken).toHaveBeenCalledWith(mockUser.id, 'signed-token');
       expect(mockUsersService.updateLastLogin).toHaveBeenCalledWith(mockUser.id);
     });
+
+    // 2026-09-25: sem jti, dois refresh do mesmo segundo eram idênticos e a
+    // rotação não invalidava o anterior.
+    it('refresh token leva jti aleatório (cada emissão é única); access token não', async () => {
+      mockUsersService.findOne.mockResolvedValue(mockUser);
+      await service.login(mockUser);
+      await service.login(mockUser);
+      const payloads = mockJwtService.signAsync.mock.calls.map((c: any[]) => c[0]);
+      const refresh = payloads.filter((p: any) => p.jti);
+      const access = payloads.filter((p: any) => !p.jti);
+      expect(refresh).toHaveLength(2);
+      expect(access).toHaveLength(2);
+      expect(refresh[0].jti).toMatch(/^[0-9a-f]{32}$/);
+      expect(refresh[0].jti).not.toBe(refresh[1].jti);
+    });
   });
 
   describe('login — bloqueio por franquia suspensa/bloqueada (P5 — hardening)', () => {
