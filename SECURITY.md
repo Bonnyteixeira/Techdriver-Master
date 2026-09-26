@@ -29,8 +29,13 @@ engenharia social contra a equipe, e relatórios só de *scanner* sem impacto de
 
 Resumo — o porquê de cada item está nos ADRs.
 
-- **Isolamento multi-tenant** fail-closed na aplicação + RLS como 2ª camada; cerca de
-  RBAC no CI: **886/886 rotas sob `RolesGuard` com papel declarado** ([ADR-0001](docs/adr/0001-multi-tenancy-schema-compartilhado.md)).
+- **Isolamento multi-tenant** fail-closed na aplicação + RLS no Postgres como 2ª camada,
+  **em vigor (Fase B)** para os papéis de franquia; cerca de RBAC no CI: **886/886 rotas
+  sob `RolesGuard` com papel declarado** ([ADR-0001](docs/adr/0001-multi-tenancy-schema-compartilhado.md)).
+- **Sessão do painel** só em cookie `HttpOnly` + `Secure` + `SameSite=Strict` — nenhum
+  token acessível a JavaScript (ver [Sessão do painel](#sessão-do-painel)).
+- **Content-Security-Policy** no Caddy, sem `'unsafe-inline'`/`'unsafe-eval'` em
+  `script-src` (ver [CSP](#csp)).
 - **Autenticação**: Argon2id com limitador de concorrência; JWT 15 min + refresh 7 d
   com `token_version` (revogação imediata); MFA TOTP obrigatório para papéis da
   Matriz; lockout progressivo por conta ([ADR-0004](docs/adr/0004-senhas-argon2id.md), [ADR-0005](docs/adr/0005-rate-limit-em-camadas.md)).
@@ -45,6 +50,98 @@ Resumo — o porquê de cada item está nos ADRs.
 - **App**: certificate pinning de CA, SecureStore fora do backup do Android ([ADR-0014](docs/adr/0014-pinning-de-ca.md)).
 - **Operação**: boot recusa segredos fracos/publicados; backup com PITR e cópia
   offsite cifrada no cliente; scripts de auditoria travados contra produção.
+
+## Sessão do painel
+
+Desde 2026-09-26 o painel não guarda token nenhum no navegador ao alcance de JS:
+
+- O painel manda `X-Auth-Mode: cookie` em toda chamada. Nesse modo, login, MFA,
+  troca de senha e refresh gravam os tokens **só** em cookies e os **tiram** do
+  corpo da resposta: `td_at` (access, 15 min, `Path=/`) e `td_rt` (refresh, 7 dias,
+  `Path=/api/v1/auth`), ambos `HttpOnly; Secure; SameSite=Strict`.
+- `SameSite=Strict` e não `Lax`: o painel não tem nenhum fluxo cross-site legítimo
+  (não há login federado nem link de e-mail que precise chegar já autenticado — a
+  redefinição de senha, `POST /auth/reset-password`, usa um token próprio, não a sessão).
+- CSRF: além do `SameSite=Strict`, o cookie só autentica **junto** do cabeçalho
+  `X-Auth-Mode` — um formulário ou `<img>` de outro site não consegue enviá-lo.
+- `/auth/refresh` lido do cookie nunca devolve token no corpo, com ou sem o
+  cabeçalho — senão um XSS chamaria o refresh e leria os tokens novos.
+- WebSocket (`/events` e `/chat`): o handshake usa o cookie da mesma origem.
+- O app mobile não muda: sem o cabeçalho, tokens no corpo + `Authorization: Bearer`.
+- Rotação do refresh de verdade: hash `sha256` do token inteiro (o bcrypt só lia
+  72 bytes e aceitava refresh antigo) e `jti` aleatório (dois refresh no mesmo
+  segundo eram idênticos).
+
+**O que isso NÃO resolve**: um XSS ativo ainda consegue fazer requisições
+autenticadas *enquanto a página está aberta* (o navegador anexa o cookie). O que
+ele deixa de conseguir é levar a sessão embora. Contra a execução em si, a camada é
+a CSP abaixo.
+
+Provas (2026-09-26): `backend/scripts/audit/sessao-cookie/` (28/28 contra a API real:
+atributos dos cookies, CSRF, rotação, reuso de refresh antigo → 401, WebSocket com e
+sem cookie, logout, app mobile inalterado) e, no navegador, um `<script>` injetado
+numa tela real do painel logado: `document.cookie` vazio, nenhum JWT em
+localStorage/sessionStorage/IndexedDB, `/auth/refresh` respondendo 200 com corpo
+sem token; WebSocket `/events` e `/chat` conectando antes e depois da rotação e
+recusados após o logout.
+
+## CSP
+
+Definida no `docker/Caddyfile` a partir do inventário real do painel (Google Maps,
+Google Fonts, tiles de mapa, ViaCEP, Sentry, PDF em iframe `data:`/`blob:`).
+`script-src` sem `'unsafe-inline'` e sem `'unsafe-eval'`; `object-src 'none'`,
+`frame-ancestors 'none'`, `base-uri`/`form-action 'self'`. `style-src` mantém
+`'unsafe-inline'` (estilos inline do React/Leaflet) — CSS injetado não executa código.
+
+**Modo** — variável `TD_CSP_CABECALHO` no `.env` de produção:
+
+| Valor | Efeito |
+|---|---|
+| `Content-Security-Policy-Report-Only` (padrão) | só observa: nada é bloqueado, cada violação é reportada |
+| `Content-Security-Policy` | bloqueia de verdade |
+
+**Relatórios** — `report-uri` + `report-to` apontam para
+`POST /api/v1/security/csp-report` (público, 60/min por IP, máx. 32 KB): uma linha de
+log `evento: "csp_violation"` (Loki/Grafana) e a métrica
+`csp_violations_total{diretiva,modo}` (Prometheus).
+
+### Quando e como apertar
+
+0. **Antes de contar qualquer dia, provar que os relatórios chegam** — "zero
+   violações" só significa algo se o caminho de relatório funciona. No Chrome, com
+   o painel de produção aberto: DevTools → *Application* → *Reporting API* deve
+   listar o endpoint `csp` apontando para `https://<host>/api/v1/security/csp-report`.
+   Se o painel não listar o endpoint, o Chrome **não envia nada** (com `report-to`
+   presente ele ignora o `report-uri`) — corrigir antes de seguir. Visto no ensaio
+   local: sobre `http://` o Chrome descarta o `Reporting-Endpoints` e nenhum
+   relatório sai; em HTTPS (produção) o endpoint é aceito.
+1. Deploy em *report-only* (estado atual) e **observar por 7 dias corridos** de uso
+   real do painel, cobrindo ao menos um fechamento diário e as telas de mapa.
+2. Critério para apertar: **zero violações de origem legítima** no período —
+   ignorar as que vêm de extensões do navegador (`source-file` `chrome-extension://`,
+   `moz-extension://`, `safari-web-extension://`), que a CSP bloqueia sem afetar o painel.
+   Consulta: `sum by (diretiva) (increase(csp_violations_total{modo="report"}[7d]))`
+   e, para o detalhe, os logs `csp_violation` no Loki.
+3. Violação legítima encontrada → incluir a origem no `Caddyfile` (com o motivo no
+   comentário do inventário) e **recomeçar a contagem** dos 7 dias.
+4. Apertar: `TD_CSP_CABECALHO=Content-Security-Policy` no `.env` e
+   `docker compose -f docker-compose.yml -f docker-compose.gate6.yml up -d caddy`.
+   Sem mudança de código nem de imagem.
+5. Depois de apertar, acompanhar `csp_violations_total{modo="enforce"}` por 48 h.
+   Reverter = voltar a variável para `Content-Security-Policy-Report-Only` e o mesmo
+   `up -d caddy`.
+
+**Ensaio do modo estrito (2026-09-26)**: a build de produção do painel servida
+(`vite preview`, proxy para o backend real) com a política do `Caddyfile` em modo
+bloqueante, sessão logada, percorrendo **197 telas** — **0 violações**. `<script>`
+inline e `<img onerror>` injetados numa tela real **não executaram**
+(`script-src-elem` / `script-src-attr` bloqueados). Numa página com os mesmos dois
+vetores escritos no próprio HTML, os dois relatórios chegaram ao backend
+(`csp_violation`, `modo: enforce`) pelo `report-uri`. Não provado no navegador: a
+entrega via `report-to` — só vale em HTTPS, e a CA interna do Caddy local não é
+confiável no Chrome da máquina de teste; por isso o passo 0 acima é obrigatório
+em produção. (O Chrome também não reporta violações de script injetado pelo
+DevTools Protocol, embora as bloqueie.)
 
 ## Histórico de auditorias
 
@@ -87,8 +184,9 @@ fuzzing, carga, caos) além da suíte unitária. Relatórios em `docs/audits/` e
 
 | Risco | Mitigação atual | Próximo passo |
 |---|---|---|
-| Painel guarda access/refresh token em `localStorage` e **não há Content-Security-Policy** | escape de saída do React 19 (bloqueia `javascript:`), validação de anexos no backend | CSP em modo *report-only* no Caddy → estrita; depois refresh token em cookie `HttpOnly` |
-| RLS instalado mas **inerte** (fase A) | isolamento na aplicação, fail-closed, 100% das rotas cobertas | ligar o interceptor (fase B) e cortar o bypass (fase C) |
+| CSP ainda em *report-only* | sessão fora do alcance de JS (cookie `HttpOnly`); escape de saída do React 19; política já ensaiada em modo estrito (197 telas, 0 violações) | observar 7 dias em produção e apertar — ver [CSP](#csp) |
+| XSS ativo ainda age **com** a sessão enquanto a página está aberta | não consegue mais levar o token embora; CSP (acima) | CSP estrita |
+| RLS na **fase B**: só papéis de franquia, 10 de 152 tabelas | isolamento na aplicação, fail-closed, 100% das rotas cobertas | fase C — lista no [ADR-0001](docs/adr/0001-multi-tenancy-schema-compartilhado.md#o-que-falta-para-a-fase-c) |
 | Central Operacional Live e Serviços Personalizados com ressalvas de gate | achados críticos corrigidos | fechar as fases pendentes dos gates |
 | Segredos antigos no histórico do git | rotacionados e bloqueados no boot por hash | — (reescrita de histórico descartada) |
 | Release Android **local** assina com `debug.keystore` | EAS injeta a chave de upload real | nunca publicar artefato gerado localmente |
