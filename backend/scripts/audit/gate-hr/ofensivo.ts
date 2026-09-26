@@ -307,7 +307,10 @@ async function main() {
     await patch(`/lgpd/requests/${lgpdReqId1}`, tA, { status: 'APROVADO' });
     const lgpdExport = await post(`/lgpd/requests/${lgpdReqId1}/export`, tA);
     R['LGPD: exportação oficial (portabilidade) alcança hr_employees do funcionário (não só users)'] =
-      lgpdExport.status === 201 && lgpdExport.body?.data?.funcionarioRH?.cpf === empLgpd.body?.data?.cpf;
+      // Formato do pacote desde 6ebc22d (mapa único de dados pessoais): uma
+      // seção por tabela em `secoes[]` — antes era `funcionarioRH` solto.
+      lgpdExport.status === 201 &&
+      lgpdExport.body?.data?.secoes?.find((s: any) => s.tabela === 'hr_employees')?.registros?.[0]?.cpf === empLgpd.body?.data?.cpf;
 
     const lgpdExclusao = await post(`/lgpd/requests`, tA, { userId: userLgpdId, tenantId: A, requestType: 'EXCLUSAO' });
     const lgpdReqId2 = lgpdExclusao.body?.data?.id;
