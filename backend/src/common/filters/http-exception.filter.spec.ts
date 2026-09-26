@@ -32,6 +32,25 @@ describe('HttpExceptionFilter (P9 — observabilidade)', () => {
     expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
+  // 2026-09-25: corpo acima do limite do body-parser virava 500 (e ia pro Sentry).
+  it('erro do body-parser "entity.too.large" → 413 PAYLOAD_TOO_LARGE, sem Sentry', () => {
+    const { host, response } = makeHost();
+    const erro = Object.assign(new Error('request entity too large'), { type: 'entity.too.large', status: 413 });
+    filter.catch(erro, host);
+    expect(response.status).toHaveBeenCalledWith(413);
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PAYLOAD_TOO_LARGE' }));
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('só erros "entity.*" do body-parser repassam o status 4xx; outros tipos seguem 500', () => {
+    const { host, response } = makeHost();
+    filter.catch(Object.assign(new Error('unsupported charset'), { type: 'charset.unsupported', status: 415 }), host);
+    expect(response.status).toHaveBeenCalledWith(500); // não é 'entity.*' → não é tratado como erro de corpo
+    const { host: h2, response: r2 } = makeHost();
+    filter.catch(Object.assign(new Error('x'), { type: 'entity.verify.failed', status: 403 }), h2);
+    expect(r2.status).toHaveBeenCalledWith(403);
+  });
+
   it('reporta ao Sentry uma HttpException 5xx', () => {
     const { host } = makeHost();
     const erro500: any = new BadRequestException('x');

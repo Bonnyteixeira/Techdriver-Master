@@ -30,6 +30,16 @@ const POOL_EXHAUSTION_PATTERNS = [
   /too many clients already/i,
 ];
 
+// 2026-09-25 — achado real: corpo acima do limite do body-parser (25 MB nas
+// rotas normais, 32 KB no relatório de CSP) virava 500. O body-parser lança
+// erros http-errors com `type` 'entity.*' e status 4xx próprio (413 grande
+// demais, 415 charset, 400 JSON inválido): repassar o status, não 500.
+function statusDoBodyParser(exception: unknown): number | null {
+  const e = exception as { type?: unknown; status?: unknown };
+  if (typeof e?.type !== 'string' || !e.type.startsWith('entity.')) return null;
+  return typeof e.status === 'number' && e.status >= 400 && e.status < 500 ? e.status : null;
+}
+
 function isPoolExhaustionError(exception: unknown): boolean {
   const message = exception instanceof Error ? exception.message : String(exception);
   return POOL_EXHAUSTION_PATTERNS.some((p) => p.test(message));
@@ -45,8 +55,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
     const isHttpException = exception instanceof HttpException;
     const isPoolExhaustion = !isHttpException && isPoolExhaustionError(exception);
+    const statusBodyParser = isHttpException ? null : statusDoBodyParser(exception);
     const status = isHttpException
       ? exception.getStatus()
+      : statusBodyParser
+        ? statusBodyParser
       : isPoolExhaustion
         ? HttpStatus.SERVICE_UNAVAILABLE
         : HttpStatus.INTERNAL_SERVER_ERROR;
@@ -60,6 +73,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       // opcional — quem lança a exceção decide se o caso vale um code além da
       // mensagem em português; a maioria das exceções não define um.
       code = typeof exceptionResponse === 'object' ? (exceptionResponse as any).code : undefined;
+    } else if (statusBodyParser) {
+      message = statusBodyParser === 413 ? 'Corpo da requisição acima do limite permitido.' : 'Corpo da requisição inválido.';
+      code = statusBodyParser === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_BODY';
     } else if (isPoolExhaustion) {
       message = 'Serviço sob alta demanda no momento — tente novamente em alguns segundos.';
       code = 'SERVICE_OVERLOADED';
@@ -73,7 +89,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const tenantId = (request as Request & { user?: { tenantId?: string } }).user?.tenantId ?? 'master';
     this.logger.error(`[${request.method}] ${request.url} — ${status} | req:${reqId} | tenant:${tenantId}: ${JSON.stringify(message)}`);
 
-    if (!isHttpException || status >= 500) {
+    if ((!isHttpException && !statusBodyParser) || status >= 500) {
       // P7 (hardening — certificação nacional): achado real ao vivo — a
       // linha acima só loga uma string formatada, nunca o objeto de exceção
       // em si, então nenhum 500 inesperado (erro de driver, bug real)
