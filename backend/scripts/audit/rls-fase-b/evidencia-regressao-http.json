@@ -1,0 +1,109 @@
+{
+  "tenantId": "def3946b-4bf5-4726-8331-eead35591a61",
+  "rotas": 309,
+  "porPapel": {
+    "TENANT_ADMIN": {
+      "statusComRls": {
+        "200": 92,
+        "400": 6,
+        "403": 205,
+        "404": 1,
+        "500": 5
+      },
+      "divergencias": [
+        {
+          "rota": "/auth/me",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "lastLoginAt/updatedAt mudam a cada login do próprio harness"
+        },
+        {
+          "rota": "/auth/my-access-history",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "cada captura faz um login novo, que entra no histórico"
+        },
+        {
+          "rota": "/dashboard-corporativo/corridas",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "buckets diários são janelas móveis de 24 h terminando em \"agora\" (dashboard.service.ts gerarBuckets); as capturas rodaram em horários diferentes e há corridas finalizadas em 15/09 13:56–13:58, exatamente entre os dois cortes"
+        },
+        {
+          "rota": "/dashboard-corporativo/receita",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "mesmo motivo de /dashboard-corporativo/corridas (receita das mesmas corridas)"
+        },
+        {
+          "rota": "/i18n/locale",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "tenant sem locale salvo: createdAt/updatedAt são new Date() da hora da chamada"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 35,
+        "rlsDesligado": 41
+      }
+    },
+    "MANAGER": {
+      "statusComRls": {
+        "200": 81,
+        "400": 5,
+        "403": 217,
+        "404": 1,
+        "500": 5
+      },
+      "divergencias": [
+        {
+          "rota": "/auth/me",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "lastLoginAt/updatedAt mudam a cada login do próprio harness"
+        },
+        {
+          "rota": "/auth/my-access-history",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "cada captura faz um login novo, que entra no histórico"
+        },
+        {
+          "rota": "/dashboard-corporativo/corridas",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "buckets diários são janelas móveis de 24 h terminando em \"agora\" (dashboard.service.ts gerarBuckets); as capturas rodaram em horários diferentes e há corridas finalizadas em 15/09 13:56–13:58, exatamente entre os dois cortes"
+        },
+        {
+          "rota": "/dashboard-corporativo/receita",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "mesmo motivo de /dashboard-corporativo/corridas (receita das mesmas corridas)"
+        },
+        {
+          "rota": "/i18n/locale",
+          "on": 200,
+          "off": 200,
+          "corpoIgual": false,
+          "explicacao": "tenant sem locale salvo: createdAt/updatedAt são new Date() da hora da chamada"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 32,
+        "rlsDesligado": 25
+      }
+    }
+  },
+  "aprovado": true
+}

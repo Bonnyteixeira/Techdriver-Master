@@ -76,3 +76,9 @@ backend/scripts/audit/**/creds.json
 tok_*.txt
 /ui*.xml
 /mobile/ui*.xml
+
+# RLS Fase B (2026-09-26): capturas brutas da regressão HTTP (corpos reais das
+# respostas, com dados do banco) e log dos harnesses (hashes de senha de
+# fixture). Versionados ficam só os resumos evidencia-*.
+backend/scripts/audit/rls-fase-b/captura-*.json
+backend/scripts/audit/rls-fase-b/isolamento-com-rls.log
