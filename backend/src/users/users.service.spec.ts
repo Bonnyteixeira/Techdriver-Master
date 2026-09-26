@@ -285,7 +285,25 @@ describe('UsersService', () => {
       await service.updateRefreshToken('user-1', 'raw-refresh-token');
 
       expect(storedHash).not.toBe('raw-refresh-token');
-      expect(await bcrypt.compare('raw-refresh-token', storedHash!)).toBe(true);
+      expect(storedHash).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(service.refreshTokenConfere('raw-refresh-token', storedHash)).toBe(true);
+    });
+
+    // Regressão do achado de 2026-09-25: com bcrypt (só 72 bytes), um refresh
+    // JWT ANTIGO do mesmo usuário conferia com o hash do atual.
+    it('refresh antigo do mesmo usuário NÃO confere com o hash do atual (72 primeiros bytes iguais)', () => {
+      const prefixo = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmM2EzZDgzNy1mYjVhLTQ0OWMt'; // 73 bytes em comum
+      const antigo = `${prefixo}ANTIGO.assinatura1`;
+      const atual = `${prefixo}ATUAL.assinatura2`;
+      expect(antigo.slice(0, 72)).toBe(atual.slice(0, 72));
+      expect(service.refreshTokenConfere(antigo, service.hashRefreshToken(atual))).toBe(false);
+      expect(service.refreshTokenConfere(atual, service.hashRefreshToken(atual))).toBe(true);
+    });
+
+    it('hash legado em bcrypt não é mais aceito (força novo login uma vez)', async () => {
+      const legado = await bcrypt.hash('raw-refresh-token', 4);
+      expect(service.refreshTokenConfere('raw-refresh-token', legado)).toBe(false);
+      expect(service.refreshTokenConfere('raw-refresh-token', null)).toBe(false);
     });
 
     it('armazena null quando token é null (logout)', async () => {

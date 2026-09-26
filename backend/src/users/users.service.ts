@@ -1,8 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { createHash } from 'crypto';
-import * as bcrypt from 'bcryptjs';
+import { createHash, timingSafeEqual } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { hashPassword } from '../common/utils/password.util';
 import { User, UserStatus } from './entities/user.entity';
@@ -174,9 +173,27 @@ export class UsersService {
     this.auditar('USER_DELETED', alvo, ator, { role: alvo.role });
   }
 
+  // Achado real (2026-09-25): o refresh era guardado como bcrypt(token), e o
+  // bcrypt só usa os PRIMEIROS 72 BYTES. Dois refresh JWT do mesmo usuário têm
+  // cabeçalho e início do payload (`sub`) idênticos nesses 72 bytes — qualquer
+  // refresh antigo ainda não expirado conferia com o hash do atual, então a
+  // rotação não invalidava nada. Agora: SHA-256 do token inteiro (token de
+  // alta entropia — mesma regra do ADR-0003) com comparação em tempo
+  // constante. Hash antigo (bcrypt) não é mais aceito: quem tinha sessão
+  // aberta faz login uma vez de novo.
+  hashRefreshToken(refreshToken: string): string {
+    return `sha256:${createHash('sha256').update(refreshToken).digest('hex')}`;
+  }
+
+  refreshTokenConfere(refreshToken: string, armazenado: string | null | undefined): boolean {
+    if (!armazenado?.startsWith('sha256:')) return false;
+    const a = Buffer.from(this.hashRefreshToken(refreshToken));
+    const b = Buffer.from(armazenado);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
   async updateRefreshToken(id: string, refreshToken: string | null): Promise<void> {
-    const hash = refreshToken ? await bcrypt.hash(refreshToken, 10) : null;
-    await this.usersRepository.update(id, { refreshToken: hash });
+    await this.usersRepository.update(id, { refreshToken: refreshToken ? this.hashRefreshToken(refreshToken) : null });
   }
 
   async updateLastLogin(id: string): Promise<void> {

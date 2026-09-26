@@ -1,7 +1,6 @@
 import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { UsersService } from '../users/users.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -283,7 +282,8 @@ export class AuthService {
       (await this.usersService.findOne(userId)).email,
     );
     if (!user?.refreshToken) throw new UnauthorizedException('Acesso negado');
-    const matches = await bcrypt.compare(refreshToken, user.refreshToken);
+    // SHA-256 do token inteiro (ver UsersService.refreshTokenConfere — bcrypt só olhava 72 bytes).
+    const matches = this.usersService.refreshTokenConfere(refreshToken, user.refreshToken);
     if (!matches) throw new UnauthorizedException('Refresh token inválido');
     // Nunca bump=true aqui — é a mesma sessão renovando, não um novo login
     // (ver comentário em getTokens). hrPolicy só entra pro tempo de sessão.
