@@ -1,0 +1,215 @@
+{
+  "quando": "2026-09-26T00:24:57.890Z",
+  "aprovado": true,
+  "resultados": [
+    {
+      "teste": "login (modo cookie) → 200",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "corpo do login SEM access_token/refresh_token",
+      "ok": true,
+      "detalhe": {
+        "user": {
+          "id": "f3a3d837-fb5a-449c-b764-aa263aed6dd5",
+          "tenantId": "35d572e1-4df6-47b8-96fd-75c5db78b58a",
+          "name": "Fixture sessão TENANT_ADMIN",
+          "email": "sessao-painel@teste.invalid",
+          "phone": null,
+          "role": "TENANT_ADMIN",
+          "status": "ATIVO",
+          "lastLoginAt": "2026-09-26T00:24:52.113Z",
+          "mfaEnabled": false,
+          "cargoId": null,
+          "permissoes": null,
+          "mustChangePassword": false,
+          "tokenVersion": 0,
+          "biometricEnabled": false,
+          "lastBiometricLoginAt": null,
+          "lastDeviceId": null,
+          "createdAt": "2026-09-25T23:41:16.208Z",
+          "updatedAt": "2026-09-26T00:24:52.114Z"
+        },
+        "sessao": "cookie"
+      }
+    },
+    {
+      "teste": "cookie td_at: HttpOnly · Secure · SameSite=Strict · Path=/",
+      "ok": true,
+      "detalhe": [
+        "max-age=898",
+        "path=/",
+        "expires=sat, 26 sep 2026 00:39:51 gmt",
+        "httponly",
+        "secure",
+        "samesite=strict"
+      ]
+    },
+    {
+      "teste": "cookie td_rt: HttpOnly · Secure · SameSite=Strict · Path=/api/v1/auth",
+      "ok": true,
+      "detalhe": [
+        "max-age=604798",
+        "path=/api/v1/auth",
+        "expires=sat, 03 oct 2026 00:24:51 gmt",
+        "httponly",
+        "secure",
+        "samesite=strict"
+      ]
+    },
+    {
+      "teste": "GET /auth/me com cookie + header → 200",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "CSRF: cookie SEM o header X-Auth-Mode → 401 (form/img de outro site não autentica)",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "teste": "sem cookie → 401",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "teste": "refresh só com o cookie e SEM header → 401 (cookie de refresh não é lido)",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "teste": "refresh pelo cookie → 200 e corpo SEM tokens (um XSS não lê os tokens novos)",
+      "ok": true,
+      "detalhe": {
+        "status": 200,
+        "data": {
+          "sessao": "cookie"
+        }
+      }
+    },
+    {
+      "teste": "refresh regrava os dois cookies com valores novos",
+      "ok": true,
+      "detalhe": [
+        "td_at",
+        "td_rt"
+      ]
+    },
+    {
+      "teste": "refresh ANTIGO reutilizado depois da rotação → 401",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "teste": "sessão renovada funciona",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "WebSocket /events com o cookie da sessão → conecta e é mantido",
+      "ok": true
+    },
+    {
+      "teste": "WebSocket /chat com o cookie da sessão → conecta e é mantido",
+      "ok": true
+    },
+    {
+      "teste": "WebSocket sem cookie → derrubado pelo servidor",
+      "ok": true,
+      "detalhe": "derrubado-pelo-servidor"
+    },
+    {
+      "teste": "app mobile (sem header): login devolve tokens no corpo e NÃO grava cookie",
+      "ok": true,
+      "detalhe": [
+        "access_token",
+        "refresh_token",
+        "user"
+      ]
+    },
+    {
+      "teste": "app mobile: Bearer continua valendo",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "app mobile: refresh pelo corpo devolve tokens no corpo",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "MASTER com MFA: login pede o 2º fator e ainda não grava cookie",
+      "ok": true,
+      "detalhe": [
+        "mfaRequired",
+        "tempToken"
+      ]
+    },
+    {
+      "teste": "MFA validado → cookies gravados e corpo sem tokens",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "logout apaga os dois cookies (Max-Age/Expires no passado)",
+      "ok": true,
+      "detalhe": {
+        "td_at": {
+          "valor": "",
+          "attrs": [
+            "path=/",
+            "expires=thu, 01 jan 1970 00:00:00 gmt",
+            "httponly",
+            "secure",
+            "samesite=strict"
+          ]
+        },
+        "td_rt": {
+          "valor": "",
+          "attrs": [
+            "path=/api/v1/auth",
+            "expires=thu, 01 jan 1970 00:00:00 gmt",
+            "httponly",
+            "secure",
+            "samesite=strict"
+          ]
+        }
+      }
+    },
+    {
+      "teste": "refresh depois do logout → 401",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "teste": "Caddy envia CSP (report-only) com report-uri para o backend",
+      "ok": true,
+      "detalhe": "default-src 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com"
+    },
+    {
+      "teste": "CSP sem unsafe-inline/unsafe-eval em script-src e com object-src none e frame-ancestors none",
+      "ok": true
+    },
+    {
+      "teste": "Reporting-Endpoints aponta para o próprio host",
+      "ok": true,
+      "detalhe": "csp=\"https://localhost/api/v1/security/csp-report\""
+    },
+    {
+      "teste": "POST /security/csp-report (application/csp-report) → 204",
+      "ok": true,
+      "detalhe": 204
+    },
+    {
+      "teste": "POST /security/csp-report (application/reports+json) → 204",
+      "ok": true,
+      "detalhe": 204
+    },
+    {
+      "teste": "relatório > 32 KB recusado (413)",
+      "ok": true,
+      "detalhe": 413
+    }
+  ]
+}
