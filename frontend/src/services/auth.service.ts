@@ -1,4 +1,4 @@
-import api, { TOKEN_KEY, REFRESH_KEY } from "./api";
+import api, { limparTokensLegados } from "./api";
 
 export interface LoginResponse {
   access_token?: string;
@@ -76,8 +76,8 @@ export async function logout(): Promise<void> {
   try {
     await api.post("/auth/logout");
   } finally {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(REFRESH_KEY);
+    // O backend apaga os cookies HttpOnly; aqui só sobra limpar resquício do modelo antigo.
+    limparTokensLegados();
   }
 }
 

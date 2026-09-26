@@ -1,5 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { TOKEN_KEY, REFRESH_KEY } from "../services/api";
 import { login as apiLogin, logout as apiLogout, validateMfa as apiValidateMfa, mfaVerifySetupToken as apiMfaVerifySetupToken, completePasswordChange as apiCompletePasswordChange, me, MeResponse } from "../services/auth.service";
 
 export interface LoginResult {
@@ -38,22 +37,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<MeResponse | null>(DEV_BYPASS ? DEV_MOCK_USER : null);
-  // Só há sessão a restaurar se existir token salvo — sem token o app já nasce
-  // "carregado" (antes: nascia carregando e um effect desligava no mesmo tick).
-  const [isLoading, setIsLoading] = useState(() => !DEV_BYPASS && !!localStorage.getItem(TOKEN_KEY));
+  // Sessão em cookie HttpOnly: o JS não enxerga o token, então a única forma de
+  // saber se há sessão é perguntar ao backend (/auth/me; se o access expirou, o
+  // interceptor renova pelo cookie de refresh uma vez antes de desistir).
+  const [isLoading, setIsLoading] = useState(() => !DEV_BYPASS);
 
-  // On mount, try to restore session from localStorage (skipped in dev bypass mode)
   useEffect(() => {
     if (DEV_BYPASS) return;
-
-    const token = localStorage.getItem(TOKEN_KEY);
-    if (!token) return;
     me()
       .then(setUser)
-      .catch(() => {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(REFRESH_KEY);
-      })
+      .catch(() => setUser(null))
       .finally(() => setIsLoading(false));
   }, []);
 
@@ -73,33 +66,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (response.passwordChangeRequired && response.tempToken) {
       return { mfaRequired: false, passwordChangeRequired: true, tempToken: response.tempToken };
     }
-    localStorage.setItem(TOKEN_KEY, response.access_token!);
-    localStorage.setItem(REFRESH_KEY, response.refresh_token!);
+    // Tokens chegaram em cookies HttpOnly (o corpo não os traz).
     const profile = await me();
     setUser(profile);
     return { mfaRequired: false };
   }, []);
 
   const confirmMfa = useCallback(async (tempToken: string, code: string) => {
-    const response = await apiValidateMfa(tempToken, code);
-    localStorage.setItem(TOKEN_KEY, response.access_token!);
-    localStorage.setItem(REFRESH_KEY, response.refresh_token!);
+    await apiValidateMfa(tempToken, code);
+    // Tokens chegaram em cookies HttpOnly (o corpo não os traz).
     const profile = await me();
     setUser(profile);
   }, []);
 
   const confirmMfaSetup = useCallback(async (tempToken: string, code: string) => {
-    const response = await apiMfaVerifySetupToken(tempToken, code);
-    localStorage.setItem(TOKEN_KEY, response.access_token!);
-    localStorage.setItem(REFRESH_KEY, response.refresh_token!);
+    await apiMfaVerifySetupToken(tempToken, code);
+    // Tokens chegaram em cookies HttpOnly (o corpo não os traz).
     const profile = await me();
     setUser(profile);
   }, []);
 
   const confirmPasswordChange = useCallback(async (tempToken: string, newPassword: string, confirmPassword: string) => {
-    const response = await apiCompletePasswordChange(tempToken, newPassword, confirmPassword);
-    localStorage.setItem(TOKEN_KEY, response.access_token!);
-    localStorage.setItem(REFRESH_KEY, response.refresh_token!);
+    await apiCompletePasswordChange(tempToken, newPassword, confirmPassword);
+    // Tokens chegaram em cookies HttpOnly (o corpo não os traz).
     const profile = await me();
     setUser(profile);
   }, []);

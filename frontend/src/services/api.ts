@@ -6,38 +6,60 @@ import { captureException } from "../lib/sentry";
 // para localhost caso VITE_API_BASE_URL não seja injetada no build.
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
-export const TOKEN_KEY = "@techdriver:token";
-export const REFRESH_KEY = "@techdriver:refresh";
+// Sessão em cookie HttpOnly (2026-09-25): o access e o refresh token vivem SÓ em
+// cookies que o JavaScript não lê (HttpOnly, Secure, SameSite=Strict) — o
+// navegador os envia sozinho. Um script injetado na página (XSS) não consegue
+// mais copiar a sessão. O header abaixo pede ao backend o "modo cookie" e é a
+// segunda defesa contra CSRF (backend/src/auth/session-cookies.ts).
+export const HEADER_MODO_SESSAO = { "X-Auth-Mode": "cookie" } as const;
+
+// Chaves do modelo antigo (token no localStorage) — apagadas na primeira carga
+// desta versão, para não deixar um token velho legível por script.
+const CHAVES_LEGADAS = ["@techdriver:token", "@techdriver:refresh"];
+export function limparTokensLegados(): void {
+  try {
+    CHAVES_LEGADAS.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* storage bloqueado: nada a limpar */
+  }
+}
+limparTokensLegados();
 
 export const api = axios.create({
   baseURL: BASE_URL,
-  headers: { "Content-Type": "application/json" },
+  withCredentials: true,
+  headers: { "Content-Type": "application/json", ...HEADER_MODO_SESSAO },
 });
 
-// Inject JWT on every request
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const token = localStorage.getItem(TOKEN_KEY);
-  if (token && config.headers) {
-    config.headers.Authorization = `Bearer ${token}`;
+// Rotas de autenticação nunca disparam o refresh automático (evita laço).
+const ROTAS_SEM_REFRESH = [
+  "/auth/login", "/auth/refresh", "/auth/logout", "/auth/mfa/validate",
+  "/auth/mfa/setup-token", "/auth/mfa/verify-setup-token", "/auth/complete-password-change",
+];
+
+// Um único refresh por vez: requests que tomam 401 juntos esperam o mesmo.
+let refreshEmAndamento: Promise<void> | null = null;
+export function renovarSessao(): Promise<void> {
+  if (!refreshEmAndamento) {
+    refreshEmAndamento = axios
+      .post(`${BASE_URL}/auth/refresh`, {}, { withCredentials: true, headers: { ...HEADER_MODO_SESSAO } })
+      .then(() => undefined)
+      .finally(() => { refreshEmAndamento = null; });
   }
-  return config;
-});
-
-let isRefreshing = false;
-let refreshQueue: Array<(token: string) => void> = [];
-
-function processQueue(token: string) {
-  refreshQueue.forEach((cb) => cb(token));
-  refreshQueue = [];
+  return refreshEmAndamento;
 }
 
-// Auto-refresh on 401
+function irParaLogin() {
+  if (!window.location.pathname.startsWith("/login")) window.location.href = "/login";
+}
+
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+    const url = original?.url ?? "";
 
-    if (error.response?.status !== 401 || original._retry) {
+    if (error.response?.status !== 401 || original?._retry || ROTAS_SEM_REFRESH.some((r) => url.endsWith(r))) {
       // Fase 2 (observabilidade) — só reporta falha real (5xx/sem resposta), igual ao
       // HttpExceptionFilter do backend: 4xx esperado (validação, RBAC, não encontrado)
       // não deve poluir o monitoramento de erros.
@@ -47,46 +69,17 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    const refreshToken = localStorage.getItem(REFRESH_KEY);
-    if (!refreshToken) {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(REFRESH_KEY);
-      window.location.href = "/login";
-      return Promise.reject(error);
-    }
-
-    if (isRefreshing) {
-      return new Promise<string>((resolve) => {
-        refreshQueue.push(resolve);
-      }).then((token) => {
-        original.headers.Authorization = `Bearer ${token}`;
-        return api(original);
-      });
-    }
-
     original._retry = true;
-    isRefreshing = true;
-
     try {
-      const { data } = await axios.post(`${BASE_URL}/auth/refresh`, { refreshToken });
-      const newToken: string = data.data.access_token;
-      const newRefresh: string = data.data.refresh_token;
-
-      localStorage.setItem(TOKEN_KEY, newToken);
-      localStorage.setItem(REFRESH_KEY, newRefresh);
-
-      processQueue(newToken);
-      original.headers.Authorization = `Bearer ${newToken}`;
+      await renovarSessao(); // o backend regrava os cookies; o corpo não traz token
       return api(original);
     } catch {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(REFRESH_KEY);
-      window.location.href = "/login";
+      // /auth/me é a sondagem de sessão do AuthContext: sem sessão, quem decide
+      // o redirecionamento é a rota protegida, não o interceptor.
+      if (!url.endsWith("/auth/me")) irParaLogin();
       return Promise.reject(error);
-    } finally {
-      isRefreshing = false;
     }
-  }
+  },
 );
 
 export default api;

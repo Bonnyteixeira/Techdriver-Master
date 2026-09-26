@@ -185,7 +185,7 @@ export default function LoginPage() {
     }
   }
 
-  // Evita o "flash" do formulário enquanto uma sessão já salva (token no localStorage) é validada.
+  // Evita o "flash" do formulário enquanto a sessão (cookie HttpOnly) é validada no backend.
   // (mas não durante a configuração automática do MFA, que já ocorre autenticado)
   if (isLoading || (isAuthenticated && !showMfaSetup && !showPasswordChange)) {
     return (

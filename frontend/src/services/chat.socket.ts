@@ -1,5 +1,4 @@
 import { io, Socket } from 'socket.io-client';
-import { TOKEN_KEY } from './api';
 
 // Fallback vazio (mesma origem) — não "http://localhost:3001". Com string vazia,
 // io(`${SOCKET_URL}/chat`) resolve para o host atual via proxy (Vite em dev, nginx em produção).
@@ -17,12 +16,13 @@ export function getChatSocket(): Socket {
     // cair depois disso (queda de rede, restart do servidor) e o Socket.IO
     // tentar reconectar sozinho, ele reenvia o MESMO token — já expirado —
     // pra sempre, e `MessagingGateway.verifyToken()` desconecta em todo
-    // handshake. `reconnectChatSocket()` existia pra isso mas nunca era
-    // chamado de lugar nenhum. `auth` como função é reavaliada a cada
-    // tentativa de conexão — sempre pega o token mais recente do
-    // localStorage (já atualizado pelo interceptor de refresh de api.ts).
+    // handshake. (Resolvido na época com `auth` como função; hoje não há
+    // token no JS — ver abaixo.)
     chatSocket = io(`${SOCKET_URL}/chat`, {
-      auth: (cb) => cb({ token: localStorage.getItem(TOKEN_KEY) }),
+      // 2026-09-25: token só em cookie HttpOnly — cada tentativa de (re)conexão
+      // leva o cookie ATUAL (já renovado pelo interceptor de api.ts), então o
+      // problema do token expirado reenviado para sempre não volta.
+      withCredentials: true,
       transports: ['websocket', 'polling'],
       autoConnect: false,
     });

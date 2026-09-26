@@ -1,5 +1,4 @@
 import { io, Socket } from "socket.io-client";
-import { TOKEN_KEY } from "./api";
 
 // Fallback vazio (mesma origem) — não "http://localhost:3001". Com string vazia,
 // io(`${SOCKET_URL}/events`) resolve para o host atual via proxy (Vite em dev, nginx em produção).
@@ -11,9 +10,10 @@ let socket: Socket | null = null;
 
 export function getSocket(): Socket {
   if (!socket) {
-    const token = localStorage.getItem(TOKEN_KEY);
+    // Sem token no JS: o handshake vai com o cookie HttpOnly da mesma origem
+    // (nginx faz proxy de /socket.io) e o gateway o lê de lá.
     socket = io(`${SOCKET_URL}/events`, {
-      auth: { token },
+      withCredentials: true,
       transports: ["websocket", "polling"],
       autoConnect: false,
     });
@@ -31,7 +31,7 @@ export function disconnectSocket() {
   if (socket?.connected) socket.disconnect();
 }
 
-/** Reconecta com novo token (chamar após login) */
+/** Reconecta (chamar após login — o handshake leva o cookie novo) */
 export function reconnectSocket() {
   if (socket) {
     socket.disconnect();
