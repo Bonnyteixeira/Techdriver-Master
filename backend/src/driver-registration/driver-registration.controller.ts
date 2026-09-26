@@ -1,4 +1,4 @@
-import { Body, Controller, Get, NotFoundException, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -9,6 +9,8 @@ import { RegisterDriverDto } from './dto/register-driver.dto';
 // se autocadastrando ainda não tem conta, então tudo aqui roda sem sessão.
 // Não reaproveita MotoristasController porque ele é guardado a nível de
 // classe (@UseGuards(JwtAuthGuard,...)); ver contexto no plano desta feature.
+// `tenantId` obrigatório passa por ParseUUIDPipe: ausente/malformado → 400
+// (antes virava `where: { tenantId: undefined }` no TypeORM → 500).
 @ApiTags('Autocadastro de Motorista (app mobile)')
 @Controller()
 export class DriverRegistrationController {
@@ -31,7 +33,7 @@ export class DriverRegistrationController {
   @Get('drivers/registration/document-types')
   @ApiOperation({ summary: 'Etapa 04 — tipos de documento exigidos pelo tenant' })
   @ApiQuery({ name: 'tenantId', required: true })
-  async documentTypes(@Query('tenantId') tenantId: string) {
+  async documentTypes(@Query('tenantId', ParseUUIDPipe) tenantId: string) {
     const data = await this.svc.listDocumentTypes(tenantId);
     return { success: true, data };
   }
@@ -40,7 +42,7 @@ export class DriverRegistrationController {
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @ApiOperation({ summary: 'Etapa 03 — categorias de veículo do tenant (id/nome/tipo/ícone apenas)' })
   @ApiQuery({ name: 'tenantId', required: true })
-  async vehicleCategories(@Query('tenantId') tenantId: string) {
+  async vehicleCategories(@Query('tenantId', ParseUUIDPipe) tenantId: string) {
     const data = await this.svc.listVehicleCategories(tenantId);
     return { success: true, data };
   }
@@ -48,7 +50,7 @@ export class DriverRegistrationController {
   @Get('drivers/registration/service-options')
   @ApiOperation({ summary: 'Etapa 05 — Serviços Personalizados disponíveis para motorista, cadastrados pelo tenant (100% dinâmico, sem catálogo fixo)' })
   @ApiQuery({ name: 'tenantId', required: true })
-  async serviceOptions(@Query('tenantId') tenantId: string) {
+  async serviceOptions(@Query('tenantId', ParseUUIDPipe) tenantId: string) {
     const data = await this.svc.listServiceOptions(tenantId);
     return { success: true, data };
   }
@@ -56,7 +58,7 @@ export class DriverRegistrationController {
   @Get('drivers/registration/contract')
   @ApiOperation({ summary: 'Etapa 08 — contrato de parceria vigente do tenant' })
   @ApiQuery({ name: 'tenantId', required: true })
-  async contract(@Query('tenantId') tenantId: string) {
+  async contract(@Query('tenantId', ParseUUIDPipe) tenantId: string) {
     const data = await this.svc.getContract(tenantId);
     return { success: true, data };
   }
@@ -64,7 +66,7 @@ export class DriverRegistrationController {
   @Get('drivers/registration/billing-modalities')
   @ApiOperation({ summary: 'Etapa 09 — modalidades operacionais habilitadas pelo tenant' })
   @ApiQuery({ name: 'tenantId', required: true })
-  async billingModalities(@Query('tenantId') tenantId: string) {
+  async billingModalities(@Query('tenantId', ParseUUIDPipe) tenantId: string) {
     const { flags, plans } = await this.svc.listBillingModalities(tenantId);
     return { success: true, data: { flags, plans } };
   }
