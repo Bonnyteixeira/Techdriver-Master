@@ -125,6 +125,10 @@ module.exports = {
       // background mode — sem ele o iOS só entrega em foreground.
       infoPlist: {
         UIBackgroundModes: ['remote-notification'],
+        // Barra de status escondida já na tela de lançamento (antes do JS,
+        // que a esconde de novo em App.tsx) — mesmo motivo do tema Android.
+        UIStatusBarHidden: true,
+        UIViewControllerBasedStatusBarAppearance: false,
         // Certificate pinning real do domínio da API própria — ver comentário de
         // API_PINNED_DOMAIN acima (pins em config/api-pins.json).
         NSAppTransportSecurity: {
