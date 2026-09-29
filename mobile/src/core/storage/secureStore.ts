@@ -49,6 +49,39 @@ export const secureStorage = {
     }
   },
 
+  // Credencial do login biométrico da tela de Login. `requireAuthentication`
+  // amarra o segredo à biometria no Keystore (Android) / Keychain (iOS): o
+  // sistema exibe o prompt e só entrega o valor com digital/rosto confirmado.
+  // No Android a gravação também pede a biometria (a chave de cifra exige
+  // autenticação nos dois sentidos).
+  async setBiometricLoginCredential(userId: string, secret: string): Promise<void> {
+    await SecureStore.setItemAsync(StorageKeys.BIOMETRIC_LOGIN_SECRET, secret, {
+      requireAuthentication: true,
+      authenticationPrompt: 'Confirme para ativar o login biométrico',
+    });
+    await SecureStore.setItemAsync(StorageKeys.BIOMETRIC_LOGIN_USER_ID, userId);
+  },
+
+  async getBiometricLoginUserId(): Promise<string | null> {
+    return SecureStore.getItemAsync(StorageKeys.BIOMETRIC_LOGIN_USER_ID);
+  },
+
+  // Abre o prompt biométrico do sistema. null = sem credencial; lança se o
+  // usuário cancelar ou se a chave foi invalidada (nova digital cadastrada).
+  async readBiometricLoginSecret(promptMessage: string): Promise<string | null> {
+    return SecureStore.getItemAsync(StorageKeys.BIOMETRIC_LOGIN_SECRET, {
+      requireAuthentication: true,
+      authenticationPrompt: promptMessage,
+    });
+  },
+
+  async clearBiometricLoginCredential(): Promise<void> {
+    await Promise.all([
+      SecureStore.deleteItemAsync(StorageKeys.BIOMETRIC_LOGIN_SECRET),
+      SecureStore.deleteItemAsync(StorageKeys.BIOMETRIC_LOGIN_USER_ID),
+    ]);
+  },
+
   async getDeviceId(): Promise<string | null> {
     return SecureStore.getItemAsync(StorageKeys.DEVICE_ID);
   },

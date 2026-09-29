@@ -55,7 +55,10 @@ export function applyInterceptors(instance: AxiosInstance): void {
       // meio do fluxo (autocomplete de endereço e "Procurando motorista"
       // nunca completavam por causa disso). Um 401 nessas duas rotas já
       // significa sessão morta — não há o que renovar.
-      const isAuthEndpoint = original.url?.includes('/auth/refresh') || original.url?.includes('/auth/logout');
+      // /auth/login e /auth/biometric/token também: 401 ali é credencial
+      // errada, não sessão expirada — o refresh falharia e o forceLogout
+      // apagaria a biometria do aparelho por causa de uma senha digitada errado.
+      const isAuthEndpoint = ['/auth/refresh', '/auth/logout', '/auth/login', '/auth/biometric/token'].some((p) => original.url?.includes(p));
 
       if (error.response?.status === 401 && !original._retry && !isAuthEndpoint) {
         original._retry = true;

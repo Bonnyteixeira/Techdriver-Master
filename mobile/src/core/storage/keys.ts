@@ -27,6 +27,13 @@ export const StorageKeys = {
   // AUTO_LOCK_MINUTES: não depende de BIOMETRICS_ENABLED (login), o
   // aparelho pode ter Face ID/Touch ID mesmo sem login biométrico ativado.
   CONFIRM_PAYMENT_WITH_BIOMETRICS: 'techdriver.confirm_payment_with_biometrics',
+  // Login biométrico na tela de Login (sem sessão). O segredo de aparelho
+  // (emitido em PATCH /auth/biometric/enable) fica numa chave protegida pela
+  // biometria — só é lido depois que o sistema confirma digital/rosto. O
+  // userId fica numa chave comum só pra tela de Login saber, sem abrir o
+  // prompt, que existe uma credencial neste aparelho.
+  BIOMETRIC_LOGIN_SECRET: 'techdriver.biometric_login_secret',
+  BIOMETRIC_LOGIN_USER_ID: 'techdriver.biometric_login_user_id',
 } as const;
 
 export type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];

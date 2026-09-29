@@ -3,6 +3,7 @@ import { authService } from './auth.service';
 import { secureStorage } from '@core/storage/secureStore';
 import { AuthContextValue, AuthUser, LoginPayload } from './auth.types';
 import { registerForceLogout } from './authEvents';
+import { device } from '@core/security/device';
 import { useAppStore } from '@store/app.store';
 
 // Achado real em teste de dispositivo real (2026-09) — `useAppStore.tenantId`
@@ -79,6 +80,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setJustLoggedIn(true);
   }, []);
 
+  // Digital/rosto na tela de Login (sem sessão). A biometria acabou de ser
+  // confirmada pelo sistema, então a sessão já nasce destravada — o
+  // BiometricGateScreen não pede a mesma coisa de novo em seguida.
+  const loginWithBiometrics = useCallback(async () => {
+    const deviceId = await device.getOrCreateDeviceId();
+    const authUser = await authService.biometricTokenLogin(deviceId);
+    setUser(authUser);
+    syncTenantIdFromUser(authUser);
+    setBiometricEnabledState(true);
+    secureStorage.setBiometricsEnabled(true).catch(() => {});
+    setBiometricUnlocked(true);
+  }, []);
+
   const logout = useCallback(async (options?: { preserveBiometrics?: boolean }) => {
     // Limpa a sessão local imediatamente — não bloqueia o redirecionamento
     // esperando a chamada de rede (que pode travar até o timeout se o backend estiver fora do ar)
@@ -93,9 +107,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // volta a proteger a sessão assim que o usuário fizer login de novo
     // neste aparelho — o token em si ainda é revogado abaixo, então não dá
     // pra "entrar" sem senha, só evita reconfigurar a biometria do zero.
+    // "Encerrar Sessão" também preserva a credencial do login biométrico — é
+    // ela que faz a digital/rosto aparecer na tela de Login em seguida.
     if (!options?.preserveBiometrics) {
       setBiometricEnabledState(false);
       secureStorage.setBiometricsEnabled(false).catch(() => {});
+      secureStorage.clearBiometricLoginCredential().catch(() => {});
     }
     authService.logout().catch(() => {});
   }, []);
@@ -117,6 +134,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const setBiometricEnabledLocal = useCallback((enabled: boolean) => {
     setBiometricEnabledState(enabled);
     secureStorage.setBiometricsEnabled(enabled).catch(() => {});
+    // Desativar (Segurança, troca de senha) apaga também a credencial do
+    // login pela tela de Login — o backend já a invalidou do lado dele.
+    if (!enabled) secureStorage.clearBiometricLoginCredential().catch(() => {});
   }, []);
 
   const confirmBiometricUnlock = useCallback(() => {
@@ -142,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated: !!user,
       isLoading,
       login,
+      loginWithBiometrics,
       logout,
       refreshUser,
       biometricEnabled,
@@ -152,7 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       justLoggedIn,
       consumeJustLoggedIn,
     }),
-    [user, isLoading, login, logout, refreshUser, biometricEnabled, biometricUnlocked, setBiometricEnabledLocal, confirmBiometricUnlock, lockApp, justLoggedIn, consumeJustLoggedIn],
+    [user, isLoading, login, loginWithBiometrics, logout, refreshUser, biometricEnabled, biometricUnlocked, setBiometricEnabledLocal, confirmBiometricUnlock, lockApp, justLoggedIn, consumeJustLoggedIn],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

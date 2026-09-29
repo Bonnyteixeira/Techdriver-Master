@@ -56,6 +56,9 @@ export type AuthContextValue = {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (payload: LoginPayload) => Promise<void>;
+  // Digital/rosto na tela de Login — lança Error('biometric_cancelled' |
+  // 'biometric_unavailable' | 'biometric_needs_password') ou erro de rede.
+  loginWithBiometrics: () => Promise<void>;
   // `preserveBiometrics`: só a saída voluntária ("Encerrar Sessão") passa
   // true — mantém a preferência de biometria ativa pra próxima abertura.
   // Bloqueio automático e limite de tentativas na tela biométrica NUNCA

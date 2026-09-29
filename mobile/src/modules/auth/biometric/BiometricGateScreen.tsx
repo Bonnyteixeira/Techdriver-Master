@@ -80,6 +80,9 @@ export default function BiometricGateScreen() {
       // cai no mesmo caminho de esgotar tentativas, forçando login completo.
       const deviceId = await device.getOrCreateDeviceId();
       await authService.biometricLogin(deviceId);
+      // Contas ativadas antes do login biométrico na tela de Login existir
+      // ganham aqui o segredo de aparelho (uma vez só; falha não bloqueia).
+      await authService.ensureBiometricLoginCredential(deviceId).catch(() => {});
       confirmBiometricUnlock();
     } catch {
       setAttempts((prev) => {

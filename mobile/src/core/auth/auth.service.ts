@@ -88,12 +88,77 @@ export const authService = {
   // deviceModel/platform só enriquecem o log SIEM exibido em "Dispositivos
   // Conectados" (Central de Segurança) — nunca são exigidos pra ativar a
   // biometria em si.
+  //
+  // A resposta traz o segredo de aparelho que habilita a digital/rosto na
+  // tela de Login depois de "Sair" (quando não há mais sessão pra destravar).
+  // Guardá-lo pede a biometria de novo no Android; se o usuário cancelar, a
+  // ativação continua valendo para o destravamento de sessão e o segredo é
+  // re-emitido no próximo destravamento (ensureBiometricLoginCredential).
   async enableBiometric(deviceId: string, deviceModel?: string, platform?: string): Promise<void> {
-    await api.patch('/auth/biometric/enable', { deviceId, deviceModel, platform });
+    const { data } = await api.patch('/auth/biometric/enable', { deviceId, deviceModel, platform });
+    const cred = data?.data;
+    if (cred?.userId && cred?.biometricSecret) {
+      await secureStorage.setBiometricLoginCredential(cred.userId, cred.biometricSecret).catch(() => {});
+    }
   },
 
   async disableBiometric(): Promise<void> {
     await api.patch('/auth/biometric/disable');
+    await secureStorage.clearBiometricLoginCredential().catch(() => {});
+  },
+
+  // Contas que ativaram a biometria antes do login pela tela de Login existir
+  // (ou que cancelaram o prompt de gravação) não têm o segredo guardado —
+  // chamado depois de um destravamento de sessão bem-sucedido.
+  async ensureBiometricLoginCredential(deviceId: string): Promise<void> {
+    if (await secureStorage.getBiometricLoginUserId()) return;
+    await authService.enableBiometric(deviceId);
+  },
+
+  async hasBiometricLoginCredential(): Promise<boolean> {
+    return !!(await secureStorage.getBiometricLoginUserId().catch(() => null));
+  },
+
+  // Login pela digital/rosto na tela de Login. O prompt é o do próprio
+  // SecureStore (a leitura do segredo só acontece com a biometria
+  // confirmada). Lança 'biometric_unavailable' quando a credencial não serve
+  // mais (apagada, invalidada por nova digital, ou recusada pelo backend) —
+  // nesses casos ela é descartada e o usuário entra com e-mail e senha.
+  async biometricTokenLogin(deviceId: string): Promise<AuthUser> {
+    const userId = await secureStorage.getBiometricLoginUserId();
+    if (!userId) throw new Error('biometric_unavailable');
+
+    let secret: string | null;
+    try {
+      secret = await secureStorage.readBiometricLoginSecret('Entre com sua biometria');
+    } catch (err: any) {
+      // Cancelar o prompt não invalida nada; chave invalidada pelo sistema sim.
+      if (/cancel/i.test(String(err?.message ?? err))) throw new Error('biometric_cancelled');
+      await secureStorage.clearBiometricLoginCredential().catch(() => {});
+      throw new Error('biometric_unavailable');
+    }
+    if (!secret) {
+      await secureStorage.clearBiometricLoginCredential().catch(() => {});
+      throw new Error('biometric_unavailable');
+    }
+
+    let data: any;
+    try {
+      ({ data } = await api.post('/auth/biometric/token', { userId, deviceId, secret }));
+    } catch (err: any) {
+      if (err?.response?.status === 401) {
+        await secureStorage.clearBiometricLoginCredential().catch(() => {});
+        throw new Error('biometric_unavailable');
+      }
+      throw err;
+    }
+    const { access_token, refresh_token, user } = data.data ?? {};
+    // Troca de senha obrigatória/MFA: o app não conduz esses passos pela
+    // biometria — cai no login por e-mail e senha, como no fluxo normal.
+    if (!access_token) throw new Error('biometric_needs_password');
+    await secureStorage.setToken(access_token);
+    await secureStorage.setRefreshToken(refresh_token);
+    return normalizeUser(user);
   },
 
   // Backend rejeita com 403 (ForbiddenException) tanto pra biometria não

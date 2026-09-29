@@ -12,6 +12,9 @@ import { Routes } from '@navigation/routes';
 import { useAuth } from '@core/auth/AuthContext';
 import { validateLogin } from '@modules/auth/auth.schema';
 import { secureStorage } from '@core/storage/secureStore';
+import { authService } from '@core/auth/auth.service';
+import { biometrics, BiometricIconType } from '@core/security/biometrics';
+import { Fingerprint, ScanFace } from 'lucide-react-native';
 
 type LoginForm = { email: string; password: string };
 
@@ -88,12 +91,26 @@ function createStyles(c: ThemeColors) {
     btnDisabled: { opacity: 0.55 },
     btnPrimaryText: { color: c.black, fontSize: 16, fontWeight: '800', letterSpacing: 0.2 },
     btnArrow: { color: c.black, fontSize: 17, fontWeight: '800' },
+
+    btnBio: {
+      borderRadius: 14,
+      paddingVertical: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      borderWidth: 1.5,
+      borderColor: c.turquoise + '88',
+      backgroundColor: c.turquoise + '14',
+    },
+    btnBioText: { fontSize: 14.5, fontWeight: '700' },
+    bioMessage: { color: c.error, fontSize: 12, fontWeight: '600', textAlign: 'center', marginTop: 8 },
   });
 }
 
 export default function LoginScreen() {
   const navigation = useNavigation<any>();
-  const { login } = useAuth();
+  const { login, loginWithBiometrics } = useAuth();
   const { width, height } = useWindowDimensions();
   const { theme, assets, colors } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -119,6 +136,48 @@ export default function LoginScreen() {
     // boot do app (ver AuthContext.tsx). Antes deste wire, o checkbox só
     // mudava visualmente e "Manter conectado" nunca desligava nada de verdade.
     secureStorage.setRememberMe(next).catch(() => {});
+  };
+
+  // Login pela digital/rosto — só aparece quando este aparelho guarda a
+  // credencial biométrica (ativada no cadastro, no modal pós-login ou em
+  // Segurança) e a biometria do sistema continua disponível.
+  const [bioIcon, setBioIcon] = useState<BiometricIconType | null>(null);
+  const [bioLoading, setBioLoading] = useState(false);
+  const [bioMessage, setBioMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [hasCredential, available] = await Promise.all([
+          authService.hasBiometricLoginCredential(),
+          biometrics.isAvailable(),
+        ]);
+        if (hasCredential && available) setBioIcon(await biometrics.getIconType());
+      } catch {
+        // sem biometria — só o login por e-mail e senha
+      }
+    })();
+  }, []);
+
+  const handleBiometricLogin = async () => {
+    setBioMessage(null);
+    setBioLoading(true);
+    try {
+      await loginWithBiometrics();
+    } catch (err: any) {
+      const code = err?.message;
+      if (code === 'biometric_cancelled') return;
+      if (code === 'biometric_unavailable') {
+        setBioIcon(null);
+        setBioMessage('A biometria deste aparelho precisa ser ativada de novo. Entre com e-mail e senha.');
+      } else if (code === 'biometric_needs_password') {
+        setBioMessage('Entre com e-mail e senha para concluir o acesso.');
+      } else {
+        setBioMessage(err?.response?.data?.message ?? 'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
+      }
+    } finally {
+      setBioLoading(false);
+    }
   };
 
   const handleLogin = async () => {
@@ -212,6 +271,24 @@ export default function LoginScreen() {
               <Text style={styles.btnPrimaryText}>{loading ? 'Entrando...' : 'Entrar'}</Text>
               {!loading && <Text style={styles.btnArrow}>→</Text>}
             </TouchableOpacity>
+
+            {bioIcon && (
+              <TouchableOpacity
+                style={[styles.btnBio, bioLoading && styles.btnDisabled]}
+                onPress={handleBiometricLogin}
+                activeOpacity={0.85}
+                disabled={bioLoading || loading}
+                accessibilityRole="button"
+              >
+                {bioIcon === 'face'
+                  ? <ScanFace size={20} color={accentText} />
+                  : <Fingerprint size={20} color={accentText} />}
+                <Text style={[styles.btnBioText, { color: accentText }]}>
+                  {bioLoading ? 'Entrando...' : bioIcon === 'face' ? 'Entrar com reconhecimento facial' : 'Entrar com digital'}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {bioMessage && <Text style={styles.bioMessage}>{bioMessage}</Text>}
           </View>
 
         </KeyboardAvoidingView>
