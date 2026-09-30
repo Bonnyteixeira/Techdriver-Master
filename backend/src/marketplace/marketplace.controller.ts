@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Delete,
-  Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
+  Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus, ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { MarketplaceService } from './marketplace.service';
@@ -40,7 +40,9 @@ export class MarketplaceController {
   // qualquer parceiro pelo id; papel de franquia continua travado no
   // próprio tenant, igual antes.
   private scopeFor(role: string, tenantId: string): string | undefined {
-    return MASTER_ROLES.includes(role as Role) ? undefined : tenantId;
+    if (MASTER_ROLES.includes(role as Role)) return undefined;
+    if (!tenantId) throw new ForbiddenException('Usuário sem franquia vinculada');
+    return tenantId;
   }
 
   @Get()

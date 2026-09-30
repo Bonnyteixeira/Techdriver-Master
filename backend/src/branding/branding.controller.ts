@@ -1,5 +1,5 @@
 import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
-import { Controller, Get, Patch, Param, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Patch, Param, Body, UseGuards, HttpCode, HttpStatus, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { BrandingService } from './branding.service';
@@ -29,7 +29,10 @@ export class BrandingController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Retorna identidade visual do tenant do usuário logado' })
-  async findOwn(@CurrentUser('tenantId') tenantId: string) {
+  async findOwn(@CurrentUser('tenantId') tenantId: string | null) {
+    // Papel sem franquia (Matriz, contador de escritório global): não existe
+    // "marca própria" — antes o null chegava ao `where` e dava 500.
+    if (!tenantId) throw new NotFoundException('Usuário sem franquia vinculada — use GET /branding/public/:slug');
     const data = await this.brandingService.findByTenantId(tenantId);
     return { success: true, data };
   }
@@ -45,6 +48,7 @@ export class BrandingController {
     @CurrentUser('sub')      userId:   string,
     @Body() dto: UpdateBrandingDto,
   ) {
+    if (!tenantId) throw new BadRequestException('Usuário sem franquia vinculada — a Matriz altera a marca de uma franquia em PATCH /master/tenants/:id/branding');
     const data = await this.brandingService.update(tenantId, userId, dto);
     return { success: true, data };
   }

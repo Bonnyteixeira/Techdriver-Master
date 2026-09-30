@@ -44,7 +44,11 @@ export class MasterController {
   async dashboard() {
     const [drivers, passengers, rides, financial, cities] = await Promise.all([
       this.motoService.getStats(undefined),
-      this.passService.getStats(undefined),
+      // getStats de passageiros resolve o escopo por um requisitante; passar
+      // `undefined` no lugar dele dava 500. O dashboard é de rede por definição
+      // (as outras métricas também) e a classe já restringe o acesso à Matriz —
+      // inclusive AUDITOR_ADMIN, que o helper de escopo sozinho barraria.
+      this.passService.getStats({ role: Role.MASTER_ADMIN, tenantId: null }),
       this.corrService.getStats(undefined),
       this.paymentsService.getStats(undefined),
       this.citiesService.getStats(),

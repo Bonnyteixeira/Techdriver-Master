@@ -151,6 +151,14 @@ describe('AccountingService — Gate 7.1 (multi-franquia)', () => {
       firmRepo.findOne.mockResolvedValue(null);
       await expect(service.getFirm('x', franquiaA)).rejects.toThrow(NotFoundException);
     });
+    // Papel não-Matriz sem tenant (ex.: SUPPORT_ADMIN): antes ia
+    // `tenantId: undefined` para o where e o TypeORM 1.x lançava erro (500).
+    it('papel não-Matriz sem tenant → Forbidden, sem consultar relação', async () => {
+      firmRepo.findOne.mockResolvedValue({ id: 'firm-1' });
+      firmTenantRepo.findOne.mockClear();
+      await expect(service.getFirm('firm-1', { role: Role.SUPPORT_ADMIN, tenantId: null } as any)).rejects.toThrow(ForbiddenException);
+      expect(firmTenantRepo.findOne).not.toHaveBeenCalled();
+    });
   });
 
   describe('mudarStatusRelacao — por franquia, independente', () => {

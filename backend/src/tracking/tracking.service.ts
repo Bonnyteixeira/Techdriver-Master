@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Location } from './entities/location.entity';
@@ -68,6 +68,7 @@ export class TrackingService {
         if (!corrida || corrida.motoristaId !== driverId) rideId = undefined;
       }
     } else {
+      if (!dto.driverId) throw new BadRequestException('driverId é obrigatório para registrar localização em nome de um motorista');
       const motorista = await this.motoristasRepository.findOne({ where: { id: dto.driverId } });
       if (!motorista) throw new NotFoundException('Motorista não encontrado');
       driverId = motorista.id;

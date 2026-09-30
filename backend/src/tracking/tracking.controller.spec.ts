@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException } from '@nestjs/common';
 import { TrackingController } from './tracking.controller';
 import { TrackingService } from './tracking.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -16,6 +17,8 @@ const mockTrackingService = {
   getDriversOnline: jest.fn(),
   getDriverPositions: jest.fn(),
   calculateRoute: jest.fn(),
+  placesAutocomplete: jest.fn(),
+  placeDetails: jest.fn(),
 };
 
 describe('TrackingController', () => {
@@ -43,6 +46,23 @@ describe('TrackingController', () => {
 
       expect(mockTrackingService.updateLocation).toHaveBeenCalledWith(dto, expect.objectContaining({ sub: 'u1' }));
       expect(result).toEqual({ success: true, data: { id: 'loc1' } });
+    });
+  });
+
+  // Antes: `input` ausente estourava `undefined.trim()` no MapsService (500).
+  describe('proxy de Places — parâmetros obrigatórios', () => {
+    it('autocomplete sem input → 400, sem chamar o Google', async () => {
+      await expect(controller.placesAutocomplete(undefined as any, 'sess')).rejects.toThrow(BadRequestException);
+      expect(mockTrackingService.placesAutocomplete).not.toHaveBeenCalled();
+    });
+
+    it('autocomplete sem sessionToken → 400', async () => {
+      await expect(controller.placesAutocomplete('av paulista', undefined as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('details sem placeId → 400', async () => {
+      await expect(controller.placeDetails(undefined as any, 'sess')).rejects.toThrow(BadRequestException);
+      expect(mockTrackingService.placeDetails).not.toHaveBeenCalled();
     });
   });
 

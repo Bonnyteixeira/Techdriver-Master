@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { TrackingService, RequestingUser } from './tracking.service';
@@ -13,6 +13,13 @@ import { Role } from '../roles/roles.enum';
 // Localização em tempo real é dado sensível (segurança física) — restrito a quem
 // opera dashboards (corridas-tempo-real/central-operacional-live), nunca DRIVER/PASSENGER
 // lendo localização de terceiros (DRIVER só reporta a própria via POST /location).
+// Parâmetro obrigatório ausente no proxy de mapas é erro do cliente (400) — antes
+// `input` ausente estourava `undefined.trim()` no MapsService (500).
+function exigirParametros(params: Record<string, string | undefined>): void {
+  const faltando = Object.entries(params).filter(([, v]) => typeof v !== 'string').map(([k]) => k);
+  if (faltando.length) throw new BadRequestException(`Parâmetro obrigatório ausente: ${faltando.join(', ')}`);
+}
+
 const TRACKING_READ_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE];
 
 @ApiTags('Tracking')
@@ -77,6 +84,7 @@ export class TrackingController {
     @Query('lat') lat?: string,
     @Query('lng') lng?: string,
   ) {
+    exigirParametros({ input, sessionToken });
     const data = await this.trackingService.placesAutocomplete(input, sessionToken, lat ? +lat : undefined, lng ? +lng : undefined);
     return { success: true, data };
   }
@@ -91,6 +99,7 @@ export class TrackingController {
   @ApiQuery({ name: 'placeId', required: true })
   @ApiQuery({ name: 'sessionToken', required: true })
   async placeDetails(@Query('placeId') placeId: string, @Query('sessionToken') sessionToken: string) {
+    exigirParametros({ placeId, sessionToken });
     const data = await this.trackingService.placeDetails(placeId, sessionToken);
     return { success: true, data };
   }

@@ -1,4 +1,4 @@
-import { Controller, Get, Patch, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Patch, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { I18nService } from './i18n.service';
 import { UpsertLocaleDto } from './dto/upsert-locale.dto';
@@ -33,6 +33,7 @@ export class I18nController {
     @CurrentUser('sub')      userId:   string,
     @Body() dto: UpsertLocaleDto,
   ) {
+    if (!tenantId) throw new BadRequestException('Usuário sem franquia vinculada — o locale é configurado por franquia');
     const data = await this.i18nService.upsert(tenantId, userId, dto);
     return { success: true, message: 'Locale atualizado com sucesso', data };
   }

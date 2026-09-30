@@ -120,9 +120,11 @@ describe('AiService — doc/14 orquestrador + RN-IA-001/002', () => {
 
       const result = await service.getLogs(undefined, 1, 20);
 
-      expect(mockLogRepo.findAndCount).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { tenantId: undefined } }),
-      );
+      // Chave ausente, não `tenantId: undefined` — o TypeORM 1.x lança erro
+      // com undefined no where (era o 500 de GET /ai/logs da Matriz).
+      // `toHaveBeenCalledWith` trata as duas formas como iguais, daí o `in`.
+      const { where } = mockLogRepo.findAndCount.mock.calls[0][0];
+      expect('tenantId' in where).toBe(false);
       expect(result.data).toHaveLength(2);
     });
   });

@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { ForbiddenException } from '@nestjs/common';
 import { MarketplaceController } from './marketplace.controller';
 import { MarketplaceService } from './marketplace.service';
 import { PartnerCategory, PartnerStatus } from './entities/marketplace-partner.entity';
@@ -80,6 +81,12 @@ describe('MarketplaceController', () => {
       const result = await controller.findOne('p1', null as any, 'MASTER_ADMIN');
       expect(mockSvc.findOne).toHaveBeenCalledWith('p1', undefined);
       expect(result).toEqual({ success: true, data: { id: 'p1', tenantId: 'de-outra-franquia' } });
+    });
+
+    it('papel de franquia sem tenant no JWT → 403, nunca escopo de rede', async () => {
+      mockSvc.findOne.mockClear();
+      await expect(controller.findOne('p1', null as any, 'TENANT_ADMIN')).rejects.toThrow(ForbiddenException);
+      expect(mockSvc.findOne).not.toHaveBeenCalled();
     });
   });
 

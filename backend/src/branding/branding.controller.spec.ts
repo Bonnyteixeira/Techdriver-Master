@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { BrandingController } from './branding.controller';
 import { BrandingService } from './branding.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -59,6 +60,22 @@ describe('BrandingController', () => {
 
       expect(mockBrandingService.update).toHaveBeenCalledWith('t1', 'u1', dto);
       expect(result).toEqual({ success: true, data: { appName: 'TaxiSP', ...dto } });
+    });
+  });
+
+  // Papel sem franquia (Matriz/contador global) — antes o null chegava ao
+  // `where` do TypeORM e a resposta era 500.
+  describe('usuário sem franquia vinculada', () => {
+    it('GET → 404, sem consultar o banco', async () => {
+      mockBrandingService.findByTenantId.mockClear();
+      await expect(controller.findOwn(null)).rejects.toThrow(NotFoundException);
+      expect(mockBrandingService.findByTenantId).not.toHaveBeenCalled();
+    });
+
+    it('PATCH → 400, sem consultar o banco', async () => {
+      mockBrandingService.update.mockClear();
+      await expect(controller.update(null as any, 'u1', {} as any)).rejects.toThrow(BadRequestException);
+      expect(mockBrandingService.update).not.toHaveBeenCalled();
     });
   });
 });

@@ -33,7 +33,12 @@ export class I18nService {
     private readonly auditLogsService: AuditLogsService,
   ) {}
 
-  async getLocale(tenantId: string): Promise<TenantLocale> {
+  async getLocale(tenantId: string | null): Promise<TenantLocale> {
+    // Papel sem franquia (Matriz, contador global): vale o padrão da plataforma.
+    // Antes o null ia para o `where` e o TypeORM 1.x lançava erro (500).
+    if (!tenantId) {
+      return { ...DEFAULT_LOCALE, tenantId: null, id: '', createdAt: new Date(), updatedAt: new Date() };
+    }
     const locale = await this.localeRepo.findOne({ where: { tenantId } });
     if (!locale) {
       // Retorna defaults sem persistir — tenant ainda não configurou

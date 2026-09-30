@@ -140,7 +140,10 @@ describe('MarketplaceService — doc/17 §Fase 7', () => {
     it('Matriz (tenantId undefined) busca sem filtro de tenant', async () => {
       mockRepo.findOne.mockResolvedValue(makePartner({ tenantId: 'de-outra-franquia' }));
       const result = await service.findOne('partner-1', undefined);
-      expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { id: 'partner-1', tenantId: undefined } });
+      // Chave AUSENTE (TypeORM 1.x lança erro com tenantId: undefined no where —
+      // era o 500 do detalhe de parceiro para a Matriz).
+      const { where } = mockRepo.findOne.mock.calls[0][0];
+      expect(Object.keys(where)).toEqual(['id']);
       expect(result.tenantId).toBe('de-outra-franquia');
     });
   });

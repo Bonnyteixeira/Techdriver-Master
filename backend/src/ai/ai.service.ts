@@ -61,12 +61,12 @@ export class AiService {
   }
 
   // tenantId ausente = Matriz sem filtro (histórico de toda a rede) — mesmo
-  // padrão de getInsights logo abaixo. `undefined` faz o TypeORM omitir o
-  // filtro; nunca passar `null` aqui (geraria tenant_id IS NULL e nunca
-  // bateria com um log real).
+  // padrão de getInsights logo abaixo. O filtro é montado só quando há tenant:
+  // no TypeORM 1.x um `undefined`/`null` dentro de `where` lança erro (500),
+  // não é mais ignorado.
   async getLogs(tenantId: string | undefined, page = 1, limit = 20) {
     const [data, total] = await this.logRepo.findAndCount({
-      where: { tenantId },
+      where: tenantId ? { tenantId } : {},
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,

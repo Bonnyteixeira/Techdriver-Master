@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TrackingService } from './tracking.service';
 import { Location } from './entities/location.entity';
 import { MapsService } from './maps.service';
@@ -133,6 +133,15 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
 
   // Card 02 — Corrida Aceita: detecção de zona de chegada (100m/50m), só
   // preparada aqui, sem nenhuma tela consumindo ainda.
+  describe('updateLocation — Matriz sem driverId', () => {
+    it('→ 400, sem consultar motorista (antes: where { id: undefined } → 500)', async () => {
+      mockMotoristasRepo.findOne.mockClear();
+      await expect(service.updateLocation({ latitude: -21, longitude: -48 } as any, master as any))
+        .rejects.toThrow(BadRequestException);
+      expect(mockMotoristasRepo.findOne).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateLocation — detecção de zona de chegada (Card 02)', () => {
     const baseDto = { driverId: 'motorista-1', tenantId: 'tenant-A', latitude: -21.1376, longitude: -48.9764, recordedAt: new Date().toISOString() };
 

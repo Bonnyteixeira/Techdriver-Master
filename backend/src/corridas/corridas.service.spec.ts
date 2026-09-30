@@ -754,6 +754,19 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
+  // Matriz sem ?tenantId= → rede inteira. Antes ia `tenantId: undefined` no
+  // where do count e o TypeORM 1.x lançava erro (500 em /corridas/status-operacional).
+  describe('getStatusOperacional — Matriz sem tenant', () => {
+    it('conta sem chave tenantId no where', async () => {
+      (mockCorridasRepo as any).count = jest.fn().mockResolvedValue(3);
+      (mockTrackingService as any).getDriversOnline = jest.fn().mockResolvedValue([{}, {}]);
+      const r = await service.getStatusOperacional({ role: Role.MASTER_ADMIN, tenantId: null } as any);
+      const { where } = (mockCorridasRepo as any).count.mock.calls[0][0];
+      expect('tenantId' in where).toBe(false);
+      expect(r).toEqual({ nivel: 'alto', motoristasOnline: 2, corridasPendentes: 3 });
+    });
+  });
+
   describe('getOfertaPendente — Card de Oferta de Corrida (Split 2)', () => {
     beforeEach(() => {
       // elapsed é lido via Postgres (segundosDesdeCriacao) — mesma regra do

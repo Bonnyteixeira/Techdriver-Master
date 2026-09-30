@@ -51,6 +51,16 @@ describe('I18nService — doc/17 §Fase 8 Internacionalização', () => {
       expect(result.currency).toBe(SupportedCurrency.BRL);
       expect(result.timezone).toBe('America/Sao_Paulo');
     });
+
+    // Papel sem franquia (Matriz/contador global): padrão da plataforma, sem
+    // `where: { tenantId: null }` — que no TypeORM 1.x lança erro (era 500).
+    it('tenant nulo → padrão da plataforma, sem consultar o banco', async () => {
+      mockRepo.findOne.mockClear();
+      const result = await service.getLocale(null);
+      expect(mockRepo.findOne).not.toHaveBeenCalled();
+      expect(result.tenantId).toBeNull();
+      expect(result.language).toBe(SupportedLanguage.PT_BR);
+    });
   });
 
   // ─── upsert ───────────────────────────────────────────────────────────────

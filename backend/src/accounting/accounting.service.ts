@@ -125,7 +125,8 @@ export class AccountingService {
     if (!firm) throw new NotFoundException('Escritório contábil não encontrado');
     // GATE 7.1 — franquia só vê o escritório se tiver relação com ele.
     if (requester && !MASTER_ROLES.includes(requester.role)) {
-      const rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: id, tenantId: requester.tenantId ?? undefined } });
+      if (!requester.tenantId) throw new ForbiddenException('Usuário sem franquia vinculada');
+      const rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: id, tenantId: requester.tenantId } });
       if (!rel) throw new ForbiddenException('Acesso negado a recurso de outro tenant');
     }
     return firm;
@@ -345,7 +346,8 @@ export class AccountingService {
   // relação. `assertFirmRelacionada` substitui o antigo check por firm.tenantId.
   private async assertFirmRelacionada(firmId: string, requester: RequestingUser): Promise<void> {
     if (MASTER_ROLES.includes(requester.role)) return;
-    const rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: firmId, tenantId: requester.tenantId ?? undefined } });
+    if (!requester.tenantId) throw new ForbiddenException('Usuário sem franquia vinculada');
+    const rel = await this.firmTenantRepo.findOne({ where: { accountingFirmId: firmId, tenantId: requester.tenantId } });
     if (!rel) throw new ForbiddenException('Seu escritório não está vinculado a esta franquia.');
   }
 

@@ -3477,7 +3477,8 @@ export class CorridasService {
     const tenantId = readScopeOrDeny(user, tenantIdParam);
     const [onlineDrivers, corridasPendentes] = await Promise.all([
       this.trackingService.getDriversOnline(user, tenantId),
-      this.corridasRepository.count({ where: { tenantId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } }),
+      // Matriz sem ?tenantId= → rede inteira (TypeORM 1.x lança erro com tenantId undefined no where).
+      this.corridasRepository.count({ where: { ...(tenantId ? { tenantId } : {}), status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } }),
     ]);
     const motoristasOnline = onlineDrivers.length;
     let nivel: 'baixo' | 'moderado' | 'alto';

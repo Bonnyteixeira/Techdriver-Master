@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException } from '@nestjs/common';
 import { I18nController } from './i18n.controller';
 import { I18nService } from './i18n.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -47,6 +48,12 @@ describe('I18nController', () => {
 
       expect(mockI18nService.upsert).toHaveBeenCalledWith('t1', 'u1', dto);
       expect(result).toEqual({ success: true, message: 'Locale atualizado com sucesso', data: dto });
+    });
+
+    it('usuário sem franquia (Matriz) → 400, sem gravar', async () => {
+      mockI18nService.upsert.mockClear();
+      await expect(controller.upsertLocale(null as any, 'u1', {} as any)).rejects.toThrow(BadRequestException);
+      expect(mockI18nService.upsert).not.toHaveBeenCalled();
     });
   });
 });

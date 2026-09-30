@@ -65,6 +65,9 @@ describe('MasterController', () => {
       const result = await controller.dashboard();
 
       expect(mockTenants.findAll).toHaveBeenCalledWith(undefined, 1, 1);
+      // getStats de passageiros resolve escopo por requisitante — `undefined`
+      // no lugar dele dava 500 (GET /master/dashboard). Escopo de rede explícito.
+      expect(mockPass.getStats).toHaveBeenCalledWith({ role: Role.MASTER_ADMIN, tenantId: null });
       expect(result).toEqual({
         success: true,
         data: {

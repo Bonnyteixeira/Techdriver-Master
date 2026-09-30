@@ -45,11 +45,12 @@ export class MarketplaceService {
 
   // Fechamento pra produção (2026-09-22) — tenantId agora aceita `undefined`
   // (Matriz, sem escopo de tenant) além de uma string real (franquia,
-  // travada no próprio tenant). `undefined` faz o TypeORM omitir o filtro
-  // de tenant da query — nunca passar `null` aqui, que geraria
-  // `tenant_id IS NULL` e nunca casaria com um parceiro real.
+  // travada no próprio tenant). Só `undefined` omite o filtro de tenant — e o
+  // filtro é omitido explicitamente, porque no TypeORM 1.x um `undefined`
+  // dentro de `where` lança erro (500). `null` continua indo para o `where` e
+  // falha fechado (nunca vira escopo de rede por engano).
   async findOne(id: string, tenantId: string | undefined): Promise<MarketplacePartner> {
-    const partner = await this.partnerRepo.findOne({ where: { id, tenantId } });
+    const partner = await this.partnerRepo.findOne({ where: tenantId === undefined ? { id } : { id, tenantId } });
     if (!partner) throw new NotFoundException('Parceiro não encontrado');
     return partner;
   }
