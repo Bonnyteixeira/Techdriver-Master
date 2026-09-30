@@ -1,0 +1,365 @@
+{
+  "lote": "lote-0-1",
+  "tenantId": "def3946b-4bf5-4726-8331-eead35591a61",
+  "rotasDescobertas": 355,
+  "porPapel": {
+    "TENANT_ADMIN": {
+      "requisicoes": 313,
+      "statusComRls": {
+        "200": 96,
+        "400": 11,
+        "403": 205,
+        "500": 1
+      },
+      "divergencias": [
+        {
+          "rota": "/admin/passengers",
+          "on": 200,
+          "off": 200,
+          "explicacao": "o GET de indicação do PASSENGER da própria captura \"on\" gera o referralCode sob demanda (referrals.service garantirCodigoPassageiro — passageiros.updated_at 20:24:02, depois da listagem do TENANT_ADMIN)"
+        },
+        {
+          "rota": "/auth/me",
+          "on": 200,
+          "off": 200,
+          "explicacao": "lastLoginAt/updatedAt mudam a cada login do próprio harness"
+        },
+        {
+          "rota": "/auth/my-access-history",
+          "on": 200,
+          "off": 200,
+          "explicacao": "cada captura faz um login novo, que entra no histórico"
+        },
+        {
+          "rota": "/i18n/locale",
+          "on": 200,
+          "off": 200,
+          "explicacao": "tenant sem locale salvo: createdAt/updatedAt são new Date() da hora da chamada"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 62,
+        "rlsDesligado": 77
+      }
+    },
+    "MANAGER": {
+      "requisicoes": 313,
+      "statusComRls": {
+        "200": 85,
+        "400": 10,
+        "403": 217,
+        "500": 1
+      },
+      "divergencias": [
+        {
+          "rota": "/auth/me",
+          "on": 200,
+          "off": 200,
+          "explicacao": "lastLoginAt/updatedAt mudam a cada login do próprio harness"
+        },
+        {
+          "rota": "/auth/my-access-history",
+          "on": 200,
+          "off": 200,
+          "explicacao": "cada captura faz um login novo, que entra no histórico"
+        },
+        {
+          "rota": "/i18n/locale",
+          "on": 200,
+          "off": 200,
+          "explicacao": "tenant sem locale salvo: createdAt/updatedAt são new Date() da hora da chamada"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 35,
+        "rlsDesligado": 84
+      }
+    },
+    "FRANCHISEE": {
+      "requisicoes": 313,
+      "statusComRls": {
+        "200": 58,
+        "400": 7,
+        "403": 247,
+        "500": 1
+      },
+      "divergencias": [
+        {
+          "rota": "/auth/me",
+          "on": 200,
+          "off": 200,
+          "explicacao": "lastLoginAt/updatedAt mudam a cada login do próprio harness"
+        },
+        {
+          "rota": "/auth/my-access-history",
+          "on": 200,
+          "off": 200,
+          "explicacao": "cada captura faz um login novo, que entra no histórico"
+        },
+        {
+          "rota": "/i18n/locale",
+          "on": 200,
+          "off": 200,
+          "explicacao": "tenant sem locale salvo: createdAt/updatedAt são new Date() da hora da chamada"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 35,
+        "rlsDesligado": 60
+      }
+    },
+    "ATTENDANT": {
+      "requisicoes": 311,
+      "statusComRls": {
+        "200": 21,
+        "400": 5,
+        "403": 284,
+        "500": 1
+      },
+      "divergencias": [
+        {
+          "rota": "/auth/me",
+          "on": 200,
+          "off": 200,
+          "explicacao": "lastLoginAt/updatedAt mudam a cada login do próprio harness"
+        },
+        {
+          "rota": "/auth/my-access-history",
+          "on": 200,
+          "off": 200,
+          "explicacao": "cada captura faz um login novo, que entra no histórico"
+        },
+        {
+          "rota": "/i18n/locale",
+          "on": 200,
+          "off": 200,
+          "explicacao": "tenant sem locale salvo: createdAt/updatedAt são new Date() da hora da chamada"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 45,
+        "rlsDesligado": 53
+      }
+    },
+    "CONTADOR": {
+      "requisicoes": 310,
+      "statusComRls": {
+        "200": 19,
+        "400": 14,
+        "403": 274,
+        "500": 3
+      },
+      "divergencias": [
+        {
+          "rota": "/auth/me",
+          "on": 200,
+          "off": 200,
+          "explicacao": "lastLoginAt/updatedAt mudam a cada login do próprio harness"
+        },
+        {
+          "rota": "/auth/my-access-history",
+          "on": 200,
+          "off": 200,
+          "explicacao": "cada captura faz um login novo, que entra no histórico"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 42,
+        "rlsDesligado": 34
+      }
+    },
+    "DRIVER": {
+      "requisicoes": 313,
+      "statusComRls": {
+        "200": 65,
+        "400": 6,
+        "403": 241,
+        "500": 1
+      },
+      "divergencias": [
+        {
+          "rota": "/auth/me",
+          "on": 200,
+          "off": 200,
+          "explicacao": "lastLoginAt/updatedAt mudam a cada login do próprio harness"
+        },
+        {
+          "rota": "/auth/my-access-history",
+          "on": 200,
+          "off": 200,
+          "explicacao": "cada captura faz um login novo, que entra no histórico"
+        },
+        {
+          "rota": "/corridas/heatmap",
+          "on": 200,
+          "off": 200,
+          "explicacao": "janela em data UTC: a captura \"on\" rodou antes e a \"off\" depois da virada 00:00 UTC; meta.ms é tempo de execução"
+        },
+        {
+          "rota": "/corridas/minhas/resumo-periodo",
+          "on": 200,
+          "off": 200,
+          "explicacao": "tempoOnlineMinutos soma a sessão online aberta até \"agora\""
+        },
+        {
+          "rota": "/heatmap",
+          "on": 200,
+          "off": 200,
+          "explicacao": "mesmo motivo de /corridas/heatmap"
+        },
+        {
+          "rota": "/i18n/locale",
+          "on": 200,
+          "off": 200,
+          "explicacao": "tenant sem locale salvo: createdAt/updatedAt são new Date() da hora da chamada"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 47,
+        "rlsDesligado": 41
+      }
+    },
+    "PASSENGER": {
+      "requisicoes": 313,
+      "statusComRls": {
+        "200": 63,
+        "400": 7,
+        "403": 242,
+        "500": 1
+      },
+      "divergencias": [
+        {
+          "rota": "/auth/me",
+          "on": 200,
+          "off": 200,
+          "explicacao": "lastLoginAt/updatedAt mudam a cada login do próprio harness"
+        },
+        {
+          "rota": "/auth/my-access-history",
+          "on": 200,
+          "off": 200,
+          "explicacao": "cada captura faz um login novo, que entra no histórico"
+        },
+        {
+          "rota": "/corridas/heatmap",
+          "on": 200,
+          "off": 200,
+          "explicacao": "janela em data UTC: a captura \"on\" rodou antes e a \"off\" depois da virada 00:00 UTC; meta.ms é tempo de execução"
+        },
+        {
+          "rota": "/heatmap",
+          "on": 200,
+          "off": 200,
+          "explicacao": "mesmo motivo de /corridas/heatmap"
+        },
+        {
+          "rota": "/i18n/locale",
+          "on": 200,
+          "off": 200,
+          "explicacao": "tenant sem locale salvo: createdAt/updatedAt são new Date() da hora da chamada"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 35,
+        "rlsDesligado": 29
+      }
+    },
+    "MASTER_ADMIN": {
+      "requisicoes": 326,
+      "statusComRls": {
+        "200": 223,
+        "400": 28,
+        "403": 68,
+        "500": 7
+      },
+      "divergencias": [
+        {
+          "rota": "/admin/drivers",
+          "on": 200,
+          "off": 200,
+          "explicacao": "1.000 motoristas de carga (MotV100k) com created_at idêntico: o desempate da ORDER BY não é determinístico"
+        },
+        {
+          "rota": "/analytics/comparativos",
+          "on": 200,
+          "off": 200,
+          "explicacao": "top-N com dezenas de franquias de carga empatadas (7 corridas): desempate não determinístico"
+        },
+        {
+          "rota": "/analytics/franquias",
+          "on": 200,
+          "off": 200,
+          "explicacao": "mesmo motivo de /analytics/comparativos"
+        },
+        {
+          "rota": "/analytics/rollup/snapshots-status",
+          "on": 200,
+          "off": 200,
+          "explicacao": "horário dos snapshots, recalculados a cada 30 s / 5 min"
+        },
+        {
+          "rota": "/audit-logs",
+          "on": 200,
+          "off": 200,
+          "explicacao": "trilha append-only cresceu entre as capturas (consultas da própria fixture Matriz às 23:21 e 23:33)"
+        },
+        {
+          "rota": "/audit-logs/verify-chain",
+          "on": 200,
+          "off": 200,
+          "explicacao": "mesmo motivo de /audit-logs (linhas verificadas 45546 → 45548)"
+        },
+        {
+          "rota": "/corridas/heatmap",
+          "on": 200,
+          "off": 200,
+          "explicacao": "janela em data UTC: a captura \"on\" rodou antes e a \"off\" depois da virada 00:00 UTC; meta.ms é tempo de execução"
+        },
+        {
+          "rota": "/corridas/tendencia",
+          "on": 200,
+          "off": 200,
+          "explicacao": "semanas contadas pela data UTC — mesma virada de dia entre as capturas"
+        },
+        {
+          "rota": "/heatmap",
+          "on": 200,
+          "off": 200,
+          "explicacao": "mesmo motivo de /corridas/heatmap"
+        },
+        {
+          "rota": "/motoristas",
+          "on": 200,
+          "off": 200,
+          "explicacao": "mesmo motivo de /admin/drivers"
+        },
+        {
+          "rota": "/siem/events",
+          "on": 200,
+          "off": 200,
+          "explicacao": "eventos SIEM append-only dos logins do próprio harness entre as capturas"
+        },
+        {
+          "rota": "/siem/stats",
+          "on": 200,
+          "off": 200,
+          "explicacao": "mesmo motivo de /siem/events (total 3401 → 3405)"
+        }
+      ],
+      "divergenciasSemExplicacao": 0,
+      "latenciaMedianaMs": {
+        "rlsLigado": 43,
+        "rlsDesligado": 25
+      }
+    }
+  },
+  "totalRequisicoes": 2512,
+  "aprovado": true
+}

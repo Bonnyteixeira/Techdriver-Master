@@ -1,0 +1,86 @@
+{
+  "geradoEm": "2026-09-29T23:09:14.940Z",
+  "lote": "0",
+  "aprovado": true,
+  "total": 9,
+  "ok": 9,
+  "resultados": [
+    {
+      "tabela": "-",
+      "teste": "conectado como o papel real da API, sem superusuário",
+      "ok": true,
+      "detalhe": {
+        "papel": "techdriver_app"
+      }
+    },
+    {
+      "tabela": "-",
+      "teste": "ANTES: padrão do papel continua bypass=on (o corte ainda não foi feito)",
+      "ok": true,
+      "detalhe": {
+        "bypassPadrao": "on"
+      }
+    },
+    {
+      "tabela": "corridas",
+      "teste": "Matriz (contexto rede): bypass DECLARADO por SET LOCAL — vê a rede inteira",
+      "ok": true,
+      "detalhe": {
+        "visto": 60147,
+        "total": 60147,
+        "bypass": "on"
+      }
+    },
+    {
+      "tabela": "payments",
+      "teste": "CONTADOR: só as franquias dos grants (1) — ANTES 187 pagamentos da rede, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 187,
+        "depois": 0,
+        "esperado": 0,
+        "grant": "7d000000-0000-4000-8000-00000000d001"
+      }
+    },
+    {
+      "tabela": "audit_logs",
+      "teste": "CONTADOR: escrita numa franquia SEM grant é recusada",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"audit_logs\""
+    },
+    {
+      "tabela": "audit_logs",
+      "teste": "CONTADOR: controle positivo — escrita na franquia COM grant é aceita",
+      "ok": true,
+      "detalhe": "aceita (rollback)"
+    },
+    {
+      "tabela": "payments",
+      "teste": "CONTADOR sem grant vigente: o banco não devolve nada (fail-closed)",
+      "ok": true,
+      "detalhe": {
+        "visto": 0
+      }
+    },
+    {
+      "tabela": "corridas",
+      "teste": "DRIVER (posse): ANTES 60147 corridas da rede, DEPOIS 2 (só a própria franquia); perfil resolvido pelo banco",
+      "ok": true,
+      "detalhe": {
+        "antes": 60147,
+        "depois": 2,
+        "daFranquia": 2,
+        "dono": "5be9f9b9-7619-41ed-b104-933cf199efea"
+      }
+    },
+    {
+      "tabela": "-",
+      "teste": "após o fim da transação a conexão volta ao padrão (SET LOCAL não gruda)",
+      "ok": true,
+      "detalhe": {
+        "bypassDepois": "on",
+        "tenantDepois": ""
+      }
+    }
+  ]
+}
