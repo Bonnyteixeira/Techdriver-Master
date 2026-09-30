@@ -4,6 +4,39 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 O projeto ainda não tem versões publicadas; as entradas são agrupadas por marco.
 Detalhe de cada mudança: `git log` (commits atômicos em Conventional Commits).
 
+## [Não lançado] — Fechamento para homologação (2026-09-30, tarde)
+
+### Adicionado
+- **Go-live em 4 comandos** (`scripts/golive/`): provisionar VPS, primeiro deploy,
+  backup offsite + ensaio de restauração, pins do app. Runbook em
+  `doc/PRIMEIRO_DEPLOY_REAL.md`.
+- **Validador do `.env`** (`scripts/golive/validar-env.mjs`, perfis homologação ×
+  produção): falha listando cada variável vazia, placeholder, escape de teste, RLS
+  desligado ou observabilidade que impediria o boot. Roda no servidor em todo deploy,
+  antes do build.
+- **E2E da corrida com RLS ligado** (`backend/scripts/audit/e2e-corrida-rls/`): cartão
+  → despacho → aceite WS → pings → finalizar → liquidação, com o contador de queries
+  sem contexto conferido do início ao fim.
+
+### Corrigido
+- **Handlers WebSocket sem contexto RLS**: interceptor global não alcança gateway no
+  Nest; o E2E mostrou 34 queries sem contexto numa corrida. Quebraria o tempo real no
+  corte do bypass. Teste varre todo `@WebSocketGateway`.
+- **7 rotas com 500** (`/tracking/places/*` sem parâmetro, `/branding`,
+  `/i18n/locale`, `/ai/logs`, `/corridas/status-operacional`, `/master/dashboard`,
+  detalhe de parceiro do marketplace) + 3 achadas por varredura de tipos: TypeORM 1.x
+  lança erro com `undefined`/`null` no `where`. Varredura HTTP de todas as rotas: 16 → 0.
+- **`.env.production.example` desligava o RLS** (`DB_RLS_ENFORCED=false` sobrescrevia
+  o padrão `true` do compose).
+- **Rótulo de métrica sem teto** na rota pública de relatório CSP.
+
+### Conhecido / decisão pendente
+- Cartão é cobrado pela **estimativa** e o registro de pagamento é sobrescrito com o
+  valor **final** sem cobrar/estornar a diferença.
+- A chave FCM gravada no ambiente local é de outro projeto Firebase
+  (`plataforma-techdriver-d9530`) — push nunca chegou aos aparelhos; trocar pela do
+  projeto do app antes de produção.
+
 ## [Não lançado] — RLS Fase C: cobertura completa (2026-09-30)
 
 ### Adicionado

@@ -168,6 +168,31 @@ fuzzing, carga, caos) além da suíte unitária. Relatórios em `docs/audits/` e
 | 2026-09 | Central Operacional Live · Serviços Personalizados | 🟡 aprovados **com ressalvas** (ver riscos abaixo) |
 | 2026-09-22 → 24 | Fechamento pré-deploy (identidade, acesso, governança, backup) | MFA reemitível, SSRF por DNS rebinding, token de reset em claro, chaves de IA expostas a franquia, backup não atômico — corrigidos |
 | **2026-09-25** | **Fechamento — varredura de regressão** de todo arquivo alterado desde 22/09 (75 commits, 469 arquivos) | ver abaixo |
+| **2026-09-30** | **Fechamento para homologação** — regressão de todo arquivo alterado desde 22/09 (124 commits), E2E da corrida com RLS, 500s | ver abaixo |
+
+### Fechamento de 2026-09-30
+
+- **Alto, corrigido**: handlers WebSocket rodavam **sem contexto RLS** (interceptor
+  global não alcança gateway no Nest) — achado pelo E2E da corrida com o contador de
+  queries sem contexto (0 → 34 numa corrida; depois 0 → 0). Quebraria o tempo real no
+  corte do bypass.
+- **Alto, corrigido**: `.env.production.example` trazia `DB_RLS_ENFORCED=false` —
+  copiado, desligaria o RLS em produção. O validador de deploy agora recusa.
+- **Médio, corrigido**: rótulo de métrica com cardinalidade sem teto na rota pública
+  de CSP (negação de serviço da observabilidade).
+- **Disponibilidade, corrigido**: 10 caminhos com 500 por `undefined`/`null` no `where`
+  (TypeORM 1.x); varredura HTTP de todas as rotas × 8 papéis: 16 → 0 respostas 500.
+- **Chave FCM exposta a franquias (bug de `GET/PUT /settings`, corrigido em `bc1c66f`)**:
+  a chave é de `plataforma-techdriver-d9530`, projeto **diferente** do app
+  (`plataforma-techdriver`) e ao qual a conta Google do dono não tem acesso. Os dois
+  únicos tokens reais de aparelho respondem `UNREGISTERED` a ela (teste `validate_only`,
+  nada entregue) — **nunca entregou push a aparelho do app**; exposição limitada à
+  stack local com contas de teste. A chave ainda é **válida** (OAuth emitido) e deve ser
+  revogada pelo dono do projeto d9530 — ver riscos abaixo.
+- Revisados sem regressão: SQL dinâmico (RLS, LGPD, réplica — só identificadores de
+  catálogo e literais validados), 4 rotas novas (login biométrico passa pelo portão de
+  MFA; export LGPD com senha + 2º fator), `SECURITY DEFINER` (todas com `search_path`),
+  armazenamento no app (segredo biométrico em SecureStore com `requireAuthentication`).
 
 ### Fechamento de 2026-09-25
 
@@ -188,7 +213,9 @@ fuzzing, carga, caos) além da suíte unitária. Relatórios em `docs/audits/` e
 |---|---|---|
 | CSP ainda em *report-only* | sessão fora do alcance de JS (cookie `HttpOnly`); escape de saída do React 19; política já ensaiada em modo estrito (197 telas, 0 violações) | observar 7 dias em produção e apertar — ver [CSP](#csp) |
 | XSS ativo ainda age **com** a sessão enquanto a página está aberta | não consegue mais levar o token embora; CSP (acima) | CSP estrita |
-| RLS na **fase B**: só papéis de franquia, 10 de 152 tabelas | isolamento na aplicação, fail-closed, 100% das rotas cobertas | fase C — lista no [ADR-0001](docs/adr/0001-multi-tenancy-schema-compartilhado.md#o-que-falta-para-a-fase-c) |
+| RLS: **152/152 tabelas** com policy e todo caminho declara contexto, mas o papel da aplicação ainda tem `app.bypass_rls = on` por padrão | contexto declarado em HTTP, WebSocket, jobs e webhooks; contador `techdriver_rls_queries_sem_contexto_total` + alerta | observar o contador em zero em produção e fazer o corte — [ADR-0001](docs/adr/0001-multi-tenancy-schema-compartilhado.md) |
+| Chave FCM de `plataforma-techdriver-d9530` exposta a admins de franquia (stack local) e ainda **válida** | nunca entregou push ao app (projeto errado); acesso a `/settings` corrigido | dono do projeto d9530 revoga a chave; gerar chave nova no projeto do app |
+| Cartão cobrado pela estimativa; registro reescrito com o valor final | diferença pequena (tarifa estimada no servidor) | decisão de produto: cobrar/estornar a diferença ou preço fechado |
 | Central Operacional Live e Serviços Personalizados com ressalvas de gate | achados críticos corrigidos | fechar as fases pendentes dos gates |
 | Segredos antigos no histórico do git | rotacionados e bloqueados no boot por hash | — (reescrita de histórico descartada) |
 | Release Android **local** assina com `debug.keystore` | EAS injeta a chave de upload real | nunca publicar artefato gerado localmente |
