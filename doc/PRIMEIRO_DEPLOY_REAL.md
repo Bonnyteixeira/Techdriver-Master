@@ -8,7 +8,7 @@
 
 | Perfil | Quando | O que é dispensado |
 |---|---|---|
-| `homologacao` | ambiente de teste, **sem usuários reais** | Sentry, alerta externo, storage S3, FCM, lojas |
+| `homologacao` | ambiente de teste, **sem usuários reais** | Sentry, alerta externo, e-mail (Resend), storage S3, FCM, lojas |
 | `producao` | usuários reais | nada |
 
 Homologação exige só VPS + DNS + bucket. O resto (lojas, biometria, Sentry,
@@ -25,7 +25,7 @@ ssh-keygen -t ed25519 -f ~/.ssh/techdriver_deploy -C deploy
 # segredos (gera os geráveis; nenhum valor é impresso)
 node scripts/secrets/td-secrets.mjs init
 # externos — cada um lido do stdin
-node scripts/secrets/td-secrets.mjs definir RESEND_API_KEY
+node scripts/secrets/td-secrets.mjs definir RESEND_API_KEY        # só produção (homologação sobe sem e-mail)
 node scripts/secrets/td-secrets.mjs definir MASTER_ADMIN_EMAIL
 node scripts/secrets/td-secrets.mjs definir OFFSITE_S3_BUCKET
 node scripts/secrets/td-secrets.mjs definir OFFSITE_S3_ENDPOINT        # https://<account>.r2.cloudflarestorage.com

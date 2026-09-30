@@ -25,7 +25,18 @@ fi
 command -v node >/dev/null || morrer "Node ≥ 18 é necessário neste computador"
 
 passo "Segredos (td-secrets verificar)"
-node "$RAIZ/scripts/secrets/td-secrets.mjs" verificar --arquivo "$SECRETS_FILE"
+if ! SAIDA=$(node "$RAIZ/scripts/secrets/td-secrets.mjs" verificar --arquivo "$SECRETS_FILE" 2>&1); then
+  # Homologação sobe sem e-mail (RESEND_API_KEY ausente → envio desligado no
+  # backend). Qualquer OUTRO problema de segredo continua bloqueando.
+  RESTO=$(printf '%s\n' "$SAIDA" | grep '✖' | grep -v '✖ RESEND_API_KEY: ausente' || true)
+  if [ "$PERFIL" = homologacao ] && [ -z "$RESTO" ]; then
+    echo "⚠ RESEND_API_KEY ausente — ok em homologação (e-mails desligados)"
+  else
+    printf '%s\n' "$SAIDA" >&2; morrer "segredos inválidos"
+  fi
+else
+  printf '%s\n' "$SAIDA"
+fi
 
 passo "Montando o .env final (perfil $PERFIL)"
 umask 077

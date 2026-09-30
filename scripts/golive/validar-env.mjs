@@ -65,10 +65,9 @@ const SEMPRE = {
   OFFSITE_S3_BUCKET: 'backup offsite', OFFSITE_S3_ACCESS_KEY_ID: 'backup offsite',
   OFFSITE_S3_SECRET_ACCESS_KEY: 'backup offsite', OFFSITE_CRYPT_PASSWORD: 'backup offsite (cifra no cliente)',
   OFFSITE_CRYPT_SALT: 'backup offsite (cifra no cliente)',
-  // e-mail transacional (recuperação de senha, convites)
-  RESEND_API_KEY: 'e-mail transacional', EMAIL_FROM: 'e-mail transacional',
 };
 const SO_PRODUCAO = {
+  RESEND_API_KEY: 'e-mail transacional (recuperação de senha, convites)', EMAIL_FROM: 'e-mail transacional',
   SENTRY_DSN: 'observabilidade (boot exige em produção)', ALERT_WEBHOOK_URL: 'alertas operacionais',
   VITE_SENTRY_DSN: 'erros do painel', ASAAS_WEBHOOK_TOKEN: 'webhook de pagamento (fail-closed)',
   STORAGE_S3_BUCKET: 'upload de documentos', STORAGE_S3_ACCESS_KEY_ID: 'upload de documentos',
@@ -105,6 +104,7 @@ for (const k of ['LOGIN_THROTTLE_DISABLE', 'WS_RATE_LIMIT_DISABLE', 'ANALYTICS_C
   'HEATMAP_CACHE_DISABLE_REDIS', 'GEOFENCE_CACHE_BUS_DISABLE', 'OFFSITE_ALLOW_PLAINTEXT', 'VITE_DEV_BYPASS_AUTH']) {
   if (v(k) && v(k) !== 'false') problemas.push(`${k} definido — escape de teste/carga que desliga uma proteção; remova`);
 }
+if (PERFIL === 'producao' && v('RESEND_API_KEY') === 'disabled') problemas.push('RESEND_API_KEY=disabled — sem e-mail não há recuperação de senha');
 if (PERFIL === 'producao' && v('STORAGE_PROVIDER') !== 's3') problemas.push('STORAGE_PROVIDER≠s3 — "local" grava upload no banco (só serve para homologação)');
 if (v('TD_TLS') === 'internal') problemas.push('TD_TLS=internal — CA interna do Caddy; use o e-mail da conta ACME para Let\'s Encrypt');
 const dominios = v('TD_DOMINIOS').split(',').map((d) => d.trim()).filter(Boolean);

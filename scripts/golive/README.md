@@ -26,6 +26,8 @@ Na VPS não há Node: o workflow roda o validador em `node:20-alpine` descartáv
 | `validar-env.mjs` contra `.env.production.example` | ✖ 31 problemas, exit 1 (bloqueia) |
 | `02 --so-validar`, perfil homologação, segredos gerados pelo `td-secrets init` num arquivo descartável | ✔ exit 0, escape de observabilidade ligado com aviso |
 | mesmo arquivo, perfil produção | ✖ 9 problemas (Sentry, alerta, S3, FCM, storage), exit 1 |
+| homologação **sem** `RESEND_API_KEY` | ✔ exit 0 (e-mails desligados, com aviso) |
+| produção sem `RESEND_API_KEY` · homologação com `JWT_SECRET` fraco | ✖ exit 1 · ✖ exit 1 |
 | `.env` com `DB_RLS_ENFORCED=false` | ✖ bloqueado |
 | homologação sem Sentry e sem o escape | ✖ "backend não sobe" (espelha `main.ts`) |
 | `03` na stack local sem bucket | ✖ "offsite DESLIGADO", exit 1 |
