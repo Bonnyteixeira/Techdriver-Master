@@ -89,6 +89,14 @@ jobs:
             echo "🔑 Carregando variáveis de ambiente..."
             if [ -f .env.production ]; then cp .env.production .env.deploy; fi
 
+            # Falha EXPLÍCITA antes de tocar em qualquer container: variável
+            # obrigatória vazia, placeholder, escape de teste ou RLS desligado.
+            # (A VPS não tem Node — roda numa imagem descartável.)
+            echo "🧾 Validando .env (scripts/golive/validar-env.mjs)..."
+            docker run --rm -v "$PWD":/w -w /w node:20-alpine node scripts/golive/validar-env.mjs --arquivo .env || {
+              echo "::error::.env de produção inválido — deploy abortado antes do build"; exit 1;
+            }
+
             echo "🐳 Build das imagens novas (sem derrubar nada ainda)..."
             $COMPOSE pull postgres redis
             $COMPOSE build

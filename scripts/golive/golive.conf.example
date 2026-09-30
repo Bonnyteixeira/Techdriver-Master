@@ -1,0 +1,33 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  TechDriver — configuração ÚNICA do go-live (homologação ou produção).
+#  Copie para scripts/golive/golive.conf (ignorado pelo git) e preencha.
+#  Nenhum segredo aqui: segredos ficam em SECRETS_FILE (td-secrets.mjs).
+# ─────────────────────────────────────────────────────────────────────────────
+
+# homologacao (ambiente de teste, sem usuário real) | producao
+PERFIL=homologacao
+
+# VPS Ubuntu 24.04 recém-criada, acesso root por chave SSH
+VPS_IP=SUBSTITUIR_POR_IP_DA_VPS
+PORTA_SSH=22
+
+# DNS: registros A destes dois nomes apontando para VPS_IP ANTES de rodar
+DOMINIO_PAINEL=SUBSTITUIR_POR_painel.seudominio.com.br
+DOMINIO_API=SUBSTITUIR_POR_api.seudominio.com.br
+# opcional — entra na allowlist de CORS
+DOMINIO_SITE=
+
+# e-mail da conta ACME (Let's Encrypt avisa expiração aqui)
+EMAIL_ACME=SUBSTITUIR_POR_ops@seudominio.com.br
+
+# repositório (SSH) — privado exige deploy key de LEITURA no GitHub
+REPO=git@github.com:Bonnyteixeira/Techdriver-Master.git
+BRANCH=main
+APP_DIR=/opt/techdriver
+
+# par de chaves SÓ para deploy: ssh-keygen -t ed25519 -f ~/.ssh/techdriver_deploy -C deploy
+CHAVE_DEPLOY=~/.ssh/techdriver_deploy
+
+# segredos de produção gerados por: node scripts/secrets/td-secrets.mjs init
+# (+ "definir" para os externos: RESEND_API_KEY, OFFSITE_S3_*, SENTRY_DSN…)
+SECRETS_FILE=~/.techdriver-secrets/production.env

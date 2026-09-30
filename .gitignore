@@ -83,3 +83,6 @@ tok_*.txt
 backend/scripts/audit/rls-fase-b/captura-*.json
 backend/scripts/audit/rls-fase-c/captura-*.json
 backend/scripts/audit/rls-fase-b/isolamento-com-rls.log
+
+# go-live: configuração local (IP, domínios) — nunca versionar
+scripts/golive/golive.conf
