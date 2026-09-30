@@ -1,3 +1,4 @@
+import { executarComoRede } from '../common/rls/rls-context';
 import { Injectable, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
@@ -183,7 +184,10 @@ export class PassengerPaymentMethodsService {
   private async resolveAsaasProvider(tenantId: string): Promise<TenantPaymentProvider> {
     let provider = await this.providersRepo.findOne({ where: { tenantId, fornecedor: 'ASAAS', status: 'ATIVO' } });
     if (!provider) {
-      provider = await this.providersRepo.findOne({ where: { tenantId: IsNull(), fornecedor: 'ASAAS', status: 'ATIVO' } });
+      // RLS Fase C: gateway de REDE (tenant_id NULL, com credenciais) é invisível
+      // ao contexto do passageiro — elevação declarada só para este fallback.
+      provider = await executarComoRede('pagamentos:gateway-de-rede-tokenizacao',
+        () => this.providersRepo.findOne({ where: { tenantId: IsNull(), fornecedor: 'ASAAS', status: 'ATIVO' } }));
     }
     if (!provider) throw new BadRequestException('Nenhum gateway de pagamento configurado para tokenização de cartão');
     return provider;

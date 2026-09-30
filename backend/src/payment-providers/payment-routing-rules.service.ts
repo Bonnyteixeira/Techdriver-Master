@@ -1,3 +1,4 @@
+import { executarComoRede } from '../common/rls/rls-context';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Repository } from 'typeorm';
@@ -35,7 +36,11 @@ export class PaymentRoutingRulesService {
   private async assertGatewaysPertencemAoTenant(tenantId: string | null, ids: (string | null | undefined)[]): Promise<void> {
     const providerIds = ids.filter((id): id is string => !!id);
     if (providerIds.length === 0) return;
-    const providers = await this.providersRepo.find({ where: { id: In(providerIds) } });
+    // RLS Fase C: a regra da franquia pode apontar para o gateway de REDE
+    // (tenant_id NULL), invisível a ela no banco — elevação declarada só para
+    // esta checagem de pertencimento, que continua abaixo na aplicação.
+    const providers = await executarComoRede('pagamentos:checagem-de-gateway',
+      () => this.providersRepo.find({ where: { id: In(providerIds) } }));
     const porId = new Map(providers.map((p) => [p.id, p]));
     for (const id of providerIds) {
       const provider = porId.get(id);

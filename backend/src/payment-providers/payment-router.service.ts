@@ -5,6 +5,14 @@ import { PaymentRoutingRule, ContextoNegocio, MetodoPagamento } from './entities
 import { TenantPaymentProvider } from './entities/tenant-payment-provider.entity';
 import { PaymentProviderRegistry } from './payment-provider.registry';
 import { IPaymentProvider, PaymentProviderCredentials } from './interfaces/payment-provider.interface';
+import { executarComoRede } from '../common/rls/rls-context';
+
+// RLS Fase C — elevação DECLARADA: o gateway e o roteamento default da Matriz
+// (tenant_id NULL, com credenciais) ficam invisíveis à franquia no banco; só
+// estes dois pontos, que decidem qual conta recebe o dinheiro, os leem em
+// contexto de rede. A regra de pertencimento (próprio tenant ou rede) continua
+// aqui na aplicação — ver resolveChain.
+const ORIGEM_ROTEAMENTO = 'pagamentos:roteamento-de-gateway';
 
 export interface RoutingCandidate {
   tenantPaymentProvider: TenantPaymentProvider;
@@ -31,7 +39,11 @@ export class PaymentRouterService {
     private readonly registry: PaymentProviderRegistry,
   ) {}
 
-  async resolveChain(tenantId: string | null, contexto: ContextoNegocio, metodoPagamento: MetodoPagamento): Promise<RoutingCandidate[]> {
+  resolveChain(tenantId: string | null, contexto: ContextoNegocio, metodoPagamento: MetodoPagamento): Promise<RoutingCandidate[]> {
+    return executarComoRede(ORIGEM_ROTEAMENTO, () => this.resolverCadeia(tenantId, contexto, metodoPagamento));
+  }
+
+  private async resolverCadeia(tenantId: string | null, contexto: ContextoNegocio, metodoPagamento: MetodoPagamento): Promise<RoutingCandidate[]> {
     let rule = await this.rulesRepo.findOne({ where: { tenantId: tenantId ? tenantId : IsNull(), contexto, metodoPagamento, ativo: true } });
     // Sem regra própria pro tenant → cai pro roteamento default da Matriz
     // (tenant_id NULL), mesmo padrão de merge global+override de SettingsService.
@@ -84,6 +96,7 @@ export class PaymentRouterService {
   }
 
   async findProviderById(id: string): Promise<TenantPaymentProvider | null> {
-    return this.providersRepo.findOne({ where: { id } });
+    // Webhook/refund/status: acha o gateway pelo id — pode ser o de rede.
+    return executarComoRede(ORIGEM_ROTEAMENTO, () => this.providersRepo.findOne({ where: { id } }));
   }
 }
