@@ -1,0 +1,122 @@
+{
+  "descricao": "GET de todas as rotas da API por papel, RLS ligado (regressao-http.mjs capturar on)",
+  "antes": {
+    "quando": "2026-09-30T10:55:40.446Z",
+    "statusPorPapel": {
+      "TENANT_ADMIN": {
+        "200": 96,
+        "400": 11,
+        "403": 205,
+        "500": 1
+      },
+      "MANAGER": {
+        "200": 85,
+        "400": 10,
+        "403": 217,
+        "500": 1
+      },
+      "FRANCHISEE": {
+        "200": 58,
+        "400": 7,
+        "403": 247,
+        "500": 1
+      },
+      "ATTENDANT": {
+        "200": 21,
+        "400": 5,
+        "403": 284,
+        "500": 1
+      },
+      "CONTADOR": {
+        "200": 19,
+        "400": 14,
+        "403": 274,
+        "500": 3
+      },
+      "MASTER_ADMIN": {
+        "200": 223,
+        "400": 28,
+        "403": 68,
+        "500": 7
+      },
+      "DRIVER": {
+        "200": 65,
+        "400": 6,
+        "403": 241,
+        "500": 1
+      },
+      "PASSENGER": {
+        "200": 63,
+        "400": 7,
+        "403": 242,
+        "500": 1
+      }
+    },
+    "respostas500": [
+      "TENANT_ADMIN /tracking/places/autocomplete",
+      "MANAGER /tracking/places/autocomplete",
+      "FRANCHISEE /tracking/places/autocomplete",
+      "ATTENDANT /tracking/places/autocomplete",
+      "CONTADOR /branding",
+      "CONTADOR /i18n/locale",
+      "CONTADOR /tracking/places/autocomplete",
+      "MASTER_ADMIN /ai/logs",
+      "MASTER_ADMIN /branding",
+      "MASTER_ADMIN /corridas/status-operacional",
+      "MASTER_ADMIN /i18n/locale",
+      "MASTER_ADMIN /master/dashboard",
+      "MASTER_ADMIN /tracking/places/autocomplete",
+      "MASTER_ADMIN /marketplace/partners/:id#306b595d-a6a7-442a-b839-ac8768e3e48e",
+      "DRIVER /tracking/places/autocomplete",
+      "PASSENGER /tracking/places/autocomplete"
+    ]
+  },
+  "depois": {
+    "quando": "2026-09-30T14:39:09.313Z",
+    "statusPorPapel": {
+      "TENANT_ADMIN": {
+        "200": 95,
+        "400": 13,
+        "403": 205
+      },
+      "MANAGER": {
+        "200": 84,
+        "400": 12,
+        "403": 217
+      },
+      "FRANCHISEE": {
+        "200": 57,
+        "400": 9,
+        "403": 247
+      },
+      "ATTENDANT": {
+        "200": 20,
+        "400": 7,
+        "403": 284
+      },
+      "CONTADOR": {
+        "200": 19,
+        "400": 16,
+        "403": 274,
+        "404": 1
+      },
+      "DRIVER": {
+        "200": 64,
+        "400": 8,
+        "403": 241
+      },
+      "MASTER_ADMIN": {
+        "200": 227,
+        "400": 30,
+        "403": 68,
+        "404": 1
+      },
+      "PASSENGER": {
+        "200": 62,
+        "400": 9,
+        "403": 242
+      }
+    },
+    "respostas500": []
+  }
+}
