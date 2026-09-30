@@ -1,23 +1,22 @@
 import { PostgresQueryRunner } from 'typeorm/driver/postgres/PostgresQueryRunner';
-import { contextoRls, SQL_TENANT_LOCAL } from './rls-context';
+import { contextoRls, registrarQuerySemContexto, rlsLigado, sqlDoContexto } from './rls-context';
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  RLS — Fase B: faz o tenant do request valer DENTRO do Postgres em toda query
-//  que a aplicação executa pelo TypeORM (repositories, QueryBuilder,
+//  RLS — faz o contexto declarado (rls-context.ts) valer DENTRO do Postgres em
+//  toda query que a aplicação executa pelo TypeORM (repositories, QueryBuilder,
 //  dataSource.query, transações), sem trocar código de nenhum módulo.
-//
-//  Só age quando há contexto (request HTTP de papel travado no tenant — ver
-//  rls-context.ts). Sem contexto, o comportamento é byte a byte o de antes.
 //
 //  • Transação da aplicação (dataSource.transaction / queryRunner.startTransaction):
 //    logo após o START TRANSACTION, `set_config(..., true)` = SET LOCAL.
-//  • Query avulsa (autocommit): envolvida em BEGIN → SET LOCAL → query → COMMIT
-//    na MESMA conexão do QueryRunner. Com PgBouncer em modo transaction, isso
-//    garante que o SET e a query rodam na mesma conexão de servidor.
+//  • Query avulsa (autocommit): `BEGIN; SET LOCAL` num único envio → query →
+//    COMMIT, na MESMA conexão do QueryRunner. Com PgBouncer em modo
+//    transaction, isso garante que o SET e a query rodam na mesma conexão de
+//    servidor; nunca SET de sessão.
 //
-//  Custo: 3 round-trips extras por query avulsa, só para os papéis de franquia
-//  (painel administrativo) — o caminho quente de corridas (motorista/passageiro)
-//  e a Matriz não passam por aqui.
+//  Sem contexto (ou contexto `indefinido`): comportamento byte a byte o de
+//  antes — padrão do papel — e a query entra no contador de "sem contexto"
+//  (pré-requisito do corte do bypass, ADR-0001).
+//  `DB_RLS_ENFORCED=false`: nenhum SET, volta à Fase A (interruptor).
 // ─────────────────────────────────────────────────────────────────────────────
 let instalado = false;
 
@@ -32,16 +31,25 @@ export function instalarRlsNoQueryRunner(): void {
   proto.startTransaction = async function (this: any, isolationLevel?: unknown): Promise<void> {
     const raiz = this.transactionDepth === 0;
     await startOriginal.call(this, isolationLevel);
+    if (!raiz) return;
     const ctx = contextoRls();
-    if (raiz && ctx) await queryOriginal.call(this, SQL_TENANT_LOCAL, [ctx.tenantId]);
+    const sql = ctx ? sqlDoContexto(ctx) : null;
+    if (!sql) { registrarQuerySemContexto(ctx, 'START TRANSACTION'); return; }
+    if (rlsLigado()) await queryOriginal.call(this, sql);
   };
 
   proto.query = async function (this: any, query: string, parameters?: unknown[], useStructuredResult?: boolean): Promise<any> {
+    // Dentro de transação: o SET LOCAL já foi feito no START TRANSACTION.
+    if (this.isTransactionActive) return queryOriginal.call(this, query, parameters, useStructuredResult);
     const ctx = contextoRls();
-    if (!ctx || this.isTransactionActive) return queryOriginal.call(this, query, parameters, useStructuredResult);
-    await queryOriginal.call(this, 'BEGIN');
+    const sql = ctx ? sqlDoContexto(ctx) : null;
+    if (!sql) {
+      registrarQuerySemContexto(ctx, query);
+      return queryOriginal.call(this, query, parameters, useStructuredResult);
+    }
+    if (!rlsLigado()) return queryOriginal.call(this, query, parameters, useStructuredResult);
+    await queryOriginal.call(this, `BEGIN; ${sql}`);
     try {
-      await queryOriginal.call(this, SQL_TENANT_LOCAL, [ctx.tenantId]);
       const resultado = await queryOriginal.call(this, query, parameters, useStructuredResult);
       await queryOriginal.call(this, 'COMMIT');
       return resultado;

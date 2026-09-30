@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
+import { rlsQueriesSemContexto } from '../common/rls/rls-context';
 
 // P9 (hardening) — auditoria encontrou zero observabilidade. Métricas no
 // formato Prometheus (padrão de mercado, sem depender de nenhum serviço
@@ -378,6 +379,8 @@ export class MetricsService {
   constructor() {
     // Métricas padrão de processo Node (heap, event loop lag, GC) — de graça, via prom-client.
     collectDefaultMetrics({ register: this.registry });
+    // RLS Fase C — queries sem contexto declarado (pré-requisito do corte do bypass).
+    this.registry.registerMetric(rlsQueriesSemContexto);
   }
 
   recordHttpRequest(method: string, route: string, status: number, durationSeconds: number): void {

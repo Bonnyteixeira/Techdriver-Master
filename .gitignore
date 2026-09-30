@@ -81,4 +81,5 @@ tok_*.txt
 # respostas, com dados do banco) e log dos harnesses (hashes de senha de
 # fixture). Versionados ficam só os resumos evidencia-*.
 backend/scripts/audit/rls-fase-b/captura-*.json
+backend/scripts/audit/rls-fase-c/captura-*.json
 backend/scripts/audit/rls-fase-b/isolamento-com-rls.log

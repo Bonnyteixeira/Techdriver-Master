@@ -1,6 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { RlsInterceptor } from './common/rls/rls.interceptor';
+import { RlsInterceptor, RlsMiddleware } from './common/rls/rls.interceptor';
 import { CspReportModule } from './csp-report/csp-report.module';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -321,8 +321,9 @@ import { QueueModule } from './queue/queue.module';
   // PerUserThrottlerGuard (P2 — certificação nacional): rastreia por usuário
   // autenticado (JWT sub) em vez de só por IP, pra CGNAT não throttlar
   // usuários legítimos não-relacionados entre si.
-  // RLS Fase B (2026-09-25): tenant do JWT vale dentro do Postgres para papéis de
-  // franquia — ver common/rls/rls.interceptor.ts e ADR-0001.
+  // RLS (Fase B 2026-09-25, Fase C 2026-09-29): todo request declara o contexto
+  // de tenant que vale dentro do Postgres (tenant/rede/contador/posse) —
+  // ver common/rls/rls.interceptor.ts e ADR-0001.
   providers: [
     { provide: APP_GUARD, useClass: PerUserThrottlerGuard },
     { provide: APP_INTERCEPTOR, useClass: RlsInterceptor },
@@ -332,5 +333,9 @@ export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     // Gate 10.5 — id de correlação em toda requisição HTTP.
     consumer.apply(RequestIdMiddleware).forRoutes('*');
+    // RLS Fase C — contexto `autenticacao` declarado para a fase dos guards
+    // (JwtStrategy/RolesGuard/ModuleAccessGuard); o RlsInterceptor troca pelo
+    // contexto do papel antes do handler.
+    consumer.apply(RlsMiddleware).forRoutes('*');
   }
 }
