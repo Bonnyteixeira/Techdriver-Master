@@ -84,10 +84,14 @@ async function main() {
     R['MT: POST /corporate/A/companies com token de B → 403'] = pB.status === 403;
     // §PATCH — B não edita empresa de A (IDOR)
     const uB = await patch(`/corporate/companies/${empA}`, tB, { nomeFantasia: 'HACKED' });
-    R['MT/IDOR: PATCH empresa de A com token de B → 403'] = uB.status === 403;
+    // RLS Fase C (2026-09-30): a empresa de A não EXISTE para o contexto de B —
+    // a negação passa de 403 para 404; o isolamento é conferido no banco abaixo.
+    R[`MT/IDOR: PATCH empresa de A com token de B → negado (${uB.status})`] = uB.status === 403 || uB.status === 404;
     // §DELETE — B não apaga empresa de A
     const dB = await del(`/corporate/companies/${empA}`, tB);
-    R['MT/IDOR: DELETE empresa de A com token de B → 403'] = dB.status === 403;
+    R[`MT/IDOR: DELETE empresa de A com token de B → negado (${dB.status})`] = dB.status === 403 || dB.status === 404;
+    const [empDepois] = await db.query(`SELECT nome_fantasia FROM corporate_companies WHERE id = $1`, [empA]);
+    R['MT/IDOR: no banco, a empresa de A segue existindo e intacta após PATCH/DELETE de B'] = !!empDepois && empDepois.nome_fantasia !== 'HACKED';
     // §contrato/funcionário/corrida/fatura de A invisíveis a B
     const listasB = await Promise.all(['contracts', 'employees', 'rides', 'invoices', 'cost-centers', 'ride-requests'].map((x) => get(`/corporate/${x}?tenantId=${A}`, tB)));
     R['MT: nenhuma listagem de B vaza recurso de A'] = listasB.every((l) => l.status === 200 && !JSON.stringify(l.body?.data ?? []).includes(empA));

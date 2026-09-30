@@ -104,20 +104,29 @@ async function main() {
     const bGetDept = await get(`/hr/departamentos?tenantId=${A}`, tB);
     R['MT: TENANT_ADMIN B pedindo ?tenantId=A na listagem continua vendo só B (fail-closed)'] =
       bGetDept.status === 200 && !(bGetDept.body?.data ?? []).some((d: any) => d.id === deptAId);
+    // RLS Fase C (2026-09-30): com hr_employees/hr_departments sob RLS, a linha
+    // de A não EXISTE para o contexto de B — o serviço não a encontra e a
+    // negação passa de 403 para 404 (sem revelar que o recurso existe). Os dois
+    // são negação; o que prova o isolamento é o estado no banco, conferido abaixo.
+    const negado = (st: number) => st === 403 || st === 404;
     const bGetEmp = await get(`/hr/funcionarios/${empAId}`, tB);
-    R['MT/IDOR: B lê funcionário de A por id → 403'] = bGetEmp.status === 403;
+    R[`MT/IDOR: B lê funcionário de A por id → negado (${bGetEmp.status})`] = negado(bGetEmp.status);
     const bEditEmp = await patch(`/hr/funcionarios/${empAId}`, tB, { nome: 'Hackeado' });
-    R['MT/IDOR: B edita funcionário de A → 403'] = bEditEmp.status === 403;
+    R[`MT/IDOR: B edita funcionário de A → negado (${bEditEmp.status})`] = negado(bEditEmp.status);
     const bDeleteEmp = await del(`/hr/funcionarios/${empAId}`, tB);
-    R['MT/IDOR: B exclui funcionário de A → 403'] = bDeleteEmp.status === 403;
+    R[`MT/IDOR: B exclui funcionário de A → negado (${bDeleteEmp.status})`] = negado(bDeleteEmp.status);
     const bBlockEmp = await post(`/hr/funcionarios/${empAId}/bloquear`, tB);
-    R['MT/IDOR: B bloqueia acesso de funcionário de A → 403'] = bBlockEmp.status === 403;
+    R[`MT/IDOR: B bloqueia acesso de funcionário de A → negado (${bBlockEmp.status})`] = negado(bBlockEmp.status);
     const bResetEmp = await post(`/hr/funcionarios/${empAId}/resetar-senha`, tB);
-    R['MT/IDOR: B reseta senha de funcionário de A → 403'] = bResetEmp.status === 403;
+    R[`MT/IDOR: B reseta senha de funcionário de A → negado (${bResetEmp.status})`] = negado(bResetEmp.status);
     const bEditDept = await patch(`/hr/departamentos/${deptAId}`, tB, { nome: 'Hackeado' });
-    R['MT/IDOR: B edita departamento de A → 403'] = bEditDept.status === 403;
+    R[`MT/IDOR: B edita departamento de A → negado (${bEditDept.status})`] = negado(bEditDept.status);
     const bDeleteDept = await del(`/hr/departamentos/${deptAId}`, tB);
-    R['MT/IDOR: B exclui departamento de A → 403'] = bDeleteDept.status === 403;
+    R[`MT/IDOR: B exclui departamento de A → negado (${bDeleteDept.status})`] = negado(bDeleteDept.status);
+    const [empDepois] = await db.query(`SELECT nome, status_acesso FROM hr_employees WHERE id = $1`, [empAId]);
+    const [deptDepois] = await db.query(`SELECT nome FROM hr_departments WHERE id = $1`, [deptAId]);
+    R['MT/IDOR: no banco, funcionário e departamento de A seguem existindo e intactos após os ataques de B'] =
+      !!empDepois && empDepois.nome !== 'Hackeado' && empDepois.status_acesso !== 'BLOQUEADO' && !!deptDepois && deptDepois.nome !== 'Hackeado';
 
     // ══════════════════ 2) ESCALAÇÃO DE PRIVILÉGIO ══════════════════
     const mgrTentaAdmin = await post(`/hr/funcionarios`, tMgrA, funcionarioPayload({
