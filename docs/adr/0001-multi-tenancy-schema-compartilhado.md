@@ -1,6 +1,6 @@
 # ADR-0001 — Multi-tenancy com schema compartilhado + `tenant_id` + RLS
 
-- **Status**: Aceito · **Decidido**: início do projeto (2025-11); RLS em 2026-09 (Gate 6) · **Registrado**: 2026-09-25 · **Atualizado**: 2026-09-26 (RLS Fase A → **Fase B**)
+- **Status**: Aceito · **Decidido**: início do projeto (2025-11); RLS em 2026-09 (Gate 6) · **Registrado**: 2026-09-25 · **Atualizado**: 2026-09-30 (RLS **Fase C1**: 152/152 tabelas, contexto declarado)
 
 ## Contexto
 
@@ -39,8 +39,8 @@ Isolamento em duas camadas:
   teste ofensivo de IDOR/cross-tenant contra a API real (ver SECURITY.md) e o RLS
   existe como rede de segurança.
 - ⚠️ Índices compostos começando por `tenant_id` são obrigatórios nas tabelas quentes.
-- 🔜 Concluir a fase C do RLS (abaixo) antes de escalar a rede para dezenas de
-  franqueados.
+- 🔜 Fazer o corte do bypass (Fase C2, abaixo) antes de escalar a rede para dezenas
+  de franqueados.
 
 ## Estado do RLS
 
@@ -48,7 +48,8 @@ Isolamento em duas camadas:
 |---|---|---|
 | **A** — instalado, inerte | policies + `FORCE ROW LEVEL SECURITY` em 10 tabelas; papel `techdriver_app` com `app.bypass_rls = on` por padrão | ✅ 2026-09 (Gate 6) |
 | **B** — interceptor ligado | request de papel de franquia roda com o tenant do JWT **dentro** do Postgres | ✅ **2026-09-26** (`9d2e9b1`) |
-| **C** — corte do bypass | `ALTER ROLE techdriver_app RESET app.bypass_rls`: o que não declarar contexto não vê nada | ⏳ falta (lista abaixo) |
+| **C1** — cobertura + contexto declarado | 152/152 tabelas com `tenant_id`; todo caminho declara contexto; contador de queries sem contexto | ✅ **2026-09-30** (Lotes 0–7) |
+| **C2** — corte do bypass | `ALTER ROLE techdriver_app RESET app.bypass_rls`: o que não declarar contexto não vê nada | ⏳ após observação em produção (item 6 abaixo) |
 
 ### Fase B — como funciona
 
@@ -90,23 +91,33 @@ Isolamento em duas camadas:
 - Achado lateral da varredura, pré-existente e corrigido à parte: 5 rotas públicas do
   autocadastro devolviam 500 sem `tenantId` (agora 400).
 
-### O que falta para a Fase C
+### Fase C1 — como funciona (2026-09-30)
 
-1. **Cobertura de tabelas** — só 10 das 152 tabelas com `tenant_id` têm policy
-   (financeiras + `audit_logs` + `corridas`). Estender tabela a tabela, tratando
-   `tenant_id IS NULL` (linhas de rede/catálogo global) caso a caso.
-2. **Matriz declarar o bypass explicitamente** — hoje ela herda o `bypass_rls = on`
-   do papel; após o corte, o interceptor precisa aplicar `SET LOCAL app.bypass_rls = on`
-   para `ADMIN_ROLES`, senão a Matriz fica cega.
-3. **`CONTADOR`** — lê várias franquias por *grant* (portal multi-franquia): precisa
-   de policy que consulte a tabela de grants, não de um único tenant.
-4. **`DRIVER` / `PASSENGER`** — escopo por posse (o próprio perfil), não por tenant:
-   policies próprias antes de entrarem no contexto.
-5. **Caminhos sem request HTTP** — jobs BullMQ, gateways WebSocket, webhooks de
-   gateway de pagamento e rotas públicas precisam declarar contexto (bypass
-   explícito para jobs de rede; tenant para os demais).
-6. **Observar antes de cortar** — registrar (log/métrica) toda query executada sem
-   contexto por um período em produção; o corte só quando esse contador for zero
-   fora dos caminhos que declaram bypass.
-7. Só então: `ALTER ROLE techdriver_app RESET app.bypass_rls` (reversível com
-   `ALTER ROLE ... SET app.bypass_rls = on`).
+- **Contextos** (`common/rls/rls-context.ts`): `tenant` (franquia), `rede` (Matriz,
+  jobs, webhooks, rotas públicas — bypass por `SET LOCAL`), `contador` (franquias
+  dos grants, calculadas por `app_contador_tenants`, SECURITY DEFINER), `posse`
+  (DRIVER/PASSENGER: tenant + perfil via `app_perfil_do_usuario`), `autenticacao`
+  (guards antes do handler) e `indefinido` (nada declarado → contador).
+- **Policies** geradas por um único arquivo (`database/rls/politicas-rls.ts`), com os
+  GUCs lidos por subselect (InitPlan, 1× por consulta). `tenant_id` NULL decidido por
+  tabela: `privado` ou `catalogo` (policy só de SELECT). Regras extras: posse por
+  papel dono, conta própria, participação (conversas), vínculo (escritório contábil).
+- **Elevações pontuais declaradas** (`executarComoRede('<motivo>', …)`): roteamento e
+  tokenização no gateway de rede, convite do portal contábil por token, defaults de
+  rede das configurações, SIEM sem tenant. Dentro de transação, parâmetro de rede não
+  secreto via `app_config_de_rede()` (só `CONTROLADORIA_*`).
+- **Provas** em `backend/scripts/audit/rls-fase-c/` (evidências versionadas): prova no
+  banco por lote (1.079 verificações no total) e regressão HTTP de 9 papéis com
+  `DB_RLS_ENFORCED=true × false` por lote (~2.500 requisições cada, 0 divergências
+  atribuíveis ao RLS). Achados reais corrigidos no caminho: chave Firebase da Matriz
+  em `/settings`, serviço de outra franquia na lista de corridas, alíquota do DRE
+  lida sem contexto, login do CONTADOR, custo das policies (327 → 146 ms).
+
+### O que falta para a Fase C2 (corte)
+
+1. **Observar em produção** — `RlsQuerySemContexto` inativo por um período que cubra
+   fechamento diário/mensal, jobs noturnos, webhooks reais e o app mobile (caminhos
+   de escrita e WebSocket não são cobertos pela regressão de GETs).
+2. Só então: `ALTER ROLE techdriver_app RESET app.bypass_rls` (reversível com
+   `ALTER ROLE ... SET app.bypass_rls = on`). A partir daí o contexto `indefinido`
+   passa a não ver nada (fail-closed).

@@ -30,7 +30,9 @@ engenharia social contra a equipe, e relatórios só de *scanner* sem impacto de
 Resumo — o porquê de cada item está nos ADRs.
 
 - **Isolamento multi-tenant** fail-closed na aplicação + RLS no Postgres como 2ª camada,
-  **em vigor (Fase B)** para os papéis de franquia; cerca de RBAC no CI: **886/886 rotas
+  **em vigor em todas as 152 tabelas com `tenant_id`** (Fase C1: contexto declarado
+  para franquia, Matriz, CONTADOR, motorista/passageiro, jobs e rotas públicas; o corte
+  do bypass padrão aguarda observação em produção); cerca de RBAC no CI: **886/886 rotas
   sob `RolesGuard` com papel declarado** ([ADR-0001](docs/adr/0001-multi-tenancy-schema-compartilhado.md)).
 - **Sessão do painel** só em cookie `HttpOnly` + `Secure` + `SameSite=Strict` — nenhum
   token acessível a JavaScript (ver [Sessão do painel](#sessão-do-painel)).

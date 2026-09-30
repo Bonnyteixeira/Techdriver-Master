@@ -4,6 +4,29 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 O projeto ainda não tem versões publicadas; as entradas são agrupadas por marco.
 Detalhe de cada mudança: `git log` (commits atômicos em Conventional Commits).
 
+## [Não lançado] — RLS Fase C: cobertura completa (2026-09-30)
+
+### Adicionado
+- **RLS em todas as 152 tabelas com `tenant_id`** (eram 10), em 7 lotes por
+  exposição: financeiro/credenciais → dados pessoais → segurança/atendimento →
+  operacional → marketing/analytics → configuração → catálogo. Cada lote com prova
+  direta no Postgres e regressão HTTP de 9 papéis com RLS ligado × desligado.
+- **Contexto declarado para todo caminho**: Matriz (bypass por `SET LOCAL`, não mais
+  herdado), CONTADOR (franquias dos grants, calculadas pelo banco), DRIVER/PASSENGER
+  (posse do próprio perfil), jobs BullMQ, workers, boot, WebSocket, webhooks e rotas
+  públicas.
+- **Contador `techdriver_rls_queries_sem_contexto_total`** + alerta
+  `RlsQuerySemContexto` — pré-requisito do corte do bypass.
+
+### Corrigido
+- `GET/PUT /settings` entregavam à franquia a chave privada Firebase da Matriz
+  (`FCM_PRIVATE_KEY`).
+- Listagem de corridas resolvia o nome de serviço personalizado de outra franquia.
+- Controladoria lia a configuração global direto do repositório (com RLS, o DRE da
+  franquia sairia com alíquota 0).
+- Login do CONTADOR (conta global) e desempenho das policies (GUC reavaliada linha a
+  linha: 327 → 146 ms numa franquia com 100 mil motoristas).
+
 ## [Não lançado] — Riscos residuais antes do lançamento (2026-09-26)
 
 ### Adicionado
