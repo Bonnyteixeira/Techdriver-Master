@@ -6,6 +6,7 @@ import { ControladoriaLancamento, TipoLancamentoControladoria } from './entities
 import { ControladoriaPeriodo, StatusPeriodoControladoria } from './entities/controladoria-periodo.entity';
 import { Setting } from '../settings/entities/setting.entity';
 import { IsNull } from 'typeorm';
+import { executarComoRede } from '../common/rls/rls-context';
 import { CreateCentroCustoDto, UpdateCentroCustoDto } from './dto/centro-custo.dto';
 import { CreateLancamentoControladoriaDto, UpdateLancamentoControladoriaDto } from './dto/lancamento.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -62,7 +63,10 @@ export class ControladoriaService {
 
   async getConfiguracoes(requester: RequestingUser, tenantId?: string): Promise<Record<string, unknown>> {
     const scoped = scopedTenantId(requester, tenantId) ?? null;
-    const globalRows = await this.settingRepo.find({ where: { tenantId: IsNull() } });
+    // RLS Fase C: defaults de REDE (tenant_id NULL) são privados à franquia no
+    // banco — leitura com elevação declarada; só chaves CONTROLADORIA_* saem daqui.
+    const globalRows = (await executarComoRede('controladoria:defaults-da-rede',
+      () => this.settingRepo.find({ where: { tenantId: IsNull() } }))).filter((r) => r.key.startsWith('CONTROLADORIA_'));
     const merged: Record<string, string> = Object.fromEntries(globalRows.map((r) => [r.key, r.value]));
     if (scoped) {
       const tenantRows = await this.settingRepo.find({ where: { tenantId: scoped } });

@@ -1,11 +1,18 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, IsNull, Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { ControladoriaLancamento } from './entities/controladoria-lancamento.entity';
 import { Setting } from '../settings/entities/setting.entity';
 import { MASTER_ROLES } from '../roles/roles.enum';
 import { RequestingUser } from '../billing-plans/billing-plans.service';
 import { resolveTenantScope } from '../common/utils/tenant-scope.util';
+import { encryptedColumn } from '../common/crypto/encrypted-column.transformer';
+
+// Parâmetro de rede não secreto, legível também dentro de transação de franquia.
+async function aliquotaDeRede(db: { query: (sql: string, p?: unknown[]) => Promise<any> }): Promise<string | undefined> {
+  const [row] = await db.query('SELECT app_config_de_rede($1) AS v', ['CONTROLADORIA_ALIQUOTA_IMPOSTOS']);
+  return row?.v == null ? undefined : (encryptedColumn.from(row.v) as string);
+}
 
 export type RegimeContabil = 'competencia' | 'caixa';
 
@@ -76,8 +83,11 @@ export class ControladoriaAggregationService {
           const v = parse(own?.value);
           if (v !== null) return v;
         }
-        const global = await settingRepo.findOne({ where: { tenantId: IsNull(), key: 'CONTROLADORIA_ALIQUOTA_IMPOSTOS' } });
-        return parse(global?.value) ?? 0;
+        // RLS Fase C: a alíquota GLOBAL é linha de rede (privada à franquia) e
+        // esta leitura pode estar DENTRO da transação do fechamento — lida pela
+        // função SECURITY DEFINER restrita a CONTROLADORIA_* (migration
+        // 1700000184000) e decifrada pelo mesmo transformer da entidade.
+        return parse(await aliquotaDeRede(db)) ?? 0;
       },
     };
   }
@@ -116,7 +126,7 @@ export class ControladoriaAggregationService {
       const v = parse(own?.value);
       if (v !== null) return v;
     }
-    const global = await this.settingRepo.findOne({ where: { tenantId: IsNull(), key: 'CONTROLADORIA_ALIQUOTA_IMPOSTOS' } });
+    const global = { value: await aliquotaDeRede(this.db) };
     return parse(global?.value) ?? 0;
   }
 
