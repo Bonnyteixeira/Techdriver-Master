@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { executarComoRede } from '../common/rls/rls-context';
 import { createHash, randomBytes } from 'crypto';
 import { AccountingInvite, AccountingInviteStatus } from './entities/accounting-invite.entity';
 import { AccountingRequest, AccountingRequestPriority, AccountingRequestStatus } from './entities/accounting-request.entity';
@@ -150,8 +151,16 @@ export class AccountingB2BService {
       .where('status = :p AND expira_em < now()', { p: AccountingInviteStatus.PENDENTE }).execute();
   }
 
-  // preview do convite (o CONTADOR autenticado confere antes de aceitar)
-  async convitePorToken(token: string) {
+  // RLS Fase C — elevação DECLARADA: o convite é autorizado pelo TOKEN (hash
+  // no banco), para uma franquia que o CONTADOR ainda não tem nos grants — é
+  // exatamente o aceite que cria o grant. Preview e aceite leem/gravam o
+  // convite, a firma, a relação e o grant em contexto de rede; a autorização
+  // continua sendo token válido + PENDENTE + não expirado + login do CONTADOR.
+  convitePorToken(token: string) {
+    return executarComoRede('contabilidade:convite-por-token', () => this.previewConvite(token));
+  }
+
+  private async previewConvite(token: string) {
     if (!token || token.length < 20) throw new BadRequestException('Token inválido.');
     await this.expirarVencidos();
     const invite = await this.inviteRepo.findOne({ where: { tokenHash: sha256(token) } });
@@ -169,7 +178,14 @@ export class AccountingB2BService {
 
   // aceite — transacional. Cria/reusa firma por CNPJ, cria relação ATIVO, cria
   // accounting_user + grant para ESTE login. Um convite só é aceito 1x.
-  async aceitarConvite(
+  aceitarConvite(
+    user: RequestingUser, token: string,
+    dados?: { razaoSocial?: string; nomeFantasia?: string; nome?: string },
+  ) {
+    return executarComoRede('contabilidade:convite-por-token', () => this.aceitar(user, token, dados));
+  }
+
+  private async aceitar(
     user: RequestingUser, token: string,
     dados?: { razaoSocial?: string; nomeFantasia?: string; nome?: string },
   ) {
