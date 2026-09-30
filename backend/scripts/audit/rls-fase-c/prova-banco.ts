@@ -266,9 +266,11 @@ async function main() {
     instalarRlsNoQueryRunner();
     const ds = new DataSource({ type: 'postgres', ...conn, username: conn.user, entities: [], synchronize: false });
     await ds.initialize();
-    const t0 = tabelas[0].tabela;
+    // Tabela do lote com linhas de franquia (a 1ª pode ser só catálogo de rede).
+    const alvo = tabelas.find((x) => x.nulo !== 'catalogo') ?? tabelas[0];
+    const t0 = alvo.tabela;
     const [{ t: A }] = await ds.query(`SELECT tenant_id::text AS t FROM ${t0} WHERE tenant_id IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC LIMIT 1`).then((r: any[]) => r.length ? r : [{ t: ativos[0] }]);
-    const esperado = Number((await ds.query(`SELECT count(*) AS n FROM ${t0} WHERE tenant_id::text = $1`, [A]))[0].n);
+    const esperado = Number((await ds.query(`SELECT count(*) AS n FROM ${t0} WHERE tenant_id::text = $1${alvo.nulo === 'catalogo' ? ' OR tenant_id IS NULL' : ''}`, [A]))[0].n);
     const r = await rlsStore.run({ tipo: 'tenant', tenantId: A }, async () => ({
       avulsa: Number((await ds.query(`SELECT count(*) AS n FROM ${t0}`))[0].n),
       transacao: await ds.transaction(async (m) => Number((await m.query(`SELECT count(*) AS n FROM ${t0}`))[0].n)),
