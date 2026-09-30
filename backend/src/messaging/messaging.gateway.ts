@@ -9,7 +9,8 @@ import {
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { Logger } from '@nestjs/common';
+import { Logger, UseInterceptors } from '@nestjs/common';
+import { RlsInterceptor } from '../common/rls/rls.interceptor';
 import { MessagingService } from './messaging.service';
 import { getAllowedOrigins } from '../common/utils/cors-origins.util';
 import { MetricsService } from '../observability/metrics.service';
@@ -35,6 +36,9 @@ interface JwtPayload { sub: string; email: string; role: string; tenantId?: stri
   transports: ['websocket', 'polling'],
   maxHttpBufferSize: 16 * 1024 * 1024,
 })
+// RLS: interceptor global não alcança gateway WebSocket (ver EventsGateway) —
+// declarado aqui para os handlers de mensagem; o connect já declara o seu.
+@UseInterceptors(RlsInterceptor)
 export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
   private readonly logger = new Logger(MessagingGateway.name);

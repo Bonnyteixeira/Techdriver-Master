@@ -12,8 +12,9 @@ import {
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { Logger } from '@nestjs/common';
+import { Logger, UseInterceptors } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { RlsInterceptor } from '../common/rls/rls.interceptor';
 import { Repository } from 'typeorm';
 import { isUUID } from 'class-validator';
 import { getAllowedOrigins } from '../common/utils/cors-origins.util';
@@ -54,6 +55,11 @@ const PAINEL_ROLES: readonly string[] = [
   // generosa e reduz a superfície de abuso de tamanho de payload.
   maxHttpBufferSize: 64 * 1024,
 })
+// RLS: interceptor global (APP_INTERCEPTOR) NÃO alcança gateway WebSocket — o
+// WsContextCreator do Nest monta os interceptors sem a config da aplicação. Sem
+// esta linha todo handler daqui rodava sem contexto declarado (achado do E2E
+// da corrida, 2026-09-30: 34 queries no contador) e quebraria no corte do bypass.
+@UseInterceptors(RlsInterceptor)
 export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;

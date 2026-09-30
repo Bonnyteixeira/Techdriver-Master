@@ -1,0 +1,120 @@
+{
+  "falhou": "etapa falhou: contador de queries SEM contexto RLS não se moveu durante o fluxo (antes=2 depois=36 séries: {origem=\"sem-contexto:events/events.gateway\"}=36)",
+  "etapas": [
+    {
+      "nome": "gateway de rede existe (visto pelo papel do harness, fora do RLS)",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "nome": "passageiro tem cartão principal",
+      "ok": true,
+      "detalhe": "DESCONHECIDA •••• 8829"
+    },
+    {
+      "nome": "motorista e passageiro conectados no WebSocket /events",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "nome": "motorista online (POST /tracking/location)",
+      "ok": true,
+      "detalhe": "HTTP 201"
+    },
+    {
+      "nome": "passageiro solicita corrida com cartão (POST /corridas)",
+      "ok": true,
+      "detalhe": "HTTP 201 Corrida solicitada com sucesso"
+    },
+    {
+      "nome": "cobrança no cartão aprovada na confirmação",
+      "ok": true,
+      "detalhe": "pagamentoStatus=APROVADO"
+    },
+    {
+      "nome": "despacho convocou o motorista",
+      "ok": true,
+      "detalhe": "status=BUSCANDO_MOTORISTA convocados=1"
+    },
+    {
+      "nome": "linha em payments: CARTAO_CREDITO APROVADO",
+      "ok": true,
+      "detalhe": "R$ 16.75"
+    },
+    {
+      "nome": "motorista recebe a oferta (GET /corridas/oferta-pendente)",
+      "ok": true,
+      "detalhe": "HTTP 200"
+    },
+    {
+      "nome": "motorista aceita (PATCH /aceitar)",
+      "ok": true,
+      "detalhe": "HTTP 200 MOTORISTA_ACEITO"
+    },
+    {
+      "nome": "passageiro recebe ride.accepted pelo WebSocket",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "nome": "MOTORISTA_A_CAMINHO",
+      "ok": true,
+      "detalhe": "HTTP 200 Status atualizado"
+    },
+    {
+      "nome": "motorista dirige até o embarque (5 pings WS + REST)",
+      "ok": true,
+      "detalhe": "último HTTP 201"
+    },
+    {
+      "nome": "passageiro recebe driver.location em tempo real",
+      "ok": true,
+      "detalhe": "5 eventos"
+    },
+    {
+      "nome": "MOTORISTA_CHEGOU",
+      "ok": true,
+      "detalhe": "HTTP 200 Status atualizado"
+    },
+    {
+      "nome": "EM_ANDAMENTO (PATCH /iniciar)",
+      "ok": true,
+      "detalhe": "HTTP 200 EM_ANDAMENTO"
+    },
+    {
+      "nome": "motorista dirige até o destino (8 pings WS + REST)",
+      "ok": true,
+      "detalhe": "último HTTP 201"
+    },
+    {
+      "nome": "FINALIZADA (PATCH /finalizar)",
+      "ok": true,
+      "detalhe": "HTTP 200 valor=18.75"
+    },
+    {
+      "nome": "banco: corrida FINALIZADA + pagamento APROVADO",
+      "ok": true,
+      "detalhe": "valor_total=18.75 payments=CARTAO_CREDITO/APROVADO/18.75"
+    },
+    {
+      "nome": "liquidação gravada em wallet_transactions",
+      "ok": true,
+      "detalhe": "COMISSAO:18.75"
+    },
+    {
+      "nome": "passageiro recebe ride.completed pelo WebSocket",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "nome": "nenhuma exceção no WebSocket",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "nome": "contador de queries SEM contexto RLS não se moveu durante o fluxo",
+      "ok": false,
+      "detalhe": "antes=2 depois=36 séries: {origem=\"sem-contexto:events/events.gateway\"}=36"
+    }
+  ]
+}
