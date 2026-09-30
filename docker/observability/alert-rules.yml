@@ -109,3 +109,17 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Métricas de backup sem atualização há mais de 2h — cron do container de backup parado?"
+
+  # RLS Fase C (ADR-0001, pré-requisito do corte do bypass): toda query que chega
+  # ao banco sem contexto de tenant declarado. O corte
+  # (ALTER ROLE techdriver_app RESET app.bypass_rls) só é feito depois de esta
+  # série ficar em ZERO por um período observado em produção — cada disparo
+  # traz a origem (rota, fila, gateway ou arquivo) a declarar.
+  - name: techdriver-rls
+    rules:
+      - alert: RlsQuerySemContexto
+        expr: sum by (origem) (increase(techdriver_rls_queries_sem_contexto_total[1h])) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Query sem contexto RLS declarado (origem {{ $labels.origem }}) — bloqueia o corte do bypass"

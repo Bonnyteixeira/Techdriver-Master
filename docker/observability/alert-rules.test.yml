@@ -146,3 +146,19 @@ tests:
           - exp_labels: { severity: warning }
             exp_annotations:
               summary: "Menos de 15% de disco livre (volume de backups / host)"
+
+  # RLS Fase C — query sem contexto declarado dispara com a origem no rótulo;
+  # contador parado (tudo declarado) não dispara.
+  - interval: 1m
+    input_series:
+      - series: 'techdriver_rls_queries_sem_contexto_total{origem="sem-contexto:x/y.service"}'
+        values: '0+2x70'
+      - series: 'techdriver_rls_queries_sem_contexto_total{origem="http:GET /ok"}'
+        values: '5x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: RlsQuerySemContexto
+        exp_alerts:
+          - exp_labels: { severity: warning, origem: "sem-contexto:x/y.service" }
+            exp_annotations:
+              summary: "Query sem contexto RLS declarado (origem sem-contexto:x/y.service) — bloqueia o corte do bypass"
