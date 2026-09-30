@@ -25,7 +25,7 @@ import { aplicarPoliticas, PoliticaTabela } from '../rls/politicas-rls';
 //  Nada muda para quem não declara contexto: o papel `techdriver_app` continua
 //  com `app.bypass_rls = on` até o corte.
 // ─────────────────────────────────────────────────────────────────────────────
-const FASE_B: PoliticaTabela[] = [
+export const FASE_B: PoliticaTabela[] = [
   'controladoria_lancamentos', 'controladoria_periodos', 'controladoria_centros_custo',
   'wallet_transactions', 'wallets', 'payments', 'corridas', 'audit_logs',
   'withdrawal_requests', 'franchisee_royalties',
