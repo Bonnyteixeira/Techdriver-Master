@@ -43,6 +43,17 @@ function semQuery(url: unknown): string {
   }
 }
 
+// A diretiva vira RÓTULO de métrica numa rota pública: sem allowlist, qualquer
+// um criava séries novas à vontade (60 req/min × 20 relatórios por IP) — memória
+// sem teto no processo e no Prometheus. Só nomes de diretiva CSP reais passam.
+const DIRETIVAS_CSP = new Set([
+  'default-src', 'script-src', 'script-src-elem', 'script-src-attr', 'style-src', 'style-src-elem', 'style-src-attr',
+  'img-src', 'font-src', 'connect-src', 'media-src', 'object-src', 'frame-src', 'child-src', 'worker-src',
+  'manifest-src', 'prefetch-src', 'base-uri', 'form-action', 'frame-ancestors', 'navigate-to', 'sandbox',
+  'upgrade-insecure-requests', 'require-trusted-types-for', 'trusted-types', 'fenced-frame-src', 'report-to', 'report-uri',
+]);
+const diretivaConhecida = (v: string): string => (DIRETIVAS_CSP.has(v) ? v : 'outra');
+
 export function normalizarRelatoriosCsp(corpo: unknown): RelatorioCsp[] {
   const itens: Array<Record<string, unknown>> = [];
   if (Array.isArray(corpo)) {
@@ -53,7 +64,7 @@ export function normalizarRelatoriosCsp(corpo: unknown): RelatorioCsp[] {
     itens.push((corpo as any)['csp-report']);
   }
   return itens.map((b) => ({
-    diretiva: corta(b['effectiveDirective'] ?? b['effective-directive'] ?? b['violated-directive'] ?? 'desconhecida', 60).split(' ')[0],
+    diretiva: diretivaConhecida(corta(b['effectiveDirective'] ?? b['effective-directive'] ?? b['violated-directive'] ?? '', 60).split(' ')[0].toLowerCase()),
     bloqueado: semQuery(b['blockedURL'] ?? b['blocked-uri']),
     pagina: semQuery(b['documentURL'] ?? b['document-uri']),
     arquivo: semQuery(b['sourceFile'] ?? b['source-file']),

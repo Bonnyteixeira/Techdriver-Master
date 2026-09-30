@@ -46,4 +46,14 @@ describe('Relatórios de CSP', () => {
     c.receber({ 'csp-report': { 'effective-directive': 'connect-src', 'blocked-uri': 'https://x' } }, { headers: {} } as any);
     expect(metrics.incCspViolation).toHaveBeenCalledWith('connect-src', 'report');
   });
+
+  // Rota pública: a diretiva vira rótulo de métrica — valor arbitrário criaria
+  // séries sem teto (memória do processo e do Prometheus).
+  it('diretiva fora da allowlist CSP vira "outra" — cardinalidade limitada', () => {
+    const lixo = Array.from({ length: 20 }, (_, i) => ({ type: 'csp-violation', body: { effectiveDirective: `ataque-${i}-${'x'.repeat(40)}` } }));
+    const diretivas = new Set(normalizarRelatoriosCsp(lixo).map((r) => r.diretiva));
+    expect([...diretivas]).toEqual(['outra']);
+    const [r] = normalizarRelatoriosCsp({ 'csp-report': { 'effective-directive': 'SCRIPT-SRC' } });
+    expect(r.diretiva).toBe('script-src');
+  });
 });
