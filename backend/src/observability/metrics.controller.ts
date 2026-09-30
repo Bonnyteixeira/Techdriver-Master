@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Controller, Get, Header, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
@@ -10,6 +11,7 @@ import { MetricsAccessGuard } from './metrics-access.guard';
 @ApiExcludeController()
 @Controller('metrics')
 @UseGuards(MetricsAccessGuard)
+@ContextoRlsDaRota('rede', 'scrape do Prometheus (token próprio)')
 export class MetricsController {
   constructor(private readonly metricsService: MetricsService) {}
 

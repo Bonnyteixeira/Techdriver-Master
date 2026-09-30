@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -31,6 +32,8 @@ export class HeatmapSnapshotSchedulerService implements OnModuleInit {
     private readonly metrics: MetricsService,
   ) {}
 
+  // RLS Fase C: boot de job de rede — bypass declarado.
+  @ContextoDeRede('boot:heatmap-snapshot.scheduler')
   async onModuleInit(): Promise<void> {
     await this.queue.add(
       'run-daily',

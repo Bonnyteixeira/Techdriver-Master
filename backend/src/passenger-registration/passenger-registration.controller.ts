@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Body, Controller, NotFoundException, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
@@ -12,6 +13,7 @@ import { RegisterPassengerDto } from './dto/register-passenger.dto';
 // PassageirosController porque ele é guardado a nível de classe.
 @ApiTags('Autocadastro de Passageiro (app mobile)')
 @Controller()
+@ContextoRlsDaRota('rede', 'autocadastro: valida o tenantId informado (franquia ATIVA) antes de gravar')
 export class PassengerRegistrationController {
   constructor(private readonly svc: PassengerRegistrationService) {}
 

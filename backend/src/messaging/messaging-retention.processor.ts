@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
@@ -16,6 +17,8 @@ export class MessagingRetentionProcessor extends WorkerHost {
     super();
   }
 
+  // RLS Fase C: job de rede — varre/consolida várias franquias (bypass declarado).
+  @ContextoDeRede(`job:${MESSAGING_RETENTION_QUEUE}`)
   async process(job: Job): Promise<void> {
     if (job.name !== 'run-daily') return;
     this.logger.log(`Processando job de retenção de anexos da Central de Comunicação (jobId=${job.id})`);

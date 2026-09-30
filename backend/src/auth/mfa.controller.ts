@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Controller, Post, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -9,6 +10,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard)
 @Controller('auth/mfa')
+@ContextoRlsDaRota('rede', 'pré-login: desafio MFA localiza a conta pelo token temporário')
 export class MfaController {
   constructor(private readonly mfaService: MfaService) {}
 

@@ -1,3 +1,5 @@
+import { executarComContexto } from '../common/rls/rls-context';
+import { contextoDoUsuario } from '../common/rls/rls.interceptor';
 import { accessDoHandshake } from '../auth/session-cookies';
 import {
   WebSocketGateway, WebSocketServer, SubscribeMessage,
@@ -68,7 +70,10 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     // Auto-join all conversation rooms — nunca deve derrubar a conexão (ou o servidor) se falhar
     try {
-      const convs = await this.messagingService.getMyConversations(payload.sub);
+      // RLS Fase C: fora do pipeline de interceptors — declara o contexto do papel.
+      const ctx = contextoDoUsuario({ role: payload.role, tenantId: payload.tenantId, sub: payload.sub }, 'ws:chat.connect')
+        ?? { tipo: 'indefinido' as const, origem: 'ws:chat.connect' };
+      const convs = await executarComContexto(ctx, () => this.messagingService.getMyConversations(payload.sub));
       for (const c of convs) await client.join(`conv:${c.id}`);
     } catch (err) {
       this.logger.error(`[chat connect] falha ao carregar conversas de user=${payload.sub}: ${err.message}`);

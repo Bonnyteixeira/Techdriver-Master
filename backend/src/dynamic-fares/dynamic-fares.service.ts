@@ -1,3 +1,4 @@
+import { executarComoRede } from '../common/rls/rls-context';
 import { Injectable, NotFoundException, ForbiddenException, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Raw, Repository } from 'typeorm';
@@ -103,8 +104,9 @@ export class DynamicFaresService implements OnModuleInit, OnModuleDestroy {
     // réplica reporta o próprio gauge, que é o comportamento correto para o
     // Prometheus (cada réplica é um alvo de scrape). Sem efeito colateral a
     // deduplicar, ao contrário dos schedulers de dispatch/rollup.
-    void this.pushHealthMetrics();
-    this.healthTimer = setInterval(() => void this.pushHealthMetrics(), HEALTH_INTERVAL_MS);
+    void executarComoRede('worker:dynamic-fares-health', () => this.pushHealthMetrics());
+    // RLS Fase C: métrica de saúde da rede — bypass declarado.
+    this.healthTimer = setInterval(() => void executarComoRede('worker:dynamic-fares-health', () => this.pushHealthMetrics()), HEALTH_INTERVAL_MS);
     this.healthTimer.unref?.();
   }
 

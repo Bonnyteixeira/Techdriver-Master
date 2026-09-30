@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -43,6 +44,8 @@ export class RoyaltiesSchedulerService implements OnModuleInit {
     private readonly auditLogsService: AuditLogsService,
   ) {}
 
+  // RLS Fase C: boot de job de rede — bypass declarado.
+  @ContextoDeRede('boot:royalties-scheduler.service')
   async onModuleInit(): Promise<void> {
     // add() com o mesmo jobId + repeat.pattern é idempotente — reiniciar o
     // backend (ou subir N réplicas) não cria agendamentos duplicados.

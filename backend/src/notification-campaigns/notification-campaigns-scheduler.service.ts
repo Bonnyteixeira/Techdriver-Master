@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -22,6 +23,8 @@ export class NotificationCampaignsSchedulerService implements OnModuleInit {
     @InjectQueue(NOTIFICATION_CAMPAIGNS_QUEUE) private readonly queue: Queue,
   ) {}
 
+  // RLS Fase C: boot de job de rede — bypass declarado.
+  @ContextoDeRede('boot:notification-campaigns-scheduler.service')
   async onModuleInit(): Promise<void> {
     await this.queue.add(
       'check-due',

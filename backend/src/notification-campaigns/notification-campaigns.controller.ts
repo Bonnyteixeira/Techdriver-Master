@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Res, UseGuards, ParseUUIDPipe, NotFoundException } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
@@ -159,6 +160,7 @@ export class NotificationCampaignsController {
   // enumerável) e só a imagem em si é exposta, nada de dados da campanha. Ver
   // dispatch()/imagemUrlPublica() em notification-campaigns.service.ts.
   @Get(':id/imagem')
+  @ContextoRlsDaRota('rede', 'imagem da campanha buscada pelo FCM sem autenticação, pelo UUID')
   @Public()
   @Roles()
   async getImagem(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {

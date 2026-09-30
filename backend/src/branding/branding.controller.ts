@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Controller, Get, Patch, Param, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -11,6 +12,7 @@ import { Role } from '../roles/roles.enum';
 
 @ApiTags('Branding')
 @Controller('branding')
+@ContextoRlsDaRota('rede', 'branding público por slug (tabela de rede)')
 export class BrandingController {
   constructor(private readonly brandingService: BrandingService) {}
 

@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -34,6 +35,8 @@ export class JuridicoRetentionSchedulerService implements OnModuleInit {
     private readonly auditLogs: AuditLogsService,
   ) {}
 
+  // RLS Fase C: boot de job de rede — bypass declarado.
+  @ContextoDeRede('boot:juridico-retention.scheduler')
   async onModuleInit(): Promise<void> {
     await this.queue.add(
       'run-daily',

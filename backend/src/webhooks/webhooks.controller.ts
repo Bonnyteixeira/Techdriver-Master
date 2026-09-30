@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Controller, Post, Body, Headers, Param, Query, Req, UnauthorizedException, HttpCode, RawBodyRequest } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
@@ -7,6 +8,7 @@ import { Public } from '../auth/decorators/public.decorator';
 
 @ApiTags('webhooks')
 @Controller('webhooks')
+@ContextoRlsDaRota('rede', 'webhook do gateway localiza o pagamento pelo id externo, em qualquer franquia')
 export class WebhooksController {
   constructor(
     private readonly webhooksService: WebhooksService,

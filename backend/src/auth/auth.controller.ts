@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Controller, Post, Get, Patch, Body, Req, Res, Query, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { limparSessao, responderSessao } from './session-cookies';
@@ -18,6 +19,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 @ApiTags('Auth')
 @Controller('auth')
+@ContextoRlsDaRota('rede', 'pré-login: a conta é localizada pelo e-mail ou token antes de existir sessão')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 

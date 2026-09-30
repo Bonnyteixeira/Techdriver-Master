@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -44,6 +45,8 @@ export class MessagingRetentionSchedulerService implements OnModuleInit {
     private readonly storage: StorageService,
   ) {}
 
+  // RLS Fase C: boot de job de rede — bypass declarado.
+  @ContextoDeRede('boot:messaging-retention.scheduler')
   async onModuleInit(): Promise<void> {
     await this.queue.add(
       'run-daily',

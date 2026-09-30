@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -47,6 +48,8 @@ export class AnalyticsRollupSchedulerService implements OnModuleInit {
     return { live, controladoria: ctb, replica: { enabled: this.replica.enabled, lagSeconds: lag, lagForcingPrimary: this.replica.lagForcingPrimary }, cache: this.cache.status() };
   }
 
+  // RLS Fase C: boot de job de rede — bypass declarado.
+  @ContextoDeRede('boot:analytics-rollup-scheduler.service')
   async onModuleInit(): Promise<void> {
     await this.queue.add(
       'run-daily',

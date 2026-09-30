@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Controller, Get, HttpCode, HttpException, HttpStatus, Inject } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -11,6 +12,7 @@ import { sendAlert } from '../common/observability/alert-webhook';
 
 @ApiTags('Health')
 @Controller('health')
+@ContextoRlsDaRota('rede', 'liveness e readiness: SELECT 1')
 export class HealthController {
   // Pendência P1 (certificação nacional): estado em memória só pra detectar
   // TRANSIÇÃO de status (ok→error / error→ok) — sem isso, cada poll externo

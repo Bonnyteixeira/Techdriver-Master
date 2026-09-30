@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
@@ -14,6 +15,8 @@ export class AnalyticsRollupProcessor extends WorkerHost {
     super();
   }
 
+  // RLS Fase C: job de rede — varre/consolida várias franquias (bypass declarado).
+  @ContextoDeRede(`job:${ANALYTICS_ROLLUP_QUEUE}`)
   async process(job: Job): Promise<void> {
     if (job.name === 'run-daily') {
       this.logger.log(`Processando rollup diário de Analytics (jobId=${job.id})`);

@@ -1,3 +1,4 @@
+import { executarComoRede } from '../common/rls/rls-context';
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { CorridasService } from './corridas.service';
 
@@ -23,7 +24,8 @@ export class SettlementOutboxWorkerService implements OnModuleInit, OnModuleDest
   constructor(private readonly corridasService: CorridasService) {}
 
   onModuleInit(): void {
-    this.timer = setInterval(() => void this.processar(), TICK_MS);
+    // RLS Fase C: worker de rede (outbox de liquidação de todas as franquias) — bypass declarado.
+    this.timer = setInterval(() => void executarComoRede('worker:settlement-outbox', () => this.processar()), TICK_MS);
     this.timer.unref?.();
   }
 

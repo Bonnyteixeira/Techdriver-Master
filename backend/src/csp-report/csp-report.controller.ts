@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Body, Controller, HttpCode, HttpStatus, Logger, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
@@ -63,6 +64,7 @@ export function normalizarRelatoriosCsp(corpo: unknown): RelatorioCsp[] {
 
 @ApiExcludeController()
 @Controller('security/csp-report')
+@ContextoRlsDaRota('rede', 'relatório CSP anônimo do navegador')
 export class CspReportController {
   private readonly logger = new Logger('CSP');
 

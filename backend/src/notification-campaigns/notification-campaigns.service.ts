@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -60,6 +61,8 @@ export class NotificationCampaignsService implements OnModuleInit {
   // de um crash anterior (nenhum request em voo sobrevive a um restart), então
   // é seguro reprocessar — resolverAudiencia() é sempre recalculado na hora
   // (não reusa a lista antiga), então não há duplicação de audiência.
+  // RLS Fase C: boot de job de rede — bypass declarado.
+  @ContextoDeRede('boot:notification-campaigns.service')
   async onModuleInit(): Promise<void> {
     const travadas = await this.campaignRepo.find({ where: { status: NotificationCampaignStatus.EM_PROCESSAMENTO } });
     if (travadas.length === 0) return;

@@ -1,3 +1,4 @@
+import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
 import { Body, Controller, Get, NotFoundException, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
@@ -13,6 +14,7 @@ import { RegisterDriverDto } from './dto/register-driver.dto';
 // (antes virava `where: { tenantId: undefined }` no TypeORM → 500).
 @ApiTags('Autocadastro de Motorista (app mobile)')
 @Controller()
+@ContextoRlsDaRota('rede', 'autocadastro: valida o tenantId informado (franquia ATIVA) antes de gravar')
 export class DriverRegistrationController {
   constructor(private readonly svc: DriverRegistrationService) {}
 

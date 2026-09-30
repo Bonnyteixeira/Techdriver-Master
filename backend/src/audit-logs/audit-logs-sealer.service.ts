@@ -1,3 +1,4 @@
+import { executarComoRede } from '../common/rls/rls-context';
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -29,8 +30,9 @@ export class AuditLogsSealerService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    void this.selar();
-    this.timer = setInterval(() => void this.selar(), TICK_MS);
+    void executarComoRede('worker:audit-logs-sealer', () => this.selar());
+    // RLS Fase C: worker de rede (sela a trilha de todas as franquias) — bypass declarado.
+    this.timer = setInterval(() => void executarComoRede('worker:audit-logs-sealer', () => this.selar()), TICK_MS);
     this.timer.unref?.();
   }
 
@@ -41,7 +43,7 @@ export class AuditLogsSealerService implements OnModuleInit, OnModuleDestroy {
   /** Chamado logo após uma escrita de auditoria — sela a cauda sem esperar o tick. */
   kick(): void {
     this.pendingKick = true;
-    void this.selar();
+    void executarComoRede('worker:audit-logs-sealer', () => this.selar());
   }
 
   private async selar(): Promise<void> {

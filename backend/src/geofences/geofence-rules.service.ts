@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { ConflictException, Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -80,6 +81,8 @@ export class GeofenceRulesService implements OnModuleInit, OnModuleDestroy {
     private readonly metrics: MetricsService,
   ) {}
 
+  // RLS Fase C: boot de job de rede — bypass declarado.
+  @ContextoDeRede('boot:geofence-rules.service')
   onModuleInit(): void {
     if (cacheBusDesligado()) return;
     try {

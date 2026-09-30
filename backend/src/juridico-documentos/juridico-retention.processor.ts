@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
@@ -12,6 +13,8 @@ export class JuridicoRetentionProcessor extends WorkerHost {
     super();
   }
 
+  // RLS Fase C: job de rede — varre/consolida várias franquias (bypass declarado).
+  @ContextoDeRede(`job:${JURIDICO_RETENTION_QUEUE}`)
   async process(job: Job): Promise<void> {
     if (job.name !== 'run-daily') return;
     this.logger.log(`Processando job de retenção Jurídico & Contratos (jobId=${job.id})`);

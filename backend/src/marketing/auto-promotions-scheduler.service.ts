@@ -1,3 +1,4 @@
+import { ContextoDeRede } from '../common/rls/rls-context';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -16,6 +17,8 @@ export class AutoPromotionsSchedulerService implements OnModuleInit {
 
   constructor(@InjectQueue(MARKETING_AUTO_PROMOTIONS_QUEUE) private readonly queue: Queue) {}
 
+  // RLS Fase C: boot de job de rede — bypass declarado.
+  @ContextoDeRede('boot:auto-promotions-scheduler.service')
   async onModuleInit(): Promise<void> {
     await this.queue.add(
       'run-daily',
