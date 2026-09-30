@@ -9,3 +9,5 @@
 Dockerfile text eol=lf
 Dockerfile.* text eol=lf
 docker-entrypoint.sh text eol=lf
+# golive.conf é lido por `source` no bash — CRLF colaria CR em cada valor.
+scripts/golive/golive.conf* text eol=lf

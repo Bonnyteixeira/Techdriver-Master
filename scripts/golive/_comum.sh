@@ -13,7 +13,7 @@ morrer(){ printf '\033[1;31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
 carregar_conf() {
   [ -f "$CONF" ] || morrer "$CONF não existe — cp scripts/golive/golive.conf.example scripts/golive/golive.conf e preencha"
   # shellcheck disable=SC1090
-  source "$CONF"
+  source <(tr -d '\r' < "$CONF")   # tolera golive.conf salvo com CRLF (Bloco de Notas)
   local faltando=()
   for k in "$@"; do
     local val="${!k:-}"
