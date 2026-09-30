@@ -245,6 +245,17 @@ async function main() {
 
   if (lote === '0') await provasDeContexto(q, n, emContexto, ativos);
 
+  if (lote === '6') {
+    // Default de rede lido dentro da transação da franquia: só CONTROLADORIA_*.
+    await emContexto({ tipo: 'tenant', tenantId: ativos[0] }, async () => {
+      const aliq = (await q(`SELECT app_config_de_rede('CONTROLADORIA_ALIQUOTA_IMPOSTOS') AS v`))[0].v;
+      const fcm = (await q(`SELECT app_config_de_rede('FCM_PRIVATE_KEY') AS v`))[0].v;
+      const direto = await n(`SELECT count(*) AS n FROM settings WHERE tenant_id IS NULL`);
+      registrar('settings', 'franquia: tabela global invisível, mas a alíquota de rede do DRE chega pela função restrita — e ela NUNCA entrega FCM_PRIVATE_KEY',
+        direto === 0 && typeof aliq === 'string' && aliq.length > 0 && fcm === null, { globaisVisiveis: direto, aliquota: aliq ? 'presente (cifrada)' : null, fcm });
+    });
+  }
+
   const bypassDepois = (await q(`SELECT current_setting('app.bypass_rls', true) AS v`))[0].v;
   const tenantDepois = (await q(`SELECT current_setting('app.current_tenant', true) AS v`))[0].v;
   registrar('-', 'após o fim da transação a conexão volta ao padrão (SET LOCAL não gruda)', bypassDepois === 'on' && !tenantDepois, { bypassDepois, tenantDepois });

@@ -224,6 +224,7 @@ const EXPLICADAS = {
   '/siem/events': 'eventos SIEM append-only dos logins do próprio harness entre as capturas',
   '/siem/stats': 'mesmo motivo de /siem/events (total 3401 → 3405)',
   // Lote 2 (2026-09-30):
+  '/users/:id': 'conta emprestada pelo harness (CONTADOR/DRIVER/PASSENGER): a troca e a devolução do hash de senha mudam updatedAt entre as capturas',
   '/messaging/contacts': 'mesmo conjunto de 128 contatos; ordem por nome com empates (vários "Franqueado RJ") — desempate não determinístico',
 };
 
