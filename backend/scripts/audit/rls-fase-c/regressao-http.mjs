@@ -161,11 +161,13 @@ async function capturar() {
   const saida = soPapeis && fs.existsSync(arquivo)
     ? JSON.parse(fs.readFileSync(arquivo, 'utf8'))
     : { rotulo, tenantId, api: API, quando: new Date().toISOString(), rotas: rotas.length, porPapel: {}, ids: {} };
-  try {
-    for (const u of usuarios.filter((x) => !soPapeis || soPapeis.includes(x.role))) {
-      await sleep(13000); // login tem teto próprio por IP (5/min)
+  // Papéis EM PARALELO: o throttler global é por usuário autenticado, então
+  // cada papel mantém os próprios < 300 req/min; só os logins são escalonados
+  // (teto por IP de 5/min).
+  const capturarPapel = async (u, ordem) => {
+      await sleep(13000 * (ordem + 1));
       let token;
-      try { token = await loginBearer(u.email); } catch (e) { console.log(`  ${u.role}: login falhou — papel pulado (${e.message.slice(0, 160)})`); continue; }
+      try { token = await loginBearer(u.email); } catch (e) { console.log(`  ${u.role}: login falhou — papel pulado (${e.message.slice(0, 160)})`); return; }
       const res = {};
       const ids = {};
       for (const rota of listas) {
@@ -185,7 +187,9 @@ async function capturar() {
       }
       saida.porPapel[u.role] = res;
       console.log(`  ${u.role}: ${Object.keys(res).length} rotas capturadas (${rotulo})`);
-    }
+  };
+  try {
+    await Promise.all(usuarios.filter((x) => !soPapeis || soPapeis.includes(x.role)).map((u, i) => capturarPapel(u, i)));
   } finally {
     for (const e of emprestados) await db.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [e.id, e.hash]);
     await db.end();
@@ -219,6 +223,8 @@ const EXPLICADAS = {
   '/audit-logs/verify-chain': 'mesmo motivo de /audit-logs (linhas verificadas 45546 → 45548)',
   '/siem/events': 'eventos SIEM append-only dos logins do próprio harness entre as capturas',
   '/siem/stats': 'mesmo motivo de /siem/events (total 3401 → 3405)',
+  // Lote 2 (2026-09-30):
+  '/messaging/contacts': 'mesmo conjunto de 128 contatos; ordem por nome com empates (vários "Franqueado RJ") — desempate não determinístico',
 };
 
 function comparar() {

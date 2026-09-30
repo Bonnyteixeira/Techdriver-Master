@@ -77,7 +77,7 @@ async function main() {
     const tipoTenant = (await q(`SELECT data_type, is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name='tenant_id'`, [t.tabela]))[0];
     const pol = await q(`SELECT policyname, permissive, cmd FROM pg_policies WHERE tablename = $1`, [t.tabela]);
     const [{ rls, force }] = await q(`SELECT relrowsecurity AS rls, relforcerowsecurity AS force FROM pg_class WHERE relname = $1`, [t.tabela]);
-    const esperadas = ['rls_tenant_isolation', ...(t.nulo === 'catalogo' ? ['rls_catalogo_leitura'] : []), ...(t.posse || t.posseUsuario ? ['rls_posse'] : []), ...(t.proprioUsuario ? ['rls_proprio_usuario'] : [])].sort();
+    const esperadas = ['rls_tenant_isolation', ...(t.nulo === 'catalogo' ? ['rls_catalogo_leitura'] : []), ...(t.posse || t.posseUsuario || t.posseDeUsuario ? ['rls_posse'] : []), ...(t.proprioUsuario ? ['rls_proprio_usuario'] : []), ...(t.proprioUsuarioAtualiza ? ['rls_proprio_usuario_escrita'] : []), ...(t.participacao ? ['rls_participacao_escrita', 'rls_participacao_leitura'] : []), ...(t.vinculoLeitura ? ['rls_vinculo_leitura'] : [])].sort();
     registrar(t.tabela, 'RLS + FORCE ligados e as policies esperadas instaladas',
       rls && force && JSON.stringify(pol.map((p: any) => p.policyname).sort()) === JSON.stringify(esperadas), pol.map((p: any) => `${p.policyname}/${p.cmd}`));
 
@@ -120,6 +120,101 @@ async function main() {
         registrar(t.tabela, 'mover uma linha da franquia A para a B é recusado (WITH CHECK)', RLS.test(mover), mover.slice(0, 90));
       }
     });
+
+    if (t.posseUsuario) {
+      // Dois passageiros com conta na mesma franquia + o motorista dela.
+      const [p1, p2] = await q(`SELECT u.id::text AS id, u.tenant_id::text AS tenant FROM users u WHERE u.role = 'PASSENGER' AND u.tenant_id = (
+        SELECT tenant_id FROM users WHERE role = 'PASSENGER' AND tenant_id IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC LIMIT 1) ORDER BY u.id LIMIT 2`);
+      const motoristasDaFranquia = await n(`SELECT count(*) AS n FROM users WHERE role = 'DRIVER' AND tenant_id::text = $1`, [p1.tenant]);
+      const passageirosDaFranquia = await n(`SELECT count(*) AS n FROM users WHERE role = 'PASSENGER' AND tenant_id::text = $1`, [p1.tenant]);
+      await emContexto({ tipo: 'posse', tenantId: p1.tenant, userId: p1.id, papel: 'PASSENGER' }, async () => {
+        const passageiros = await n(`SELECT count(*) AS n FROM users WHERE role = 'PASSENGER'`);
+        const outro = p2 ? await n(`SELECT count(*) AS n FROM users WHERE id::text = $1`, [p2.id]) : 0;
+        const motoristas = await n(`SELECT count(*) AS n FROM users WHERE role = 'DRIVER'`);
+        registrar(t.tabela, `posse de conta: PASSENGER vê só a própria conta de passageiro (ANTES ${passageirosDaFranquia}, DEPOIS ${passageiros}) e segue vendo os ${motoristasDaFranquia} motorista(s) da franquia`,
+          passageiros === 1 && outro === 0 && motoristas === motoristasDaFranquia, { passageiros, outro, motoristas, motoristasDaFranquia });
+      });
+    }
+
+    if (t.posseDeUsuario) {
+      const c = t.posseDeUsuario;
+      // Usuário DRIVER/PASSENGER dono de linhas + outro do mesmo tenant e papel.
+      const dono = (await q(`SELECT x.${c}::text AS u, x.tenant_id::text AS t, us.role::text AS papel, count(*)::int AS n FROM ${t.tabela} x JOIN users us ON us.id = x.${c}
+        WHERE us.role IN ('DRIVER','PASSENGER') GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 1`))[0];
+      if (!dono) {
+        registrar(t.tabela, 'posse por usuário: nenhuma linha de DRIVER/PASSENGER — prova só estrutural', true);
+      } else {
+        const daFranquia = await n(`SELECT count(*) AS n FROM ${t.tabela} WHERE tenant_id::text = $1`, [dono.t]);
+        const outro = (await q(`SELECT id::text AS u FROM users WHERE role::text = $1 AND tenant_id::text = $2 AND id::text <> $3 LIMIT 1`, [dono.papel, dono.t, dono.u]))[0];
+        await emContexto({ tipo: 'posse', tenantId: dono.t, userId: dono.u, papel: dono.papel }, async () => {
+          const visto = await n(`SELECT count(*) AS n FROM ${t.tabela}`);
+          registrar(t.tabela, `posse por usuário: o próprio ${dono.papel} lê só as suas linhas (${visto} de ${daFranquia} da franquia)`, visto === dono.n, { visto, doDono: dono.n, daFranquia });
+        });
+        if (outro) {
+          await emContexto({ tipo: 'posse', tenantId: dono.t, userId: outro.u, papel: dono.papel }, async () => {
+            const visto = await n(`SELECT count(*) AS n FROM ${t.tabela} WHERE ${c}::text = $1`, [dono.u]);
+            const upd = await db.query(`UPDATE ${t.tabela} SET tenant_id = tenant_id WHERE ${c}::text = $1`, [dono.u]);
+            const ins = await erroDe(`INSERT INTO ${t.tabela} SELECT (jsonb_populate_record(NULL::${t.tabela}, jsonb_build_object('tenant_id', $1::text, '${c}', $2::text))).*`, [dono.t, dono.u]);
+            registrar(t.tabela, `posse por usuário: outro ${dono.papel} não lê (ANTES ${dono.n}, DEPOIS ${visto}) nem altera as linhas do dono; gravar para ele segue no tenant (fluxo da corrida)`,
+              visto === 0 && upd.rowCount === 0 && !RLS.test(ins), { antes: dono.n, depois: visto, update: upd.rowCount, insert: ins.slice(0, 60) || 'aceito' });
+          });
+        }
+      }
+    }
+
+    if (t.participacao) {
+      const { tabelaMembros: m, colunaReferencia: r, colunaUsuario: u } = t.participacao;
+      // Conversa de REDE (tenant NULL) criada só para a prova, com um membro de franquia.
+      const membro = (await q(`SELECT id::text AS u, tenant_id::text AS t FROM users WHERE role = 'TENANT_ADMIN' AND tenant_id IS NOT NULL LIMIT 1`))[0];
+      const naoMembro = (await q(`SELECT id::text AS u FROM users WHERE role = 'TENANT_ADMIN' AND tenant_id::text = $1 AND id::text <> $2 LIMIT 1`, [membro.t, membro.u]))[0];
+      await q('BEGIN');
+      const [{ id: conv }] = await q(`INSERT INTO ${t.tabela} (type, name, tenant_id, created_by) VALUES ('GROUP', 'RLS prova participação', NULL, $1) RETURNING id`, [membro.u]);
+      await q(`INSERT INTO ${m} (${r}, ${u}) VALUES ($1, $2)`, [conv, membro.u]);
+      await q(sqlDoContexto({ tipo: 'tenant', tenantId: membro.t, userId: membro.u })!);
+      const vistoMembro = await n(`SELECT count(*) AS n FROM ${t.tabela} WHERE id = $1`, [conv]);
+      const updMembro = await db.query(`UPDATE ${t.tabela} SET updated_at = now() WHERE id = $1`, [conv]);
+      const delMembro = await db.query(`DELETE FROM ${t.tabela} WHERE id = $1`, [conv]);
+      let vistoOutro = -1;
+      if (naoMembro) {
+        await q(sqlDoContexto({ tipo: 'tenant', tenantId: membro.t, userId: naoMembro.u })!);
+        vistoOutro = await n(`SELECT count(*) AS n FROM ${t.tabela} WHERE id = $1`, [conv]);
+      }
+      await q('ROLLBACK');
+      registrar(t.tabela, 'participação: conversa de REDE (tenant NULL) visível e atualizável pelo MEMBRO da franquia, não apagável; invisível a um não-membro do mesmo tenant',
+        vistoMembro === 1 && updMembro.rowCount === 1 && delMembro.rowCount === 0 && vistoOutro === 0, { vistoMembro, update: updMembro.rowCount, delete: delMembro.rowCount, vistoNaoMembro: vistoOutro });
+    }
+
+    if (t.vinculoLeitura && t.tabela === 'accounting_firms') {
+      const rel = (await q(`SELECT r.accounting_firm_id::text AS f, r.tenant_id::text AS t FROM accounting_firm_tenants r LIMIT 1`))[0];
+      const contador = (await q(`SELECT au.user_id::text AS u, au.escritorio_id::text AS f FROM accounting_users au WHERE au.user_id IS NOT NULL LIMIT 1`))[0];
+      if (rel) {
+        const [{ t: dono }] = await q(`SELECT tenant_id::text AS t FROM accounting_firms WHERE id::text = $1`, [rel.f]);
+        const estranho = ativos.find((x) => x !== rel.t && x !== dono)!;
+        const pela = await emContexto({ tipo: 'tenant', tenantId: rel.t }, () => n(`SELECT count(*) AS n FROM accounting_firms WHERE id::text = $1`, [rel.f]));
+        const porOutra = await emContexto({ tipo: 'tenant', tenantId: estranho }, () => n(`SELECT count(*) AS n FROM accounting_firms WHERE id::text = $1`, [rel.f]));
+        const upd = await emContexto({ tipo: 'tenant', tenantId: rel.t }, () => db.query(`UPDATE accounting_firms SET razao_social = razao_social WHERE id::text = $1`, [rel.f]).then((r: any) => r.rowCount));
+        registrar(t.tabela, 'vínculo: a franquia ATENDIDA lê o escritório (só leitura — UPDATE afeta 0 se não for dela); outra franquia não',
+          pela === 1 && porOutra === 0 && (dono === rel.t || upd === 0), { franquiaAtendida: pela, outraFranquia: porOutra, updatePelaAtendida: upd, escritorioDaPropriaFranquia: dono === rel.t });
+      }
+      if (contador) {
+        const visto = await emContexto({ tipo: 'contador', userId: contador.u, papel: 'CONTADOR' }, () => n(`SELECT count(*) AS n FROM accounting_firms WHERE id::text = $1`, [contador.f]));
+        registrar(t.tabela, 'vínculo: o CONTADOR lê o próprio escritório', visto === 1, { visto });
+      }
+    }
+
+    if (t.proprioUsuario) {
+      const dono = (await q(`SELECT ${t.proprioUsuario}::text AS u, count(*) OVER () AS total FROM ${t.tabela} WHERE tenant_id IS NULL AND ${t.proprioUsuario} IS NOT NULL LIMIT 1`))[0];
+      if (dono) {
+        await emContexto({ tipo: 'contador', userId: dono.u, papel: 'CONTADOR' }, async () => {
+          const proprio = await n(`SELECT count(*) AS n FROM ${t.tabela} WHERE ${t.proprioUsuario}::text = $1`, [dono.u]);
+          const outros = await n(`SELECT count(*) AS n FROM ${t.tabela} WHERE tenant_id IS NULL AND ${t.proprioUsuario}::text IS DISTINCT FROM $1`, [dono.u]);
+          const upd = await db.query(`UPDATE ${t.tabela} SET tenant_id = tenant_id WHERE ${t.proprioUsuario}::text = $1`, [dono.u]);
+          registrar(t.tabela, `linha de rede do PRÓPRIO usuário: legível por ele, as dos outros não; UPDATE da própria ${t.proprioUsuarioAtualiza ? 'permitido' : 'afeta 0'}`, proprio >= 1 && outros === 0 && upd.rowCount === (t.proprioUsuarioAtualiza ? proprio : 0), { proprio, outros, update: upd.rowCount });
+        });
+      } else {
+        registrar(t.tabela, 'linha própria: nenhuma linha de rede com usuário — prova só estrutural', true);
+      }
+    }
 
     if (t.posse) {
       const col = t.posse.coluna;
