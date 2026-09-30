@@ -27,12 +27,11 @@ export class SettingsController {
   @Get()
   @ApiOperation({ summary: 'Listar configurações do tenant' })
   async findAll(@CurrentUser('tenantId') tenantId: string, @CurrentUser('role') role?: string) {
-    const data = await this.settingsService.findAll(tenantId);
-    // Achado real de segurança: sem isto, um TENANT_ADMIN (papel de franquia)
-    // lia em texto puro as credenciais de IA cadastradas pela Matriz como
-    // default de plataforma (PLATFORM_AI_INTEGRATIONS herda pro tenant que
-    // nunca configurou a própria) — ver comentário em SettingsService.sanitizeForRole.
-    return { success: true, data: this.settingsService.sanitizeForRole(data, role) };
+    // Achados reais de segurança: sem isto, um TENANT_ADMIN (papel de franquia)
+    // lia em texto puro as credenciais de IA da Matriz (sanitizeForRole) e a
+    // chave privada Firebase da plataforma (FCM_PRIVATE_KEY, só filtrada a
+    // partir de 2026-09-30) — ver SettingsService.findAllParaResposta.
+    return { success: true, data: await this.settingsService.findAllParaResposta(tenantId, role) };
   }
 
   @Put()
@@ -43,8 +42,9 @@ export class SettingsController {
     @CurrentUser('sub') userId?: string,
     @CurrentUser('role') role?: string,
   ) {
-    const data = await this.settingsService.upsertMany(tenantId, updates, userId, role);
-    return { success: true, data };
+    await this.settingsService.upsertMany(tenantId, updates, userId, role);
+    // A resposta passa pelo MESMO filtro do GET — antes devolvia a mescla crua.
+    return { success: true, data: await this.settingsService.findAllParaResposta(tenantId, role) };
   }
 
   // E-mail Corporativo (Plataforma & Integrações) — chamada real ao Resend com o

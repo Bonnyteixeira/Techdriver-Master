@@ -54,6 +54,35 @@ describe('SettingsService', () => {
     mockMgrRepo.create.mockImplementation((v: any) => v);
   });
 
+  // Achado real (auditoria RLS Fase C, 2026-09-30): GET/PUT /settings entregavam
+  // a franquia a chave privada Firebase da Matriz (FCM_PRIVATE_KEY) — a mescla
+  // global+tenant ia crua na resposta HTTP.
+  describe('findAllParaResposta', () => {
+    const globais = [
+      { key: 'GOOGLE_MAPS_API_KEY', value: 'AIza-global', tenantId: null },
+      { key: 'FCM_PRIVATE_KEY', value: '-----BEGIN PRIVATE KEY-----', tenantId: null },
+      { key: 'FCM_CLIENT_EMAIL', value: 'firebase-adminsdk@x', tenantId: null },
+      { key: 'GATEWAY_LAST_WEBHOOK_ASAAS', value: '2026-08-22', tenantId: null },
+      { key: 'CONTROLADORIA_MOEDA', value: 'BRL', tenantId: null },
+    ];
+    beforeEach(() => {
+      mockRepo.find.mockImplementation(({ where }: any) =>
+        Promise.resolve(where.tenantId === 'tenant-A' ? [{ key: 'FCM_PROJECT_ID', value: 'proj-da-franquia', tenantId: 'tenant-A' }]
+          : where.tenantId && typeof where.tenantId === 'object' ? globais : []));
+    });
+
+    it('franquia recebe as próprias chaves + só as globais herdáveis — nunca FCM_* nem marcadores internos da Matriz', async () => {
+      const r = await service.findAllParaResposta('tenant-A', 'TENANT_ADMIN');
+      expect(r).toEqual({ GOOGLE_MAPS_API_KEY: 'AIza-global', CONTROLADORIA_MOEDA: 'BRL', FCM_PROJECT_ID: 'proj-da-franquia' });
+      expect(JSON.stringify(r)).not.toContain('PRIVATE KEY');
+    });
+
+    it('Matriz (MASTER_ADMIN) continua vendo o conjunto global completo', async () => {
+      const r = await service.findAllParaResposta(null, 'MASTER_ADMIN');
+      expect(r.FCM_PRIVATE_KEY).toBe('-----BEGIN PRIVATE KEY-----');
+    });
+  });
+
   describe('findAll', () => {
     it('retorna mapa key→value apenas do tenant solicitante quando não há configuração global (RN-QA-006)', async () => {
       mockRepo.find.mockImplementation(({ where }: any) =>

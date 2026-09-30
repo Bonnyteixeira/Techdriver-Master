@@ -6,6 +6,7 @@ import { Setting } from './entities/setting.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { Role } from '../roles/roles.enum';
+import { executarComoRede } from '../common/rls/rls-context';
 
 // RN-SEC: só MASTER_ADMIN/SUPER_ADMIN podem gravar configuração global da plataforma
 // (tenant_id NULL) — os demais papéis "sem tenant" (FINANCIAL_ADMIN/SUPPORT_ADMIN/
@@ -15,6 +16,18 @@ import { Role } from '../roles/roles.enum';
 const PAPEIS_CONFIG_GLOBAL: readonly string[] = [Role.MASTER_ADMIN, Role.SUPER_ADMIN];
 
 const KEY_IA = 'PLATFORM_AI_INTEGRATIONS';
+
+// Achado real (auditoria RLS Fase C, 2026-09-30): GET/PUT /settings devolviam a
+// franquia a mescla COMPLETA global + tenant — inclusive FCM_PRIVATE_KEY /
+// FCM_CLIENT_EMAIL (conta de serviço Firebase da Matriz: enviar push como a
+// plataforma) e marcadores internos de gateway. A mescla completa continua
+// valendo para os consumidores INTERNOS (findAll); na RESPOSTA HTTP de papel
+// que não é da Matriz só vão as chaves da própria franquia + as globais desta
+// lista, que são de fato default de rede para o cliente.
+const GLOBAL_HERDADA_NA_RESPOSTA = (key: string): boolean =>
+  key === 'GOOGLE_MAPS_API_KEY' // mapas no painel/app (CLAUDE.md documenta a exceção)
+  || key === KEY_IA // lista de IA da plataforma — sempre mascarada por sanitizeForRole
+  || key.startsWith('CONTROLADORIA_'); // parâmetros não secretos (moeda, regime, alíquota)
 
 export interface IntegracaoIA {
   id: string;
@@ -42,7 +55,10 @@ export class SettingsService {
   // global por uma própria via o wizard de cadastro). tenantId ausente/null retorna só o
   // conjunto global — é exatamente o caso de quem está logado como MASTER/SUPER admin.
   async findAll(tenantId?: string | null): Promise<Record<string, string>> {
-    const globalRows = await this.settingsRepository.find({ where: { tenantId: IsNull() } });
+    // RLS Fase C: a configuração global (tenant_id NULL, com segredos) é
+    // privada no banco; a mescla de defaults de rede lê com elevação declarada.
+    const globalRows = await executarComoRede('settings:defaults-da-rede',
+      () => this.settingsRepository.find({ where: { tenantId: IsNull() } }));
     const merged: Record<string, string> = Object.fromEntries(globalRows.map((r) => [r.key, r.value]));
 
     if (tenantId) {
@@ -70,6 +86,15 @@ export class SettingsService {
   // PAPEIS_CONFIG_GLOBAL) veem a apiKey em claro; qualquer outro papel recebe
   // os últimos 4 caracteres + máscara — o bastante pra reconhecer QUAL chave
   // está ativa sem poder reutilizá-la.
+  /** O que a RESPOSTA HTTP pode conter para este papel (ver GLOBAL_HERDADA_NA_RESPOSTA). */
+  async findAllParaResposta(tenantId: string | null | undefined, role?: string): Promise<Record<string, string>> {
+    const merged = await this.findAll(tenantId);
+    if (PAPEIS_CONFIG_GLOBAL.includes(role ?? '')) return merged;
+    const proprias = tenantId ? await this.findOwn(tenantId) : {};
+    const visiveis = Object.fromEntries(Object.entries(merged).filter(([k]) => k in proprias || GLOBAL_HERDADA_NA_RESPOSTA(k)));
+    return this.sanitizeForRole(visiveis, role);
+  }
+
   sanitizeForRole(data: Record<string, string>, role?: string): Record<string, string> {
     if (PAPEIS_CONFIG_GLOBAL.includes(role ?? '')) return data;
     const raw = data[KEY_IA];

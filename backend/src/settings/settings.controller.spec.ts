@@ -7,8 +7,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 const allowGuard = { canActivate: () => true };
 
 const mockSettingsService = {
-  findAll: jest.fn(),
-  sanitizeForRole: jest.fn((data: Record<string, string>) => data),
+  findAllParaResposta: jest.fn(),
   upsertMany: jest.fn(),
   createIaIntegration: jest.fn(),
   testarIaIntegration: jest.fn(),
@@ -38,39 +37,25 @@ describe('SettingsController', () => {
   });
 
   describe('findAll', () => {
-    it('retorna as configurações do tenant do usuário atual, passadas pelo filtro de segredos por papel', async () => {
-      mockSettingsService.findAll.mockResolvedValue({ GOOGLE_MAPS_API_KEY: 'abc' });
-      mockSettingsService.sanitizeForRole.mockReturnValue({ GOOGLE_MAPS_API_KEY: 'abc' });
+    it('devolve só o que a resposta pode conter para o papel (findAllParaResposta)', async () => {
+      mockSettingsService.findAllParaResposta.mockResolvedValue({ GOOGLE_MAPS_API_KEY: 'abc' });
 
       const result = await controller.findAll('t1', 'TENANT_ADMIN');
 
-      expect(mockSettingsService.findAll).toHaveBeenCalledWith('t1');
-      expect(mockSettingsService.sanitizeForRole).toHaveBeenCalledWith({ GOOGLE_MAPS_API_KEY: 'abc' }, 'TENANT_ADMIN');
+      expect(mockSettingsService.findAllParaResposta).toHaveBeenCalledWith('t1', 'TENANT_ADMIN');
       expect(result).toEqual({ success: true, data: { GOOGLE_MAPS_API_KEY: 'abc' } });
-    });
-
-    // Achado real (Auditoria Identity/Access/Governance): GET /settings
-    // mesclava as credenciais globais de IA (Matriz) em qualquer resposta,
-    // inclusive pra TENANT_ADMIN — este teste prova que o controller sempre
-    // repassa pelo sanitizeForRole antes de devolver ao cliente, não só nos
-    // casos "felizes" onde o mock devolve o dado como veio.
-    it('nunca devolve o retorno cru de findAll sem passar por sanitizeForRole', async () => {
-      mockSettingsService.findAll.mockResolvedValue({ PLATFORM_AI_INTEGRATIONS: '[{"apiKey":"sk-secreta-de-verdade"}]' });
-      mockSettingsService.sanitizeForRole.mockReturnValue({ PLATFORM_AI_INTEGRATIONS: '[{"apiKey":"••••••••erdade"}]' });
-
-      const result = await controller.findAll('t1', 'TENANT_ADMIN');
-
-      expect(result.data.PLATFORM_AI_INTEGRATIONS).not.toContain('sk-secreta-de-verdade');
     });
   });
 
   describe('update', () => {
-    it('repassa tenantId, updates, userId e role ao service', async () => {
-      mockSettingsService.upsertMany.mockResolvedValue({ GOOGLE_MAPS_API_KEY: 'nova-chave' });
+    it('repassa tenantId, updates, userId e role ao service e responde pelo MESMO filtro do GET', async () => {
+      mockSettingsService.upsertMany.mockResolvedValue({ GOOGLE_MAPS_API_KEY: 'nova-chave', FCM_PRIVATE_KEY: '-----BEGIN' });
+      mockSettingsService.findAllParaResposta.mockResolvedValue({ GOOGLE_MAPS_API_KEY: 'nova-chave' });
 
       const result = await controller.update('t1', { GOOGLE_MAPS_API_KEY: 'nova-chave' }, 'u1', 'TENANT_ADMIN');
 
       expect(mockSettingsService.upsertMany).toHaveBeenCalledWith('t1', { GOOGLE_MAPS_API_KEY: 'nova-chave' }, 'u1', 'TENANT_ADMIN');
+      expect(mockSettingsService.findAllParaResposta).toHaveBeenCalledWith('t1', 'TENANT_ADMIN');
       expect(result).toEqual({ success: true, data: { GOOGLE_MAPS_API_KEY: 'nova-chave' } });
     });
 
