@@ -41,7 +41,7 @@ export const ContextoRlsDaRota = (tipo: Extract<TipoContextoRls, 'rede'>, motivo
 export function contextoDoUsuario(user: { role?: string; tenantId?: string | null; sub?: string; id?: string } | undefined, origem: string): ContextoRls | null {
   if (!user?.role) return null;
   const userId = user.sub ?? user.id;
-  if (PAPEIS_TRAVADOS_NO_TENANT.includes(user.role)) return { tipo: 'tenant', tenantId: user.tenantId ?? '', origem };
+  if (PAPEIS_TRAVADOS_NO_TENANT.includes(user.role)) return { tipo: 'tenant', tenantId: user.tenantId ?? '', userId, origem };
   if (PAPEIS_DE_REDE.includes(user.role)) return { tipo: 'rede', origem };
   if (user.role === Role.CONTADOR) return { tipo: 'contador', userId, papel: Role.CONTADOR, origem };
   if (PAPEIS_POR_POSSE.includes(user.role)) return { tipo: 'posse', tenantId: user.tenantId ?? '', userId, papel: user.role, origem };

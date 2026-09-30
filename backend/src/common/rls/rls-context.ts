@@ -97,7 +97,7 @@ export function sqlDoContexto(ctx: ContextoRls): string | null {
       + `set_config('app.current_owner', '', true)`;
   }
   const tenant = tipo === 'contador' ? `''` : lit(ctx.tenantId, UUID);
-  const user = tipo === 'tenant' ? `''` : lit(ctx.userId, UUID);
+  const user = lit(ctx.userId, UUID); // tenant também: regras por participação (conversas)
   const papel = tipo === 'tenant' ? `''` : lit(ctx.papel, PAPEL);
   return `SELECT set_config('app.bypass_rls', 'off', true), set_config('app.current_tenant', ${tenant}, true), `
     + `set_config('app.current_user', ${user}, true), set_config('app.current_role', ${papel}, true), `

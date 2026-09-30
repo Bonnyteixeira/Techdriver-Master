@@ -68,6 +68,10 @@ describe('RLS — contexto declarado, interceptor e patch do QueryRunner', () =>
       expect(sql).toContain(`set_config('app.current_owner', '', true)`);
     });
 
+    it('tenant com usuário: grava app.current_user (regras por participação, ex.: conversas)', () => {
+      expect(rls.sqlDoContexto({ tipo: 'tenant', tenantId: A, userId: U })).toContain(`set_config('app.current_user', '${U}', true)`);
+    });
+
     it('formato da Fase B ({ tenantId } sem tipo) continua sendo tenant', () => {
       expect(rls.sqlDoContexto({ tenantId: A })).toBe(rls.sqlDoContexto({ tipo: 'tenant', tenantId: A }));
     });

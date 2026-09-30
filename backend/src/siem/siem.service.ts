@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SiemEvent, SiemAction, SiemSeverity } from './entities/siem-event.entity';
 import { EmitEventDto } from './dto/emit-event.dto';
+import { contextoRls, executarComoRede } from '../common/rls/rls-context';
 
 export interface CefEvent {
   version:    string;   // CEF:0
@@ -52,8 +53,16 @@ export class SiemService {
   // Emite evento de segurança — chamado por outros serviços (auth, payments, etc.)
   async emit(dto: EmitEventDto): Promise<SiemEvent> {
     const severity = dto.severity ?? this.resolveSeverity(dto.action);
-    const event = this.eventRepo.create({ ...dto, severity });
-    const saved = await this.eventRepo.save(event);
+    // RLS Fase C: evento sem tenant explícito pertence ao tenant de quem agiu
+    // (mesma regra da auditoria). Sem tenant nenhum (login da Matriz, falha de
+    // login sem conta, CONTADOR) é evento de REDE: gravado com elevação
+    // declarada — sem isso o WITH CHECK recusaria o INSERT dentro de um request
+    // de franquia/motorista e o evento de segurança se perderia em silêncio.
+    const tenantId = dto.tenantId ?? contextoRls()?.tenantId ?? undefined;
+    const event = this.eventRepo.create({ ...dto, tenantId: tenantId || undefined, severity });
+    const saved = tenantId
+      ? await this.eventRepo.save(event)
+      : await executarComoRede('siem:evento-de-rede', () => this.eventRepo.save(event));
     void this.forward(saved);
     return saved;
   }
