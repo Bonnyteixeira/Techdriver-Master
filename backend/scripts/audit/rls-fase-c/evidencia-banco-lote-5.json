@@ -1,0 +1,1083 @@
+{
+  "geradoEm": "2026-09-30T07:37:44.106Z",
+  "lote": "5",
+  "aprovado": true,
+  "total": 142,
+  "ok": 142,
+  "resultados": [
+    {
+      "tabela": "-",
+      "teste": "conectado como o papel real da API, sem superusuário",
+      "ok": true,
+      "detalhe": {
+        "papel": "techdriver_app"
+      }
+    },
+    {
+      "tabela": "-",
+      "teste": "ANTES: padrão do papel continua bypass=on (o corte ainda não foi feito)",
+      "ok": true,
+      "detalhe": {
+        "bypassPadrao": "on"
+      }
+    },
+    {
+      "tabela": "marketing_auto_promotion_dispatches",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_posse/ALL",
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "marketing_auto_promotion_dispatches",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "marketing_auto_promotion_dispatches",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "marketing_auto_promotion_dispatches",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "marketing_auto_promotion_dispatches",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"marketing_auto_promotion_dispatches\""
+    },
+    {
+      "tabela": "marketing_auto_promotion_dispatches",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"marketing_auto_promotion_dispatches\" violates not-n"
+    },
+    {
+      "tabela": "marketing_auto_promotion_dispatches",
+      "teste": "posse (PASSENGER): sem linha com perfil vinculado a usuário — prova só estrutural",
+      "ok": true
+    },
+    {
+      "tabela": "marketing_auto_promotions",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "marketing_auto_promotions",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "marketing_auto_promotions",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "marketing_auto_promotions",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "marketing_auto_promotions",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"marketing_auto_promotions\""
+    },
+    {
+      "tabela": "marketing_auto_promotions",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"marketing_auto_promotions\" violates not-null constr"
+    },
+    {
+      "tabela": "marketing_calendar_events",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "marketing_calendar_events",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "marketing_calendar_events",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "marketing_calendar_events",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "marketing_calendar_events",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"marketing_calendar_events\""
+    },
+    {
+      "tabela": "marketing_calendar_events",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"marketing_calendar_events\" violates not-null constr"
+    },
+    {
+      "tabela": "marketing_campaigns",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "marketing_campaigns",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "marketing_campaigns",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "marketing_campaigns",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "marketing_campaigns",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"marketing_campaigns\""
+    },
+    {
+      "tabela": "marketing_campaigns",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"marketing_campaigns\" violates not-null constraint"
+    },
+    {
+      "tabela": "marketing_driver_bonuses",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "marketing_driver_bonuses",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "marketing_driver_bonuses",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "marketing_driver_bonuses",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "marketing_driver_bonuses",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"marketing_driver_bonuses\""
+    },
+    {
+      "tabela": "marketing_driver_bonuses",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"marketing_driver_bonuses\" violates not-null constra"
+    },
+    {
+      "tabela": "marketing_loyalty_programs",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "marketing_loyalty_programs",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "marketing_loyalty_programs",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "marketing_loyalty_programs",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "marketing_loyalty_programs",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"marketing_loyalty_programs\""
+    },
+    {
+      "tabela": "marketing_loyalty_programs",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"marketing_loyalty_programs\" violates not-null const"
+    },
+    {
+      "tabela": "marketing_referral_programs",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "marketing_referral_programs",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "marketing_referral_programs",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "marketing_referral_programs",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "marketing_referral_programs",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"marketing_referral_programs\""
+    },
+    {
+      "tabela": "marketing_referral_programs",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"marketing_referral_programs\" violates not-null cons"
+    },
+    {
+      "tabela": "marketing_segments",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "marketing_segments",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "marketing_segments",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "marketing_segments",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "marketing_segments",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"marketing_segments\""
+    },
+    {
+      "tabela": "marketing_segments",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"marketing_segments\" violates not-null constraint"
+    },
+    {
+      "tabela": "cupons",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "cupons",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "cupons",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "cupons",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "cupons",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"cupons\""
+    },
+    {
+      "tabela": "cupons",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"cupons\" violates not-null constraint"
+    },
+    {
+      "tabela": "cupons_vinculados",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_posse/ALL",
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "cupons_vinculados",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "cupons_vinculados",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "cupons_vinculados",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "cupons_vinculados",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"cupons_vinculados\""
+    },
+    {
+      "tabela": "cupons_vinculados",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"cupons_vinculados\" violates not-null constraint"
+    },
+    {
+      "tabela": "cupons_vinculados",
+      "teste": "posse (PASSENGER): sem linha com perfil vinculado a usuário — prova só estrutural",
+      "ok": true
+    },
+    {
+      "tabela": "analytics_hist_consolidado",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "analytics_hist_consolidado",
+      "teste": "leitura cross-tenant: ANTES 1 linha(s) da franquia B visíveis, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 1,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "analytics_hist_consolidado",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 1,
+        "esperado": 1
+      }
+    },
+    {
+      "tabela": "analytics_hist_consolidado",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "analytics_hist_consolidado",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"analytics_hist_consolidado\""
+    },
+    {
+      "tabela": "analytics_hist_consolidado",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"total\" of relation \"analytics_hist_consolidado\" violates not-null co"
+    },
+    {
+      "tabela": "analytics_hist_consolidado",
+      "teste": "mover uma linha da franquia A para a B é recusado (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"analytics_hist_consolidado\""
+    },
+    {
+      "tabela": "analytics_live_snapshot",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "analytics_live_snapshot",
+      "teste": "leitura cross-tenant: ANTES 1 linha(s) da franquia B visíveis, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 1,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "analytics_live_snapshot",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 1,
+        "esperado": 1
+      }
+    },
+    {
+      "tabela": "analytics_live_snapshot",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "analytics_live_snapshot",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"analytics_live_snapshot\""
+    },
+    {
+      "tabela": "analytics_live_snapshot",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"dia\" of relation \"analytics_live_snapshot\" violates not-null constra"
+    },
+    {
+      "tabela": "analytics_live_snapshot",
+      "teste": "mover uma linha da franquia A para a B é recusado (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"analytics_live_snapshot\""
+    },
+    {
+      "tabela": "analytics_rollup_diario",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "analytics_rollup_diario",
+      "teste": "leitura cross-tenant: ANTES 7 linha(s) da franquia B visíveis, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 7,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "analytics_rollup_diario",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 4,
+        "esperado": 4
+      }
+    },
+    {
+      "tabela": "analytics_rollup_diario",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "analytics_rollup_diario",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"analytics_rollup_diario\""
+    },
+    {
+      "tabela": "analytics_rollup_diario",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"dia\" of relation \"analytics_rollup_diario\" violates not-null constra"
+    },
+    {
+      "tabela": "analytics_rollup_diario",
+      "teste": "mover uma linha da franquia A para a B é recusado (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"analytics_rollup_diario\""
+    },
+    {
+      "tabela": "heatmap_daily_uniques",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "heatmap_daily_uniques",
+      "teste": "leitura cross-tenant: ANTES 29 linha(s) da franquia B visíveis, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 29,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "heatmap_daily_uniques",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 29,
+        "esperado": 29
+      }
+    },
+    {
+      "tabela": "heatmap_daily_uniques",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "heatmap_daily_uniques",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"heatmap_daily_uniques\""
+    },
+    {
+      "tabela": "heatmap_daily_uniques",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"dia\" of relation \"heatmap_daily_uniques\" violates not-null constrain"
+    },
+    {
+      "tabela": "heatmap_daily_uniques",
+      "teste": "mover uma linha da franquia A para a B é recusado (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"heatmap_daily_uniques\""
+    },
+    {
+      "tabela": "heatmap_snapshots",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "heatmap_snapshots",
+      "teste": "leitura cross-tenant: ANTES 250 linha(s) da franquia B visíveis, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 250,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "heatmap_snapshots",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 149,
+        "esperado": 149
+      }
+    },
+    {
+      "tabela": "heatmap_snapshots",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "heatmap_snapshots",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"heatmap_snapshots\""
+    },
+    {
+      "tabela": "heatmap_snapshots",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"heatmap_snapshots\" violates not-null constraint"
+    },
+    {
+      "tabela": "heatmap_snapshots",
+      "teste": "mover uma linha da franquia A para a B é recusado (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"heatmap_snapshots\""
+    },
+    {
+      "tabela": "heatmap_window_uniques",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "heatmap_window_uniques",
+      "teste": "leitura cross-tenant: ANTES 4 linha(s) da franquia B visíveis, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 4,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "heatmap_window_uniques",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 4,
+        "esperado": 4
+      }
+    },
+    {
+      "tabela": "heatmap_window_uniques",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "heatmap_window_uniques",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"heatmap_window_uniques\""
+    },
+    {
+      "tabela": "heatmap_window_uniques",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"janela_dias\" of relation \"heatmap_window_uniques\" violates not-null "
+    },
+    {
+      "tabela": "heatmap_window_uniques",
+      "teste": "mover uma linha da franquia A para a B é recusado (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"heatmap_window_uniques\""
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "leitura cross-tenant: ANTES 149 linha(s) da franquia B visíveis, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 149,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 149,
+        "esperado": 149
+      }
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "linha de rede (tenant_id NULL) = 'privado': 0 de 9836 visíveis",
+      "ok": true,
+      "detalhe": {
+        "nulas": 9836,
+        "vistas": 0
+      }
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "INSERT de linha de rede (tenant_id NULL) pela franquia é recusado",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"heatmap_network_snapshots\""
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "UPDATE em linha de rede pela franquia afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"heatmap_network_snapshots\""
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"heatmap_network_snapshots\" violates not-null constr"
+    },
+    {
+      "tabela": "heatmap_network_snapshots",
+      "teste": "mover uma linha da franquia A para a B é recusado (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"heatmap_network_snapshots\""
+    },
+    {
+      "tabela": "hr_departments",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "hr_departments",
+      "teste": "leitura cross-tenant: ANTES 2 linha(s) da franquia B visíveis, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 2,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "hr_departments",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 2,
+        "esperado": 2
+      }
+    },
+    {
+      "tabela": "hr_departments",
+      "teste": "linha de rede (tenant_id NULL) = 'privado': 0 de 0 visíveis",
+      "ok": true,
+      "detalhe": {
+        "nulas": 0,
+        "vistas": 0
+      }
+    },
+    {
+      "tabela": "hr_departments",
+      "teste": "INSERT de linha de rede (tenant_id NULL) pela franquia é recusado",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"hr_departments\""
+    },
+    {
+      "tabela": "hr_departments",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "hr_departments",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"hr_departments\""
+    },
+    {
+      "tabela": "hr_departments",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"hr_departments\" violates not-null constraint"
+    },
+    {
+      "tabela": "hr_departments",
+      "teste": "mover uma linha da franquia A para a B é recusado (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"hr_departments\""
+    },
+    {
+      "tabela": "hr_funcoes",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "hr_funcoes",
+      "teste": "leitura cross-tenant: ANTES 1 linha(s) da franquia B visíveis, DEPOIS 0",
+      "ok": true,
+      "detalhe": {
+        "antes": 1,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "hr_funcoes",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 1,
+        "esperado": 1
+      }
+    },
+    {
+      "tabela": "hr_funcoes",
+      "teste": "linha de rede (tenant_id NULL) = 'privado': 0 de 0 visíveis",
+      "ok": true,
+      "detalhe": {
+        "nulas": 0,
+        "vistas": 0
+      }
+    },
+    {
+      "tabela": "hr_funcoes",
+      "teste": "INSERT de linha de rede (tenant_id NULL) pela franquia é recusado",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"hr_funcoes\""
+    },
+    {
+      "tabela": "hr_funcoes",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "hr_funcoes",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"hr_funcoes\""
+    },
+    {
+      "tabela": "hr_funcoes",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"hr_funcoes\" violates not-null constraint"
+    },
+    {
+      "tabela": "hr_funcoes",
+      "teste": "mover uma linha da franquia A para a B é recusado (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"hr_funcoes\""
+    },
+    {
+      "tabela": "admin_cargos",
+      "teste": "RLS + FORCE ligados e as policies esperadas instaladas",
+      "ok": true,
+      "detalhe": [
+        "rls_tenant_isolation/ALL"
+      ]
+    },
+    {
+      "tabela": "admin_cargos",
+      "teste": "leitura cross-tenant: tabela sem linhas de outra franquia — prova só estrutural (policy + escrita)",
+      "ok": true,
+      "detalhe": {
+        "antes": 0,
+        "depois": 0
+      }
+    },
+    {
+      "tabela": "admin_cargos",
+      "teste": "query SEM filtro de tenant (bug simulado) só devolve a franquia A (+ catálogo de rede)",
+      "ok": true,
+      "detalhe": {
+        "semFiltro": 0,
+        "esperado": 0
+      }
+    },
+    {
+      "tabela": "admin_cargos",
+      "teste": "UPDATE nas linhas da franquia B afeta 0 linhas",
+      "ok": true,
+      "detalhe": {
+        "linhas": 0
+      }
+    },
+    {
+      "tabela": "admin_cargos",
+      "teste": "INSERT com o tenant da franquia B é recusado pela policy (WITH CHECK)",
+      "ok": true,
+      "detalhe": "new row violates row-level security policy for table \"admin_cargos\""
+    },
+    {
+      "tabela": "admin_cargos",
+      "teste": "controle positivo: INSERT com o próprio tenant passa pela policy (sobra só erro de constraint)",
+      "ok": true,
+      "detalhe": "null value in column \"id\" of relation \"admin_cargos\" violates not-null constraint"
+    },
+    {
+      "tabela": "-",
+      "teste": "após o fim da transação a conexão volta ao padrão (SET LOCAL não gruda)",
+      "ok": true,
+      "detalhe": {
+        "bypassDepois": "on",
+        "tenantDepois": ""
+      }
+    },
+    {
+      "tabela": "marketing_auto_promotion_dispatches",
+      "teste": "TypeORM (patch real) no contexto da franquia: query avulsa e transação sem filtro → só a franquia",
+      "ok": true,
+      "detalhe": {
+        "avulsa": 0,
+        "transacao": 0,
+        "esperado": 0
+      }
+    }
+  ]
+}
