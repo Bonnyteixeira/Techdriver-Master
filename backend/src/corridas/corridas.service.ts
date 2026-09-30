@@ -387,7 +387,9 @@ export class CorridasService {
     ]);
     const passageiroMap = new Map(passageiros.map((p) => [p.id, p.name]));
     const categoriaMap = new Map(categorias.map((c) => [c.id, c.name]));
-    const servicoMap = new Map(servicos.map((s) => [s.id, { nome: s.nome, icone: s.icone }]));
+    // Só resolve serviço do MESMO tenant da corrida (defesa em profundidade além do
+    // RLS — corridas antigas podem ter id de serviço de outra franquia gravado).
+    const servicoMap = new Map(servicos.map((s) => [s.id, { nome: s.nome, icone: s.icone, tenantId: s.tenantId }]));
 
     return corridas.map((c) => ({
       ...c,
@@ -399,10 +401,10 @@ export class CorridasService {
       servicos: (c.serviceOptionIds ?? [])
         .map((sid) => {
           const s = servicoMap.get(sid);
-          return s ? { id: sid, nome: s.nome, icone: s.icone } : null;
+          return s && s.tenantId === c.tenantId ? { id: sid, nome: s.nome, icone: s.icone } : null;
         })
         .filter((s): s is { id: string; nome: string; icone: string } => !!s),
-      servicosNomes: (c.serviceOptionIds ?? []).map((sid) => servicoMap.get(sid)?.nome).filter((n): n is string => !!n),
+      servicosNomes: (c.serviceOptionIds ?? []).map((sid) => servicoMap.get(sid)).filter((x) => x?.tenantId === c.tenantId).map((x) => x!.nome),
     }));
   }
 
@@ -659,7 +661,9 @@ export class CorridasService {
     ]);
     const motoristaMap = new Map(motoristas.map((m) => [m.id, m.name]));
     const categoriaMap = new Map(categorias.map((c) => [c.id, c.name]));
-    const servicoMap = new Map(servicos.map((s) => [s.id, { nome: s.nome, icone: s.icone }]));
+    // Só resolve serviço do MESMO tenant da corrida (defesa em profundidade além do
+    // RLS — corridas antigas podem ter id de serviço de outra franquia gravado).
+    const servicoMap = new Map(servicos.map((s) => [s.id, { nome: s.nome, icone: s.icone, tenantId: s.tenantId }]));
     const avaliadaSet = new Set(avaliacoes.map((a) => a.rideId));
 
     return corridas.map((c) => ({
@@ -669,7 +673,7 @@ export class CorridasService {
       servicos: (c.serviceOptionIds ?? [])
         .map((sid) => {
           const s = servicoMap.get(sid);
-          return s ? { id: sid, nome: s.nome, icone: s.icone } : null;
+          return s && s.tenantId === c.tenantId ? { id: sid, nome: s.nome, icone: s.icone } : null;
         })
         .filter((s): s is { id: string; nome: string; icone: string } => !!s),
       avaliadoPeloPassageiro: avaliadaSet.has(c.id),
@@ -1115,6 +1119,12 @@ export class CorridasService {
       }
       const corrida = manager.getRepository(Corrida).create({
         ...dto,
+        // Achado da regressão HTTP da RLS Fase C (Lote 4): o corpo podia trazer
+        // id de serviço personalizado de OUTRA franquia — a validação acima o
+        // ignorava, mas ele era gravado e a listagem resolvia o nome dele
+        // (SERVICO_SECRETO_T2 aparecia na lista do motorista). Grava só os
+        // serviços que existem no tenant da corrida.
+        serviceOptionIds: dto.serviceOptionIds ? servicosAnexados.map((s) => s.id) : dto.serviceOptionIds,
         anexos: anexosResolvidos ?? null,
         tenantId,
         passageiroId,

@@ -3074,4 +3074,23 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockDispatchFollowUpQueue.add).toHaveBeenCalledWith('follow-up', { corridaId: 'new-1' }, expect.objectContaining({ delay: 8 * 1000 }));
     });
   });
+
+  // Achado da regressão HTTP da RLS Fase C (Lote 4): corrida gravada com id
+  // de serviço personalizado de OUTRA franquia tinha o nome dele resolvido na
+  // listagem (SERVICO_SECRETO_T2 na lista do motorista).
+  describe('enriquecimento de serviços — só do tenant da corrida', () => {
+    it('ignora serviço de outra franquia mesmo que o id esteja gravado na corrida', async () => {
+      mockPassageirosRepo.find.mockResolvedValue([]);
+      mockServiceCategoriesRepo.find.mockResolvedValue([]);
+      mockCustomServicesRepo.find.mockResolvedValue([
+        { id: 'srv-A', nome: 'Pet', icone: 'Dog', tenantId: 'tenant-A' },
+        { id: 'srv-B', nome: 'SERVICO_SECRETO_T2', icone: 'Gift', tenantId: 'tenant-B' },
+      ]);
+      const [c] = await (service as any).enrichComPassageiroECategoria([
+        { id: 'c1', tenantId: 'tenant-A', passageiroId: null, categoriaId: null, serviceOptionIds: ['srv-A', 'srv-B'] },
+      ]);
+      expect(c.servicos).toEqual([{ id: 'srv-A', nome: 'Pet', icone: 'Dog' }]);
+      expect(c.servicosNomes).toEqual(['Pet']);
+    });
+  });
 });
