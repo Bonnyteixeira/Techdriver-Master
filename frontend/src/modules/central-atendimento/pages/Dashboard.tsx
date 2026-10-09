@@ -3,7 +3,8 @@ import { LayoutDashboard, Headset, Send, Route, CheckCircle2, CalendarClock, Use
 import { centralAtendimentoService, DashboardCentral, PeriodoDashboard } from "../../../services/central-atendimento.service";
 import RedeVisaoBar from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
-import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard, StatTile, PeriodoPills, CANAL_COR } from "../components/shared";
+import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard, StatTile, PeriodoPills, CANAL_COR, DemoBadge } from "../components/shared";
+import { DEMO_ATIVO, demoDashboard } from "../components/demo-data";
 import { BarDatum } from "../../financeiro/components/MiniBarChart";
 import { TimeSeriesPanel } from "../../dashboard-corporativo/components/TrendChart";
 import { DonutBreakdown } from "../../../components/ui/donut-breakdown";
@@ -20,6 +21,10 @@ const CentralAtendimentoDashboard: React.FC = () => {
 
   const { loading } = useCarregamento(() => {
     setErro(null);
+    if (DEMO_ATIVO) {
+      setDash(demoDashboard(periodo));
+      return Promise.resolve();
+    }
     return centralAtendimentoService
       .dashboard(rede.tenantId, periodo)
       .then(setDash)
@@ -38,7 +43,7 @@ const CentralAtendimentoDashboard: React.FC = () => {
   const val = (n: number | null | undefined) => (loading ? "—" : n == null ? "—" : n.toLocaleString("pt-BR"));
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <CentralAtendimentoPageHeader
         icon={<LayoutDashboard size={20} />}
         title="Dashboard"
@@ -49,6 +54,7 @@ const CentralAtendimentoDashboard: React.FC = () => {
         <p className="rounded-lg border border-red-800/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">{erro}</p>
       )}
       <RedeVisaoBar />
+      {DEMO_ATIVO && <DemoBadge />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
         <StatTile icon={<Headset size={18} />} label="Atendimentos Hoje" value={val(ind?.atendimentosHoje)} accent="#3C82FF" />

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { ArrowLeft, Headset, Phone, MessageCircle } from "lucide-react";
+import { ArrowLeft, Headset, Phone, MessageCircle, ChevronLeft, ChevronRight, FlaskConical } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import { CardGlow } from "../../../components/ui/card-glow";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
@@ -83,8 +83,8 @@ export const CentralAtendimentoPageHeader: React.FC<{ title: string; subtitle?: 
 /* ─── Card de seção ─────────────────────────────────────────────────────── */
 
 export const SectionCard: React.FC<{
-  title: string;
-  description?: string;
+  title: React.ReactNode;
+  description?: React.ReactNode;
   actions?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -92,22 +92,39 @@ export const SectionCard: React.FC<{
    *  Corporativo. Um hex ou `true` = azul do módulo. Desligado por padrão:
    *  telas de formulário ficam neutras, painéis/gráficos ligam explicitamente. */
   accent?: string | boolean;
-}> = ({ title, description, actions, children, className, accent = false }) => {
+  /** Segundo foco de cor (canto oposto do CardGlow). */
+  secondary?: string;
+  /** Ícone em chip colorido ao lado do título (só com `accent`). */
+  icon?: React.ReactNode;
+  /** Sem padding no corpo — para tabelas que encostam nas bordas do card. */
+  flush?: boolean;
+}> = ({ title, description, actions, children, className, accent = false, secondary, icon, flush }) => {
   const cor = typeof accent === "string" ? accent : accent ? ACCENT : null;
   return (
     <section
       className={cn(
-        "relative overflow-hidden rounded-xl border p-4",
+        "relative overflow-hidden rounded-xl border",
+        !flush && "p-4",
         cor ? "border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950" : "border-neutral-800 bg-neutral-900",
         className,
       )}
-      style={cor ? { boxShadow: `0 16px 40px -26px ${cor}55` } : undefined}
+      style={cor ? { boxShadow: `0 18px 44px -30px ${cor}88` } : undefined}
     >
-      {cor && <CardGlow accent={cor} />}
-      <div className="relative flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-white">{title}</h2>
-          {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
+      {cor && <CardGlow accent={cor} secondary={secondary} />}
+      <div className={cn("relative flex items-start justify-between gap-3", flush && "px-4 pt-4")}>
+        <div className="flex min-w-0 items-start gap-2.5">
+          {icon && cor && (
+            <span
+              className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+              style={{ backgroundColor: `${cor}1A`, color: cor, boxShadow: `inset 0 0 0 1px ${cor}33, 0 0 14px -4px ${cor}` }}
+            >
+              {icon}
+            </span>
+          )}
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-white">{title}</h2>
+            {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
+          </div>
         </div>
         {actions}
       </div>
@@ -115,6 +132,180 @@ export const SectionCard: React.FC<{
     </section>
   );
 };
+
+/* ─── Paleta, avatar, barra de progresso (mesmo vocabulário do RH) ─────── */
+
+/** Paleta categórica do módulo — use `corDoIndice`/`corDoTexto`, nunca hex solto. */
+export const PALETA = ["#3C82FF", "#A855F7", "#00C896", "#F59E0B", "#EC4899", "#38BDF8", "#F97316", "#14B8A6"];
+export const corDoIndice = (i: number) => PALETA[i % PALETA.length];
+/** Cor estável derivada de um texto — o mesmo cliente tem sempre a mesma cor. */
+export function corDoTexto(texto: string): string {
+  let h = 0;
+  for (let i = 0; i < texto.length; i++) h = (h * 31 + texto.charCodeAt(i)) >>> 0;
+  return PALETA[h % PALETA.length];
+}
+
+export const Avatar: React.FC<{ nome: string; size?: number }> = ({ nome, size = 30 }) => {
+  const cor = corDoTexto(nome);
+  const iniciais = nome.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-full font-bold"
+      style={{ width: size, height: size, fontSize: size * 0.36, color: cor, background: `linear-gradient(135deg, ${cor}33, ${cor}12)`, boxShadow: `inset 0 0 0 1px ${cor}55, 0 0 12px -4px ${cor}` }}
+    >
+      {iniciais}
+    </span>
+  );
+};
+
+export const BarraProgresso: React.FC<{ valor: number; max: number; cor?: string; className?: string }> = ({ valor, max, cor = ACCENT, className }) => {
+  const pct = max > 0 ? Math.min(100, (valor / max) * 100) : 0;
+  return (
+    <div className={cn("h-1.5 w-full overflow-hidden rounded-full bg-neutral-800/80", className)}>
+      <div
+        className="h-full rounded-full transition-all duration-500"
+        style={{ width: `${pct > 0 ? Math.max(3, pct) : 0}%`, background: `linear-gradient(90deg, ${cor}88, ${cor})`, boxShadow: pct > 0 ? `0 0 10px ${cor}66` : undefined }}
+      />
+    </div>
+  );
+};
+
+/** Distribuição em barras horizontais com cor por linha — "gráfico" compacto dos painéis. */
+export const DistribuicaoBarras: React.FC<{ linhas: { label: string; valor: number; cor: string; icon?: React.ReactNode }[]; /** [singular, plural] */ unidade?: [string, string]; vazio?: string }> = ({ linhas, unidade, vazio = "Sem dados." }) => {
+  const total = linhas.reduce((a, l) => a + l.valor, 0);
+  const max = Math.max(1, ...linhas.map((l) => l.valor));
+  if (total === 0) return <p className="py-6 text-center text-sm text-neutral-500">{vazio}</p>;
+  return (
+    <div className="space-y-3">
+      {linhas.map((l) => (
+        <div key={l.label}>
+          <div className="mb-1.5 flex items-baseline justify-between gap-3 text-xs">
+            <span className="flex min-w-0 items-center gap-2 text-neutral-300">
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: l.cor, boxShadow: `0 0 8px ${l.cor}` }} />
+              {l.icon}
+              <span className="truncate">{l.label}</span>
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums text-white">
+              {l.valor.toLocaleString("pt-BR")}{unidade && <span className="font-normal text-neutral-500"> {l.valor === 1 ? unidade[0] : unidade[1]}</span>}
+              <span className="ml-1.5 font-normal text-neutral-500">· {((l.valor / total) * 100).toFixed(0)}%</span>
+            </span>
+          </div>
+          <BarraProgresso valor={l.valor} max={max} cor={l.cor} />
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Barra empilhada de uma linha só (participação), com legenda. */
+export const BarraEmpilhada: React.FC<{ partes: { label: string; valor: number; cor: string }[] }> = ({ partes }) => {
+  const total = partes.reduce((a, p) => a + p.valor, 0);
+  return (
+    <div className="space-y-2.5">
+      <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-neutral-800/80">
+        {total > 0 && partes.filter((p) => p.valor > 0).map((p) => (
+          <div key={p.label} className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full" style={{ width: `${(p.valor / total) * 100}%`, background: `linear-gradient(90deg, ${p.cor}aa, ${p.cor})`, boxShadow: `0 0 10px ${p.cor}55` }} />
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+        {partes.map((p) => (
+          <span key={p.label} className="flex items-center gap-1.5 text-neutral-400">
+            <span className="h-2 w-2 rounded-full" style={{ background: p.cor }} />
+            {p.label} <span className="font-semibold tabular-nums text-white">{p.valor.toLocaleString("pt-BR")}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/* ─── Tabela, paginação, ações ──────────────────────────────────────────── */
+
+/** Classes da tabela modernizada (cabeçalho translúcido, linhas com hover tingido). */
+export const tabelaCls = {
+  wrap: "overflow-x-auto border-t border-neutral-800/80",
+  table: "min-w-full text-left text-sm",
+  thead: "border-b border-neutral-800 bg-neutral-950/60 text-[11px] uppercase tracking-[0.14em] text-neutral-500 [&_th]:whitespace-nowrap",
+  tr: "border-b border-neutral-800/70 last:border-0 transition-colors hover:bg-[#3C82FF]/[0.04]",
+};
+
+/** Linha de estado (carregando / vazio) dentro do tbody. */
+export const LinhaEstado: React.FC<{ colSpan: number; loading?: boolean; children?: React.ReactNode }> = ({ colSpan, loading, children }) => (
+  <tr>
+    <td colSpan={colSpan} className="px-4 py-12 text-center text-sm text-neutral-500">
+      {loading ? <span className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-neutral-700 border-t-[#3C82FF]" /> : children}
+    </td>
+  </tr>
+);
+
+/**
+ * Paginação client-side. Quando o CONJUNTO de itens muda (filtro, franquia)
+ * volta para a 1ª página; um recarregamento com os mesmos ids mantém a página.
+ */
+export function usePaginacao<T extends { id: string }>(lista: T[], porPagina = 10) {
+  const [pagina, setPagina] = useState(1);
+  const [anterior, setAnterior] = useState(lista);
+  if (anterior !== lista) {
+    setAnterior(lista);
+    const mudou = anterior.length !== lista.length || anterior.some((x, i) => x.id !== lista[i]?.id);
+    if (mudou) setPagina(1);
+  }
+  const totalPaginas = Math.max(1, Math.ceil(lista.length / porPagina));
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  return { itens: lista.slice((paginaAtual - 1) * porPagina, paginaAtual * porPagina), pagina: paginaAtual, setPagina, porPagina, totalItens: lista.length };
+}
+
+/** Paginação: "1–10 de 232" + anterior/próxima + números (com reticências). */
+export const Paginacao: React.FC<{ pagina: number; totalItens: number; porPagina: number; onChange: (p: number) => void; rotulo?: string }> = ({ pagina, totalItens, porPagina, onChange, rotulo = "itens" }) => {
+  const totalPaginas = Math.max(1, Math.ceil(totalItens / porPagina));
+  if (totalItens <= porPagina) return null;
+  const ini = (pagina - 1) * porPagina + 1;
+  const fim = Math.min(totalItens, pagina * porPagina);
+  const numeros: (number | "…")[] = [];
+  for (let p = 1; p <= totalPaginas; p++) {
+    if (p === 1 || p === totalPaginas || Math.abs(p - pagina) <= 1) numeros.push(p);
+    else if (numeros[numeros.length - 1] !== "…") numeros.push("…");
+  }
+  const btn = "flex h-8 min-w-8 items-center justify-center rounded-lg border px-2 text-xs font-semibold tabular-nums transition disabled:pointer-events-none disabled:opacity-40";
+  const inativo = "border-neutral-700/80 bg-neutral-900/80 text-neutral-300 hover:border-[#3C82FF]/70 hover:bg-[#3C82FF]/10 hover:text-white";
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-800/80 px-4 py-3">
+      <p className="text-xs text-neutral-500">
+        <span className="font-semibold tabular-nums text-neutral-300">{ini}–{fim}</span> de <span className="font-semibold tabular-nums text-neutral-300">{totalItens}</span> {rotulo}
+      </p>
+      <div className="flex items-center gap-1.5">
+        <button type="button" aria-label="Página anterior" disabled={pagina <= 1} onClick={() => onChange(pagina - 1)} className={`${btn} ${inativo}`}><ChevronLeft size={14} /></button>
+        {numeros.map((n, i) => n === "…" ? (
+          <span key={`e${i}`} className="px-1 text-xs text-neutral-600">…</span>
+        ) : (
+          <button key={n} type="button" aria-current={n === pagina ? "page" : undefined} onClick={() => onChange(n)} className={`${btn} ${n === pagina ? "border-[#0047DD] bg-[#0055FF] text-white shadow-[0_0_12px_-2px_#3C82FF]" : inativo}`}>{n}</button>
+        ))}
+        <button type="button" aria-label="Próxima página" disabled={pagina >= totalPaginas} onClick={() => onChange(pagina + 1)} className={`${btn} ${inativo}`}><ChevronRight size={14} /></button>
+      </div>
+    </div>
+  );
+};
+
+/** Botão-ícone de ação nas linhas — hover na cor do contexto. */
+export const IconAction = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: "blue" | "red" }>(({ tone = "blue", className, type = "button", ...rest }, ref) => {
+  const hover = tone === "red"
+    ? "hover:border-red-500/70 hover:bg-red-500/10 hover:text-red-300 hover:shadow-[0_0_12px_-3px_#EF4444]"
+    : "hover:border-[#3C82FF]/70 hover:bg-[#3C82FF]/10 hover:text-white hover:shadow-[0_0_12px_-3px_#3C82FF]";
+  return <button ref={ref} type={type} {...rest} className={cn("flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700/80 bg-neutral-900/80 text-neutral-300 transition disabled:pointer-events-none disabled:opacity-40", hover, className)} />;
+});
+IconAction.displayName = "IconAction";
+
+/** Botões do cabeçalho das páginas (secundário e primário). */
+export const btnSecundario = "inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:border-neutral-600 hover:bg-neutral-800";
+export const btnPrimario = "inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_18px_-6px_#3C82FF] transition hover:bg-[#1A6BFF] disabled:opacity-50";
+
+/** Selo exibido enquanto a tela usa dados de demonstração (ver demo-data.ts). */
+export const DemoBadge: React.FC = () => (
+  <div className="flex items-center gap-2.5 rounded-xl border border-amber-700/40 bg-amber-500/[0.07] px-4 py-2.5 text-xs text-amber-200">
+    <FlaskConical size={15} className="shrink-0 text-amber-400" />
+    <span><strong className="font-semibold">Dados de demonstração</strong> — layout para aprovação. Ações que gravam no sistema estão desabilitadas.</span>
+  </div>
+);
 
 /* ─── Seletor de período — pílulas sempre numa única linha ─────────────── */
 
@@ -203,7 +394,7 @@ const CANAL_CFG: Record<CanalAtendimento, { label: string; cls: string; icon: Re
 };
 export const CanalBadge: React.FC<{ canal: CanalAtendimento }> = ({ canal }) => {
   const cfg = CANAL_CFG[canal];
-  return <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cfg.cls}`}>{cfg.icon} {cfg.label}</span>;
+  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cfg.cls}`}>{cfg.icon} {cfg.label}</span>;
 };
 
 /* ─── Status da corrida (rotulagem própria da Central de Atendimento) ──── */
@@ -230,8 +421,20 @@ const STATUS_ATENDIMENTO_COR: Record<CorridaStatus, string> = {
   CANCELADA: "text-red-300 bg-red-500/10 border-red-800/40",
 };
 
+/** Mesma semântica do badge, em hex — para gráficos/barras. */
+export const STATUS_ATENDIMENTO_HEX: Record<CorridaStatus, string> = {
+  SOLICITADA: "#A3A3A3",
+  BUSCANDO_MOTORISTA: "#F59E0B",
+  MOTORISTA_ACEITO: "#38BDF8",
+  MOTORISTA_A_CAMINHO: "#14B8A6",
+  MOTORISTA_CHEGOU: "#A855F7",
+  EM_ANDAMENTO: "#3C82FF",
+  FINALIZADA: "#00C896",
+  CANCELADA: "#EF4444",
+};
+
 export const CorridaAtendimentoStatusBadge: React.FC<{ status: CorridaStatus }> = ({ status }) => (
-  <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_ATENDIMENTO_COR[status]}`}>{STATUS_ATENDIMENTO_LABEL[status]}</span>
+  <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_ATENDIMENTO_COR[status]}`}>{STATUS_ATENDIMENTO_LABEL[status]}</span>
 );
 
 /* ─── Modal de motivo genérico ──────────────────────────────────────────── */
