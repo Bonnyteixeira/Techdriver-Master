@@ -13,7 +13,7 @@ export default function PassengerNavigator() {
   usePushNotifications();
 
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true }}>
       <Stack.Screen name={Routes.PASSENGER_HOME} component={HomeScreen} />
       <Stack.Screen name={Routes.PASSENGER_RIDES} getComponent={() => require('@modules/passenger/rides/RidesScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_REQUEST} getComponent={() => require('@modules/passenger/rides/RideRequestScreen').default} />

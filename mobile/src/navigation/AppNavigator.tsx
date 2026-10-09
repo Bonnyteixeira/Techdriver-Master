@@ -82,7 +82,7 @@ export default function AppNavigator() {
       // esse gatilho.
       onStateChange={() => { try { setStatusBarHidden(true, 'none'); } catch { /* módulo pode não estar pronto ainda */ } }}
     >
-      <Stack.Navigator screenOptions={{ headerShown: false, animation: 'fade' }}>
+      <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true, animation: 'fade' }}>
         {resolveScreen()}
       </Stack.Navigator>
       {/* Fora do Stack.Navigator de propósito — um único overlay pra árvore

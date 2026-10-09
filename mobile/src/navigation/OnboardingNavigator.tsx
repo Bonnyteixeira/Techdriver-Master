@@ -10,7 +10,7 @@ const Stack = createNativeStackNavigator();
 
 export default function OnboardingNavigator() {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false, animation: 'fade' }}>
+    <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true, animation: 'fade' }}>
       <Stack.Screen name={Routes.SPLASH} component={SplashScreen} />
       <Stack.Screen name={Routes.WELCOME} component={WelcomeScreen} />
       <Stack.Screen name={Routes.COUNTRY} component={CountryScreen} />

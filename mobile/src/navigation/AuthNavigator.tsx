@@ -17,7 +17,7 @@ export default function AuthNavigator() {
     Routes.LOGIN;
 
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }} initialRouteName={initialRoute}>
+    <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true }} initialRouteName={initialRoute}>
       <Stack.Screen name={Routes.LOGIN} component={LoginScreen} />
       <Stack.Screen name={Routes.FORGOT_PASSWORD} getComponent={() => require('@modules/auth/forgot-password/ForgotPasswordScreen').default} />
 
