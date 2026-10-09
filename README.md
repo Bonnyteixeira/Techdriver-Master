@@ -29,9 +29,9 @@ franqueado administra o próprio negócio (preços, tarifas, promoções).
 
 #### Temas White Label
 
-| Dark | Light | Gold |
+| Escuro | Claro | Dourado |
 |:---:|:---:|:---:|
-| <img src="mobile/src/assets/themes/dark/Tela-Come%C3%A7ar-Dark.png" alt="Tema Dark" width="200" /> | <img src="mobile/src/assets/themes/light/Tela-Come%C3%A7ar%20-Light.png" alt="Tema Light" width="200" /> | <img src="mobile/src/assets/themes/gold/Tela-Come%C3%A7ar-Gold.png" alt="Tema Gold" width="200" /> |
+| <img src="mobile/src/assets/themes/dark/Tela-Come%C3%A7ar-Dark.png" alt="Tema Escuro" width="200" /> | <img src="mobile/src/assets/themes/light/Tela-Come%C3%A7ar%20-Light.png" alt="Tema Claro" width="200" /> | <img src="mobile/src/assets/themes/gold/Tela-Come%C3%A7ar-Gold.png" alt="Tema Dourado" width="200" /> |
 
 ## Arquitetura
 
