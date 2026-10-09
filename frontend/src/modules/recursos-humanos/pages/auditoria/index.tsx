@@ -12,7 +12,7 @@ import { RHPageHeader, RHTopNav } from "../../components/shared";
 const Auditoria: React.FC = () => {
   const rede = useRedeVisao();
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <RHPageHeader title="Auditoria" subtitle="Histórico completo de ações realizadas no módulo Recursos Humanos." />
       <RHTopNav />
       <RedeVisaoBar />

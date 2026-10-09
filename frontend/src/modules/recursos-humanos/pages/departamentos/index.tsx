@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, Users2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Users2, Building2, UserX, Crown } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { departamentosService, Departamento, funcionariosService, Funcionario } from "../../../../services/recursos-humanos-mock.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
+import { RHPageHeader, RHTopNav, SectionCard, StatTile, EstadoLista, IconAction, BarraProgresso, Avatar, corDoIndice, Paginacao, usePaginacao } from "../../components/shared";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 interface FormDepartamento { nome: string; descricao: string; gestorResponsavelId: string; }
@@ -33,6 +33,10 @@ const Departamentos: React.FC = () => {
     funcionarios.forEach((f) => { if (f.departamentoId) contagem.set(f.departamentoId, (contagem.get(f.departamentoId) ?? 0) + 1); });
     return contagem;
   }, [funcionarios]);
+  const alocados = funcionarios.filter((f) => f.departamentoId).length;
+  const comGestor = departamentos.filter((d) => d.gestorResponsavelId).length;
+  const maiorDepartamento = Math.max(1, ...qtdPorDepartamento.values());
+  const pag = usePaginacao(departamentos, 9);
 
   const abrirNovo = () => { setForm(FORM_VAZIO); setEditandoId(null); setModalAberto(true); };
   const abrirEdicao = (d: Departamento) => { setForm({ nome: d.nome, descricao: d.descricao ?? "", gestorResponsavelId: d.gestorResponsavelId ?? "" }); setEditandoId(d.id); setModalAberto(true); };
@@ -53,33 +57,67 @@ const Departamentos: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <RHPageHeader
         title="Departamentos"
         subtitle="Estrutura de departamentos da Matriz e das Franquias."
-        actions={<button onClick={abrirNovo} className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={16} /> Novo Departamento</button>}
+        actions={<button onClick={abrirNovo} className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_18px_-6px_#3C82FF] transition hover:bg-[#1A6BFF]"><Plus size={16} /> Novo Departamento</button>}
       />
       <RHTopNav />
       <RedeVisaoBar />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {loading ? (
-          <p className="col-span-full py-10 text-center text-neutral-500">Carregando...</p>
-        ) : departamentos.length === 0 ? (
-          <p className="col-span-full py-10 text-center text-neutral-400">Nenhum departamento cadastrado.</p>
-        ) : departamentos.map((d) => (
-          <SectionCard key={d.id} title={d.nome} description={d.descricao || undefined}>
-            <div className="space-y-2 text-sm text-neutral-400">
-              <p className="flex items-center gap-1.5"><Users2 size={13} /> {qtdPorDepartamento.get(d.id) ?? 0} funcionário(s)</p>
-              <p>Gestor: <span className="text-neutral-200">{(d.gestorResponsavelId && nomeFuncionario.get(d.gestorResponsavelId)) ?? "Não definido"}</span></p>
-            </div>
-            <div className="mt-3.5 flex gap-1.5">
-              <button onClick={() => abrirEdicao(d)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white"><Pencil size={14} /></button>
-              <button onClick={() => void remover(d)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-red-500 hover:text-white"><Trash2 size={14} /></button>
-            </div>
-          </SectionCard>
-        ))}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatTile icon={<Building2 size={16} />} label="Departamentos" value={loading ? "—" : departamentos.length} sub="estrutura cadastrada" accent="#A855F7" />
+        <StatTile icon={<Users2 size={16} />} label="Func. Alocados" value={loading ? "—" : alocados} sub={loading ? undefined : `de ${funcionarios.length} funcionários`} accent="#3C82FF" />
+        <StatTile icon={<UserX size={16} />} label="Sem Departamento" value={loading ? "—" : funcionarios.length - alocados} sub="aguardando alocação" accent="#F59E0B" />
+        <StatTile icon={<Crown size={16} />} label="Com Gestor" value={loading ? "—" : comGestor} sub={loading ? undefined : `${departamentos.length - comGestor} sem gestor definido`} accent="#22C55E" />
       </div>
+
+      <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+        {loading ? (
+          <EstadoLista loading />
+        ) : departamentos.length === 0 ? (
+          <EstadoLista><Building2 size={22} className="text-neutral-600" /> Nenhum departamento cadastrado.</EstadoLista>
+        ) : pag.itens.map((d, i) => {
+          const cor = corDoIndice((pag.pagina - 1) * pag.porPagina + i);
+          const qtd = qtdPorDepartamento.get(d.id) ?? 0;
+          const gestor = d.gestorResponsavelId ? nomeFuncionario.get(d.gestorResponsavelId) : undefined;
+          return (
+            <SectionCard
+              key={d.id}
+              title={d.nome}
+              description={d.descricao || undefined}
+              accent={cor}
+              icon={<Building2 size={16} />}
+              className="transition-transform duration-200 hover:-translate-y-0.5"
+              actions={
+                <div className="flex shrink-0 gap-1.5">
+                  <IconAction title="Editar" onClick={() => abrirEdicao(d)}><Pencil size={14} /></IconAction>
+                  <IconAction title="Excluir" tone="red" onClick={() => void remover(d)}><Trash2 size={14} /></IconAction>
+                </div>
+              }
+            >
+              <div className="space-y-3">
+                <div>
+                  <div className="mb-1.5 flex items-baseline justify-between text-xs">
+                    <span className="flex items-center gap-1.5 text-neutral-400"><Users2 size={13} /> Funcionários</span>
+                    <span className="font-semibold tabular-nums text-white">{qtd} <span className="font-normal text-neutral-500">· {funcionarios.length > 0 ? ((qtd / funcionarios.length) * 100).toFixed(0) : 0}% da equipe</span></span>
+                  </div>
+                  <BarraProgresso valor={qtd} max={maiorDepartamento} cor={cor} />
+                </div>
+                <div className="flex items-center gap-2.5 rounded-lg border border-neutral-800/80 bg-neutral-950/50 px-2.5 py-2">
+                  {gestor ? <Avatar nome={gestor} size={26} /> : <span className="flex h-[26px] w-[26px] items-center justify-center rounded-full bg-neutral-800 text-neutral-600"><Crown size={12} /></span>}
+                  <div className="min-w-0">
+                    <p className="text-[10px] uppercase tracking-[0.12em] text-neutral-500">Gestor</p>
+                    <p className={`truncate text-sm ${gestor ? "text-white" : "text-neutral-500"}`}>{gestor ?? "Não definido"}</p>
+                  </div>
+                </div>
+              </div>
+            </SectionCard>
+          );
+        })}
+      </div>
+      {!loading && <Paginacao solta pagina={pag.pagina} totalItens={pag.totalItens} porPagina={pag.porPagina} onChange={pag.setPagina} rotulo="departamento(s)" />}
 
       <Dialog open={modalAberto} onOpenChange={setModalAberto}>
         <DialogContent className="max-w-lg">

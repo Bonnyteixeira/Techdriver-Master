@@ -68,7 +68,7 @@ const DadosPessoaisCard: React.FC<Props> = ({ form, setForm, readOnly }) => {
   };
 
   return (
-    <SectionCard title="Dados Pessoais" description="Identificação, contato e endereço do colaborador.">
+    <SectionCard title="Dados Pessoais" description="Identificação, contato e endereço do colaborador." accent="#3C82FF" secondary="#38BDF8" icon={<User size={16} />}>
       <div className="space-y-5">
         <div className="flex items-center gap-4">
           {form.foto ? (

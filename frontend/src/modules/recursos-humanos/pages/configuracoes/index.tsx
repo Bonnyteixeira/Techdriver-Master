@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Lock, Users, Bell } from "lucide-react";
 import NumberInput from "../../../../components/ui/number-input";
 import { configuracoesRHService, ConfiguracoesRH } from "../../../../services/recursos-humanos-mock.service";
 import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
@@ -10,7 +10,7 @@ const Toggle: React.FC<{ ativo: boolean; onChange: (v: boolean) => void }> = ({ 
   <button
     type="button"
     onClick={() => onChange(!ativo)}
-    className={`relative h-6 w-12 rounded-full border transition-all ${ativo ? "border-[#0047DD] bg-[#0055FF]" : "border-neutral-600 bg-neutral-700"}`}
+    className={`relative h-6 w-12 shrink-0 rounded-full border transition-all ${ativo ? "border-[#0047DD] bg-[#0055FF] shadow-[0_0_12px_-2px_#3C82FF]" : "border-neutral-600 bg-neutral-700"}`}
   >
     <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${ativo ? "left-6" : "left-0.5"}`} />
   </button>
@@ -51,7 +51,7 @@ const Configuracoes: React.FC = () => {
 
   if (!config) {
     return (
-      <div className="space-y-4 p-6 text-white">
+      <div className="space-y-8 p-6 text-white">
         <RHPageHeader title="Configurações" />
         <RHTopNav />
         <RedeVisaoBar />
@@ -61,13 +61,13 @@ const Configuracoes: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <RHPageHeader title="Configurações" subtitle="Políticas de segurança, usuários e notificações do módulo — com efeito real no login (MFA, tempo de sessão, senha, bloqueio) desta operação." />
       <RHTopNav />
       <RedeVisaoBar />
 
-      <div className="grid gap-4 xl:grid-cols-3">
-        <SectionCard title="Segurança">
+      <div className="grid items-start gap-6 xl:grid-cols-3">
+        <SectionCard title="Segurança" description="Senha, MFA e sessão." accent="#EF4444" secondary="#3C82FF" icon={<Lock size={16} />}>
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Forçar Troca de Senha" descricao="Exige nova senha no primeiro login.">
               <Toggle ativo={config.forcarTrocaSenhaPrimeiroAcesso} onChange={(v) => set("forcarTrocaSenhaPrimeiroAcesso", v)} />
@@ -88,7 +88,7 @@ const Configuracoes: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Usuários">
+        <SectionCard title="Usuários" description="Logins simultâneos e bloqueio." accent="#A855F7" secondary="#3C82FF" icon={<Users size={16} />}>
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Permitir Múltiplos Logins" descricao="Mesmo usuário logado em vários dispositivos.">
               <Toggle ativo={config.permitirMultiplosLogins} onChange={(v) => set("permitirMultiplosLogins", v)} />
@@ -102,7 +102,7 @@ const Configuracoes: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Notificações">
+        <SectionCard title="Notificações" description="Avisos automáticos por e-mail." accent="#F59E0B" secondary="#22C55E" icon={<Bell size={16} />}>
           <div className="divide-y divide-neutral-800">
             <Linha titulo="Enviar Credenciais por E-mail" descricao="Envia login e senha temporária ao criar acesso.">
               <Toggle ativo={config.enviarCredenciaisPorEmail} onChange={(v) => set("enviarCredenciaisPorEmail", v)} />
@@ -118,7 +118,7 @@ const Configuracoes: React.FC = () => {
       </div>
 
       <div className="flex items-center gap-3">
-        <button onClick={() => void salvar()} disabled={salvando} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">
+        <button onClick={() => void salvar()} disabled={salvando} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_18px_-6px_#3C82FF] transition hover:bg-[#1A6BFF] disabled:opacity-50">
           {salvando ? "Salvando..." : "Salvar Configurações"}
         </button>
         {salvo && <span className="flex items-center gap-1.5 text-sm text-emerald-400"><CheckCircle2 size={16} /> Configurações salvas.</span>}

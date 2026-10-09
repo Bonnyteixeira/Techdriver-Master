@@ -57,6 +57,10 @@ export const CategoriaBreakdown: React.FC<{
   listaCompleta?: boolean;
   /** Formata o total (centro do anel + faixa-resumo). Padrão: número + unidade. */
   formatTotal?: (v: number) => string;
+  /** Como chamar cada grupo na faixa-resumo ("categoria", "departamento"…). */
+  grupo?: { singular: string; plural: string; feminino?: boolean };
+  /** Complemento do total ("no período"; snapshot atual usa "no total"). */
+  sufixoTotal?: string;
 }> = ({
   data,
   formatValue = (v) => `${v.toLocaleString("pt-BR")} corridas`,
@@ -65,6 +69,8 @@ export const CategoriaBreakdown: React.FC<{
   maxSegmentos = 6,
   listaCompleta = false,
   formatTotal,
+  grupo = { singular: "categoria", plural: "categorias" },
+  sufixoTotal = "no período",
 }) => {
   const fmtTotal = formatTotal ?? ((v: number) => v.toLocaleString("pt-BR"));
   const [ativo, setAtivo] = useState<string | null>(null);
@@ -144,9 +150,9 @@ export const CategoriaBreakdown: React.FC<{
         {/* Faixa-resumo */}
         <div className="mb-4 grid grid-cols-3 gap-2">
           {[
-            { k: `Total de ${unidade}`, v: fmtTotal(total), s: `${ordenado.length} ${ordenado.length === 1 ? "categoria" : "categorias"}`, c: "#3987e5" },
-            { k: "Categoria líder", v: lider.label, s: `${((lider.value / total) * 100).toFixed(1)}% do total`, c: lider.cor },
-            { k: "Volume da líder", v: lider.value.toLocaleString("pt-BR"), s: `${unidade} no período`, c: lider.cor },
+            { k: `Total de ${unidade}`, v: fmtTotal(total), s: `${ordenado.length} ${ordenado.length === 1 ? grupo.singular : grupo.plural}`, c: "#3987e5" },
+            { k: `${grupo.singular.charAt(0).toUpperCase()}${grupo.singular.slice(1)} líder`, v: lider.label, s: `${((lider.value / total) * 100).toFixed(1)}% do total`, c: lider.cor },
+            { k: `Volume ${grupo.feminino === false ? "do" : "da"} líder`, v: lider.value.toLocaleString("pt-BR"), s: `${unidade} ${sufixoTotal}`, c: lider.cor },
           ].map((c) => (
             <div key={c.k} className="group relative min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950/60 px-2.5 py-2 transition-colors hover:border-neutral-700">
               <span className="absolute inset-y-0 left-0 w-0.5" style={{ background: c.c }} />
@@ -218,7 +224,7 @@ export const CategoriaBreakdown: React.FC<{
                 <>
                   <span className="text-[9px] uppercase tracking-[0.12em] text-neutral-500">Total</span>
                   <span className={`w-full truncate font-bold tabular-nums text-white ${totalClasse}`}>{totalStr}</span>
-                  <span className="text-[9px] text-neutral-500">{unidade} no período</span>
+                  <span className="text-[9px] text-neutral-500">{unidade} {sufixoTotal}</span>
                 </>
               )}
             </div>
