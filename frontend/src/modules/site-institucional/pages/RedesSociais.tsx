@@ -80,7 +80,7 @@ const RedesSociais: React.FC = () => {
   const nomeDe = (r: SocialNetwork) => REDES_SOCIAIS.find((x) => x.valor === r)?.rotulo ?? r;
 
   return (
-    <div className="space-y-6 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <SitePageHeader
         title="Redes Sociais"
         subtitle="Cole o link do perfil e salve. A rede aparece sozinha no rodapé do site e na tela Sobre do app; sem link, o ícone some."

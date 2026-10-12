@@ -90,7 +90,7 @@ const Publicacao: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <SitePageHeader
         title="Publicação"
         subtitle="Revise o que mudou e coloque no ar. Cada publicação vira uma versão que pode ser restaurada."

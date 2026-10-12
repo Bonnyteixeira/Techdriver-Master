@@ -59,7 +59,7 @@ const Midia: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <SitePageHeader
         title="Biblioteca de Mídia"
         subtitle="Imagens usadas no site. Envie aqui ou direto pelo campo de imagem de cada seção."

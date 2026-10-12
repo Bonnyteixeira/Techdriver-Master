@@ -16,6 +16,12 @@ export const SITE_ROLES = ["MASTER_ADMIN", "SUPER_ADMIN"];
 /** Endereço público de uma página do site (o site usa HashRouter). */
 export const urlDaPagina = (rota: string) => `${SITE_URL}/#${rota}`;
 
+/** Cor de destaque de cada página do site (Dashboard e aba Páginas) — paleta categórica do sistema. */
+export const COR_DA_PAGINA: Record<string, string> = {
+  inicio: "#3C82FF", franquias: "#F59E0B", "white-label": "#A855F7", solucoes: "#38BDF8",
+  sistema: "#14B8A6", funcionalidades: "#EC4899", motorista: "#00C896", contato: "#F97316",
+};
+
 export const btnSecundario = "inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:border-neutral-600 hover:bg-neutral-800 disabled:opacity-50";
 export const btnPrimario = "inline-flex items-center gap-2 rounded-xl border border-[#0047DD] bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_18px_-6px_#3C82FF] transition hover:bg-[#1A6BFF] disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -70,21 +76,23 @@ export const SitePageHeader: React.FC<{ title: string; subtitle?: React.ReactNod
         {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
       </div>
     </div>
-    {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    {/* shrink-0: os botões ficam lado a lado mesmo com subtítulo longo (só quebram no celular). */}
+    {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
   </div>
 );
 
 /* ─── Card de seção ─────────────────────────────────────────────────────── */
 
 export const SectionCard: React.FC<{ title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string }> = ({ title, description, actions, children, className }) => (
-  <section className={cn("relative overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 p-4", className)}>
+  <section className={cn("relative overflow-hidden rounded-2xl border border-neutral-800 bg-gradient-to-b from-neutral-900 to-neutral-950 p-4 shadow-[0_18px_44px_-32px_#3C82FF88]", className)}>
+    <CardGlow accent={ACCENT} />
     <div className="relative flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="text-lg font-semibold text-white">{title}</h2>
-        {description && <p className="mt-1 text-sm text-neutral-400">{description}</p>}
+        <h2 className="text-base font-semibold text-white">{title}</h2>
+        {description && <p className="mt-0.5 text-[13px] text-neutral-400">{description}</p>}
       </div>
       {actions}
     </div>
-    <div className="relative mt-3.5">{children}</div>
+    <div className="relative mt-3">{children}</div>
   </section>
 );

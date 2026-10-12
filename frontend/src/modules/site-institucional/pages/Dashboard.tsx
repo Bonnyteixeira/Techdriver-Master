@@ -1,20 +1,46 @@
 import React, { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, ExternalLink } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, ExternalLink, FileText, Inbox, LayoutTemplate, Pencil, Share2, Upload, History } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import { useCarregamento } from "../../../hooks/useCarregamento";
 import { companyService } from "../../../services/company.service";
 import { SiteVersao, siteContentService } from "../../../services/site-content.service";
-import { SiteTopNav, SitePageHeader, SectionCard, SITE_ROLES, SITE_URL, urlDaPagina, btnPrimario, btnSecundario } from "../components/shared";
+import { CardGlow } from "../../../components/ui/card-glow";
+import { COR_DA_PAGINA, SiteTopNav, SitePageHeader, SITE_ROLES, SITE_URL, urlDaPagina, btnPrimario, btnSecundario } from "../components/shared";
 import { useSiteDados } from "../components/editor";
 
-const Tile: React.FC<{ rotulo: string; valor: React.ReactNode; detalhe?: React.ReactNode; alerta?: boolean }> = ({ rotulo, valor, detalhe, alerta }) => (
-  <div className={`rounded-xl border bg-neutral-900 p-4 ${alerta ? "border-amber-700/50" : "border-neutral-800"}`}>
-    <p className="text-xs text-neutral-400">{rotulo}</p>
-    <p className={`mt-1 text-2xl font-bold ${alerta ? "text-amber-300" : ""}`}>{valor}</p>
-    {detalhe && <div className="mt-1 text-xs text-neutral-500">{detalhe}</div>}
-  </div>
-);
+// Tile compacto de indicador — mesmo vocabulário do StatTile da Central de Atendimento:
+// brilho difuso no canto, fio luminoso no topo, ícone com drop-shadow, clicável.
+const Tile: React.FC<{ icone: React.ReactNode; rotulo: string; valor: React.ReactNode; detalhe: React.ReactNode; cor: string; para?: string }> = ({ icone, rotulo, valor, detalhe, cor, para }) => {
+  const corpo = (
+    <>
+      <span className="pointer-events-none absolute -right-6 -top-8 h-20 w-20 rounded-full opacity-25 blur-2xl transition-opacity duration-300 group-hover:opacity-60" style={{ background: cor }} />
+      <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${cor}, transparent)` }} />
+      <div className="relative flex items-center gap-3">
+        <span
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 group-hover:scale-110"
+          style={{ background: `${cor}1f`, color: cor, boxShadow: `0 0 14px ${cor}33` }}
+        >
+          {icone}
+        </span>
+        <div className="min-w-0 flex-1 pr-3">
+          <p className="text-xs font-medium leading-tight text-neutral-400">{rotulo}</p>
+          <p className="text-xl font-bold leading-tight text-white">{valor}</p>
+        </div>
+        {para && <ArrowRight size={14} className="absolute right-0 top-0 text-neutral-600 transition-all duration-200 group-hover:translate-x-0.5 group-hover:text-white" />}
+      </div>
+      <p className="relative mt-1.5 truncate text-[11px]" style={{ color: `${cor}` }}>{detalhe}</p>
+    </>
+  );
+  const classe = "group relative min-w-0 overflow-hidden rounded-xl border border-neutral-800 bg-gradient-to-b from-neutral-900 to-neutral-950 px-3.5 py-2.5 transition-all duration-200 hover:-translate-y-0.5";
+  return para ? (
+    <Link to={para} className={classe} style={{ boxShadow: `0 14px 32px -26px ${cor}` }} onMouseEnter={(e) => (e.currentTarget.style.borderColor = `${cor}66`)} onMouseLeave={(e) => (e.currentTarget.style.borderColor = "")}>
+      {corpo}
+    </Link>
+  ) : (
+    <div className={classe} style={{ boxShadow: `0 14px 32px -26px ${cor}` }}>{corpo}</div>
+  );
+};
 
 const SiteInstitucionalDashboard: React.FC = () => {
   const { user } = useAuth();
@@ -49,8 +75,11 @@ const SiteInstitucionalDashboard: React.FC = () => {
   const semLink = ((noAr("global.rodape").colunas ?? []) as { links: { rotulo: string; link: string }[] }[]).flatMap((c) => c.links).filter((l) => !l.link).map((l) => l.rotulo);
   if (semLink.length) pendencias.push({ texto: `${semLink.length} ${semLink.length === 1 ? "link" : "links"} do rodapé sem destino, fora do ar: ${semLink.join(", ")}.`, para: "/site-institucional/contato-menu-rodape" });
 
+  const temPendencia = pendencias.length > 0;
+  const corStatus = temPendencia ? "#F59E0B" : "#00C896";
+
   return (
-    <div className="space-y-6 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <SitePageHeader
         title="Site Institucional"
         subtitle="Conteúdo do site público — a porta de entrada do sistema. Edite sem mexer em código."
@@ -58,7 +87,7 @@ const SiteInstitucionalDashboard: React.FC = () => {
           <>
             <a href={SITE_URL} target="_blank" rel="noopener noreferrer" className={btnSecundario}><ExternalLink size={16} /> Ver site</a>
             <Link to="/site-institucional/publicacao" className={btnPrimario}>
-              Publicar alterações
+              <Upload size={16} /> Publicar alterações
               {pendentes.length > 0 && <span className="rounded-full bg-white/20 px-2 text-xs">{pendentes.length}</span>}
             </Link>
           </>
@@ -66,90 +95,112 @@ const SiteInstitucionalDashboard: React.FC = () => {
       />
       <SiteTopNav />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Tile rotulo="Páginas" valor={paginas.length || "—"} detalhe="+ menu e rodapé globais" />
-        <Tile rotulo="Seções editáveis" valor={secoesEditaveis || "—"} detalhe="+ SEO de cada página" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <Tile icone={<LayoutTemplate size={18} />} cor="#3C82FF" rotulo="Páginas" valor={paginas.length || "—"} detalhe="+ menu e rodapé globais" para="/site-institucional/paginas" />
+        <Tile icone={<FileText size={18} />} cor="#A855F7" rotulo="Seções" valor={secoesEditaveis || "—"} detalhe="editáveis + SEO" para="/site-institucional/seo" />
         <Tile
-          rotulo="Rascunhos não publicados"
+          icone={<Pencil size={18} />}
+          cor={pendentes.length > 0 ? "#F59E0B" : "#00C896"}
+          rotulo="Rascunhos"
           valor={loading && !schema ? "—" : pendentes.length}
-          alerta={pendentes.length > 0}
-          detalhe={pendentes.length > 0 ? <Link to="/site-institucional/publicacao" className="text-amber-300 hover:underline">Revisar e publicar →</Link> : "Tudo publicado"}
+          detalhe={pendentes.length > 0 ? "Revisar e publicar" : "Tudo publicado"}
+          para="/site-institucional/publicacao"
         />
         <Tile
-          rotulo="Redes sociais no site"
+          icone={<Share2 size={18} />}
+          cor={redesAtivas === 0 ? "#F59E0B" : "#EC4899"}
+          rotulo="Redes"
           valor={redesAtivas ?? "—"}
-          alerta={redesAtivas === 0}
-          detalhe={<Link to="/site-institucional/redes-sociais" className="hover:underline">Configurar →</Link>}
+          detalhe={redesAtivas === 0 ? "Nenhuma rede social" : "sociais no site e app"}
+          para="/site-institucional/redes-sociais"
         />
         <Tile
-          rotulo="Leads não lidos"
+          icone={<Inbox size={18} />}
+          cor="#38BDF8"
+          rotulo="Leads novos"
           valor={naoLidos ?? "—"}
-          detalhe={<Link to="/site-institucional/leads" className="hover:underline">Abrir leads →</Link>}
+          detalhe={naoLidos ? "aguardando contato" : "Caixa em dia"}
+          para="/site-institucional/leads"
         />
       </div>
 
-      <SectionCard
-        title={pendencias.length ? "Pendências no site publicado" : "Nenhuma pendência no site publicado"}
-        className={pendencias.length ? "border-amber-700/40" : ""}
-      >
-        {pendencias.length ? (
-          <ul className="space-y-2">
+      {/* Saúde do site publicado + última publicação, numa faixa só */}
+      <section className="relative overflow-hidden rounded-xl border bg-gradient-to-b from-neutral-900 to-neutral-950 px-4 py-3" style={{ borderColor: `${corStatus}55` }}>
+        <CardGlow accent={corStatus} />
+        <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="flex items-center gap-2 text-sm font-semibold" style={{ color: corStatus }}>
+            {temPendencia ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}
+            {temPendencia ? `${pendencias.length} ${pendencias.length === 1 ? "pendência" : "pendências"} no site publicado` : "Site publicado sem pendências"}
+          </span>
+          {!temPendencia && <span className="text-xs text-neutral-400">Redes, links do app e rodapé configurados.</span>}
+          {ultima && (
+            <span className="ml-auto flex items-center gap-1.5 text-xs text-neutral-500">
+              <History size={13} /> Versão {ultima.numero} · {new Date(ultima.createdAt).toLocaleString("pt-BR")}{ultima.autorNome ? ` · ${ultima.autorNome}` : ""}
+            </span>
+          )}
+        </div>
+        {temPendencia && (
+          <ul className="relative mt-2 space-y-1">
             {pendencias.map((p) => (
-              <li key={p.texto} className="flex flex-wrap items-start gap-2 text-sm text-neutral-300">
-                <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-400" />
+              <li key={p.texto} className="flex items-center gap-2 rounded-lg bg-white/[0.02] px-2.5 py-1.5 text-[13px] text-neutral-300">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
                 <span className="min-w-0 flex-1">{p.texto}</span>
-                <Link to={p.para} className="text-xs font-semibold text-[#3C82FF] hover:underline">Corrigir</Link>
+                <Link to={p.para} className="shrink-0 text-xs font-semibold text-amber-300 hover:underline">Corrigir →</Link>
               </li>
             ))}
           </ul>
-        ) : (
-          <p className="flex items-center gap-2 text-sm text-emerald-300"><CheckCircle2 size={16} /> Redes, links do app e rodapé configurados.</p>
         )}
-        {ultima && (
-          <p className="mt-3 text-xs text-neutral-500">
-            Última publicação: versão {ultima.numero}, em {new Date(ultima.createdAt).toLocaleString("pt-BR")}{ultima.autorNome ? ` por ${ultima.autorNome}` : ""}.
-          </p>
-        )}
-      </SectionCard>
+      </section>
 
-      <SectionCard title="Páginas do site">
-        <div className="-mx-4 overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="text-left text-xs text-neutral-500">
-                <th className="px-4 py-2 font-medium">Página</th>
-                <th className="px-3 py-2 font-medium">Endereço</th>
-                <th className="px-3 py-2 font-medium">Seções</th>
-                <th className="px-3 py-2 font-medium">Situação</th>
-                <th className="px-4 py-2 text-right font-medium">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginas.map((p) => {
-                const secoes = schema!.secoes.filter((s) => s.pagina === p.id && !s.chave.startsWith("seo."));
-                const rascunhos = schema!.secoes.filter((s) => s.pagina === p.id && estados[s.chave]?.temRascunho).length;
-                return (
-                  <tr key={p.id} className="border-t border-neutral-800">
-                    <td className="px-4 py-2.5 font-semibold">{p.nome}</td>
-                    <td className="px-3 py-2.5">
-                      <a href={urlDaPagina(p.rota!)} target="_blank" rel="noopener noreferrer" className="font-mono text-xs text-neutral-400 hover:text-[#3C82FF]">{p.rota}</a>
-                    </td>
-                    <td className="px-3 py-2.5 text-neutral-400">{secoes.map((s) => s.nome).join(", ")}</td>
-                    <td className="px-3 py-2.5">
-                      {rascunhos > 0
-                        ? <span className="text-xs font-semibold text-amber-300">● {rascunhos} {rascunhos === 1 ? "rascunho" : "rascunhos"}</span>
-                        : <span className="text-xs font-semibold text-emerald-400">● Publicada</span>}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <Link to="/site-institucional/paginas" className="text-sm font-semibold text-[#3C82FF] hover:underline">Editar</Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      {/* Páginas: um card compacto por página, na cor da página (mesma da aba Páginas) */}
+      <section className="space-y-3">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-base font-semibold">Páginas do site</h2>
+          <span className="text-xs text-neutral-500">clique para editar</span>
         </div>
-      </SectionCard>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {paginas.map((p) => {
+            const cor = COR_DA_PAGINA[p.id] ?? "#3C82FF";
+            const secoes = schema!.secoes.filter((s) => s.pagina === p.id && !s.chave.startsWith("seo."));
+            const rascunhos = schema!.secoes.filter((s) => s.pagina === p.id && estados[s.chave]?.temRascunho).length;
+            return (
+              <div
+                key={p.id}
+                className="group relative overflow-hidden rounded-xl border border-neutral-800 bg-gradient-to-b from-neutral-900 to-neutral-950 transition-all duration-200 hover:-translate-y-0.5"
+                style={{ boxShadow: `0 14px 32px -26px ${cor}` }}
+                onMouseEnter={(e) => (e.currentTarget.style.borderColor = `${cor}66`)}
+                onMouseLeave={(e) => (e.currentTarget.style.borderColor = "")}
+              >
+                <span className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${cor}, transparent)` }} />
+                <span className="pointer-events-none absolute -right-6 -top-8 h-20 w-20 rounded-full opacity-20 blur-2xl transition-opacity duration-300 group-hover:opacity-50" style={{ background: cor }} />
+                <Link to={`/site-institucional/paginas?pagina=${p.id}`} className="relative flex items-center gap-3 px-3.5 py-2.5" title={secoes.map((s) => s.nome).join(" · ")}>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[13px] font-bold transition-transform duration-200 group-hover:scale-110" style={{ background: `${cor}1f`, color: cor }}>
+                    {p.nome.charAt(0)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{p.nome}</span>
+                    <span className="flex items-center gap-1.5 text-[11px] text-neutral-500">
+                      {secoes.length} {secoes.length === 1 ? "seção" : "seções"}
+                      <span className="text-neutral-700">·</span>
+                      {rascunhos > 0
+                        ? <span className="flex items-center gap-1 font-semibold text-amber-300"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" />{rascunhos} {rascunhos === 1 ? "rascunho" : "rascunhos"}</span>
+                        : <span className="flex items-center gap-1 font-semibold text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />Publicada</span>}
+                    </span>
+                  </span>
+                </Link>
+                <div className="relative flex items-center justify-between border-t border-neutral-800/80 px-3.5 py-1.5">
+                  <a href={urlDaPagina(p.rota!)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-mono text-[11px] text-neutral-500 hover:text-white">
+                    {p.rota} <ExternalLink size={11} />
+                  </a>
+                  <Link to={`/site-institucional/paginas?pagina=${p.id}`} className="flex items-center gap-1 text-xs font-semibold" style={{ color: cor }}>
+                    Editar <ArrowRight size={12} className="transition-transform group-hover:translate-x-0.5" />
+                  </Link>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 };
