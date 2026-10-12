@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TechDriver | A Nova Era da Mobilidade Urbana</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              tec: {
+                primary: '#1EA7E1', // Turquoise
+                dark: '#0B0C10', // Deep Dark
+                gray: '#1F2833', // Dark Gray
+                light: '#C5C6C7', // Light Gray text
+                white: '#FFFFFF',
+                accent: '#45A29E',
+                gold: '#D4AF37', // Gold Premium
+              }
+            },
+            fontFamily: {
+              sans: ['Inter', 'sans-serif'],
+              display: ['Poppins', 'sans-serif'],
+            },
+            backgroundImage: {
+              'hero-pattern': "linear-gradient(to right bottom, rgba(11, 12, 16, 0.9), rgba(11, 12, 16, 0.8))",
+            },
+            animation: {
+              'bounce-slow': 'bounce 3s infinite',
+            }
+          }
+        }
+      }
+    </script>
+    <style>
+      body {
+        background-color: #0B0C10;
+        color: #FFFFFF;
+        overflow-x: hidden;
+      }
+      /* Scroll da página — mesmo padrão do painel (frontend/src/styles/global.css) */
+      html::-webkit-scrollbar { width: 8px; }
+      html::-webkit-scrollbar-track { background: #0f0f0f; }
+      html::-webkit-scrollbar-thumb { background: #0055FF; border-radius: 4px; }
+      html::-webkit-scrollbar-thumb:hover { background: #1A6BFF; }
+      html::-webkit-scrollbar-thumb:active { background: #3C82FF; box-shadow: 0 0 10px #3C82FF80; }
+      /* Firefox (só nele: no Chrome, scrollbar-color anularia o ::-webkit-scrollbar acima) */
+      @supports (-moz-appearance: none) {
+        html { scrollbar-width: thin; scrollbar-color: #0055FF #0f0f0f; }
+      }
+      .scrollbar-hide::-webkit-scrollbar {
+          display: none;
+      }
+      .scrollbar-hide {
+          -ms-overflow-style: none;
+          scrollbar-width: none;
+      }
+      @keyframes float {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-10px); }
+      }
+      /* Marca d'água do rodapé: gradiente turquesa→violeta com brilho deslizante,
+         esmaecendo para baixo via máscara */
+      .footer-watermark {
+        background-image:
+          linear-gradient(100deg, transparent 40%, rgba(255,255,255,0.55) 50%, transparent 60%),
+          linear-gradient(90deg, #1EA7E1, #8B5CF6, #22D3EE, #1EA7E1);
+        background-size: 250% 100%, 300% 100%;
+        background-repeat: no-repeat, repeat;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        opacity: 0.22;
+        -webkit-mask-image: linear-gradient(to bottom, #000 25%, transparent 95%);
+        mask-image: linear-gradient(to bottom, #000 25%, transparent 95%);
+        filter: drop-shadow(0 0 24px rgba(30,167,225,0.35));
+        animation: watermark-flow 10s linear infinite;
+      }
+      /* camada 1 = brilho (passa uma vez por ciclo), camada 2 = cores fluindo */
+      @keyframes watermark-flow {
+        0%   { background-position: 150% 0, 0% 0; }
+        40%  { background-position: -50% 0, 120% 0; }
+        100% { background-position: -50% 0, 300% 0; }
+      }
+      /* Assinatura do rodapé: gradiente fluindo + brilho que pulsa */
+      .signature-name {
+        background-image: linear-gradient(90deg, #1EA7E1, #A78BFA, #22D3EE, #1EA7E1);
+        background-size: 300% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: signature-flow 6s linear infinite, signature-glow 3s ease-in-out infinite;
+      }
+      @keyframes signature-flow {
+        from { background-position: 0% 0; }
+        to   { background-position: 300% 0; }
+      }
+      @keyframes signature-glow {
+        0%, 100% { filter: drop-shadow(0 0 0 rgba(30,167,225,0)); }
+        50%      { filter: drop-shadow(0 0 6px rgba(30,167,225,0.7)); }
+      }
+      .signature-sparkle { animation: signature-sparkle 3s ease-in-out infinite; }
+      @keyframes signature-sparkle {
+        0%, 100% { transform: scale(0.85) rotate(0deg); opacity: 0.6; }
+        50%      { transform: scale(1.15) rotate(20deg); opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        [class*="animate-[float"] { animation: none !important; }
+        .footer-watermark, .signature-name, .signature-sparkle { animation: none !important; }
+      }
+    </style>
+<link rel="stylesheet" href="/index.css">
+</head>
+  <body>
+    <div id="root"></div>
+  <script type="module" src="/index.tsx"></script>
+</body>
+</html>

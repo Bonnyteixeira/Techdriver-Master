@@ -7,6 +7,10 @@ WORKDIR /app
 ARG VITE_API_BASE_URL=/api/v1
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 
+# Site institucional — botão "Voltar ao Site" da tela de login
+ARG VITE_SITE_URL=http://localhost:8080
+ENV VITE_SITE_URL=$VITE_SITE_URL
+
 COPY package*.json ./
 RUN npm ci
 

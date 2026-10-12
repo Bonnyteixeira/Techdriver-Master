@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
+    "dev:painel": "vite",
+    "dev:site": "npm run dev --prefix site",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint \"frontend/src/**/*.{ts,tsx}\""

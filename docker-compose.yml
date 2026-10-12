@@ -1,6 +1,7 @@
 # ─────────────────────────────────────────────────────────────
 #  TechDriver — Ambiente Completo
-#  Serviços: postgres · redis · backend (NestJS) · frontend (nginx)
+#  Serviços: postgres · redis · backend (NestJS) · frontend (nginx) · site
+#  Entrada:  http://localhost:8080 (site) → "Área do Cliente" → painel :3000
 #
 #  Subir tudo:    docker compose up -d --build
 #  Ver logs:      docker compose logs -f
@@ -190,6 +191,7 @@ services:
       args:
         # Em Docker, o nginx faz proxy de /api/v1 → backend:3001
         VITE_API_BASE_URL: /api/v1
+        VITE_SITE_URL: ${SITE_PUBLIC_URL:-http://localhost:8080}
     container_name: techdriver_frontend
     restart: unless-stopped
     ports:
@@ -197,6 +199,26 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      - techdriver_network
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ── Site institucional (porta de entrada) ─────────────────
+  # Estático, sem backend. "Área do Cliente" → login do painel (porta 3000).
+  site:
+    build:
+      context: ./site
+      args:
+        VITE_PAINEL_URL: ${SITE_PAINEL_URL:-http://localhost:3000/login}
+    container_name: techdriver_site
+    restart: unless-stopped
+    ports:
+      - '${SITE_HOST_PORT:-8080}:80'
     networks:
       - techdriver_network
     healthcheck:

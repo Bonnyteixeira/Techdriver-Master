@@ -8,6 +8,8 @@ import loginDark from "../../../assets/login-dark.png";
 import loginLight from "../../../assets/login-light.png";
 
 const REMEMBER_EMAIL_KEY = "techdriver-remember-email";
+// Site institucional (porta de entrada do sistema) — botão "Voltar ao Site".
+const SITE_URL: string = import.meta.env.VITE_SITE_URL || "http://localhost:5174";
 
 const Field = ({
   label, type = "text", value, onChange, placeholder, autoComplete, required = true, inputMode, children,
@@ -53,7 +55,7 @@ function resolveErrorMessage(err: any): string {
 }
 
 export default function LoginPage() {
-  const { login, confirmMfa, confirmMfaSetup, confirmPasswordChange, isAuthenticated, isLoading, user } = useAuth();
+  const { login, confirmMfa, confirmMfaSetup, confirmPasswordChange, logout, isAuthenticated, isLoading, user } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -83,9 +85,28 @@ export default function LoginPage() {
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
 
+  // Entrada pelo site institucional ("Área do Cliente" → /login?entrada=site):
+  // sempre exige autenticação — encerra a sessão anterior em vez de redirecionar
+  // direto para o painel.
+  const [encerrandoSessao, setEncerrandoSessao] = useState(
+    () => new URLSearchParams(location.search).get("entrada") === "site",
+  );
+
   useEffect(() => {
+    if (!encerrandoSessao || isLoading) return;
+    (async () => {
+      if (isAuthenticated) {
+        try { await logout(); } catch { /* sessão já inválida no backend */ }
+      }
+      navigate("/login", { replace: true });
+      setEncerrandoSessao(false);
+    })();
+  }, [encerrandoSessao, isLoading, isAuthenticated, logout, navigate]);
+
+  useEffect(() => {
+    if (encerrandoSessao) return;
     if (!isLoading && isAuthenticated && !showMfaSetup && !showPasswordChange) navigate(from, { replace: true });
-  }, [isAuthenticated, isLoading, navigate, from, showMfaSetup, showPasswordChange]);
+  }, [encerrandoSessao, isAuthenticated, isLoading, navigate, from, showMfaSetup, showPasswordChange]);
 
   const [email, setEmail] = useState(() => localStorage.getItem(REMEMBER_EMAIL_KEY) || "");
   const [password, setPassword] = useState("");
@@ -187,7 +208,7 @@ export default function LoginPage() {
 
   // Evita o "flash" do formulário enquanto a sessão (cookie HttpOnly) é validada no backend.
   // (mas não durante a configuração automática do MFA, que já ocorre autenticado)
-  if (isLoading || (isAuthenticated && !showMfaSetup && !showPasswordChange)) {
+  if (encerrandoSessao || isLoading || (isAuthenticated && !showMfaSetup && !showPasswordChange)) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-white dark:bg-[#0a0a0a]">
         <span className="h-8 w-8 animate-spin rounded-full border-2 border-neutral-300 border-t-[#0055FF] dark:border-neutral-700" />
@@ -354,6 +375,14 @@ export default function LoginPage() {
                     : <LogIn className="h-4 w-4" />}
                   {submitting ? "Entrando..." : "Entrar"}
                 </button>
+
+                {/* Efeitos: sobe + brilho azul, seta desliza, reflexo de luz atravessa, afunda no clique */}
+                <a href={SITE_URL}
+                  className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700 transition-all duration-300 hover:-translate-y-0.5 hover:border-[#0055FF] hover:bg-[#0055FF]/5 hover:text-[#0055FF] hover:shadow-lg hover:shadow-[#0055FF]/25 active:translate-y-0 active:scale-[0.98] motion-reduce:transition-none motion-reduce:hover:translate-y-0 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-[#0055FF] dark:hover:bg-[#0055FF]/10 dark:hover:text-[#4D8BFF]">
+                  <span aria-hidden className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-[#0055FF]/20 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[300%] motion-reduce:hidden" />
+                  <ArrowLeft className="h-4 w-4 transition-transform duration-300 group-hover:-translate-x-1 motion-reduce:transition-none" />
+                  Voltar ao Site
+                </a>
               </form>
             </>
           ) : (
