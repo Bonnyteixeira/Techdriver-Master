@@ -19,9 +19,10 @@ if (!existsSync(join(site, 'node_modules'))) {
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
-// O link "Área do Cliente" aponta para :5173. Se a porta já está em uso (ex.:
-// painel já rodando em outro terminal), reaproveita em vez de o Vite cair
-// silenciosamente para outra porta e o link do site ficar quebrado.
+// Site (:5174) e painel (:5173) usam porta fixa — o link "Área do Cliente" e o
+// "Voltar ao Site" dependem delas. Porta já em uso (ex.: rodando em outro
+// terminal) = reaproveita o que está lá, em vez de falhar ou de o Vite cair
+// silenciosamente para outra porta e quebrar os links.
 const portaOcupada = (porta) =>
   new Promise((resolve) => {
     const s = createConnection({ port: porta, host: '127.0.0.1' });
@@ -29,18 +30,36 @@ const portaOcupada = (porta) =>
     s.once('error', () => resolve(false));
   });
 
-const processos = [spawn('npm run dev', opcoes(site))];
+const processos = [];
+if (await portaOcupada(5174)) {
+  console.log('[site] porta 5174 já em uso — usando o site que já está rodando.');
+} else {
+  processos.push(spawn('npm run dev', opcoes(site)));
+}
 if (await portaOcupada(5173)) {
   console.log('[painel] porta 5173 já em uso — usando o painel que já está rodando.');
 } else {
   processos.push(spawn('npm run dev:painel -- --strictPort', opcoes(raiz)));
 }
+if (!processos.length) {
+  console.log('Site e painel já estão rodando: http://localhost:5174 · http://localhost:5173');
+  process.exit(0);
+}
+
+// No Windows, kill() derruba só o cmd.exe intermediário (shell: true) e o
+// Vite filho fica órfão segurando a porta — o próximo `npm run dev` falha
+// com "Port 5174 is already in use". taskkill /T encerra a árvore inteira.
+const matar = (p) => {
+  if (p.exitCode !== null || !p.pid) return;
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
+  else p.kill();
+};
 
 let encerrando = false;
 const encerrar = (codigo) => {
   if (encerrando) return;
   encerrando = true;
-  for (const p of processos) if (p.exitCode === null) p.kill();
+  for (const p of processos) matar(p);
   process.exit(codigo);
 };
 
