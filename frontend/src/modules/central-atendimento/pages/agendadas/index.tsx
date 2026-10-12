@@ -7,9 +7,8 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
 import {
   CentralAtendimentoPageHeader, CentralAtendimentoTopNav, exportarCsv, SectionCard, StatTile, DistribuicaoBarras, Avatar, IconAction, LinhaEstado,
-  Paginacao, usePaginacao, tabelaCls, btnSecundario, corDoIndice, DemoBadge, ACCENT,
+  Paginacao, usePaginacao, tabelaCls, btnSecundario, corDoIndice, ACCENT,
 } from "../../components/shared";
-import { DEMO_ATIVO, DEMO_AGENDADAS } from "../../components/demo-data";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 const STATUS_CFG: Record<StatusAgendamento, { label: string; cls: string }> = {
@@ -69,10 +68,6 @@ const CentralAgendadas: React.FC = () => {
   const [statusFiltro, setStatusFiltro] = useState<StatusAgendamento | "ATIVAS">("ATIVAS");
 
   const { loading, recarregar: carregar } = useCarregamento(() => {
-    if (DEMO_ATIVO) {
-      setAgendadas(DEMO_AGENDADAS);
-      return Promise.resolve();
-    }
     return corridasAgendadasService.list(rede.tenantId).then(setAgendadas);
   }, [rede.tenantId]);
 
@@ -111,7 +106,6 @@ const CentralAgendadas: React.FC = () => {
   const avisar = (texto: string) => { setMensagem(texto); setTimeout(() => setMensagem(null), 3000); };
 
   const cancelar = async (id: string) => {
-    if (DEMO_ATIVO) return avisar("Modo demonstração — nenhuma alteração foi gravada.");
     await corridasAgendadasService.update(id, { status: "CANCELADA" });
     avisar("Agendamento cancelado.");
     carregar();
@@ -119,7 +113,6 @@ const CentralAgendadas: React.FC = () => {
 
   const salvarEdicao = async () => {
     if (!editando) return;
-    if (DEMO_ATIVO) { setEditando(null); return avisar("Modo demonstração — nenhuma alteração foi gravada."); }
     await corridasAgendadasService.update(editando.id, { data: editando.data, hora: editando.hora, origem: editando.origem, destino: editando.destino });
     avisar("Agendamento atualizado.");
     setEditando(null);
@@ -141,7 +134,6 @@ const CentralAgendadas: React.FC = () => {
       />
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
-      {DEMO_ATIVO && <DemoBadge />}
 
       {mensagem && <div className="rounded-xl border border-blue-800/40 bg-blue-500/10 px-4 py-2.5 text-sm text-blue-200">{mensagem}</div>}
 

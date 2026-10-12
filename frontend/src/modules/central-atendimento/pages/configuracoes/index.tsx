@@ -4,8 +4,7 @@ import { Switch } from "../../../../components/ui/switch";
 import { configuracoesAtendimentoService, ConfiguracaoAtendimento } from "../../../../services/central-atendimento.service";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard, StatTile, btnPrimario, DemoBadge, ACCENT, CANAL_COR } from "../../components/shared";
-import { DEMO_ATIVO } from "../../components/demo-data";
+import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard, StatTile, btnPrimario, ACCENT, CANAL_COR } from "../../components/shared";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 /** Linha de opção: chip de ícone na cor do grupo; ligada = borda e fundo tingidos. */
@@ -41,10 +40,6 @@ const CAMPOS: (keyof ConfiguracaoAtendimento)[] = [
   "cadastroAutomaticoCliente", "historicoEnderecos", "enderecosFavoritos",
 ];
 
-const CONFIG_DEMO: ConfiguracaoAtendimento = {
-  tenantId: "demo", permitirTelefone: true, permitirWhatsapp: true, permitirAgendamento: true,
-  cadastroAutomaticoCliente: true, historicoEnderecos: true, enderecosFavoritos: false,
-};
 
 const ConfiguracoesAtendimentoPage: React.FC = () => {
   const rede = useRedeVisao();
@@ -55,10 +50,6 @@ const ConfiguracoesAtendimentoPage: React.FC = () => {
 
   const { loading } = useCarregamento(() => {
     setErro(null);
-    if (DEMO_ATIVO) {
-      setConfig(CONFIG_DEMO);
-      return Promise.resolve();
-    }
     return configuracoesAtendimentoService.get(rede.tenantId)
       .then(setConfig)
       .catch((err) => setErro((err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Não foi possível carregar as configurações."));
@@ -70,7 +61,6 @@ const ConfiguracoesAtendimentoPage: React.FC = () => {
 
   const salvar = async () => {
     if (!config) return;
-    if (DEMO_ATIVO) { setErro("Modo demonstração — nenhuma alteração é gravada."); return; }
     setSalvando(true);
     setErro(null);
     try {
@@ -95,7 +85,6 @@ const ConfiguracoesAtendimentoPage: React.FC = () => {
       <CentralAtendimentoPageHeader icon={<SlidersHorizontal size={20} />} title="Configurações" subtitle="Regras da Central de Atendimento para esta franquia." />
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
-      {DEMO_ATIVO && <DemoBadge />}
 
       {erro && <p className="rounded-lg border border-red-800/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">{erro}</p>}
 

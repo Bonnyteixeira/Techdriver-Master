@@ -10,9 +10,8 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
 import {
   CentralAtendimentoPageHeader, CentralAtendimentoTopNav, CorridaAtendimentoStatusBadge, CanalBadge, STATUS_ATENDIMENTO_LABEL, STATUS_ATENDIMENTO_HEX,
-  SectionCard, StatTile, DistribuicaoBarras, Avatar, IconAction, LinhaEstado, Paginacao, usePaginacao, tabelaCls, btnSecundario, corDoIndice, DemoBadge, ACCENT,
+  SectionCard, StatTile, DistribuicaoBarras, Avatar, IconAction, LinhaEstado, Paginacao, usePaginacao, tabelaCls, btnSecundario, corDoIndice, ACCENT,
 } from "../../components/shared";
-import { DEMO_ATIVO, DEMO_ATENDIMENTOS, DEMO_CATEGORIA_POR_ID, DEMO_MOTORISTA_POR_CORRIDA } from "../../components/demo-data";
 import VisualizarCorridaModal from "../../../corridas-tempo-real/components/VisualizarCorridaModal";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
 
@@ -33,10 +32,6 @@ const CorridasEmAtendimento: React.FC = () => {
   const [categoriaFiltro, setCategoriaFiltro] = useState("TODAS");
 
   const { loading } = useCarregamento(() => {
-    if (DEMO_ATIVO) {
-      setAtendimentos(DEMO_ATENDIMENTOS);
-      return Promise.resolve();
-    }
     return Promise.all([
       centralAtendimentoService.listarAtendimentos({ tenantId: rede.tenantId, limit: 500 }),
       listarCorridas({ tenantId: rede.tenantId, limit: 500 }),
@@ -52,11 +47,10 @@ const CorridasEmAtendimento: React.FC = () => {
 
   const motoristaPorId = useMemo(() => new Map(motoristas.map((m) => [m.id, m])), [motoristas]);
   const corridaPorId = useMemo(() => new Map(corridas.map((c) => [c.id, c])), [corridas]);
-  const catPorId = useMemo(() => (DEMO_ATIVO ? DEMO_CATEGORIA_POR_ID : new Map(categorias.map((c) => [c.id, c.name]))), [categorias]);
+  const catPorId = useMemo(() => new Map(categorias.map((c) => [c.id, c.name])), [categorias]);
 
   const categoriaDe = (a: Atendimento) => (a.categoriaId ? catPorId.get(a.categoriaId) ?? null : null);
   const motoristaNome = (a: Atendimento): string | null => {
-    if (DEMO_ATIVO) return DEMO_MOTORISTA_POR_CORRIDA.get(a.corridaId) ?? null;
     const c = corridaPorId.get(a.corridaId);
     return c?.motoristaId ? motoristaPorId.get(c.motoristaId)?.name ?? null : null;
   };
@@ -96,14 +90,13 @@ const CorridasEmAtendimento: React.FC = () => {
         title="Corridas em Atendimento"
         subtitle="Solicitações da Central atualmente em andamento."
         actions={
-          <button onClick={() => void exportarAtendimentosCsv("atendimentos", { tenantId: rede.tenantId })} disabled={DEMO_ATIVO} className={`${btnSecundario} disabled:opacity-50`}>
+          <button onClick={() => void exportarAtendimentosCsv("atendimentos", { tenantId: rede.tenantId })} className={btnSecundario}>
             <Download size={15} /> Exportar
           </button>
         }
       />
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
-      {DEMO_ATIVO && <DemoBadge />}
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatTile icon={<Radio size={18} />} label="Em Atendimento" value={val(emAtendimento.length)} sub="corridas ativas agora" accent={ACCENT} />
@@ -181,7 +174,7 @@ const CorridasEmAtendimento: React.FC = () => {
                     <td className="whitespace-nowrap px-4 py-2.5 align-middle text-xs tabular-nums text-neutral-400">{fmtDateTime(a.criadoEm)}</td>
                     <td className="px-4 py-2.5 align-middle">
                       <div className="flex justify-end">
-                        <IconAction title={DEMO_ATIVO ? "Indisponível em demonstração" : "Visualizar corrida"} disabled={DEMO_ATIVO} onClick={() => setVisualizandoId(a.corridaId)}><Eye size={14} /></IconAction>
+                        <IconAction title="Visualizar corrida" onClick={() => setVisualizandoId(a.corridaId)}><Eye size={14} /></IconAction>
                       </div>
                     </td>
                   </tr>

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { ArrowLeft, Headset, Phone, MessageCircle, ChevronLeft, ChevronRight, FlaskConical } from "lucide-react";
+import { ArrowLeft, Headset, Phone, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import { CardGlow } from "../../../components/ui/card-glow";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
@@ -299,13 +299,6 @@ IconAction.displayName = "IconAction";
 export const btnSecundario = "inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:border-neutral-600 hover:bg-neutral-800";
 export const btnPrimario = "inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_18px_-6px_#3C82FF] transition hover:bg-[#1A6BFF] disabled:opacity-50";
 
-/** Selo exibido enquanto a tela usa dados de demonstração (ver demo-data.ts). */
-export const DemoBadge: React.FC = () => (
-  <div className="flex items-center gap-2.5 rounded-xl border border-amber-700/40 bg-amber-500/[0.07] px-4 py-2.5 text-xs text-amber-200">
-    <FlaskConical size={15} className="shrink-0 text-amber-400" />
-    <span><strong className="font-semibold">Dados de demonstração</strong> — layout para aprovação. Ações que gravam no sistema estão desabilitadas.</span>
-  </div>
-);
 
 /* ─── Seletor de período — pílulas sempre numa única linha ─────────────── */
 

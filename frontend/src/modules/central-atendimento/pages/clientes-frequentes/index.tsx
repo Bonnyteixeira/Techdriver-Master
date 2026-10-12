@@ -11,9 +11,8 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
 import {
   CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard, StatTile, DistribuicaoBarras, BarraProgresso, Avatar, IconAction, LinhaEstado,
-  Paginacao, usePaginacao, tabelaCls, btnSecundario, btnPrimario, corDoTexto, DemoBadge, ACCENT,
+  Paginacao, usePaginacao, tabelaCls, btnSecundario, btnPrimario, corDoTexto, ACCENT,
 } from "../../components/shared";
-import { DEMO_ATIVO, DEMO_CLIENTES } from "../../components/demo-data";
 import EnderecoCard from "../nova-solicitacao/EnderecoCard";
 import { EnderecoState, ENDERECO_VAZIO, enderecoCompleto } from "../nova-solicitacao/types";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
@@ -69,10 +68,6 @@ const ClientesFrequentes: React.FC = () => {
   }, []);
 
   const { loading, recarregar: carregar } = useCarregamento(() => {
-    if (DEMO_ATIVO) {
-      setClientes(DEMO_CLIENTES);
-      return Promise.resolve();
-    }
     return clientesFrequentesService.list(rede.tenantId).then(setClientes);
   }, [rede.tenantId]);
 
@@ -121,7 +116,6 @@ const ClientesFrequentes: React.FC = () => {
 
   const salvar = async () => {
     if (!form.nome.trim() || !form.telefone.trim() || !enderecoPrincipalTexto.trim()) return;
-    if (DEMO_ATIVO) { setErro("Modo demonstração — nenhuma alteração é gravada."); return; }
     const payload = {
       nome: form.nome,
       telefone: form.telefone,
@@ -157,14 +151,13 @@ const ClientesFrequentes: React.FC = () => {
         subtitle="Cadastro de passageiros recorrentes sem conta no aplicativo."
         actions={
           <>
-            <button onClick={() => void exportarAtendimentosCsv("clientes-frequentes", { tenantId: rede.tenantId })} disabled={DEMO_ATIVO} className={`${btnSecundario} disabled:opacity-50`}><Download size={15} /> Exportar</button>
+            <button onClick={() => void exportarAtendimentosCsv("clientes-frequentes", { tenantId: rede.tenantId })} className={btnSecundario}><Download size={15} /> Exportar</button>
             <button onClick={abrirNovo} className={btnPrimario}><Plus size={16} /> Novo Cliente</button>
           </>
         }
       />
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
-      {DEMO_ATIVO && <DemoBadge />}
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatTile icon={<Users size={18} />} label="Clientes Cadastrados" value={val(clientes.length)} sub="recorrentes da Central" accent={ACCENT} />
@@ -259,7 +252,7 @@ const ClientesFrequentes: React.FC = () => {
                     <td className="px-4 py-2.5 align-middle">
                       <div className="flex justify-end gap-1.5">
                         <IconAction title="Editar" onClick={() => abrirEdicao(c)}><Edit2 size={14} /></IconAction>
-                        <IconAction title={DEMO_ATIVO ? "Indisponível em demonstração" : "Remover"} tone="red" disabled={DEMO_ATIVO} onClick={() => void remover(c.id)}><Trash2 size={14} /></IconAction>
+                        <IconAction title="Remover" tone="red" onClick={() => void remover(c.id)}><Trash2 size={14} /></IconAction>
                       </div>
                     </td>
                   </tr>

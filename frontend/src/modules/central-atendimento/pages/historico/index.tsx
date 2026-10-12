@@ -8,9 +8,8 @@ import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
 import { TimeSeriesPanel } from "../../../dashboard-corporativo/components/TrendChart";
 import {
   CentralAtendimentoPageHeader, CentralAtendimentoTopNav, CanalBadge, CorridaAtendimentoStatusBadge, CANAL_COR,
-  SectionCard, StatTile, BarraEmpilhada, Avatar, LinhaEstado, Paginacao, tabelaCls, btnSecundario, DemoBadge, ACCENT,
+  SectionCard, StatTile, BarraEmpilhada, Avatar, LinhaEstado, Paginacao, tabelaCls, btnSecundario, ACCENT,
 } from "../../components/shared";
-import { DEMO_ATIVO, demoDashboard, demoListarAtendimentos } from "../../components/demo-data";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
 
 type Periodo = "Todos" | "Hoje" | "7 Dias" | "30 Dias" | "90 Dias";
@@ -54,22 +53,12 @@ const HistoricoAtendimentos: React.FC = () => {
       page: pagina,
       limit: PAGE_SIZE,
     };
-    if (DEMO_ATIVO) {
-      const r = demoListarAtendimentos(params);
-      setRows(r.data);
-      setTotal(r.meta.total);
-      return Promise.resolve();
-    }
     return centralAtendimentoService.listarAtendimentos(params).then((r) => { setRows(r.data); setTotal(r.meta.total); });
   }, [rede.tenantId, periodo, clienteFiltro, telefoneFiltro, pagina]);
 
   // Indicadores do período: só dependem de franquia + período (não da página nem da busca).
   const { loading: loadingAgregado } = useCarregamento(() => {
     const p = PERIODO_AGREGADO[periodo];
-    if (DEMO_ATIVO) {
-      setAgregado(demoDashboard(p));
-      return Promise.resolve();
-    }
     return centralAtendimentoService.dashboard(rede.tenantId, p).then(setAgregado).catch(() => setAgregado(null));
   }, [rede.tenantId, periodo]);
 
@@ -95,14 +84,13 @@ const HistoricoAtendimentos: React.FC = () => {
         title="Histórico de Atendimentos"
         subtitle="Registro completo de todas as solicitações da Central."
         actions={
-          <button onClick={() => void exportarAtendimentosCsv("atendimentos", { tenantId: rede.tenantId, ...janelaFiltro })} disabled={DEMO_ATIVO} className={`${btnSecundario} disabled:opacity-50`}>
+          <button onClick={() => void exportarAtendimentosCsv("atendimentos", { tenantId: rede.tenantId, ...janelaFiltro })} className={btnSecundario}>
             <Download size={15} /> Exportar
           </button>
         }
       />
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
-      {DEMO_ATIVO && <DemoBadge />}
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatTile icon={<Headset size={18} />} label="Atendimentos" value={loading ? "—" : total.toLocaleString("pt-BR")} sub="no filtro atual" accent={ACCENT} />
