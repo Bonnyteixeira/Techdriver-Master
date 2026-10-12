@@ -105,6 +105,7 @@ const PassageirosDashboard = React.lazy(() => import("../modules/passageiros/pag
 const PassageirosListagem = React.lazy(() => import("../modules/passageiros/pages/Listagem"));
 const NovoPassageiro = React.lazy(() => import("../modules/passageiros/pages/criar"));
 const EditarPassageiro = React.lazy(() => import("../modules/passageiros/pages/editar"));
+const VisualizarPassageiro = React.lazy(() => import("../modules/passageiros/pages/visualizar"));
 const AprovacoesPassageiros = React.lazy(() => import("../modules/passageiros/pages/aprovacoes"));
 const AvaliacoesPassageiros = React.lazy(() => import("../modules/passageiros/pages/avaliacoes"));
 const CuponsVinculadosPassageiros = React.lazy(() => import("../modules/passageiros/pages/cupons-vinculados"));
@@ -614,6 +615,7 @@ const Router: React.FC = () => {
           <Route path="passageiros/bloqueios-suspensoes" element={<BloqueiosSuspensoesPassageiros />} />
           <Route path="passageiros/historico-atividades" element={<HistoricoAtividadesPassageiros />} />
           <Route path="passageiros/configuracoes" element={<ConfiguracoesPassageiros />} />
+          <Route path="passageiros/:id" element={<VisualizarPassageiro />} />
           <Route path="passageiros/:id/editar" element={<EditarPassageiro />} />
   
           {/* ===== VEÍCULOS ===== */}

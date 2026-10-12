@@ -18,7 +18,8 @@ export const InfoCard: React.FC<{ label: string; value: React.ReactNode }> = ({ 
   <div className="group relative overflow-hidden rounded-xl border border-neutral-800 bg-gradient-to-br from-neutral-900/80 to-neutral-950 p-3.5 transition-all duration-300 hover:border-neutral-700 hover:shadow-lg hover:shadow-black/20">
     <span className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-[#0055FF]/0 transition-colors duration-300 group-hover:bg-[#0055FF]/60" aria-hidden="true" />
     <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">{label}</p>
-    <p className="mt-1.5 text-sm text-neutral-200">{value ?? "—"}</p>
+    {/* Texto vazio também conta como "sem informação" (antes virava um card em branco). */}
+    <p className="mt-1.5 text-sm text-neutral-200">{value === null || value === undefined || value === "" ? "—" : value}</p>
   </div>
 );
 

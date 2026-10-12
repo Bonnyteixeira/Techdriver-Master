@@ -137,6 +137,46 @@ export const CarteiraSection: React.FC<{ motoristaId: string }> = ({ motoristaId
   );
 };
 
+/* ─── Mini-gráficos (barras com brilho, mesma paleta categórica do sistema) ─── */
+
+const CORES_GRAFICO = ["#3C82FF", "#00C896", "#F59E0B", "#A855F7", "#EC4899", "#38BDF8"];
+
+const BarraProporcao: React.FC<{ pct: number; cor: string; rotulo: string }> = ({ pct, cor, rotulo }) => (
+  <div className="h-2 overflow-hidden rounded-full bg-neutral-800" role="img" aria-label={rotulo}>
+    <div
+      className="h-full rounded-full transition-[width] duration-700 ease-out"
+      style={{ width: `${Math.max(0, Math.min(100, pct || 0))}%`, background: `linear-gradient(90deg, ${cor}99, ${cor})`, boxShadow: `0 0 10px ${cor}88` }}
+    />
+  </div>
+);
+
+/** Semana atual × anterior: duas barras na mesma escala + variação percentual. */
+const ComparativoSemanas: React.FC<{ atual: number; anterior: number }> = ({ atual, anterior }) => {
+  const max = Math.max(atual, anterior, 0);
+  const pct = (v: number) => (max > 0 ? (v / max) * 100 : 0);
+  const variacao = anterior > 0 ? ((atual - anterior) / anterior) * 100 : null;
+  const subiu = (variacao ?? 0) >= 0;
+  return (
+    <div className="rounded-xl border border-neutral-800 bg-gradient-to-br from-neutral-900/80 to-neutral-950 p-3.5">
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Semana atual × anterior</p>
+        {variacao !== null && (
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${subiu ? "bg-emerald-500/10 text-emerald-400" : "bg-rose-500/10 text-rose-400"}`}>
+            {subiu ? "▲" : "▼"} {Math.abs(variacao).toFixed(1)}%
+          </span>
+        )}
+      </div>
+      {[["Atual", atual, "#3C82FF"], ["Anterior", anterior, "#737373"]].map(([rotulo, valor, cor]) => (
+        <div key={rotulo as string} className="mt-1.5 grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-2 text-xs">
+          <span className="text-neutral-400">{rotulo}</span>
+          <BarraProporcao pct={pct(valor as number)} cor={cor as string} rotulo={`Semana ${String(rotulo).toLowerCase()}: ${fmtMoeda(valor as number)}`} />
+          <span className="font-semibold text-neutral-200">{fmtMoeda(valor as number)}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
 const PERIOD_LABEL: Record<ResumoGanhosMotorista["period"], string> = { today: "Hoje", week: "Esta semana", month: "Este mês" };
 
 export const GanhosSection: React.FC<{ motoristaId: string }> = ({ motoristaId }) => {
@@ -180,23 +220,28 @@ export const GanhosSection: React.FC<{ motoristaId: string }> = ({ motoristaId }
             <InfoCard label="Km Rodados" value={`${ganhos.km.toFixed(1)} km`} />
           </div>
 
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <InfoCard label="Taxa de Cancelamento" value={`${ganhos.taxaCancelamento.toFixed(1)}%`} />
-            <InfoCard label="Semana Atual" value={fmtMoeda(ganhos.comparativoSemana.atual)} />
-            <InfoCard label="Semana Anterior" value={fmtMoeda(ganhos.comparativoSemana.anterior)} />
+            <ComparativoSemanas atual={ganhos.comparativoSemana.atual} anterior={ganhos.comparativoSemana.anterior} />
           </div>
 
           {ganhos.porCategoria.length > 0 && (
             <div className="mt-4">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Por categoria</h3>
-              <div className="divide-y divide-neutral-900 rounded-lg border border-neutral-800">
-                {ganhos.porCategoria.map((c) => (
-                  <div key={c.categoriaId} className="flex items-center justify-between px-3.5 py-2.5 text-sm">
-                    <span className="text-neutral-200">{c.nome}</span>
-                    <span className="text-neutral-500">{c.corridas} corrida(s) · {c.pct}%</span>
-                    <span className="font-semibold text-emerald-400">{fmtMoeda(c.total)}</span>
-                  </div>
-                ))}
+              <div className="space-y-2 rounded-lg border border-neutral-800 p-3">
+                {ganhos.porCategoria.map((c, i) => {
+                  const cor = CORES_GRAFICO[i % CORES_GRAFICO.length];
+                  return (
+                    <div key={c.categoriaId} className="space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
+                        <span className="flex items-center gap-2 text-neutral-200"><span className="h-2 w-2 rounded-full" style={{ background: cor, boxShadow: `0 0 8px ${cor}` }} />{c.nome}</span>
+                        <span className="text-xs text-neutral-500">{c.corridas} corrida(s) · {c.pct}%</span>
+                        <span className="font-semibold text-emerald-400">{fmtMoeda(c.total)}</span>
+                      </div>
+                      <BarraProporcao pct={Number(c.pct)} cor={cor} rotulo={`${c.nome}: ${c.pct}% dos ganhos`} />
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

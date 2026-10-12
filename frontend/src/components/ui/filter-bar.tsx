@@ -24,22 +24,25 @@ import { CardGlow } from "./card-glow";
  * StatCards. Sem `accent` o visual é o neutro de sempre.
  */
 
-const COLS: Record<2 | 3 | 4, string> = {
+const COLS: Record<2 | 3 | 4 | 5, string> = {
   2: "sm:grid-cols-2",
   3: "sm:grid-cols-2 lg:grid-cols-3",
   4: "sm:grid-cols-2 lg:grid-cols-4",
+  5: "sm:grid-cols-2 lg:grid-cols-5",
 };
 
 export const FilterBar: React.FC<{
   children: React.ReactNode;
-  columns?: 2 | 3 | 4;
+  columns?: 2 | 3 | 4 | 5;
   active?: boolean;
+  /** Conteúdo extra à direita do título (ex.: alternância Lista/Cards). */
+  extra?: React.ReactNode;
   onClear?: () => void;
   title?: string;
   className?: string;
   /** Cor de destaque — liga o efeito visual (fio + brilho + chip do ícone). */
   accent?: string;
-}> = ({ children, columns = 4, active, onClear, title = "Filtros", className, accent }) => (
+}> = ({ children, columns = 4, active, onClear, title = "Filtros", className, accent, extra }) => (
   <div
     className={cn(
       "relative overflow-hidden rounded-2xl border p-4 shadow-lg sm:p-5 print:hidden",
@@ -64,6 +67,7 @@ export const FilterBar: React.FC<{
         )}
         {title}
       </p>
+      <div className="flex items-center gap-2">
       {onClear && active && (
         <button
           onClick={onClear}
@@ -77,6 +81,8 @@ export const FilterBar: React.FC<{
           {accent && <X size={12} />} Limpar filtros
         </button>
       )}
+      {extra}
+      </div>
     </div>
     <div className={cn("relative grid gap-4", COLS[columns])}>{children}</div>
   </div>
@@ -96,8 +102,10 @@ export const FilterField: React.FC<{
   className?: string;
 }> = ({ label, icon, chevron = true, children, className }) => (
   <div className={cn("space-y-1.5", className)}>
-    <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">
-      {icon} {label}
+    {/* Rótulo sempre em 1 linha: um rótulo longo que quebrava empurrava só aquele
+        campo para baixo e desalinhava os inputs da linha. Texto completo no title. */}
+    <label title={label} className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">
+      {icon} <span className="truncate">{label}</span>
     </label>
     <div className={cn("relative", CONTROL_CLS)}>
       {children}

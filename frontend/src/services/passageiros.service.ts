@@ -12,6 +12,10 @@ export interface Passageiro {
   birthDate?: string | null;
   profilePhotoUrl?: string | null;
   address?: string | null;
+  addressNumber?: string | null;
+  addressComplement?: string | null;
+  neighborhood?: string | null;
+  country?: string | null;
   city: string | null;
   state: string | null;
   zipCode?: string | null;
