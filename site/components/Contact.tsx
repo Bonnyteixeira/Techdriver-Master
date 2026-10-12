@@ -1,18 +1,15 @@
 import React, { useState } from 'react';
 import Button from './Button';
-import { ArrowRight, Search, Loader2, CheckCircle, ShieldCheck, Sparkles, LayoutDashboard, FileSpreadsheet, User, Home, Target, Smartphone } from 'lucide-react';
+import { ArrowRight, Search, Loader2, CheckCircle, ShieldCheck, Sparkles, User, Home, Target, Smartphone, AlertCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import SectionHeader from './SectionHeader';
 import InterestCityField from './InterestCityField';
+import { enviarLead, useEmPreview, useSecao } from '../content/conteudo';
+import { Icone } from '../content/icones';
 
-export type ContactBenefit = { icon: React.ElementType; text: string; gradient: string };
-
-const defaultBenefits: ContactBenefit[] = [
-  { icon: Sparkles, text: 'Consultoria gratuita e personalizada', gradient: 'from-tec-primary to-cyan-300' },
-  { icon: LayoutDashboard, text: 'Demonstração do painel administrativo', gradient: 'from-violet-500 to-fuchsia-400' },
-  { icon: FileSpreadsheet, text: 'Planilha de viabilidade econômica', gradient: 'from-emerald-500 to-teal-300' },
-];
+// Cor de cada benefício, pela posição (o texto vem do Painel).
+const GRADIENTES = ['from-tec-primary to-cyan-300', 'from-violet-500 to-fuchsia-400', 'from-emerald-500 to-teal-300', 'from-amber-500 to-orange-300'];
 
 const initialForm = {
   name: '',
@@ -35,28 +32,25 @@ export const DRIVER_INTEREST = 'Sou Motorista';
 interface ContactProps {
   // Quando informado, o interesse fica fixo e o campo "Interesse Principal" some
   fixedInterest?: string;
-  // Textos da seção; quando omitidos, usa a versão para investidores
-  title?: string;
-  highlight?: string;
-  intro?: string;
-  benefits?: ContactBenefit[];
-  submitLabel?: string;
+  // Textos do bloco (Painel › Site Institucional): versão comercial (padrão) ou a da página Contato
+  secao?: 'contato.investidor' | 'contato.formulario';
   // Espaçamento vertical da seção
   spacingClass?: string;
 }
 
-const Contact: React.FC<ContactProps> = ({
-  fixedInterest,
-  title = 'Pronto para transformar a mobilidade na',
-  highlight = 'sua cidade?',
-  intro = 'Preencha o formulário e um de nossos consultores especializados entrará em contato para apresentar a solução ideal para o seu perfil de investimento.',
-  benefits = defaultBenefits,
-  submitLabel = 'Solicitar Consultoria Personalizada',
-  spacingClass = 'py-28',
-}) => {
+const Contact: React.FC<ContactProps> = ({ fixedInterest, secao = 'contato.investidor', spacingClass = 'py-28' }) => {
+  const c = useSecao(secao);
+  const emPreview = useEmPreview();
+  const title = c.titulo as string;
+  const highlight = c.destaque as string;
+  const intro = c.introducao as string;
+  const submitLabel = c.botao as string;
+  const benefits = (c.beneficios as { icone: string; texto: string }[]).map((b, i) => ({ icone: b.icone, text: b.texto, gradient: GRADIENTES[i % GRADIENTES.length] }));
   const [loadingCep, setLoadingCep] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [erroEnvio, setErroEnvio] = useState<string | null>(null);
+  const [isca, setIsca] = useState('');
 
   const startForm = { ...initialForm, interest: fixedInterest ?? initialForm.interest };
   const [formData, setFormData] = useState(startForm);
@@ -95,13 +89,30 @@ const Contact: React.FC<ContactProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (emPreview) return; // pré-visualização do Painel: nunca grava lead
     setIsSubmitting(true);
-
-    // Simulação de envio para API
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
-    setIsSubmitting(false);
-    setIsSuccess(true);
+    setErroEnvio(null);
+    try {
+      // Chega no Painel › Site Institucional › Leads.
+      await enviarLead({
+        tipo: 'CONTATO',
+        nome: formData.name.trim(),
+        email: formData.email.trim(),
+        telefone: formData.whatsapp.trim(),
+        cidade: formData.city.trim(),
+        estado: formData.state.trim().length === 2 ? formData.state.trim() : '',
+        interesse: formData.interest,
+        cidadeInteresse: formData.interestCity,
+        estadoInteresse: formData.interestState,
+        dados: { cep: formData.cep, endereco: formData.address, numero: formData.number, bairro: formData.neighborhood },
+        website: isca,
+      });
+      setIsSuccess(true);
+    } catch (err) {
+      setErroEnvio(err instanceof Error ? err.message : 'Não foi possível enviar agora. Tente novamente em instantes.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleReset = () => {
@@ -155,7 +166,7 @@ const Contact: React.FC<ContactProps> = ({
                     className="group flex items-center gap-4 p-4 rounded-xl border border-white/5 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/15 transition-all duration-300"
                   >
                     <div className={`w-10 h-10 shrink-0 rounded-lg bg-gradient-to-br ${b.gradient} flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-transform duration-300`}>
-                      <b.icon size={18} />
+                      <Icone nome={b.icone} size={18} />
                     </div>
                     <span className="text-gray-200 font-medium">{b.text}</span>
                   </motion.div>
@@ -164,7 +175,7 @@ const Contact: React.FC<ContactProps> = ({
 
               <div className="relative mt-12 pt-6 border-t border-white/10 flex items-center gap-3 text-sm text-gray-400">
                 <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
-                Seus dados estão seguros. Respeitamos a LGPD.
+                {c.aviso}
               </div>
             </div>
 
@@ -183,7 +194,7 @@ const Contact: React.FC<ContactProps> = ({
                       <CheckCircle className="w-10 h-10 text-white" />
                     </div>
                   </div>
-                  <h3 className="text-2xl font-bold text-white mb-3">Solicitação Recebida!</h3>
+                  <h3 className="text-2xl font-bold text-white mb-3">{c.sucessoTitulo}</h3>
                   <p className="text-gray-400 mb-8 max-w-sm leading-relaxed">
                     Obrigado, <span className="text-tec-primary font-bold">{formData.name}</span>.
                     <br />
@@ -197,6 +208,8 @@ const Contact: React.FC<ContactProps> = ({
                 </motion.div>
               ) : (
                 <form className="space-y-8" onSubmit={handleSubmit}>
+                  {/* Campo-isca anti-robô: invisível para pessoas e leitores de tela */}
+                  <input type="text" name="website" value={isca} onChange={(e) => setIsca(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 opacity-0" />
 
                   {/* 1. Dados pessoais */}
                   <fieldset className="space-y-4">
@@ -296,10 +309,18 @@ const Contact: React.FC<ContactProps> = ({
                     />
                   </fieldset>
 
+                  {erroEnvio && (
+                    <p role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> {erroEnvio}
+                    </p>
+                  )}
+                  {emPreview && (
+                    <p className="text-center text-xs text-amber-300">Pré-visualização do Painel — o envio fica desativado aqui.</p>
+                  )}
                   <div className="flex justify-center pt-2">
                     <button
                       type="submit"
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || emPreview}
                       className="group relative overflow-hidden rounded-full bg-gradient-to-r from-tec-primary via-cyan-500 to-violet-500 px-7 py-3 text-sm text-white font-semibold tracking-wide shadow-[0_10px_30px_-10px_rgba(30,167,225,0.8)] hover:shadow-[0_15px_40px_-10px_rgba(139,92,246,0.8)] hover:-translate-y-0.5 transition-all duration-300 disabled:opacity-70 disabled:hover:translate-y-0"
                     >
                       {/* Reflexo que atravessa o botão */}

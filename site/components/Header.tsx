@@ -5,20 +5,22 @@ import Button from './Button';
 import Logo from './Logo';
 import { NavItem } from '../types';
 import { PAINEL_LOGIN_URL } from '../painel';
+import { linkInterno, useSecao } from '../content/conteudo';
 
-const navItems: NavItem[] = [
-  { label: 'Início', href: '/' },
-  { label: 'Franquias', href: '/franquias' },
-  { label: 'White-Label', href: '/white-label' },
-  { label: 'Soluções', href: '/solucoes' },
-  { label: 'Motorista', href: '/motorista' },
-  { label: 'Contato', href: '/contato' },
-];
+// Item do menu: página do site (Link) ou endereço externo (<a>).
+const ItemMenu: React.FC<{ item: NavItem; className: string; onClick?: () => void }> = ({ item, className, onClick }) =>
+  linkInterno(item.href)
+    ? <Link to={item.href} onClick={onClick} className={className}>{item.label}</Link>
+    : <a href={item.href} target="_blank" rel="noopener noreferrer" onClick={onClick} className={className}>{item.label}</a>;
 
 const Header: React.FC = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const location = useLocation();
+  const menu = useSecao('global.menu');
+  const navItems: NavItem[] = (menu.itens as { rotulo: string; link: string }[])
+    .filter((i) => i.link)
+    .map((i) => ({ label: i.rotulo, href: i.link }));
 
   useEffect(() => {
     const handleScroll = () => {
@@ -47,17 +49,15 @@ const Header: React.FC = () => {
         {/* Desktop Nav */}
         <nav className="hidden lg:flex items-center gap-6 xl:gap-8">
           {navItems.map((item) => (
-            <Link 
+            <ItemMenu
               key={item.label}
-              to={item.href}
+              item={item}
               className={`whitespace-nowrap font-medium transition-colors text-sm uppercase tracking-wider ${
-                location.pathname === item.href 
-                  ? 'text-tec-primary' 
+                location.pathname === item.href
+                  ? 'text-tec-primary'
                   : 'text-gray-300 hover:text-tec-primary'
               }`}
-            >
-              {item.label}
-            </Link>
+            />
           ))}
         </nav>
 
@@ -65,7 +65,7 @@ const Header: React.FC = () => {
         <div className="hidden xl:block">
           <Button href={PAINEL_LOGIN_URL} variant="primary" size="sm" className="bg-tec-primary text-white">
             <User className="w-4 h-4" />
-            Área do Cliente
+            {menu.botaoCliente}
           </Button>
         </div>
 
@@ -82,21 +82,19 @@ const Header: React.FC = () => {
       {isMobileMenuOpen && (
         <div className="lg:hidden absolute top-full left-0 w-full bg-zinc-900 border-t border-zinc-800 py-6 px-6 flex flex-col gap-4 shadow-2xl">
           {navItems.map((item) => (
-            <Link 
+            <ItemMenu
               key={item.label}
-              to={item.href}
+              item={item}
               onClick={() => setIsMobileMenuOpen(false)}
               className={`py-2 font-medium ${
-                location.pathname === item.href 
-                  ? 'text-tec-primary' 
+                location.pathname === item.href
+                  ? 'text-tec-primary'
                   : 'text-gray-300 hover:text-tec-primary'
               }`}
-            >
-              {item.label}
-            </Link>
+            />
           ))}
           <Button href={PAINEL_LOGIN_URL} variant="primary" className="w-full justify-center mt-4">
-            Área do Cliente
+            {menu.botaoCliente}
           </Button>
         </div>
       )}

@@ -34,6 +34,7 @@ import {
   Landmark,
   Globe2,
   Palette,
+  AppWindow,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
@@ -382,6 +383,14 @@ const Sidebar: React.FC = () => {
           <button onClick={() => navigate("/usuarios-administrativos")} className={buttonClass}>
             <Users className={iconClass} />
             {!isCollapsed && "Usuários Administrativos"}
+          </button>
+        )}
+
+        {/* Site Institucional — conteúdo do site público; exclusivo da Matriz. */}
+        {podeVer({ masterOnly: true }) && (
+          <button onClick={() => navigate("/site-institucional")} className={buttonClass}>
+            <AppWindow className={iconClass} />
+            {!isCollapsed && "Site Institucional"}
           </button>
         )}
 

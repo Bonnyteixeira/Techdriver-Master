@@ -1,0 +1,1481 @@
+{
+  "global.menu": {
+    "itens": [
+      {
+        "rotulo": "Início",
+        "link": "/"
+      },
+      {
+        "rotulo": "Franquias",
+        "link": "/franquias"
+      },
+      {
+        "rotulo": "White-Label",
+        "link": "/white-label"
+      },
+      {
+        "rotulo": "Soluções",
+        "link": "/solucoes"
+      },
+      {
+        "rotulo": "Motorista",
+        "link": "/motorista"
+      },
+      {
+        "rotulo": "Contato",
+        "link": "/contato"
+      }
+    ],
+    "botaoCliente": "Área do Cliente"
+  },
+  "global.contato": {
+    "telefone": "(17) 98806-3384",
+    "whatsapp": "",
+    "email": "diretoria@techdriver.com.br",
+    "endereco": "Catanduva - SP"
+  },
+  "global.lojas": {
+    "googlePlay": "",
+    "appStore": ""
+  },
+  "global.rodape": {
+    "textoMarca": "Transformando a mobilidade urbana através de tecnologia de ponta. Unidades próprias, franquias e sistemas White-Label.",
+    "colunas": [
+      {
+        "titulo": "Soluções",
+        "links": [
+          {
+            "rotulo": "Franquias",
+            "link": "/franquias"
+          },
+          {
+            "rotulo": "White-Label",
+            "link": "/white-label"
+          },
+          {
+            "rotulo": "Para Empresas",
+            "link": ""
+          },
+          {
+            "rotulo": "Gestão de Frotas",
+            "link": ""
+          }
+        ]
+      },
+      {
+        "titulo": "Suporte",
+        "links": [
+          {
+            "rotulo": "Central de Ajuda",
+            "link": ""
+          },
+          {
+            "rotulo": "Portal do Motorista",
+            "link": "/motorista"
+          },
+          {
+            "rotulo": "Política de Privacidade",
+            "link": ""
+          },
+          {
+            "rotulo": "Termos de Uso",
+            "link": ""
+          }
+        ]
+      }
+    ],
+    "direitos": "TechDriver — Todos os direitos reservados.",
+    "assinatura": "Bonny Teixeira"
+  },
+  "contato.investidor": {
+    "titulo": "Pronto para transformar a mobilidade na",
+    "destaque": "sua cidade?",
+    "introducao": "Preencha o formulário e um de nossos consultores especializados entrará em contato para apresentar a solução ideal para o seu perfil de investimento.",
+    "beneficios": [
+      {
+        "icone": "Sparkles",
+        "texto": "Consultoria gratuita e personalizada"
+      },
+      {
+        "icone": "LayoutDashboard",
+        "texto": "Demonstração do painel administrativo"
+      },
+      {
+        "icone": "FileSpreadsheet",
+        "texto": "Planilha de viabilidade econômica"
+      }
+    ],
+    "botao": "Solicitar Consultoria Personalizada",
+    "aviso": "Seus dados estão seguros. Respeitamos a LGPD.",
+    "sucessoTitulo": "Solicitação Recebida!"
+  },
+  "compartilhado.recursos": {
+    "titulo": "Tecnologia construída para",
+    "destaque": "performance e escala.",
+    "recursos": [
+      {
+        "icone": "Server",
+        "titulo": "Infraestrutura Escalável",
+        "descricao": "Servidores em nuvem de alta performance preparados para suportar milhões de requisições simultâneas."
+      },
+      {
+        "icone": "Lock",
+        "titulo": "Segurança & LGPD",
+        "descricao": "Criptografia de ponta a ponta e total conformidade com as leis de proteção de dados vigentes."
+      },
+      {
+        "icone": "PhoneCall",
+        "titulo": "Suporte Especializado",
+        "descricao": "Time de especialistas disponível 24 horas por dia para resolver qualquer incidente crítico."
+      },
+      {
+        "icone": "BarChart3",
+        "titulo": "Business Intelligence",
+        "descricao": "Dashboards analíticos completos para você acompanhar cada centavo da sua operação em tempo real."
+      },
+      {
+        "icone": "Globe2",
+        "titulo": "Geolocalização Precisa",
+        "descricao": "Integração premium com Google Maps Platform garantindo rotas otimizadas e precificação exata."
+      },
+      {
+        "icone": "Rocket",
+        "titulo": "Lançamento Rápido",
+        "descricao": "Coloque sua operação na rua em tempo recorde com nosso processo de setup otimizado."
+      }
+    ],
+    "botao": "Ver todas as funcionalidades",
+    "botaoLink": "/funcionalidades"
+  },
+  "inicio.carrossel": {
+    "slides": [
+      {
+        "imagem": "/assets/carrossel/slide-1.jpg",
+        "titulo": "A Nova Era da Mobilidade Urbana",
+        "subtitulo": "Tecnologia de ponta e gestão inteligente para transformar o transporte na sua cidade."
+      },
+      {
+        "imagem": "/assets/carrossel/slide-2.jpg",
+        "titulo": "Sistema White-Label Completo",
+        "subtitulo": "Sua marca, nossa tecnologia. Apps Android, iOS e Painel Administrativo prontos para operar."
+      },
+      {
+        "imagem": "/assets/carrossel/slide-3.jpg",
+        "titulo": "Seja Dono de uma Franquia",
+        "subtitulo": "Baixo investimento inicial e alta rentabilidade com suporte total da matriz TechDriver."
+      },
+      {
+        "imagem": "/assets/carrossel/slide-4.jpg",
+        "titulo": "Mobilidade para Toda a Família",
+        "subtitulo": "Viagens seguras e confortáveis para quem você ama, a poucos toques de distância."
+      }
+    ],
+    "botao": "Quero ser Franqueado",
+    "botaoLink": "/franquias"
+  },
+  "inicio.sobre": {
+    "titulo": "Liderando a revolução da",
+    "destaque": "mobilidade inteligente.",
+    "texto": "Somos uma empresa de tecnologia especializada em mobilidade urbana por aplicativo. Conduzimos uma rede de franqueados em expansão e desenvolvemos a tecnologia que move dezenas de aplicativos de transporte em todo o Brasil, com o nosso sistema White-Label.",
+    "destaques": [
+      {
+        "icone": "ShieldCheck",
+        "titulo": "Suporte 24/7",
+        "texto": "Atendimento humanizado"
+      },
+      {
+        "icone": "Cpu",
+        "titulo": "Tecnologia Multi-tenant",
+        "texto": "Escalabilidade garantida"
+      },
+      {
+        "icone": "Globe",
+        "titulo": "Expansão Nacional",
+        "texto": "Presente em 12 estados"
+      }
+    ],
+    "botao": "Conheça Nosso Sistema",
+    "botaoLink": "/sistema",
+    "imagem": "/assets/sobre/motorista-app.jpg"
+  },
+  "inicio.modelos": {
+    "titulo": "Nossos",
+    "destaque": "Modelos de Negócio",
+    "subtitulo": "Escolha como você quer entrar no mercado de mobilidade. Seja um parceiro franqueado ou crie sua própria marca com nossa tecnologia.",
+    "modelos": [
+      {
+        "icone": "Store",
+        "etiqueta": "Empreenda",
+        "titulo": "Franquias TechDriver",
+        "descricao": "O modelo ideal para quem quer empreender com uma marca já consolidada e suporte total.",
+        "itens": [
+          {
+            "icone": "TrendingUp",
+            "texto": "Alta rentabilidade comprovada"
+          },
+          {
+            "icone": "Map",
+            "texto": "Exclusividade de território"
+          },
+          {
+            "icone": "Layers",
+            "texto": "Marketing nacional incluso"
+          }
+        ],
+        "botao": "Quero Minha Franquia",
+        "link": "/franquias"
+      },
+      {
+        "icone": "Smartphone",
+        "etiqueta": "Sua marca",
+        "titulo": "Plataforma White-Label",
+        "descricao": "Tecnologia completa para você lançar o SEU aplicativo de transporte com a SUA marca.",
+        "itens": [
+          {
+            "icone": "Zap",
+            "texto": "Apps Motorista e Passageiro (Android/iOS)"
+          },
+          {
+            "icone": "Layers",
+            "texto": "Painel Administrativo Completo"
+          },
+          {
+            "icone": "TrendingUp",
+            "texto": "Faturamento 100% seu"
+          }
+        ],
+        "botao": "Contratar White-Label",
+        "link": "/white-label"
+      },
+      {
+        "icone": "Building2",
+        "etiqueta": "Operação direta",
+        "titulo": "Unidades Próprias",
+        "descricao": "Cidades operadas diretamente pela TechDriver, com gestão da matriz e padrão de qualidade garantido.",
+        "itens": [
+          {
+            "icone": "MapPin",
+            "texto": "Presença local nas principais cidades"
+          },
+          {
+            "icone": "ShieldCheck",
+            "texto": "Gestão e qualidade da matriz"
+          },
+          {
+            "icone": "Headphones",
+            "texto": "Atendimento próximo a motoristas e passageiros"
+          }
+        ],
+        "botao": "Seja Motorista Parceiro",
+        "link": "/motorista"
+      }
+    ]
+  },
+  "inicio.presenca": {
+    "titulo": "Expansão",
+    "destaque": "Acelerada",
+    "subtitulo": "Estamos pintando o mapa do Brasil de azul. Veja onde a TechDriver já é realidade e onde estaremos em breve.",
+    "colunas": [
+      {
+        "titulo": "Em Operação",
+        "status": "Funcionamento Pleno",
+        "descricao": "",
+        "rodape": "",
+        "cidades": [
+          {
+            "nome": "Catanduva",
+            "uf": "SP",
+            "etiqueta": "Matriz"
+          },
+          {
+            "nome": "São José do Rio Preto",
+            "uf": "SP",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Ribeirão Preto",
+            "uf": "SP",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Uberlândia",
+            "uf": "MG",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Londrina",
+            "uf": "PR",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Maringá",
+            "uf": "PR",
+            "etiqueta": ""
+          }
+        ]
+      },
+      {
+        "titulo": "Próximas Inaugurações",
+        "status": "Fase de Setup",
+        "descricao": "",
+        "rodape": "Previsão: Próximos 60 dias",
+        "cidades": [
+          {
+            "nome": "Campinas",
+            "uf": "SP",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Sorocaba",
+            "uf": "SP",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Goiânia",
+            "uf": "GO",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Florianópolis",
+            "uf": "SC",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Balneário Camboriú",
+            "uf": "SC",
+            "etiqueta": ""
+          }
+        ]
+      },
+      {
+        "titulo": "Alta Demanda",
+        "status": "Negociações em Curso",
+        "descricao": "Territórios com alto volume de interessados. Se você é de uma dessas regiões, corra para garantir a exclusividade.",
+        "rodape": "",
+        "cidades": [
+          {
+            "nome": "Belo Horizonte",
+            "uf": "MG",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Curitiba",
+            "uf": "PR",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Salvador",
+            "uf": "BA",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Recife",
+            "uf": "PE",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Vitória",
+            "uf": "ES",
+            "etiqueta": ""
+          },
+          {
+            "nome": "Porto Alegre",
+            "uf": "RS",
+            "etiqueta": ""
+          }
+        ]
+      }
+    ]
+  },
+  "inicio.depoimentos": {
+    "numeros": [
+      {
+        "icone": "Car",
+        "valor": 10,
+        "casasDecimais": 0,
+        "prefixo": "+",
+        "sufixo": "k",
+        "rotulo": "Motoristas"
+      },
+      {
+        "icone": "Route",
+        "valor": 1.5,
+        "casasDecimais": 1,
+        "prefixo": "+",
+        "sufixo": "M",
+        "rotulo": "Corridas Realizadas"
+      },
+      {
+        "icone": "MapPinned",
+        "valor": 12,
+        "casasDecimais": 0,
+        "prefixo": "",
+        "sufixo": "",
+        "rotulo": "Estados"
+      },
+      {
+        "icone": "HeartHandshake",
+        "valor": 98,
+        "casasDecimais": 0,
+        "prefixo": "",
+        "sufixo": "%",
+        "rotulo": "Satisfação"
+      }
+    ],
+    "titulo": "Quem usa,",
+    "destaque": "recomenda.",
+    "subtitulo": "Franqueados e empresas que já transformaram a mobilidade nas suas cidades com a TechDriver.",
+    "depoimentos": [
+      {
+        "nome": "Ricardo Mendes",
+        "cargo": "Franqueado - São Paulo/SP",
+        "etiqueta": "Franquia",
+        "texto": "A migração para a TechDriver foi o ponto de virada do meu negócio. O suporte é incrível e a tecnologia não trava, mesmo nos horários de pico.",
+        "foto": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=1974&auto=format&fit=crop"
+      },
+      {
+        "nome": "Amanda Souza",
+        "cargo": "CEO da UrbanMove (White-Label)",
+        "etiqueta": "White-Label",
+        "texto": "Contratei o White-Label e em 20 dias meu app estava nas lojas. Hoje tenho 500 motoristas rodando com minha marca própria.",
+        "foto": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=1974&auto=format&fit=crop"
+      }
+    ]
+  },
+  "franquias.hero": {
+    "imagem": "/assets/franquias/hero.jpg",
+    "titulo": "Seja dono da sua própria operação de",
+    "destaque": "mobilidade urbana",
+    "texto": "Entre para o mercado que movimenta bilhões. Tenha sua franquia TechDriver com tecnologia de ponta, suporte total e alta lucratividade.",
+    "botao": "Quero Abrir Minha Franquia",
+    "destaques": [
+      {
+        "icone": "TrendingUp",
+        "valor": "25% a 35%",
+        "rotulo": "Margem líquida"
+      },
+      {
+        "icone": "Zap",
+        "valor": "6 a 12 meses",
+        "rotulo": "Payback estimado"
+      },
+      {
+        "icone": "Map",
+        "valor": "Exclusivo",
+        "rotulo": "Território em contrato"
+      }
+    ]
+  },
+  "franquias.vantagens": {
+    "titulo": "Vantagens",
+    "destaque": "Exclusivas",
+    "subtitulo": "Por que a TechDriver é a melhor escolha de investimento.",
+    "itens": [
+      {
+        "icone": "DollarSign",
+        "titulo": "Baixo Investimento",
+        "descricao": "Modelo asset-light sem necessidade de ponto comercial físico."
+      },
+      {
+        "icone": "TrendingUp",
+        "titulo": "Alta Lucratividade",
+        "descricao": "Margens de lucro líquida entre 25% e 35% sobre o faturamento."
+      },
+      {
+        "icone": "Zap",
+        "titulo": "Retorno Rápido",
+        "descricao": "Payback estimado entre 6 a 12 meses de operação."
+      },
+      {
+        "icone": "Smartphone",
+        "titulo": "100% Digital",
+        "descricao": "Gestão completa pelo computador ou celular, de onde estiver."
+      },
+      {
+        "icone": "Map",
+        "titulo": "Exclusividade",
+        "descricao": "Território exclusivo garantido em contrato para sua proteção."
+      },
+      {
+        "icone": "ShieldCheck",
+        "titulo": "Modelo Escalável",
+        "descricao": "Cresça sua frota sem aumentar seus custos fixos proporcionalmente."
+      }
+    ]
+  },
+  "franquias.incluso": {
+    "titulo": "O Que Está",
+    "destaque": "Incluso",
+    "subtitulo": "Entregamos a estrutura completa para o seu sucesso.",
+    "itens": [
+      {
+        "icone": "Smartphone",
+        "titulo": "Apps Android & iOS",
+        "descricao": "Aplicativos nativos para motoristas e passageiros."
+      },
+      {
+        "icone": "LayoutDashboard",
+        "titulo": "Painel Administrativo",
+        "descricao": "Controle total da operação em tempo real."
+      },
+      {
+        "icone": "PieChart",
+        "titulo": "Gestão Financeira",
+        "descricao": "Split de pagamentos e relatórios automáticos."
+      },
+      {
+        "icone": "Megaphone",
+        "titulo": "Marketing Nacional",
+        "descricao": "Artes, campanhas e estratégias de tráfego."
+      },
+      {
+        "icone": "Scale",
+        "titulo": "Suporte Jurídico",
+        "descricao": "Modelos de contratos e adequação à LGPD."
+      },
+      {
+        "icone": "GraduationCap",
+        "titulo": "Universidade TechDriver",
+        "descricao": "Treinamento completo para você e sua equipe."
+      }
+    ]
+  },
+  "franquias.jornada": {
+    "titulo": "Jornada do",
+    "destaque": "Franqueado",
+    "etapas": [
+      {
+        "icone": "MapPinned",
+        "titulo": "Análise de Território",
+        "descricao": "Estudo de viabilidade e potencial da região."
+      },
+      {
+        "icone": "FileSignature",
+        "titulo": "Assinatura do Contrato",
+        "descricao": "Formalização e pagamento da taxa de franquia."
+      },
+      {
+        "icone": "GraduationCap",
+        "titulo": "Treinamento & Setup",
+        "descricao": "Imersão na Universidade TechDriver e configuração dos apps."
+      },
+      {
+        "icone": "Rocket",
+        "titulo": "Lançamento Oficial",
+        "descricao": "Início das operações e campanhas de marketing."
+      }
+    ]
+  },
+  "franquias.formulario": {
+    "titulo": "Candidate-se",
+    "destaque": "Agora",
+    "subtitulo": "Preencha o formulário para receber a apresentação comercial detalhada.",
+    "botao": "Enviar Solicitação de Franquia",
+    "aviso": "Seus dados estão seguros. Respeitamos a LGPD.",
+    "sucessoTitulo": "Solicitação Recebida!"
+  },
+  "franquias.chamada": {
+    "titulo": "Sua cidade precisa de uma",
+    "destaque": "nova mobilidade.",
+    "texto": "Não perca a chance de ser o pioneiro na sua região. Verifique a disponibilidade de território hoje mesmo.",
+    "botao": "Verificar Disponibilidade na Minha Cidade"
+  },
+  "white-label.hero": {
+    "imagem": "/assets/white-label/hero.jpg",
+    "titulo": "Sua marca, nossa",
+    "destaque": "tecnologia.",
+    "texto": "Lance seu aplicativo de transporte em menos de 30 dias com a plataforma mais robusta do mercado.",
+    "botao": "Contratar White-Label",
+    "destaques": [
+      {
+        "icone": "Smartphone",
+        "valor": "Android & iOS",
+        "rotulo": "Apps Motorista e Passageiro"
+      },
+      {
+        "icone": "LayoutDashboard",
+        "valor": "Painel Completo",
+        "rotulo": "Gestão administrativa"
+      },
+      {
+        "icone": "TrendingUp",
+        "valor": "100% seu",
+        "rotulo": "Faturamento da operação"
+      }
+    ]
+  },
+  "white-label.como-funciona": {
+    "titulo": "Como funciona o",
+    "destaque": "White-Label?",
+    "subtitulo": "Uma operação completa com a sua marca, sustentada pela tecnologia TechDriver.",
+    "passos": [
+      {
+        "icone": "KeyRound",
+        "titulo": "Licenciamento",
+        "descricao": "Nós licenciamos a tecnologia TechDriver para você."
+      },
+      {
+        "icone": "Palette",
+        "titulo": "Sua identidade",
+        "descricao": "Personalizamos os aplicativos (Passageiro e Motorista) com sua logomarca, suas cores e suas regras de negócio."
+      },
+      {
+        "icone": "SlidersHorizontal",
+        "titulo": "Sua gestão",
+        "descricao": "Você define as tarifas e gerencia os motoristas."
+      },
+      {
+        "icone": "Wallet",
+        "titulo": "Seu lucro",
+        "descricao": "Fica com 100% do lucro da operação, pagando apenas uma mensalidade fixa ou variável pelo uso da tecnologia."
+      }
+    ]
+  },
+  "white-label.pacote": {
+    "titulo": "Tudo com a",
+    "destaque": "sua marca.",
+    "subtitulo": "Aplicativos e painel personalizados com a sua identidade, todos sincronizados em tempo real.",
+    "pilares": [
+      {
+        "icone": "Smartphone",
+        "titulo": "App Passageiro",
+        "descricao": "Interface limpa, chamadas rápidas, múltiplas paradas, carteira digital e segurança com compartilhamento de rota.",
+        "itens": [
+          {
+            "texto": "UX/UI Premium"
+          },
+          {
+            "texto": "Cupons & Cashback"
+          },
+          {
+            "texto": "Pagamento In-App"
+          }
+        ]
+      },
+      {
+        "icone": "Car",
+        "titulo": "App Motorista",
+        "descricao": "Ferramenta de trabalho robusta. Mapa de calor, gestão de ganhos, botão de pânico e chat integrado.",
+        "itens": [
+          {
+            "texto": "Tarifa Dinâmica"
+          },
+          {
+            "texto": "Destino Definido"
+          },
+          {
+            "texto": "Taxa Zero (Configurável)"
+          }
+        ]
+      },
+      {
+        "icone": "LayoutDashboard",
+        "titulo": "Painel Master",
+        "descricao": "O cérebro da operação. Controle financeiro, gestão de frota, configuração de tarifas e suporte em tempo real.",
+        "itens": [
+          {
+            "texto": "Business Intelligence"
+          },
+          {
+            "texto": "Controle de Acessos"
+          },
+          {
+            "texto": "Auditoria Completa"
+          }
+        ]
+      }
+    ],
+    "splitTitulo": "Split de Pagamento Automático",
+    "splitTexto": "Nossa tecnologia financeira separa automaticamente o valor da corrida. A taxa da plataforma vai para sua conta e o valor do motorista vai direto para a conta dele, sem intermediários e sem bitributação.",
+    "pagamentos": [
+      {
+        "texto": "PIX Automático"
+      },
+      {
+        "texto": "Gateway Integrado"
+      },
+      {
+        "texto": "Cartão de Crédito"
+      },
+      {
+        "texto": "Pré-pago (Wallet)"
+      }
+    ]
+  },
+  "solucoes.hero": {
+    "imagem": "/assets/solucoes/hero.jpg",
+    "titulo": "Nossas",
+    "destaque": "Soluções",
+    "texto": "Conheça a arquitetura tecnológica que processa milhões de requisições e mantém milhares de motoristas conectados simultaneamente.",
+    "botao": "Falar com um Especialista",
+    "destaques": [
+      {
+        "icone": "Server",
+        "valor": "Milhões",
+        "rotulo": "de requisições processadas"
+      },
+      {
+        "icone": "Users",
+        "valor": "Milhares",
+        "rotulo": "de motoristas conectados"
+      },
+      {
+        "icone": "Activity",
+        "valor": "Tempo real",
+        "rotulo": "em toda a operação"
+      }
+    ]
+  },
+  "solucoes.dashboards": {
+    "titulo": "Dashboards",
+    "destaque": "Inteligentes",
+    "subtitulo": "Tenha controle total da sua operação. Saiba quais áreas da cidade têm mais demanda, horários de pico, faturamento em tempo real e performance individual de cada motorista.",
+    "rotuloPainel": "Painel TechDriver",
+    "cards": [
+      {
+        "icone": "Map",
+        "titulo": "Mapa de calor em tempo real",
+        "descricao": "Veja quais áreas da cidade têm mais demanda e em quais horários de pico."
+      },
+      {
+        "icone": "PieChart",
+        "titulo": "Relatórios financeiros detalhados",
+        "descricao": "Faturamento em tempo real e performance individual de cada motorista."
+      },
+      {
+        "icone": "Ticket",
+        "titulo": "Gestão de cupons e promoções",
+        "descricao": "Crie campanhas para atrair e fidelizar passageiros."
+      }
+    ]
+  },
+  "sistema.hero": {
+    "titulo": "O ecossistema completo para",
+    "destaque": "gestão de transporte",
+    "texto": "Esqueça sistemas travados. A TechDriver oferece uma suíte tecnológica de alta performance, composta por Apps Nativos, Painel Administrativo em Nuvem e Algoritmos de Dispatch Inteligente.",
+    "botaoPrincipal": "Agendar Demonstração",
+    "botaoSecundario": "Ver Modelos de Negócio",
+    "botaoSecundarioLink": "/franquias",
+    "imagem": "https://images.unsplash.com/photo-1551288049-bebda4e38f71?q=80&w=2070&auto=format&fit=crop",
+    "indicadorRotulo": "Uptime",
+    "indicadorValor": "99.98%"
+  },
+  "sistema.pilares": {
+    "titulo": "Poder Total na Palma da Mão",
+    "subtitulo": "Nossa solução é dividida em três pilares fundamentais, todos sincronizados em tempo real.",
+    "pilares": [
+      {
+        "icone": "Smartphone",
+        "titulo": "Super App Usuário",
+        "descricao": "Interface limpa, chamadas rápidas, múltiplas paradas, carteira digital e segurança com compartilhamento de rota.",
+        "itens": [
+          {
+            "texto": "UX/UI Premium"
+          },
+          {
+            "texto": "Cupons & Cashback"
+          },
+          {
+            "texto": "Pagamento In-App"
+          }
+        ]
+      },
+      {
+        "icone": "Map",
+        "titulo": "App Motorista",
+        "descricao": "Ferramenta de trabalho robusta. Mapa de calor, gestão de ganhos, botão de pânico e chat integrado.",
+        "itens": [
+          {
+            "texto": "Tarifa Dinâmica"
+          },
+          {
+            "texto": "Destino Definido"
+          },
+          {
+            "texto": "Taxa Zero (Configurável)"
+          }
+        ]
+      },
+      {
+        "icone": "Monitor",
+        "titulo": "Painel Master",
+        "descricao": "O cérebro da operação. Controle financeiro, gestão de frota, configuração de tarifas e suporte em tempo real.",
+        "itens": [
+          {
+            "texto": "Business Intelligence"
+          },
+          {
+            "texto": "Controle de Acessos"
+          },
+          {
+            "texto": "Auditoria Completa"
+          }
+        ]
+      }
+    ]
+  },
+  "sistema.detalhes": {
+    "blocos": [
+      {
+        "icone": "CreditCard",
+        "titulo": "Split de Pagamento Automático",
+        "texto": "Nossa tecnologia financeira separa automaticamente o valor da corrida. A taxa da plataforma vai para sua conta e o valor do motorista vai direto para a conta dele, sem intermediários e sem bitributação.",
+        "itens": [
+          {
+            "texto": "PIX Automático"
+          },
+          {
+            "texto": "Gateway Integrado"
+          },
+          {
+            "texto": "Cartão de Crédito"
+          },
+          {
+            "texto": "Pré-pago (Wallet)"
+          }
+        ],
+        "botao": "",
+        "imagem": "https://images.unsplash.com/photo-1563986768609-322da13575f3?q=80&w=1470&auto=format&fit=crop"
+      },
+      {
+        "icone": "Globe",
+        "titulo": "Google Maps Platform Enterprise",
+        "texto": "Não arrisque com mapas gratuitos. Utilizamos a API Enterprise do Google Maps para garantir precisão milimétrica no cálculo de rotas, tempo de chegada e precificação da corrida.",
+        "itens": [],
+        "botao": "Ver Especificações Técnicas",
+        "imagem": "https://images.unsplash.com/photo-1524661135-423995f22d0b?q=80&w=1474&auto=format&fit=crop"
+      }
+    ]
+  },
+  "sistema.infraestrutura": {
+    "titulo": "Especificações de Infraestrutura",
+    "itens": [
+      {
+        "valor": "AWS",
+        "rotulo": "Cloud Computing"
+      },
+      {
+        "valor": "Node.js",
+        "rotulo": "Backend Scalable"
+      },
+      {
+        "valor": "React",
+        "rotulo": "Frontend Web"
+      },
+      {
+        "valor": "Flutter",
+        "rotulo": "Apps Híbridos"
+      }
+    ]
+  },
+  "funcionalidades.hero": {
+    "titulo": "Tudo o que você precisa para",
+    "destaque": "dominar o mercado",
+    "texto": "Uma lista exaustiva das ferramentas que colocam a TechDriver anos-luz à frente dos sistemas tradicionais de transporte."
+  },
+  "funcionalidades.abas": {
+    "abaPassageiro": "App Passageiro",
+    "passageiro": [
+      {
+        "icone": "Map",
+        "titulo": "Rastreamento em Tempo Real",
+        "descricao": "Acompanhe o deslocamento do motorista no mapa desde o aceite até o destino final."
+      },
+      {
+        "icone": "CreditCard",
+        "titulo": "Múltiplos Pagamentos",
+        "descricao": "Suporte a Cartão de Crédito (In-App), Dinheiro, PIX, Voucher Corporativo e Saldo na Carteira."
+      },
+      {
+        "icone": "Shield",
+        "titulo": "Compartilhar Viagem",
+        "descricao": "Botão de segurança para enviar o link da rota em tempo real para contatos de confiança."
+      },
+      {
+        "icone": "MessageSquare",
+        "titulo": "Chat Integrado",
+        "descricao": "Comunicação segura com o motorista sem expor o número de telefone real (máscara de chamada opcional)."
+      },
+      {
+        "icone": "Navigation",
+        "titulo": "Múltiplas Paradas",
+        "descricao": "Adicione pontos de parada intermediários antes de chegar ao destino final."
+      },
+      {
+        "icone": "Star",
+        "titulo": "Sistema de Avaliação",
+        "descricao": "Classifique a experiência e o motorista para manter a qualidade da plataforma."
+      },
+      {
+        "icone": "Zap",
+        "titulo": "Favoritos",
+        "descricao": "Salve endereços frequentes (Casa, Trabalho) para solicitar corridas com um toque."
+      },
+      {
+        "icone": "History",
+        "titulo": "Histórico Detalhado",
+        "descricao": "Acesso a todas as viagens realizadas, recibos e itens esquecidos."
+      }
+    ],
+    "abaMotorista": "App Motorista",
+    "motorista": [
+      {
+        "icone": "Zap",
+        "titulo": "Tarifa Dinâmica",
+        "descricao": "Multiplicador de ganhos automático em áreas de alta demanda (configurável)."
+      },
+      {
+        "icone": "Map",
+        "titulo": "Mapa de Calor",
+        "descricao": "Visualização em tempo real das zonas com maior solicitação de corridas."
+      },
+      {
+        "icone": "AlertTriangle",
+        "titulo": "Botão de Pânico",
+        "descricao": "Disparo de alerta silencioso para a central e contatos de emergência com geolocalização."
+      },
+      {
+        "icone": "Navigation",
+        "titulo": "Navegação Integrada",
+        "descricao": "Abertura automática de rotas no Waze ou Google Maps com um clique."
+      },
+      {
+        "icone": "CreditCard",
+        "titulo": "Carteira Virtual",
+        "descricao": "Visualização de ganhos do dia, extrato financeiro e solicitação de saque."
+      },
+      {
+        "icone": "Settings",
+        "titulo": "Preferências de Rota",
+        "descricao": "Defina um destino para o qual deseja ir e receba apenas corridas nesse sentido."
+      },
+      {
+        "icone": "Users",
+        "titulo": "Documentação Digital",
+        "descricao": "Upload e validação de CNH e documentos do veículo direto pelo app."
+      },
+      {
+        "icone": "MessageSquare",
+        "titulo": "Chat com Suporte",
+        "descricao": "Canal direto com a central de operações para reportar incidentes."
+      }
+    ],
+    "abaGestor": "Painel Gestor",
+    "gestor": [
+      {
+        "icone": "LayoutDashboard",
+        "titulo": "Dashboard Live",
+        "descricao": "Visão de águia da operação: motoristas online, em corrida, faturamento e alertas."
+      },
+      {
+        "icone": "Globe",
+        "titulo": "Cercas Eletrônicas",
+        "descricao": "Desenhe no mapa áreas de atuação permitidas, proibidas ou com tarifas especiais."
+      },
+      {
+        "icone": "Settings",
+        "titulo": "Gestão de Tarifas",
+        "descricao": "Crie regras complexas de preço: Bandeirada, KM rodado, Minuto parado, Hora de pico, etc."
+      },
+      {
+        "icone": "Users",
+        "titulo": "Controle de Usuários",
+        "descricao": "Aprovação de motoristas, gestão de passageiros, bloqueios e validação de documentos."
+      },
+      {
+        "icone": "PieChart",
+        "titulo": "Relatórios Financeiros",
+        "descricao": "DRE completo da operação, split de pagamentos, comissões e contas a pagar."
+      },
+      {
+        "icone": "Bell",
+        "titulo": "Push Notifications",
+        "descricao": "Envie mensagens em massa para base de usuários (Marketing, Avisos, Promoções)."
+      },
+      {
+        "icone": "Zap",
+        "titulo": "Gestão de Cupons",
+        "descricao": "Crie códigos promocionais de desconto fixo ou percentual com regras de uso."
+      },
+      {
+        "icone": "Shield",
+        "titulo": "Permissões de Acesso",
+        "descricao": "Crie perfis para seus funcionários com acesso restrito a áreas sensíveis do sistema."
+      }
+    ]
+  },
+  "funcionalidades.comparativo": {
+    "titulo": "Por que somos superiores?",
+    "subtitulo": "Comparativo técnico de mercado",
+    "colunaRecurso": "Recurso",
+    "colunaNos": "TechDriver",
+    "colunaOutros": "Apps de Prateleira",
+    "colunaProprio": "Dev. Próprio",
+    "linhas": [
+      {
+        "recurso": "Código Nativo (Alta Performance)",
+        "nos": "sim",
+        "outros": "não",
+        "proprio": "sim"
+      },
+      {
+        "recurso": "Suporte 24/7 Humanizado",
+        "nos": "sim",
+        "outros": "não",
+        "proprio": "Custo Alto"
+      },
+      {
+        "recurso": "Atualizações Semanais",
+        "nos": "sim",
+        "outros": "não",
+        "proprio": "Custo Alto"
+      },
+      {
+        "recurso": "Gateway de Pagamento Integrado",
+        "nos": "sim",
+        "outros": "Taxas Altas",
+        "proprio": "Complexo"
+      },
+      {
+        "recurso": "Google Maps Enterprise",
+        "nos": "sim",
+        "outros": "não",
+        "proprio": "Custo Alto"
+      },
+      {
+        "recurso": "Tempo de Lançamento",
+        "nos": "15 Dias",
+        "outros": "Imediato",
+        "proprio": "6-12 Meses"
+      }
+    ]
+  },
+  "funcionalidades.chamada": {
+    "titulo": "Não espere a concorrência se atualizar.",
+    "texto": "Tenha hoje a tecnologia que vai liderar o mercado de mobilidade amanhã.",
+    "botao": "Solicitar Demonstração Completa"
+  },
+  "motorista.hero": {
+    "imagem": "/assets/motorista/hero.jpg",
+    "titulo": "Dirija com a TechDriver e assuma o",
+    "destaque": "controle dos seus ganhos.",
+    "texto": "As melhores taxas do mercado, segurança embarcada no aplicativo e suporte humanizado. Aqui você não é apenas um número: é um parceiro de negócio.",
+    "botaoPrincipal": "Baixar o App Motorista",
+    "botaoSecundario": "Conhecer os planos",
+    "destaques": [
+      {
+        "icone": "Gift",
+        "valor": "Clube de benefícios",
+        "rotulo": "Descontos em postos e oficinas parceiras"
+      },
+      {
+        "icone": "ShieldCheck",
+        "valor": "Segurança 24h",
+        "rotulo": "Botão de pânico e monitoramento"
+      },
+      {
+        "icone": "Wallet",
+        "valor": "Recebimento rápido",
+        "rotulo": "Transparente e sem surpresas"
+      }
+    ]
+  },
+  "motorista.ganhos": {
+    "titulo": "Você escolhe como paga.",
+    "destaque": "O valor da corrida fica com você.",
+    "subtitulo": "Em vez de uma comissão alta em cada viagem, a TechDriver trabalha com modelos de cobrança pensados para o seu ritmo. Quem roda todo dia paga um valor fixo e fica com 100% do valor de cada corrida.",
+    "pontos": [
+      {
+        "icone": "Percent",
+        "titulo": "0% de taxa por corrida",
+        "descricao": "Nos planos Assinatura Mensal e Diária Avulsa, cada corrida é integralmente sua."
+      },
+      {
+        "icone": "CreditCard",
+        "titulo": "Carteira virtual no app",
+        "descricao": "Acompanhe os ganhos do dia, consulte o extrato e solicite o saque quando quiser."
+      },
+      {
+        "icone": "Zap",
+        "titulo": "Tarifa dinâmica e mapa de calor",
+        "descricao": "Saiba onde está a demanda e ganhe mais nos horários de pico."
+      }
+    ],
+    "legenda": "Tela ilustrativa do App Motorista"
+  },
+  "motorista.passos": {
+    "titulo": "Do cadastro à primeira corrida em",
+    "destaque": "quatro passos.",
+    "subtitulo": "Todo o processo acontece pelo aplicativo, sem filas e sem papelada.",
+    "passos": [
+      {
+        "icone": "Smartphone",
+        "titulo": "Baixe o App Motorista",
+        "descricao": "Instale o aplicativo e crie sua conta com seus dados pessoais."
+      },
+      {
+        "icone": "FileCheck",
+        "titulo": "Envie seus documentos",
+        "descricao": "Faça o upload da CNH e dos documentos do veículo direto pelo app."
+      },
+      {
+        "icone": "UserCheck",
+        "titulo": "Aprovação da central",
+        "descricao": "A operação da sua cidade valida seu cadastro e entra em contato."
+      },
+      {
+        "icone": "Car",
+        "titulo": "Escolha o plano e rode",
+        "descricao": "Veja no app os planos da sua cidade, ative o que combina com você e fique online."
+      }
+    ]
+  },
+  "motorista.planos": {
+    "titulo": "Escolha o plano que cabe no",
+    "destaque": "seu bolso.",
+    "subtitulo": "Cada motorista tem uma estratégia diferente. Por isso, a TechDriver oferece modelos de cobrança para você maximizar seus lucros.",
+    "planos": [
+      {
+        "icone": "Calendar",
+        "titulo": "Assinatura Mensal",
+        "subtitulo": "Lucro máximo",
+        "descricao": "Pague um valor fixo por mês e fique com 100% do valor de todas as suas corridas.",
+        "itens": [
+          {
+            "texto": "0% de taxa por corrida"
+          },
+          {
+            "texto": "Pagamento único mensal"
+          },
+          {
+            "texto": "Ideal para quem roda em tempo integral"
+          }
+        ]
+      },
+      {
+        "icone": "Clock",
+        "titulo": "Diária Avulsa",
+        "subtitulo": "Liberdade total",
+        "descricao": "Só vai rodar hoje? Pague a taxa do dia e garanta 100% do lucro nas próximas 24h.",
+        "itens": [
+          {
+            "texto": "Sem compromisso mensal"
+          },
+          {
+            "texto": "Pague só quando usar"
+          },
+          {
+            "texto": "100% do valor das corridas"
+          }
+        ]
+      },
+      {
+        "icone": "Percent",
+        "titulo": "Diária Reduzida + %",
+        "subtitulo": "Menor risco",
+        "descricao": "Pague um valor simbólico ao iniciar o dia e uma pequena taxa percentual sobre as corridas.",
+        "itens": [
+          {
+            "texto": "Baixo custo inicial"
+          },
+          {
+            "texto": "Taxa percentual justa"
+          },
+          {
+            "texto": "Ideal para quem está começando"
+          }
+        ]
+      },
+      {
+        "icone": "Zap",
+        "titulo": "Modelo Híbrido",
+        "subtitulo": "O melhor dos mundos",
+        "descricao": "Uma mensalidade reduzida combinada com taxas menores por corrida realizada.",
+        "itens": [
+          {
+            "texto": "Mensalidade baixa"
+          },
+          {
+            "texto": "Taxas dinâmicas"
+          },
+          {
+            "texto": "Equilíbrio para perfil misto"
+          }
+        ]
+      }
+    ],
+    "botao": "Ver no app",
+    "avisoTitulo": "Cada franquia define seus planos e valores.",
+    "avisoTexto": "Consulte no App Motorista quais modelos estão disponíveis na sua cidade e as condições de cada um."
+  },
+  "motorista.recursos-app": {
+    "titulo": "Uma ferramenta de trabalho",
+    "destaque": "à altura do seu dia.",
+    "subtitulo": "Mais ganhos, mais segurança e mais praticidade em cada corrida.",
+    "recursos": [
+      {
+        "icone": "Zap",
+        "titulo": "Tarifa Dinâmica",
+        "descricao": "Multiplicador de ganhos automático em áreas de alta demanda."
+      },
+      {
+        "icone": "Map",
+        "titulo": "Mapa de Calor",
+        "descricao": "As zonas com mais pedidos de corrida, em tempo real."
+      },
+      {
+        "icone": "AlertTriangle",
+        "titulo": "Botão de Pânico",
+        "descricao": "Alerta silencioso para a central e seus contatos, com geolocalização."
+      },
+      {
+        "icone": "Navigation",
+        "titulo": "Navegação Integrada",
+        "descricao": "Abra a rota no Waze ou no Google Maps com um toque."
+      },
+      {
+        "icone": "CreditCard",
+        "titulo": "Carteira Virtual",
+        "descricao": "Ganhos do dia, extrato financeiro e solicitação de saque."
+      },
+      {
+        "icone": "Route",
+        "titulo": "Preferência de Rota",
+        "descricao": "Defina um destino e receba só corridas nesse sentido."
+      },
+      {
+        "icone": "FileCheck",
+        "titulo": "Documentação Digital",
+        "descricao": "Envio e validação da CNH e do veículo pelo próprio app."
+      },
+      {
+        "icone": "MessageSquare",
+        "titulo": "Chat com Suporte",
+        "descricao": "Canal direto com a central de operações para qualquer ocorrência."
+      }
+    ]
+  },
+  "motorista.seguranca": {
+    "segurancaTitulo": "Você nunca roda sozinho.",
+    "segurancaTexto": "Segurança embarcada no aplicativo e uma central que acompanha a operação o tempo todo.",
+    "segurancaItens": [
+      {
+        "titulo": "Botão de pânico",
+        "descricao": "Alerta silencioso com a sua localização."
+      },
+      {
+        "titulo": "Monitoramento 24h",
+        "descricao": "Central acompanhando cada corrida."
+      },
+      {
+        "titulo": "Contatos de emergência",
+        "descricao": "Avisados junto com a central."
+      },
+      {
+        "titulo": "Suporte humanizado",
+        "descricao": "Gente de verdade do outro lado."
+      }
+    ],
+    "beneficiosTitulo": "Economia que chega ao seu bolso.",
+    "beneficiosTexto": "Condições exclusivas para motoristas parceiros com os estabelecimentos credenciados na sua cidade.",
+    "parceiros": [
+      {
+        "icone": "Fuel",
+        "titulo": "Postos de combustível",
+        "descricao": "Descontos no abastecimento em postos parceiros"
+      },
+      {
+        "icone": "Wrench",
+        "titulo": "Oficinas e manutenção",
+        "descricao": "Revisões e serviços com condição especial"
+      }
+    ],
+    "outrosTitulo": "E outros parceiros",
+    "outrosTexto": "Definidos pela operação da sua cidade"
+  },
+  "motorista.faq": {
+    "titulo": "Tudo o que você precisa saber",
+    "destaque": "antes de começar.",
+    "subtitulo": "Reunimos as perguntas mais comuns de quem está chegando. Escolha um tema para encontrar sua resposta mais rápido.",
+    "perguntas": [
+      {
+        "categoria": "cadastro",
+        "pergunta": "Como faço meu cadastro?",
+        "resposta": "Todo o cadastro é feito pelo App Motorista: baixe o app na loja do seu celular, preencha seus dados e envie os documentos por lá mesmo, sem filas e sem papelada."
+      },
+      {
+        "categoria": "cadastro",
+        "pergunta": "Quais documentos preciso para me cadastrar?",
+        "resposta": "CNH e documentos do veículo, enviados e validados pelo próprio app. Requisitos específicos, como ano mínimo do veículo e observação EAR na CNH, são definidos pela operação da sua cidade."
+      },
+      {
+        "categoria": "cadastro",
+        "pergunta": "Quanto tempo leva a aprovação?",
+        "resposta": "Depois do envio dos documentos, a central da sua cidade analisa o cadastro e entra em contato com você para concluir a aprovação."
+      },
+      {
+        "categoria": "cadastro",
+        "pergunta": "A TechDriver já opera na minha cidade?",
+        "resposta": "A TechDriver é operada por franqueados locais. Baixe o App Motorista e informe sua cidade no cadastro para ver a operação e os planos disponíveis."
+      },
+      {
+        "categoria": "planos",
+        "pergunta": "Quanto custa cada plano?",
+        "resposta": "Cada franquia define os planos que oferece e os valores de cada um. Depois de baixar o App Motorista, você consulta as condições da sua cidade antes de escolher."
+      },
+      {
+        "categoria": "planos",
+        "pergunta": "Posso trocar de plano depois?",
+        "resposta": "Sim. Você pode mudar o modelo de cobrança conforme a sua rotina, respeitando as regras da franquia da sua cidade."
+      },
+      {
+        "categoria": "planos",
+        "pergunta": "Como recebo o valor das minhas corridas?",
+        "resposta": "Pela Carteira Virtual do app: você acompanha os ganhos do dia, consulta o extrato e solicita o saque quando quiser."
+      },
+      {
+        "categoria": "planos",
+        "pergunta": "Como funciona a tarifa dinâmica?",
+        "resposta": "Em áreas e horários de alta demanda, um multiplicador aumenta automaticamente o valor das corridas. O mapa de calor do app mostra onde a procura está maior."
+      },
+      {
+        "categoria": "dia-a-dia",
+        "pergunta": "Posso usar o Waze ou o Google Maps?",
+        "resposta": "Sim. Ao aceitar uma corrida, o app abre a rota no Waze ou no Google Maps com um toque."
+      },
+      {
+        "categoria": "dia-a-dia",
+        "pergunta": "Posso escolher para onde quero ir?",
+        "resposta": "Com a Preferência de Rota, você define um destino e passa a receber apenas corridas nesse sentido, ideal para voltar para casa rodando."
+      },
+      {
+        "categoria": "dia-a-dia",
+        "pergunta": "Como falo com o suporte durante o trabalho?",
+        "resposta": "Pelo chat do próprio app, direto com a central de operações da sua cidade, para reportar qualquer ocorrência."
+      },
+      {
+        "categoria": "seguranca",
+        "pergunta": "O que acontece se eu estiver em uma situação de risco?",
+        "resposta": "O botão de pânico dispara um alerta silencioso para a central e para seus contatos de emergência, com a sua localização. A operação é monitorada 24 horas."
+      }
+    ],
+    "suporteTitulo": "Não encontrou sua resposta?",
+    "suporteTexto": "Fale com a nossa equipe ou baixe o app e tire suas dúvidas pelo chat."
+  },
+  "motorista.download": {
+    "titulo": "Pronto para dirigir com",
+    "destaque": "mais autonomia?",
+    "texto": "Baixe o App Motorista e faça seu cadastro direto pelo celular. É por lá que você conhece os planos e os valores da sua cidade.",
+    "passosTitulo": "Como fazer seu cadastro",
+    "passos": [
+      {
+        "icone": "Smartphone",
+        "texto": "Baixe o App Motorista na loja do seu celular"
+      },
+      {
+        "icone": "FileCheck",
+        "texto": "Faça seu cadastro e envie os documentos pelo app"
+      },
+      {
+        "icone": "Car",
+        "texto": "Veja os planos da sua cidade e comece a rodar"
+      }
+    ],
+    "rodape": "Depois do envio dos documentos, a central da sua cidade analisa o cadastro e libera seu acesso."
+  },
+  "contato.hero": {
+    "titulo": "Vamos conversar sobre a",
+    "destaque": "mobilidade da sua cidade.",
+    "texto": "Franquias, white-label, soluções para empresas ou dúvidas gerais: nossa equipe está pronta para atender você.",
+    "botao": "Enviar mensagem",
+    "botaoLigar": "Ligar agora",
+    "cardFormularioTitulo": "Formulário",
+    "cardFormularioTexto": "Respondemos pelo WhatsApp"
+  },
+  "contato.assuntos": {
+    "titulo": "Como podemos",
+    "destaque": "ajudar você?",
+    "subtitulo": "Escolha o assunto e vá direto para as informações certas, ou fale com a nossa equipe pelo formulário abaixo.",
+    "assuntos": [
+      {
+        "icone": "Building2",
+        "titulo": "Quero uma franquia",
+        "descricao": "Tenha sua própria operação de mobilidade urbana com a tecnologia e o suporte da TechDriver.",
+        "link": "/franquias"
+      },
+      {
+        "icone": "Palette",
+        "titulo": "Aplicativo com minha marca",
+        "descricao": "Lance seu aplicativo de transporte white-label com a plataforma mais robusta do mercado.",
+        "link": "/white-label"
+      },
+      {
+        "icone": "LayoutDashboard",
+        "titulo": "Soluções para empresas",
+        "descricao": "Conheça a arquitetura tecnológica e os painéis de gestão que sustentam a operação.",
+        "link": "/solucoes"
+      },
+      {
+        "icone": "Car",
+        "titulo": "Sou motorista",
+        "descricao": "O cadastro de motoristas é feito pelo App Motorista. Veja planos, benefícios e como começar.",
+        "link": "/motorista"
+      }
+    ],
+    "rotuloLink": "Saiba mais"
+  },
+  "contato.formulario": {
+    "titulo": "Envie sua",
+    "destaque": "mensagem.",
+    "introducao": "Preencha o formulário e um de nossos consultores entrará em contato pelo WhatsApp para entender sua necessidade e apresentar a solução ideal.",
+    "beneficios": [
+      {
+        "icone": "Sparkles",
+        "texto": "Consultoria gratuita e personalizada"
+      },
+      {
+        "icone": "LayoutDashboard",
+        "texto": "Demonstração do painel administrativo"
+      },
+      {
+        "icone": "FileSpreadsheet",
+        "texto": "Planilha de viabilidade econômica"
+      }
+    ],
+    "botao": "Enviar mensagem",
+    "aviso": "Seus dados estão seguros. Respeitamos a LGPD.",
+    "sucessoTitulo": "Solicitação Recebida!"
+  },
+  "seo.inicio": {
+    "titulo": "TechDriver | A Nova Era da Mobilidade Urbana",
+    "descricao": "Tecnologia de ponta e gestão inteligente para transformar o transporte na sua cidade: franquias, White-Label e unidades próprias."
+  },
+  "seo.franquias": {
+    "titulo": "Franquias | TechDriver",
+    "descricao": "Seja dono da sua própria operação de mobilidade urbana com a tecnologia, o suporte e a marca TechDriver."
+  },
+  "seo.white-label": {
+    "titulo": "White-Label | TechDriver",
+    "descricao": "Lance seu aplicativo de transporte com a sua marca: apps Android e iOS e painel administrativo completo."
+  },
+  "seo.solucoes": {
+    "titulo": "Soluções | TechDriver",
+    "descricao": "A arquitetura tecnológica e os dashboards inteligentes que sustentam operações de mobilidade urbana."
+  },
+  "seo.sistema": {
+    "titulo": "Sistema | TechDriver",
+    "descricao": "O ecossistema completo para gestão de transporte: apps nativos, painel em nuvem e dispatch inteligente."
+  },
+  "seo.funcionalidades": {
+    "titulo": "Funcionalidades | TechDriver",
+    "descricao": "Todas as funcionalidades do App Passageiro, do App Motorista e do Painel Gestor da TechDriver."
+  },
+  "seo.motorista": {
+    "titulo": "Seja Motorista | TechDriver",
+    "descricao": "Dirija com a TechDriver: planos que deixam o valor da corrida com você, segurança 24h e suporte humanizado."
+  },
+  "seo.contato": {
+    "titulo": "Contato | TechDriver",
+    "descricao": "Fale com a TechDriver sobre franquias, White-Label, soluções para empresas ou dúvidas gerais."
+  }
+}

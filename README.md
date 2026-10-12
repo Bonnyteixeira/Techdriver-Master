@@ -12,6 +12,27 @@ franqueado administra o próprio negócio (preços, tarifas, promoções).
 | **App (passageiro + motorista)** | Expo SDK 54 / React Native · EAS Build |
 | **Operação** | Docker Compose · Caddy (TLS) · PgBouncer · réplica de leitura · Prometheus/Grafana/Loki · backup com PITR + offsite cifrado |
 
+## Telas
+
+### Painel Master (Matriz e franquias)
+
+<p align="center">
+  <img src="frontend/assets/login-light.png" alt="Painel TechDriver — tema claro" width="49%" />
+  <img src="frontend/assets/login-dark.png" alt="Painel TechDriver — tema escuro" width="49%" />
+</p>
+
+### App mobile (passageiro + motorista)
+
+| Abertura | Localização | Perfil | Pagamento |
+|:---:|:---:|:---:|:---:|
+| <img src="mobile/src/assets/themes/dark/Tela-Abertura-Dark.png" alt="Tela de abertura" width="200" /> | <img src="mobile/src/assets/themes/dark/Tela-Localiza%C3%A7%C3%A3o-Dark.png" alt="Tela de localização" width="200" /> | <img src="mobile/src/assets/themes/dark/Tela-Perfil-Dark.png" alt="Tela de perfil" width="200" /> | <img src="mobile/src/assets/themes/dark/Tela%20-Pagamento-Dark.png" alt="Tela de pagamento" width="200" /> |
+
+#### Temas White Label
+
+| Escuro | Claro | Dourado |
+|:---:|:---:|:---:|
+| <img src="mobile/src/assets/themes/dark/Tela-Come%C3%A7ar-Dark.png" alt="Tema Escuro" width="200" /> | <img src="mobile/src/assets/themes/light/Tela-Come%C3%A7ar%20-Light.png" alt="Tema Claro" width="200" /> | <img src="mobile/src/assets/themes/gold/Tela-Come%C3%A7ar-Gold.png" alt="Tema Dourado" width="200" /> |
+
 ## Arquitetura
 
 ```mermaid

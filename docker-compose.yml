@@ -209,7 +209,8 @@ services:
       start_period: 10s
 
   # ── Site institucional (porta de entrada) ─────────────────
-  # Estático, sem backend. "Área do Cliente" → login do painel (porta 3000).
+  # Conteúdo editável pelo Painel (Site Institucional): o nginx do site só
+  # encaminha /api/v1/public/ ao backend. "Área do Cliente" → login do painel.
   site:
     build:
       context: ./site
@@ -219,6 +220,9 @@ services:
     restart: unless-stopped
     ports:
       - '${SITE_HOST_PORT:-8080}:80'
+    depends_on:
+      backend:
+        condition: service_healthy
     networks:
       - techdriver_network
     healthcheck:

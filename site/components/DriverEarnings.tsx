@@ -1,13 +1,9 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Percent, CreditCard, Zap, LineChart, DollarSign, Check } from 'lucide-react';
+import { Zap, LineChart, DollarSign, Check } from 'lucide-react';
 import DriverSectionTitle from './DriverSectionTitle';
-
-const points = [
-  { icon: Percent, title: '0% de taxa por corrida', desc: 'Nos planos Assinatura Mensal e Diária Avulsa, cada corrida é integralmente sua.' },
-  { icon: CreditCard, title: 'Carteira virtual no app', desc: 'Acompanhe os ganhos do dia, consulte o extrato e solicite o saque quando quiser.' },
-  { icon: Zap, title: 'Tarifa dinâmica e mapa de calor', desc: 'Saiba onde está a demanda e ganhe mais nos horários de pico.' },
-];
+import { useSecao, visivel } from '../content/conteudo';
+import { Icone } from '../content/icones';
 
 // Valores de exemplo exibidos na tela ilustrativa da carteira
 const rides = [
@@ -76,22 +72,21 @@ const FloatingCard: React.FC<{ icon: React.ElementType; box: string; title: stri
 );
 
 const DriverEarnings: React.FC = () => {
+  const c = useSecao('motorista.ganhos');
+  if (!visivel(c)) return null;
+  const points = (c.pontos as { icone: string; titulo: string; descricao: string }[]).map((p) => ({ icone: p.icone, title: p.titulo, desc: p.descricao }));
+
   return (
     <section className="py-14 md:py-20 bg-tec-dark relative overflow-hidden">
       <div className="container mx-auto px-6">
-        <DriverSectionTitle
-          title="Você escolhe como paga."
-          highlight="O valor da corrida fica com você."
-          subtitle="Em vez de uma comissão alta em cada viagem, a TechDriver trabalha com modelos de cobrança pensados para o seu ritmo. Quem roda todo dia paga um valor fixo e fica com 100% do valor de cada corrida."
-          align="center"
-        />
+        <DriverSectionTitle title={c.titulo} highlight={c.destaque} subtitle={c.subtitulo} align="center" />
 
         <div className="grid lg:grid-cols-2 gap-16 lg:gap-24 items-center">
           <div>
             <div className="border-t border-white/[0.08]">
               {points.map((p, i) => (
                 <motion.div
-                  key={p.title}
+                  key={i}
                   initial={{ opacity: 0, x: -20 }}
                   whileInView={{ opacity: 1, x: 0 }}
                   viewport={{ once: true }}
@@ -99,7 +94,7 @@ const DriverEarnings: React.FC = () => {
                   className="group relative flex gap-4 py-5 border-b border-white/[0.08]"
                 >
                   <span className="absolute -bottom-px left-0 h-px w-0 group-hover:w-full bg-gradient-to-r from-emerald-400 to-transparent transition-all duration-500" />
-                  <p.icon className="w-[22px] h-[22px] shrink-0 mt-0.5 text-emerald-400 group-hover:scale-110 transition-transform duration-300" strokeWidth={1.75} />
+                  <Icone nome={p.icone} className="w-[22px] h-[22px] shrink-0 mt-0.5 text-emerald-400 group-hover:scale-110 transition-transform duration-300" strokeWidth={1.75} />
                   <div>
                     <div className="font-semibold text-white md:text-[17px] group-hover:text-emerald-300 transition-colors duration-300">{p.title}</div>
                     <div className="text-[15px] leading-relaxed text-gray-400 mt-1">{p.desc}</div>
@@ -126,7 +121,7 @@ const DriverEarnings: React.FC = () => {
               <FloatingCard icon={Zap} box="bg-amber-400/15 text-amber-400" title="Tarifa dinâmica ativa" text="Região central · alta demanda" className="-right-8 xl:-right-28 top-24 animate-[float_6s_ease-in-out_infinite]" />
               <FloatingCard icon={Check} box="bg-emerald-400/15 text-emerald-400" title="Saque solicitado" text="Acompanhe pelo extrato" className="-left-8 xl:-left-28 bottom-20 animate-[float_6s_ease-in-out_3s_infinite]" />
             </motion.div>
-            <p className="relative mt-5 text-xs text-gray-500">Tela ilustrativa do App Motorista</p>
+            <p className="relative mt-5 text-xs text-gray-500">{c.legenda}</p>
           </motion.div>
         </div>
       </div>

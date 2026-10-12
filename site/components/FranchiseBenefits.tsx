@@ -1,18 +1,14 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { TrendingUp, DollarSign, Smartphone, Zap, Map, ShieldCheck } from 'lucide-react';
 import SectionHeader from './SectionHeader';
-
-const benefits = [
-  { icon: DollarSign, title: "Baixo Investimento", desc: "Modelo asset-light sem necessidade de ponto comercial físico." },
-  { icon: TrendingUp, title: "Alta Lucratividade", desc: "Margens de lucro líquida entre 25% e 35% sobre o faturamento." },
-  { icon: Zap, title: "Retorno Rápido", desc: "Payback estimado entre 6 a 12 meses de operação." },
-  { icon: Smartphone, title: "100% Digital", desc: "Gestão completa pelo computador ou celular, de onde estiver." },
-  { icon: Map, title: "Exclusividade", desc: "Território exclusivo garantido em contrato para sua proteção." },
-  { icon: ShieldCheck, title: "Modelo Escalável", desc: "Cresça sua frota sem aumentar seus custos fixos proporcionalmente." }
-];
+import { useSecao, visivel } from '../content/conteudo';
+import { Icone } from '../content/icones';
 
 const FranchiseBenefits: React.FC = () => {
+  const c = useSecao('franquias.vantagens');
+  if (!visivel(c)) return null;
+  const benefits = (c.itens as { icone: string; titulo: string; descricao: string }[]).map((i) => ({ icone: i.icone, title: i.titulo, desc: i.descricao }));
+
   return (
     <section className="py-24 bg-zinc-950 relative overflow-hidden">
       <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-tec-gold/50 to-transparent" />
@@ -20,16 +16,12 @@ const FranchiseBenefits: React.FC = () => {
       <div className="absolute bottom-0 -right-32 w-96 h-96 bg-tec-primary/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="container mx-auto px-6 relative">
-        <SectionHeader
-          title="Vantagens"
-          highlight="Exclusivas"
-          subtitle="Por que a TechDriver é a melhor escolha de investimento."
-        />
+        <SectionHeader title={c.titulo} highlight={c.destaque} subtitle={c.subtitulo} />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 max-w-5xl mx-auto">
           {benefits.map((item, idx) => (
             <motion.div
-              key={item.title}
+              key={idx}
               initial={{ opacity: 0, y: 24 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -43,7 +35,7 @@ const FranchiseBenefits: React.FC = () => {
                   <div className="relative">
                     <div className="absolute inset-0 rounded-xl bg-gradient-to-br from-tec-gold to-amber-600 blur-lg opacity-30 group-hover:opacity-70 transition-opacity duration-500" />
                     <div className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-tec-gold to-amber-600 flex items-center justify-center text-black shadow-lg group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                      <item.icon size={20} />
+                      <Icone nome={item.icone} size={20} />
                     </div>
                   </div>
                   <span className="font-mono text-xs text-zinc-600 group-hover:text-tec-gold/70 transition-colors">

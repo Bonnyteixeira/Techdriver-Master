@@ -9,6 +9,10 @@ export default defineConfig({
     host: '0.0.0.0',
     // O site é a porta de entrada do sistema: abre no navegador ao rodar.
     open: true,
+    // Conteúdo, imagens e formulários vêm do backend (só as rotas públicas).
+    proxy: {
+      '/api/v1/public': { target: process.env.API_PROXY_TARGET || 'http://localhost:3001', changeOrigin: true },
+    },
   },
   // Isola do postcss.config.js da raiz (Tailwind do painel) — o Vite procura
   // a config de PostCSS subindo os diretórios.

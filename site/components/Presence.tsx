@@ -2,23 +2,15 @@ import React from 'react';
 import { MapPin, Clock, BarChart3, Check } from 'lucide-react';
 import { motion } from 'framer-motion';
 import SectionHeader from './SectionHeader';
+import { useSecao, visivel } from '../content/conteudo';
 
 type City = { name: string; uf: string; tag?: string };
 
-const columns = [
+// Visual fixo de cada coluna, pela posição; títulos e cidades vêm do Painel.
+const ESTILOS = [
   {
     icon: MapPin,
-    title: 'Em Operação',
-    status: 'Funcionamento Pleno',
     marker: 'check',
-    cities: [
-      { name: 'Catanduva', uf: 'SP', tag: 'Matriz' },
-      { name: 'São José do Rio Preto', uf: 'SP' },
-      { name: 'Ribeirão Preto', uf: 'SP' },
-      { name: 'Uberlândia', uf: 'MG' },
-      { name: 'Londrina', uf: 'PR' },
-      { name: 'Maringá', uf: 'PR' },
-    ] as City[],
     // Paleta verde
     border: 'from-emerald-500 via-green-400 to-teal-400',
     gradient: 'from-emerald-500 to-teal-400',
@@ -31,17 +23,7 @@ const columns = [
   },
   {
     icon: Clock,
-    title: 'Próximas Inaugurações',
-    status: 'Fase de Setup',
     marker: 'pulse',
-    cities: [
-      { name: 'Campinas', uf: 'SP' },
-      { name: 'Sorocaba', uf: 'SP' },
-      { name: 'Goiânia', uf: 'GO' },
-      { name: 'Florianópolis', uf: 'SC' },
-      { name: 'Balneário Camboriú', uf: 'SC' },
-    ] as City[],
-    footer: 'Previsão: Próximos 60 dias',
     // Paleta âmbar
     border: 'from-amber-500 via-yellow-400 to-orange-500',
     gradient: 'from-amber-500 to-orange-500',
@@ -54,18 +36,7 @@ const columns = [
   },
   {
     icon: BarChart3,
-    title: 'Alta Demanda',
-    status: 'Negociações em Curso',
     marker: 'ring',
-    description: 'Territórios com alto volume de interessados. Se você é de uma dessas regiões, corra para garantir a exclusividade.',
-    cities: [
-      { name: 'Belo Horizonte', uf: 'MG' },
-      { name: 'Curitiba', uf: 'PR' },
-      { name: 'Salvador', uf: 'BA' },
-      { name: 'Recife', uf: 'PE' },
-      { name: 'Vitória', uf: 'ES' },
-      { name: 'Porto Alegre', uf: 'RS' },
-    ] as City[],
     // Paleta azul → violeta
     border: 'from-blue-500 via-indigo-500 to-violet-500',
     gradient: 'from-blue-500 to-violet-500',
@@ -78,7 +49,23 @@ const columns = [
   },
 ];
 
+interface Coluna {
+  titulo: string; status: string; descricao: string; rodape: string;
+  cidades: { nome: string; uf: string; etiqueta: string }[];
+}
+
 const Presence: React.FC = () => {
+  const c = useSecao('inicio.presenca');
+  if (!visivel(c)) return null;
+  const columns = (c.colunas as Coluna[]).map((col, i) => ({
+    ...ESTILOS[i % ESTILOS.length],
+    title: col.titulo,
+    status: col.status,
+    description: col.descricao,
+    footer: col.rodape,
+    cities: col.cidades.map((cid) => ({ name: cid.nome, uf: cid.uf, tag: cid.etiqueta })) as City[],
+  }));
+
   return (
     <section className="py-24 bg-zinc-950 border-t border-zinc-900 relative overflow-hidden">
       {/* Brilhos de fundo */}
@@ -87,16 +74,12 @@ const Presence: React.FC = () => {
       <div className="absolute bottom-0 right-0 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="container mx-auto px-6 relative">
-        <SectionHeader
-          title="Expansão"
-          highlight="Acelerada"
-          subtitle="Estamos pintando o mapa do Brasil de azul. Veja onde a TechDriver já é realidade e onde estaremos em breve."
-        />
+        <SectionHeader title={c.titulo} highlight={c.destaque} subtitle={c.subtitulo} />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
           {columns.map((col, i) => (
             <motion.div
-              key={col.title}
+              key={i}
               initial={{ opacity: 0, y: 30 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -135,9 +118,9 @@ const Presence: React.FC = () => {
 
                 {/* Cidades */}
                 <ul className="relative space-y-1 flex-1">
-                  {col.cities.map((city) => (
+                  {col.cities.map((city, j) => (
                     <li
-                      key={city.name}
+                      key={j}
                       className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-300 ${col.rowHover} hover:text-white transition-colors`}
                     >
                       {col.marker === 'check' && (

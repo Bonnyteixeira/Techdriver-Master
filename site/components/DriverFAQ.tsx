@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Headphones, Phone, Smartphone, UserPlus, Wallet, Navigation, ShieldCheck, LayoutGrid } from 'lucide-react';
 import DriverSectionTitle from './DriverSectionTitle';
+import { telHref, useSecao, visivel } from '../content/conteudo';
 
 type Category = 'cadastro' | 'planos' | 'dia-a-dia' | 'seguranca';
 
@@ -13,72 +14,15 @@ const categories: { id: Category | 'todas'; label: string; icon: React.ElementTy
   { id: 'seguranca', label: 'Segurança', icon: ShieldCheck },
 ];
 
-const faqs: { category: Category; q: string; a: string }[] = [
-  {
-    category: 'cadastro',
-    q: 'Como faço meu cadastro?',
-    a: 'Todo o cadastro é feito pelo App Motorista: baixe o app na loja do seu celular, preencha seus dados e envie os documentos por lá mesmo, sem filas e sem papelada.',
-  },
-  {
-    category: 'cadastro',
-    q: 'Quais documentos preciso para me cadastrar?',
-    a: 'CNH e documentos do veículo, enviados e validados pelo próprio app. Requisitos específicos, como ano mínimo do veículo e observação EAR na CNH, são definidos pela operação da sua cidade.',
-  },
-  {
-    category: 'cadastro',
-    q: 'Quanto tempo leva a aprovação?',
-    a: 'Depois do envio dos documentos, a central da sua cidade analisa o cadastro e entra em contato com você para concluir a aprovação.',
-  },
-  {
-    category: 'cadastro',
-    q: 'A TechDriver já opera na minha cidade?',
-    a: 'A TechDriver é operada por franqueados locais. Baixe o App Motorista e informe sua cidade no cadastro para ver a operação e os planos disponíveis.',
-  },
-  {
-    category: 'planos',
-    q: 'Quanto custa cada plano?',
-    a: 'Cada franquia define os planos que oferece e os valores de cada um. Depois de baixar o App Motorista, você consulta as condições da sua cidade antes de escolher.',
-  },
-  {
-    category: 'planos',
-    q: 'Posso trocar de plano depois?',
-    a: 'Sim. Você pode mudar o modelo de cobrança conforme a sua rotina, respeitando as regras da franquia da sua cidade.',
-  },
-  {
-    category: 'planos',
-    q: 'Como recebo o valor das minhas corridas?',
-    a: 'Pela Carteira Virtual do app: você acompanha os ganhos do dia, consulta o extrato e solicita o saque quando quiser.',
-  },
-  {
-    category: 'planos',
-    q: 'Como funciona a tarifa dinâmica?',
-    a: 'Em áreas e horários de alta demanda, um multiplicador aumenta automaticamente o valor das corridas. O mapa de calor do app mostra onde a procura está maior.',
-  },
-  {
-    category: 'dia-a-dia',
-    q: 'Posso usar o Waze ou o Google Maps?',
-    a: 'Sim. Ao aceitar uma corrida, o app abre a rota no Waze ou no Google Maps com um toque.',
-  },
-  {
-    category: 'dia-a-dia',
-    q: 'Posso escolher para onde quero ir?',
-    a: 'Com a Preferência de Rota, você define um destino e passa a receber apenas corridas nesse sentido, ideal para voltar para casa rodando.',
-  },
-  {
-    category: 'dia-a-dia',
-    q: 'Como falo com o suporte durante o trabalho?',
-    a: 'Pelo chat do próprio app, direto com a central de operações da sua cidade, para reportar qualquer ocorrência.',
-  },
-  {
-    category: 'seguranca',
-    q: 'O que acontece se eu estiver em uma situação de risco?',
-    a: 'O botão de pânico dispara um alerta silencioso para a central e para seus contatos de emergência, com a sua localização. A operação é monitorada 24 horas.',
-  },
-];
-
 const DriverFAQ: React.FC = () => {
+  const c = useSecao('motorista.faq');
+  const contato = useSecao('global.contato');
+  const faqs = (c.perguntas as { categoria: Category; pergunta: string; resposta: string }[])
+    .map((p) => ({ category: p.categoria, q: p.pergunta, a: p.resposta }));
   const [filter, setFilter] = useState<Category | 'todas'>('todas');
-  const [open, setOpen] = useState<string | null>(faqs[0].q);
+  // undefined = ainda não mexeu: a primeira pergunta começa aberta (o conteúdo pode chegar depois da API).
+  const [escolhida, setOpen] = useState<string | null | undefined>(undefined);
+  const open = escolhida === undefined ? faqs[0]?.q ?? null : escolhida;
 
   const visible = filter === 'todas' ? faqs : faqs.filter(f => f.category === filter);
 
@@ -88,17 +32,14 @@ const DriverFAQ: React.FC = () => {
     setOpen(first?.q ?? null);
   };
 
+  if (!visivel(c)) return null;
+
   return (
     <section className="py-14 md:py-20 bg-[#0E1015] border-t border-white/[0.06] relative overflow-hidden">
       <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[720px] h-[720px] rounded-full bg-[radial-gradient(circle,rgba(52,211,153,0.07),transparent_65%)] pointer-events-none" />
 
       <div className="container mx-auto px-6 relative">
-        <DriverSectionTitle
-          title="Tudo o que você precisa saber"
-          highlight="antes de começar."
-          subtitle="Reunimos as perguntas mais comuns de quem está chegando. Escolha um tema para encontrar sua resposta mais rápido."
-          align="center"
-        />
+        <DriverSectionTitle title={c.titulo} highlight={c.destaque} subtitle={c.subtitulo} align="center" />
 
         {/* Filtro por tema */}
         <div role="tablist" aria-label="Temas das dúvidas" className="flex flex-wrap justify-center gap-2 mb-10 md:mb-12">
@@ -132,7 +73,7 @@ const DriverFAQ: React.FC = () => {
               const id = `faq-${faqs.indexOf(f)}`;
               return (
                 <motion.div
-                  key={f.q}
+                  key={id}
                   layout
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -200,16 +141,16 @@ const DriverFAQ: React.FC = () => {
             <Headphones size={22} strokeWidth={1.75} />
           </div>
           <div className="flex-1">
-            <div className="font-display font-semibold text-white text-lg">Não encontrou sua resposta?</div>
-            <p className="text-sm text-gray-400 mt-1">Fale com a nossa equipe ou baixe o app e tire suas dúvidas pelo chat.</p>
+            <div className="font-display font-semibold text-white text-lg">{c.suporteTitulo}</div>
+            <p className="text-sm text-gray-400 mt-1">{c.suporteTexto}</p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5 w-full md:w-auto">
             <a
-              href="tel:+5517988063384"
+              href={telHref(contato.telefone)}
               className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-full border border-white/15 bg-white/[0.06] text-white text-sm font-semibold hover:bg-white/10 transition-colors"
             >
               <Phone size={16} strokeWidth={1.75} />
-              (17) 98806-3384
+              {contato.telefone}
             </a>
             <button
               type="button"

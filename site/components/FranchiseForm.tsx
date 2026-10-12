@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Loader2, CheckCircle, Search, User, MapPin, Briefcase, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Loader2, CheckCircle, Search, User, MapPin, Briefcase, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
 import SectionHeader from './SectionHeader';
 import InterestCityField from './InterestCityField';
+import { enviarLead, useEmPreview, useSecao } from '../content/conteudo';
 
 const inputClass = 'w-full bg-white/[0.03] border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-zinc-600 hover:border-white/20 focus:bg-white/[0.06] focus:border-tec-gold focus:ring-4 focus:ring-tec-gold/15 outline-none transition-all duration-200 [&>option]:bg-zinc-900';
 const readOnlyClass = 'w-full bg-white/[0.02] border border-dashed border-white/10 rounded-xl px-4 py-3 text-gray-300 cursor-not-allowed';
@@ -27,6 +28,10 @@ const FranchiseForm: React.FC = () => {
   });
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [erroEnvio, setErroEnvio] = useState<string | null>(null);
+  const [isca, setIsca] = useState('');
+  const c = useSecao('franquias.formulario');
+  const emPreview = useEmPreview();
   const [loadingCep, setLoadingCep] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
@@ -50,10 +55,31 @@ const FranchiseForm: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (emPreview) return; // pré-visualização do Painel: nunca grava lead
     setLoading(true);
-    await new Promise(r => setTimeout(r, 2000)); // Simulate API
-    setLoading(false);
-    setSuccess(true);
+    setErroEnvio(null);
+    try {
+      // Chega no Painel › Site Institucional › Leads, como "Franquia".
+      await enviarLead({
+        tipo: 'FRANQUIA',
+        nome: formData.name.trim(),
+        email: formData.email.trim(),
+        telefone: formData.phone.trim(),
+        cidade: formData.city,
+        estado: formData.state,
+        interesse: 'Quero abrir uma Franquia',
+        cidadeInteresse: formData.interestCity,
+        estadoInteresse: formData.interestState,
+        mensagem: formData.about.trim(),
+        dados: { cep: formData.cep, capital: formData.capital, experiencia: formData.experience },
+        website: isca,
+      });
+      setSuccess(true);
+    } catch (err) {
+      setErroEnvio(err instanceof Error ? err.message : 'Não foi possível enviar agora. Tente novamente em instantes.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -62,11 +88,7 @@ const FranchiseForm: React.FC = () => {
       <div className="absolute bottom-0 -right-32 w-96 h-96 bg-tec-primary/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="container mx-auto px-6 relative">
-        <SectionHeader
-          title="Candidate-se"
-          highlight="Agora"
-          subtitle="Preencha o formulário para receber a apresentação comercial detalhada."
-        />
+        <SectionHeader title={c.titulo} highlight={c.destaque} subtitle={c.subtitulo} />
 
         <motion.div
           initial={{ opacity: 0, y: 30 }}
@@ -92,7 +114,7 @@ const FranchiseForm: React.FC = () => {
                     <CheckCircle className="w-10 h-10 text-white" />
                   </div>
                 </div>
-                <h3 className="text-2xl md:text-3xl font-bold text-white mb-3">Solicitação Recebida!</h3>
+                <h3 className="text-2xl md:text-3xl font-bold text-white mb-3">{c.sucessoTitulo}</h3>
                 <p className="text-gray-400 max-w-md leading-relaxed">
                   Nossa equipe de expansão analisará seu perfil para{' '}
                   <span className="text-white font-semibold">{formData.interestCity} - {formData.interestState}</span>{' '}
@@ -101,6 +123,8 @@ const FranchiseForm: React.FC = () => {
               </motion.div>
             ) : (
               <form onSubmit={handleSubmit} className="relative space-y-8">
+                {/* Campo-isca anti-robô: invisível para pessoas e leitores de tela */}
+                <input type="text" name="website" value={isca} onChange={(e) => setIsca(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 opacity-0" />
 
                 {/* 1. Dados pessoais */}
                 <fieldset className="space-y-4">
@@ -184,10 +208,18 @@ const FranchiseForm: React.FC = () => {
                   </div>
                 </fieldset>
 
+                {erroEnvio && (
+                  <p role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> {erroEnvio}
+                  </p>
+                )}
+                {emPreview && (
+                  <p className="text-center text-xs text-amber-300">Pré-visualização do Painel — o envio fica desativado aqui.</p>
+                )}
                 <div className="flex flex-col items-center gap-4 pt-2">
                   <button
                     type="submit"
-                    disabled={loading}
+                    disabled={loading || emPreview}
                     className="group relative overflow-hidden rounded-full bg-gradient-to-r from-amber-500 via-tec-gold to-amber-400 px-7 py-3 text-sm text-black font-bold tracking-wide shadow-[0_10px_30px_-10px_rgba(212,175,55,0.8)] hover:shadow-[0_15px_40px_-10px_rgba(212,175,55,1)] hover:-translate-y-0.5 transition-all duration-300 disabled:opacity-70 disabled:hover:translate-y-0"
                   >
                     <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-out bg-gradient-to-r from-transparent via-white/50 to-transparent skew-x-12" />
@@ -195,13 +227,13 @@ const FranchiseForm: React.FC = () => {
                       {loading ? (
                         <><Loader2 className="w-4 h-4 animate-spin" /> Enviando...</>
                       ) : (
-                        <>Enviar Solicitação de Franquia <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" /></>
+                        <>{c.botao} <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" /></>
                       )}
                     </span>
                   </button>
                   <p className="flex items-center gap-2 text-xs text-gray-500">
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    Seus dados estão seguros. Respeitamos a LGPD.
+                    {c.aviso}
                   </p>
                 </div>
               </form>

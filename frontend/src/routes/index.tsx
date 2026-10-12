@@ -259,6 +259,18 @@ const UsuariosAdministrativosMain = React.lazy(() => import("../modules/usuarios
 const UsuariosAdministrativosCargos = React.lazy(() => import("../modules/usuarios-administrativos/pages/cargos"));
 
 /* ======================================================
+   SITE INSTITUCIONAL
+====================================================== */
+const SiteInstitucionalDashboard = React.lazy(() => import("../modules/site-institucional/pages/Dashboard"));
+const SiteInstitucionalPaginas = React.lazy(() => import("../modules/site-institucional/pages/Paginas"));
+const SiteInstitucionalRedes = React.lazy(() => import("../modules/site-institucional/pages/RedesSociais"));
+const SiteInstitucionalContato = React.lazy(() => import("../modules/site-institucional/pages/ContatoMenuRodape"));
+const SiteInstitucionalMidia = React.lazy(() => import("../modules/site-institucional/pages/Midia"));
+const SiteInstitucionalLeads = React.lazy(() => import("../modules/site-institucional/pages/Leads"));
+const SiteInstitucionalSeo = React.lazy(() => import("../modules/site-institucional/pages/Seo"));
+const SiteInstitucionalPublicacao = React.lazy(() => import("../modules/site-institucional/pages/Publicacao"));
+
+/* ======================================================
    PLATAFORMA & INTEGRAÇÕES
 ====================================================== */
 const PlataformaDashboard = React.lazy(() => import("../modules/plataforma-integracoes/pages/Dashboard"));
@@ -731,7 +743,17 @@ const Router: React.FC = () => {
           {/* ===== USUÁRIOS ADMINISTRATIVOS ===== */}
           <Route path="usuarios-administrativos" element={<UsuariosAdministrativosMain />} />
           <Route path="usuarios-administrativos/cargos" element={<UsuariosAdministrativosCargos />} />
-  
+
+          {/* ===== SITE INSTITUCIONAL (exclusivo da Matriz) ===== */}
+          <Route path="site-institucional" element={<SiteInstitucionalDashboard />} />
+          <Route path="site-institucional/paginas" element={<SiteInstitucionalPaginas />} />
+          <Route path="site-institucional/redes-sociais" element={<SiteInstitucionalRedes />} />
+          <Route path="site-institucional/contato-menu-rodape" element={<SiteInstitucionalContato />} />
+          <Route path="site-institucional/midia" element={<SiteInstitucionalMidia />} />
+          <Route path="site-institucional/leads" element={<SiteInstitucionalLeads />} />
+          <Route path="site-institucional/seo" element={<SiteInstitucionalSeo />} />
+          <Route path="site-institucional/publicacao" element={<SiteInstitucionalPublicacao />} />
+
           {/* ===== PLATAFORMA & INTEGRAÇÕES ===== */}
           <Route path="plataforma-integracoes" element={<PlataformaDashboard />} />
           <Route path="plataforma-integracoes/aplicativo-mobile" element={<PlataformaAplicativoMobile />} />

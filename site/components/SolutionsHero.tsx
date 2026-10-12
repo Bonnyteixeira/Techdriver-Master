@@ -1,15 +1,12 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Server, Users, Activity, ChevronDown } from 'lucide-react';
-
-// Destaques tirados do texto de apresentação da página
-const highlights = [
-  { icon: Server, value: 'Milhões', label: 'de requisições processadas' },
-  { icon: Users, value: 'Milhares', label: 'de motoristas conectados' },
-  { icon: Activity, value: 'Tempo real', label: 'em toda a operação' },
-];
+import { ArrowRight, ChevronDown } from 'lucide-react';
+import { useSecao } from '../content/conteudo';
+import { Icone } from '../content/icones';
 
 const SolutionsHero: React.FC = () => {
+  const c = useSecao('solucoes.hero');
+  const highlights = (c.destaques as { icone: string; valor: string; rotulo: string }[]).map((d) => ({ icone: d.icone, value: d.valor, label: d.rotulo }));
   const scrollToContact = () => {
     document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -18,7 +15,7 @@ const SolutionsHero: React.FC = () => {
     <section className="relative min-h-[90vh] flex items-center justify-center overflow-hidden">
       {/* Imagem com zoom lento */}
       <motion.img
-        src="/assets/solucoes/hero.jpg"
+        src={c.imagem}
         alt="Cidade iluminada e conectada vista do alto"
         initial={{ scale: 1.1 }}
         animate={{ scale: 1 }}
@@ -37,8 +34,8 @@ const SolutionsHero: React.FC = () => {
           transition={{ duration: 0.8, delay: 0.1 }}
           className="text-4xl md:text-6xl font-display font-bold text-white mb-6 leading-[1.1] tracking-tight max-w-4xl mx-auto drop-shadow-[0_4px_16px_rgba(0,0,0,0.7)]"
         >
-          Nossas{' '}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-tec-primary via-violet-400 to-emerald-400">Soluções</span>
+          {c.titulo}{' '}
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-tec-primary via-violet-400 to-emerald-400">{c.destaque}</span>
         </motion.h1>
 
         <motion.p
@@ -47,7 +44,7 @@ const SolutionsHero: React.FC = () => {
           transition={{ duration: 0.8, delay: 0.25 }}
           className="text-lg md:text-xl text-gray-100 max-w-2xl mx-auto mb-10 leading-relaxed font-light drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]"
         >
-          Conheça a arquitetura tecnológica que processa milhões de requisições e mantém milhares de motoristas conectados simultaneamente.
+          {c.texto}
         </motion.p>
 
         <motion.div
@@ -60,7 +57,7 @@ const SolutionsHero: React.FC = () => {
             <span className="absolute -inset-0.5 rounded-full bg-gradient-to-r from-tec-primary via-violet-500 to-emerald-400 opacity-60 blur-md group-hover:opacity-100 group-hover:blur-lg transition-all duration-500 animate-pulse" />
             <span className="relative flex items-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-tec-primary to-violet-600 px-7 py-3 text-white text-sm font-semibold tracking-wide group-hover:scale-[1.03] transition-transform duration-300">
               <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-out bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-12" />
-              <span className="relative">Falar com um Especialista</span>
+              <span className="relative">{c.botao}</span>
               <span className="relative w-6 h-6 rounded-full bg-white/20 flex items-center justify-center">
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </span>
@@ -72,14 +69,14 @@ const SolutionsHero: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-3xl mx-auto">
           {highlights.map((h, i) => (
             <motion.div
-              key={h.label}
+              key={i}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.55 + i * 0.1 }}
               className="group flex items-center gap-3 px-4 py-3 rounded-2xl border border-white/10 bg-black/40 backdrop-blur-xl hover:border-tec-primary/40 hover:bg-black/50 transition-all duration-300"
             >
               <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-br from-tec-primary to-violet-500 flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-transform">
-                <h.icon size={18} />
+                <Icone nome={h.icone} size={18} />
               </div>
               <div className="text-left">
                 <div className="text-white font-bold leading-tight">{h.value}</div>
