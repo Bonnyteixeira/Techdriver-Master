@@ -7,6 +7,7 @@ import { Corrida } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { WsRateLimiterService } from '../common/websocket/ws-rate-limiter.service';
+import { CadastroPessoasSubscriber } from './cadastro-pessoas.subscriber';
 
 @Module({
   imports: [
@@ -22,7 +23,9 @@ import { WsRateLimiterService } from '../common/websocket/ws-rate-limiter.servic
       inject: [ConfigService],
     }),
   ],
-  providers: [EventsGateway, WsRateLimiterService],
+  // CadastroPessoasSubscriber: avisa as listagens do painel sobre novos
+  // motoristas/passageiros (todos os caminhos de cadastro), após o commit.
+  providers: [EventsGateway, WsRateLimiterService, CadastroPessoasSubscriber],
   exports: [EventsGateway],
 })
 export class EventsModule {}
