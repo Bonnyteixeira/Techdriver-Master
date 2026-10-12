@@ -9,6 +9,7 @@ TechDriver is a SaaS Multi-Tenant urban mobility platform. A single codebase ser
 The monorepo has two deployable apps:
 - `backend/` — NestJS REST API + WebSocket (port 3001)
 - `frontend/` (root `vite.config.ts`) — React admin panel / Painel Master (port 5173)
+- `site/` — public institutional website, the **entry point** of the system (standalone Vite + React app with its own `package.json`, port 5174). Its "Área do Cliente" button links to the panel login (`VITE_PAINEL_URL`, default `http://localhost:5173/login`). Imported from `github.com/Bonnyteixeira/Site-Techdriver` @ `72f0f7f`; excluded from the root `tsconfig.json`, ESLint and `.dockerignore`, and isolated from the root PostCSS/Tailwind config
 
 A unified Expo/React Native mobile app (passenger + driver) is planned but not yet started — the previous `mobile/` scaffold was removed. Mobile work is intentionally last on the roadmap (see `doc/ROADMAP.md`) — it depends on the admin-panel modules being wired to real APIs first.
 
@@ -64,14 +65,16 @@ npm run seed:prod          # from dist/ (prod)
 
 ### Frontend / Painel Master (root)
 ```bash
-npm run dev                # Vite dev server — port 5173
+npm run dev                # site (5174, opens in browser) + painel (5173) — scripts/dev.mjs
+npm run dev:painel         # painel only (Vite, port 5173)
+npm run dev:site           # site only (port 5174)
 npm run build              # TypeScript compile + Vite bundle → dist/
 npm run preview            # preview the production build
 ```
 
 ### Full stack via Docker
 ```bash
-docker compose up -d --build   # postgres + redis + backend + frontend
+docker compose up -d --build   # postgres + redis + backend + frontend (:3000) + site (:8080, entry point)
 docker compose logs -f
 docker compose down -v         # full reset (destroys volumes)
 ```

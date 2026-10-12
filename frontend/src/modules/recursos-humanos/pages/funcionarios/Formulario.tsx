@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CheckCircle2, ClipboardCopy, Pencil } from "lucide-react";
+import { CheckCircle2, ClipboardCopy, Pencil, KeyRound } from "lucide-react";
 import {
   departamentosService, Departamento,
   funcoesService, Funcao,
@@ -9,7 +9,7 @@ import {
 } from "../../../../services/recursos-humanos-mock.service";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
+import { RHPageHeader, RHTopNav, SectionCard, BarraProgresso } from "../../components/shared";
 import AvisoFranquiaObrigatoria from "../../../../components/AvisoFranquiaObrigatoria";
 import { useTenantObrigatorio } from "../../../../hooks/useTenantObrigatorio";
 import PermissoesTree from "../../components/PermissoesTree";
@@ -159,7 +159,7 @@ const Formulario: React.FC<Props> = ({ modo }) => {
 
   if (loading) {
     return (
-      <div className="space-y-4 p-6 text-white">
+      <div className="space-y-8 p-6 text-white">
         <RHPageHeader title="Funcionários" back />
         <p className="py-10 text-center text-neutral-500">Carregando...</p>
       </div>
@@ -168,9 +168,9 @@ const Formulario: React.FC<Props> = ({ modo }) => {
 
   if (credenciais) {
     return (
-      <div className="space-y-4 p-6 text-white">
+      <div className="space-y-8 p-6 text-white">
         <RHPageHeader title="Bem-vindo à Plataforma TechDriver" subtitle="Credenciais geradas — simulação do e-mail enviado ao colaborador." />
-        <SectionCard title="Convite Enviado" description={`Um e-mail de boas-vindas foi enviado para ${form.emailAcesso}.`}>
+        <SectionCard title="Convite Enviado" description={`Um e-mail de boas-vindas foi enviado para ${form.emailAcesso}.`} accent="#22C55E" secondary="#3C82FF" icon={<CheckCircle2 size={16} />}>
           <div className="space-y-2.5 rounded-lg border border-neutral-800 bg-neutral-950/60 p-4 text-sm">
             <p><span className="text-neutral-500">Nome:</span> <span className="font-semibold text-white">{credenciais.nome}</span></p>
             <p><span className="text-neutral-500">Login:</span> <span className="font-semibold text-white">{credenciais.login}</span></p>
@@ -192,7 +192,7 @@ const Formulario: React.FC<Props> = ({ modo }) => {
   const titulo = modo === "novo" ? "Novo Funcionário" : modo === "editar" ? "Editar Funcionário" : (funcionarioAtual?.nome ?? "Funcionário");
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <RHPageHeader
         title={titulo}
         subtitle={modo === "visualizar" ? "Visualização somente leitura." : "Preencha os dados do colaborador."}
@@ -209,13 +209,14 @@ const Formulario: React.FC<Props> = ({ modo }) => {
 
       {erro && <div className="rounded-xl border border-red-800/40 bg-red-500/10 px-4 py-2.5 text-sm text-red-300">{erro}</div>}
 
-      <div className="space-y-4">
+      <div className="space-y-6">
         <DadosPessoaisCard form={form} setForm={setForm} readOnly={readOnly} />
         <DadosProfissionaisCard form={form} setForm={setForm} departamentos={departamentos} funcoes={funcoes} funcionarios={funcionarios} funcionarioAtualId={funcionarioAtual?.id} readOnly={readOnly} />
         <AcessoSistemaCard form={form} setForm={setForm} statusAcessoAtual={funcionarioAtual?.statusAcesso} readOnly={readOnly} />
         <FuncaoCargoCard form={form} departamentos={departamentos} funcoes={funcoes} onCarregarPermissoesPadrao={carregarPermissoesPadrao} readOnly={readOnly} />
 
-        <SectionCard title="Permissões do Sistema" description={`${contagemPermissoes.ativas} de ${contagemPermissoes.total} permissões concedidas.`}>
+        <SectionCard title="Permissões do Sistema" description={`${contagemPermissoes.ativas} de ${contagemPermissoes.total} permissões concedidas.`} accent="#EC4899" secondary="#A855F7" icon={<KeyRound size={16} />}>
+          <BarraProgresso valor={contagemPermissoes.ativas} max={contagemPermissoes.total} cor="#EC4899" className="mb-3.5" />
           {!readOnly && (
             <div className="mb-3.5 flex flex-wrap items-end gap-2.5 rounded-lg border border-neutral-800 bg-neutral-950/60 p-3">
               <div className="space-y-1.5">
@@ -241,7 +242,7 @@ const Formulario: React.FC<Props> = ({ modo }) => {
         </SectionCard>
 
         {!readOnly && (
-          <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2.5 rounded-xl border border-neutral-800 bg-neutral-950/95 p-4 backdrop-blur">
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2.5 rounded-xl border border-neutral-800 bg-neutral-950/95 p-4 shadow-[0_-12px_30px_-20px_#3C82FF] backdrop-blur">
             <button type="button" onClick={() => navigate("/recursos-humanos/funcionarios")} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-900">Cancelar</button>
             <button type="button" onClick={() => void salvar()} disabled={salvando} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar"}</button>
           </div>

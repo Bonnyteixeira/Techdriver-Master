@@ -35,7 +35,7 @@ const MapaEnderecos: React.FC<{
   const { isLoaded } = useJsApiLoader({ googleMapsApiKey: apiKey, libraries: GOOGLE_MAPS_LIBRARIES });
   return (
     <>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-6 xl:grid-cols-2">
         <EnderecoCard titulo="Origem" descricao="De onde o passageiro sairá." valor={form.origem} onChange={(v) => setForm((f) => ({ ...f, origem: v }))} isLoaded={isLoaded} />
         <EnderecoCard titulo="Destino" descricao="Para onde o passageiro vai." valor={form.destino} onChange={(v) => setForm((f) => ({ ...f, destino: v }))} isLoaded={isLoaded} />
       </div>
@@ -164,7 +164,7 @@ const NovaSolicitacao: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <CentralAtendimentoPageHeader icon={<PhoneCall size={20} />} title="Nova Solicitação" subtitle="Crie uma corrida completa em poucos segundos." />
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
@@ -172,7 +172,7 @@ const NovaSolicitacao: React.FC = () => {
       {carregandoBase ? (
         <p className="py-10 text-center text-sm text-neutral-500">Carregando dados operacionais...</p>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-6">
           <PassageiroCard
             form={form}
             setForm={setForm}

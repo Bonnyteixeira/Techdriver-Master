@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useJsApiLoader } from "@react-google-maps/api";
-import { Download, Plus, Edit2, Trash2, User, Phone, Users } from "lucide-react";
+import { Download, Plus, Edit2, Trash2, Phone, Users, MessageCircle, Route, Repeat, Activity, Trophy, History, Search, MapPin } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import { clientesFrequentesService, ClienteFrequente, exportarAtendimentosCsv } from "../../../../services/central-atendimento.service";
 import { settingsService } from "../../../../services/settings.service";
@@ -8,7 +8,11 @@ import { GOOGLE_MAPS_LIBRARIES } from "../../../../lib/googleMapsLibraries";
 import { fmtDate } from "../../../../lib/utils";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { CentralAtendimentoPageHeader, CentralAtendimentoTopNav, TableCard } from "../../components/shared";
+import { FilterBar, FilterField } from "../../../../components/ui/filter-bar";
+import {
+  CentralAtendimentoPageHeader, CentralAtendimentoTopNav, SectionCard, StatTile, DistribuicaoBarras, BarraProgresso, Avatar, IconAction, LinhaEstado,
+  Paginacao, usePaginacao, tabelaCls, btnSecundario, btnPrimario, corDoTexto, ACCENT,
+} from "../../components/shared";
 import EnderecoCard from "../nova-solicitacao/EnderecoCard";
 import { EnderecoState, ENDERECO_VAZIO, enderecoCompleto } from "../nova-solicitacao/types";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
@@ -20,6 +24,10 @@ interface FormCliente {
   observacoes: string;
 }
 const FORM_VAZIO: FormCliente = { nome: "", telefone: "", whatsapp: "", observacoes: "" };
+const inputCls = "w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none";
+
+/** Dias desde o último atendimento (null = nunca atendido). */
+const diasDesde = (iso: string | null) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 864e5) : null);
 
 // useJsApiLoader mantém um singleton global (@googlemaps/js-api-loader) que
 // lança "Loader must not be called again with different options" se receber
@@ -60,15 +68,28 @@ const ClientesFrequentes: React.FC = () => {
   }, []);
 
   const { loading, recarregar: carregar } = useCarregamento(() => {
-    return clientesFrequentesService.list(rede.tenantId)
-      .then(setClientes);
+    return clientesFrequentesService.list(rede.tenantId).then(setClientes);
   }, [rede.tenantId]);
-
 
   const filtrados = useMemo(
     () => clientes.filter((c) => !busca || c.nome.toLowerCase().includes(busca.toLowerCase()) || c.telefone.includes(busca)),
     [clientes, busca]
   );
+  const pag = usePaginacao(filtrados, 10);
+
+  const totalCorridas = clientes.reduce((a, c) => a + c.qtdCorridas, 0);
+  const maxCorridas = Math.max(1, ...clientes.map((c) => c.qtdCorridas));
+  const ativos30 = clientes.filter((c) => { const d = diasDesde(c.ultimoAtendimento); return d != null && d <= 30; }).length;
+  const top = useMemo(() => [...clientes].sort((a, b) => b.qtdCorridas - a.qtdCorridas).slice(0, 5), [clientes]);
+  const recencia = useMemo(() => {
+    const faixa = (min: number, max: number) => clientes.filter((c) => { const d = diasDesde(c.ultimoAtendimento); return d != null && d >= min && d <= max; }).length;
+    return [
+      { label: "Últimos 7 dias", valor: faixa(0, 7), cor: "#00C896" },
+      { label: "8 a 30 dias", valor: faixa(8, 30), cor: ACCENT },
+      { label: "31 a 90 dias", valor: faixa(31, 90), cor: "#F59E0B" },
+      { label: "Mais de 90 dias / nunca", valor: clientes.filter((c) => { const d = diasDesde(c.ultimoAtendimento); return d == null || d > 90; }).length, cor: "#EF4444" },
+    ];
+  }, [clientes]);
 
   const abrirNovo = () => {
     setForm(FORM_VAZIO);
@@ -120,61 +141,128 @@ const ClientesFrequentes: React.FC = () => {
     carregar();
   };
 
+  const val = (n: number) => (loading ? "—" : n.toLocaleString("pt-BR"));
+
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <CentralAtendimentoPageHeader
         icon={<Users size={20} />}
         title="Clientes Frequentes"
         subtitle="Cadastro de passageiros recorrentes sem conta no aplicativo."
         actions={
           <>
-            <button onClick={() => void exportarAtendimentosCsv("clientes-frequentes", { tenantId: rede.tenantId })} className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"><Download size={15} /> Exportar</button>
-            <button onClick={abrirNovo} className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={16} /> Novo Cliente</button>
+            <button onClick={() => void exportarAtendimentosCsv("clientes-frequentes", { tenantId: rede.tenantId })} className={btnSecundario}><Download size={15} /> Exportar</button>
+            <button onClick={abrirNovo} className={btnPrimario}><Plus size={16} /> Novo Cliente</button>
           </>
         }
       />
       <CentralAtendimentoTopNav />
       <RedeVisaoBar />
 
-      <div className="relative w-full sm:w-72">
-        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome ou telefone..." className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatTile icon={<Users size={18} />} label="Clientes Cadastrados" value={val(clientes.length)} sub="recorrentes da Central" accent={ACCENT} />
+        <StatTile icon={<Route size={18} />} label="Corridas Realizadas" value={val(totalCorridas)} sub="soma de todos os clientes" accent="#A855F7" />
+        <StatTile icon={<Repeat size={18} />} label="Média por Cliente" value={loading ? "—" : clientes.length ? (totalCorridas / clientes.length).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "0"} sub="corridas / cliente" accent="#F59E0B" />
+        <StatTile icon={<Activity size={18} />} label="Ativos em 30 Dias" value={val(ativos30)} sub={loading || !clientes.length ? undefined : `${((ativos30 / clientes.length) * 100).toFixed(0)}% da base`} accent="#00C896" />
       </div>
 
-      <TableCard>
-        <table className="min-w-full text-left text-sm">
-          <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
-            <tr>
-              <th className="px-4 py-3">Nome</th>
-              <th className="px-4 py-3">Telefone</th>
-              <th className="px-4 py-3">Endereço Principal</th>
-              <th className="px-4 py-3 text-center">Qtd. Corridas</th>
-              <th className="px-4 py-3">Último Atendimento</th>
-              <th className="px-4 py-3">Ações</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
-            ) : filtrados.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-neutral-400">Nenhum cliente frequente cadastrado.</td></tr>
-            ) : filtrados.map((c) => (
-              <tr key={c.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
-                <td className="px-4 py-2.5 align-middle"><span className="flex items-center gap-1.5 font-semibold text-white"><User size={13} className="text-neutral-500" /> {c.nome}</span></td>
-                <td className="px-4 py-2.5 align-middle"><span className="flex items-center gap-1.5 text-neutral-300"><Phone size={13} className="text-neutral-500" /> {c.telefone}</span></td>
-                <td className="px-4 py-2.5 align-middle max-w-[200px] truncate text-neutral-400" title={c.enderecoPrincipal}>{c.enderecoPrincipal}</td>
-                <td className="px-4 py-2.5 align-middle text-center text-neutral-300">{c.qtdCorridas}</td>
-                <td className="px-4 py-2.5 align-middle text-neutral-400">{c.ultimoAtendimento ? fmtDate(c.ultimoAtendimento) : "—"}</td>
-                <td className="px-4 py-2.5 align-middle">
-                  <div className="flex gap-1.5">
-                    <button onClick={() => abrirEdicao(c)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white"><Edit2 size={14} /></button>
-                    <button onClick={() => void remover(c.id)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-red-500 hover:text-white"><Trash2 size={14} /></button>
+      <div className="grid gap-6 xl:grid-cols-2">
+        <SectionCard title="Clientes Mais Fiéis" description="Top 5 por quantidade de corridas pela Central." accent="#F59E0B" secondary={ACCENT} icon={<Trophy size={16} />}>
+          {loading ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p> : top.length === 0 ? <p className="py-10 text-center text-sm text-neutral-500">Nenhum cliente cadastrado.</p> : (
+            <ol className="space-y-3">
+              {top.map((c, i) => (
+                <li key={c.id} className="flex items-center gap-3">
+                  <span className={`w-5 shrink-0 text-center text-sm font-bold tabular-nums ${i === 0 ? "text-amber-300" : "text-neutral-500"}`}>{i + 1}</span>
+                  <Avatar nome={c.nome} size={32} />
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1.5 flex items-baseline justify-between gap-2 text-xs">
+                      <span className="truncate font-semibold text-white">{c.nome}</span>
+                      <span className="shrink-0 font-semibold tabular-nums text-white">{c.qtdCorridas} <span className="font-normal text-neutral-500">corridas</span></span>
+                    </div>
+                    <BarraProgresso valor={c.qtdCorridas} max={maxCorridas} cor={corDoTexto(c.nome)} />
                   </div>
-                </td>
+                </li>
+              ))}
+            </ol>
+          )}
+        </SectionCard>
+        <SectionCard title="Recência do Último Atendimento" description="Há quanto tempo cada cliente usou a Central pela última vez." accent="#00C896" secondary="#EF4444" icon={<History size={16} />}>
+          {loading ? <p className="py-10 text-center text-sm text-neutral-500">Carregando...</p> : <DistribuicaoBarras linhas={recencia} unidade={["cliente", "clientes"]} vazio="Nenhum cliente cadastrado." />}
+        </SectionCard>
+      </div>
+
+      <FilterBar columns={2} accent={ACCENT} active={!!busca} onClear={() => setBusca("")}>
+        <FilterField label="Nome ou telefone" icon={<Search size={13} />} chevron={false}>
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente..." />
+        </FilterField>
+      </FilterBar>
+
+      <SectionCard flush title="Carteira de Clientes" description={`${filtrados.length.toLocaleString("pt-BR")} cliente(s) no filtro atual`} accent={ACCENT} secondary="#EC4899" icon={<Users size={16} />}>
+        <div className={tabelaCls.wrap}>
+          <table className={tabelaCls.table}>
+            <thead className={tabelaCls.thead}>
+              <tr>
+                <th className="px-4 py-3">Cliente</th>
+                <th className="px-4 py-3">Contato</th>
+                <th className="px-4 py-3">Endereço Principal</th>
+                <th className="px-4 py-3">Corridas</th>
+                <th className="px-4 py-3">Último Atendimento</th>
+                <th className="px-4 py-3 text-right">Ações</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableCard>
+            </thead>
+            <tbody>
+              {loading ? (
+                <LinhaEstado colSpan={6} loading />
+              ) : pag.itens.length === 0 ? (
+                <LinhaEstado colSpan={6}>Nenhum cliente frequente cadastrado.</LinhaEstado>
+              ) : pag.itens.map((c) => {
+                const dias = diasDesde(c.ultimoAtendimento);
+                const corRecencia = dias == null ? "#737373" : dias <= 7 ? "#00C896" : dias <= 30 ? ACCENT : dias <= 90 ? "#F59E0B" : "#EF4444";
+                return (
+                  <tr key={c.id} className={tabelaCls.tr}>
+                    <td className="px-4 py-2.5 align-middle">
+                      <div className="flex items-center gap-2.5">
+                        <Avatar nome={c.nome} />
+                        <div className="min-w-0">
+                          <p className="whitespace-nowrap font-semibold text-white">{c.nome}</p>
+                          <p className="text-[11px] text-neutral-500">desde {fmtDate(c.createdAt)}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-2.5 align-middle">
+                      <div className="flex flex-col gap-0.5 whitespace-nowrap text-xs text-neutral-400">
+                        <span className="flex items-center gap-1.5"><Phone size={11} /> {c.telefone}</span>
+                        {c.whatsapp && <span className="flex items-center gap-1.5 text-emerald-300/80"><MessageCircle size={11} /> {c.whatsapp}</span>}
+                      </div>
+                    </td>
+                    <td className="max-w-[200px] px-4 py-2.5 align-middle">
+                      <p className="flex items-center gap-1.5 truncate text-neutral-400" title={c.enderecoPrincipal}><MapPin size={12} className="shrink-0 text-neutral-600" /> {c.enderecoPrincipal}</p>
+                    </td>
+                    <td className="w-40 px-4 py-2.5 align-middle">
+                      <p className="mb-1 text-sm font-semibold tabular-nums text-white">{c.qtdCorridas}</p>
+                      <BarraProgresso valor={c.qtdCorridas} max={maxCorridas} cor={corDoTexto(c.nome)} />
+                    </td>
+                    <td className="px-4 py-2.5 align-middle">
+                      <span className="flex items-center gap-2 whitespace-nowrap text-xs text-neutral-300">
+                        <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: corRecencia, boxShadow: `0 0 8px ${corRecencia}` }} />
+                        {c.ultimoAtendimento ? fmtDate(c.ultimoAtendimento) : "Nunca"}
+                        {dias != null && <span className="text-neutral-500">· {dias === 0 ? "hoje" : `há ${dias}d`}</span>}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 align-middle">
+                      <div className="flex justify-end gap-1.5">
+                        <IconAction title="Editar" onClick={() => abrirEdicao(c)}><Edit2 size={14} /></IconAction>
+                        <IconAction title="Remover" tone="red" onClick={() => void remover(c.id)}><Trash2 size={14} /></IconAction>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!loading && <Paginacao pagina={pag.pagina} totalItens={pag.totalItens} porPagina={pag.porPagina} onChange={pag.setPagina} rotulo="clientes" />}
+      </SectionCard>
 
       <Dialog open={modalAberto} onOpenChange={setModalAberto}>
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto custom-scrollbar">
@@ -183,15 +271,15 @@ const ClientesFrequentes: React.FC = () => {
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Nome *</label>
-                <input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+                <input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} className={inputCls} />
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Telefone *</label>
-                <input value={form.telefone} onChange={(e) => setForm({ ...form, telefone: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+                <input value={form.telefone} onChange={(e) => setForm({ ...form, telefone: e.target.value })} className={inputCls} />
               </div>
               <div className="sm:col-span-2 space-y-1.5">
                 <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">WhatsApp</label>
-                <input value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+                <input value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} className={inputCls} />
               </div>
             </div>
 
@@ -207,13 +295,13 @@ const ClientesFrequentes: React.FC = () => {
 
             <div className="space-y-1.5">
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Observações</label>
-              <textarea value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} rows={2} className="w-full resize-none rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <textarea value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} rows={2} className={`${inputCls} resize-none`} />
             </div>
             {erro && <p className="rounded-lg border border-red-800/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">{erro}</p>}
           </div>
           <DialogFooter>
-            <button type="button" onClick={() => setModalAberto(false)} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 transition">Cancelar</button>
-            <button type="button" disabled={!form.nome.trim() || !form.telefone.trim() || !enderecoPrincipalTexto.trim()} onClick={() => void salvar()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] transition disabled:opacity-50">Salvar</button>
+            <button type="button" onClick={() => setModalAberto(false)} className="rounded-lg border border-neutral-700 bg-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-900">Cancelar</button>
+            <button type="button" disabled={!form.nome.trim() || !form.telefone.trim() || !enderecoPrincipalTexto.trim()} onClick={() => void salvar()} className="rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] disabled:opacity-50">Salvar</button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

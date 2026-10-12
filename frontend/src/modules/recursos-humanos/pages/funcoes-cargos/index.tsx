@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Plus, Pencil, Copy, Trash2, Briefcase } from "lucide-react";
+import { Plus, Pencil, Copy, Trash2, Briefcase, Users2, Layers, ShieldCheck, Building2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
 import {
   funcoesService, Funcao, NIVEIS_HIERARQUICOS, NivelHierarquico,
@@ -10,7 +10,7 @@ import {
 import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
-import { RHPageHeader, RHTopNav, SectionCard } from "../../components/shared";
+import { RHPageHeader, RHTopNav, SectionCard, StatTile, EstadoLista, IconAction, BarraProgresso, COR_NIVEL, Paginacao, usePaginacao } from "../../components/shared";
 import PermissoesTree from "../../components/PermissoesTree";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
 
@@ -47,6 +47,17 @@ const FuncoesCargos: React.FC = () => {
   }, [rede.tenantId]);
 
   const nomeDepartamento = useMemo(() => new Map(departamentos.map((d) => [d.id, d.nome])), [departamentos]);
+  const comFuncao = useMemo(() => Array.from(qtdPorFuncao.values()).reduce((a, b) => a + b, 0), [qtdPorFuncao]);
+  const niveisEmUso = useMemo(() => new Set(funcoes.map((f) => f.nivelHierarquico)).size, [funcoes]);
+  const mediaPermissoes = useMemo(() => {
+    if (funcoes.length === 0) return 0;
+    const soma = funcoes.reduce((acc, f) => {
+      const { ativas, total } = contarPermissoesAtivas(f.permissoesPadrao);
+      return acc + (total > 0 ? ativas / total : 0);
+    }, 0);
+    return Math.round((soma / funcoes.length) * 100);
+  }, [funcoes]);
+  const pag = usePaginacao(funcoes, 9);
 
   const abrirNovo = () => {
     setForm(FORM_VAZIO);
@@ -80,38 +91,72 @@ const FuncoesCargos: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <RHPageHeader
         title="Funções e Cargos"
         subtitle="Defina as funções da equipe e as permissões padrão de cada uma."
-        actions={<button onClick={abrirNovo} className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={16} /> Nova Função</button>}
+        actions={<button onClick={abrirNovo} className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_18px_-6px_#3C82FF] transition hover:bg-[#1A6BFF]"><Plus size={16} /> Nova Função</button>}
       />
       <RHTopNav />
       <RedeVisaoBar />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatTile icon={<Briefcase size={16} />} label="Funções" value={loading ? "—" : funcoes.length} sub="cargos cadastrados" accent="#F59E0B" />
+        <StatTile icon={<Users2 size={16} />} label="Func. com Função" value={loading ? "—" : comFuncao} sub="colaboradores vinculados" accent="#3C82FF" />
+        <StatTile icon={<Layers size={16} />} label="Níveis em Uso" value={loading ? "—" : niveisEmUso} sub={`de ${NIVEIS_HIERARQUICOS.length} níveis`} accent="#A855F7" />
+        <StatTile icon={<ShieldCheck size={16} />} label="Permissões Médias" value={loading ? "—" : `${mediaPermissoes}%`} sub="concedidas por padrão" accent="#22C55E" />
+      </div>
+
+      <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
         {loading ? (
-          <p className="col-span-full py-10 text-center text-neutral-500">Carregando...</p>
+          <EstadoLista loading />
         ) : funcoes.length === 0 ? (
-          <p className="col-span-full py-10 text-center text-neutral-400">Nenhuma função cadastrada.</p>
-        ) : funcoes.map((f) => {
+          <EstadoLista><Briefcase size={22} className="text-neutral-600" /> Nenhuma função cadastrada.</EstadoLista>
+        ) : pag.itens.map((f) => {
           const { ativas, total } = contarPermissoesAtivas(f.permissoesPadrao);
+          const cor = COR_NIVEL[f.nivelHierarquico] ?? "#3C82FF";
           return (
-            <SectionCard key={f.id} title={f.nome} description={f.descricao || undefined}>
-              <div className="space-y-2 text-sm">
-                <p className="flex items-center gap-1.5 text-neutral-400"><Briefcase size={13} /> {(f.departamentoId && nomeDepartamento.get(f.departamentoId)) ?? "Sem departamento"}</p>
-                <p className="text-neutral-400">Nível: <span className="text-neutral-200">{f.nivelHierarquico}</span></p>
-                <p className="text-neutral-400">{qtdPorFuncao.get(f.id) ?? 0} funcionário(s) · {ativas}/{total} permissões padrão</p>
-              </div>
-              <div className="mt-3.5 flex gap-1.5">
-                <button onClick={() => abrirEdicao(f)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white"><Pencil size={14} /></button>
-                <button onClick={() => void duplicar(f)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white"><Copy size={14} /></button>
-                <button onClick={() => void remover(f)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-red-500 hover:text-white"><Trash2 size={14} /></button>
+            <SectionCard
+              key={f.id}
+              title={f.nome}
+              description={f.descricao || undefined}
+              accent={cor}
+              icon={<Briefcase size={16} />}
+              className="transition-transform duration-200 hover:-translate-y-0.5"
+              actions={
+                <div className="flex shrink-0 gap-1.5">
+                  <IconAction title="Editar" onClick={() => abrirEdicao(f)}><Pencil size={14} /></IconAction>
+                  <IconAction title="Duplicar" onClick={() => void duplicar(f)}><Copy size={14} /></IconAction>
+                  <IconAction title="Excluir" tone="red" onClick={() => void remover(f)}><Trash2 size={14} /></IconAction>
+                </div>
+              }
+            >
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold" style={{ color: cor, borderColor: `${cor}55`, backgroundColor: `${cor}14` }}>
+                    {f.nivelHierarquico}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-neutral-700 bg-neutral-800/70 px-2.5 py-0.5 text-[11px] text-neutral-300">
+                    <Building2 size={11} /> {(f.departamentoId && nomeDepartamento.get(f.departamentoId)) ?? "Sem departamento"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-lg border border-neutral-800/80 bg-neutral-950/50 px-2.5 py-2">
+                    <p className="text-[10px] uppercase tracking-[0.12em] text-neutral-500">Funcionários</p>
+                    <p className="text-base font-bold tabular-nums text-white">{qtdPorFuncao.get(f.id) ?? 0}</p>
+                  </div>
+                  <div className="rounded-lg border border-neutral-800/80 bg-neutral-950/50 px-2.5 py-2">
+                    <p className="text-[10px] uppercase tracking-[0.12em] text-neutral-500">Permissões</p>
+                    <p className="text-base font-bold tabular-nums text-white">{ativas}<span className="text-xs font-normal text-neutral-500">/{total}</span></p>
+                  </div>
+                </div>
+                <BarraProgresso valor={ativas} max={total} cor={cor} />
               </div>
             </SectionCard>
           );
         })}
       </div>
+      {!loading && <Paginacao solta pagina={pag.pagina} totalItens={pag.totalItens} porPagina={pag.porPagina} onChange={pag.setPagina} rotulo="função(ões)" />}
 
       <Dialog open={modalAberto} onOpenChange={setModalAberto}>
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto custom-scrollbar">

@@ -137,7 +137,9 @@ async function main() {
     ['ticket_messages', `INSERT INTO ticket_messages (ticket_id, author_id, author_name, content) VALUES ($1,$2,$3,'msg')`, [ticket, uPas, m('Passageira')]],
     ['clientes_frequentes', `INSERT INTO clientes_frequentes (tenant_id, passageiro_id, nome, telefone, whatsapp, endereco_principal) VALUES ($1,$2,$3,$4,$4,$3)`, [tenantId, pas, m('Passageira'), MARCA.slice(0, 20)]],
     ['atendimentos', `INSERT INTO atendimentos (tenant_id, corrida_id, operador_user_id, canal, cliente_nome, cliente_telefone, passageiro_id, observacoes) VALUES ($1,$2,$3,'TELEFONE',$4,$5,$6,$7)`, [tenantId, corrida, operador.id, m('Passageira'), MARCA, pas, m('obs')]],
-    ['consent_records', `INSERT INTO consent_records (user_id, term_version, consented_at, ip) VALUES ($1,'1.0',now(),'203.0.113.9')`, [uMot]],
+    // tenant_id como os chamadores reais gravam (LgpdService.recordConsent) — sem ele a
+    // linha vira 'privado' da Matriz na RLS Fase C (lote 2) e some do export do titular.
+    ['consent_records', `INSERT INTO consent_records (tenant_id, user_id, term_version, consented_at, ip) VALUES ($1,$2,'1.0',now(),'203.0.113.9')`, [tenantId, uMot]],
   ];
   if (docTipo) inserts.push(['driver_documents', `INSERT INTO driver_documents (motorista_id, tenant_id, tipo_documento_id, arquivo_nome, arquivo_base64) VALUES ($1,$2,$3,$4,$5)`, [mot, tenantId, docTipo.id, m('cnh.png'), m('base64')]]);
   for (const [tabela, sql, p] of inserts) {

@@ -1,4 +1,5 @@
 import React from "react";
+import { Building2 } from "lucide-react";
 import { SectionCard } from "../../components/shared";
 import GlobalHelp from "../../../../components/help/GlobalHelp";
 import { FormState } from "./types";
@@ -30,7 +31,7 @@ const DadosProfissionaisCard: React.FC<Props> = ({ form, setForm, departamentos,
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   return (
-    <SectionCard title="Dados Profissionais" description="Vínculo, departamento e função do colaborador.">
+    <SectionCard title="Dados Profissionais" description="Vínculo, departamento e função do colaborador." accent="#A855F7" secondary="#3C82FF" icon={<Building2 size={16} />}>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <div className={fieldCls}>
           <label className={labelCls}>Matrícula</label>

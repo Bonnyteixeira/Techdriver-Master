@@ -20,7 +20,7 @@ const AcessoSistemaCard: React.FC<Props> = ({ form, setForm, statusAcessoAtual, 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   return (
-    <SectionCard title="Acesso ao Sistema" description="Credenciais de login e perfil de acesso à plataforma.">
+    <SectionCard title="Acesso ao Sistema" description="Credenciais de login e perfil de acesso à plataforma." accent="#22C55E" secondary="#3C82FF" icon={<ShieldCheck size={16} />}>
       <div className="space-y-4">
         <div className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950/60 px-4 py-3">
           <div>

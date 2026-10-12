@@ -17,7 +17,7 @@ const FuncaoCargoCard: React.FC<Props> = ({ form, departamentos, funcoes, onCarr
   const funcao = funcoes.find((f) => f.id === form.funcaoId);
 
   return (
-    <SectionCard title="Função e Cargo" description="Resumo do posicionamento organizacional definido nos Dados Profissionais.">
+    <SectionCard title="Função e Cargo" description="Resumo do posicionamento organizacional definido nos Dados Profissionais." accent="#F59E0B" secondary="#A855F7" icon={<Sparkles size={16} />}>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg border border-neutral-800 bg-neutral-950/60 px-3.5 py-3">
           <p className="text-xs uppercase tracking-[0.15em] text-neutral-500">Departamento</p>

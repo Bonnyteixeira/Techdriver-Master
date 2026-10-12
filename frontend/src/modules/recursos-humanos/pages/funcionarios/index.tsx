@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Download, Upload, RefreshCw, Plus, User, Phone, Mail, MoreVertical, Eye, Pencil, Lock, Unlock, KeyRound, Send, Trash2 } from "lucide-react";
+import { Download, Upload, RefreshCw, Plus, Users, UserCheck, UserMinus, ShieldCheck, Phone, Mail, MoreVertical, Eye, Pencil, Lock, Unlock, KeyRound, Send, Trash2 } from "lucide-react";
+import { CardGlow } from "../../../../components/ui/card-glow";
 import {
   departamentosService, Departamento,
   funcoesService, Funcao,
@@ -10,7 +11,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { fmtDate, fmtDateTime } from "../../../../lib/utils";
-import { RHPageHeader, RHTopNav, StatusFuncionarioBadge, StatusAcessoBadge, exportarCsv, importarCsv, lerArquivoTexto } from "../../components/shared";
+import { RHPageHeader, RHTopNav, SectionCard, StatTile, Avatar, IconAction, Paginacao, usePaginacao, tabelaCls, StatusFuncionarioBadge, StatusAcessoBadge, exportarCsv, importarCsv, lerArquivoTexto } from "../../components/shared";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "../../../../components/ui/dropdown-menu";
@@ -19,6 +20,8 @@ import { useCarregamento } from "../../../../hooks/useCarregamento";
 const CSV_HEADER = ["Nome", "CPF", "E-mail", "Telefone", "Departamento", "Função", "Cargo", "Matrícula", "Data de Admissão", "Tipo de Vínculo", "Status"];
 
 const STATUS_OPTIONS: StatusFuncionario[] = ["ATIVO", "INATIVO", "AFASTADO"];
+
+const POR_PAGINA = 10;
 
 const Funcionarios: React.FC = () => {
   const navigate = useNavigate();
@@ -61,6 +64,14 @@ const Funcionarios: React.FC = () => {
     if (periodoFim && f.dataAdmissao > periodoFim) return false;
     return true;
   }), [funcionarios, busca, filtroDepartamento, filtroFuncao, filtroStatus, periodoInicio, periodoFim]);
+
+  const pag = usePaginacao(filtrados, POR_PAGINA);
+
+  const resumo = useMemo(() => ({
+    ativos: filtrados.filter((f) => f.status === "ATIVO").length,
+    afastados: filtrados.filter((f) => f.status === "AFASTADO").length,
+    comAcesso: filtrados.filter((f) => f.possuiAcesso).length,
+  }), [filtrados]);
 
   const autor = user?.name ?? "Sistema";
 
@@ -136,7 +147,7 @@ const Funcionarios: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-8 p-6 text-white">
       <RHPageHeader
         title="Funcionários"
         subtitle="Cadastro de colaboradores da Matriz e das Franquias."
@@ -159,27 +170,35 @@ const Funcionarios: React.FC = () => {
         </div>
       )}
 
-      <div className="flex flex-nowrap items-end gap-2 overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-900 p-3">
-        <div className="w-40 shrink-0 space-y-2">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Nome, CPF ou E-mail</label>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatTile icon={<Users size={16} />} label="Exibidos" value={loading ? "—" : filtrados.length} sub={loading ? undefined : `de ${funcionarios.length} cadastrados`} accent="#3C82FF" />
+        <StatTile icon={<UserCheck size={16} />} label="Ativos" value={loading ? "—" : resumo.ativos} sub="no filtro atual" accent="#22C55E" />
+        <StatTile icon={<UserMinus size={16} />} label="Afastados" value={loading ? "—" : resumo.afastados} sub="no filtro atual" accent="#F59E0B" />
+        <StatTile icon={<ShieldCheck size={16} />} label="Com Acesso" value={loading ? "—" : resumo.comAcesso} sub="login na plataforma" accent="#A855F7" />
+      </div>
+
+      <div className="relative flex flex-nowrap items-end gap-2 overflow-x-auto overflow-y-hidden rounded-xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950 p-3">
+        <CardGlow accent="#3C82FF" />
+        <div className="w-48 relative shrink-0 space-y-1.5">
+          <label className="block truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500">Nome, CPF ou E-mail</label>
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar..." className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
         </div>
-        <div className="w-28 shrink-0 space-y-2">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Departamento</label>
+        <div className="w-36 relative shrink-0 space-y-1.5">
+          <label className="block truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500">Departamento</label>
           <select value={filtroDepartamento} onChange={(e) => setFiltroDepartamento(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-xs text-white outline-none focus:border-blue-500">
             <option value="">Todos</option>
             {departamentos.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
           </select>
         </div>
-        <div className="w-28 shrink-0 space-y-2">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Função</label>
+        <div className="w-36 relative shrink-0 space-y-1.5">
+          <label className="block truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500">Função</label>
           <select value={filtroFuncao} onChange={(e) => setFiltroFuncao(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-xs text-white outline-none focus:border-blue-500">
             <option value="">Todas</option>
             {funcoes.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
           </select>
         </div>
-        <div className="w-24 shrink-0 space-y-2">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Status</label>
+        <div className="w-28 relative shrink-0 space-y-1.5">
+          <label className="block truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500">Status</label>
           <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-xs text-white outline-none focus:border-blue-500">
             <option value="">Todos</option>
             <option value="ATIVO">Ativo</option>
@@ -187,19 +206,20 @@ const Funcionarios: React.FC = () => {
             <option value="AFASTADO">Afastado</option>
           </select>
         </div>
-        <div className="w-28 shrink-0 space-y-2">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">Admissão de</label>
+        <div className="w-36 relative shrink-0 space-y-1.5">
+          <label className="block truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500">Admissão de</label>
           <input type="date" value={periodoInicio} onChange={(e) => setPeriodoInicio(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
         </div>
-        <div className="w-28 shrink-0 space-y-2">
-          <label className="text-xs uppercase tracking-[0.15em] text-neutral-500">até</label>
+        <div className="w-36 relative shrink-0 space-y-1.5">
+          <label className="block truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500">até</label>
           <input type="date" value={periodoFim} onChange={(e) => setPeriodoFim(e.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-xs text-white outline-none focus:border-blue-500" />
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-950">
-        <table className="min-w-full text-left text-sm">
-          <thead className="border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-[0.15em] text-neutral-400">
+      <SectionCard flush title="Colaboradores" description={`${fmtDate(new Date())} · ${filtrados.length} funcionário(s) exibido(s)`} accent="#3C82FF" secondary="#A855F7" icon={<Users size={16} />}>
+      <div className={tabelaCls.wrap}>
+        <table className={tabelaCls.table}>
+          <thead className={tabelaCls.thead}>
             <tr>
               <th className="px-4 py-3">Funcionário</th>
               <th className="px-4 py-3">Função</th>
@@ -213,18 +233,14 @@ const Funcionarios: React.FC = () => {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={8} className="px-4 py-10 text-center text-neutral-500">Carregando...</td></tr>
+              <tr><td colSpan={8} className="px-4 py-10 text-center"><span className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-neutral-700 border-t-[#3C82FF]" /></td></tr>
             ) : filtrados.length === 0 ? (
               <tr><td colSpan={8} className="px-4 py-10 text-center text-neutral-400">Nenhum funcionário cadastrado.</td></tr>
-            ) : filtrados.map((f) => (
-              <tr key={f.id} className="border-b border-neutral-800 transition hover:bg-neutral-900/60">
+            ) : pag.itens.map((f) => (
+              <tr key={f.id} className={tabelaCls.tr}>
                 <td className="px-4 py-2.5 align-middle">
                   <div className="flex items-center gap-2.5">
-                    {f.foto ? (
-                      <img src={f.foto} alt={f.nome} className="h-8 w-8 rounded-full object-cover" />
-                    ) : (
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-800 text-neutral-500"><User size={14} /></span>
-                    )}
+                    <Avatar nome={f.nome} foto={f.foto} />
                     <span className="font-semibold text-white">{f.nome}</span>
                   </div>
                 </td>
@@ -242,7 +258,7 @@ const Funcionarios: React.FC = () => {
                 <td className="px-4 py-2.5 align-middle">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <button className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-[#0055FF] hover:text-white"><MoreVertical size={14} /></button>
+                      <IconAction title="Ações"><MoreVertical size={14} /></IconAction>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem onClick={() => navigate(`/recursos-humanos/funcionarios/${f.id}`)}><Eye size={14} /> Visualizar</DropdownMenuItem>
@@ -269,7 +285,8 @@ const Funcionarios: React.FC = () => {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-neutral-500">{fmtDate(new Date())} · {filtrados.length} funcionário(s) exibido(s)</p>
+      {!loading && <Paginacao pagina={pag.pagina} totalItens={pag.totalItens} porPagina={pag.porPagina} onChange={pag.setPagina} rotulo="funcionário(s)" />}
+      </SectionCard>
     </div>
   );
 };

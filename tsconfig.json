@@ -26,5 +26,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["backend", "mobile", "node_modules"]
+  "exclude": ["backend", "mobile", "site", "node_modules"]
 }

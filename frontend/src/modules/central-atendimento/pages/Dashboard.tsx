@@ -38,7 +38,7 @@ const CentralAtendimentoDashboard: React.FC = () => {
   const val = (n: number | null | undefined) => (loading ? "—" : n == null ? "—" : n.toLocaleString("pt-BR"));
 
   return (
-    <div className="space-y-4 p-6 text-white">
+    <div className="space-y-6 p-6 text-white">
       <CentralAtendimentoPageHeader
         icon={<LayoutDashboard size={20} />}
         title="Dashboard"

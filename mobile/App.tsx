@@ -3,7 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import * as NavigationBar from 'expo-navigation-bar';
 import { setStatusBarHidden } from 'expo-status-bar';
 import React, { useEffect } from 'react';
-import { AppState, Platform, StyleSheet } from 'react-native';
+import { AppState, Keyboard, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { AuthProvider } from '@core/auth/AuthContext';
@@ -45,8 +45,16 @@ export default function App() {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') hideSystemUI();
     });
+    // Teclado abrindo/fechando devolve as barras no Android sem trocar o
+    // foco da janela — nem o AppState nem a troca de tela pegam esse caso.
+    const kbShow = Keyboard.addListener('keyboardDidShow', hideSystemUI);
+    const kbHide = Keyboard.addListener('keyboardDidHide', hideSystemUI);
 
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      kbShow.remove();
+      kbHide.remove();
+    };
   }, []);
 
   return (
