@@ -9,16 +9,38 @@ franqueado administra o próprio negócio (preços, tarifas, promoções).
 |---|---|
 | **Backend** | NestJS 11 · TypeORM · PostgreSQL 16 · Redis 7 · BullMQ · Socket.IO |
 | **Painel (Matriz e franquias)** | React 19 · Vite 6 · Tailwind · shadcn/ui |
+| **Site institucional** | React 19 · Vite 6 · Framer Motion — conteúdo 100% editável pelo Painel |
 | **App (passageiro + motorista)** | Expo SDK 54 / React Native · EAS Build |
 | **Operação** | Docker Compose · Caddy (TLS) · PgBouncer · réplica de leitura · Prometheus/Grafana/Loki · backup com PITR + offsite cifrado |
 
 ## Telas
 
+### Site institucional (porta de entrada)
+
+O site público é a entrada do sistema: o botão **Área do Cliente** leva ao login do
+painel. Textos, imagens, menu, rodapé, SEO e redes sociais são editados no Painel
+Master (módulo **Site Institucional**), sem mexer em código; os formulários chegam
+como leads no painel.
+
+<p align="center">
+  <img src="docs/screenshots/site-inicio.jpg" alt="Site — página inicial" width="100%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/site-modelos-de-negocio.jpg" alt="Site — modelos de negócio" width="49%" />
+  <img src="docs/screenshots/site-franquias.jpg" alt="Site — página de franquias" width="49%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/site-motorista.jpg" alt="Site — página do motorista" width="49%" />
+</p>
+
 ### Painel Master (Matriz e franquias)
 
 <p align="center">
-  <img src="frontend/assets/login-light.png" alt="Painel TechDriver — tema claro" width="49%" />
-  <img src="frontend/assets/login-dark.png" alt="Painel TechDriver — tema escuro" width="49%" />
+  <img src="docs/screenshots/painel-dashboard-corporativo.jpg" alt="Painel — Dashboard Corporativo" width="100%" />
+</p>
+<p align="center">
+  <img src="frontend/assets/login-light.png" alt="Painel TechDriver — login, tema claro" width="49%" />
+  <img src="frontend/assets/login-dark.png" alt="Painel TechDriver — login, tema escuro" width="49%" />
 </p>
 
 ### App mobile (passageiro + motorista)
@@ -40,9 +62,11 @@ flowchart LR
     subgraph Clientes
         APP[App Expo<br/>passageiro · motorista]
         WEB[Painel React<br/>Matriz · franquias]
+        SITE[Site institucional<br/>porta de entrada]
     end
     APP -- HTTPS + cert pinning --> CADDY
     WEB -- HTTPS --> CADDY
+    SITE -- "HTTPS (só /api/v1/public)" --> CADDY
     CADDY[Caddy<br/>TLS automático] --> NGINX[nginx<br/>SPA + proxy /api /socket.io]
     NGINX --> API1[Backend NestJS<br/>réplica 1]
     NGINX --> API2[Backend NestJS<br/>réplica N]
@@ -65,6 +89,7 @@ backend/            API NestJS (porta 3001) — src/<domínio>/{module,controlle
   src/database/     config TypeORM + migrations (única forma de mudar o schema)
   scripts/audit/    harnesses de auditoria contra Postgres/API reais (travados contra produção)
 frontend/           Painel React (rotas em src/routes/index.tsx, módulos em src/modules/)
+site/               Site institucional (Vite + React próprio); conteúdo vem do Painel via API pública
 mobile/             App Expo (android/ nativo commitado — ver mobile/docs/BUILD_PRODUCAO.md)
 docker/             Caddyfile, Postgres (WAL/PITR), Prometheus/Alertmanager/Grafana/Loki
 scripts/backup/     td-backup.sh · td-offsite.sh · td-pitr-restore.sh · td-retention.sh
@@ -81,12 +106,12 @@ Pré-requisitos: Docker Desktop, Node 20+.
 ```bash
 cp backend/.env.example backend/.env          # defaults funcionam com o compose
 cp .env.production.example .env               # e preencha POSTGRES_PASSWORD, REDIS_PASSWORD…
-docker compose up -d --build                  # postgres + redis + backend + frontend
+docker compose up -d --build                  # postgres + redis + backend + frontend + site
 cd backend && npm ci && npm run migration:run && npm run seed
 ```
 
-- Painel: <http://localhost:3000> · API: <http://localhost:3001/api/v1> · Swagger: `/api/docs`
-- Desenvolvimento com hot reload: `cd backend && npm run start:dev` e, na raiz, `npm run dev` (Vite em :5173, proxy para :3001).
+- Site: <http://localhost:8080> · Painel: <http://localhost:3000> · API: <http://localhost:3001/api/v1> · Swagger: `/api/docs`
+- Desenvolvimento com hot reload: `cd backend && npm run start:dev` e, na raiz, `npm run dev` — sobe o **site** (:5174, abre no navegador) e o **painel** (:5173), ambos com proxy para :3001. Só um deles: `npm run dev:site` / `npm run dev:painel`.
 - Stack "de produção" local (2 réplicas, PgBouncer, backup, observabilidade):
   `docker compose -f docker-compose.yml -f docker-compose.gate6.yml up -d`.
 - App: `cd mobile && npm ci && npm run start` (ver `mobile/docs/README.md`).
