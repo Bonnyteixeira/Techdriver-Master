@@ -44,6 +44,54 @@ export interface CreateSubscriptionParams extends CreateChargeParams {
   cycle: 'WEEKLY' | 'MONTHLY';
 }
 
+// ─── Repasse / saque (transferência para a conta do motorista) ──────────
+// Só os adapters com API real de envio implementam (Asaas /v3/transfers, Efí
+// Pix-envio). Nunca há "dry-run" de transferência: sem credencial o adapter
+// recusa (podeTransferir=false) — um saque jamais aparece como concluído sem
+// confirmação real do gateway.
+export type DestinoTransferencia =
+  | { tipo: 'PIX'; chaveTipo: 'CPF' | 'EMAIL' | 'PHONE' | 'RANDOM'; chave: string }
+  | {
+    tipo: 'CONTA'; bankCode: string; agency: string; account: string; accountDigit: string | null;
+    holderName: string; holderCpf: string; accountType: 'CORRENTE' | 'POUPANCA';
+  };
+
+export interface TransferParams {
+  /** Id do saque (WithdrawalRequest.id) — chave de conciliação no gateway. */
+  externalReference: string;
+  value: number;
+  description: string;
+  destino: DestinoTransferencia;
+}
+
+/** Status normalizado: CONCLUIDA (dinheiro enviado), PENDENTE (em processamento no gateway/banco), FALHOU (não enviado). */
+export type TransferStatus = 'CONCLUIDA' | 'PENDENTE' | 'FALHOU';
+
+export interface TransferResult {
+  externalId: string;
+  status: TransferStatus;
+  gatewayStatus: string;
+  motivoFalha?: string | null;
+  comprovanteUrl?: string | null;
+}
+
+export interface TransferWebhookResult extends TransferResult {
+  externalReference?: string | null;
+}
+
+/**
+ * O gateway RECUSOU a transferência de forma definitiva (resposta 4xx /
+ * validação) — com certeza nada foi enviado, o saldo pode ser devolvido.
+ * Qualquer outro erro (timeout, 5xx, rede) é resultado INCERTO: o saque fica
+ * em processamento para conciliação, nunca devolve o saldo às cegas.
+ */
+export class TransferenciaRecusadaError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TransferenciaRecusadaError';
+  }
+}
+
 export interface IPaymentProvider {
   readonly code: string;
 
@@ -57,4 +105,11 @@ export interface IPaymentProvider {
   cancel(credentials: PaymentProviderCredentials, externalId: string): Promise<{ status: string }>;
   validateWebhook(credentials: PaymentProviderCredentials, signature: string | undefined): boolean;
   processWebhook(payload: unknown): WebhookResult | null;
+
+  // Repasse/saque — opcionais (só adapters com API real de envio).
+  /** Credenciais suficientes para transferir de verdade? (false = saque automático indisponível neste gateway) */
+  podeTransferir?(credentials: PaymentProviderCredentials, destino: DestinoTransferencia): boolean;
+  transfer?(credentials: PaymentProviderCredentials, params: TransferParams): Promise<TransferResult>;
+  getTransfer?(credentials: PaymentProviderCredentials, externalId: string): Promise<TransferResult>;
+  processTransferWebhook?(payload: unknown): TransferWebhookResult | null;
 }

@@ -13,6 +13,9 @@ import { Contract, ContractStatus } from '../contracts/entities/contract.entity'
 import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { CustomService, CustomServiceDisponibilidade, CustomServiceStatus } from '../custom-services/entities/custom-service.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
+import { DriverPixKey, PixKeyType } from '../motoristas/entities/driver-pix-key.entity';
+import { DriverBankAccount, BankAccountType } from '../motoristas/entities/driver-bank-account.entity';
+import { normalizarChavePix } from '../common/utils/conta-recebimento.util';
 import { hashPassword } from '../common/utils/password.util';
 import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
 import { AuthService } from '../auth/auth.service';
@@ -165,6 +168,14 @@ export class DriverRegistrationService {
     if (!isValidCpf(dto.cpf)) throw new BadRequestException('CPF inválido');
     if (!isAtLeast18(dto.birthDate)) throw new BadRequestException('É necessário ser maior de idade para se cadastrar como motorista');
     if (!dto.contractAccepted) throw new BadRequestException('É necessário aceitar o contrato de parceria');
+    // Conta de recebimento obrigatória e utilizável pelo gateway de repasse
+    // (saque automático) — chave Pix validada pelo tipo ANTES de criar qualquer coisa.
+    let chavePix: { tipo: string; valor: string };
+    try {
+      chavePix = normalizarChavePix(dto.banking.pixKeyType, dto.banking.pixKeyValue);
+    } catch (err) {
+      throw new BadRequestException((err as Error).message);
+    }
 
     const { user, motorista } = await this.dataSource.transaction(async (manager: EntityManager) => {
       const userRepo = manager.getRepository(User);
@@ -286,7 +297,7 @@ export class DriverRegistrationService {
           state: dto.state ?? tenant.state,
           status: MotoristaSatus.PENDENTE,
           profilePhotoUrl: dto.selfieBase64 ? `data:image/jpeg;base64,${stripDataUriPrefix(dto.selfieBase64)}` : undefined,
-          pixKey: dto.banking.pixKeyValue,
+          pixKey: chavePix.valor,
           pixKeyType: dto.banking.pixKeyType,
           bank: dto.banking.bank,
           agency: dto.banking.agency,
@@ -298,6 +309,24 @@ export class DriverRegistrationService {
           contractAcceptedAt: new Date(),
         }),
       );
+
+      // Formas de Recebimento — a conta de recebimento do cadastro nasce como
+      // registro PRINCIPAL nas tabelas usadas pelo saque automático (antes só
+      // ficava nas colunas legadas do motorista e a chave nunca era validada).
+      // Titular da conta = o próprio motorista (nome/CPF já validados acima);
+      // sem código do banco (o cadastro coleta só o nome), a conta fica como
+      // referência — o repasse automático usa a chave Pix.
+      await manager.getRepository(DriverPixKey).save(manager.getRepository(DriverPixKey).create({
+        tenantId: dto.tenantId, driverId: savedMotorista.id,
+        keyType: chavePix.tipo as PixKeyType, keyValue: chavePix.valor, isPrincipal: true,
+      }));
+      await manager.getRepository(DriverBankAccount).save(manager.getRepository(DriverBankAccount).create({
+        tenantId: dto.tenantId, driverId: savedMotorista.id,
+        bankCode: null, bankName: dto.banking.bank.trim(),
+        accountType: (dto.banking.accountType as string) as BankAccountType,
+        agency: dto.banking.agency.trim(), account: dto.banking.account.trim(), accountDigit: null,
+        holderName: dto.name.trim(), holderCpf: dto.cpf.replace(/\D/g, ''), isPrincipal: true,
+      }));
 
       await veiculoRepo.save(
         veiculoRepo.create({

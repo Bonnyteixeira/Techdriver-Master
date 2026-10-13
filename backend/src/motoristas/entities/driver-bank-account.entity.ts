@@ -3,6 +3,9 @@ import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateCol
 export enum BankAccountType {
   CORRENTE = 'CORRENTE',
   POUPANCA = 'POUPANCA',
+  // Conta de pagamento (fintechs) — coletada no autocadastro; não recebe TED
+  // pelo gateway (repasse automático vai pela chave Pix). Coluna é varchar.
+  PAGAMENTO = 'PAGAMENTO',
 }
 
 // Formas de Recebimento — Contas Bancárias. Tabela nova (1-pra-N com

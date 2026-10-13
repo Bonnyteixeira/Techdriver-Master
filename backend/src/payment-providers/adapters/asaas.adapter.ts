@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, CreateSubscriptionParams, ChargeResult, WebhookResult,
+  TransferParams, TransferResult, TransferStatus, TransferWebhookResult, TransferenciaRecusadaError,
 } from '../interfaces/payment-provider.interface';
 import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
 
@@ -183,6 +184,87 @@ export class AsaasAdapter implements IPaymentProvider {
       creditCardToken,
     });
     return { externalId: payment.id, status: payment.status };
+  }
+
+  // ─── Repasse / saque (POST /v3/transfers) ───────────────────────────────
+  // Sem dry-run: transferência real exige secretKey. Status Asaas → normalizado:
+  // DONE = concluída; FAILED/CANCELLED = falhou; PENDING/BANK_PROCESSING/BLOCKED
+  // = pendente (aguarda webhook TRANSFER_* ou consulta).
+  private static readonly STATUS_TRANSFERENCIA: Record<string, TransferStatus> = {
+    DONE: 'CONCLUIDA', FAILED: 'FALHOU', CANCELLED: 'FALHOU',
+    PENDING: 'PENDENTE', BANK_PROCESSING: 'PENDENTE', BLOCKED: 'PENDENTE',
+  };
+
+  private static readonly TIPO_CHAVE: Record<string, string> = { CPF: 'CPF', EMAIL: 'EMAIL', PHONE: 'PHONE', RANDOM: 'EVP' };
+
+  podeTransferir(credentials: PaymentProviderCredentials): boolean {
+    return !!credentials.secretKey?.trim();
+  }
+
+  private paraResultado(t: any): TransferResult {
+    const gatewayStatus = String(t?.status ?? 'PENDING');
+    return {
+      externalId: String(t.id),
+      status: AsaasAdapter.STATUS_TRANSFERENCIA[gatewayStatus] ?? 'PENDENTE',
+      gatewayStatus,
+      motivoFalha: t?.failReason ?? null,
+      comprovanteUrl: t?.transactionReceiptUrl ?? null,
+    };
+  }
+
+  // 4xx = recusa definitiva (validação/saldo/chave): nada foi criado no Asaas.
+  // 5xx/rede/timeout = resultado incerto — propaga Error comum (o saque fica
+  // em processamento para conciliação, nunca devolve o saldo às cegas).
+  private async requestTransferencia<T>(credentials: PaymentProviderCredentials, method: string, path: string, body?: unknown): Promise<T> {
+    const key = credentials.secretKey?.trim();
+    if (!key) throw new TransferenciaRecusadaError('Gateway Asaas sem chave de API configurada — transferência não executada.');
+    const res = await fetch(`${this.baseUrl(credentials)}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', access_token: key },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.status >= 400 && res.status < 500) {
+      const texto = await res.text();
+      let motivo = texto;
+      try { motivo = (JSON.parse(texto)?.errors ?? []).map((e: any) => e.description).filter(Boolean).join(' ') || texto; } catch { /* corpo não-JSON */ }
+      throw new TransferenciaRecusadaError(`Asaas recusou a transferência (${res.status}): ${motivo.slice(0, 300)}`);
+    }
+    if (!res.ok) throw new Error(`Asaas ${method} ${path} → ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    return res.json() as Promise<T>;
+  }
+
+  async transfer(credentials: PaymentProviderCredentials, params: TransferParams): Promise<TransferResult> {
+    const d = params.destino;
+    const body = d.tipo === 'PIX'
+      ? {
+        value: params.value, operationType: 'PIX',
+        pixAddressKey: d.chave, pixAddressKeyType: AsaasAdapter.TIPO_CHAVE[d.chaveTipo],
+        description: params.description, externalReference: params.externalReference,
+      }
+      : {
+        value: params.value, operationType: 'TED',
+        bankAccount: {
+          bank: { code: d.bankCode }, ownerName: d.holderName, cpfCnpj: d.holderCpf.replace(/\D/g, ''),
+          agency: d.agency.replace(/\D/g, ''), account: d.account.replace(/\D/g, ''), accountDigit: d.accountDigit ?? undefined,
+          bankAccountType: d.accountType === 'POUPANCA' ? 'CONTA_POUPANCA' : 'CONTA_CORRENTE',
+        },
+        description: params.description, externalReference: params.externalReference,
+      };
+    const t = await this.requestTransferencia<any>(credentials, 'POST', '/transfers', body);
+    return this.paraResultado(t);
+  }
+
+  async getTransfer(credentials: PaymentProviderCredentials, externalId: string): Promise<TransferResult> {
+    const t = await this.requestTransferencia<any>(credentials, 'GET', `/transfers/${encodeURIComponent(externalId)}`);
+    return this.paraResultado(t);
+  }
+
+  // Webhook Asaas de transferência: { event: 'TRANSFER_DONE' | 'TRANSFER_FAILED' | ..., transfer: {...} }.
+  processTransferWebhook(payload: any): TransferWebhookResult | null {
+    const t = payload?.transfer;
+    if (!t?.id || typeof payload?.event !== 'string' || !payload.event.startsWith('TRANSFER_')) return null;
+    return { ...this.paraResultado(t), externalReference: t.externalReference ?? null };
   }
 
   // Asaas assina o webhook com o header `asaas-access-token` == o token

@@ -13,6 +13,8 @@ import { Contract } from '../contracts/entities/contract.entity';
 import { Tenant, TenantStatus, TenantType } from '../tenants/entities/tenant.entity';
 import { CustomService, CustomServiceDisponibilidade, CustomServiceStatus } from '../custom-services/entities/custom-service.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
+import { DriverPixKey } from '../motoristas/entities/driver-pix-key.entity';
+import { DriverBankAccount } from '../motoristas/entities/driver-bank-account.entity';
 import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ReferralsService } from '../referrals/referrals.service';
@@ -138,6 +140,8 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
         tenant: { findOne: jest.fn().mockResolvedValue({ id: 'tenant-A', city: 'Catanduva', state: 'SP', status: TenantStatus.ATIVO, tenantType: TenantType.FRANQUIA }) },
         customService: { find: jest.fn().mockResolvedValue([petFriendlyTenantA]) },
         driverServiceOption: driverServiceOptionRepo,
+        pixKey: { create: jest.fn((v: any) => v), save: jest.fn((v: any) => Promise.resolve({ id: 'pix-1', ...v })) },
+        bankAccount: { create: jest.fn((v: any) => v), save: jest.fn((v: any) => Promise.resolve({ id: 'bank-1', ...v })) },
       };
 
       const manager = {
@@ -154,6 +158,8 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
             case Tenant: return repos.tenant;
             case CustomService: return repos.customService;
             case DriverServiceOption: return repos.driverServiceOption;
+            case DriverPixKey: return repos.pixKey;
+            case DriverBankAccount: return repos.bankAccount;
             default: throw new Error('entidade inesperada no mock de transação');
           }
         },
@@ -163,6 +169,24 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
 
     beforeEach(() => {
       mockAuthService.issueTokensForUser.mockResolvedValue({ access_token: 'at', refresh_token: 'rt' });
+    });
+
+    // Pagamentos/carteiras: conta de recebimento obrigatória e utilizável pelo
+    // gateway — o cadastro cria a chave Pix PRINCIPAL validada (o saque
+    // automático usa esta tabela) e recusa chave inválida antes de criar nada.
+    it('cria a chave Pix principal normalizada e a conta bancária do titular (o próprio motorista)', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await service.register(baseDto({ selectedServiceOptionIds: [] } as any));
+      expect(repos.pixKey.save).toHaveBeenCalledWith(expect.objectContaining({ driverId: 'motorista-1', keyType: 'CPF', keyValue: '52998224725', isPrincipal: true }));
+      expect(repos.bankAccount.save).toHaveBeenCalledWith(expect.objectContaining({ driverId: 'motorista-1', bankName: 'Banco X', holderCpf: expect.any(String), isPrincipal: true }));
+    });
+
+    it('chave Pix inválida no cadastro → 400 antes de abrir a transação', async () => {
+      mockDataSource.transaction.mockClear();
+      const dto = baseDto({ banking: { bank: 'Banco X', agency: '0001', account: '12345', accountType: TipoContaBancaria.CORRENTE, pixKeyType: TipoChavePix.CPF, pixKeyValue: '11111111111' } } as any);
+      await expect(service.register(dto)).rejects.toThrow(/CPF inválida/);
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
     });
 
     it('persiste o sexo coletado na Etapa 02 (achado real: era validado mas nunca gravado no Motorista)', async () => {

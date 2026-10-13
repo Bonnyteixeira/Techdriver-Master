@@ -8,6 +8,8 @@ import { PaymentRouterService } from '../payment-providers/payment-router.servic
 import { PaymentsService } from '../payments/payments.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { CorridasService } from '../corridas/corridas.service';
+import { SaqueAutomaticoService } from '../withdrawals/saque-automatico.service';
+import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
 
 const mockPaymentRepo = { findOne: jest.fn(), update: jest.fn() };
 const mockSettingsRepo = { findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn() };
@@ -20,6 +22,9 @@ const mockWalletsService = {
   confirmarRecargaPix: jest.fn(),
 };
 const mockCorridasService = { iniciarDespachoSeAprovado: jest.fn() };
+const mockSaqueAutomatico = { processarWebhook: jest.fn().mockResolvedValue(true) };
+// Adapter real só para o parse do webhook de transferência (TRANSFER_*).
+const asaasParaWebhook = Object.create(AsaasAdapter.prototype) as AsaasAdapter;
 
 describe('WebhooksService', () => {
   let service: WebhooksService;
@@ -35,11 +40,42 @@ describe('WebhooksService', () => {
         { provide: PaymentsService, useValue: mockPaymentsService },
         { provide: WalletsService, useValue: mockWalletsService },
         { provide: CorridasService, useValue: mockCorridasService },
+        { provide: SaqueAutomaticoService, useValue: mockSaqueAutomatico },
+        { provide: AsaasAdapter, useValue: asaasParaWebhook },
       ],
     }).compile();
 
     service = module.get(WebhooksService);
     jest.clearAllMocks();
+  });
+
+  describe('saque automático — webhooks de transferência', () => {
+    it('Asaas TRANSFER_DONE vai para o saque automático (não para pagamentos), restrito a gateways Asaas', async () => {
+      await service.handleAsaas({ event: 'TRANSFER_DONE', transfer: { id: 'tr_1', status: 'DONE', externalReference: 'saque-1' } } as any);
+      expect(mockSaqueAutomatico.processarWebhook).toHaveBeenCalledWith(null, 'ASAAS', expect.objectContaining({ externalId: 'tr_1', status: 'CONCLUIDA', externalReference: 'saque-1' }));
+      expect(mockPaymentRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it('webhook por gateway: transferência é aplicada com o id DESTE gateway (isolamento entre franquias)', async () => {
+      const adapter = {
+        validateWebhook: jest.fn().mockReturnValue(true),
+        processTransferWebhook: jest.fn().mockReturnValue({ externalId: 'e1', status: 'FALHOU', gatewayStatus: 'NAO_REALIZADO' }),
+        processWebhook: jest.fn(),
+      };
+      mockPaymentRouterService.findProviderById.mockResolvedValue({ id: 'gw-9', tenantId: 't1', fornecedor: 'EFI', webhookSecret: 's' });
+      mockProviderRegistry.get.mockReturnValue(adapter);
+      await service.handleProvider('gw-9', { gnExtras: { idEnvio: 'x' } }, 'assinatura');
+      expect(mockSaqueAutomatico.processarWebhook).toHaveBeenCalledWith('gw-9', 'EFI', expect.objectContaining({ externalId: 'e1' }));
+      expect(adapter.processWebhook).not.toHaveBeenCalled();
+    });
+
+    it('webhook de transferência com assinatura inválida nunca chega ao saque', async () => {
+      const adapter = { validateWebhook: jest.fn().mockReturnValue(false), processTransferWebhook: jest.fn() };
+      mockPaymentRouterService.findProviderById.mockResolvedValue({ id: 'gw-9', tenantId: 't1', fornecedor: 'EFI' });
+      mockProviderRegistry.get.mockReturnValue(adapter);
+      await expect(service.handleProvider('gw-9', {}, 'falsa')).rejects.toThrow('Assinatura');
+      expect(mockSaqueAutomatico.processarWebhook).not.toHaveBeenCalled();
+    });
   });
 
   it('handleAsaas atualiza o status do pagamento resolvido por externalReference', async () => {
