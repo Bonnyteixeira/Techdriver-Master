@@ -46,6 +46,8 @@ export class AuditLogsService {
     tenantId?: string;
     resource?: string;
     resourceId?: string;
+    /** Uma ou mais ações (ex.: BRANDING_UPDATED) — usado pelo histórico da Minha Marca. */
+    actions?: string[];
     userId?: string;
     from?: Date;
     to?: Date;
@@ -58,6 +60,7 @@ export class AuditLogsService {
     if (filters?.tenantId) query.andWhere('log.tenant_id = :tenantId', { tenantId: filters.tenantId });
     if (filters?.resource) query.andWhere('log.resource = :resource', { resource: filters.resource });
     if (filters?.resourceId) query.andWhere('log.resource_id = :resourceId', { resourceId: filters.resourceId });
+    if (filters?.actions?.length) query.andWhere('log.action IN (:...actions)', { actions: filters.actions });
     if (filters?.userId) query.andWhere('log.user_id = :userId', { userId: filters.userId });
     if (filters?.from) query.andWhere('log.created_at >= :from', { from: filters.from });
     if (filters?.to) query.andWhere('log.created_at <= :to', { to: filters.to });

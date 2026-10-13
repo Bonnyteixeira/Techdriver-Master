@@ -5,6 +5,7 @@ import Router from './routes';
 import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { RedeVisaoProvider } from './contexts/RedeVisaoContext';
+import { MarcaPainelProvider } from './contexts/MarcaPainelContext';
 import { GlobalHelpProvider } from './contexts/GlobalHelpContext';
 import { ToasterProvider } from './components/ui/toast';
 import EnterKeyNavigation from './components/EnterKeyNavigation';
@@ -30,10 +31,12 @@ root.render(
           <AuthProvider>
             <GlobalHelpProvider>
               <RedeVisaoProvider>
-                <ToasterProvider>
-                  <EnterKeyNavigation />
-                  <Router />
-                </ToasterProvider>
+                <MarcaPainelProvider>
+                  <ToasterProvider>
+                    <EnterKeyNavigation />
+                    <Router />
+                  </ToasterProvider>
+                </MarcaPainelProvider>
               </RedeVisaoProvider>
             </GlobalHelpProvider>
           </AuthProvider>

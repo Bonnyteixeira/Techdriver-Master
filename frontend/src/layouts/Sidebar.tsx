@@ -39,12 +39,14 @@ import {
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
 import { useVisibilidadeModulos } from "../hooks/useVisibilidadeModulos";
+import { useMarcaPainel } from "../contexts/MarcaPainelContext";
 
 const Sidebar: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [unreadMessages, setUnreadMessages] = useState(0);
   const navigate = useNavigate();
   const podeVer = useVisibilidadeModulos();
+  const { marca: marcaPainel } = useMarcaPainel();
 
   useEffect(() => {
     let cancelled = false;
@@ -95,6 +97,26 @@ const Sidebar: React.FC = () => {
             isCollapsed ? "justify-center gap-0" : "justify-start gap-3"
           }`}
         >
+          {marcaPainel ? (
+            // White Label com "marca no painel": logo e nome do cliente no lugar da TechDriver.
+            <>
+              <div className="h-10 w-10 min-w-[40px] flex items-center justify-center shrink-0 overflow-hidden rounded-xl">
+                {marcaPainel.logoUrl ? (
+                  <img src={marcaPainel.logoUrl} alt="" className="h-10 w-10 object-contain" />
+                ) : (
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl text-lg font-bold text-white" style={{ background: marcaPainel.primaryColor }}>
+                    {(marcaPainel.appName || marcaPainel.tenantName).charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </div>
+              {!isCollapsed && (
+                <h1 className="truncate text-xl font-bold text-neutral-800 dark:text-white tracking-tight leading-none" title={marcaPainel.appName ?? undefined}>
+                  {marcaPainel.appName || marcaPainel.tenantName}
+                </h1>
+              )}
+            </>
+          ) : (
+          <>
           <div className="h-10 w-10 min-w-[40px] flex items-center justify-center shrink-0">
             <svg viewBox="0 0 24 24" fill="none" className="w-10 h-10 text-[#0055FF]">
               <path
@@ -115,6 +137,8 @@ const Sidebar: React.FC = () => {
             <h1 className="text-2xl font-bold text-neutral-800 dark:text-white tracking-tight leading-none whitespace-nowrap">
               Tech<span className="text-[#0055FF]">Driver</span>
             </h1>
+          )}
+          </>
           )}
         </div>
 
@@ -154,7 +178,7 @@ const Sidebar: React.FC = () => {
         {/* Marca própria da franquia (White Label self-service) — a franquia
            edita nome do app/logo/cores; a Matriz também enxerga (masterOnly não
            se aplica, é um recurso liberável via wizard). */}
-        {podeVer({ moduleId: "minha-marca" }) && (
+        {podeVer({ moduleId: "minha-marca", somenteWhiteLabel: true }) && (
           <button onClick={() => navigate("/minha-marca")} className={buttonClass}>
             <Palette className={iconClass} />
             {!isCollapsed && "Minha Marca"}

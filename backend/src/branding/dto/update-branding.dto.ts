@@ -1,4 +1,4 @@
-import { IsString, IsOptional, Matches, MaxLength, IsIn } from 'class-validator';
+import { IsString, IsOptional, Matches, MaxLength, IsIn, IsBoolean } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 const HEX_COLOR = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
@@ -48,4 +48,8 @@ export class UpdateBrandingDto {
   @ApiPropertyOptional({ example: 'Inter', description: 'Fonte homologada: Inter, Roboto, Poppins, Nunito, Lato' })
   @IsOptional() @IsIn(FONTES_HOMOLOGADAS, { message: 'fontFamily deve ser uma das fontes homologadas: Inter, Roboto, Poppins, Nunito, Lato' })
   fontFamily?: string;
+
+  @ApiPropertyOptional({ example: true, description: 'White Label: aplicar a marca (logo, nome e cores) também ao Painel dos usuários da operação' })
+  @IsOptional() @IsBoolean({ message: 'painelUsaMarca deve ser verdadeiro ou falso' })
+  painelUsaMarca?: boolean;
 }

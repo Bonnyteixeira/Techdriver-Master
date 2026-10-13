@@ -58,7 +58,8 @@ describe('BrandingController', () => {
 
       const result = await controller.update('t1', 'u1', dto);
 
-      expect(mockBrandingService.update).toHaveBeenCalledWith('t1', 'u1', dto);
+      // Autosserviço Minha Marca: exclusivo White Label (o serviço confere o tipo do tenant).
+      expect(mockBrandingService.update).toHaveBeenCalledWith('t1', 'u1', dto, { exigirWhiteLabel: true });
       expect(result).toEqual({ success: true, data: { appName: 'TaxiSP', ...dto } });
     });
   });

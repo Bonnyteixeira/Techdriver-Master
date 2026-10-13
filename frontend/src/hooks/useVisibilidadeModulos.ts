@@ -14,7 +14,9 @@ const MODULOS_SEMPRE_VISIVEIS = ["categorias"];
 // pra módulos que o próprio wizard não habilitou, e o clique só resultaria em 403
 // (ModuleAccessGuard). masterOnly = tela exclusiva da empresa dona da plataforma
 // (ex.: Franquias, Plataforma & Integrações) — nunca aparece pra uma franquia.
-export interface ItemMenu { moduleId?: string; masterOnly?: boolean }
+// somenteWhiteLabel = recurso só de operação White Label (ex.: Minha Marca); a
+// Matriz continua vendo (opera a marca das operações White Label da rede).
+export interface ItemMenu { moduleId?: string; masterOnly?: boolean; somenteWhiteLabel?: boolean }
 
 /** Usado pela Sidebar e por atalhos dentro de páginas (ex.: botões "Nova Franquia" /
  *  "Novo Parceiro" do Dashboard Corporativo) pra decidir se um link deve aparecer. */
@@ -29,6 +31,7 @@ export function useVisibilidadeModulos() {
 
   return (item: ItemMenu): boolean => {
     if (item.masterOnly) return isAdminRede;
+    if (item.somenteWhiteLabel && !isAdminRede && user?.tenantType !== "WHITE_LABEL") return false;
     if (!item.moduleId) return true;
     if (MODULOS_SEMPRE_VISIVEIS.includes(item.moduleId)) return true;
     if (isAdminRede || semRestricaoDeModulo) return true;

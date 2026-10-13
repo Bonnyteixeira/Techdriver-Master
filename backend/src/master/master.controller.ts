@@ -14,6 +14,8 @@ import { PaymentsService } from '../payments/payments.service';
 import { SettingsService } from '../settings/settings.service';
 import { BrandingService } from '../branding/branding.service';
 import { UpdateBrandingDto } from '../branding/dto/update-branding.dto';
+import { EnviarBrandAssetDto } from '../branding/dto/enviar-brand-asset.dto';
+import { Throttle } from '@nestjs/throttler';
 import { CreateTenantDto } from '../tenants/dto/create-tenant.dto';
 import { UpdateTenantDto } from '../tenants/dto/update-tenant.dto';
 import { CreateCityDto } from '../cities/dto/create-city.dto';
@@ -283,6 +285,26 @@ export class MasterController {
   async updateTenantBranding(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateBrandingDto, @CurrentUser('sub') userId: string) {
     const data = await this.brandingService.update(id, userId, dto);
     return { success: true, message: 'Marca atualizada', data };
+  }
+
+  // Minha Marca (exclusiva White Label) operada pela Matriz para uma operação
+  // escolhida: envio de logo/ícone/splash e histórico. O serviço recusa (403)
+  // tenant que não seja WHITE_LABEL.
+  @Post('tenants/:id/branding/assets')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @ApiOperation({ summary: 'A Matriz envia logo/ícone/splash de uma operação White Label' })
+  async enviarImagemMarca(@Param('id', ParseUUIDPipe) id: string, @Body() dto: EnviarBrandAssetDto, @CurrentUser('sub') userId: string) {
+    const data = await this.brandingService.enviarImagem(id, dto.tipo, dto.dataUrl, dto.nome, userId);
+    return { success: true, data };
+  }
+
+  @Get('tenants/:id/branding/historico')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Histórico de alterações da marca de uma operação (RN-WL-005)' })
+  async historicoMarca(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.brandingService.historico(id);
+    return { success: true, data };
   }
 
   // Testes reais de conectividade (Google Maps, gateways, IA, WhatsApp) e pareamento por

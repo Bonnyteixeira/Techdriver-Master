@@ -30,13 +30,21 @@ const CorridasCanceladasPage = React.lazy(() => import("../modules/corridas-temp
 const CentralMonitoramento = React.lazy(() => import("../modules/corridas-tempo-real/pages/monitoramento"));
 const CorridasOcorrencias = React.lazy(() => import("../modules/corridas-tempo-real/pages/ocorrencias"));
 const CorridasHistorico = React.lazy(() => import("../modules/corridas-tempo-real/pages/historico"));
+const DetalheCorrida = React.lazy(() => import("../modules/corridas-tempo-real/pages/detalhe"));
 const CorridasConfiguracoes = React.lazy(() => import("../modules/corridas-tempo-real/pages/configuracoes"));
 
 /* ======================================================
    EXPANSÃO & VENDAS
 ====================================================== */
 const ListagemFranquias = React.lazy(() => import("../modules/franquias/pages/Listagem"));
-const MinhaMarca = React.lazy(() => import("../modules/minha-marca/pages"));
+const MinhaMarcaLayout = React.lazy(() => import("../modules/minha-marca/components/Layout"));
+const MinhaMarcaVisaoGeral = React.lazy(() => import("../modules/minha-marca/pages/VisaoGeral"));
+const MinhaMarcaIdentidade = React.lazy(() => import("../modules/minha-marca/pages/Identidade"));
+const MinhaMarcaImagens = React.lazy(() => import("../modules/minha-marca/pages/Imagens"));
+const MinhaMarcaCores = React.lazy(() => import("../modules/minha-marca/pages/Cores"));
+const MinhaMarcaTipografia = React.lazy(() => import("../modules/minha-marca/pages/Tipografia"));
+const MinhaMarcaPainel = React.lazy(() => import("../modules/minha-marca/pages/Painel"));
+const MinhaMarcaHistorico = React.lazy(() => import("../modules/minha-marca/pages/Historico"));
 const CadastroFranquia = React.lazy(() => import("../modules/franquias/pages/Cadastro"));
 const DetalhesFranquia = React.lazy(() => import("../modules/franquias/pages/Detalhes"));
 
@@ -120,6 +128,7 @@ const VeiculosDashboard = React.lazy(() => import("../modules/veiculos/pages/Das
 const VeiculosListagem = React.lazy(() => import("../modules/veiculos/pages/Listagem"));
 const NovoVeiculo = React.lazy(() => import("../modules/veiculos/pages/criar"));
 const EditarVeiculo = React.lazy(() => import("../modules/veiculos/pages/editar"));
+const VisualizarVeiculo = React.lazy(() => import("../modules/veiculos/pages/visualizar"));
 const AprovacoesVeiculos = React.lazy(() => import("../modules/veiculos/pages/aprovacoes"));
 const CategoriasPermitidasVeiculos = React.lazy(() => import("../modules/veiculos/pages/categorias-permitidas"));
 const BloqueiosSuspensoesVeiculos = React.lazy(() => import("../modules/veiculos/pages/bloqueios-suspensoes"));
@@ -527,11 +536,21 @@ const Router: React.FC = () => {
           <Route path="corridas-tempo-real/monitoramento" element={<CentralMonitoramento />} />
           <Route path="corridas-tempo-real/ocorrencias" element={<CorridasOcorrencias />} />
           <Route path="corridas-tempo-real/historico" element={<CorridasHistorico />} />
+          <Route path="corridas-tempo-real/corrida/:id" element={<DetalheCorrida />} />
           <Route path="corridas-tempo-real/configuracoes" element={<CorridasConfiguracoes />} />
   
           {/* ===== EXPANSÃO & VENDAS ===== */}
           <Route path="franquias" element={<ListagemFranquias />} />
-          <Route path="minha-marca" element={<MinhaMarca />} />
+          {/* Minha Marca: layout único (estado e barra de salvar compartilhados) + subpáginas em pílulas */}
+          <Route path="minha-marca" element={<MinhaMarcaLayout />}>
+            <Route index element={<MinhaMarcaVisaoGeral />} />
+            <Route path="identidade" element={<MinhaMarcaIdentidade />} />
+            <Route path="imagens" element={<MinhaMarcaImagens />} />
+            <Route path="cores" element={<MinhaMarcaCores />} />
+            <Route path="tipografia" element={<MinhaMarcaTipografia />} />
+            <Route path="painel" element={<MinhaMarcaPainel />} />
+            <Route path="historico" element={<MinhaMarcaHistorico />} />
+          </Route>
           <Route path="franquias/novo" element={<CadastroFranquia />} />
           <Route path="franquias/:id" element={<DetalhesFranquia />} />
   
@@ -627,6 +646,7 @@ const Router: React.FC = () => {
           <Route path="veiculos/bloqueios-suspensoes" element={<BloqueiosSuspensoesVeiculos />} />
           <Route path="veiculos/historico-atividades" element={<HistoricoAtividadesVeiculos />} />
           <Route path="veiculos/configuracoes" element={<ConfiguracoesVeiculos />} />
+          <Route path="veiculos/:id" element={<VisualizarVeiculo />} />
           <Route path="veiculos/:id/editar" element={<EditarVeiculo />} />
   
           {/* ===== CATEGORIAS ===== */}

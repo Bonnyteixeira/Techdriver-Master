@@ -127,8 +127,8 @@ const Header: React.FC = () => {
                 </div>
               </div>
 
-              {/* Minha Marca — identidade visual da própria franquia (TENANT_ADMIN); Matriz não tem tenant próprio */}
-              {user?.tenantId && (
+              {/* Minha Marca — identidade visual da própria operação, exclusiva de White Label; Matriz não tem tenant próprio */}
+              {user?.tenantId && user?.tenantType === "WHITE_LABEL" && (
                 <div className="p-1.5 border-b border-neutral-100 dark:border-neutral-800">
                   <button
                     onClick={() => { setMenuAberto(false); navigate('/minha-marca'); }}
