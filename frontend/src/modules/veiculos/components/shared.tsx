@@ -145,6 +145,24 @@ export const VeiculoStatusBadge: React.FC<{ status: VeiculoStatus }> = ({ status
   return <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cfg.cls}`}>{cfg.label}</span>;
 };
 
+/* ─── Placa no estilo Mercosul (só apresentação do valor cadastrado) ───── */
+
+const PLACA_TAMANHO = {
+  sm: { faixa: "px-1.5 text-[5px] tracking-[0.25em]", texto: "px-1.5 text-[11px] tracking-[0.08em]", borda: "border rounded" },
+  md: { faixa: "px-2 text-[6px] tracking-[0.28em]", texto: "px-2 text-sm tracking-[0.1em]", borda: "border-[1.5px] rounded-md" },
+  lg: { faixa: "px-3 py-0.5 text-[8px] tracking-[0.3em]", texto: "px-3 py-0.5 text-xl tracking-[0.12em]", borda: "border-2 rounded-md" },
+} as const;
+
+export const PlacaVeiculo: React.FC<{ valor: string; tamanho?: keyof typeof PLACA_TAMANHO; className?: string }> = ({ valor, tamanho = "md", className }) => {
+  const t = PLACA_TAMANHO[tamanho];
+  return (
+    <span aria-label={`Placa ${valor}`} className={`inline-flex shrink-0 flex-col overflow-hidden border-neutral-300 bg-white text-center shadow-[0_6px_18px_-8px_rgba(0,0,0,0.6)] ${t.borda} ${className ?? ""}`}>
+      <span aria-hidden="true" className={`bg-[#003399] font-bold uppercase leading-[1.6] text-white ${t.faixa}`}>Brasil</span>
+      <span className={`whitespace-nowrap font-mono font-bold leading-tight text-neutral-900 ${t.texto}`}>{valor}</span>
+    </span>
+  );
+};
+
 /* ─── Modal de motivo (bloqueio / suspensão / reprovação) ──────────────── */
 
 export const MotivoDialog: React.FC<{

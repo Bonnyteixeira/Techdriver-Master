@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEnum, IsNumber, IsDateString, Min, Max, IsUUID } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsNumber, IsDateString, Min, Max, IsUUID, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { VeiculoCategoria } from '../entities/veiculo.entity';
 
@@ -56,6 +56,16 @@ export class CreateVeiculoDto {
   @IsOptional()
   @IsUUID()
   serviceCategoryId?: string;
+
+  // Foto principal (frontal) — a mesma que o app e a listagem exibem. Antes não
+  // existia aqui: com o ValidationPipe `forbidNonWhitelisted`, cadastrar um
+  // veículo com foto pelo painel voltava 400 e o cadastro inteiro falhava.
+  // Data URL é validada no service (tipo real pelos bytes + antivírus).
+  @ApiPropertyOptional({ description: 'Foto principal: data URL (JPG/PNG/WEBP até 3 MB) ou endereço http(s)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4.5 * 1024 * 1024, { message: 'Foto maior que 3 MB — reduza antes de enviar.' })
+  fotoUrl?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

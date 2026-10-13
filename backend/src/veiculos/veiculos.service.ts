@@ -11,6 +11,7 @@ import { UpdateVeiculoDto } from './dto/update-veiculo.dto';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { validarImagemDataUrl } from '../common/utils/imagem-segura.util';
 
 export interface RequestingUser {
   sub?: string;
@@ -54,6 +55,24 @@ const TRANSICOES_VALIDAS: Record<VeiculoStatus, VeiculoStatus[]> = {
   [VeiculoStatus.EM_MANUTENCAO]: [VeiculoStatus.ATIVO, VeiculoStatus.INATIVO, VeiculoStatus.BLOQUEADO],
   [VeiculoStatus.BLOQUEADO]: [VeiculoStatus.ATIVO, VeiculoStatus.INATIVO],
 };
+
+/** Foto principal: até 3 MB (o painel reduz a imagem antes de enviar). */
+const FOTO_PRINCIPAL_MAX_BYTES = 3 * 1024 * 1024;
+
+/**
+ * Foto principal do veículo (`fotoUrl`): data URL passa pela mesma validação
+ * das demais imagens do sistema (tipo real pelos bytes + antivírus) e é
+ * regravada com o mime real; endereço só http(s) ou caminho relativo (nada de
+ * `javascript:`); vazio/null remove a foto.
+ */
+async function normalizarFotoPrincipal(v: string | null | undefined): Promise<string | null | undefined> {
+  if (v === undefined) return undefined;
+  if (v === null || v.trim() === '') return null;
+  const valor = v.trim();
+  if (valor.startsWith('data:')) return (await validarImagemDataUrl(valor, FOTO_PRINCIPAL_MAX_BYTES)).dataUrl;
+  if (/^https?:\/\/\S+$/i.test(valor) || /^\/\S+$/.test(valor)) return valor;
+  throw new BadRequestException('Foto do veículo inválida: envie uma imagem (JPG, PNG ou WEBP) ou um endereço http(s).');
+}
 
 // Hardening V-08: nunca devolve a entidade crua — metadados de soft delete
 // ficam de fora. renavam/chassi/blockReason continuam visíveis: o Painel Master
@@ -172,6 +191,8 @@ export class VeiculosService {
 
     const { tenantId: _t, ...rest } = dto as CreateVeiculoDto & { motoristaId?: string };
     delete (rest as { motoristaId?: string }).motoristaId;
+    const fotoUrl = await normalizarFotoPrincipal(rest.fotoUrl);
+    if (fotoUrl) rest.fotoUrl = fotoUrl; else delete rest.fotoUrl;
     const veiculo = this.veiculosRepository.create({ ...rest, tenantId });
     const saved = await this.veiculosRepository.save(veiculo);
     this.audit('VEHICLE_CREATED', saved, requester, { marca: saved.marca, modelo: saved.modelo });
@@ -182,6 +203,7 @@ export class VeiculosService {
   // nunca entram. placa/renavam/chassi trocados re-validam unicidade.
   async update(id: string, dto: UpdateVeiculoDto, requester: RequestingUser): Promise<Veiculo> {
     const atual = await this.findOne(id, requester);
+    if (dto.fotoUrl !== undefined) dto = { ...dto, fotoUrl: (await normalizarFotoPrincipal(dto.fotoUrl)) as string };
 
     const patch: Record<string, unknown> = {};
     for (const [chave, valor] of Object.entries(dto)) {

@@ -284,3 +284,51 @@ describe('VeiculosService — isolamento multi-tenant (RN-QA-011)', () => {
     await expect(service.findOne('inexistente', tenantA)).rejects.toThrow(NotFoundException);
   });
 });
+
+// Foto principal (fotoUrl): antes o create recusava o campo (400 por
+// forbidNonWhitelisted) e o update gravava qualquer string sem checar.
+jest.mock('../common/utils/clamav-client.util', () => ({ scanBuffer: jest.fn().mockResolvedValue({ status: 'clean' }) }));
+
+describe('VeiculosService — foto principal validada', () => {
+  let service: VeiculosService;
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const base = { placa: 'ABC1D23', marca: 'Fiat', modelo: 'Argo', ano: 2022, cor: 'Prata', categoria: 'ECONOMICO' as any };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        VeiculosService,
+        { provide: getRepositoryToken(Veiculo), useValue: mockRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristasRepo },
+        { provide: getRepositoryToken(ServiceCategory), useValue: mockServiceCategoryRepo },
+        { provide: getRepositoryToken(Corrida), useValue: mockCorridasRepo },
+        { provide: getRepositoryToken(Tenant), useValue: mockTenantsRepo },
+        { provide: AuditLogsService, useValue: mockAudit },
+      ],
+    }).compile();
+    service = module.get<VeiculosService>(VeiculosService);
+    jest.clearAllMocks();
+    mockRepo.findOne.mockResolvedValue(null);
+    mockRepo.save.mockImplementation(async (v: any) => ({ id: 'v-novo', ...v }));
+    mockTenantsRepo.findOne.mockResolvedValue({ id: 'tenant-A', status: 'ATIVO' });
+  });
+
+  it('create aceita foto (data URL de imagem real) e grava com o mime conferido pelos bytes', async () => {
+    const declaradoErrado = PNG.replace('image/png', 'image/jpeg');
+    await service.create({ ...base, fotoUrl: declaradoErrado }, tenantA as any);
+    expect(mockRepo.save).toHaveBeenCalledWith(expect.objectContaining({ fotoUrl: expect.stringMatching(/^data:image\/png;base64,/) }));
+  });
+
+  it('create recusa arquivo que não é imagem e endereço javascript:', async () => {
+    const html = `data:image/png;base64,${Buffer.from('<html><script>x</script>').toString('base64')}`;
+    await expect(service.create({ ...base, fotoUrl: html }, tenantA as any)).rejects.toThrow(BadRequestException);
+    await expect(service.create({ ...base, fotoUrl: 'javascript:alert(1)' }, tenantA as any)).rejects.toThrow(BadRequestException);
+    expect(mockRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('update com fotoUrl null remove a foto (antes "remover" no formulário não tinha efeito)', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'v1', tenantId: 'tenant-A', placa: 'ABC1D23', fotoUrl: PNG });
+    await service.update('v1', { fotoUrl: null as any }, tenantA as any);
+    expect(mockRepo.update).toHaveBeenCalledWith('v1', expect.objectContaining({ fotoUrl: null }));
+  });
+});

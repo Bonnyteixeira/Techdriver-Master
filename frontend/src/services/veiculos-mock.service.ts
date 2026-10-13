@@ -197,6 +197,10 @@ export const categoriasPermitidasVeiculoService = {
     const all = await this.list();
     return all.find((c) => c.veiculoId === veiculoId) ?? { veiculoId, economico: true, executivo: false, suv: false, taxi: false, moto: false };
   },
+  /** Só o que foi de fato registrado — null se nunca houve registro. */
+  async buscar(veiculoId: string): Promise<CategoriasPermitidasVeiculo | null> {
+    return readList<CategoriasPermitidasVeiculo>(KEYS.categorias).find((c) => c.veiculoId === veiculoId) ?? null;
+  },
   async update(veiculoId: string, payload: Partial<Omit<CategoriasPermitidasVeiculo, "veiculoId">>): Promise<CategoriasPermitidasVeiculo> {
     await delay();
     const all = readList<CategoriasPermitidasVeiculo>(KEYS.categorias);
@@ -283,6 +287,10 @@ export const detalhesExtrasVeiculoService = {
     await delay();
     const all = readList<DetalhesExtrasVeiculo>(KEYS.extras);
     return all.find((e) => e.veiculoId === veiculoId) ?? { veiculoId, ...DEFAULT_EXTRAS };
+  },
+  /** Só o que foi de fato registrado — null se nunca houve registro (a página de detalhes não exibe padrões como se fossem dados). */
+  async buscar(veiculoId: string): Promise<DetalhesExtrasVeiculo | null> {
+    return readList<DetalhesExtrasVeiculo>(KEYS.extras).find((e) => e.veiculoId === veiculoId) ?? null;
   },
   async update(veiculoId: string, payload: Partial<Omit<DetalhesExtrasVeiculo, "veiculoId">>): Promise<DetalhesExtrasVeiculo> {
     await delay();

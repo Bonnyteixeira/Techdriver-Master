@@ -3,12 +3,8 @@ import { IsOptional, IsString, IsUUID } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { CreateVeiculoDto } from './create-veiculo.dto';
 
+// fotoUrl vem do CreateVeiculoDto (mesma validação de tamanho).
 export class UpdateVeiculoDto extends PartialType(CreateVeiculoDto) {
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  fotoUrl?: string;
-
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

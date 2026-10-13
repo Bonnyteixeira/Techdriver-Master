@@ -29,7 +29,9 @@
 // não classificada, então uma tabela nova com dado pessoal não passa
 // despercebida.
 
-export type ConjuntoTitular = 'U' | 'M' | 'P' | 'H' | 'TODOS';
+// V = veículos dos perfis de motorista do titular (veiculos.motorista_id ∈ M) —
+// para tabelas que pendem do veículo, não da pessoa (ex.: veiculo_fotos).
+export type ConjuntoTitular = 'U' | 'M' | 'P' | 'H' | 'V' | 'TODOS';
 export type AcaoPii = 'ANONIMIZAR' | 'EXCLUIR' | 'RETER';
 
 export interface RegraPii {
@@ -246,6 +248,12 @@ export const MAPA_DADOS_PESSOAIS: RegraPii[] = [
     set: { foto_url: 'NULL', crlv_url: 'NULL', vistoria_url: 'NULL', block_reason: 'NULL', deleted_at: 'COALESCE(deleted_at, now())' },
   },
   {
+    // Fotos adicionais do veículo (traseira, laterais, interna) — mesmo
+    // tratamento da foto principal acima: saem na exclusão.
+    tabela: 'veiculo_fotos', chaves: [{ coluna: 'veiculo_id', conjunto: 'V' }], categoria: 'Fotos do veículo',
+    exportar: ['tipo', 'nome', 'mime', 'tamanho', 'created_at'], acao: 'EXCLUIR',
+  },
+  {
     tabela: 'ratings', chaves: [{ coluna: 'from_user_id', conjunto: 'TODOS' }], categoria: 'Avaliações feitas',
     exportar: ['ride_id', 'target', 'score', 'comment', 'created_at'], acao: 'ANONIMIZAR', set: { comment: 'NULL' },
   },
@@ -364,6 +372,7 @@ export const MAPA_DADOS_PESSOAIS: RegraPii[] = [
 // obrigação de trilha). A varredura de cobertura exige que toda coluna de
 // referência a pessoa esteja numa `chave` do mapa OU aqui.
 export const REFERENCIAS_CLASSIFICADAS: Record<string, string> = {
+  'veiculo_fotos.enviado_por': 'Trilha de operação: usuário do painel que enviou a foto (gestão da frota) — a foto em si sai pela regra de veiculo_fotos',
   'accounting_firms.user_id': 'Escritório contábil (PJ) — login da firma, não titular pessoa física',
   'accounting_exports.accounting_user_id': 'Trilha de operação do escritório contábil (B2B)',
   'accounting_packages.accounting_user_id': 'Trilha de operação do escritório contábil (B2B)',
