@@ -108,6 +108,23 @@ export class BillingPlansService {
     return this.planRepo.findOne({ where: { id: motorista.billingPlanId } });
   }
 
+  /**
+   * Percentual da plataforma/franquia sobre cada corrida, pelo plano.
+   * COMMISSION: `value` é o percentual.
+   * HYBRID (diária reduzida + porcentagem reduzida — wizard de franquia):
+   * `value` é a parte FIXA (cobrada pelo fluxo de diárias) e `secondaryValue`
+   * é a PORCENTAGEM. Antes o cálculo lia `value` como percentual — um híbrido
+   * R$ 200 + 7,5% virava 100% de comissão e o motorista recebia zero. Plano
+   * híbrido legado sem `secondaryValue` (criado antes do wizard gravar os dois
+   * campos) mantém o comportamento anterior. Clamp 0..100 em ambos.
+   */
+  static percentualDoPlano(plan: DriverBillingPlan): number {
+    const bruto = plan.billingType === BillingType.HYBRID && plan.secondaryValue != null
+      ? Number(plan.secondaryValue)
+      : Number(plan.value);
+    return Math.min(Math.max(Number.isFinite(bruto) ? bruto : 0, 0), 100);
+  }
+
   private applyCommission(plan: DriverBillingPlan | null, valorTotal: number): CommissionResult {
     if (!plan) {
       // RN-MON-001 fallback padrão
@@ -123,17 +140,16 @@ export class BillingPlansService {
     switch (plan.billingType) {
       case BillingType.COMMISSION:
       case BillingType.HYBRID: {
-        // Clamp defensivo: plan.value é digitado como % no wizard, sem limite superior
-        // na validação do DTO (o mesmo campo serve de valor em R$ pra DAILY_FEE/
-        // MONTHLY_SUBSCRIPTION, então não dá pra travar em @Max(100) lá). Sem isso, um
-        // plano configurado por engano acima de 100% geraria valorMotorista negativo.
-        const rate = Math.min(Math.max(Number(plan.value), 0), 100) / 100;
-        const comissaoPlataforma = +(valorTotal * rate).toFixed(2);
+        // Clamp defensivo (percentualDoPlano): o DTO não trava @Max(100) porque o
+        // mesmo campo serve de valor em R$ pra DAILY_FEE/MONTHLY_SUBSCRIPTION —
+        // sem o clamp, um plano acima de 100% geraria valorMotorista negativo.
+        const percentual = BillingPlansService.percentualDoPlano(plan);
+        const comissaoPlataforma = +(valorTotal * (percentual / 100)).toFixed(2);
         return {
           comissaoPlataforma,
           valorMotorista: +(valorTotal - comissaoPlataforma).toFixed(2),
           billingType: plan.billingType,
-          rateApplied: Number(plan.value),
+          rateApplied: percentual,
         };
       }
       case BillingType.DAILY_FEE:
@@ -204,8 +220,8 @@ export class BillingPlansService {
     if (plan.billingType === BillingType.DAILY_FEE || plan.billingType === BillingType.MONTHLY_SUBSCRIPTION) {
       return { motoristaPct: 100, franquiaPct: 0 };
     }
-    // COMMISSION / HYBRID — mesmo clamp defensivo de applyCommission().
-    const franquiaPct = Math.min(Math.max(Number(plan.value) || 0, 0), 100);
+    // COMMISSION / HYBRID — mesmo percentual (e clamp) de applyCommission().
+    const franquiaPct = BillingPlansService.percentualDoPlano(plan);
     return { motoristaPct: +(100 - franquiaPct).toFixed(4), franquiaPct: +franquiaPct.toFixed(4) };
   }
 

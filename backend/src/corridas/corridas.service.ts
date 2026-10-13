@@ -2324,7 +2324,28 @@ export class CorridasService {
     valorFranquiaServicos = 0,
     splitsServicosPersonalizados: { servicoId: string; nome: string; valor: number; motoristaPct: number; franquiaPct: number; valorMotorista: number; valorFranquia: number }[] = [],
   ): Promise<void> {
-    if (valorMotorista > 0) {
+    // Corrida paga em DINHEIRO (regra de negócio confirmada com o produto): o
+    // motorista já recebeu o valor INTEIRO em mãos — creditar o repasse na
+    // carteira daria a ele o mesmo dinheiro duas vezes (e, com saque
+    // automático, um Pix de um valor que a plataforma nunca recebeu). Em vez
+    // disso, a carteira dele é DEBITADA do que é devido à franquia: a comissão
+    // da corrida (Porcentagem/Híbrido, já líquida do cupom) + a fatia da
+    // franquia nos serviços personalizados. Diária/Mensalidade sem serviços →
+    // devido = 0 → nada se mexe (o motorista retém 100%; a franquia já recebe
+    // pela diária/mensalidade). Conservação: passageiro pagou
+    // valorFinal = valorMotorista + comissao + fatiaServicos; o motorista fica
+    // com valorFinal em mãos − devido = valorMotorista. A franquia continua
+    // recebendo a retenção e a Matriz o royalty exatamente como em Pix/cartão
+    // (blocos abaixo) — só muda de onde o dinheiro sai.
+    const pagoEmDinheiro = corrida.pagamentoMetodo === PagamentoMetodo.DINHEIRO;
+    if (pagoEmDinheiro) {
+      const devidoPeloMotorista = +(Math.max(0, comissaoPlataforma) + Math.max(0, valorFranquiaServicos)).toFixed(2);
+      if (corrida.motoristaId && devidoPeloMotorista > 0) {
+        await this.walletsService.debitarComissaoCorridaDinheiro({
+          motoristaId: corrida.motoristaId, tenantId: corrida.tenantId, amount: devidoPeloMotorista, corridaId: corrida.id,
+        });
+      }
+    } else if (valorMotorista > 0) {
       await this.walletsService.creditSettlement({
         ownerId: corrida.motoristaId, ownerType: WalletOwnerType.DRIVER, tenantId: corrida.tenantId,
         amount: valorMotorista, referenceId: corrida.id, description: `Repasse da corrida ${corrida.id}`,

@@ -32,6 +32,8 @@ export interface RequestingUser {
 // para lançamentos de mesmo `type` mas natureza contábil distinta.
 export const ROYALTY_RIDE_SPLIT = 'ROYALTY_RIDE_SPLIT';
 export const ROYALTY_MONTHLY = 'ROYALTY_MONTHLY';
+// Comissão devida pelo motorista numa corrida paga em dinheiro (débito na carteira dele).
+export const COMISSAO_CORRIDA_DINHEIRO = 'COMISSAO_CORRIDA_DINHEIRO';
 
 // Filtros do extrato da Carteira (BR-WALLET-011) — mesmo padrão de
 // MinhasFiltros em corridas.service.ts.
@@ -352,6 +354,55 @@ export class WalletsService {
           );
         },
         () => txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.referenceId, type } }),
+      );
+    });
+  }
+
+  // Corrida paga em DINHEIRO (regra de negócio confirmada com o produto): o
+  // motorista recebeu o valor inteiro em mãos, então a carteira dele NÃO é
+  // creditada pelo repasse — e a comissão devida à franquia (Porcentagem/
+  // Híbrido, ou a fatia da franquia em serviços personalizados) é DEBITADA da
+  // carteira. Diferente de debitSettlement: o saldo PODE ficar negativo — é
+  // dívida real do motorista, abatida automaticamente pelos próximos repasses
+  // (o saldo é um número só) e que bloqueia saques enquanto negativo
+  // (WithdrawalsService exige saldo ≥ valor). Idempotente por corrida:
+  // (wallet, referenceId=corrida.id, type=DEBITO) é único no índice parcial —
+  // reprocessar a liquidação (outbox/retry) nunca debita duas vezes.
+  async debitarComissaoCorridaDinheiro(params: {
+    motoristaId: string;
+    tenantId: string;
+    amount: number;
+    corridaId: string;
+  }): Promise<WalletTransaction | null> {
+    const amount = +Number(params.amount).toFixed(2);
+    if (!(amount > 0)) return null;
+    const type = TransactionType.DEBITO;
+
+    return this.walletRepo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const txRepo = manager.getRepository(WalletTransaction);
+
+      const wallet = await this.findOrCreateWalletLocked(manager, walletRepo, params.motoristaId, WalletOwnerType.DRIVER, params.tenantId);
+      if (wallet.tenantId !== params.tenantId) {
+        throw new ForbiddenException('Carteira não pertence a esta operação');
+      }
+
+      const already = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.corridaId, type } });
+      if (already) return already;
+
+      return this.withSettlementSavepoint(
+        manager,
+        async () => {
+          await walletRepo.decrement({ id: wallet.id }, 'balance', amount);
+          const balanceAfter = +(Number(wallet.balance) - amount).toFixed(2);
+          return txRepo.save(txRepo.create({
+            walletId: wallet.id, tenantId: params.tenantId, type, amount, balanceAfter,
+            status: TransactionStatus.CONCLUIDO, referenceId: params.corridaId,
+            referenceType: COMISSAO_CORRIDA_DINHEIRO,
+            description: `Comissão da corrida ${params.corridaId} (paga em dinheiro)`,
+          }));
+        },
+        () => txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.corridaId, type } }),
       );
     });
   }
