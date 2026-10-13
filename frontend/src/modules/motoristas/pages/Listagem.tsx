@@ -42,7 +42,8 @@ const COR_STATUS: Partial<Record<MotoristaStatus, string>> = {
 };
 const corDoStatus = (s: MotoristaStatus) => COR_STATUS[s] ?? "#737373";
 
-const POR_PAGINA = { lista: 10, cards: 6 } as const;
+// No máximo 6 por página nos dois modos (decisão de produto).
+const POR_PAGINA = { lista: 6, cards: 6 } as const;
 
 // Datas de vencimento da CNH chegam como "AAAA-MM-DD"; compara no fuso local
 // (new Date("AAAA-MM-DD") é meia-noite UTC e vencia um dia antes no Brasil).

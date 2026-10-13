@@ -3,13 +3,14 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Activity, BadgeCheck, CalendarClock, Edit3, IdCard, MapPin, Phone, Route as RouteIcon, Star } from "lucide-react";
 import { BotaoVoltar, Campo, GrupoCampos, Indicador, PerfilCabecalho, dataBR, dataPassou, mensagemErroPerfil } from "../../../../components/PerfilPessoa";
 import { buscarMotorista, Motorista, buscarServicosPersonalizadosMotorista, ServicoPersonalizadoMotorista } from "../../../../services/motoristas.service";
-import { categoriasHabilitadasService, CategoriasHabilitadas, documentosEnviadosService, DocumentoEnviado } from "../../../../services/motoristas-mock.service";
+import { categoriasHabilitadasService, CategoriasHabilitadas } from "../../../../services/motoristas-mock.service";
+import { DocumentosMotoristaSection } from "../../components/DocumentosMotorista";
 import { listarVeiculos, Veiculo } from "../../../../services/veiculos.service";
 import { contractsService, Contract } from "../../../../services/contracts.service";
 import { billingPlansService, BillingPlan } from "../../../../services/billing-plans.service";
 import { serviceCategoriesService } from "../../../../services/service-categories.service";
 import { MotoristasTopNav, MotoristaStatusBadge, StarRating, SectionCard } from "../../components/shared";
-import { VeiculoSection, DocumentosSection, BancariosSection, ContratoSection, ModalidadeSection, ServicosSection } from "../../components/cadastroSections";
+import { VeiculoSection, BancariosSection, ContratoSection, ModalidadeSection, ServicosSection } from "../../components/cadastroSections";
 import { HistoricoCorridasSection, CarteiraSection, GanhosSection } from "../../components/operacionalSections";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
 
@@ -23,7 +24,6 @@ const VisualizarMotorista: React.FC = () => {
   const [categorias, setCategorias] = useState<CategoriasHabilitadas | null>(null);
   const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
   const [categoriaNome, setCategoriaNome] = useState<string | null>(null);
-  const [documentos, setDocumentos] = useState<DocumentoEnviado[]>([]);
   const [contrato, setContrato] = useState<Contract | null>(null);
   const [plano, setPlano] = useState<BillingPlan | null>(null);
   const [servicos, setServicos] = useState<ServicoPersonalizadoMotorista[]>([]);
@@ -45,16 +45,16 @@ const VisualizarMotorista: React.FC = () => {
   // Contrato, mesmo esses dados já existindo via API desde o autocadastro.
   const { loading: loadingExtras } = useCarregamento(() => {
     if (!id || !motorista) return;
+    // Documentos: seção própria (DocumentosMotoristaSection) — situação por tipo
+    // exigido, sem baixar o conteúdo de todos os arquivos de uma vez.
     return Promise.all([
       listarVeiculos({ motoristaId: id, limit: 1 }),
-      documentosEnviadosService.list(undefined, motorista.tenantId, id),
       motorista.contractId ? contractsService.get(motorista.contractId).catch(() => null) : Promise.resolve(null),
       billingPlansService.listAll(motorista.tenantId).catch(() => []),
       buscarServicosPersonalizadosMotorista(id).catch(() => []),
-    ]).then(async ([veiculosRes, docs, contratoRes, planos, servicosRes]) => {
+    ]).then(async ([veiculosRes, contratoRes, planos, servicosRes]) => {
       const v = veiculosRes.data[0] ?? null;
       setVeiculo(v);
-      setDocumentos(docs);
       setContrato(contratoRes);
       setPlano(planos.find((p) => p.id === motorista.billingPlanId) ?? null);
       setServicos(servicosRes);
@@ -176,7 +176,7 @@ const VisualizarMotorista: React.FC = () => {
       <HistoricoCorridasSection motoristaId={motorista.id} />
       <CarteiraSection motoristaId={motorista.id} />
       <GanhosSection motoristaId={motorista.id} />
-      <DocumentosSection documentos={documentos} loading={loadingExtras} />
+      <DocumentosMotoristaSection motorista={motorista} />
       <ServicosSection servicos={servicos} loading={loadingExtras} />
       <BancariosSection motorista={motorista} />
       <ModalidadeSection plano={plano} loading={loadingExtras} />

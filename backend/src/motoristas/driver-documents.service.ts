@@ -30,6 +30,61 @@ export interface MeuDocumentoView {
   motivoReprovacao: string | null;
 }
 
+// Painel (detalhes do motorista) — um item por tipo de documento do tenant do
+// motorista, com o envio mais recente e os anteriores. Sem o conteúdo do
+// arquivo (até 10MB cada): ele é buscado só ao abrir (GET :id/arquivo).
+export interface EnvioDocumentoResumo {
+  documentoId: string;
+  status: DriverDocumentStatus;
+  arquivoNome: string | null;
+  /** false = o registro existe mas o arquivo não foi guardado (envio antigo/incompleto). */
+  temArquivo: boolean;
+  enviadoEm: Date;
+  decididoEm: Date | null;
+  validade: Date | null;
+  motivoReprovacao: string | null;
+}
+
+export interface SituacaoDocumentoMotorista {
+  tipoDocumentoId: string;
+  nome: string;
+  descricao: string | null;
+  obrigatorio: boolean;
+  exigirFrenteVerso: boolean;
+  controlarVencimento: boolean;
+  /** false = tipo desativado pela operação depois do envio (mostrado em "outros documentos"). */
+  ativo: boolean;
+  atual: EnvioDocumentoResumo | null;
+  anteriores: EnvioDocumentoResumo[];
+}
+
+export interface ArquivoDocumento {
+  buffer: Buffer;
+  mime: string;
+  nome: string;
+}
+
+const MIME_POR_ASSINATURA: { mime: string; teste: (b: Buffer) => boolean }[] = [
+  { mime: 'application/pdf', teste: (b) => b.subarray(0, 4).toString('ascii') === '%PDF' },
+  { mime: 'image/jpeg', teste: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { mime: 'image/png', teste: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
+  { mime: 'image/webp', teste: (b) => b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP' },
+];
+
+/**
+ * Decodifica o arquivo guardado (data URL ou base64 puro). O tipo servido vem
+ * dos BYTES, nunca do prefixo declarado — um arquivo que não seja PDF/imagem
+ * vai como octet-stream (só download), nunca renderizado pelo navegador.
+ */
+export function decodificarArquivoDocumento(conteudo: string, nome: string | null): ArquivoDocumento {
+  const base64 = conteudo.startsWith('data:') ? (/^data:[^,]*,(.*)$/s.exec(conteudo)?.[1] ?? '') : conteudo;
+  const buffer = Buffer.from(base64, 'base64');
+  const mime = MIME_POR_ASSINATURA.find((a) => a.teste(buffer))?.mime ?? 'application/octet-stream';
+  const ext = mime === 'application/pdf' ? 'pdf' : mime.startsWith('image/') ? mime.split('/')[1].replace('jpeg', 'jpg') : 'bin';
+  const base = (nome ?? '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 150);
+  return { buffer, mime, nome: base || `documento.${ext}` };
+}
+
 export interface DriverDocumentView extends DriverDocument {
   motoristaNome: string;
   tipoDocumentoNome: string;
@@ -77,6 +132,66 @@ export class DriverDocumentsService {
     const doc = await this.repo.findOne({ where: { id } });
     if (!doc) throw new NotFoundException('Documento não encontrado');
     return doc;
+  }
+
+  /**
+   * Situação documental de UM motorista para o painel: todos os tipos ativos do
+   * tenant dele (mesmo os nunca enviados — `atual: null`), na ordem do
+   * catálogo, mais os documentos de tipos já desativados. Isolamento de tenant
+   * pelo findOne(id, requester) — franquia só vê os próprios motoristas.
+   */
+  async situacaoDoMotorista(motoristaId: string, requester: RequestingUser): Promise<SituacaoDocumentoMotorista[]> {
+    const motorista = await this.motoristasService.findOne(motoristaId, requester);
+    const tipos = await this.documentTypesService.list(motorista.tenantId);
+    const docs = await this.repo.createQueryBuilder('d')
+      .select(['d.id', 'd.tipoDocumentoId', 'd.status', 'd.arquivoNome', 'd.motivoReprovacao', 'd.validade', 'd.createdAt', 'd.updatedAt'])
+      .addSelect('d.arquivo_base64 IS NOT NULL AND length(d.arquivo_base64) > 0', 'tem_arquivo')
+      .where('d.motorista_id = :motoristaId', { motoristaId })
+      .orderBy('d.created_at', 'DESC')
+      .getRawAndEntities();
+
+    const temArquivo = new Map(docs.raw.map((r: Record<string, unknown>) => [r.d_id as string, r.tem_arquivo === true || r.tem_arquivo === 't']));
+    const porTipo = new Map<string, EnvioDocumentoResumo[]>();
+    for (const d of docs.entities) {
+      const lista = porTipo.get(d.tipoDocumentoId) ?? [];
+      lista.push({
+        documentoId: d.id,
+        status: d.status,
+        arquivoNome: d.arquivoNome,
+        temArquivo: temArquivo.get(d.id) ?? false,
+        enviadoEm: d.createdAt,
+        decididoEm: d.status !== DriverDocumentStatus.PENDENTE ? d.updatedAt : null,
+        validade: d.validade,
+        motivoReprovacao: d.motivoReprovacao,
+      });
+      porTipo.set(d.tipoDocumentoId, lista);
+    }
+
+    const item = (t: { id: string; nome: string; descricao?: string | null; obrigatorio: boolean; exigirFrenteVerso: boolean; controlarVencimento: boolean; ativo: boolean }): SituacaoDocumentoMotorista => {
+      const envios = porTipo.get(t.id) ?? [];
+      return {
+        tipoDocumentoId: t.id, nome: t.nome, descricao: t.descricao ?? null,
+        obrigatorio: t.obrigatorio, exigirFrenteVerso: t.exigirFrenteVerso, controlarVencimento: t.controlarVencimento, ativo: t.ativo,
+        atual: envios[0] ?? null, anteriores: envios.slice(1),
+      };
+    };
+    // Ativos sempre aparecem; desativados só se o motorista enviou algo para eles.
+    return [
+      ...tipos.filter((t) => t.ativo).map(item),
+      ...tipos.filter((t) => !t.ativo && porTipo.has(t.id)).map(item),
+    ];
+  }
+
+  /** Conteúdo de um documento para visualização no painel — só depois de conferir o acesso ao motorista dono. */
+  async arquivoParaPainel(documentoId: string, requester: RequestingUser): Promise<ArquivoDocumento> {
+    const doc = await this.findOne(documentoId);
+    const motorista = await this.motoristasService.findOne(doc.motoristaId, requester); // 403 cross-tenant
+    if (!doc.arquivoBase64) throw new NotFoundException('Este documento não tem arquivo armazenado.');
+    void this.auditLogsService.log({
+      tenantId: doc.tenantId, userId: requester.sub, action: 'VISUALIZACAO_DOCUMENTO', resource: 'motorista', resourceId: doc.motoristaId,
+      metadata: { descricao: `Documento visualizado (${motorista.name})`, documentoId },
+    });
+    return decodificarArquivoDocumento(doc.arquivoBase64, doc.arquivoNome);
   }
 
   // Envio em nome do motorista (upload feito pelo painel administrativo — o
