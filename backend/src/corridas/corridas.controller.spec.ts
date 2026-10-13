@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CorridasController } from './corridas.controller';
 import { CorridasService } from './corridas.service';
@@ -75,8 +76,32 @@ describe('CorridasController', () => {
       const tenantIdQuery = '11111111-1111-4111-8111-111111111111';
       const result = await controller.findAll(master, tenantIdQuery, 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2 as any, 10 as any);
 
-      expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, tenantIdQuery, 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10);
+      expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, tenantIdQuery, 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10, undefined);
       expect(result).toEqual({ success: true, data: [{ id: 'c1' }], total: 1 });
+    });
+
+    it('ganhos com período personalizado: exige as duas datas, valida e repassa o intervalo', async () => {
+      mockCorridasService.getResumoGanhosMotorista.mockResolvedValue({ total: 0 });
+      const id = '22222222-2222-4222-8222-222222222222';
+      await expect(controller.getGanhosMotorista(id, master, 'custom')).rejects.toThrow(BadRequestException);
+      await expect(controller.getGanhosMotorista(id, master, 'custom', '2026-10-05T00:00:00Z', '2026-10-01T00:00:00Z')).rejects.toThrow(BadRequestException);
+      await expect(controller.getGanhosMotorista(id, master, 'ano' as any)).rejects.toThrow(BadRequestException);
+      await controller.getGanhosMotorista(id, master, 'custom', '2026-10-01T03:00:00Z', '2026-10-08T02:59:59Z');
+      expect(mockCorridasService.getResumoGanhosMotorista).toHaveBeenLastCalledWith(id, master, 'custom', { desde: new Date('2026-10-01T03:00:00Z'), ate: new Date('2026-10-08T02:59:59Z') });
+      await controller.getGanhosMotorista(id, master, 'week');
+      expect(mockCorridasService.getResumoGanhosMotorista).toHaveBeenLastCalledWith(id, master, 'week', undefined);
+    });
+
+    it('período (Hoje/Semana/Mês/Personalizado) chega ao service como datas; inválido ou invertido → 400', async () => {
+      mockCorridasService.findAll.mockResolvedValue({ data: [], meta: {} });
+      await controller.findAll(master, undefined, undefined, 'm1', undefined, 1 as any, 20 as any, '2026-10-01T03:00:00.000Z', '2026-10-02T02:59:59.999Z');
+      expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, undefined, undefined, 'm1', undefined, 1, 20, {
+        desde: new Date('2026-10-01T03:00:00.000Z'), ate: new Date('2026-10-02T02:59:59.999Z'),
+      });
+
+      await expect(controller.findAll(master, undefined, undefined, 'm1', undefined, 1 as any, 20 as any, 'ontem')).rejects.toThrow(BadRequestException);
+      await expect(controller.findAll(master, undefined, undefined, 'm1', undefined, 1 as any, 20 as any, '2026-10-05', '2026-10-01')).rejects.toThrow(BadRequestException);
+      await expect(controller.findAll(master, undefined, undefined, 'm1', undefined, 1 as any, 20 as any, '2020-01-01', '2026-01-01')).rejects.toThrow(BadRequestException);
     });
 
     it('DRIVER é sempre redirecionado pra findMinhas, ignorando o motoristaId da query', async () => {
@@ -178,7 +203,7 @@ describe('CorridasController', () => {
 
       const result = await controller.getGanhosMotorista('motorista-1', requester, 'month');
 
-      expect(mockCorridasService.getResumoGanhosMotorista).toHaveBeenCalledWith('motorista-1', requester, 'month');
+      expect(mockCorridasService.getResumoGanhosMotorista).toHaveBeenCalledWith('motorista-1', requester, 'month', undefined);
       expect(result).toEqual({ success: true, data: { period: 'month', total: 500 } });
     });
   });

@@ -61,6 +61,33 @@ export interface Corrida {
 
   createdAt: string;
   updatedAt: string;
+
+  // Campos do registro completo (GET /corridas/:id) — usados na página de detalhes.
+  categoriaId?: string | null;
+  paradas?: { endereco: string; lat: number; lng: number; chegadaAt?: string | null }[] | null;
+  observacaoPassageiro?: string | null;
+  cupomCodigo?: string | null;
+  descontoCupom?: number | null;
+  tarifaDinamicaValorFixo?: number | null;
+  taxaEspera?: number | null;
+  pedagios?: number | null;
+  multaCancelamentoValor?: number | null;
+  multaCancelamentoMotivo?: string | null;
+  metodoDespacho?: string | null;
+  dispatchWave?: number | null;
+  raioAtualKm?: number | null;
+  arrivedAt?: string | null;
+  waitingStartedAt?: string | null;
+  aprovacaoOperacionalStatus?: "NAO_REQUERIDA" | "PENDENTE" | "APROVADA" | "REJEITADA";
+  aprovacaoOperacionalMotivo?: string | null;
+}
+
+/** Resumo do período no histórico de um motorista (GET /corridas?motoristaId=…). */
+export interface ResumoPeriodoCorridas {
+  finalizadas: number;
+  canceladas: number;
+  ganhos: number;
+  km: number;
 }
 
 export interface PaginatedResponse<T> {
@@ -75,9 +102,26 @@ export async function listarCorridas(params?: {
   status?: CorridaStatus;
   page?: number;
   limit?: number;
-}): Promise<PaginatedResponse<Corrida>> {
+  /** Instantes ISO — período pela data da solicitação. */
+  dataInicial?: string;
+  dataFinal?: string;
+}): Promise<PaginatedResponse<Corrida> & { resumo?: ResumoPeriodoCorridas }> {
   const { data } = await api.get("/corridas", { params });
-  return data as PaginatedResponse<Corrida>;
+  return data as PaginatedResponse<Corrida> & { resumo?: ResumoPeriodoCorridas };
+}
+
+/** Ponto da trilha de GPS da corrida (tracking_locations). */
+export interface PontoTrilha {
+  latitude: number;
+  longitude: number;
+  speed?: number | null;
+  recordedAt: string;
+}
+
+/** Trajeto real percorrido (GET /tracking/:rideId/history) — vazio se a corrida não tiver trilha. */
+export async function trilhaDaCorrida(id: string, limite = 2000): Promise<PontoTrilha[]> {
+  const { data } = await api.get(`/tracking/${id}/history`, { params: { limit: limite } });
+  return ((data.data ?? []) as PontoTrilha[]).map((p) => ({ ...p, latitude: Number(p.latitude), longitude: Number(p.longitude) }));
 }
 
 export async function buscarCorrida(id: string): Promise<Corrida> {
@@ -201,7 +245,9 @@ export async function listarEventosCorrida(id: string): Promise<RideEvent[]> {
 }
 
 export interface ResumoGanhosMotorista {
-  period: "today" | "week" | "month";
+  period: "today" | "week" | "month" | "custom";
+  /** Período efetivamente calculado (custom: o informado). */
+  intervalo?: { desde: string; ate: string | null };
   total: number;
   corridas: number;
   ticketMedio: number;
@@ -213,8 +259,13 @@ export interface ResumoGanhosMotorista {
   series: { label: string; value: number }[];
 }
 
-export async function buscarGanhosMotorista(motoristaId: string, period: "today" | "week" | "month" = "week"): Promise<ResumoGanhosMotorista> {
-  const { data } = await api.get(`/corridas/motorista/${motoristaId}/ganhos`, { params: { period } });
+/** `period: "custom"` exige `intervalo` (instantes ISO calculados no fuso de quem consulta). */
+export async function buscarGanhosMotorista(
+  motoristaId: string,
+  period: ResumoGanhosMotorista["period"] = "week",
+  intervalo?: { dataInicial: string; dataFinal: string },
+): Promise<ResumoGanhosMotorista> {
+  const { data } = await api.get(`/corridas/motorista/${motoristaId}/ganhos`, { params: { period, ...(period === "custom" ? intervalo : {}) } });
   return data.data as ResumoGanhosMotorista;
 }
 

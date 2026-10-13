@@ -70,6 +70,9 @@ const DIAS_SEMANA_ISO = ['', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Q
 // reescrita. `periodo` só é usado quando `dataInicial`/`dataFinal` não vêm
 // (ver CorridasService.resolveDateRange) — "Personalizado" no app sempre
 // manda data explícita.
+/** Período do resumo de ganhos — 'custom' usa o intervalo informado (painel: data personalizada). */
+export type PeriodoGanhos = 'today' | 'week' | 'month' | 'custom';
+
 export interface MinhasFiltros {
   status?: CorridaStatus;
   categoriaId?: string;
@@ -311,6 +314,8 @@ export class CorridasService {
     status?: CorridaStatus,
     page: number | string = 1,
     limit: number | string = DEFAULT_PAGE_LIMIT,
+    // Período pela data da solicitação (created_at) — já validado no controller.
+    periodo?: { desde?: Date; ate?: Date },
   ) {
     page = safePage(page);
     limit = safePageLimit(limit);
@@ -351,6 +356,12 @@ export class CorridasService {
     if (passageiroId) query.andWhere('c.passageiro_id = :passageiroId', { passageiroId });
     if (motoristaId) query.andWhere('c.motorista_id = :motoristaId', { motoristaId });
     if (status) query.andWhere('c.status = :status', { status });
+    if (periodo?.desde) query.andWhere('c.created_at >= :desde', { desde: periodo.desde });
+    if (periodo?.ate) query.andWhere('c.created_at <= :ate', { ate: periodo.ate });
+
+    // Resumo do período (histórico de um motorista no painel): agregado no banco
+    // sobre o MESMO filtro, não só a página exibida.
+    const resumoQuery = motoristaId ? query.clone() : null;
 
     const total = await query.getCount();
     const data = await query
@@ -359,7 +370,20 @@ export class CorridasService {
       .orderBy('c.created_at', 'DESC')
       .getMany();
 
-    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+    if (!resumoQuery) return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+    const r = await resumoQuery
+      .select(`COUNT(*) FILTER (WHERE c.status = '${CorridaStatus.FINALIZADA}')`, 'finalizadas')
+      .addSelect(`COUNT(*) FILTER (WHERE c.status = '${CorridaStatus.CANCELADA}')`, 'canceladas')
+      .addSelect(`COALESCE(SUM(c.valor_motorista) FILTER (WHERE c.status = '${CorridaStatus.FINALIZADA}'), 0)`, 'ganhos')
+      .addSelect(`COALESCE(SUM(c.distancia_km) FILTER (WHERE c.status = '${CorridaStatus.FINALIZADA}'), 0)`, 'km')
+      .getRawOne<{ finalizadas: string; canceladas: string; ganhos: string; km: string }>();
+    const resumo = {
+      finalizadas: Number(r?.finalizadas ?? 0),
+      canceladas: Number(r?.canceladas ?? 0),
+      ganhos: Number(Number(r?.ganhos ?? 0).toFixed(2)),
+      km: Number(Number(r?.km ?? 0).toFixed(1)),
+    };
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) }, resumo };
   }
 
   async findOne(id: string, requester?: RequestingUser): Promise<Corrida> {
@@ -745,11 +769,14 @@ export class CorridasService {
     return { ganho: Number(row?.ganho ?? 0) };
   }
 
-  private async resumoGanhosPeriodo(motoristaId: string, desde: Date): Promise<{ corridas: number; ganho: number; km: number }> {
-    const row = await this.corridasRepository.createQueryBuilder('c')
+  // `ate` (opcional): fim do período personalizado; sem ele, o período vai até agora.
+  private async resumoGanhosPeriodo(motoristaId: string, desde: Date, ate?: Date): Promise<{ corridas: number; ganho: number; km: number }> {
+    const q = this.corridasRepository.createQueryBuilder('c')
       .where('c.motorista_id = :motoristaId', { motoristaId })
       .andWhere('c.status = :status', { status: CorridaStatus.FINALIZADA })
-      .andWhere('c.finalizado_at >= :desde', { desde })
+      .andWhere('c.finalizado_at >= :desde', { desde });
+    if (ate) q.andWhere('c.finalizado_at <= :ate', { ate });
+    const row = await q
       .select('COUNT(*)', 'corridas')
       .addSelect('COALESCE(SUM(c.valor_motorista), 0)', 'ganho')
       .addSelect('COALESCE(SUM(c.distancia_km), 0)', 'km')
@@ -757,11 +784,13 @@ export class CorridasService {
     return { corridas: Number(row?.corridas ?? 0), ganho: Number(row?.ganho ?? 0), km: Number(row?.km ?? 0) };
   }
 
-  private async ganhoPorCategoria(motoristaId: string, desde: Date) {
-    const rows: { categoriaId: string; total: string; corridas: string }[] = await this.corridasRepository.createQueryBuilder('c')
+  private async ganhoPorCategoria(motoristaId: string, desde: Date, ate?: Date) {
+    const q = this.corridasRepository.createQueryBuilder('c')
       .where('c.motorista_id = :motoristaId', { motoristaId })
       .andWhere('c.status = :status', { status: CorridaStatus.FINALIZADA })
-      .andWhere('c.finalizado_at >= :desde', { desde })
+      .andWhere('c.finalizado_at >= :desde', { desde });
+    if (ate) q.andWhere('c.finalizado_at <= :ate', { ate });
+    const rows: { categoriaId: string; total: string; corridas: string }[] = await q
       .andWhere('c.categoria_id IS NOT NULL')
       .select('c.categoria_id', 'categoriaId')
       .addSelect('COALESCE(SUM(c.valor_motorista), 0)', 'total')
@@ -786,14 +815,15 @@ export class CorridasService {
   // `valorTotal` agregado) — quando uma corrida combina mais de um serviço, o
   // valor aparece integralmente em cada um (overlap real, não erro); é "ganho
   // de corridas que incluíram X", não uma divisão exata por serviço.
-  private async ganhoPorServico(motoristaId: string, desde: Date) {
+  private async ganhoPorServico(motoristaId: string, desde: Date, ate?: Date) {
     const rows: { servico_id: string; total: string; corridas: string }[] = await this.corridasRepository.manager.query(
       `SELECT elem AS servico_id, COALESCE(SUM(c.valor_motorista),0) AS total, COUNT(*) AS corridas
        FROM corridas c, LATERAL jsonb_array_elements_text(c.service_option_ids) AS elem
        WHERE c.motorista_id = $1 AND c.status = 'FINALIZADA' AND c.finalizado_at >= $2
+         AND ($3::timestamptz IS NULL OR c.finalizado_at <= $3)
          AND c.service_option_ids IS NOT NULL AND jsonb_array_length(c.service_option_ids) > 0
        GROUP BY elem`,
-      [motoristaId, desde],
+      [motoristaId, desde, ate ?? null],
     );
     if (rows.length === 0) return [];
 
@@ -807,7 +837,31 @@ export class CorridasService {
       .sort((a, b) => b.total - a.total);
   }
 
-  private async serieGanhos(motoristaId: string, period: 'today' | 'week' | 'month', desde: Date) {
+  private async serieGanhos(motoristaId: string, period: PeriodoGanhos, desde: Date, ate?: Date) {
+    if (period === 'custom') {
+      // Personalizado: um ponto por dia (até 62 dias) ou por mês, no fuso do servidor (mesmo das demais séries).
+      const fim = ate ?? new Date();
+      const porDia = fim.getTime() - desde.getTime() <= 62 * 86_400_000;
+      const rows: { bucket: Date; total: string }[] = await this.corridasRepository.manager.query(
+        `SELECT date_trunc($4, finalizado_at) AS bucket, COALESCE(SUM(valor_motorista),0) AS total
+         FROM corridas WHERE motorista_id = $1 AND status = 'FINALIZADA' AND finalizado_at >= $2 AND finalizado_at <= $3
+         GROUP BY bucket ORDER BY bucket`,
+        [motoristaId, desde, fim, porDia ? 'day' : 'month'],
+      );
+      const chave = (d: Date) => (porDia ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : `${d.getFullYear()}-${d.getMonth()}`);
+      const map = new Map(rows.map((r) => [chave(new Date(r.bucket)), Number(r.total)]));
+      const dois = (n: number) => String(n).padStart(2, '0');
+      const pontos: { label: string; value: number }[] = [];
+      const cursor = porDia ? new Date(desde.getFullYear(), desde.getMonth(), desde.getDate()) : new Date(desde.getFullYear(), desde.getMonth(), 1);
+      while (cursor <= fim && pontos.length < 400) {
+        pontos.push({
+          label: porDia ? `${dois(cursor.getDate())}/${dois(cursor.getMonth() + 1)}` : `${dois(cursor.getMonth() + 1)}/${cursor.getFullYear()}`,
+          value: map.get(chave(cursor)) ?? 0,
+        });
+        if (porDia) cursor.setDate(cursor.getDate() + 1); else cursor.setMonth(cursor.getMonth() + 1);
+      }
+      return pontos;
+    }
     if (period === 'today') {
       const rows: { bucket: string; total: string }[] = await this.corridasRepository.manager.query(
         `SELECT EXTRACT(HOUR FROM finalizado_at)::int AS bucket, COALESCE(SUM(valor_motorista),0) AS total
@@ -842,18 +896,17 @@ export class CorridasService {
   // Taxa de Cancelamento real: corridas designadas ao motorista (aceito_at no
   // período) vs. quantas delas ele mesmo cancelou. Taxa de Aceitação NÃO
   // entra aqui — ver comentário no topo desta seção.
-  private async taxaCancelamento(motoristaId: string, desde: Date): Promise<number> {
-    const [aceitas, canceladas] = await Promise.all([
-      this.corridasRepository.createQueryBuilder('c')
-        .where('c.motorista_id = :motoristaId', { motoristaId })
-        .andWhere('c.aceito_at >= :desde', { desde })
-        .getCount(),
-      this.corridasRepository.createQueryBuilder('c')
-        .where('c.motorista_id = :motoristaId', { motoristaId })
-        .andWhere('c.status = :status', { status: CorridaStatus.CANCELADA })
-        .andWhere('c.cancelado_at >= :desde', { desde })
-        .getCount(),
-    ]);
+  private async taxaCancelamento(motoristaId: string, desde: Date, ate?: Date): Promise<number> {
+    const aceitasQ = this.corridasRepository.createQueryBuilder('c')
+      .where('c.motorista_id = :motoristaId', { motoristaId })
+      .andWhere('c.aceito_at >= :desde', { desde });
+    if (ate) aceitasQ.andWhere('c.aceito_at <= :ate', { ate });
+    const canceladasQ = this.corridasRepository.createQueryBuilder('c')
+      .where('c.motorista_id = :motoristaId', { motoristaId })
+      .andWhere('c.status = :status', { status: CorridaStatus.CANCELADA })
+      .andWhere('c.cancelado_at >= :desde', { desde });
+    if (ate) canceladasQ.andWhere('c.cancelado_at <= :ate', { ate });
+    const [aceitas, canceladas] = await Promise.all([aceitasQ.getCount(), canceladasQ.getCount()]);
     return aceitas > 0 ? +((canceladas / aceitas) * 100).toFixed(1) : 0;
   }
 
@@ -868,21 +921,25 @@ export class CorridasService {
     return { atual: atual.ganho, anterior: anterior.ganho };
   }
 
-  async getResumoGanhos(motoristaId: string, period: 'today' | 'week' | 'month' = 'week') {
+  // period 'custom' exige `intervalo` (validado no controller); os demais usam os períodos fixos.
+  async getResumoGanhos(motoristaId: string, period: PeriodoGanhos = 'week', intervalo?: { desde?: Date; ate?: Date }) {
     const { hoje, semana, mes } = this.periodRanges();
-    const desde = period === 'today' ? hoje : period === 'month' ? mes : semana;
+    if (period === 'custom' && !intervalo?.desde) throw new BadRequestException('Período personalizado exige data inicial e final.');
+    const desde = period === 'custom' ? intervalo!.desde! : period === 'today' ? hoje : period === 'month' ? mes : semana;
+    const ate = period === 'custom' ? intervalo?.ate : undefined;
 
     const [resumo, porCategoria, porServico, series, taxaCancelamento, comparativoSemana] = await Promise.all([
-      this.resumoGanhosPeriodo(motoristaId, desde),
-      this.ganhoPorCategoria(motoristaId, desde),
-      this.ganhoPorServico(motoristaId, desde),
-      this.serieGanhos(motoristaId, period, desde),
-      this.taxaCancelamento(motoristaId, desde),
+      this.resumoGanhosPeriodo(motoristaId, desde, ate),
+      this.ganhoPorCategoria(motoristaId, desde, ate),
+      this.ganhoPorServico(motoristaId, desde, ate),
+      this.serieGanhos(motoristaId, period, desde, ate),
+      this.taxaCancelamento(motoristaId, desde, ate),
       this.comparativoSemana(motoristaId),
     ]);
 
     return {
       period,
+      intervalo: { desde, ate: ate ?? null },
       total: resumo.ganho,
       corridas: resumo.corridas,
       ticketMedio: resumo.corridas > 0 ? +(resumo.ganho / resumo.corridas).toFixed(2) : 0,
@@ -901,11 +958,11 @@ export class CorridasService {
     return this.getResumoGanhos(motorista.id, period);
   }
 
-  async getResumoGanhosMotorista(motoristaId: string, requester: RequestingUser, period?: 'today' | 'week' | 'month') {
+  async getResumoGanhosMotorista(motoristaId: string, requester: RequestingUser, period?: PeriodoGanhos, intervalo?: { desde?: Date; ate?: Date }) {
     const motorista = await this.motoristasRepository.findOne({ where: { id: motoristaId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
     assertTenantAccess(motorista.tenantId, requester);
-    return this.getResumoGanhos(motoristaId, period);
+    return this.getResumoGanhos(motoristaId, period, intervalo);
   }
 
   // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Até aqui
