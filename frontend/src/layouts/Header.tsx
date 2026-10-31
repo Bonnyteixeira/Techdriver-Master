@@ -77,14 +77,16 @@ function carregarFoto(versao: string): Promise<string> {
 }
 
 const Avatar: React.FC<AvatarProps> = ({ nome, versao, tamanho, className = '' }) => {
-  const [src, setSrc] = useState<string | null>(null);
+  // A URL carregada guarda a versão de origem: se a versão muda, a foto antiga
+  // deixa de valer na hora, sem precisar zerar estado dentro do efeito.
+  const [foto, setFoto] = useState<{ versao: string; url: string } | null>(null);
   useEffect(() => {
-    setSrc(null);
     if (!versao) return;
     let vivo = true;
-    carregarFoto(versao).then((url) => { if (vivo) setSrc(url); }).catch(() => undefined);
+    carregarFoto(versao).then((url) => { if (vivo) setFoto({ versao, url }); }).catch(() => undefined);
     return () => { vivo = false; };
   }, [versao]);
+  const src = foto && foto.versao === versao ? foto.url : null;
   const mostrarFoto = !!src;
   return (
     <div
@@ -95,7 +97,7 @@ const Avatar: React.FC<AvatarProps> = ({ nome, versao, tamanho, className = '' }
       }}
     >
       {mostrarFoto
-        ? <img src={src!} alt={nome ?? 'Foto de perfil'} className="h-full w-full object-cover" onError={() => setSrc(null)} />
+        ? <img src={src!} alt={nome ?? 'Foto de perfil'} className="h-full w-full object-cover" onError={() => setFoto(null)} />
         : iniciais(nome)}
     </div>
   );
@@ -125,7 +127,7 @@ const Header: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!menuAberto) { setErroFoto(null); return; }
+    if (!menuAberto) return;
     const aoClicarFora = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuAberto(false);
     };
@@ -220,7 +222,7 @@ const Header: React.FC = () => {
         <div ref={menuRef} className="relative">
           {/* Card do usuário logado */}
           <button
-            onClick={() => setMenuAberto((v) => !v)}
+            onClick={() => { setErroFoto(null); setMenuAberto((v) => !v); }}
             aria-haspopup="menu"
             aria-expanded={menuAberto}
             className={`
