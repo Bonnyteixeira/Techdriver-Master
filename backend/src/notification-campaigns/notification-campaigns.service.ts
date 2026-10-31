@@ -318,17 +318,22 @@ export class NotificationCampaignsService implements OnModuleInit {
     // configurado, ou com o app fechado quando chega, o motorista nunca via a
     // campanha em lugar nenhum). Usa o tenantId REAL do motorista destinatário
     // (não campanha.tenantId, que é null pra campanha global da Matriz) —
-    // Notification.tenant_id é NOT NULL e é ele quem o app do motorista usa
-    // pra escopar a consulta. Passageiro ainda não tem conta de usuário
-    // vinculada (sem app/login próprio) — só recebe o push, mesmo limite já
-    // documentado em avaliarComoMotorista()/corridas.service.ts.
+    // Notification.tenant_id é NOT NULL e é ele quem o app usa pra escopar a
+    // consulta. Vale pros dois perfis: o passageiro também tem conta de usuário
+    // (Passageiro.userId, criado no cadastro do app) e a mesma tela de
+    // Notificações — antes só o motorista ganhava o registro, e o passageiro
+    // recebia o push mas nunca via a mensagem dentro do app.
+    const destinatariosApp = [
+      ...motoristas.map((r) => ({ perfil: 'motorista', r })),
+      ...passageiros.map((r) => ({ perfil: 'passageiro', r })),
+    ];
     await Promise.all(
-      motoristas
-        .filter((m) => m.userId)
-        .map((m) =>
+      destinatariosApp
+        .filter(({ r }) => r.userId)
+        .map(({ perfil, r }) =>
           this.notificationsService
-            .create(m.userId as string, m.tenantId, campanha.titulo, campanha.mensagem, undefined, campanha.id, 'notification_campaign', senderName)
-            .catch((err) => this.logger.warn(`Registro in-app da campanha ${campanha.id} falhou pro motorista ${m.id}: ${(err as Error).message}`)),
+            .create(r.userId as string, r.tenantId, campanha.titulo, campanha.mensagem, undefined, campanha.id, 'notification_campaign', senderName)
+            .catch((err) => this.logger.warn(`Registro in-app da campanha ${campanha.id} falhou pro ${perfil} ${r.id}: ${(err as Error).message}`)),
         ),
     );
 

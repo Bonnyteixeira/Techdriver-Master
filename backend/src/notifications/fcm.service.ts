@@ -30,9 +30,10 @@ export class FcmService {
   }
 
   private async loadCredentials(tenantId: string | null | undefined): Promise<{ projectId: string; clientEmail: string; privateKey: string } | null> {
-    // findOwn() lê só o escopo exato (nunca mistura com o global) — uma franquia sem
-    // chave própria salva fica em dry-run, nunca herda silenciosamente o projeto
-    // Firebase da Matriz nem de outra franquia; os 3 campos têm que vir do mesmo lugar.
+    // findOwn() lê só o escopo exato (nunca mistura com o global) — os 3 campos têm
+    // que vir do mesmo lugar, nunca metade da franquia e metade da Matriz. O envio
+    // de uma franquia sem chave própria cai inteiro no projeto da Matriz (ver
+    // ensureForSend), nunca no de outra franquia.
     const isGlobal = !tenantId;
     const settings = await this.settingsService.findOwn(tenantId ?? null);
     const projectId = settings.FCM_PROJECT_ID || (isGlobal ? this.config.get<string>('FCM_PROJECT_ID', '') : '');
@@ -84,6 +85,19 @@ export class FcmService {
     })();
     this.pending.set(key, promise);
     return promise;
+  }
+
+  // Instância usada para ENVIAR. Os aparelhos registram o token no projeto
+  // Firebase do app (google-services.json) — um token só é entregue pela chave
+  // desse mesmo projeto. Franquia com projeto próprio (White Label com app
+  // próprio) envia pelo dela; franquia sem chave própria envia pelo projeto da
+  // Matriz, que é o do app TechDriver. Antes ficava em dry-run e nenhum push de
+  // franqueado chegava ao celular. isConfigured()/getProjectId() continuam
+  // refletindo só a configuração própria do escopo.
+  private async ensureForSend(tenantId: string | null | undefined): Promise<FcmInstance & { scope: string }> {
+    const own = await this.ensure(tenantId);
+    if (own.messaging || !tenantId) return { ...own, scope: this.scopeKey(tenantId) };
+    return { ...(await this.ensure(null)), scope: `${this.scopeKey(tenantId)}→${GLOBAL_SCOPE}` };
   }
 
   // Chamado por POST /notifications/fcm-config — grava as credenciais como settings
@@ -145,9 +159,9 @@ export class FcmService {
     imageUrl?: string,
     overrides?: { channelId?: string; sound?: string },
   ): Promise<void> {
-    const instance = await this.ensure(tenantId);
+    const instance = await this.ensureForSend(tenantId);
     if (!instance.messaging) {
-      this.logger.log(`[DRY-RUN] FCM(${this.scopeKey(tenantId)}) → ${token.substring(0, 12)}... | ${title}: ${body}`);
+      this.logger.log(`[DRY-RUN] FCM(${instance.scope}) → ${token.substring(0, 12)}... | ${title}: ${body}`);
       return;
     }
     try {
@@ -177,9 +191,9 @@ export class FcmService {
     overrides?: { channelId?: string; sound?: string },
   ): Promise<{ successCount: number; failureCount: number }> {
     if (!tokens.length) return { successCount: 0, failureCount: 0 };
-    const instance = await this.ensure(tenantId);
+    const instance = await this.ensureForSend(tenantId);
     if (!instance.messaging) {
-      this.logger.log(`[DRY-RUN] FCM(${this.scopeKey(tenantId)}) multicast → ${tokens.length} tokens | ${title}`);
+      this.logger.log(`[DRY-RUN] FCM(${instance.scope}) multicast → ${tokens.length} tokens | ${title}`);
       return { successCount: 0, failureCount: tokens.length };
     }
     try {
