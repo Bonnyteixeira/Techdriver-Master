@@ -160,6 +160,25 @@ export class User {
   @Column({ name: 'notification_repeat_mode', default: 'twice' })
   notificationRepeatMode: string;
 
+  // Foto de perfil (cabeçalho do painel). `avatarUrl` é o que o StorageService
+  // devolveu — data URL inteira no provider local, por isso select:false (não
+  // viaja em toda leitura de usuário). `avatarAtualizadoEm` é o que o painel
+  // usa pra saber se há foto e pra furar o cache quando ela muda.
+  @Column({ name: 'avatar_url', type: 'text', nullable: true, select: false })
+  avatarUrl: string | null;
+
+  @Column({ name: 'avatar_mime', type: 'varchar', length: 20, nullable: true })
+  avatarMime: string | null;
+
+  @Column({ name: 'avatar_provider', type: 'varchar', length: 10, nullable: true })
+  avatarProvider: string | null;
+
+  @Column({ name: 'avatar_storage_key', type: 'text', nullable: true, select: false })
+  avatarStorageKey: string | null;
+
+  @Column({ name: 'avatar_atualizado_em', type: 'timestamp', nullable: true })
+  avatarAtualizadoEm: Date | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

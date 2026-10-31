@@ -33,6 +33,8 @@ export interface MeResponse {
   tenantEnabledModules?: Record<string, { habilitado: boolean; itens: Record<string, boolean> }> | null;
   /** Tipo da operação do usuário — "Minha Marca" é exclusiva de WHITE_LABEL. Ausente para a Matriz. */
   tenantType?: "PROPRIA" | "FRANQUIA" | "WHITE_LABEL" | null;
+  /** Quando a foto de perfil mudou pela última vez — null/ausente = sem foto (o card mostra as iniciais). */
+  avatarAtualizadoEm?: string | null;
 }
 
 export interface MfaSetupResponse {
