@@ -13,6 +13,9 @@ export enum ContextoNegocio {
   ASSINATURA = 'ASSINATURA',
   ROYALTY = 'ROYALTY',
   MENSALIDADE = 'MENSALIDADE',
+  // Repasse ao motorista (saque automático) — gateway que ENVIA o dinheiro
+  // (método TRANSFERENCIA). Coluna varchar: sem migration.
+  SAQUE = 'SAQUE',
   OUTROS = 'OUTROS',
 }
 

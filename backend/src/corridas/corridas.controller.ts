@@ -124,6 +124,22 @@ function assertValidHeatmapFilters(dataInicial?: string, dataFinal?: string, sta
   }
 }
 
+/**
+ * Período da listagem (GET /corridas?dataInicial&dataFinal) — data inválida ou
+ * intervalo invertido é 400 (nunca chega como `Invalid Date` ao SQL). Intervalo
+ * limitado a 400 dias para a consulta não varrer a base inteira por engano.
+ */
+export function periodoDaConsulta(dataInicial?: string, dataFinal?: string): { desde?: Date; ate?: Date } | undefined {
+  if (!dataInicial && !dataFinal) return undefined;
+  const desde = dataInicial ? new Date(dataInicial) : undefined;
+  const ate = dataFinal ? new Date(dataFinal) : undefined;
+  if (desde && Number.isNaN(desde.getTime())) throw new BadRequestException('dataInicial inválida — informe uma data no formato ISO 8601.');
+  if (ate && Number.isNaN(ate.getTime())) throw new BadRequestException('dataFinal inválida — informe uma data no formato ISO 8601.');
+  if (desde && ate && desde > ate) throw new BadRequestException('Período inválido: a data inicial é posterior à final.');
+  if (desde && ate && ate.getTime() - desde.getTime() > 400 * 86_400_000) throw new BadRequestException('Período muito longo: escolha no máximo 400 dias.');
+  return { desde, ate };
+}
+
 @ApiTags('Corridas')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
@@ -157,7 +173,12 @@ export class CorridasController {
     @Query('status', new ParseEnumPipe(CorridaStatus, { optional: true })) status?: CorridaStatus,
     @Query('page') page = 1,
     @Query('limit') limit = 20,
+    // Período (data da solicitação, `created_at`): instantes ISO calculados no
+    // fuso de quem consulta (Hoje/Semana/Mês/Personalizado do painel).
+    @Query('dataInicial') dataInicial?: string,
+    @Query('dataFinal') dataFinal?: string,
   ) {
+    const periodo = periodoDaConsulta(dataInicial, dataFinal);
     // DRIVER nunca controla motoristaId por query string aqui — GET / não tem
     // @Roles (é a listagem administrativa geral) mas se um motorista logado
     // chamar, só pode ver as próprias corridas. Ver GET /corridas/minhas pra
@@ -166,7 +187,7 @@ export class CorridasController {
     // usa), então a validação de formato abaixo só roda na trilha que de fato
     // repassa tenantId adiante.
     if (user.role === Role.DRIVER) {
-      const result = await this.corrService.findMinhas(user.sub, { status }, +page, +limit);
+      const result = await this.corrService.findMinhas(user.sub, { status, dataInicial, dataFinal }, +page, +limit);
       return { success: true, ...result };
     }
     // GATE IA & INSIGHTS (segurança) — achado real: um tenantId malformado
@@ -179,7 +200,7 @@ export class CorridasController {
     // de chamar o service (não mexe na lógica de agregação de
     // findAll/getStats/getHeatmapData).
     if (ADMIN_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
-    const result = await this.corrService.findAll(user, tenantId, passageiroId, motoristaId, status, +page, +limit);
+    const result = await this.corrService.findAll(user, tenantId, passageiroId, motoristaId, status, +page, +limit, periodo);
     return { success: true, ...result };
   }
 
@@ -392,13 +413,23 @@ export class CorridasController {
   @Get('motorista/:id/ganhos')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Dashboard de ganhos de um motorista específico (visão administrativa)' })
-  @ApiQuery({ name: 'period', required: false, enum: ['today', 'week', 'month'] })
+  @ApiQuery({ name: 'period', required: false, enum: ['today', 'week', 'month', 'custom'] })
+  @ApiQuery({ name: 'dataInicial', required: false, description: 'ISO — obrigatório com period=custom' })
+  @ApiQuery({ name: 'dataFinal', required: false, description: 'ISO — obrigatório com period=custom' })
   async getGanhosMotorista(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: RequestingUser,
-    @Query('period') period?: 'today' | 'week' | 'month',
+    @Query('period') period?: 'today' | 'week' | 'month' | 'custom',
+    @Query('dataInicial') dataInicial?: string,
+    @Query('dataFinal') dataFinal?: string,
   ) {
-    const data = await this.corrService.getResumoGanhosMotorista(id, user, period);
+    if (period && !['today', 'week', 'month', 'custom'].includes(period)) throw new BadRequestException('period inválido — use today, week, month ou custom.');
+    let intervalo: { desde?: Date; ate?: Date } | undefined;
+    if (period === 'custom') {
+      if (!dataInicial || !dataFinal) throw new BadRequestException('Período personalizado exige data inicial e final.');
+      intervalo = periodoDaConsulta(dataInicial, dataFinal);
+    }
+    const data = await this.corrService.getResumoGanhosMotorista(id, user, period, intervalo);
     return { success: true, data };
   }
 

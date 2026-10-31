@@ -14,6 +14,9 @@ export enum WithdrawalStatus {
   PROCESSANDO = 'PROCESSANDO',
   PAGO = 'PAGO',
   REJEITADO = 'REJEITADO',
+  // Saque automático que o gateway não executou (recusa definitiva ou falha
+  // confirmada) — o valor bloqueado volta ao saldo disponível na mesma transação.
+  FALHOU = 'FALHOU',
 }
 
 @Entity('withdrawal_requests')
@@ -36,8 +39,51 @@ export class WithdrawalRequest {
   // Snapshot da chave Pix no momento da solicitação — se o motorista trocar a
   // chave da carteira depois, este saque específico continua com a chave que
   // valia quando foi pedido.
-  @Column({ name: 'pix_key' })
-  pixKey: string;
+  // Nullable desde o saque automático: destino pode ser conta bancária (TED).
+  @Column({ name: 'pix_key', type: 'varchar', nullable: true })
+  pixKey: string | null;
+
+  // ─── Saque automático (transferência real pelo gateway) ───────────────
+  @Column({ default: false })
+  automatico: boolean;
+
+  /** tenant_payment_providers.id que executou a transferência. */
+  @Column({ name: 'gateway_provider_id', type: 'uuid', nullable: true })
+  gatewayProviderId: string | null;
+
+  /** Id da transferência no gateway (Asaas transfer.id / Efí idEnvio). */
+  @Column({ name: 'external_id', type: 'varchar', length: 100, nullable: true })
+  externalId: string | null;
+
+  /** Último status cru informado pelo gateway (DONE, BANK_PROCESSING, REALIZADO…). */
+  @Column({ name: 'gateway_status', type: 'varchar', length: 40, nullable: true })
+  gatewayStatus: string | null;
+
+  @Column({ name: 'motivo_falha', type: 'text', nullable: true })
+  motivoFalha: string | null;
+
+  @Column({ name: 'comprovante_url', type: 'text', nullable: true })
+  comprovanteUrl: string | null;
+
+  /** Chave enviada pelo app a cada clique em "Sacar" — repetir a mesma chave nunca gera outro saque. */
+  @Column({ name: 'idempotency_key', type: 'varchar', length: 80, nullable: true })
+  idempotencyKey: string | null;
+
+  @Column({ name: 'destino_tipo', type: 'varchar', length: 10, nullable: true })
+  destinoTipo: 'PIX' | 'CONTA' | null;
+
+  /** Destino para exibição (chave/conta mascarada) — o completo só vai ao gateway. */
+  @Column({ name: 'destino_mascarado', type: 'varchar', length: 80, nullable: true })
+  destinoMascarado: string | null;
+
+  @Column({ name: 'falhou_em', type: 'timestamp', nullable: true })
+  falhouEm: Date | null;
+
+  @Column({ name: 'ultima_conciliacao_em', type: 'timestamp', nullable: true })
+  ultimaConciliacaoEm: Date | null;
+
+  @Column({ name: 'tentativas_conciliacao', type: 'int', default: 0 })
+  tentativasConciliacao: number;
 
   // Certificação de produção (Financeiro — fechamento Go-Live, achado real):
   // solicitarComoMotorista() aceita um pixKey opcional informado pelo próprio

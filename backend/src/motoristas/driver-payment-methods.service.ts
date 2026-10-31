@@ -2,7 +2,8 @@ import { Injectable, ForbiddenException, NotFoundException, BadRequestException 
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DriverBankAccount } from './entities/driver-bank-account.entity';
-import { DriverPixKey } from './entities/driver-pix-key.entity';
+import { DriverPixKey, PixKeyType } from './entities/driver-pix-key.entity';
+import { normalizarChavePix, validarContaBancaria } from '../common/utils/conta-recebimento.util';
 import { Motorista } from './entities/motorista.entity';
 import { CreateBankAccountDto } from './dto/create-bank-account.dto';
 import { UpdateBankAccountDto } from './dto/update-bank-account.dto';
@@ -92,20 +93,41 @@ export class DriverPaymentMethodsService {
     return this.bankRepo.find({ where: { driverId: motorista.id }, order: { isPrincipal: 'DESC', createdAt: 'ASC' } });
   }
 
+  // Conta de recebimento (repasses/saques automáticos): o gateway exige código
+  // do banco (COMPE), agência, conta, titular e CPF válidos — validado aqui no
+  // servidor (o app também valida, mas o servidor nunca confia nisso).
+  private validarConta(c: { bankCode?: string | null; agency?: string | null; account?: string | null; accountDigit?: string | null; holderName?: string | null; holderCpf?: string | null }): void {
+    try {
+      validarContaBancaria(c, true);
+    } catch (err) {
+      throw new BadRequestException((err as Error).message);
+    }
+  }
+
+  private normalizarPix(keyType: string, keyValue: string): { keyType: PixKeyType; keyValue: string } {
+    try {
+      const n = normalizarChavePix(keyType, keyValue);
+      return { keyType: n.tipo as PixKeyType, keyValue: n.valor };
+    } catch (err) {
+      throw new BadRequestException((err as Error).message);
+    }
+  }
+
   async createBankAccount(userId: string, dto: CreateBankAccountDto): Promise<DriverBankAccount> {
     const motorista = await this.resolveMotorista(userId);
+    this.validarConta(dto);
     const existentes = await this.bankRepo.count({ where: { driverId: motorista.id } });
     const conta = await this.bankRepo.save(this.bankRepo.create({
       tenantId: motorista.tenantId,
       driverId: motorista.id,
-      bankCode: dto.bankCode ?? null,
+      bankCode: dto.bankCode?.trim() ?? null,
       bankName: dto.bankName,
       accountType: dto.accountType,
-      agency: dto.agency,
-      account: dto.account,
-      accountDigit: dto.accountDigit ?? null,
-      holderName: dto.holderName,
-      holderCpf: dto.holderCpf,
+      agency: dto.agency.trim(),
+      account: dto.account.trim(),
+      accountDigit: dto.accountDigit?.trim() || null,
+      holderName: dto.holderName.trim(),
+      holderCpf: dto.holderCpf.replace(/\D/g, ''),
       isPrincipal: existentes === 0,
     }));
     this.registrarAlteracao(motorista, 'PAYMENT_METHOD_BANK_ACCOUNT_CREATED', { id: conta.id, bankName: conta.bankName });
@@ -122,7 +144,14 @@ export class DriverPaymentMethodsService {
   async updateBankAccount(userId: string, id: string, dto: UpdateBankAccountDto): Promise<DriverBankAccount> {
     const motorista = await this.resolveMotorista(userId);
     const conta = await this.findOwnBankAccount(motorista.id, id);
-    await this.bankRepo.update(id, { ...dto });
+    // Valida o resultado FINAL (dados atuais + alteração), nunca só o trecho alterado.
+    const final = { ...conta, ...dto };
+    this.validarConta(final);
+    await this.bankRepo.update(id, {
+      ...dto,
+      ...(dto.holderCpf !== undefined ? { holderCpf: dto.holderCpf.replace(/\D/g, '') } : {}),
+      ...(dto.holderName !== undefined ? { holderName: dto.holderName.trim() } : {}),
+    });
     this.registrarAlteracao(motorista, 'PAYMENT_METHOD_BANK_ACCOUNT_UPDATED', { id });
     this.notificar(motorista, 'Conta bancária atualizada', `Os dados de ${conta.bankName} foram alterados.`);
     return this.findOwnBankAccount(motorista.id, id);
@@ -160,12 +189,13 @@ export class DriverPaymentMethodsService {
 
   async createPixKey(userId: string, dto: CreatePixKeyDto): Promise<DriverPixKey> {
     const motorista = await this.resolveMotorista(userId);
+    const normalizada = this.normalizarPix(dto.keyType, dto.keyValue);
     const existentes = await this.pixRepo.count({ where: { driverId: motorista.id } });
     const chave = await this.pixRepo.save(this.pixRepo.create({
       tenantId: motorista.tenantId,
       driverId: motorista.id,
-      keyType: dto.keyType,
-      keyValue: dto.keyValue,
+      keyType: normalizada.keyType,
+      keyValue: normalizada.keyValue,
       isPrincipal: existentes === 0,
     }));
     this.registrarAlteracao(motorista, 'PAYMENT_METHOD_PIX_KEY_CREATED', { id: chave.id, keyType: chave.keyType });
@@ -181,8 +211,9 @@ export class DriverPaymentMethodsService {
 
   async updatePixKey(userId: string, id: string, dto: UpdatePixKeyDto): Promise<DriverPixKey> {
     const motorista = await this.resolveMotorista(userId);
-    await this.findOwnPixKey(motorista.id, id);
-    await this.pixRepo.update(id, { ...dto });
+    const atual = await this.findOwnPixKey(motorista.id, id);
+    const normalizada = this.normalizarPix(dto.keyType ?? atual.keyType, dto.keyValue ?? atual.keyValue);
+    await this.pixRepo.update(id, normalizada);
     this.registrarAlteracao(motorista, 'PAYMENT_METHOD_PIX_KEY_UPDATED', { id });
     this.notificar(motorista, 'Chave Pix atualizada', 'Uma das suas chaves Pix foi alterada.');
     return this.findOwnPixKey(motorista.id, id);

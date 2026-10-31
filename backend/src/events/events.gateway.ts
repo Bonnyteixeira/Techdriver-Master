@@ -42,6 +42,9 @@ const PAINEL_ROLES: readonly string[] = [
   Role.TENANT_ADMIN, Role.MANAGER, Role.FRANCHISEE,
 ];
 
+/** Sala dos papéis Matriz (MASTER_ROLES) — avisos de rede para o Painel Master. */
+export const SALA_MATRIZ_OPS = 'matriz:ops';
+
 // P7/P9 (hardening): CORS aberto (`*`) combinado com `credentials: true` era
 // um achado de segurança real (doc/SECURITY.md §22) — agora usa a mesma
 // allowlist do CORS HTTP.
@@ -160,6 +163,12 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     // Personal room (receives targeted notifications)
     await client.join(`user:${payload.sub}`);
+
+    // Sala da Matriz — papéis globais recebem avisos de cadastro de toda a
+    // rede (ver notificarNovoCadastro), independentemente do tenant do JWT.
+    if ((MASTER_ROLES as readonly string[]).includes(payload.role)) {
+      await client.join(SALA_MATRIZ_OPS);
+    }
 
     // Tenant room — broadcasts de rede (geofences, notificações). Continua
     // aberta a todos: NÃO carrega mais evento de corrida com GPS.
@@ -473,6 +482,21 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       ...data,
       timestamp: new Date().toISOString(),
     });
+  }
+
+  /**
+   * Novo cadastro de motorista/passageiro (painel, app ou Central de
+   * Atendimento): avisa as listagens abertas para recarregarem. Payload só
+   * com ids — nenhum dado pessoal trafega no socket; a lista relê pela API,
+   * que reaplica escopo de tenant e RBAC. Vai para a sala operacional da
+   * franquia (papéis de painel) e para a sala da Matriz (que enxerga a rede
+   * inteira, mesmo sem estar na sala daquele tenant).
+   */
+  notificarNovoCadastro(tipo: 'MOTORISTA' | 'PASSAGEIRO', id: string, tenantId: string | null | undefined) {
+    if (!this.server) return; // gateway ainda não inicializado (boot/testes)
+    const payload = { tipo, id, tenantId: tenantId ?? null, timestamp: new Date().toISOString() };
+    const salas = [SALA_MATRIZ_OPS, ...(tenantId ? [`tenant:${tenantId}:ops`] : [])];
+    this.server.to(salas).emit('cadastro.novo', payload);
   }
 
   /**

@@ -327,7 +327,12 @@ export class LgpdService {
       q(`SELECT id FROM hr_employees WHERE user_id = $1`),
     ]);
     const ids = (rows: Array<{ id: string }>) => rows.map((r) => r.id);
-    const titular: IdsTitular = { U: ids(u), M: ids(m), P: ids(p), H: ids(h), TODOS: [] };
+    // Veículos dos perfis de motorista (inclui os já removidos — soft delete
+    // não apaga as fotos, e elas também saem numa exclusão).
+    const v = m.length
+      ? ((await (manager ?? this.dataSource).query(`SELECT id FROM veiculos WHERE motorista_id = ANY($1::uuid[])`, [ids(m)])) as Array<{ id: string }>)
+      : [];
+    const titular: IdsTitular = { U: ids(u), M: ids(m), P: ids(p), H: ids(h), V: ids(v), TODOS: [] };
     titular.TODOS = [...new Set([...titular.U, ...titular.M, ...titular.P])];
     if (titular.TODOS.length === 0 && titular.H.length === 0) {
       throw new NotFoundException('Titular não encontrado (sem conta, perfil de motorista/passageiro ou cadastro de RH)');
@@ -432,6 +437,8 @@ export interface IdsTitular {
   M: string[];
   P: string[];
   H: string[];
+  /** Veículos dos perfis de motorista do titular. */
+  V: string[];
   TODOS: string[];
 }
 

@@ -31,6 +31,8 @@ interface AuthContextValue {
   /** GATE HR: completa a troca de senha obrigatória e só então emite os tokens finais. */
   confirmPasswordChange: (tempToken: string, newPassword: string, confirmPassword: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Mescla campos já salvos no backend (ex.: foto de perfil) sem refazer /auth/me. */
+  atualizarUsuario: (parcial: Partial<MeResponse>) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -99,8 +101,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }, []);
 
+  const atualizarUsuario = useCallback((parcial: Partial<MeResponse>) => {
+    setUser((atual) => (atual ? { ...atual, ...parcial } : atual));
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, login, confirmMfa, confirmMfaSetup, confirmPasswordChange, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, login, confirmMfa, confirmMfaSetup, confirmPasswordChange, logout, atualizarUsuario }}>
       {children}
     </AuthContext.Provider>
   );

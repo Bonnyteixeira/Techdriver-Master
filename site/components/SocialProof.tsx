@@ -1,28 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Star, Quote, Car, Route, MapPinned, HeartHandshake } from 'lucide-react';
+import { Star, Quote } from 'lucide-react';
 import { animate, motion, useInView } from 'framer-motion';
-import { Testimonial } from '../types';
 import SectionHeader from './SectionHeader';
+import { useSecao, visivel } from '../content/conteudo';
+import { Icone } from '../content/icones';
 
-const testimonials: (Testimonial & { badge: string; accent: 'blue' | 'cyan' })[] = [
-  {
-    id: 1,
-    name: "Ricardo Mendes",
-    role: "Franqueado - São Paulo/SP",
-    content: "A migração para a TechDriver foi o ponto de virada do meu negócio. O suporte é incrível e a tecnologia não trava, mesmo nos horários de pico.",
-    image: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=1974&auto=format&fit=crop",
-    badge: "Franquia",
-    accent: "blue"
-  },
-  {
-    id: 2,
-    name: "Amanda Souza",
-    role: "CEO da UrbanMove (White-Label)",
-    content: "Contratei o White-Label e em 20 dias meu app estava nas lojas. Hoje tenho 500 motoristas rodando com minha marca própria.",
-    image: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=1974&auto=format&fit=crop",
-    badge: "White-Label",
-    accent: "cyan"
-  }
+// Cores alternadas dos cards e dos números, pela posição (conteúdo vem do Painel).
+const ACENTOS = ['blue', 'cyan'] as const;
+const ESTILOS_NUMEROS = [
+  { gradient: 'from-tec-primary to-cyan-300', glow: 'bg-tec-primary/20' },
+  { gradient: 'from-violet-500 to-fuchsia-400', glow: 'bg-violet-500/20' },
+  { gradient: 'from-emerald-500 to-teal-300', glow: 'bg-emerald-500/20' },
+  { gradient: 'from-amber-500 to-orange-400', glow: 'bg-amber-500/20' },
 ];
 
 const accentStyles = {
@@ -44,12 +33,6 @@ const accentStyles = {
   },
 };
 
-const stats = [
-  { value: 10, decimals: 0, prefix: '+', suffix: 'k', label: 'Motoristas', icon: Car, gradient: 'from-tec-primary to-cyan-300', glow: 'bg-tec-primary/20' },
-  { value: 1.5, decimals: 1, prefix: '+', suffix: 'M', label: 'Corridas Realizadas', icon: Route, gradient: 'from-violet-500 to-fuchsia-400', glow: 'bg-violet-500/20' },
-  { value: 12, decimals: 0, prefix: '', suffix: '', label: 'Estados', icon: MapPinned, gradient: 'from-emerald-500 to-teal-300', glow: 'bg-emerald-500/20' },
-  { value: 98, decimals: 0, prefix: '', suffix: '%', label: 'Satisfação', icon: HeartHandshake, gradient: 'from-amber-500 to-orange-400', glow: 'bg-amber-500/20' },
-];
 
 // Número que conta de 0 até o valor quando entra na tela
 const CountUp: React.FC<{ value: number; decimals: number; prefix: string; suffix: string }> = ({ value, decimals, prefix, suffix }) => {
@@ -70,7 +53,20 @@ const CountUp: React.FC<{ value: number; decimals: number; prefix: string; suffi
   );
 };
 
+interface Numero { icone: string; valor: number; casasDecimais: number; prefixo: string; sufixo: string; rotulo: string }
+interface Depoimento { nome: string; cargo: string; texto: string; foto: string; etiqueta: string }
+
 const SocialProof: React.FC = () => {
+  const c = useSecao('inicio.depoimentos');
+  if (!visivel(c)) return null;
+  const stats = (c.numeros as Numero[]).map((n, i) => ({
+    value: n.valor, decimals: Math.max(0, Math.min(3, Math.round(n.casasDecimais))), prefix: n.prefixo, suffix: n.sufixo,
+    label: n.rotulo, icone: n.icone, ...ESTILOS_NUMEROS[i % ESTILOS_NUMEROS.length],
+  }));
+  const testimonials = (c.depoimentos as Depoimento[]).map((d, i) => ({
+    id: i, name: d.nome, role: d.cargo, content: d.texto, image: d.foto, badge: d.etiqueta, accent: ACENTOS[i % ACENTOS.length],
+  }));
+
   return (
     <section className="py-24 bg-gradient-to-b from-black to-zinc-900 relative overflow-hidden">
       {/* Brilhos de fundo */}
@@ -83,7 +79,7 @@ const SocialProof: React.FC = () => {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 max-w-5xl mx-auto mb-24">
           {stats.map((s, i) => (
             <motion.div
-              key={s.label}
+              key={i}
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -93,7 +89,7 @@ const SocialProof: React.FC = () => {
               <div className="relative h-full rounded-2xl bg-zinc-950/90 backdrop-blur-xl p-5 overflow-hidden text-center">
                 <div className={`absolute -top-10 left-1/2 -translate-x-1/2 w-32 h-32 ${s.glow} rounded-full blur-2xl opacity-60 group-hover:opacity-100 transition-opacity duration-500`} />
                 <div className={`relative mx-auto mb-3 w-10 h-10 rounded-lg bg-gradient-to-br ${s.gradient} flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-transform duration-300`}>
-                  <s.icon size={18} />
+                  <Icone nome={s.icone} size={18} />
                 </div>
                 <h3 className={`relative text-3xl md:text-4xl font-bold font-display text-transparent bg-clip-text bg-gradient-to-r ${s.gradient} mb-1`}>
                   <CountUp value={s.value} decimals={s.decimals} prefix={s.prefix} suffix={s.suffix} />
@@ -105,11 +101,7 @@ const SocialProof: React.FC = () => {
         </div>
 
         {/* Testimonials */}
-        <SectionHeader
-          title="Quem usa,"
-          highlight="recomenda."
-          subtitle="Franqueados e empresas que já transformaram a mobilidade nas suas cidades com a TechDriver."
-        />
+        <SectionHeader title={c.titulo} highlight={c.destaque} subtitle={c.subtitulo} />
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl mx-auto">
           {testimonials.map((t, i) => {

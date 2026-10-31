@@ -68,10 +68,25 @@ describe('DriverPaymentMethodsService', () => {
   });
 
   describe('createBankAccount', () => {
+    // Conta utilizável pelo gateway de repasse: código do banco + CPF válido.
     const dto = {
-      bankName: 'Banco Inter', accountType: BankAccountType.CORRENTE,
-      agency: '0001', account: '123456', holderName: 'João Silva', holderCpf: '12345678900',
+      bankCode: '077', bankName: 'Banco Inter', accountType: BankAccountType.CORRENTE,
+      agency: '0001', account: '123456', holderName: 'João Silva', holderCpf: '529.982.247-25',
     };
+
+    it('recusa conta que o gateway não aceitaria (CPF inválido, sem código do banco, titular incompleto)', async () => {
+      mockBankRepo.count.mockResolvedValue(0);
+      await expect(service.createBankAccount('user-1', { ...dto, holderCpf: '12345678900' })).rejects.toThrow(/CPF do titular inválido/);
+      await expect(service.createBankAccount('user-1', { ...dto, bankCode: undefined })).rejects.toThrow(/código do banco/);
+      await expect(service.createBankAccount('user-1', { ...dto, holderName: 'João' })).rejects.toThrow(/nome completo/);
+      expect(mockBankRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('grava o CPF do titular só com dígitos', async () => {
+      mockBankRepo.count.mockResolvedValue(0);
+      await service.createBankAccount('user-1', dto);
+      expect(mockBankRepo.create).toHaveBeenCalledWith(expect.objectContaining({ holderCpf: '52998224725', bankCode: '077' }));
+    });
 
     it('marca como principal automaticamente quando é a primeira conta cadastrada', async () => {
       mockBankRepo.count.mockResolvedValue(0);
@@ -164,6 +179,20 @@ describe('DriverPaymentMethodsService', () => {
       mockPixRepo.count.mockResolvedValue(0);
       const chave = await service.createPixKey('user-1', { keyType: PixKeyType.EMAIL, keyValue: 'a@b.com' });
       expect(chave.isPrincipal).toBe(true);
+    });
+
+    it('normaliza a chave no formato do gateway e recusa chave inválida', async () => {
+      mockPixRepo.count.mockResolvedValue(0);
+      await service.createPixKey('user-1', { keyType: PixKeyType.PHONE, keyValue: '(11) 98765-4321' });
+      expect(mockPixRepo.create).toHaveBeenCalledWith(expect.objectContaining({ keyType: 'PHONE', keyValue: '+5511987654321' }));
+      await expect(service.createPixKey('user-1', { keyType: PixKeyType.CPF, keyValue: '111.111.111-11' })).rejects.toThrow(/CPF inválida/);
+      await expect(service.createPixKey('user-1', { keyType: PixKeyType.RANDOM, keyValue: 'abc' })).rejects.toThrow(/aleatória inválida/);
+    });
+
+    it('atualização valida o resultado final (tipo novo com o valor existente)', async () => {
+      mockPixRepo.findOne.mockResolvedValue({ id: 'pix-1', driverId: 'driver-1', keyType: PixKeyType.EMAIL, keyValue: 'a@b.com' });
+      await expect(service.updatePixKey('user-1', 'pix-1', { keyType: PixKeyType.CPF })).rejects.toThrow(/CPF inválida/);
+      expect(mockPixRepo.update).not.toHaveBeenCalled();
     });
 
     it('definirPixPrincipal desmarca as outras chaves antes de marcar a nova', async () => {

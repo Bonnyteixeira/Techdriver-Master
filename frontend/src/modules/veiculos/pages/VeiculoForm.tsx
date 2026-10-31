@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ImagePlus, X } from "lucide-react";
+import { ImagePlus, Loader2, X } from "lucide-react";
+import { FotosForm, reduzirImagem, usePosicoesFoto } from "../components/fotos";
 import { VeiculoCategoria, VeiculoStatus } from "../../../services/veiculos.service";
 import { listarMotoristas, Motorista } from "../../../services/motoristas.service";
 import { serviceCategoriesService, ServiceCategory } from "../../../services/service-categories.service";
@@ -26,11 +27,8 @@ export interface VeiculoFormValues {
   motoristaId: string;
   categorias: { economico: boolean; executivo: boolean; suv: boolean; taxi: boolean; moto: boolean };
   serviceCategoryId: string;
-  fotoFrontal: string;
-  fotoTraseira: string;
-  fotoLateralDireita: string;
-  fotoLateralEsquerda: string;
-  fotoInterna: string;
+  /** Uma foto por posição configurada pela plataforma (código da posição → foto). */
+  fotos: FotosForm;
   status: VeiculoStatus;
 }
 
@@ -41,7 +39,7 @@ export const DEFAULT_VEICULO_FORM: VeiculoFormValues = {
   motoristaId: "",
   categorias: { economico: true, executivo: false, suv: false, taxi: false, moto: false },
   serviceCategoryId: "",
-  fotoFrontal: "", fotoTraseira: "", fotoLateralDireita: "", fotoLateralEsquerda: "", fotoInterna: "",
+  fotos: {},
   status: "ATIVO",
 };
 
@@ -64,30 +62,36 @@ const Field: React.FC<{ label: string; children: React.ReactNode; error?: string
 );
 
 const PhotoUpload: React.FC<{ label: string; value: string; onChange: (dataUrl: string) => void }> = ({ label, value, onChange }) => {
-  const handleFile = (file?: File) => {
+  const [processando, setProcessando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  // Reduz antes de guardar no formulário (lado ≤ 1600 px, JPEG): é o que vai ao servidor.
+  const handleFile = async (file?: File) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => { if (typeof reader.result === "string") onChange(reader.result); };
-    reader.readAsDataURL(file);
+    setErro(null);
+    setProcessando(true);
+    try { onChange(await reduzirImagem(file)); }
+    catch (e) { setErro((e as Error).message); }
+    finally { setProcessando(false); }
   };
 
   return (
     <div>
       <label className={labelCls}>{label}</label>
       {value ? (
-        <div className="relative overflow-hidden rounded-xl border border-neutral-700 bg-neutral-950">
-          <img src={value} alt={label} className="h-28 w-full object-cover" />
-          <button type="button" onClick={() => onChange("")} className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600 transition">
+        <div className="group relative overflow-hidden rounded-xl border border-neutral-700 bg-neutral-950">
+          <img src={value} alt={label} className="h-28 w-full object-cover transition duration-300 group-hover:scale-105" />
+          <button type="button" onClick={() => onChange("")} aria-label={`Remover foto ${label.toLowerCase()}`} className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600 transition">
             <X size={12} />
           </button>
         </div>
       ) : (
         <label className="flex h-28 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-neutral-700 bg-neutral-950 text-neutral-500 transition hover:border-blue-500">
-          <ImagePlus size={20} />
-          <span className="text-[11px]">Selecionar imagem</span>
-          <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => handleFile(e.target.files?.[0] ?? undefined)} />
+          {processando ? <Loader2 size={20} className="animate-spin" /> : <ImagePlus size={20} />}
+          <span className="text-[11px]">{processando ? "Preparando…" : "Selecionar imagem"}</span>
+          <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { void handleFile(e.target.files?.[0] ?? undefined); e.target.value = ""; }} />
         </label>
       )}
+      {erro && <p className="mt-1 text-xs text-red-400">{erro}</p>}
     </div>
   );
 };
@@ -107,6 +111,8 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [buscaMotorista, setBuscaMotorista] = useState("");
   const [categoriasCorrida, setCategoriasCorrida] = useState<ServiceCategory[]>([]);
+  const posicoesFoto = usePosicoesFoto();
+  const principal = posicoesFoto.posicoes?.find((p) => p.principal) ?? null;
 
   useEffect(() => {
     listarMotoristas({ tenantId: rede.tenantId, limit: 200 }).then((res) => setMotoristas(res.data)).catch(() => setMotoristas([]));
@@ -266,14 +272,22 @@ const VeiculoForm: React.FC<VeiculoFormProps> = ({ initialValue, onSubmit, onCan
       </SectionCard>
 
       {/* CARD UPLOAD DE IMAGENS */}
-      <SectionCard title="Upload de Imagens" description="Envie as fotos do veículo — o preview é exibido automaticamente." accent>
-        <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-5">
-          <PhotoUpload label="Foto Frontal" value={form.fotoFrontal} onChange={(v) => handleChange("fotoFrontal", v)} />
-          <PhotoUpload label="Foto Traseira" value={form.fotoTraseira} onChange={(v) => handleChange("fotoTraseira", v)} />
-          <PhotoUpload label="Lateral Direita" value={form.fotoLateralDireita} onChange={(v) => handleChange("fotoLateralDireita", v)} />
-          <PhotoUpload label="Lateral Esquerda" value={form.fotoLateralEsquerda} onChange={(v) => handleChange("fotoLateralEsquerda", v)} />
-          <PhotoUpload label="Foto Interna" value={form.fotoInterna} onChange={(v) => handleChange("fotoInterna", v)} />
-        </div>
+      <SectionCard
+        title="Fotos do Veículo"
+        description={`Uma foto por posição${principal ? ` — a ${principal.rotulo.toLowerCase()} é a foto principal, exibida no app e na listagem` : ""}. Estas fotos são do veículo; a foto do motorista fica no cadastro dele.`}
+        accent
+      >
+        {posicoesFoto.erro ? (
+          <p className="rounded-lg border border-amber-800/40 bg-amber-950/20 p-3 text-sm text-amber-300">Não foi possível carregar as posições de foto agora. Os demais dados podem ser salvos; recarregue a página para enviar as fotos.</p>
+        ) : posicoesFoto.carregando ? (
+          <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-5">{[0, 1, 2].map((i) => <div key={i} className="h-[136px] animate-pulse rounded-xl bg-neutral-800/50" />)}</div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-5">
+            {posicoesFoto.posicoes!.map((p) => (
+              <PhotoUpload key={p.tipo} label={p.rotulo} value={form.fotos[p.tipo] ?? ""} onChange={(v) => handleChange("fotos", { ...form.fotos, [p.tipo]: v })} />
+            ))}
+          </div>
+        )}
       </SectionCard>
 
       {/* RODAPÉ */}

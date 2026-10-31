@@ -157,7 +157,53 @@ export const documentosEnviadosService = {
     const { data } = await api.patch(`/motoristas/documentos/${id}/solicitar-reenvio`);
     return mapDocumento(data.data);
   },
+  /** Situação documental de um motorista: um item por tipo exigido pela operação (sem o conteúdo dos arquivos). */
+  async situacao(motoristaId: string): Promise<SituacaoDocumentoMotorista[]> {
+    const { data } = await api.get(`/motoristas/documentos/motorista/${motoristaId}`);
+    return data.data as SituacaoDocumentoMotorista[];
+  },
+  /**
+   * Arquivo de um documento, buscado só ao abrir (rota autenticada — <img>/<iframe>
+   * não mandam o token). Devolve um object URL; quem chama libera com URL.revokeObjectURL.
+   */
+  async arquivo(documentoId: string): Promise<ArquivoDocumentoMotorista> {
+    const resp = await api.get(`/motoristas/documentos/${documentoId}/arquivo`, { responseType: "blob" });
+    const blob = resp.data as Blob;
+    const disp = String(resp.headers?.["content-disposition"] ?? "");
+    const nome = decodeURIComponent(/filename\*=UTF-8''([^;]+)/i.exec(disp)?.[1] ?? "documento");
+    return { url: URL.createObjectURL(blob), mime: blob.type || "application/octet-stream", nome, tamanho: blob.size };
+  },
 };
+
+export interface EnvioDocumentoResumo {
+  documentoId: string;
+  status: StatusDocumento;
+  arquivoNome: string | null;
+  temArquivo: boolean;
+  enviadoEm: string;
+  decididoEm: string | null;
+  validade: string | null;
+  motivoReprovacao: string | null;
+}
+
+export interface SituacaoDocumentoMotorista {
+  tipoDocumentoId: string;
+  nome: string;
+  descricao: string | null;
+  obrigatorio: boolean;
+  exigirFrenteVerso: boolean;
+  controlarVencimento: boolean;
+  ativo: boolean;
+  atual: EnvioDocumentoResumo | null;
+  anteriores: EnvioDocumentoResumo[];
+}
+
+export interface ArquivoDocumentoMotorista {
+  url: string;
+  mime: string;
+  nome: string;
+  tamanho: number;
+}
 
 /* ─── Categorias Habilitadas (Tela 06) ─────────────────────────────────── */
 

@@ -18,6 +18,13 @@ export const typeOrmConfig: DataSourceOptions = {
   database: process.env.DB_NAME || 'techdriver_db',
   entities: [join(__dirname, '..', '**', '*.entity{.ts,.js}')],
   migrations: [join(__dirname, 'migrations', '*{.ts,.js}')],
+  // Uma transação por migration (não uma para o lote inteiro). Num banco novo,
+  // 1700000125000 faz `ALTER TYPE accounting_firms_status_enum ADD VALUE
+  // 'REVOGADO'` e 1700000178000 usa esse valor — no modo 'all' as duas caem na
+  // mesma transação e o Postgres recusa ("unsafe use of new value"). Só
+  // aparecia em instalação do zero, já que bancos existentes aplicaram as duas
+  // em execuções separadas.
+  migrationsTransactionMode: 'each',
   synchronize: false,
   logging: process.env.NODE_ENV === 'development',
 };

@@ -308,7 +308,8 @@ export class AuthService {
     const user = await this.usersService.findOne(userId);
     if (!user.tenantId) return user;
     const tenant = await this.tenantsService.findOne(user.tenantId);
-    return { ...user, tenantEnabledModules: tenant.enabledModules };
+    // tenantType: o painel mostra "Minha Marca" (exclusiva White Label) só para WHITE_LABEL.
+    return { ...user, tenantEnabledModules: tenant.enabledModules, tenantType: tenant.tenantType };
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto, ip?: string, userAgent?: string) {

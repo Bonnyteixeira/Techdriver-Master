@@ -140,6 +140,10 @@ export class WithdrawalsService {
       .addSelect('w.amount', 'amount').addSelect('w.pixKey', 'pixKey').addSelect('w.pixKeyDivergente', 'pixKeyDivergente').addSelect('w.status', 'status')
       .addSelect('w.motivoRejeicao', 'motivoRejeicao').addSelect('w.createdAt', 'createdAt')
       .addSelect('w.aprovadoEm', 'aprovadoEm').addSelect('w.processadoEm', 'processadoEm').addSelect('w.pagoEm', 'pagoEm')
+      // Saque automático — rastreabilidade/conciliação na tela de Saques.
+      .addSelect('w.automatico', 'automatico').addSelect('w.externalId', 'externalId').addSelect('w.gatewayStatus', 'gatewayStatus')
+      .addSelect('w.motivoFalha', 'motivoFalha').addSelect('w.falhouEm', 'falhouEm').addSelect('w.destinoMascarado', 'destinoMascarado')
+      .addSelect('w.comprovanteUrl', 'comprovanteUrl')
       .orderBy('w.createdAt', 'DESC');
     if (scoped) q.andWhere('w.tenant_id = :tenantId', { tenantId: scoped });
     if (status) q.andWhere('w.status = :status', { status });
@@ -195,6 +199,17 @@ export class WithdrawalsService {
     return this.findOne(id, requester);
   }
 
+  // Saque automático com transferência JÁ registrada no gateway (external_id):
+  // o status é decidido pelo gateway (webhook/conciliação). Rejeitar aqui
+  // devolveria o saldo enquanto o gateway ainda pode pagar → pagamento em
+  // dobro; marcar pago confirmaria sem o gateway. A operação só resolve à mão
+  // o saque automático INDETERMINADO (sem id no gateway), após conferir lá.
+  private assertResolucaoManualPermitida(saque: WithdrawalRequest): void {
+    if (saque.automatico && saque.externalId) {
+      throw new BadRequestException('Saque automático com transferência registrada no gateway — o status é atualizado pela confirmação do próprio gateway, não manualmente.');
+    }
+  }
+
   // TD-A08: rejeitar devolve dinheiro ao saldo disponível — é operação
   // financeira e agora exige MFA step-up (como marcarPago/ajustarSaldo).
   async rejeitar(id: string, motivo: string, requester: RequestingUser, mfaCode?: string): Promise<WithdrawalRequest> {
@@ -206,6 +221,7 @@ export class WithdrawalsService {
       const saque = await withdrawalRepo.findOne({ where: { id } });
       if (!saque) throw new NotFoundException('Solicitação de saque não encontrada');
       assertTenantAccess(saque.tenantId, requester);
+      this.assertResolucaoManualPermitida(saque);
 
       // Trava atômica ANTES de mexer na carteira — se o claim não afetar linha,
       // outra transição já rodou e a devolução de saldo NÃO acontece de novo.
@@ -247,6 +263,7 @@ export class WithdrawalsService {
       const saque = await withdrawalRepo.findOne({ where: { id } });
       if (!saque) throw new NotFoundException('Solicitação de saque não encontrada');
       assertTenantAccess(saque.tenantId, requester);
+      this.assertResolucaoManualPermitida(saque);
 
       // TD-A08: claim atômico antes do débito. A transação SAQUE já era
       // protegida pelo índice único de idempotência, mas rejeitar() concorrente
@@ -264,7 +281,8 @@ export class WithdrawalsService {
         await txRepo.save(txRepo.create({
           walletId: wallet.id, tenantId: saque.tenantId, type: TransactionType.SAQUE, amount: saque.amount,
           balanceAfter: Number(wallet.balance),
-          status: TransactionStatus.CONCLUIDO, referenceId: saque.id, description: `Saque via Pix: ${saque.pixKey}`,
+          status: TransactionStatus.CONCLUIDO, referenceId: saque.id,
+          description: `Saque para ${saque.destinoMascarado ?? (saque.pixKey ? `Pix ${saque.pixKey}` : 'conta cadastrada')}`,
         }));
       }
       void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_PAGO', resource: 'withdrawal_requests', resourceId: id, metadata: { amount: saque.amount }, ip });

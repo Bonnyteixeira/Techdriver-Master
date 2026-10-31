@@ -72,3 +72,21 @@ export async function atualizarUsuario(id: string, payload: Partial<{
 export async function removerUsuario(id: string): Promise<void> {
   await api.delete(`/users/${id}`);
 }
+
+/* ─── Foto de perfil do usuário logado (card do cabeçalho) ─────────────── */
+
+/** Bytes da foto via cliente da API (renova a sessão vencida). `versao` (avatarAtualizadoEm) fura o cache quando a foto muda. */
+export async function baixarMeuAvatar(versao: string): Promise<Blob> {
+  const { data } = await api.get<Blob>("/users/me/avatar", { params: { v: versao }, responseType: "blob" });
+  return data;
+}
+
+export async function enviarMeuAvatar(dataUrl: string, nome?: string): Promise<{ avatarAtualizadoEm: string | null }> {
+  const { data } = await api.put("/users/me/avatar", { dataUrl, nome });
+  return data.data;
+}
+
+export async function removerMeuAvatar(): Promise<{ avatarAtualizadoEm: string | null }> {
+  const { data } = await api.delete("/users/me/avatar");
+  return data.data;
+}

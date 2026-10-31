@@ -1,11 +1,13 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe, Ip } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe, Ip, Headers } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNumber, IsPositive, IsOptional, IsString } from 'class-validator';
+import { IsNumber, IsPositive, IsOptional, IsString, Matches, Max, MaxLength } from 'class-validator';
 import { WithdrawalsService, RequestingUser } from './withdrawals.service';
+import { SaqueAutomaticoService } from './saque-automatico.service';
 import { CreateWithdrawalRequestDto } from './dto/create-withdrawal-request.dto';
 import { RejectWithdrawalDto } from './dto/reject-withdrawal.dto';
-import { WithdrawalStatus } from './entities/withdrawal-request.entity';
+import { WithdrawalRequest, WithdrawalStatus } from './entities/withdrawal-request.entity';
+import { mascararChavePix } from '../common/utils/conta-recebimento.util';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -16,9 +18,29 @@ const OPERACIONAL_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_A
 const APROVACAO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIAL_ADMIN, Role.TENANT_ADMIN];
 
 class SolicitarSaqueMotoristaDto {
-  @ApiProperty() @IsNumber() @IsPositive() amount: number;
-  @ApiPropertyOptional({ description: 'Se omitido, usa a chave Pix já cadastrada na carteira' })
+  @ApiProperty() @IsNumber({ maxDecimalPlaces: 2 }) @IsPositive() @Max(1_000_000) amount: number;
+  @ApiPropertyOptional({ description: 'Chave única por clique em "Sacar" (repetir a mesma chave devolve o mesmo saque). Alternativa ao header Idempotency-Key.' })
+  @IsOptional() @IsString() @MaxLength(80) @Matches(/^[\w-]+$/) idempotencyKey?: string;
+  // Compatibilidade com apps antigos: aceito mas IGNORADO — o saque automático
+  // só envia para a conta de recebimento cadastrada (nunca para uma chave
+  // digitada no momento do saque; ver achado FIN-11).
+  @ApiPropertyOptional({ deprecated: true, description: 'Ignorado — o destino é sempre a conta de recebimento cadastrada' })
   @IsOptional() @IsString() pixKey?: string;
+}
+
+/**
+ * Visão do saque para o próprio motorista: destino só MASCARADO (a chave/conta
+ * completa vai apenas ao gateway) e sem campos internos de conciliação.
+ */
+function paraMotorista(w: WithdrawalRequest) {
+  return {
+    id: w.id, amount: Number(w.amount), status: w.status, automatico: w.automatico,
+    destino: w.destinoMascarado ?? (w.pixKey ? mascararChavePix(null, w.pixKey) : null),
+    motivoFalha: w.status === WithdrawalStatus.FALHOU || w.status === WithdrawalStatus.REJEITADO ? (w.motivoFalha ?? w.motivoRejeicao) : null,
+    emConciliacao: w.status === WithdrawalStatus.PROCESSANDO && w.gatewayStatus === 'INDETERMINADO',
+    comprovanteUrl: w.status === WithdrawalStatus.PAGO ? w.comprovanteUrl : null,
+    createdAt: w.createdAt, pagoEm: w.pagoEm, falhouEm: w.falhouEm,
+  };
 }
 
 @ApiTags('Gestão Operacional — Saques')
@@ -26,7 +48,10 @@ class SolicitarSaqueMotoristaDto {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('withdrawal-requests')
 export class WithdrawalsController {
-  constructor(private readonly svc: WithdrawalsService) {}
+  constructor(
+    private readonly svc: WithdrawalsService,
+    private readonly saqueAutomatico: SaqueAutomaticoService,
+  ) {}
 
   @Post()
   @Roles(...APROVACAO_ROLES)
@@ -37,14 +62,30 @@ export class WithdrawalsController {
     return { success: true, message: 'Saque solicitado', data };
   }
 
-  // Menu do Motorista — Carteira.
+  // Menu do Motorista — Carteira. Saque AUTOMÁTICO: valida conta/saldo/regras
+  // e envia a transferência pelo gateway, sem aprovação humana.
   @Post('minha')
   @Roles(Role.DRIVER)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @ApiOperation({ summary: 'Motorista logado solicita o próprio saque' })
-  async solicitarComoMotorista(@Body() dto: SolicitarSaqueMotoristaDto, @CurrentUser() user: RequestingUser & { sub: string }) {
-    const data = await this.svc.solicitarComoMotorista(user.sub, dto.amount, dto.pixKey);
-    return { success: true, message: 'Saque solicitado', data };
+  @ApiOperation({ summary: 'Motorista logado saca: transferência automática pelo gateway para a conta de recebimento cadastrada' })
+  async solicitarComoMotorista(
+    @Body() dto: SolicitarSaqueMotoristaDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+    @Headers('idempotency-key') idempotencyHeader?: string,
+  ) {
+    const data = await this.saqueAutomatico.solicitarComoMotorista(user.sub, dto.amount, idempotencyHeader || dto.idempotencyKey);
+    const mensagem = data.status === WithdrawalStatus.PAGO ? 'Saque concluído'
+      : data.status === WithdrawalStatus.FALHOU ? 'Saque não realizado — o valor voltou para o seu saldo'
+      : 'Saque em processamento no gateway';
+    return { success: true, message: mensagem, data: paraMotorista(data) };
+  }
+
+  @Get('minha/elegibilidade')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'O motorista pode sacar agora? (conta de recebimento, gateway, saldo, bloqueios e limites)' })
+  async elegibilidade(@CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.saqueAutomatico.elegibilidadeComoMotorista(user.sub);
+    return { success: true, data };
   }
 
   @Get('minhas')
@@ -60,7 +101,7 @@ export class WithdrawalsController {
     @Query('limit') limit = 20,
   ) {
     const result = await this.svc.listMinhas(user.sub, status, +page, +limit);
-    return { success: true, ...result };
+    return { success: true, ...result, data: result.data.map(paraMotorista) };
   }
 
   @Get()

@@ -1,5 +1,7 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { DriverDocumentsService } from './driver-documents.service';
 import { CreateDriverDocumentDto } from './dto/create-driver-document.dto';
 import { DecideDriverDocumentDto } from './dto/decide-driver-document.dto';
@@ -55,6 +57,28 @@ export class DriverDocumentsController {
   async getMeuArquivo(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
     const data = await this.svc.getMeuArquivo(userId, id);
     return { success: true, data };
+  }
+
+  // Painel — situação documental de um motorista (tipos exigidos × enviados), sem o conteúdo dos arquivos.
+  @Get('motorista/:motoristaId')
+  async situacao(@Param('motoristaId', ParseUUIDPipe) motoristaId: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.svc.situacaoDoMotorista(motoristaId, user);
+    return { success: true, data };
+  }
+
+  // Painel — arquivo de um documento, entregue só ao abrir. Tipo pelos bytes;
+  // PDF/imagem inline (visualização), o resto só como download.
+  @Get(':id/arquivo')
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
+  async arquivo(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser, @Res() res: Response) {
+    const arq = await this.svc.arquivoParaPainel(id, user);
+    const visualizavel = arq.mime === 'application/pdf' || arq.mime.startsWith('image/');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Documento pessoal: nunca executa nada, mesmo se aberto direto na aba.
+    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; sandbox");
+    res.setHeader('Content-Disposition', `${visualizavel ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(arq.nome)}`);
+    res.type(arq.mime).send(arq.buffer);
   }
 
   @Get()

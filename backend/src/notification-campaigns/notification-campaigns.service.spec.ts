@@ -97,6 +97,25 @@ describe('NotificationCampaignsService — isolamento multi-tenant (RN-QA-012)',
     });
   });
 
+  it('dispatch registra a mensagem in-app para motorista E passageiro com conta (tela de Notificações do app)', async () => {
+    mockTenantRepo.findOne.mockResolvedValue({ id: 'tenant-A', name: 'Catanduva' });
+    jest.spyOn(service, 'resolverAudiencia').mockResolvedValue({
+      motoristas: [{ id: 'm1', userId: 'um1', tenantId: 'tenant-A', fcmToken: 'tk-m' } as any],
+      passageiros: [
+        { id: 'p1', userId: 'up1', tenantId: 'tenant-A', fcmToken: 'tk-p' } as any,
+        { id: 'p2', userId: null, tenantId: 'tenant-A', fcmToken: null } as any,
+      ],
+    });
+    const campanha = { id: 'c1', tenantId: 'tenant-A', titulo: 'Oi', mensagem: 'Msg', destinatarioTipo: NotificationDestinatarioTipo.TODOS_USUARIOS, criterios: null } as any;
+
+    await service.dispatchAgendada(campanha);
+
+    expect(mockFcmService.sendToMultiple).toHaveBeenCalledWith('tenant-A', ['tk-m', 'tk-p'], 'Oi', 'Msg', expect.any(Object), undefined);
+    expect(mockNotificationsService.create).toHaveBeenCalledTimes(2);
+    expect(mockNotificationsService.create).toHaveBeenCalledWith('um1', 'tenant-A', 'Oi', 'Msg', undefined, 'c1', 'notification_campaign', 'TechDriver Catanduva');
+    expect(mockNotificationsService.create).toHaveBeenCalledWith('up1', 'tenant-A', 'Oi', 'Msg', undefined, 'c1', 'notification_campaign', 'TechDriver Catanduva');
+  });
+
   it('removeTemplate nega remoção de modelo de outro tenant', async () => {
     mockTemplateRepo.findOne.mockResolvedValue({ id: 'tpl1', tenantId: 'tenant-A' });
     await expect(service.removeTemplate('tpl1', franquiaB)).rejects.toThrow(ForbiddenException);

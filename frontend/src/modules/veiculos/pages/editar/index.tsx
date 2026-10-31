@@ -1,10 +1,13 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import VeiculoForm, { VeiculoFormValues, CATEGORIA_BACKEND } from "../VeiculoForm";
 import {
-  ativarVeiculo, atualizarVeiculo, bloquearVeiculo, buscarVeiculo, removerVeiculo, vincularMotorista, Veiculo,
+  ativarVeiculo, atualizarVeiculo, bloquearVeiculo, buscarVeiculo, removerVeiculo, vincularMotorista, Veiculo, TipoFotoVeiculo, PosicaoFotoVeiculo,
 } from "../../../../services/veiculos.service";
+import {
+  carregarFotosServidor, carregarPosicoes, fotosLegadas, FotosForm, posicaoPrincipal, SEM_FOTOS_LEGADAS, sincronizarFotos,
+} from "../../components/fotos";
 import { categoriasPermitidasVeiculoService, detalhesExtrasVeiculoService, atividadesVeiculoService, disciplinaVeiculoService } from "../../../../services/veiculos-mock.service";
 import { VeiculosPageHeader, VeiculosTopNav, VeiculoStatusBadge, MotivoDialog } from "../../components/shared";
 import { useToast } from "../../../../components/ui/toast";
@@ -17,11 +20,28 @@ const EditarVeiculo: React.FC = () => {
   const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
   const [initialValue, setInitialValue] = useState<Partial<VeiculoFormValues> | null>(null);
   const [tipoAcao, setTipoAcao] = useState<"BLOQUEAR" | "SUSPENDER" | null>(null);
+  // Posições que já têm foto no servidor (para "remover" virar DELETE) e os object URLs a liberar.
+  const [noServidor, setNoServidor] = useState<Record<TipoFotoVeiculo, boolean>>({});
+  const [posicoes, setPosicoes] = useState<PosicaoFotoVeiculo[]>([]);
+  const urlsCriadas = useRef<string[]>([]);
+  useEffect(() => () => urlsCriadas.current.forEach((u) => URL.revokeObjectURL(u)), []);
+  const principal = posicaoPrincipal(posicoes);
 
   const { loading } = useCarregamento(() => {
     if (!id) return;
-    return Promise.all([buscarVeiculo(id), categoriasPermitidasVeiculoService.get(id), detalhesExtrasVeiculoService.get(id)])
-      .then(([v, cats, extras]) => {
+    return Promise.all([
+      buscarVeiculo(id), categoriasPermitidasVeiculoService.get(id), detalhesExtrasVeiculoService.get(id),
+      carregarFotosServidor(id).catch(() => ({} as FotosForm)),
+      carregarPosicoes().catch(() => [] as PosicaoFotoVeiculo[]),
+    ])
+      .then(([v, cats, extras, servidor, pos]) => {
+        urlsCriadas.current.push(...Object.values(servidor).filter((u): u is string => !!u));
+        setNoServidor(Object.fromEntries(Object.keys(servidor).map((t) => [t, true])));
+        setPosicoes(pos);
+        // Foto do servidor prevalece; a antiga só do navegador entra onde o servidor não tem
+        // (e é enviada ao servidor no próximo salvamento). A principal é o fotoUrl do veículo.
+        const princ = posicaoPrincipal(pos);
+        const fotos: FotosForm = { ...fotosLegadas(extras), ...servidor, ...(princ ? { [princ.tipo]: v.fotoUrl ?? "" } : {}) };
         setVeiculo(v);
         setInitialValue({
           placa: v.placa, renavam: v.renavam ?? "", chassi: v.chassi ?? "", marca: v.marca, modelo: v.modelo,
@@ -31,8 +51,7 @@ const EditarVeiculo: React.FC = () => {
           motoristaId: v.motoristaId ?? "",
           categorias: { economico: cats.economico, executivo: cats.executivo, suv: cats.suv, taxi: cats.taxi, moto: cats.moto },
           serviceCategoryId: v.serviceCategoryId ?? "",
-          fotoFrontal: v.fotoUrl ?? "", fotoTraseira: extras.fotoTraseira, fotoLateralDireita: extras.fotoLateralDireita,
-          fotoLateralEsquerda: extras.fotoLateralEsquerda, fotoInterna: extras.fotoInterna,
+          fotos,
         });
       });
   }, [id]);
@@ -46,7 +65,11 @@ const EditarVeiculo: React.FC = () => {
       atualizado = await atualizarVeiculo(id, {
         placa: values.placa, marca: values.marca, modelo: values.modelo, ano: Number(values.anoFabricacao) || veiculo?.ano,
         cor: values.cor, renavam: values.renavam || undefined, chassi: values.chassi || undefined,
-        categoria: CATEGORIA_BACKEND[categoriaChave], fotoUrl: values.fotoFrontal || undefined,
+        categoria: CATEGORIA_BACKEND[categoriaChave],
+        // Só manda se mudou; removida vai como null (antes "remover" não tinha efeito).
+        fotoUrl: principal && (values.fotos[principal.tipo] ?? "") !== (initialValue?.fotos?.[principal.tipo] ?? "")
+          ? values.fotos[principal.tipo] || null
+          : undefined,
         serviceCategoryId: values.serviceCategoryId || undefined,
       });
     } catch (e: any) {
@@ -58,6 +81,14 @@ const EditarVeiculo: React.FC = () => {
       return;
     }
     setVeiculo(atualizado);
+
+    // Fotos logo após o cadastro: um vínculo de motorista recusado (abaixo) não pode descartá-las.
+    const falhasFotos = await sincronizarFotos(id, posicoes, values.fotos, initialValue?.fotos ?? {}, noServidor);
+    // Novo ponto de partida: o que está no formulário agora é o "original" do próximo salvamento.
+    setInitialValue((atual) => ({ ...atual, fotos: { ...values.fotos } }));
+    if (!falhasFotos.length) {
+      setNoServidor(Object.fromEntries(posicoes.filter((p) => !p.principal).map((p) => [p.tipo, !!values.fotos[p.tipo]])));
+    }
 
     if (values.motoristaId && values.motoristaId !== veiculo?.motoristaId) {
       try {
@@ -76,10 +107,14 @@ const EditarVeiculo: React.FC = () => {
       versao: values.versao, anoModelo: values.anoModelo,
       quantidadePortas: values.quantidadePortas, quantidadeLugares: values.quantidadeLugares,
       arCondicionado: values.arCondicionado, portaMalasGrande: values.portaMalasGrande, acessibilidade: values.acessibilidade,
-      fotoTraseira: values.fotoTraseira, fotoLateralDireita: values.fotoLateralDireita,
-      fotoLateralEsquerda: values.fotoLateralEsquerda, fotoInterna: values.fotoInterna,
+      // Fotos antigas do navegador só saem daqui depois de chegarem ao servidor.
+      ...(falhasFotos.length ? {} : SEM_FOTOS_LEGADAS),
     });
     await atividadesVeiculoService.registrar({ veiculoId: id, veiculoPlaca: values.placa, tipo: "ALTERACAO", descricao: "Dados cadastrais atualizados." });
+    if (falhasFotos.length) {
+      toast({ variant: "warning", title: "Dados salvos, algumas fotos não", description: `Não foi possível enviar: ${falhasFotos.join(", ")}. Tente salvar novamente.` });
+      return;
+    }
     toast({ variant: "success", title: "Veículo atualizado", description: "As alterações foram salvas com sucesso." });
   };
 

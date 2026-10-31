@@ -175,11 +175,35 @@ describe('BillingPlansService — calculateCommission (RN-QA-004)', () => {
   });
 
   describe('HYBRID — híbrido (percentual sobre comissão)', () => {
-    it('12% sobre R$180 → plataforma=21.60, motorista=158.40', async () => {
+    it('legado (sem secondaryValue): 12% sobre R$180 → plataforma=21.60, motorista=158.40', async () => {
       mockPlanRepo.findOne.mockResolvedValue(makePlan(BillingType.HYBRID, 12));
       const result = await service.calculateCommission('tenant-A', 180);
       expect(result.comissaoPlataforma).toBeCloseTo(21.6, 2);
       expect(result.valorMotorista).toBeCloseTo(158.4, 2);
+    });
+
+    // Achado real (pagamentos/carteiras): o wizard grava value = parte fixa
+    // (diária reduzida, R$) e secondaryValue = porcentagem reduzida. O cálculo
+    // lia value como % — R$ 200 virava 100% e o motorista recebia ZERO.
+    it('formato do wizard (R$ 200 fixo + 7,5%): aplica 7,5%, nunca o valor fixo', async () => {
+      mockPlanRepo.findOne.mockResolvedValue({ ...makePlan(BillingType.HYBRID, 200), secondaryValue: '7.50' });
+      const result = await service.calculateCommission('tenant-A', 100);
+      expect(result.comissaoPlataforma).toBe(7.5);
+      expect(result.valorMotorista).toBe(92.5);
+      expect(result.rateApplied).toBe(7.5);
+    });
+
+    it('percentual do híbrido também tem clamp 0..100', async () => {
+      mockPlanRepo.findOne.mockResolvedValue({ ...makePlan(BillingType.HYBRID, 50), secondaryValue: 130 });
+      const result = await service.calculateCommission('tenant-A', 80);
+      expect(result.comissaoPlataforma).toBe(80);
+      expect(result.valorMotorista).toBe(0);
+    });
+
+    it('split herdado de serviço personalizado usa a mesma porcentagem do híbrido', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'm1', billingPlanId: 'plan-1' });
+      mockPlanRepo.findOne.mockResolvedValue({ ...makePlan(BillingType.HYBRID, 200), secondaryValue: 7.5 });
+      await expect(service.resolveSplitHerdadoServico('tenant-A', 'm1')).resolves.toEqual({ motoristaPct: 92.5, franquiaPct: 7.5 });
     });
   });
 

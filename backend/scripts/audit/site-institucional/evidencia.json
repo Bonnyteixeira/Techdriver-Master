@@ -1,0 +1,208 @@
+{
+  "quando": "2026-10-12T06:44:34.909Z",
+  "api": "http://127.0.0.1:3011/api/v1",
+  "total": 33,
+  "falhas": 0,
+  "resultados": [
+    {
+      "teste": "público: GET /public/site-content sem login → 200 com todas as seções",
+      "ok": true,
+      "detalhe": {
+        "status": 200,
+        "secoes": 49
+      }
+    },
+    {
+      "teste": "público: nunca expõe rascunho/metadados internos",
+      "ok": true
+    },
+    {
+      "teste": "RBAC: sem token → 401",
+      "ok": true,
+      "detalhe": 401
+    },
+    {
+      "teste": "RBAC: TENANT_ADMIN (franquia) → 403 em ler",
+      "ok": true,
+      "detalhe": 403
+    },
+    {
+      "teste": "RBAC: TENANT_ADMIN → 403 em publicar",
+      "ok": true,
+      "detalhe": 403
+    },
+    {
+      "teste": "RBAC: TENANT_ADMIN → 403 nos leads (dados pessoais)",
+      "ok": true,
+      "detalhe": 403
+    },
+    {
+      "teste": "RBAC: MASTER_ADMIN → 200",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "validação: link javascript: → 400 com motivo",
+      "ok": true,
+      "detalhe": {
+        "status": 400,
+        "errors": [
+          "Google Play: use uma página do site ou um endereço começando por https://, mailto: ou tel:."
+        ]
+      }
+    },
+    {
+      "teste": "validação: campo desconhecido → 400",
+      "ok": true,
+      "detalhe": 400
+    },
+    {
+      "teste": "validação: seção inexistente → 404",
+      "ok": true,
+      "detalhe": 404
+    },
+    {
+      "teste": "rascunho salvo → temRascunho",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "rascunho NÃO aparece no site público",
+      "ok": true,
+      "detalhe": "(17) 98806-3384"
+    },
+    {
+      "teste": "publicar → nova versão",
+      "ok": true,
+      "detalhe": {
+        "id": "abe7a4be-a6b4-42f2-a3c6-2081a715b015",
+        "numero": 1,
+        "chaves": [
+          "global.contato"
+        ]
+      }
+    },
+    {
+      "teste": "após publicar, o site público mostra o novo telefone",
+      "ok": true
+    },
+    {
+      "teste": "concorrência: 2 publicações simultâneas geram exatamente 1 versão",
+      "ok": true,
+      "detalhe": {
+        "novasVersoes": 1,
+        "respostas": [
+          "Versão 2 publicada.",
+          "Nada para publicar."
+        ]
+      }
+    },
+    {
+      "teste": "restaurar versão → vira rascunho (lista as seções diferentes)",
+      "ok": true,
+      "detalhe": {
+        "secoesAlteradas": [
+          "global.contato"
+        ]
+      }
+    },
+    {
+      "teste": "restaurar NÃO muda o site até publicar",
+      "ok": true
+    },
+    {
+      "teste": "descartar rascunho → 200",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "lead público (formulário de franquia) → 201",
+      "ok": true,
+      "detalhe": 201
+    },
+    {
+      "teste": "campo-isca: robô recebe 201 mas nada é gravado",
+      "ok": true,
+      "detalhe": {
+        "status": 201,
+        "gravados": "0"
+      }
+    },
+    {
+      "teste": "lead inválido (e-mail, nome curto) → 400",
+      "ok": true,
+      "detalhe": 400
+    },
+    {
+      "teste": "lead com tipo fora do enum → 400",
+      "ok": true,
+      "detalhe": 400
+    },
+    {
+      "teste": "limite de envio: 6º envio no mesmo minuto → 429",
+      "ok": true,
+      "detalhe": [
+        201,
+        429,
+        429,
+        429
+      ]
+    },
+    {
+      "teste": "Master vê o lead na caixa, com UF normalizada",
+      "ok": true,
+      "detalhe": {
+        "estado": "SP",
+        "status": "NOVO"
+      }
+    },
+    {
+      "teste": "atualizar situação do lead → 200",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "situação fora do enum → 400",
+      "ok": true,
+      "detalhe": 400
+    },
+    {
+      "teste": "exclusão LGPD apaga o lead de verdade",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "mídia: SVG (documento ativo) recusado → 400",
+      "ok": true,
+      "detalhe": "Formato não aceito — envie JPG, PNG ou WEBP."
+    },
+    {
+      "teste": "mídia: PNG real aceito, devolve URL pública (sem base64)",
+      "ok": true,
+      "detalhe": "/api/v1/public/site-media/b933a6d2-1fb3-4d78-b72f-45d41f308029"
+    },
+    {
+      "teste": "mídia: servida publicamente como image/png com cache imutável",
+      "ok": true,
+      "detalhe": {
+        "status": 200,
+        "tipo": "image/png",
+        "cache": "public, max-age=31536000, immutable"
+      }
+    },
+    {
+      "teste": "mídia em uso numa seção não pode ser apagada → 409",
+      "ok": true,
+      "detalhe": "Imagem em uso em: Sobre a TechDriver. Troque-a nessas seções antes de apagar."
+    },
+    {
+      "teste": "mídia sem uso → apagada",
+      "ok": true,
+      "detalhe": 200
+    },
+    {
+      "teste": "limpeza: site público voltou ao conteúdo original",
+      "ok": true
+    }
+  ]
+}

@@ -1,55 +1,31 @@
 import React from 'react';
-import { Facebook, Instagram, Linkedin, Twitter, Mail, Phone, MapPin, ArrowUp, ChevronRight, Sparkles } from 'lucide-react';
+import { Facebook, Instagram, Linkedin, Youtube, Music2, Mail, Phone, MapPin, MessageCircle, ArrowUp, ChevronRight, Sparkles } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import Logo from './Logo';
+import { RedeSocial, linkInterno, telHref, useRedesSociais, useSecao } from '../content/conteudo';
 
-const socials = [
-  { icon: Instagram, label: 'Instagram', href: '#', hover: 'hover:from-pink-500 hover:to-orange-400' },
-  { icon: Linkedin, label: 'LinkedIn', href: '#', hover: 'hover:from-blue-600 hover:to-sky-400' },
-  { icon: Facebook, label: 'Facebook', href: '#', hover: 'hover:from-blue-600 hover:to-indigo-500' },
-  { icon: Twitter, label: 'Twitter', href: '#', hover: 'hover:from-zinc-600 hover:to-zinc-400' },
-];
-
-// `to` = página interna do site; `href` = link ainda sem destino
-const columns = [
-  {
-    title: 'Soluções',
-    links: [
-      { label: 'Franquias', to: '/franquias' },
-      { label: 'White-Label', to: '/white-label' },
-      { label: 'Para Empresas', href: '#' },
-      { label: 'Gestão de Frotas', href: '#' },
-    ],
-  },
-  {
-    title: 'Suporte',
-    links: [
-      { label: 'Central de Ajuda', href: '#' },
-      { label: 'Portal do Motorista', to: '/motorista' },
-      { label: 'Política de Privacidade', href: '#' },
-      { label: 'Termos de Uso', href: '#' },
-    ],
-  },
-];
-
-const contacts = [
-  { icon: Mail, text: 'diretoria@techdriver.com.br', href: 'mailto:diretoria@techdriver.com.br', gradient: 'from-tec-primary to-cyan-300' },
-  { icon: Phone, text: '(17) 98806-3384', href: 'tel:+5517988063384', gradient: 'from-violet-500 to-fuchsia-400' },
-  { icon: MapPin, text: 'Catanduva - SP', gradient: 'from-emerald-500 to-teal-300' },
-];
+// Visual de cada rede; QUAIS aparecem vem do Painel (Site Institucional ›
+// Redes Sociais — mesma configuração da tela Sobre do app).
+const REDES: Record<RedeSocial, { icon: React.ElementType; label: string; hover: string }> = {
+  INSTAGRAM: { icon: Instagram, label: 'Instagram', hover: 'hover:from-pink-500 hover:to-orange-400' },
+  LINKEDIN: { icon: Linkedin, label: 'LinkedIn', hover: 'hover:from-blue-600 hover:to-sky-400' },
+  FACEBOOK: { icon: Facebook, label: 'Facebook', hover: 'hover:from-blue-600 hover:to-indigo-500' },
+  YOUTUBE: { icon: Youtube, label: 'YouTube', hover: 'hover:from-red-600 hover:to-rose-400' },
+  TIKTOK: { icon: Music2, label: 'TikTok', hover: 'hover:from-zinc-600 hover:to-fuchsia-500' },
+};
 
 const linkClass = 'group inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors';
 
-const FooterLink: React.FC<{ label: string; to?: string; href?: string }> = ({ label, to, href }) => {
+const FooterLink: React.FC<{ label: string; link: string }> = ({ label, link }) => {
   const content = (
     <>
       <ChevronRight className="w-3.5 h-3.5 -ml-5 opacity-0 text-tec-primary group-hover:ml-0 group-hover:opacity-100 transition-all duration-300" />
       {label}
     </>
   );
-  return to
-    ? <Link to={to} className={linkClass}>{content}</Link>
-    : <a href={href} className={linkClass}>{content}</a>;
+  return linkInterno(link)
+    ? <Link to={link} className={linkClass}>{content}</Link>
+    : <a href={link} target={link.startsWith('http') ? '_blank' : undefined} rel="noopener noreferrer" className={linkClass}>{content}</a>;
 };
 
 const Watermark: React.FC = () => (
@@ -58,26 +34,43 @@ const Watermark: React.FC = () => (
   </div>
 );
 
-const Signature: React.FC = () => (
+const Signature: React.FC<{ nome: string }> = ({ nome }) => nome ? (
   <p className="group inline-flex items-center gap-1.5 text-gray-500 text-sm cursor-default">
     Desenvolvido por
     <Sparkles className="w-3.5 h-3.5 text-tec-primary signature-sparkle" />
     <span className="signature-name relative font-display font-semibold">
-      Bonny Teixeira
+      {nome}
       <span className="absolute left-0 -bottom-0.5 h-px w-0 group-hover:w-full bg-gradient-to-r from-tec-primary to-violet-400 transition-all duration-500" />
     </span>
   </p>
-);
+) : null;
 
 const Footer: React.FC = () => {
   const { pathname } = useLocation();
+  const rodape = useSecao('global.rodape');
+  const contato = useSecao('global.contato');
+  const redes = useRedesSociais();
+
+  const socials = redes.filter((r) => REDES[r.rede]).map((r) => ({ ...REDES[r.rede], href: r.url }));
+  // Link sem destino não aparece; coluna sem nenhum link também não.
+  const columns = (rodape.colunas as { titulo: string; links: { rotulo: string; link: string }[] }[])
+    .map((c) => ({ title: c.titulo, links: c.links.filter((l) => l.link) }))
+    .filter((c) => c.links.length);
+  const contacts = [
+    { icon: Mail, text: contato.email, href: `mailto:${contato.email}`, gradient: 'from-tec-primary to-cyan-300' },
+    { icon: Phone, text: contato.telefone, href: telHref(contato.telefone), gradient: 'from-violet-500 to-fuchsia-400' },
+    ...(contato.whatsapp
+      ? [{ icon: MessageCircle, text: `WhatsApp ${contato.whatsapp}`, href: `https://wa.me/${telHref(contato.whatsapp).replace('tel:+', '')}`, gradient: 'from-emerald-500 to-green-300' }]
+      : []),
+    { icon: MapPin, text: contato.endereco, gradient: 'from-emerald-500 to-teal-300' },
+  ].filter((c) => c.text) as { icon: React.ElementType; text: string; href?: string; gradient: string }[];
 
   // Nas páginas internas, o rodapé mostra só a marca d'água
   if (pathname !== '/') {
     return (
       <footer className="relative bg-black overflow-hidden pt-12">
         <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-tec-primary to-transparent" />
-        <div className="text-center mb-4"><Signature /></div>
+        <div className="text-center mb-4"><Signature nome={rodape.assinatura} /></div>
         <Watermark />
       </footer>
     );
@@ -102,13 +95,15 @@ const Footer: React.FC = () => {
               <Logo />
             </div>
             <p className="text-gray-400 text-sm leading-relaxed mb-6 max-w-xs">
-              Transformando a mobilidade urbana através de tecnologia de ponta. Unidades próprias, franquias e sistemas White-Label.
+              {rodape.textoMarca}
             </p>
             <div className="flex gap-3">
               {socials.map((s) => (
                 <a
                   key={s.label}
                   href={s.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   aria-label={s.label}
                   className={`w-10 h-10 rounded-xl border border-white/10 bg-gradient-to-br from-white/[0.04] to-white/[0.04] ${s.hover} hover:border-transparent flex items-center justify-center text-gray-400 hover:text-white hover:-translate-y-1 hover:shadow-lg transition-all duration-300`}
                 >
@@ -127,7 +122,7 @@ const Footer: React.FC = () => {
               </h4>
               <ul className="space-y-3">
                 {col.links.map((l) => (
-                  <li key={l.label}><FooterLink {...l} /></li>
+                  <li key={l.rotulo}><FooterLink label={l.rotulo} link={l.link} /></li>
                 ))}
               </ul>
             </div>
@@ -165,9 +160,9 @@ const Footer: React.FC = () => {
           {/* Direitos + assinatura empilhados no centro */}
           <div className="flex flex-col items-center gap-1.5 text-center">
             <p className="text-gray-500 text-sm">
-              © {new Date().getFullYear()} TechDriver — Todos os direitos reservados.
+              © {new Date().getFullYear()} {rodape.direitos}
             </p>
-            <Signature />
+            <Signature nome={rodape.assinatura} />
           </div>
           <button
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}

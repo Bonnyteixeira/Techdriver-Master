@@ -68,6 +68,7 @@ import { JuridicoDocumentosModule } from './juridico-documentos/juridico-documen
 import { SupportModule } from './support/support.module';
 import { HelpArticlesModule } from './help-articles/help-articles.module';
 import { CompanyModule } from './company/company.module';
+import { SiteContentModule } from './site-content/site-content.module';
 import { LanguagesModule } from './languages/languages.module';
 import { ServiceCategoriesModule } from './service-categories/service-categories.module';
 import { RoyaltiesModule } from './royalties/royalties.module';
@@ -289,6 +290,8 @@ import { QueueModule } from './queue/queue.module';
     SupportModule,
     HelpArticlesModule,
     CompanyModule,
+    // Site Institucional — conteúdo do site público editável pelo Painel Master
+    SiteContentModule,
     LanguagesModule,
 
     // Categorias de serviço — mototáxi, entregas, agendado (doc/17 Fase 6)

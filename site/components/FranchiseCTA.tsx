@@ -1,11 +1,14 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { MapPin } from 'lucide-react';
+import { useSecao, visivel } from '../content/conteudo';
 
 const FranchiseCTA: React.FC = () => {
+  const c = useSecao('franquias.chamada');
   const scrollToForm = () => {
     document.getElementById('franchise-form')?.scrollIntoView({ behavior: 'smooth' });
   };
+  if (!visivel(c)) return null;
 
   return (
     <section className="py-24 bg-black relative overflow-hidden">
@@ -38,11 +41,11 @@ const FranchiseCTA: React.FC = () => {
                 <MapPin size={26} />
               </div>
               <h2 className="text-3xl md:text-5xl font-display font-bold text-white mb-5 leading-tight tracking-tight">
-                Sua cidade precisa de uma{' '}
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-tec-gold via-amber-200 to-tec-primary">nova mobilidade.</span>
+                {c.titulo}{' '}
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-tec-gold via-amber-200 to-tec-primary">{c.destaque}</span>
               </h2>
               <p className="text-lg text-gray-300 mb-10 max-w-2xl mx-auto leading-relaxed">
-                Não perca a chance de ser o pioneiro na sua região. Verifique a disponibilidade de território hoje mesmo.
+                {c.texto}
               </p>
 
               <button onClick={scrollToForm} className="group relative inline-flex items-center justify-center">
@@ -50,7 +53,7 @@ const FranchiseCTA: React.FC = () => {
                 <span className="relative flex items-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-amber-500 via-tec-gold to-amber-400 px-7 py-3 text-black text-sm font-bold tracking-wide group-hover:scale-[1.03] transition-transform duration-300">
                   <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-out bg-gradient-to-r from-transparent via-white/50 to-transparent skew-x-12" />
                   <MapPin className="relative w-4 h-4" />
-                  <span className="relative">Verificar Disponibilidade na Minha Cidade</span>
+                  <span className="relative">{c.botao}</span>
                 </span>
               </button>
             </div>

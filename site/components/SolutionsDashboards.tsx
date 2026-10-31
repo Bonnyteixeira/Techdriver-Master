@@ -1,8 +1,10 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Map, PieChart, Ticket, Percent, LayoutDashboard } from 'lucide-react';
+import { Percent, LayoutDashboard } from 'lucide-react';
 import SectionHeader from './SectionHeader';
 import DashboardMockup from './DashboardMockup';
+import { useSecao, visivel } from '../content/conteudo';
+import { Icone } from '../content/icones';
 
 // Posição do mouse no card, usada pelo brilho que segue o cursor
 const trackMouse = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -112,13 +114,19 @@ const CouponVisual: React.FC = () => (
   </div>
 );
 
-const features = [
-  { icon: Map, title: 'Mapa de calor em tempo real', desc: 'Veja quais áreas da cidade têm mais demanda e em quais horários de pico.', accent: '244,63,94', gradient: 'from-rose-500 to-orange-400', visual: <HeatmapVisual /> },
-  { icon: PieChart, title: 'Relatórios financeiros detalhados', desc: 'Faturamento em tempo real e performance individual de cada motorista.', accent: '139,92,246', gradient: 'from-violet-500 to-fuchsia-400', visual: <BarsVisual /> },
-  { icon: Ticket, title: 'Gestão de cupons e promoções', desc: 'Crie campanhas para atrair e fidelizar passageiros.', accent: '16,185,129', gradient: 'from-emerald-500 to-teal-300', visual: <CouponVisual /> },
+// Visual fixo de cada card, pela posição (ilustração + cor); texto e ícone vêm do Painel.
+const VISUAIS = [
+  { accent: '244,63,94', gradient: 'from-rose-500 to-orange-400', visual: <HeatmapVisual /> },
+  { accent: '139,92,246', gradient: 'from-violet-500 to-fuchsia-400', visual: <BarsVisual /> },
+  { accent: '16,185,129', gradient: 'from-emerald-500 to-teal-300', visual: <CouponVisual /> },
 ];
 
 const SolutionsDashboards: React.FC = () => {
+  const c = useSecao('solucoes.dashboards');
+  if (!visivel(c)) return null;
+  const features = (c.cards as { icone: string; titulo: string; descricao: string }[])
+    .map((card, i) => ({ icone: card.icone, title: card.titulo, desc: card.descricao, ...VISUAIS[i % VISUAIS.length] }));
+
   return (
     <section className="py-24 bg-zinc-950 relative overflow-hidden">
       <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-violet-500/60 to-transparent" />
@@ -127,11 +135,7 @@ const SolutionsDashboards: React.FC = () => {
       <div className="absolute bottom-0 -right-32 w-96 h-96 bg-tec-primary/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="container mx-auto px-6 relative">
-        <SectionHeader
-          title="Dashboards"
-          highlight="Inteligentes"
-          subtitle="Tenha controle total da sua operação. Saiba quais áreas da cidade têm mais demanda, horários de pico, faturamento em tempo real e performance individual de cada motorista."
-        />
+        <SectionHeader title={c.titulo} highlight={c.destaque} subtitle={c.subtitulo} />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 lg:grid-rows-3 gap-5 max-w-6xl mx-auto">
           {/* Card principal: painel dentro de uma janela de aplicativo */}
@@ -146,7 +150,7 @@ const SolutionsDashboards: React.FC = () => {
                 </div>
                 <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-xs text-gray-400">
                   <LayoutDashboard className="w-3.5 h-3.5 text-tec-primary" />
-                  Painel TechDriver
+                  {c.rotuloPainel}
                 </div>
                 <span className="relative flex h-2 w-2">
                   <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" />
@@ -163,11 +167,11 @@ const SolutionsDashboards: React.FC = () => {
 
           {/* Recursos */}
           {features.map((f, i) => (
-            <Tile key={f.title} accent={f.accent} delay={0.15 + i * 0.12}>
+            <Tile key={i} accent={f.accent} delay={0.15 + i * 0.12}>
               <div className="relative p-5 h-full flex flex-col">
                 <div className="flex items-center gap-3 mb-4">
                   <div className={`w-9 h-9 shrink-0 rounded-lg bg-gradient-to-br ${f.gradient} flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-transform duration-300`}>
-                    <f.icon size={16} />
+                    <Icone nome={f.icone} size={16} />
                   </div>
                   <h4 className="text-white font-semibold leading-snug">{f.title}</h4>
                 </div>

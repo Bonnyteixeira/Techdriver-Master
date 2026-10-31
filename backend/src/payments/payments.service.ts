@@ -335,20 +335,29 @@ export class PaymentsService {
     const driverAmount = Number(args.valorMotorista.toFixed(2));
     const platformFee = Number(args.comissaoPlataforma.toFixed(2));
 
+    // Pagamentos/carteiras — só o GATEWAY confirma Pix/boleto/cartão (webhook ou
+    // resposta síncrona da cobrança). Antes este fechamento marcava APROVADO
+    // para TODO método, inclusive um Pix ainda aguardando pagamento — o
+    // registro aparecia como "pago" sem confirmação nenhuma do gateway.
+    // Dinheiro/Carteira não passam por gateway: o fechamento da corrida é a
+    // própria confirmação (dinheiro entregue ao motorista / saldo debitado).
+    const confirmadoNoFechamento = method === PaymentMethod.DINHEIRO || method === PaymentMethod.CARTEIRA;
+
     const existing = await this.repo.findOne({ where: { rideId: args.rideId } });
     if (existing) {
       if (existing.status === PaymentStatus.ESTORNADO || existing.status === PaymentStatus.CANCELADO) return;
       await this.repo.update(existing.id, {
         amount, driverAmount, platformFee,
         driverId: existing.driverId ?? args.driverId ?? null,
-        status: PaymentStatus.APROVADO,
+        ...(confirmadoNoFechamento ? { status: PaymentStatus.APROVADO } : {}),
       });
       return;
     }
     await this.repo.save(this.repo.create({
       rideId: args.rideId, tenantId: args.tenantId, passengerId: args.passengerId,
       driverId: args.driverId ?? null,
-      amount, driverAmount, platformFee, method, status: PaymentStatus.APROVADO,
+      amount, driverAmount, platformFee, method,
+      status: confirmadoNoFechamento ? PaymentStatus.APROVADO : PaymentStatus.PENDENTE,
     }));
   }
 

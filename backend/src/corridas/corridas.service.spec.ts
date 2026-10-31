@@ -189,6 +189,7 @@ const mockEventsGateway = { broadcastToRide: jest.fn() };
 const mockRideEventsService = { registrar: jest.fn().mockResolvedValue(undefined), listByRide: jest.fn().mockResolvedValue([]) };
 const mockWalletsService = {
   creditSettlement: jest.fn().mockResolvedValue(null), registrarRoyalty: jest.fn().mockResolvedValue(null),
+  debitarComissaoCorridaDinheiro: jest.fn().mockResolvedValue(null),
   liberarSaldoInterno: jest.fn().mockResolvedValue(undefined),
   // Missão Enterprise Gold (achado C2 — aplicarMulta)
   debitarSaldoInterno: jest.fn().mockResolvedValue(0),
@@ -1946,6 +1947,65 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         'tenant-A', 5, deterministicUuid('ride-corrida-1'), expect.any(String), 'ROYALTY_RIDE_SPLIT',
       );
       expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'RIDE_COMPLETED' }));
+    });
+
+    // Regra de negócio (pagamentos/carteiras): corrida em DINHEIRO — o motorista
+    // já tem o valor em mãos; a carteira não recebe o repasse e é debitada do
+    // que é devido à franquia. Franquia/Matriz recebem exatamente como em Pix.
+    it('DINHEIRO + Porcentagem: não credita o repasse e debita a comissão da carteira do motorista', async () => {
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1', pagamentoMetodo: 'DINHEIRO' as any });
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+      mockPricingService.calculateFare.mockResolvedValue(100);
+      mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', email: 'm@x.com', name: 'Motorista' });
+      mockOperationalRulesService.resolve.mockResolvedValue({ percentualFranquia: 15, percentualMatriz: 5, modeloOperacao: 'PERCENTUAL' });
+
+      await service.finalizar('corrida-1', 10, 20, 100);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockWalletsService.creditSettlement).not.toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'motorista-1' }));
+      expect(mockWalletsService.debitarComissaoCorridaDinheiro).toHaveBeenCalledWith({
+        motoristaId: 'motorista-1', tenantId: 'tenant-A', amount: 20, corridaId: 'corrida-1',
+      });
+      // franquia e Matriz: idênticos ao caminho Pix/cartão
+      expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'tenant-A', amount: 20, referenceId: 'corrida-1' }));
+      expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-A', 5, deterministicUuid('ride-corrida-1'), expect.any(String), 'ROYALTY_RIDE_SPLIT');
+      expect(mockNotificationsService.notifyEarnings).not.toHaveBeenCalled();
+    });
+
+    it('DINHEIRO + Diária/Mensalidade (comissão 0): a carteira do motorista não se mexe', async () => {
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1', pagamentoMetodo: 'DINHEIRO' as any });
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+      mockPricingService.calculateFare.mockResolvedValue(100);
+      mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 0, valorMotorista: 100 });
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', email: 'm@x.com', name: 'Motorista' });
+
+      await service.finalizar('corrida-1', 10, 20, 100);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
+      expect(mockWalletsService.debitarComissaoCorridaDinheiro).not.toHaveBeenCalled();
+      expect(mockWalletsService.registrarRoyalty).not.toHaveBeenCalled();
+    });
+
+    it('Pix/cartão continuam creditando o repasse na finalização, disponível na hora', async () => {
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1', pagamentoMetodo: 'PIX' as any });
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+      mockPricingService.calculateFare.mockResolvedValue(100);
+      mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', email: 'm@x.com', name: 'Motorista' });
+
+      await service.finalizar('corrida-1', 10, 20, 100);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'motorista-1', amount: 80, referenceId: 'corrida-1' }));
+      expect(mockWalletsService.debitarComissaoCorridaDinheiro).not.toHaveBeenCalled();
     });
 
     it('notifica o motorista (notifyEarnings) só depois do crédito confirmado na carteira', async () => {

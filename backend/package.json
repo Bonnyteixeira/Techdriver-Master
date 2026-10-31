@@ -12,6 +12,7 @@
     "migration:revert": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js migration:revert -d src/database/typeorm.config.ts",
     "migration:run:prod": "node ./node_modules/typeorm/cli.js migration:run -d dist/database/typeorm.config.js",
     "seed": "ts-node -r tsconfig-paths/register src/database/seeds/run-seeds.ts",
+    "site:padrao": "ts-node -r tsconfig-paths/register scripts/site-padrao.ts",
     "seed:prod": "node dist/database/seeds/run-seeds.js",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\"",
     "test": "jest --config jest.config.ts",

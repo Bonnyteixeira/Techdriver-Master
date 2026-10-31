@@ -1,12 +1,18 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { BrandingService } from './branding.service';
 import { Tenant, TenantStatus, TenantType } from '../tenants/entities/tenant.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { StorageService } from '../storage/storage.service';
+import { User } from '../users/entities/user.entity';
+import { BrandAsset } from './entities/brand-asset.entity';
 
 const mockRepo     = { findOne: jest.fn(), update: jest.fn() };
-const mockAudit    = { log: jest.fn() };
+const mockAudit    = { log: jest.fn(), findAll: jest.fn() };
+const mockAssets   = { create: jest.fn((x) => x), save: jest.fn(async (x) => ({ ...x, id: 'asset-1' })), createQueryBuilder: jest.fn() };
+const mockUsers    = { find: jest.fn() };
+const mockStorage  = { upload: jest.fn(async () => ({ url: 'data:image/png;base64,AAA', key: null, provider: 'local' })) };
 
 const makeTenant = (overrides: Partial<Tenant> = {}): Partial<Tenant> => ({
   id: 'tenant-1',
@@ -34,6 +40,9 @@ describe('BrandingService — doc/8 White Label', () => {
         BrandingService,
         { provide: getRepositoryToken(Tenant), useValue: mockRepo },
         { provide: AuditLogsService, useValue: mockAudit },
+        { provide: getRepositoryToken(BrandAsset), useValue: mockAssets },
+        { provide: getRepositoryToken(User), useValue: mockUsers },
+        { provide: StorageService, useValue: mockStorage },
       ],
     }).compile();
 
@@ -160,6 +169,64 @@ describe('BrandingService — doc/8 White Label', () => {
 
       await service.update('tenant-1', 'user-1', {});
       expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // Minha Marca é exclusiva de operações White Label.
+  describe("exclusividade White Label", () => {
+    const PNG = "data:image/png;base64," + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString("base64");
+
+    it("payload informa tipo da operação e se é White Label", async () => {
+      mockRepo.findOne.mockResolvedValue(makeTenant({ tenantType: TenantType.FRANQUIA }));
+      const r = await service.findByTenantId("tenant-1");
+      expect(r.tenantType).toBe(TenantType.FRANQUIA);
+      expect(r.whiteLabel).toBe(false);
+    });
+
+    it("autosserviço (exigirWhiteLabel) recusa franquia comum com 403 e não grava", async () => {
+      mockRepo.findOne.mockResolvedValue(makeTenant({ tenantType: TenantType.FRANQUIA }));
+      await expect(service.update("tenant-1", "u1", { primaryColor: "#000000" }, { exigirWhiteLabel: true })).rejects.toThrow(ForbiddenException);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it("caminho da Matriz (Detalhes da franquia) continua valendo para qualquer tipo", async () => {
+      mockRepo.findOne.mockResolvedValue(makeTenant({ tenantType: TenantType.FRANQUIA }));
+      await service.update("tenant-1", "u1", { primaryColor: "#000000" });
+      expect(mockRepo.update).toHaveBeenCalled();
+    });
+
+    it("envio de imagem recusa operação que não é White Label", async () => {
+      mockRepo.findOne.mockResolvedValue(makeTenant({ tenantType: TenantType.PROPRIA }));
+      await expect(service.enviarImagem("tenant-1", "LOGO", PNG, "logo.png", "u1")).rejects.toThrow(ForbiddenException);
+      expect(mockStorage.upload).not.toHaveBeenCalled();
+    });
+
+    it("envio de imagem White Label: guarda no storage e devolve a URL pública curta (aceita pelo DTO)", async () => {
+      mockRepo.findOne.mockResolvedValue(makeTenant());
+      const r = await service.enviarImagem("tenant-1", "LOGO", PNG, "logo.png", "u1");
+      expect(mockStorage.upload).toHaveBeenCalledWith(expect.objectContaining({ mimeType: "image/png", folder: "marca/tenant-1" }));
+      expect(r.url).toBe("/api/v1/branding/public/assets/asset-1");
+      expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({ action: "BRANDING_ASSET_UPLOADED", tenantId: "tenant-1" }));
+    });
+
+    it("envio de imagem recusa arquivo que não é imagem pelos bytes (ex.: SVG/HTML renomeado)", async () => {
+      mockRepo.findOne.mockResolvedValue(makeTenant());
+      const svg = "data:image/png;base64," + Buffer.from("<svg onload=alert(1)>").toString("base64");
+      await expect(service.enviarImagem("tenant-1", "LOGO", svg, "x.png", "u1")).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe("historico (RN-WL-005)", () => {
+    it("lista só alterações reais, com o nome de quem alterou", async () => {
+      mockAudit.findAll.mockResolvedValue({ data: [
+        { id: "l1", userId: "u1", createdAt: new Date("2026-10-01"), metadata: { camposAlterados: ["primaryColor"], diff: { primaryColor: { de: "#111111", para: "#222222" } } } },
+        { id: "l2", userId: "u1", createdAt: new Date("2026-09-01"), metadata: { camposAlterados: [], diff: {} } },
+      ] });
+      mockUsers.find.mockResolvedValue([{ id: "u1", name: "Ana" }]);
+      const h = await service.historico("tenant-1");
+      expect(mockAudit.findAll).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-1", actions: ["BRANDING_UPDATED"] }));
+      expect(h).toHaveLength(1);
+      expect(h[0]).toMatchObject({ autor: "Ana", camposAlterados: ["primaryColor"] });
     });
   });
 });

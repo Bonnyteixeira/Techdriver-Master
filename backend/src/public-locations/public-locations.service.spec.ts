@@ -46,6 +46,14 @@ describe('PublicLocationsService.listActiveLocations', () => {
     expect(await service.listActiveLocations()).toEqual([]);
   });
 
+  it('exclui a TechDriver Holding (Matriz) mesmo ATIVO e com cidade — não é cidade de operação', async () => {
+    tenants = [
+      makeTenant({ id: 'h', slug: 'techdriver-holding', tenantType: TenantType.PROPRIA, city: 'São Paulo', state: 'SP' }),
+      makeTenant({ id: 't1', city: 'Catanduva', state: 'SP' }),
+    ];
+    expect((await service.listActiveLocations()).map((l) => l.tenantId)).toEqual(['t1']);
+  });
+
   it('normaliza country nulo para BR (linha antiga sem default)', async () => {
     tenants = [makeTenant({ id: 't1', country: null as any, city: 'Rio Claro', state: 'SP' })];
     const [loc] = await service.listActiveLocations();

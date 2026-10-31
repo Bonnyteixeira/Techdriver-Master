@@ -135,7 +135,9 @@ describe('MasterController', () => {
         { id: 't1', tenantType: TenantType.FRANQUIA },
         { id: 't3', tenantType: TenantType.FRANQUIA },
       ]);
-      expect(result.meta).toEqual({ total: 3 });
+      // A contagem acompanha o filtro: o PROPRIA (Holding) não entra no
+      // "Total de Franquias" — antes meta.total vinha 3 aqui.
+      expect(result.meta).toEqual({ total: 2, totalPages: 1 });
     });
 
     it('createFranchise força tenantType=FRANQUIA independente do dto', async () => {

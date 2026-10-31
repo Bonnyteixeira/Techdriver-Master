@@ -528,12 +528,23 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       expect(mockRepo.save).toHaveBeenCalledWith(expect.objectContaining({ method: PaymentMethod.CARTEIRA }));
     });
 
-    it('payment de cartão criado com estimativa: reconcilia amount para o valor final e APROVADO', async () => {
+    // Pagamentos/carteiras: só o gateway confirma Pix/boleto/cartão — o
+    // fechamento reconcilia o valor final, mas NUNCA marca APROVADO sozinho.
+    it('payment de cartão ainda PENDENTE no gateway: reconcilia o valor final SEM marcar APROVADO', async () => {
       mockRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PENDENTE, driverId: null });
       await service.reconcileForFinalizedRide({ ...base, metodo: 'CARTAO_CREDITO', valorTotal: 200, valorMotorista: 160, comissaoPlataforma: 40 });
       expect(mockRepo.update).toHaveBeenCalledWith('pay-1', expect.objectContaining({
-        amount: 200, driverAmount: 160, platformFee: 40, status: PaymentStatus.APROVADO, driverId: 'd1',
+        amount: 200, driverAmount: 160, platformFee: 40, driverId: 'd1',
       }));
+      expect(mockRepo.update.mock.calls[0][1]).not.toHaveProperty('status');
+    });
+
+    it('Pix sem registro de pagamento: cria PENDENTE (sem confirmação do gateway)', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((x: any) => x);
+      mockRepo.save.mockResolvedValue({});
+      await service.reconcileForFinalizedRide({ ...base, metodo: 'PIX' });
+      expect(mockRepo.save).toHaveBeenCalledWith(expect.objectContaining({ method: PaymentMethod.PIX, status: PaymentStatus.PENDENTE }));
     });
 
     it('não sobrescreve pagamento ESTORNADO (estado terminal de reversão)', async () => {
@@ -549,7 +560,7 @@ describe('PaymentsService — RN-QA-004 (financeiro)', () => {
       await service.reconcileForFinalizedRide({ ...base, metodo: 'PIX' });
       expect(mockRepo.save).not.toHaveBeenCalled();
       expect(mockRepo.update).toHaveBeenCalledTimes(2);
-      expect(mockRepo.update).toHaveBeenLastCalledWith('pay-1', expect.objectContaining({ status: PaymentStatus.APROVADO, amount: 137.55 }));
+      expect(mockRepo.update).toHaveBeenLastCalledWith('pay-1', expect.objectContaining({ amount: 137.55 }));
     });
   });
 });

@@ -3,6 +3,7 @@ import { request as httpsRequest } from 'https';
 import { randomUUID } from 'crypto';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, ChargeResult, WebhookResult,
+  DestinoTransferencia, TransferParams, TransferResult, TransferStatus, TransferWebhookResult, TransferenciaRecusadaError,
 } from '../interfaces/payment-provider.interface';
 import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
 
@@ -40,15 +41,21 @@ export class EfiAdapter implements IPaymentProvider {
         headers: { ...headers, ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}) },
         pfx: Buffer.from(certificadoBase64, 'base64'),
         passphrase: '',
+        // Sem resposta em 20s = resultado incerto (nunca tratado como recusa).
+        timeout: 20_000,
       }, (res) => {
         let data = '';
         res.on('data', (chunk) => { data += chunk; });
         res.on('end', () => {
-          if ((res.statusCode ?? 0) >= 400) return reject(new Error(`Efí ${method} ${path} → ${res.statusCode}: ${data}`));
+          if ((res.statusCode ?? 0) >= 400) {
+            // statusCode anexado: 4xx = recusa definitiva (repasse distingue de falha incerta).
+            return reject(Object.assign(new Error(`Efí ${method} ${path} → ${res.statusCode}: ${data}`), { statusCode: res.statusCode }));
+          }
           try { resolve(data ? JSON.parse(data) : ({} as T)); } catch (err) { reject(err as Error); }
         });
       });
       req.on('error', reject);
+      req.on('timeout', () => req.destroy(new Error(`Efí ${method} ${path} → timeout`)));
       if (payload) req.write(payload);
       req.end();
     });
@@ -192,6 +199,70 @@ export class EfiAdapter implements IPaymentProvider {
   async cancel(credentials: PaymentProviderCredentials, externalId: string) {
     await this.requestPix(credentials, 'PATCH', `/v2/cob/${externalId}`, { status: 'REMOVIDA_PELO_USUARIO_RECEBEDOR' });
     return { status: 'REMOVIDA_PELO_USUARIO_RECEBEDOR' };
+  }
+
+  // ─── Repasse / saque — Pix-envio (PUT /v3/gn/pix/:idEnvio) ──────────────
+  // Só destino CHAVE PIX: envio para conta bancária na Efí exige o ISPB do
+  // banco, que o cadastro do motorista não coleta. Sem dry-run: exige
+  // client_id/secret/certificado e a chave Pix pagadora da conta.
+  // Status Efí: REALIZADO = concluída; NAO_REALIZADO = falhou; EM_PROCESSAMENTO = pendente.
+  private static readonly STATUS_ENVIO: Record<string, TransferStatus> = {
+    REALIZADO: 'CONCLUIDA', NAO_REALIZADO: 'FALHOU', EM_PROCESSAMENTO: 'PENDENTE',
+  };
+
+  podeTransferir(credentials: PaymentProviderCredentials, destino: DestinoTransferencia): boolean {
+    return destino.tipo === 'PIX'
+      && !!(credentials.publicKey?.trim() && credentials.secretKey?.trim() && credentials.certificado?.trim() && credentials.chavePix?.trim());
+  }
+
+  private async requestEnvio<T>(credentials: PaymentProviderCredentials, method: string, path: string, body?: unknown): Promise<T> {
+    if (!credentials.publicKey?.trim() || !credentials.secretKey?.trim() || !credentials.certificado?.trim() || !credentials.chavePix?.trim()) {
+      throw new TransferenciaRecusadaError('Gateway Efí sem credenciais completas (client_id, client_secret, certificado e chave Pix) — transferência não executada.');
+    }
+    try {
+      const token = await this.obterTokenPix(credentials);
+      return await this.httpsComCertificado<T>(this.hostPix(credentials), method, path, body, { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, credentials.certificado);
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 0;
+      if (status >= 400 && status < 500) throw new TransferenciaRecusadaError(`Efí recusou a transferência: ${(err as Error).message.slice(0, 300)}`);
+      throw err;
+    }
+  }
+
+  private paraResultadoEnvio(e: any, idEnvio: string): TransferResult {
+    const gatewayStatus = String(e?.status ?? 'EM_PROCESSAMENTO');
+    return {
+      externalId: String(e?.idEnvio ?? idEnvio),
+      status: EfiAdapter.STATUS_ENVIO[gatewayStatus] ?? 'PENDENTE',
+      gatewayStatus,
+      motivoFalha: gatewayStatus === 'NAO_REALIZADO' ? (e?.motivo ?? e?.gnExtras?.motivo ?? 'Pix não realizado pelo banco') : null,
+      comprovanteUrl: null,
+    };
+  }
+
+  async transfer(credentials: PaymentProviderCredentials, params: TransferParams): Promise<TransferResult> {
+    if (params.destino.tipo !== 'PIX') throw new TransferenciaRecusadaError('Efí: repasse automático só por chave Pix (envio para conta bancária exige o ISPB do banco).');
+    // idEnvio: alfanumérico até 35 — o id do saque sem hífens (32), estável
+    // para o mesmo saque (reenvio com o mesmo id é recusado pela Efí, nunca duplica).
+    const idEnvio = params.externalReference.replace(/-/g, '');
+    const e = await this.requestEnvio<any>(credentials, 'PUT', `/v3/gn/pix/${idEnvio}`, {
+      valor: params.value.toFixed(2),
+      pagador: { chave: credentials.chavePix, infoPagador: params.description.slice(0, 140) },
+      favorecido: { chave: params.destino.chave },
+    });
+    return this.paraResultadoEnvio(e, idEnvio);
+  }
+
+  async getTransfer(credentials: PaymentProviderCredentials, externalId: string): Promise<TransferResult> {
+    const e = await this.requestEnvio<any>(credentials, 'GET', `/v2/gn/pix/enviados/id-envio/${encodeURIComponent(externalId)}`);
+    return this.paraResultadoEnvio(e, externalId);
+  }
+
+  // Webhook de Pix enviado: { pix: [{ status, gnExtras: { idEnvio }, ... }] }.
+  processTransferWebhook(payload: any): TransferWebhookResult | null {
+    const item = (payload?.pix ?? []).find((p: any) => p?.gnExtras?.idEnvio);
+    if (!item) return null;
+    return { ...this.paraResultadoEnvio(item, item.gnExtras.idEnvio), externalReference: null };
   }
 
   // Efí não assina o payload — a segurança é um hmac fixo anexado como query

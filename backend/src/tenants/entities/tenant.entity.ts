@@ -134,6 +134,11 @@ export class Tenant {
   @Column({ name: 'font_family', default: 'Inter' })
   fontFamily: string;
 
+  // White Label: aplicar a mesma marca (logo, nome, cores) ao Painel quando um
+  // usuário desta operação entra — configurado na Minha Marca.
+  @Column({ name: 'painel_usa_marca', type: 'boolean', default: false })
+  painelUsaMarca: boolean;
+
   @Column({ name: 'suspension_reason', nullable: true })
   suspensionReason: string;
 

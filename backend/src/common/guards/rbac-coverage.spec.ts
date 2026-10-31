@@ -146,6 +146,7 @@ describe('RBAC coverage — item 6 §10 (Closure Audit)', () => {
       'MfaController',                  // setup/verify do próprio MFA
       'PassengerRegistrationController',// onboarding pré-vínculo
       'PublicLocationsController',      // catálogo público de operações ativas
+      'SiteContentPublicController',    // site institucional: só conteúdo PUBLICADO + imagens + envio de formulário (5/min por IP)
     ].sort();
     const authOnlyControllers = [...new Set(routes.filter((r) => r.verdict === 'AUTH_ONLY').map((r) => r.controller))].sort();
     console.log(`[RBAC coverage] controllers AUTH_ONLY: ${authOnlyControllers.join(', ') || '(nenhum)'}`);

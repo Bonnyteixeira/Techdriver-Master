@@ -8,11 +8,14 @@ import { PaymentRouterService } from '../payment-providers/payment-router.servic
 import { PaymentsService } from '../payments/payments.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { CorridasService } from '../corridas/corridas.service';
+import { SaqueAutomaticoService } from '../withdrawals/saque-automatico.service';
+import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
 
 export const GATEWAY_LAST_WEBHOOK_KEY = 'GATEWAY_LAST_WEBHOOK_ASAAS';
 
 export interface AsaasWebhookPayload {
   event: string;
+  transfer?: { id: string; status: string; externalReference?: string; failReason?: string; transactionReceiptUrl?: string };
   payment?: {
     id: string;
     status: string;
@@ -59,6 +62,8 @@ export class WebhooksService {
     private readonly paymentsService: PaymentsService,
     private readonly walletsService: WalletsService,
     private readonly corridasService: CorridasService,
+    private readonly saqueAutomatico: SaqueAutomaticoService,
+    private readonly asaasAdapter: AsaasAdapter,
   ) {}
 
   // Escrita interna do sistema (disparada pelo próprio Asaas, não por um
@@ -79,6 +84,14 @@ export class WebhooksService {
   async handleAsaas(payload: AsaasWebhookPayload): Promise<void> {
     this.logger.log(`Asaas webhook recebido: ${payload.event}`);
     void this.registrarUltimoWebhook();
+
+    // Saque automático — eventos TRANSFER_* (transferência para a conta do motorista).
+    const transferencia = this.asaasAdapter.processTransferWebhook(payload);
+    if (transferencia) {
+      const casou = await this.saqueAutomatico.processarWebhook(null, 'ASAAS', transferencia);
+      if (!casou) this.logger.warn(`Webhook de transferência Asaas ${transferencia.externalId} não corresponde a nenhum saque automático.`);
+      return;
+    }
 
     if (!payload.payment) return;
 
@@ -193,6 +206,15 @@ export class WebhooksService {
 
     if (!adapter.validateWebhook(credentials, signatureHeader)) {
       throw new UnauthorizedException('Assinatura de webhook inválida');
+    }
+
+    // Saque automático — webhook de transferência do gateway que a executou
+    // (só atualiza saques executados por ESTE tenant_payment_provider).
+    const transferencia = adapter.processTransferWebhook?.(rawPayload) ?? null;
+    if (transferencia) {
+      const casou = await this.saqueAutomatico.processarWebhook(provider.id, provider.fornecedor, transferencia);
+      if (!casou) this.logger.warn(`Webhook de transferência ${provider.fornecedor} ${transferencia.externalId} não corresponde a saque deste gateway.`);
+      return;
     }
 
     let payload = rawPayload as any;

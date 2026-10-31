@@ -8,10 +8,13 @@ import { VeiculosPageHeader, VeiculosTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
 import AvisoFranquiaObrigatoria from "../../../../components/AvisoFranquiaObrigatoria";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
+import { useToast } from "../../../../components/ui/toast";
+import { carregarPosicoes, posicaoPrincipal, SEM_FOTOS_LEGADAS, sincronizarFotos } from "../../components/fotos";
 
 const NovoVeiculo: React.FC = () => {
   const navigate = useNavigate();
   const rede = useRedeVisao();
+  const { toast } = useToast();
   const [saved, setSaved] = useState(false);
   const [erro, setErro] = useState("");
 
@@ -22,6 +25,8 @@ const NovoVeiculo: React.FC = () => {
       return;
     }
     const categoriaChave = (["economico", "executivo", "suv", "taxi", "moto"] as const).find((k) => values.categorias[k]) ?? "economico";
+    const posicoes = await carregarPosicoes().catch(() => []);
+    const principal = posicaoPrincipal(posicoes);
 
     let criado;
     try {
@@ -36,7 +41,7 @@ const NovoVeiculo: React.FC = () => {
         chassi: values.chassi || undefined,
         categoria: CATEGORIA_BACKEND[categoriaChave],
         serviceCategoryId: values.serviceCategoryId || undefined,
-        fotoUrl: values.fotoFrontal || undefined,
+        fotoUrl: (principal && values.fotos[principal.tipo]) || undefined,
       });
     } catch (e: any) {
       // V-13: mostra o erro real (409 placa/RENAVAM/chassi, 400 tenant/categoria).
@@ -44,6 +49,10 @@ const NovoVeiculo: React.FC = () => {
       setErro(Array.isArray(m) ? m.join(" · ") : (m ?? "Não foi possível cadastrar o veículo. Tente novamente."));
       return;
     }
+
+    // Fotos adicionais → galeria no servidor (antes ficavam só no localStorage deste navegador).
+    // Antes do vínculo: um vínculo recusado não pode descartar as fotos.
+    const falhasFotos = await sincronizarFotos(criado.id, posicoes, values.fotos, {}, {});
 
     if (values.motoristaId) {
       try {
@@ -60,10 +69,16 @@ const NovoVeiculo: React.FC = () => {
       versao: values.versao, anoModelo: values.anoModelo,
       quantidadePortas: values.quantidadePortas, quantidadeLugares: values.quantidadeLugares,
       arCondicionado: values.arCondicionado, portaMalasGrande: values.portaMalasGrande, acessibilidade: values.acessibilidade,
-      fotoTraseira: values.fotoTraseira, fotoLateralDireita: values.fotoLateralDireita,
-      fotoLateralEsquerda: values.fotoLateralEsquerda, fotoInterna: values.fotoInterna,
+      ...SEM_FOTOS_LEGADAS,
     });
     await atividadesVeiculoService.registrar({ veiculoId: criado.id, veiculoPlaca: criado.placa, tipo: "CADASTRO", descricao: "Veículo cadastrado manualmente pela franquia." });
+
+    if (falhasFotos.length) {
+      // O veículo existe: segue para a edição (reenviar daqui criaria um duplicado → 409 de placa).
+      toast({ variant: "warning", title: "Veículo cadastrado, algumas fotos não", description: `Não foi possível enviar: ${falhasFotos.join(", ")}. Envie novamente na edição.` });
+      navigate(`/veiculos/${criado.id}/editar`);
+      return;
+    }
 
     setSaved(true);
     setTimeout(() => navigate("/veiculos/lista"), 1400);

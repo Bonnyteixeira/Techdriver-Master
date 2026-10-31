@@ -6,7 +6,7 @@ import {
   UserPlus, Handshake, Megaphone, Star, Percent, CarFront,
   Route, AreaChart, Table as TableIcon,
 } from "lucide-react";
-import RedeVisaoBar from "../../../components/RedeVisaoBar";
+import RedeVisaoBar, { HOLDING_SLUG } from "../../../components/RedeVisaoBar";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { useVisibilidadeModulos } from "../../../hooks/useVisibilidadeModulos";
 import { useVisiblePolling } from "../../../hooks/useVisiblePolling";
@@ -46,6 +46,15 @@ const DashboardCorporativo: React.FC = () => {
   const navigate = useNavigate();
   const podeVer = useVisibilidadeModulos();
   const rede = useRedeVisao();
+
+  // Ao abrir o Dashboard, a Matriz sempre começa na TechDriver Holding, que é a
+  // visão da rede inteira (ver RedeVisaoBar) — só na montagem, pra não brigar
+  // com uma troca manual no seletor depois.
+  React.useEffect(() => {
+    if (rede.isMaster && rede.franquiaId) rede.setFranquiaId("");
+  }, [rede.isMaster]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A Holding só consolida os indicadores da rede — não conta como franquia.
+  const franquias = React.useMemo(() => rede.tenants.filter((t) => t.slug !== HOLDING_SLUG), [rede.tenants]);
 
   const [loadingPrincipal, setLoadingPrincipal] = useState(true);
   const [dados, setDados] = useState<ExecutivoData | null>(null);
@@ -219,8 +228,8 @@ const DashboardCorporativo: React.FC = () => {
   // categoria de veículo, não há correspondência 1:1.
 
   const cidadesOpcoes = useMemo(
-    () => Array.from(new Set(rede.tenants.map((t) => t.city).filter((c): c is string => !!c))).sort(),
-    [rede.tenants]
+    () => Array.from(new Set(franquias.map((t) => t.city).filter((c): c is string => !!c))).sort(),
+    [franquias]
   );
   const tenantTypePorId = useMemo(() => new Map(rede.tenants.map((t) => [t.id, t.tenantType])), [rede.tenants]);
 
@@ -352,7 +361,7 @@ const DashboardCorporativo: React.FC = () => {
           />
         )}
         {rede.isMaster && (
-          <StatCardGrande icon={<Building2 size={16} />} label="Franquias Ativas" value={rede.tenantsLoading ? "—" : rede.tenants.filter((t) => t.status === "ATIVO").length} sub={`${rede.tenants.length} no total`} accent="#F59E0B" helpKey="dashboard_corporativo.franquias_ativas" />
+          <StatCardGrande icon={<Building2 size={16} />} label="Franquias Ativas" value={rede.tenantsLoading ? "—" : franquias.filter((t) => t.status === "ATIVO").length} sub={`${franquias.length} no total`} accent="#F59E0B" helpKey="dashboard_corporativo.franquias_ativas" />
         )}
       </div>
 
