@@ -3,6 +3,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 
+// Slug fixo do tenant Matriz criado em database/seeds/run-seeds.ts.
+const HOLDING_SLUG = 'techdriver-holding';
+
 export interface FranchiseLocation {
   pais: string;
   estado: string;
@@ -34,6 +37,10 @@ export class PublicLocationsService {
     // já usado em DriverRegistrationService.getDefaultTenant().
     const byLocation = new Map<string, FranchiseLocation>();
     for (const t of tenants) {
+      // A Holding é a Matriz (tenant criado pelo seed, ATIVO e com o endereço
+      // da sede em city/state) — não é uma cidade de operação. Sem isto o app
+      // oferecia "São Paulo" como cidade franqueada sem franquia nenhuma lá.
+      if (t.slug === HOLDING_SLUG) continue;
       if (!t.city?.trim() || !t.state?.trim()) continue;
       // country tem default 'BR' na entidade, mas linhas antigas/importadas
       // podem ter NULL — normaliza aqui pra não gerar uma chave "null|SP|..."

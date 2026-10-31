@@ -148,8 +148,12 @@ export class MasterController {
   @ApiQuery({ name: 'limit', required: false })
   async franchises(@Query('page') page = 1, @Query('limit') limit = 20) {
     const result = await this.tenantsService.findAll(undefined, +page, +limit);
-    const franquias = { ...result, data: result.data.filter(t => t.tenantType === TenantType.FRANQUIA) };
-    return { success: true, ...franquias };
+    const data = result.data.filter(t => t.tenantType === TenantType.FRANQUIA);
+    // meta.total vinha do findAll sem filtro — contava a Holding (PROPRIA) e o
+    // card "Total de Franquias" mostrava 1 numa rede sem nenhuma franquia.
+    // Mesmo limite de antes: o filtro é por página, não no SQL.
+    const total = data.length;
+    return { success: true, data, meta: { ...result.meta, total, totalPages: Math.ceil(total / (+limit || 1)) } };
   }
 
   @Post('franchises')

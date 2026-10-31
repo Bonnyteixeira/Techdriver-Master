@@ -42,8 +42,9 @@ async function runSeeds() {
       status: TenantStatus.ATIVO,
       contactEmail: 'holding@techdriver.com.br',
       contactPhone: '(17) 3000-0000',
-      city: 'São Paulo',
-      state: 'SP',
+      // Sem city/state: a Holding só consolida a rede, não opera em cidade
+      // nenhuma — com cidade ela entrava em "Cidades Operando" e na lista de
+      // cidades do app. Cidades nascem só do cadastro de franquias.
       country: 'BR',
       primaryColor: '#0055FF',
     });

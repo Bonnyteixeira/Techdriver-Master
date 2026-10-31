@@ -347,7 +347,9 @@ export class AnalyticsService {
   // tenant, sem COUNT em `motoristas`/`passageiros`/`corridas`).
   async getFranquias() {
     const [tenants, franqRollup, live] = await Promise.all([
-      this.read.query(`SELECT id, name FROM tenants WHERE deleted_at IS NULL`),
+      // Sem a Holding (tenant Matriz do seed): ela só consolida a rede, não é
+      // franquia — contava como "1 franquia ativa" numa rede sem nenhuma.
+      this.read.query(`SELECT id, name FROM tenants WHERE deleted_at IS NULL AND slug <> 'techdriver-holding'`),
       this.rollup.porFranquia(),
       this.read.query(
         `SELECT tenant_id tid, corridas_total corridas, receita_bruta receita, dia,
