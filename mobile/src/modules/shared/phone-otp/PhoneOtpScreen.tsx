@@ -6,6 +6,7 @@ import { Input } from '@shared/components/Input';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { useAppStore } from '@store/app.store';
+import { isTenantIndisponivel, rotaServicoIndisponivel } from '@modules/shared/service-unavailable/serviceAvailability';
 import { mensagemOtp, OtpPurpose, phoneOtpService, usePhoneVerificationStore } from './phoneOtp';
 
 // RN-038 / TELA-03 (PASSENGER_REG_PHONE_OTP) e TELA-04 (DRIVER_REG_PHONE_OTP)
@@ -36,11 +37,16 @@ export default function PhoneOtpScreen() {
       setVerificationId(r.verificationId);
       setEspera(r.reenviarEmSegundos ?? 60);
     } catch (err) {
+      if (isTenantIndisponivel(err)) {
+        const rota = rotaServicoIndisponivel(err);
+        navigation.replace(rota.name, rota.params);
+        return;
+      }
       setErro(mensagemOtp(err));
     } finally {
       setEnviando(false);
     }
-  }, [tenantId, phone, purpose]);
+  }, [tenantId, phone, purpose, navigation]);
 
   useEffect(() => { void enviar(); }, [enviar]);
   useEffect(() => {

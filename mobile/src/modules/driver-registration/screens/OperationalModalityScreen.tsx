@@ -10,6 +10,7 @@ import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { useOperationalModalities } from '../hooks/useOperationalModalities';
 import { useTenantId } from '../hooks/useTenantId';
 import { usePhoneVerificationStore } from '@modules/shared/phone-otp/phoneOtp';
+import { isTenantIndisponivel, rotaServicoIndisponivel } from '@modules/shared/service-unavailable/serviceAvailability';
 import { driverRegistrationService } from '../services/driverRegistration.service';
 import ModalityCard from '../components/ModalityCard';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
@@ -89,6 +90,11 @@ export default function OperationalModalityScreen() {
         }],
       });
     } catch (err: any) {
+      if (isTenantIndisponivel(err)) {
+        const r = rotaServicoIndisponivel(err);
+        navigation.navigate(r.name, r.params);
+        return;
+      }
       setSubmitError(err?.response?.data?.message ?? 'Não foi possível concluir o cadastro. Tente novamente.');
     } finally {
       setSubmitting(false);

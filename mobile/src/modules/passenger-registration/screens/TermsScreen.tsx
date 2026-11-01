@@ -16,6 +16,7 @@ import { passengerRegistrationService } from '../services/passengerRegistration.
 import { useTenantId } from '../hooks/useTenantId';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
 import { usePhoneVerificationStore } from '@modules/shared/phone-otp/phoneOtp';
+import { isTenantIndisponivel, rotaServicoIndisponivel } from '@modules/shared/service-unavailable/serviceAvailability';
 import { aceitesDe, isTermosDefasados, textoDosTermos, useTermosVigentes } from '@modules/shared/legal-terms/legalTerms.service';
 
 // F0-10 — o texto dos termos não é mais fixo aqui: vem do backend
@@ -134,6 +135,12 @@ export default function TermsScreen() {
       // isAuthenticated vira true aqui — AppNavigator troca pra Home sozinho.
       await refreshUser();
     } catch (err: any) {
+      if (isTenantIndisponivel(err)) {
+        setSubmitting(false);
+        const r = rotaServicoIndisponivel(err);
+        navigation.navigate(r.name, r.params);
+        return;
+      }
       if (isTermosDefasados(err)) {
         // O texto mudou enquanto a tela estava aberta: recarrega e pede novo aceite.
         await recarregarTermos();

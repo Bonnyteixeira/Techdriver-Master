@@ -21,6 +21,8 @@ export default function AuthNavigator() {
       <Stack.Screen name={Routes.LOGIN} component={LoginScreen} />
       <Stack.Screen name={Routes.MFA_VERIFY} getComponent={() => require('@modules/auth/login-steps/MfaVerifyScreen').default} />
       <Stack.Screen name={Routes.PASSWORD_CHANGE_REQUIRED} getComponent={() => require('@modules/auth/login-steps/PasswordChangeRequiredScreen').default} />
+      <Stack.Screen name={Routes.SERVICE_UNAVAILABLE} getComponent={() => require('@modules/shared/service-unavailable/ServiceUnavailableScreen').default} />
+      <Stack.Screen name={Routes.CHANGE_CITY} getComponent={() => require('@modules/shared/service-unavailable/ChangeCityScreen').default} />
       <Stack.Screen name={Routes.FORGOT_PASSWORD} getComponent={() => require('@modules/auth/forgot-password/ForgotPasswordScreen').default} />
 
       {/* Passenger register — wizard dinâmico (7 etapas + conclusão) */}

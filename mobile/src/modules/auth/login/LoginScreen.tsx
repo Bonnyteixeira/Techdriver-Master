@@ -16,6 +16,7 @@ import { authService } from '@core/auth/auth.service';
 import { biometrics, BiometricIconType } from '@core/security/biometrics';
 import { Fingerprint, ScanFace } from 'lucide-react-native';
 import { rotaDaEtapa } from '@modules/auth/login-steps/loginSteps';
+import { isTenantIndisponivel, rotaServicoIndisponivel } from '@modules/shared/service-unavailable/serviceAvailability';
 
 type LoginForm = { email: string; password: string };
 
@@ -197,6 +198,12 @@ export default function LoginScreen() {
       // resposta) — escondendo a causa real. Só a credencial errada (401)
       // deve mostrar essa mensagem específica.
       const status = err?.response?.status;
+      // RN-036 / TELA-09 — operação da cidade ainda não pronta.
+      if (isTenantIndisponivel(err)) {
+        const r = rotaServicoIndisponivel(err);
+        navigation.navigate(r.name, r.params);
+        return;
+      }
       if (status === 401) {
         setErrors({ password: 'E-mail ou senha incorretos' });
       } else {

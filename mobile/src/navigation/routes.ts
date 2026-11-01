@@ -20,6 +20,9 @@ export const Routes = {
   PASSWORD_CHANGE_REQUIRED: 'PasswordChangeRequired',
   // RN-040 / TELA-08 — reaceite de termos com versão nova.
   TERMS_RECONSENT: 'TermsReconsent',
+  // RN-036 / TELA-09 e TELA-10 — operação da cidade indisponível + troca de cidade.
+  SERVICE_UNAVAILABLE: 'ServiceUnavailable',
+  CHANGE_CITY: 'ChangeCity',
 
   // Auth — Passenger Register (wizard dinâmico, 7 etapas + conclusão)
   PASSENGER_REG_SELFIE: 'PassengerRegSelfie',
