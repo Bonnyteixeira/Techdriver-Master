@@ -43,6 +43,7 @@ import { SecurityRiskArea } from '../security/entities/security-risk-area.entity
 import { HeatmapModule } from '../heatmap/heatmap.module';
 import { GeofencesModule } from '../geofences/geofences.module';
 import { StorageModule } from '../storage/storage.module';
+import { RatingsModule } from '../ratings/ratings.module';
 
 @Module({
   imports: [
@@ -67,6 +68,7 @@ import { StorageModule } from '../storage/storage.module';
     HeatmapModule,
     GeofencesModule,
     StorageModule,
+    RatingsModule,
   ],
   // 3ª passada (red-team): os sub-controllers vêm ANTES do CorridasController —
   // `GET /corridas/:id` (ParseUUIDPipe) sombreava `GET /corridas/agendadas` e

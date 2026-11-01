@@ -5,6 +5,7 @@ import { CorridasService } from './corridas.service';
 import { CorridaStatus, CancelamentoMotivo } from './entities/corrida.entity';
 import { PaymentsService } from '../payments/payments.service';
 import { HeatmapService } from '../heatmap/heatmap.service';
+import { RatingsService } from '../ratings/ratings.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
@@ -39,7 +40,6 @@ const mockCorridasService = {
   getOfertaPendente: jest.fn(),
   getCorridaAceita: jest.fn(),
   enviarMensagemRapida: jest.fn(),
-  avaliarComoMotorista: jest.fn(),
   ocultarComoPassageiro: jest.fn(),
   listarEventos: jest.fn(),
   estimarCorrida: jest.fn(),
@@ -47,6 +47,7 @@ const mockCorridasService = {
 
 const mockPaymentsService = { findByRideId: jest.fn() };
 const mockHeatmapService = { getHeatmap: jest.fn() };
+const mockRatingsService = { create: jest.fn() };
 
 describe('CorridasController', () => {
   let controller: CorridasController;
@@ -58,6 +59,7 @@ describe('CorridasController', () => {
         { provide: CorridasService, useValue: mockCorridasService },
         { provide: PaymentsService, useValue: mockPaymentsService },
         { provide: HeatmapService, useValue: mockHeatmapService },
+        { provide: RatingsService, useValue: mockRatingsService },
       ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
@@ -459,13 +461,14 @@ describe('CorridasController', () => {
   });
 
   describe('avaliar', () => {
-    it('resolve o motorista pelo sub do JWT e repassa nota/comentário ao service', async () => {
-      mockCorridasService.avaliarComoMotorista.mockResolvedValue({ id: 'c1', ratingPassageiro: 5 });
+    it('F7-05 — passa pela mesma fonte do POST /ratings (target=PASSENGER), identidade pelo JWT', async () => {
+      mockRatingsService.create.mockResolvedValue({ id: 'r1' });
+      mockCorridasService.findOne.mockResolvedValue({ id: 'c1', ratingPassageiro: 5 });
       const user = { ...requester, sub: 'user-1' };
 
       const result = await controller.avaliar('c1', { score: 5, comentario: 'Ótimo passageiro' }, user as any);
 
-      expect(mockCorridasService.avaliarComoMotorista).toHaveBeenCalledWith('c1', 'user-1', 5, 'Ótimo passageiro');
+      expect(mockRatingsService.create).toHaveBeenCalledWith({ rideId: 'c1', target: 'PASSENGER', score: 5, comment: 'Ótimo passageiro' }, user);
       expect(result).toEqual({ success: true, message: 'Avaliação registrada', data: { id: 'c1', ratingPassageiro: 5 } });
     });
   });

@@ -187,9 +187,42 @@ describe('RatingsService', () => {
 
       expect(mockPassageirosRepo.manager.query).toHaveBeenCalledWith(
         expect.stringContaining('UPDATE passageiros SET rating'),
-        ['passenger-user-1'],
+        ['passenger-uuid-1'],
       );
       expect(mockMotoristasRepo.manager.query).not.toHaveBeenCalled();
+    });
+
+    describe('F7-05 — fonte única da nota do passageiro', () => {
+      const driverRequester = { sub: 'driver-user-1', tenantId: 'tenant-1' };
+      beforeEach(() => {
+        mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+        mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+        mockRepo.findOne.mockResolvedValue(null);
+        mockRepo.create.mockImplementation((v) => v);
+        mockRepo.save.mockImplementation((v) => Promise.resolve(v));
+      });
+
+      it('média do passageiro sai só da tabela ratings, pela corrida (não de corridas.rating_passageiro)', async () => {
+        mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+        await service.create({ ...dto, target: RatingTarget.PASSENGER, score: 3 }, driverRequester);
+        const [sql] = mockPassageirosRepo.manager.query.mock.calls[0];
+        expect(sql).toContain('FROM ratings r');
+        expect(sql).toContain('c.passageiro_id = $1');
+        expect(sql).not.toContain('AVG(rating_passageiro)');
+      });
+
+      it('espelha nota e comentário em corridas.rating_passageiro', async () => {
+        mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+        await service.create({ ...dto, target: RatingTarget.PASSENGER, score: 3, comment: 'atrasou' }, driverRequester);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('ride-uuid-1', { ratingPassageiro: 3, comentarioPassageiro: 'atrasou' });
+      });
+
+      it('passageiro avulso (sem conta) também é avaliável: to_user_id NULL', async () => {
+        mockPassageirosRepo.findOne.mockResolvedValue({ id: 'passenger-uuid-1', userId: null });
+        const r = await service.create({ ...dto, target: RatingTarget.PASSENGER, score: 4 }, driverRequester);
+        expect(r.toUserId).toBeNull();
+        expect(mockPassageirosRepo.manager.query).toHaveBeenCalledWith(expect.any(String), ['passenger-uuid-1']);
+      });
     });
 
     describe('P1-07 — só FINALIZADA, prazo de 7 dias, unicidade, rating_motorista', () => {

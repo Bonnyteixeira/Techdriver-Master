@@ -2219,53 +2219,6 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
-  describe('avaliarComoMotorista — Estado 10 (avaliação do passageiro)', () => {
-    beforeEach(() => {
-      mockPassageirosRepo.manager.query.mockResolvedValue(undefined);
-    });
-
-    it('registra nota e comentário e recalcula a média do passageiro', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
-      const corrida = makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'motorista-1', ratingPassageiro: null as any });
-      mockCorridasRepo.findOne
-        .mockResolvedValueOnce(corrida)
-        .mockResolvedValueOnce({ ...corrida, ratingPassageiro: 5 });
-
-      const result = await service.avaliarComoMotorista('corrida-1', 'user-1', 5, 'Ótimo');
-
-      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', { ratingPassageiro: 5, comentarioPassageiro: 'Ótimo' });
-      expect(mockPassageirosRepo.manager.query).toHaveBeenCalled();
-      expect(result.ratingPassageiro).toBe(5);
-    });
-
-    it('lança BadRequestException para nota fora de 1–5', async () => {
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 6)).rejects.toThrow(BadRequestException);
-    });
-
-    it('lança ForbiddenException quando o usuário logado não é motorista', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue(null);
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 5)).rejects.toThrow(ForbiddenException);
-    });
-
-    it('lança ForbiddenException quando a corrida não é do motorista logado', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
-      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'outro-motorista' }));
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 5)).rejects.toThrow(ForbiddenException);
-    });
-
-    it('lança BadRequestException quando a corrida ainda não foi finalizada', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
-      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1' }));
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 5)).rejects.toThrow(BadRequestException);
-    });
-
-    it('lança BadRequestException quando a corrida já foi avaliada', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
-      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'motorista-1', ratingPassageiro: 4 as any }));
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 5)).rejects.toThrow(BadRequestException);
-    });
-  });
-
   describe('cancelar', () => {
     const cancelableStatuses = [
       CorridaStatus.SOLICITADA,
