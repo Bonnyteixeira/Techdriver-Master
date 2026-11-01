@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { View, ActivityIndicator } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as SplashScreen from 'expo-splash-screen';
@@ -15,9 +16,15 @@ import GlobalDevNavBar from '@shared/components/DevNavBar/GlobalDevNavBar';
 import DriverRideOfferOverlay from '@modules/driver/home/DriverRideOfferOverlay';
 import BiometricGateScreen from '@modules/auth/biometric/BiometricGateScreen';
 import TermsReconsentScreen from '@modules/shared/legal-terms/TermsReconsentScreen';
+import PermissionsPrimerScreen from '@modules/shared/permissions/PermissionsPrimerScreen';
+import { precisaMostrarPrimer } from '@modules/shared/permissions/permissionsPrimer';
 import { legalTermsService, TermoVigente } from '@modules/shared/legal-terms/legalTerms.service';
 
 const Stack = createNativeStackNavigator();
+
+function BootGateVazio() {
+  return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View>;
+}
 
 export default function AppNavigator() {
   const { isAuthenticated, isLoading, user, biometricEnabled, biometricUnlocked } = useAuth();
@@ -37,6 +44,17 @@ export default function AppNavigator() {
     legalTermsService.pendentes().then((p) => { if (ativo) setTermosPendentes(p); }).catch(() => { if (ativo) setTermosPendentes([]); });
     return () => { ativo = false; };
   }, [sessaoApp, user?.id]);
+
+  // TELA-06 / COMP-F0-03 — primer de permissões antes da Home (que pede
+  // localização/notificações ao montar). Uma vez por aparelho e perfil.
+  const perfilApp = user?.role === 'driver' ? 'driver' : 'passenger';
+  const [primerPendente, setPrimerPendente] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!sessaoApp) { setPrimerPendente(null); return; }
+    let ativo = true;
+    precisaMostrarPrimer(perfilApp).then((p) => { if (ativo) setPrimerPendente(p); }).catch(() => { if (ativo) setPrimerPendente(false); });
+    return () => { ativo = false; };
+  }, [sessaoApp, perfilApp]);
 
   useEffect(() => {
     if (!isLoading && hasHydrated) {
@@ -80,10 +98,22 @@ export default function AppNavigator() {
     if (biometricEnabled && !biometricUnlocked) {
       return <Stack.Screen name={Routes.BIOMETRIC_GATE} component={BiometricGateScreen} />;
     }
+    // Enquanto termos (RN-040) e primer (TELA-06) são consultados, nada da Home
+    // monta — senão ela pediria permissões antes da explicação.
+    if (sessaoApp && (termosPendentes === null || primerPendente === null)) {
+      return <Stack.Screen name={Routes.APP_BOOT_GATE} component={BootGateVazio} />;
+    }
     if (termosPendentes && termosPendentes.length > 0) {
       return (
         <Stack.Screen name={Routes.TERMS_RECONSENT}>
           {() => <TermsReconsentScreen pendentes={termosPendentes} onDone={() => setTermosPendentes([])} />}
+        </Stack.Screen>
+      );
+    }
+    if (primerPendente) {
+      return (
+        <Stack.Screen name={Routes.PERMISSIONS_PRIMER}>
+          {() => <PermissionsPrimerScreen perfil={perfilApp} onDone={() => setPrimerPendente(false)} />}
         </Stack.Screen>
       );
     }

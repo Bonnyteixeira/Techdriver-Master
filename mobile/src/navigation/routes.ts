@@ -23,6 +23,10 @@ export const Routes = {
   // RN-036 / TELA-09 e TELA-10 — operação da cidade indisponível + troca de cidade.
   SERVICE_UNAVAILABLE: 'ServiceUnavailable',
   CHANGE_CITY: 'ChangeCity',
+  // TELA-06 — explicação antes de pedir localização e notificações.
+  PERMISSIONS_PRIMER: 'PermissionsPrimer',
+  // Espera curta das consultas de boot (termos/primer) antes da Home.
+  APP_BOOT_GATE: 'AppBootGate',
 
   // Auth — Passenger Register (wizard dinâmico, 7 etapas + conclusão)
   PASSENGER_REG_SELFIE: 'PassengerRegSelfie',
