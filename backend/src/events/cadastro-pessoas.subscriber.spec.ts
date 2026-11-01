@@ -3,6 +3,7 @@ import { EventsGateway, SALA_MATRIZ_OPS } from './events.gateway';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Veiculo } from '../veiculos/entities/veiculo.entity';
+import { Tenant } from '../tenants/entities/tenant.entity';
 
 describe('CadastroPessoasSubscriber (aviso de novo cadastro às listagens do painel)', () => {
   const gateway = { notificarNovoCadastro: jest.fn() } as unknown as EventsGateway & { notificarNovoCadastro: jest.Mock };
@@ -44,6 +45,13 @@ describe('CadastroPessoasSubscriber (aviso de novo cadastro às listagens do pai
   it('fora de transação: avisa na hora', () => {
     sub.afterInsert(insert(Passageiro, { id: 'p2', tenantId: null }, { isTransactionActive: false }));
     expect(gateway.notificarNovoCadastro).toHaveBeenCalledWith('PASSAGEIRO', 'p2', null);
+  });
+
+  it('operação nova (tenant) avisa só a Matriz — tenantId nulo, mesmo dentro da transação do wizard', () => {
+    const qr = { isTransactionActive: true, data: {} };
+    sub.afterInsert(insert(Tenant, { id: 'ten1', tenantId: 'qualquer' }, qr));
+    sub.afterTransactionCommit({ queryRunner: qr } as any);
+    expect(gateway.notificarNovoCadastro).toHaveBeenCalledWith('OPERACAO', 'ten1', null);
   });
 
   it('ignora outras entidades', () => {

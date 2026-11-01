@@ -40,6 +40,18 @@ import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
 import { useVisibilidadeModulos } from "../hooks/useVisibilidadeModulos";
 import { useMarcaPainel } from "../contexts/MarcaPainelContext";
+import { useOperacoesAguardando } from "../hooks/useOperacoesAguardando";
+import { LIMITE_CADASTROS_NAO_VISTOS, useCadastrosNaoVistos } from "../hooks/useCadastrosNaoVistos";
+
+/** Contador dos alertas da Sidebar (Franquias, Motoristas, Passageiros). */
+const SeloAlerta: React.FC<{ valor: number; recolhido: boolean; cor?: string; limite?: number }> = ({
+  valor, recolhido, cor = "bg-amber-500", limite = 99,
+}) =>
+  valor > 0 ? (
+    <span className={`absolute ${recolhido ? "top-0.5 right-0.5" : "top-1/2 -translate-y-1/2 right-2"} z-10 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ${cor}`}>
+      {valor >= limite ? `${limite}+` : valor}
+    </span>
+  ) : null;
 
 const Sidebar: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -47,6 +59,11 @@ const Sidebar: React.FC = () => {
   const navigate = useNavigate();
   const podeVer = useVisibilidadeModulos();
   const { marca: marcaPainel } = useMarcaPainel();
+  const operacoes = useOperacoesAguardando(podeVer({ masterOnly: true }));
+  const cadastrosNovos = useCadastrosNaoVistos({
+    MOTORISTA: podeVer({ moduleId: "motoristas" }),
+    PASSAGEIRO: podeVer({ moduleId: "passageiros" }),
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -169,9 +186,14 @@ const Sidebar: React.FC = () => {
         </button>
 
         {podeVer({ masterOnly: true }) && (
-          <button onClick={() => navigate("/franquias")} className={buttonClass}>
+          <button
+            onClick={() => navigate("/franquias")}
+            className={`${buttonClass} relative ${operacoes.novas > 0 ? "td-alerta-operacao" : ""}`}
+            title={operacoes.total > 0 ? `${operacoes.pendentes} pendente(s) · ${operacoes.emAnalise} em análise aguardando a Matriz` : undefined}
+          >
             <TrendingUp className={iconClass} />
             {!isCollapsed && "Franquias"}
+            <SeloAlerta valor={operacoes.total} recolhido={isCollapsed} cor={operacoes.emAnalise > 0 ? "bg-red-500" : "bg-amber-500"} />
           </button>
         )}
 
@@ -193,16 +215,39 @@ const Sidebar: React.FC = () => {
         )}
 
         {podeVer({ moduleId: "motoristas" }) && (
-          <button onClick={() => navigate("/motoristas")} className={buttonClass}>
+          <button
+            onClick={() => navigate("/motoristas")}
+            className={`${buttonClass} relative ${cadastrosNovos.MOTORISTA.novos > 0 ? "td-alerta-operacao" : ""}`}
+            title={
+              cadastrosNovos.MOTORISTA.pendentes > 0 || cadastrosNovos.MOTORISTA.novos > 0
+                ? [
+                    cadastrosNovos.MOTORISTA.pendentes > 0 ? `${cadastrosNovos.MOTORISTA.pendentes} aguardando conferência de documentos` : null,
+                    cadastrosNovos.MOTORISTA.novos > 0 ? `${cadastrosNovos.MOTORISTA.novos} novo(s) cadastro(s)` : null,
+                  ].filter(Boolean).join(" · ")
+                : undefined
+            }
+          >
             <Car className={iconClass} />
             {!isCollapsed && "Motoristas"}
+            {/* Contador = pendentes de liberação (mesmo número do card "Motoristas
+               Pendentes" do Dashboard); sem pendente, mostra só os novos não vistos. */}
+            <SeloAlerta
+              valor={cadastrosNovos.MOTORISTA.pendentes || cadastrosNovos.MOTORISTA.novos}
+              recolhido={isCollapsed}
+              limite={cadastrosNovos.MOTORISTA.pendentes ? 99 : LIMITE_CADASTROS_NAO_VISTOS}
+            />
           </button>
         )}
 
         {podeVer({ moduleId: "passageiros" }) && (
-          <button onClick={() => navigate("/passageiros")} className={buttonClass}>
+          <button
+            onClick={() => navigate("/passageiros")}
+            className={`${buttonClass} relative ${cadastrosNovos.PASSAGEIRO.novos > 0 ? "td-alerta-operacao" : ""}`}
+            title={cadastrosNovos.PASSAGEIRO.novos > 0 ? `${cadastrosNovos.PASSAGEIRO.novos} novo(s) cadastro(s) de passageiro` : undefined}
+          >
             <UserCircle className={iconClass} />
             {!isCollapsed && "Passageiros"}
+            <SeloAlerta valor={cadastrosNovos.PASSAGEIRO.novos} recolhido={isCollapsed} limite={LIMITE_CADASTROS_NAO_VISTOS} />
           </button>
         )}
 

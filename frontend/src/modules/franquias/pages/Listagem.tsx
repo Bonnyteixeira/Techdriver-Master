@@ -17,6 +17,7 @@ import type { Tenant, TenantStatus, TenantType } from "../../../services/franchi
 import { fmtDateTime } from "../../../lib/utils";
 import { CardGlow } from "../../../components/ui/card-glow";
 import { useCarregamento } from "../../../hooks/useCarregamento";
+import { marcarOperacoesVistas, recarregarOperacoesAguardando } from "../../../hooks/useOperacoesAguardando";
 
 const ACCENT = "#3C82FF";
 
@@ -138,6 +139,12 @@ const ListagemFranquias: React.FC = () => {
   useEffect(() => {
     try { localStorage.setItem(VIEW_KEY, view); } catch { /* ignore */ }
   }, [view]);
+
+  // Alerta do botão Franquias (Sidebar): o que já está nesta tela
+  // deixa de pulsar como "novo"; a contagem acompanha ativação/exclusão na hora.
+  useEffect(() => {
+    void recarregarOperacoesAguardando().then(marcarOperacoesVistas);
+  }, [franquias]);
 
   const { loading, recarregar: carregar } = useCarregamento(async () => {
     setErro(null);

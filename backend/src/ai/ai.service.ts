@@ -95,10 +95,12 @@ export class AiService {
       receita: Number(hist.receitaBruta) + Number(live.receitaBruta),
     };
 
+    // Sem nenhuma avaliação a média é "sem dado" (null), nunca 5 — uma franquia
+    // recém-criada exibia "Avaliação Média 5.0" sem ter um único motorista.
+    const avaliacaoMedia = Number(live.avaliacaoMedia) > 0 ? +Number(live.avaliacaoMedia).toFixed(2) : null;
     const driverStats = {
       total: live.motoristasTotal,
       ativos: live.motoristasAtivos,
-      avaliacao_media: live.avaliacaoMedia || 5,
     };
 
     const fraudLogs = await this.logRepo.count({ where: tenantId ? { tenantId, analysisType: AiAnalysisType.FRAUD_RISK } : { analysisType: AiAnalysisType.FRAUD_RISK } });
@@ -122,7 +124,7 @@ export class AiService {
       insights.push('Taxa de cancelamento acima de 15% — revise o fluxo de aceitação.');
     if (totalMotoristas >= 5 && Number(driverStats?.ativos) / totalMotoristas < 0.5)
       insights.push('Menos de 50% dos motoristas ativos — campanha de reativação recomendada.');
-    if (Number(driverStats?.ativos ?? 0) > 0 && Number(driverStats?.avaliacao_media) < 4.0)
+    if (Number(driverStats?.ativos ?? 0) > 0 && avaliacaoMedia !== null && avaliacaoMedia < 4.0)
       insights.push('Avaliação média abaixo de 4.0 — atenção à qualidade do serviço.');
 
     return {
@@ -135,7 +137,7 @@ export class AiService {
       motoristas: {
         total: Number(driverStats?.total ?? 0),
         ativos: Number(driverStats?.ativos ?? 0),
-        avaliacaoMedia: +Number(driverStats?.avaliacao_media ?? 5).toFixed(2),
+        avaliacaoMedia,
       },
       ia: {
         analisesFraude: fraudLogs,

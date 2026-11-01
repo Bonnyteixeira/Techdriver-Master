@@ -15,7 +15,8 @@ export interface AiInsights {
   motoristas: {
     total: number;
     ativos: number;
-    avaliacaoMedia: number;
+    /** null = nenhuma avaliação ainda (franquia nova). */
+    avaliacaoMedia: number | null;
   };
   ia: {
     analisesFraude: number;

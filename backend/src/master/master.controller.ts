@@ -19,7 +19,7 @@ import { Throttle } from '@nestjs/throttler';
 import { CreateTenantDto } from '../tenants/dto/create-tenant.dto';
 import { UpdateTenantDto } from '../tenants/dto/update-tenant.dto';
 import { CreateCityDto } from '../cities/dto/create-city.dto';
-import { TenantType } from '../tenants/entities/tenant.entity';
+import { HOLDING_SLUG, TenantType } from '../tenants/entities/tenant.entity';
 import { MasterService } from './master.service';
 import { CreateFranchiseOnboardingDto } from './dto/create-franchise-onboarding.dto';
 
@@ -148,10 +148,11 @@ export class MasterController {
   @ApiQuery({ name: 'limit', required: false })
   async franchises(@Query('page') page = 1, @Query('limit') limit = 20) {
     const result = await this.tenantsService.findAll(undefined, +page, +limit);
-    const data = result.data.filter(t => t.tenantType === TenantType.FRANQUIA);
-    // meta.total vinha do findAll sem filtro — contava a Holding (PROPRIA) e o
-    // card "Total de Franquias" mostrava 1 numa rede sem nenhuma franquia.
-    // Mesmo limite de antes: o filtro é por página, não no SQL.
+    // O módulo Franquias lista as três modalidades (Franquia, Unidade Própria,
+    // White Label) — só a Holding fica de fora: ela é a visão da rede, não uma
+    // operação. meta.total acompanha o filtro (antes contava a Holding e o card
+    // "Total de Franquias" mostrava 1 numa rede vazia). Filtro por página, não no SQL.
+    const data = result.data.filter(t => t.slug !== HOLDING_SLUG);
     const total = data.length;
     return { success: true, data, meta: { ...result.meta, total, totalPages: Math.ceil(total / (+limit || 1)) } };
   }

@@ -3,9 +3,10 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntitySubscriberInterface, InsertEvent, QueryRunner, TransactionCommitEvent, TransactionRollbackEvent } from 'typeorm';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
-import { EventsGateway } from './events.gateway';
+import { Tenant } from '../tenants/entities/tenant.entity';
+import { EventsGateway, TipoNovoCadastro } from './events.gateway';
 
-type NovoCadastro = { tipo: 'MOTORISTA' | 'PASSAGEIRO'; id: string; tenantId: string | null };
+type NovoCadastro = { tipo: TipoNovoCadastro; id: string; tenantId: string | null };
 const CHAVE = '__novosCadastrosPessoas';
 
 /**
@@ -31,11 +32,15 @@ export class CadastroPessoasSubscriber implements EntitySubscriberInterface {
 
   afterInsert(event: InsertEvent<unknown>): void {
     const alvo = event.metadata.target;
-    const tipo = alvo === Motorista ? 'MOTORISTA' : alvo === Passageiro ? 'PASSAGEIRO' : null;
+    const tipo: TipoNovoCadastro | null =
+      alvo === Motorista ? 'MOTORISTA' : alvo === Passageiro ? 'PASSAGEIRO' : alvo === Tenant ? 'OPERACAO' : null;
     if (!tipo) return;
     const entidade = event.entity as { id?: string; tenantId?: string | null };
     if (!entidade?.id) return;
-    const novo: NovoCadastro = { tipo, id: entidade.id, tenantId: entidade.tenantId ?? null };
+    // Operação nova (franquia/própria/White Label) só interessa à Matriz: sem
+    // tenantId o aviso vai apenas para a sala da Matriz, nunca para a franquia.
+    const tenantId = tipo === 'OPERACAO' ? null : entidade.tenantId ?? null;
+    const novo: NovoCadastro = { tipo, id: entidade.id, tenantId };
 
     const qr = event.queryRunner;
     if (qr?.isTransactionActive) {

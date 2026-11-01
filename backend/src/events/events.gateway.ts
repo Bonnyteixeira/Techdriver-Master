@@ -45,6 +45,9 @@ const PAINEL_ROLES: readonly string[] = [
 /** Sala dos papéis Matriz (MASTER_ROLES) — avisos de rede para o Painel Master. */
 export const SALA_MATRIZ_OPS = 'matriz:ops';
 
+/** Tipos do aviso `cadastro.novo` (OPERACAO = tenant recém-cadastrado). */
+export type TipoNovoCadastro = 'MOTORISTA' | 'PASSAGEIRO' | 'OPERACAO';
+
 // P7/P9 (hardening): CORS aberto (`*`) combinado com `credentials: true` era
 // um achado de segurança real (doc/SECURITY.md §22) — agora usa a mesma
 // allowlist do CORS HTTP.
@@ -490,9 +493,11 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
    * com ids — nenhum dado pessoal trafega no socket; a lista relê pela API,
    * que reaplica escopo de tenant e RBAC. Vai para a sala operacional da
    * franquia (papéis de painel) e para a sala da Matriz (que enxerga a rede
-   * inteira, mesmo sem estar na sala daquele tenant).
+   * inteira, mesmo sem estar na sala daquele tenant). OPERACAO (franquia,
+   * unidade própria ou White Label recém-cadastrada) chega sem tenantId — só a
+   * Matriz recebe, e o painel acende o alerta do botão Franquias.
    */
-  notificarNovoCadastro(tipo: 'MOTORISTA' | 'PASSAGEIRO', id: string, tenantId: string | null | undefined) {
+  notificarNovoCadastro(tipo: TipoNovoCadastro, id: string, tenantId: string | null | undefined) {
     if (!this.server) return; // gateway ainda não inicializado (boot/testes)
     const payload = { tipo, id, tenantId: tenantId ?? null, timestamp: new Date().toISOString() };
     const salas = [SALA_MATRIZ_OPS, ...(tenantId ? [`tenant:${tenantId}:ops`] : [])];

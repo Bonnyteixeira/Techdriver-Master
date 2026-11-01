@@ -6,6 +6,10 @@ export enum TenantType {
   WHITE_LABEL = 'WHITE_LABEL',
 }
 
+// Slug fixo do tenant Matriz criado em database/seeds/run-seeds.ts — é a visão
+// da rede, nunca uma operação (franquia, cidade ou unidade).
+export const HOLDING_SLUG = 'techdriver-holding';
+
 export enum TenantStatus {
   PENDENTE = 'PENDENTE',
   EM_ANALISE = 'EM_ANALISE',

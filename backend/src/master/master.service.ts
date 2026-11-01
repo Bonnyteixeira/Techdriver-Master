@@ -149,7 +149,9 @@ export class MasterService {
     // onboarding inteiro falhar.
     // Endereço do painel do franqueado — mostrado na tela de sucesso do Painel
     // Master e enviado por e-mail pro admin da franquia começar a configurar.
-    const painelUrl = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/login`;
+    // ?entrada=franquia faz o login encerrar uma sessão já aberta no navegador
+    // (ex.: a da Matriz que acabou de copiar o link) em vez de pular pro painel.
+    const painelUrl = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/login?entrada=franquia`;
     const welcomeEmailSent = this.emailService.emailEnabled;
 
     void this.auditLogsService.log({

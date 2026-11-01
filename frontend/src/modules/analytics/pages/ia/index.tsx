@@ -30,7 +30,7 @@ const IaOperacionalPage: React.FC = () => {
         <StatTile icon={<Receipt size={18} />} label="Ticket Médio" value={loading || !dados ? "—" : fmtBRL(dados.corridas.ticketMedio)} accent="#FBBF24" />
         <StatTile icon={<Percent size={18} />} label="Taxa de Cancelamento" value={loading || !dados ? "—" : `${dados.corridas.taxaCancelamento.toFixed(1)}%`} accent="#FB7185" />
         <StatTile icon={<Users size={18} />} label="Motoristas Ativos" value={loading || !dados ? "—" : `${dados.motoristas.ativos}/${dados.motoristas.total}`} accent="#38BDF8" />
-        <StatTile icon={<TrendingUp size={18} />} label="Avaliação Média" value={loading || !dados ? "—" : dados.motoristas.avaliacaoMedia.toFixed(1)} accent="#C084FC" />
+        <StatTile icon={<TrendingUp size={18} />} label="Avaliação Média" value={loading || !dados || dados.motoristas.avaliacaoMedia === null ? "—" : dados.motoristas.avaliacaoMedia.toFixed(1)} accent="#C084FC" />
       </div>
 
       <SectionCard

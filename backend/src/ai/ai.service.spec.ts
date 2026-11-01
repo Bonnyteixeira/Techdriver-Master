@@ -128,4 +128,26 @@ describe('AiService — doc/14 orquestrador + RN-IA-001/002', () => {
       expect(result.data).toHaveLength(2);
     });
   });
+
+  // ─── getInsights ──────────────────────────────────────────────────────────
+
+  describe('getInsights', () => {
+    beforeEach(() => { (mockLogRepo as any).count = jest.fn().mockResolvedValue(0); });
+
+    it('franquia recém-criada: avaliação média é null (sem dado), nunca 5', async () => {
+      const result: any = await service.getInsights('tenant-novo');
+      expect(result.motoristas).toEqual({ total: 0, ativos: 0, avaliacaoMedia: null });
+      expect(result.insights).toEqual([]);
+    });
+
+    it('com avaliações reais usa a média do snapshot e alerta abaixo de 4.0', async () => {
+      mockLiveSnapshot.get.mockResolvedValueOnce({
+        total: 0, finalizadas: 0, canceladas: 0, receitaBruta: 0,
+        motoristasTotal: 3, motoristasAtivos: 3, avaliacaoMedia: 3.456, passageirosAtivos: 0,
+      });
+      const result: any = await service.getInsights('tenant-1');
+      expect(result.motoristas.avaliacaoMedia).toBe(3.46);
+      expect(result.insights).toContain('Avaliação média abaixo de 4.0 — atenção à qualidade do serviço.');
+    });
+  });
 });

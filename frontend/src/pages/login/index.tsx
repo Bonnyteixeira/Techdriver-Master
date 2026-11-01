@@ -85,11 +85,12 @@ export default function LoginPage() {
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
 
-  // Entrada pelo site institucional ("Área do Cliente" → /login?entrada=site):
+  // Entrada pelo site institucional ("Área do Cliente" → /login?entrada=site) ou
+  // pelo link enviado ao franqueado no cadastro (/login?entrada=franquia):
   // sempre exige autenticação — encerra a sessão anterior em vez de redirecionar
-  // direto para o painel.
+  // direto para o painel (o link aberto no navegador da Matriz caía no Master).
   const [encerrandoSessao, setEncerrandoSessao] = useState(
-    () => new URLSearchParams(location.search).get("entrada") === "site",
+    () => ["site", "franquia"].includes(new URLSearchParams(location.search).get("entrada") ?? ""),
   );
 
   useEffect(() => {

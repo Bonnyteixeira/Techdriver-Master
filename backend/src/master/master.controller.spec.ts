@@ -118,26 +118,25 @@ describe('MasterController', () => {
     expect(mockTenants.softDelete).toHaveBeenCalledWith('t1');
   });
 
-  describe('franchises — filtra por tenantType=FRANQUIA no resultado paginado', () => {
-    it('mantém só os tenants do tipo FRANQUIA', async () => {
+  describe('franchises — lista todas as operações menos a Holding', () => {
+    it('mantém Franquia, Unidade Própria e White Label; tira só a Holding', async () => {
       mockTenants.findAll.mockResolvedValue({
         data: [
-          { id: 't1', tenantType: TenantType.FRANQUIA },
-          { id: 't2', tenantType: TenantType.PROPRIA },
-          { id: 't3', tenantType: TenantType.FRANQUIA },
+          { id: 'h', slug: 'techdriver-holding', tenantType: TenantType.PROPRIA },
+          { id: 't1', slug: 'catanduva', tenantType: TenantType.FRANQUIA },
+          { id: 't2', slug: 'unidade-propria', tenantType: TenantType.PROPRIA },
+          { id: 't3', slug: 'parceiro', tenantType: TenantType.WHITE_LABEL },
         ],
-        meta: { total: 3 },
+        meta: { total: 4 },
       });
 
       const result = await controller.franchises(1 as any, 20 as any);
 
-      expect(result.data).toEqual([
-        { id: 't1', tenantType: TenantType.FRANQUIA },
-        { id: 't3', tenantType: TenantType.FRANQUIA },
-      ]);
-      // A contagem acompanha o filtro: o PROPRIA (Holding) não entra no
-      // "Total de Franquias" — antes meta.total vinha 3 aqui.
-      expect(result.meta).toEqual({ total: 2, totalPages: 1 });
+      // Unidade Própria cadastrada pelo wizard sumia da listagem quando o
+      // filtro era tenantType=FRANQUIA.
+      expect(result.data.map((t: any) => t.id)).toEqual(['t1', 't2', 't3']);
+      // A contagem acompanha o filtro: a Holding não entra no "Total de Franquias".
+      expect(result.meta).toEqual({ total: 3, totalPages: 1 });
     });
 
     it('createFranchise força tenantType=FRANQUIA independente do dto', async () => {

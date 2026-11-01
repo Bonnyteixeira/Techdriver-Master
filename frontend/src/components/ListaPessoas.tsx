@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { LayoutGrid, List, Radio } from "lucide-react";
 import { useSocket } from "../hooks/useSocket";
 import { getSocket } from "../services/socket";
+import { marcarCadastrosVistos } from "../hooks/useCadastrosNaoVistos";
 
 /**
  * Peças das listagens de Motoristas e Passageiros: alternância Lista/Cards,
@@ -43,6 +44,9 @@ export const useNovosCadastros = (tipo: "MOTORISTA" | "PASSAGEIRO", aoReceber: (
   const cb = useRef(aoReceber);
   useEffect(() => { cb.current = aoReceber; });
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  // Listagem aberta = cadastros vistos: apaga o alerta do botão na Sidebar
+  // (hooks/useCadastrosNaoVistos) ao entrar e a cada cadastro que chega aqui.
+  useEffect(() => { marcarCadastrosVistos(tipo); }, [tipo]);
 
   const [conectado, setConectado] = useState(() => getSocket().connected);
   useSocket({
@@ -50,6 +54,7 @@ export const useNovosCadastros = (tipo: "MOTORISTA" | "PASSAGEIRO", aoReceber: (
     disconnect: () => setConectado(false),
     "cadastro.novo": (d: { tipo?: string; id?: string }) => {
       if (d?.tipo !== tipo || !d.id) return;
+      marcarCadastrosVistos(tipo);
       fila.current.push(d.id);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {

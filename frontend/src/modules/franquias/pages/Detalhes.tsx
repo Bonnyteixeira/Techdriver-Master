@@ -22,6 +22,7 @@ import PermissoesTree from "../../../components/PermissoesTree";
 import { permissoesVazias, PermissoesState } from "../../../lib/modulosPermissao";
 import { useRedeVisao } from "../../../contexts/RedeVisaoContext";
 import { useCarregamento } from "../../../hooks/useCarregamento";
+import { recarregarOperacoesAguardando } from "../../../hooks/useOperacoesAguardando";
 
 const STATUS_VARIANT: Record<TenantStatus, "success" | "warning" | "destructive" | "outline" | "secondary"> = {
   ATIVO: "success",
@@ -155,6 +156,7 @@ const DetalhesFranquia: React.FC = () => {
         acao === "suspender" ? await suspendTenant(franquia.id, reason) :
         await blockTenant(franquia.id, reason);
       setFranquia(atualizada);
+      void recarregarOperacoesAguardando(); // alerta do botão Franquias da Sidebar (Pendente/Em análise)
     } catch (err: any) {
       setErroAcao(err?.response?.data?.message ?? `Não foi possível ${acao} a franquia.`);
     } finally {

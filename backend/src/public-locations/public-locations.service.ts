@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
-
-// Slug fixo do tenant Matriz criado em database/seeds/run-seeds.ts.
-const HOLDING_SLUG = 'techdriver-holding';
+import { HOLDING_SLUG, Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 
 export interface FranchiseLocation {
   pais: string;
