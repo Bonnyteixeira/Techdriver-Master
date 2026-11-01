@@ -23,11 +23,12 @@ import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto,
   FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto,
 } from '../types/rideRequest.types';
+import { MAX_PARADAS, decodePolyline, pontosDaPolyline } from './rideRoute';
 
 // Defaults sensíveis — ainda não configuráveis via Painel Master (auditoria
 // confirmou que nenhum dos dois existe hoje em nenhuma tabela/regra).
 // Prontos pra virar campo de configuração depois, sem precisar redesenhar a tela.
-const MAX_PARADAS = 3;
+// O teto de paradas (MAX_PARADAS, rideRoute.ts) é validado no backend (P0-14).
 const NOTES_MAX_LENGTH = 200;
 const ESTIMATE_DEBOUNCE_MS = 450;
 const AUTOCOMPLETE_DEBOUNCE_MS = 350;
@@ -685,7 +686,10 @@ export default function RideRequestScreen() {
                   />
                 ))}
                 <Polyline
-                  coordinates={routePolylinePoints ?? routeMarkers.map((m) => ({ latitude: m.lat, longitude: m.lng }))}
+                  coordinates={pontosDaPolyline(
+                    origin, stops, destination,
+                    routePolylinePoints ? { pontos: routePolylinePoints, incluiParadas: false } : null,
+                  )}
                   strokeColor={colors.turquoise}
                   strokeWidth={3}
                 />
@@ -885,23 +889,6 @@ export default function RideRequestScreen() {
       </SafeAreaView>
     </ScreenBackground>
   );
-}
-
-// Decodificador padrão de polyline do Google (Directions/Routes) — só usado
-// pro desenho visual da rota no mapa embutido, nunca pro cálculo de preço.
-function decodePolyline(encoded: string): { latitude: number; longitude: number }[] {
-  const points: { latitude: number; longitude: number }[] = [];
-  let index = 0, lat = 0, lng = 0;
-  while (index < encoded.length) {
-    let result = 1, shift = 0, b: number;
-    do { b = encoded.charCodeAt(index++) - 63 - 1; result += b << shift; shift += 5; } while (b >= 0x1f);
-    lat += (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
-    result = 1; shift = 0;
-    do { b = encoded.charCodeAt(index++) - 63 - 1; result += b << shift; shift += 5; } while (b >= 0x1f);
-    lng += (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
-    points.push({ latitude: lat * 1e-5, longitude: lng * 1e-5 });
-  }
-  return points;
 }
 
 // ─── Styles factory ───────────────────────────────────────────────────────────
