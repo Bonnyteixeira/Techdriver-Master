@@ -67,6 +67,7 @@ export default function OperationalModalityScreen() {
         address: store.address,
         selfieUri: store.selfieUri,
         vehicle: store.vehicle,
+        vehiclePhotos: store.vehiclePhotos,
         documents: store.documents,
         selectedServiceOptions: store.selectedServiceOptions,
         banking: store.banking,

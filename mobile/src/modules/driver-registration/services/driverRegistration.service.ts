@@ -18,6 +18,7 @@ export interface RegisterDriverPayload {
   address: AddressData;
   selfieUri: string | null;
   vehicle: VehicleData;
+  vehiclePhotos?: Record<string, string>;
   documents: Record<string, { uri: string; nome: string }>;
   selectedServiceOptions: string[];
   banking: BankingData;
@@ -100,6 +101,10 @@ export const driverRegistrationService = {
         serviceCategoryId: payload.vehicle.serviceCategoryId,
       },
       documents,
+      // F0-04 — fotos do veículo como data URL (o backend confere os bytes).
+      vehiclePhotos: await Promise.all(Object.entries(payload.vehiclePhotos ?? {}).map(async ([tipo, uri]) => ({
+        tipo, dataUrl: `data:image/jpeg;base64,${await fileToBase64(uri)}`,
+      }))),
       selectedServiceOptions: payload.selectedServiceOptions,
       banking: {
         bank: payload.banking.bank,

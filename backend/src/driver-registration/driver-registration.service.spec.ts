@@ -23,6 +23,10 @@ import { ConsentRecord } from '../lgpd/entities/consent-record.entity';
 import { LegalTermsService } from '../legal-terms/legal-terms.service';
 import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+import { StorageService } from '../storage/storage.service';
+import { VeiculoFoto } from '../veiculos/entities/veiculo-foto.entity';
+const mockStorage = { upload: jest.fn(async (i: any) => ({ url: `stored://${i.folder}/${i.fileName}`, key: `k-${i.fileName}`, provider: 's3' })), delete: jest.fn().mockResolvedValue(undefined) };
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
 const mockReadiness = { assertPronto: jest.fn() };
 import { RegisterDriverDto, Sexo, TipoChavePix, TipoContaBancaria } from './dto/register-driver.dto';
 
@@ -71,6 +75,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
         { provide: LegalTermsService, useValue: mockLegalTerms },
         { provide: PhoneVerificationService, useValue: mockPhone },
         { provide: TenantReadinessService, useValue: mockReadiness },
+        { provide: StorageService, useValue: mockStorage },
       ],
     }).compile();
 
@@ -159,6 +164,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
         plano: { findOne: jest.fn().mockResolvedValue({ id: 'plan-1' }) },
         contrato: { findOne: jest.fn().mockResolvedValue({ id: 'contract-1', version: 3 }) },
         consent: { create: jest.fn((v: any) => v), save: jest.fn((v: any) => Promise.resolve(v)) },
+        foto: { create: jest.fn((v: any) => v), save: jest.fn((v: any) => Promise.resolve(v)) },
         tenant: { findOne: jest.fn().mockResolvedValue({ id: 'tenant-A', city: 'Catanduva', state: 'SP', status: TenantStatus.ATIVO, tenantType: TenantType.FRANQUIA }) },
         customService: { find: jest.fn().mockResolvedValue([petFriendlyTenantA]) },
         driverServiceOption: driverServiceOptionRepo,
@@ -183,6 +189,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
             case DriverPixKey: return repos.pixKey;
             case DriverBankAccount: return repos.bankAccount;
             case ConsentRecord: return repos.consent;
+            case VeiculoFoto: return repos.foto;
             default: throw new Error('entidade inesperada no mock de transação');
           }
         },
@@ -269,6 +276,46 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
     await expect(service.register(baseDto())).rejects.toThrow('TENANT_NOT_PRODUCTION_READY');
     expect(mockReadiness.assertPronto).toHaveBeenCalledWith('tenant-A', 'MOTORISTA');
     expect(mockDataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  // F0-04 — origem do cadastro + imagens pelo StorageService + fotos do veículo.
+  describe('F0-04 — origem e imagens do autocadastro', () => {
+    it('grava origem AUTOCADASTRO', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await service.register(baseDto());
+      expect(repos.motorista.create).toHaveBeenCalledWith(expect.objectContaining({ origem: 'AUTOCADASTRO' }));
+    });
+
+    it('selfie e fotos do veículo passam pelo StorageService; FRONTAL vira a foto principal, as demais vão para veiculo_fotos', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await service.register(baseDto({ selfieBase64: PNG, vehiclePhotos: [{ tipo: 'FRONTAL', dataUrl: PNG }, { tipo: 'TRASEIRA', dataUrl: PNG }] } as any));
+      expect(mockStorage.upload).toHaveBeenCalledTimes(3);
+      expect(repos.motorista.create).toHaveBeenCalledWith(expect.objectContaining({ profilePhotoUrl: expect.stringMatching(/^stored:\/\/.*selfie\.png$/) }));
+      expect(repos.veiculo.create).toHaveBeenCalledWith(expect.objectContaining({ fotoUrl: expect.stringMatching(/frontal\.png$/) }));
+      expect(repos.foto.save).toHaveBeenCalledTimes(1);
+      expect(repos.foto.save).toHaveBeenCalledWith(expect.objectContaining({ tipo: 'TRASEIRA', provider: 's3', storageKey: 'k-traseira.png' }));
+    });
+
+    it('posição de foto inválida → 400 antes de subir qualquer arquivo', async () => {
+      mockDataSource.transaction.mockClear();
+      await expect(service.register(baseDto({ vehiclePhotos: [{ tipo: 'TETO', dataUrl: PNG }] } as any))).rejects.toThrow(/Posição de foto/);
+      expect(mockStorage.upload).not.toHaveBeenCalled();
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('arquivo que não é imagem é recusado pelos bytes', async () => {
+      await expect(service.register(baseDto({ selfieBase64: 'data:image/png;base64,JVBERi0xLjQ=' } as any))).rejects.toThrow(/Formato não aceito/);
+    });
+
+    it('cadastro que falha na transação apaga os arquivos já enviados', async () => {
+      const { manager, repos } = buildManagerMock();
+      repos.user.save.mockRejectedValue(new Error('falha no banco'));
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await expect(service.register(baseDto({ selfieBase64: PNG } as any))).rejects.toThrow('falha no banco');
+      expect(mockStorage.delete).toHaveBeenCalledWith('s3', 'k-selfie.png');
+    });
   });
 
   describe('RN-038 — telefone verificado por OTP no autocadastro do motorista', () => {

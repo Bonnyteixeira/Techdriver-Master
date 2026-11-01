@@ -44,6 +44,15 @@ describe('driverRegistrationService.register', () => {
     expect(body).toEqual(expect.objectContaining({ cnhNumero: '12345678901', cnhCategoria: 'B', cnhValidade: '2099-12-31' }));
   });
 
+  it('F0-04: envia as fotos do veículo como data URL por posição', async () => {
+    await driverRegistrationService.register(payload({ vehiclePhotos: { FRONTAL: 'file:///f.jpg', TRASEIRA: 'file:///t.jpg' } }));
+    const body = (api.post as jest.Mock).mock.calls.at(-1)[1];
+    expect(body.vehiclePhotos).toEqual([
+      { tipo: 'FRONTAL', dataUrl: 'data:image/jpeg;base64,QUJD' },
+      { tipo: 'TRASEIRA', dataUrl: 'data:image/jpeg;base64,QUJD' },
+    ]);
+  });
+
   it('não converte a ausência do aceite em true', async () => {
     await driverRegistrationService.register(payload({ lgpdAccepted: false }));
     const body = (api.post as jest.Mock).mock.calls.at(-1)[1];

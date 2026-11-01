@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty,
+  ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty,
   IsOptional, IsString, IsUUID, Matches, MinLength, ValidateNested,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -42,6 +42,13 @@ export class RegisterDriverVehicleDto {
   @ApiProperty({ description: 'ServiceCategory.id — categoria dinâmica do tenant (Etapa 03)' })
   @IsUUID()
   serviceCategoryId: string;
+}
+
+// F0-04 — fotos do veículo no autocadastro (opcional). Posições = as da
+// plataforma (veiculos/fotos-posicoes.config.ts); FRONTAL é a principal.
+export class RegisterDriverVehiclePhotoDto {
+  @ApiProperty({ example: 'FRONTAL' }) @Matches(/^[A-Z][A-Z0-9_]{1,19}$/) tipo: string;
+  @ApiProperty({ description: 'data:image/...;base64,...' }) @IsString() dataUrl: string;
 }
 
 export class RegisterDriverDocumentDto {
@@ -111,6 +118,10 @@ export class RegisterDriverDto {
   @ApiProperty({ type: [RegisterDriverDocumentDto] })
   @IsArray() @ValidateNested({ each: true }) @Type(() => RegisterDriverDocumentDto)
   documents: RegisterDriverDocumentDto[];
+
+  @ApiPropertyOptional({ type: [RegisterDriverVehiclePhotoDto] })
+  @IsOptional() @IsArray() @ArrayMaxSize(6) @ValidateNested({ each: true }) @Type(() => RegisterDriverVehiclePhotoDto)
+  vehiclePhotos?: RegisterDriverVehiclePhotoDto[];
 
   // ─── Etapa 05 — Serviços Personalizados (opcional) ──────────────────────
   // CustomService.id (backend/src/custom-services) — catálogo 100% dinâmico

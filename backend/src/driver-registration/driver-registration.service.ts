@@ -3,7 +3,12 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { User, UserStatus } from '../users/entities/user.entity';
 import { Role } from '../roles/roles.enum';
-import { CnhCategoria, Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { CnhCategoria, Motorista, MotoristaOrigem, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { VeiculoFoto } from '../veiculos/entities/veiculo-foto.entity';
+import { POSICOES_FOTO_VEICULO } from '../veiculos/fotos-posicoes.config';
+import { StorageService } from '../storage/storage.service';
+import { StoredFile } from '../storage/storage-provider.interface';
+import { nomeArquivoSeguro, validarImagemDataUrl } from '../common/utils/imagem-segura.util';
 import { Veiculo, VeiculoCategoria, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
@@ -46,6 +51,7 @@ const VEHICLE_TYPE_TO_CATEGORIA: Record<VehicleType, VeiculoCategoria> = {
 };
 
 const DRIVER_CONTRACT_TYPE = 'Contrato de Parceria';
+const AUTOCADASTRO_IMAGEM_MAX_BYTES = 3 * 1024 * 1024;
 
 // RN-039 — categoria da CNH compatível com o tipo de veículo da categoria
 // escolhida: moto exige A; carro/SUV/táxi/utilitário exige B ou superior;
@@ -108,7 +114,17 @@ export class DriverRegistrationService {
     private readonly legalTermsService: LegalTermsService,
     private readonly phoneVerificationService: PhoneVerificationService,
     private readonly tenantReadiness: TenantReadinessService,
+    private readonly storage: StorageService,
   ) {}
+
+  // F0-04 — imagens do autocadastro passam pelo StorageService (local = data
+  // URL como antes; s3 = objeto no bucket), nunca mais base64 cru montado à
+  // mão. Valida o tipo real pelos bytes e o tamanho antes de subir.
+  private async subirImagem(dataUrlOuBase64: string, nome: string, folder: string): Promise<StoredFile> {
+    const dataUrl = /^data:/.test(dataUrlOuBase64) ? dataUrlOuBase64 : `data:image/jpeg;base64,${dataUrlOuBase64}`;
+    const img = await validarImagemDataUrl(dataUrl, AUTOCADASTRO_IMAGEM_MAX_BYTES);
+    return this.storage.upload({ dataUrl: img.dataUrl, fileName: nomeArquivoSeguro(undefined, `${nome}.${img.mime.split('/')[1]}`), mimeType: img.mime, folder });
+  }
 
   // F0-06 — a Holding (Matriz) nunca é operação de cadastro, mesmo ATIVA.
   async getTenantById(tenantId: string): Promise<Tenant | null> {
@@ -207,11 +223,40 @@ export class DriverRegistrationService {
       throw new BadRequestException((err as Error).message);
     }
 
+    // F0-04 — posições de foto válidas e sem repetição, antes de subir qualquer coisa.
+    const posicoes = new Set(POSICOES_FOTO_VEICULO.map((p) => p.tipo));
+    const fotosVeiculo = dto.vehiclePhotos ?? [];
+    if (fotosVeiculo.some((f) => !posicoes.has(f.tipo)) || new Set(fotosVeiculo.map((f) => f.tipo)).size !== fotosVeiculo.length) {
+      throw new BadRequestException(`Posição de foto do veículo inválida ou repetida. Use: ${[...posicoes].join(', ')}.`);
+    }
+
     // RN-036 — só autocadastra em operação pronta para receber motoristas
     // (contrato, tipos de documento, modalidade, tarifa).
     await this.tenantReadiness.assertPronto(dto.tenantId, 'MOTORISTA');
 
-    const { user, motorista } = await this.dataSource.transaction(async (manager: EntityManager) => {
+    // F0-04 — sobe selfie e fotos do veículo ANTES da transação (storage é
+    // externo); se o cadastro falhar, os objetos enviados são apagados.
+    const enviados: StoredFile[] = [];
+    const pasta = `motoristas/${dto.tenantId}/autocadastro/${Date.now()}`;
+    let selfie: StoredFile | null = null;
+    const fotosSubidas: Array<{ tipo: string; stored: StoredFile; mime: string; tamanho: number }> = [];
+    try {
+      if (dto.selfieBase64) { selfie = await this.subirImagem(dto.selfieBase64, 'selfie', pasta); enviados.push(selfie); }
+      for (const f of fotosVeiculo) {
+        const img = await validarImagemDataUrl(f.dataUrl, AUTOCADASTRO_IMAGEM_MAX_BYTES);
+        const stored = await this.storage.upload({ dataUrl: img.dataUrl, fileName: nomeArquivoSeguro(undefined, `${f.tipo.toLowerCase()}.${img.mime.split('/')[1]}`), mimeType: img.mime, folder: `${pasta}/veiculo` });
+        enviados.push(stored);
+        fotosSubidas.push({ tipo: f.tipo, stored, mime: img.mime, tamanho: img.buffer.length });
+      }
+    } catch (e) {
+      await Promise.all(enviados.map((s) => this.storage.delete(s.provider, s.key).catch(() => undefined)));
+      throw e;
+    }
+    const principal = POSICOES_FOTO_VEICULO.find((p) => p.principal)?.tipo;
+
+    let resultado: { user: User; motorista: Motorista };
+    try {
+    resultado = await this.dataSource.transaction(async (manager: EntityManager) => {
       // RN-040 — documentos legais do motorista na versão vigente.
       const termosVigentes = await this.legalTermsService.validarAceites(PublicoTermo.MOTORISTA, dto.termos, manager);
       const userRepo = manager.getRepository(User);
@@ -347,7 +392,8 @@ export class DriverRegistrationService {
           city: dto.city ?? tenant.city,
           state: dto.state ?? tenant.state,
           status: MotoristaSatus.PENDENTE,
-          profilePhotoUrl: dto.selfieBase64 ? `data:image/jpeg;base64,${stripDataUriPrefix(dto.selfieBase64)}` : undefined,
+          origem: MotoristaOrigem.AUTOCADASTRO,
+          profilePhotoUrl: selfie?.url ?? undefined,
           pixKey: chavePix.valor,
           pixKeyType: dto.banking.pixKeyType,
           bank: dto.banking.bank,
@@ -379,10 +425,12 @@ export class DriverRegistrationService {
         holderName: dto.name.trim(), holderCpf: dto.cpf.replace(/\D/g, ''), isPrincipal: true,
       }));
 
-      await veiculoRepo.save(
+      const savedVeiculo = await veiculoRepo.save(
         veiculoRepo.create({
           tenantId: dto.tenantId,
           motoristaId: savedMotorista.id,
+          // F0-04 — foto principal (FRONTAL) do autocadastro.
+          fotoUrl: fotosSubidas.find((f) => f.tipo === principal)?.stored.url,
           placa: dto.vehicle.placa,
           marca: dto.vehicle.marca,
           modelo: dto.vehicle.modelo,
@@ -400,6 +448,15 @@ export class DriverRegistrationService {
           status: VeiculoStatus.INATIVO,
         }),
       );
+
+      // F0-04 — demais fotos do veículo na mesma tabela do painel (veiculo_fotos).
+      const fotoRepo = manager.getRepository(VeiculoFoto);
+      for (const f of fotosSubidas.filter((x) => x.tipo !== principal)) {
+        await fotoRepo.save(fotoRepo.create({
+          tenantId: dto.tenantId, veiculoId: savedVeiculo.id, tipo: f.tipo, nome: `${f.tipo.toLowerCase()}.${f.mime.split('/')[1]}`,
+          mime: f.mime, tamanho: f.tamanho, url: f.stored.url, storageKey: f.stored.key, provider: f.stored.provider, enviadoPor: savedUser.id,
+        }));
+      }
 
       for (const doc of dto.documents) {
         await documentoRepo.save(
@@ -442,6 +499,11 @@ export class DriverRegistrationService {
 
       return { user: savedUser, motorista: savedMotorista };
     });
+    } catch (e) {
+      await Promise.all(enviados.map((s) => this.storage.delete(s.provider, s.key).catch(() => undefined)));
+      throw e;
+    }
+    const { user, motorista } = resultado;
 
     // Efeitos colaterais não-transacionais (sessão + auditoria + Centro de
     // Indicações) — só depois do commit, mesmo raciocínio de
@@ -465,9 +527,4 @@ export class DriverRegistrationService {
     const safeUser = await this.usersService.findOne(user.id);
     return { ...tokens, user: safeUser, motorista };
   }
-}
-
-function stripDataUriPrefix(value: string): string {
-  const match = value.match(/^data:[^;]+;base64,(.*)$/s);
-  return match ? match[1] : value;
 }

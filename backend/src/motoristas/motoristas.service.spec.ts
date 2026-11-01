@@ -424,6 +424,15 @@ describe('MotoristasService', () => {
       expect(result).toEqual(mockMotorista);
     });
 
+    // F0-04 — cadastro pelo painel fica marcado com origem PAINEL.
+    it('F0-04: cadastro administrativo grava origem PAINEL', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((d) => d);
+      mockRepo.save.mockImplementation(async (d) => ({ id: 'm-novo', ...d }));
+      await service.create(dto, tenantAdmin);
+      expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ origem: 'PAINEL' }));
+    });
+
     // M-01: TENANT_ADMIN não escolhe o tenant — vem sempre do JWT.
     it('M-01: ignora dto.tenantId de outra franquia e usa o tenant do JWT', async () => {
       mockRepo.findOne.mockResolvedValue(null);

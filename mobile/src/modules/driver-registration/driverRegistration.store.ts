@@ -10,6 +10,8 @@ interface DriverRegistrationState {
   personal: PersonalData;
   address: AddressData;
   vehicle: VehicleData;
+  // F0-04 — fotos do veículo (opcional): posição → uri local.
+  vehiclePhotos: Record<string, string>;
   documents: Record<string, DocumentDraft>;
   selectedServiceOptions: string[];
   banking: BankingData;
@@ -31,6 +33,7 @@ interface DriverRegistrationState {
   setPersonal: (fields: Partial<PersonalData>) => void;
   setAddress: (fields: Partial<AddressData>) => void;
   setVehicle: (fields: Partial<VehicleData>) => void;
+  setVehiclePhoto: (tipo: string, uri: string | null) => void;
   setDocument: (tipoDocumentoId: string, doc: DocumentDraft) => void;
   removeDocument: (tipoDocumentoId: string) => void;
   toggleServiceOption: (serviceOptionId: string) => void;
@@ -76,6 +79,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       personal: emptyPersonal,
       address: emptyAddress,
       vehicle: emptyVehicle,
+      vehiclePhotos: {},
       documents: {},
       selectedServiceOptions: [],
       banking: emptyBanking,
@@ -95,6 +99,11 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       setPersonal: (fields) => set((s) => ({ personal: { ...s.personal, ...fields } })),
       setAddress: (fields) => set((s) => ({ address: { ...s.address, ...fields } })),
       setVehicle: (fields) => set((s) => ({ vehicle: { ...s.vehicle, ...fields } })),
+      setVehiclePhoto: (tipo, uri) => set((s) => {
+        const next = { ...s.vehiclePhotos };
+        if (uri) next[tipo] = uri; else delete next[tipo];
+        return { vehiclePhotos: next };
+      }),
       setDocument: (tipoDocumentoId, doc) => set((s) => ({ documents: { ...s.documents, [tipoDocumentoId]: doc } })),
       removeDocument: (tipoDocumentoId) => set((s) => {
         const next = { ...s.documents };
@@ -113,7 +122,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       setBillingPlan: (billingPlanId) => set({ billingPlanId }),
       setReferralCode: (referralCode) => set({ referralCode }),
       reset: () => set({
-        currentStep: 1, selfieUri: null, personal: emptyPersonal, address: emptyAddress, vehicle: emptyVehicle,
+        currentStep: 1, selfieUri: null, personal: emptyPersonal, address: emptyAddress, vehicle: emptyVehicle, vehiclePhotos: {},
         documents: {}, selectedServiceOptions: [], banking: emptyBanking, password: '', confirmPassword: '',
         biometricOptIn: false, contractId: null, contractAccepted: false, lgpdAccepted: false, termos: [], billingPlanId: null, referralCode: '',
       }),
@@ -122,7 +131,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       name: '@techdriver:driver-registration',
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
-        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: { ...s.personal, cpf: '', cnhNumero: '' }, address: s.address, vehicle: s.vehicle,
+        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: { ...s.personal, cpf: '', cnhNumero: '' }, address: s.address, vehicle: s.vehicle, vehiclePhotos: s.vehiclePhotos,
         documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, contractId: s.contractId,
         contractAccepted: s.contractAccepted, lgpdAccepted: s.lgpdAccepted, termos: s.termos, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
         // banking fica de fora de propósito — ver comentário acima do store.

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { ReferralsModule } from '../referrals/referrals.module';
+import { StorageModule } from '../storage/storage.module';
 import { DriverRegistrationService } from './driver-registration.service';
 import { DriverRegistrationController } from './driver-registration.controller';
 
@@ -9,7 +10,7 @@ import { DriverRegistrationController } from './driver-registration.controller';
 // MasterService.onboardFranchise()) — as entities já são descobertas
 // globalmente pelo glob em TypeOrmModule.forRootAsync (app.module.ts).
 @Module({
-  imports: [AuthModule, ReferralsModule],
+  imports: [AuthModule, ReferralsModule, StorageModule],
   controllers: [DriverRegistrationController],
   providers: [DriverRegistrationService],
 })

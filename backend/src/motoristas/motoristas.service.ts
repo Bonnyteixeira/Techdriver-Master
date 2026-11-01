@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, ConflictException, ForbiddenException, B
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, IsNull } from 'typeorm';
 import { createHash, randomInt } from 'crypto';
-import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
+import { Motorista, MotoristaSatus, MotoristaOnlineStatus, MotoristaOrigem } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
 import { DriverOnlineSession } from './entities/driver-online-session.entity';
 import { DriverDocument, DriverDocumentStatus } from './entities/driver-document.entity';
@@ -405,7 +405,8 @@ export class MotoristasService {
     const existingCpf = await this.motoristasRepository.findOne({ where: { cpf: dto.cpf } });
     if (existingCpf) throw new ConflictException('CPF já cadastrado');
 
-    const motorista = this.motoristasRepository.create({ ...dto, tenantId });
+    // F0-04 — cadastro feito pelo painel (admin da franquia/Matriz).
+    const motorista = this.motoristasRepository.create({ ...dto, tenantId, origem: MotoristaOrigem.PAINEL });
     const saved = await this.motoristasRepository.save(motorista);
     // RN-LGPD-001: registrar consentimento no momento do cadastro
     void this.lgpdService.recordConsent({ userId: saved.id, tenantId: saved.tenantId, termVersion: '1.0' });
