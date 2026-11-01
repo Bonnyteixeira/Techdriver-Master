@@ -14,7 +14,9 @@
     "pins:verificar": "node scripts/pinning/pins.mjs verificar",
     "eas-build-pre-install": "node scripts/pinning/pins.mjs checar-build",
     "preflight:producao": "node scripts/pinning/pins.mjs verificar && node scripts/check-android-resources.js && npx expo install --check",
-    "build:producao": "eas build --profile production --platform android"
+    "build:producao": "eas build --profile production --platform android",
+    "test": "jest",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -53,11 +55,20 @@
     "zustand": "^5.0.0"
   },
   "devDependencies": {
+    "@types/jest": "29.5.14",
     "@types/react": "~19.1.0",
     "babel-plugin-module-resolver": "^5.0.0",
+    "jest": "~29.7.0",
+    "jest-expo": "~54.0.18",
     "jimp": "^1.6.1",
     "sharp": "^0.35.2",
     "typescript": "~5.9.2"
   },
-  "private": true
+  "private": true,
+  "jest": {
+    "preset": "jest-expo",
+    "testMatch": [
+      "<rootDir>/src/**/*.test.ts?(x)"
+    ]
+  }
 }
