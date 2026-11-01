@@ -1626,34 +1626,40 @@ export class CorridasService {
   // nenhuma era chamada por nenhum fluxo real. Cada uma é best-effort/
   // silenciosa: falha de push nunca desfaz a transição de status em si, só
   // fica visível no log.
+  // P0-21 (Etapa 7): a notificação é gravada/entregue pelo `users.id` do
+  // passageiro (passageiro.userId) — antes ia `passageiro.id`, então a linha
+  // em `notifications` nunca aparecia em GET /notifications (filtra pelo
+  // user_id do JWT) nem chegava na sala WS pessoal. Passageiro sem conta
+  // (avulso da Central de Atendimento, userId null) não tem caixa de
+  // notificações — não notifica.
   private async notificarPassageiroAceite(corrida: Corrida, motoristaId: string): Promise<void> {
     const [passageiro, motorista] = await Promise.all([
       this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } }),
       this.motoristasRepository.findOne({ where: { id: motoristaId } }),
     ]);
-    if (!passageiro) return;
+    if (!passageiro?.userId) return;
     await this.notificationsService.notifyRideAccepted(
-      passageiro.fcmToken ?? undefined, passageiro.id, corrida.tenantId, corrida.id, motorista?.name ?? 'Motorista',
+      passageiro.fcmToken ?? undefined, passageiro.userId, corrida.tenantId, corrida.id, motorista?.name ?? 'Motorista',
     );
   }
 
   private async notificarPassageiroChegada(corrida: Corrida): Promise<void> {
     const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
-    if (!passageiro) return;
-    await this.notificationsService.notifyDriverArrived(passageiro.fcmToken ?? undefined, passageiro.id, corrida.tenantId, corrida.id);
+    if (!passageiro?.userId) return;
+    await this.notificationsService.notifyDriverArrived(passageiro.fcmToken ?? undefined, passageiro.userId, corrida.tenantId, corrida.id);
   }
 
   private async notificarPassageiroInicio(corrida: Corrida): Promise<void> {
     const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
-    if (!passageiro) return;
-    await this.notificationsService.notifyRideStarted(passageiro.fcmToken ?? undefined, passageiro.id, corrida.tenantId, corrida.id);
+    if (!passageiro?.userId) return;
+    await this.notificationsService.notifyRideStarted(passageiro.fcmToken ?? undefined, passageiro.userId, corrida.tenantId, corrida.id);
   }
 
   private async notificarPassageiroFinalizacao(corrida: Corrida, valorTotal: number): Promise<void> {
     const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
-    if (!passageiro) return;
+    if (!passageiro?.userId) return;
     await this.notificationsService.notifyRideFinished(
-      passageiro.fcmToken ?? undefined, passageiro.id, corrida.tenantId, corrida.id, valorTotal.toFixed(2),
+      passageiro.fcmToken ?? undefined, passageiro.userId, corrida.tenantId, corrida.id, valorTotal.toFixed(2),
     );
   }
 
