@@ -22,6 +22,7 @@ import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
+import { ConsentRecord } from '../lgpd/entities/consent-record.entity';
 import { RegisterDriverDto } from './dto/register-driver.dto';
 
 // Mapeamento de compatibilidade: ServiceCategory.vehicleType (catálogo dinâmico
@@ -40,6 +41,9 @@ const VEHICLE_TYPE_TO_CATEGORIA: Record<VehicleType, VeiculoCategoria> = {
 };
 
 const DRIVER_CONTRACT_TYPE = 'Contrato de Parceria';
+// Versão do termo de tratamento de dados aceito no autocadastro — mesma
+// versão já gravada pelo cadastro administrativo (motoristas.service.ts).
+const DRIVER_LGPD_TERMS_VERSION = '1.0';
 
 export interface DriverRegistrationResult {
   access_token: string;
@@ -168,6 +172,7 @@ export class DriverRegistrationService {
     if (!isValidCpf(dto.cpf)) throw new BadRequestException('CPF inválido');
     if (!isAtLeast18(dto.birthDate)) throw new BadRequestException('É necessário ser maior de idade para se cadastrar como motorista');
     if (!dto.contractAccepted) throw new BadRequestException('É necessário aceitar o contrato de parceria');
+    if (!dto.lgpdAccepted) throw new BadRequestException('É necessário autorizar o tratamento dos dados pessoais (LGPD)');
     // Conta de recebimento obrigatória e utilizável pelo gateway de repasse
     // (saque automático) — chave Pix validada pelo tipo ANTES de criar qualquer coisa.
     let chavePix: { tipo: string; valor: string };
@@ -374,6 +379,23 @@ export class DriverRegistrationService {
         );
       }
 
+      // P0-23 — consentimentos gravados NA MESMA transação do cadastro: não
+      // existe motorista autocadastrado sem o registro do aceite (antes nenhum
+      // era gravado). Um registro por documento aceito, como no passageiro
+      // (BR-PASS-009); o contrato guarda a versão do próprio contrato aceito.
+      const consentRepo = manager.getRepository(ConsentRecord);
+      const aceitoEm = new Date();
+      await consentRepo.save([
+        consentRepo.create({
+          userId: savedUser.id, tenantId: dto.tenantId, documentType: 'CONTRATO_PARCERIA',
+          termVersion: `${contrato.id}@v${contrato.version ?? 1}`, ip: ip ?? undefined, consentedAt: aceitoEm,
+        }),
+        consentRepo.create({
+          userId: savedUser.id, tenantId: dto.tenantId, documentType: 'LGPD',
+          termVersion: DRIVER_LGPD_TERMS_VERSION, ip: ip ?? undefined, consentedAt: aceitoEm,
+        }),
+      ]);
+
       return { user: savedUser, motorista: savedMotorista };
     });
 
@@ -390,6 +412,10 @@ export class DriverRegistrationService {
       resource: 'motorista',
       resourceId: motorista.id,
       metadata: { descricao: `Motorista ${motorista.name} concluiu o autocadastro pelo app` },
+    });
+    void this.auditLogsService.log({
+      tenantId: dto.tenantId, userId: user.id, action: 'CONSENT_RECORDED', resource: 'consent_records', resourceId: user.id, ip,
+      metadata: { documentos: ['CONTRATO_PARCERIA', 'LGPD'], origem: 'autocadastro_motorista' },
     });
 
     const safeUser = await this.usersService.findOne(user.id);

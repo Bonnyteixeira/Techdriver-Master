@@ -71,6 +71,7 @@ export default function OperationalModalityScreen() {
         password: store.password,
         contractId: store.contractId,
         contractAccepted: store.contractAccepted,
+        lgpdAccepted: store.lgpdAccepted,
         billingPlanId: selectedPlanId,
         referralCode: store.referralCode,
       });

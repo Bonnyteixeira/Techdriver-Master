@@ -18,6 +18,8 @@ interface DriverRegistrationState {
   biometricOptIn: boolean;
   contractId: string | null;
   contractAccepted: boolean;
+  // P0-23 — aceite do tratamento de dados (LGPD), enviado ao backend.
+  lgpdAccepted: boolean;
   billingPlanId: string | null;
   referralCode: string;
 
@@ -33,7 +35,7 @@ interface DriverRegistrationState {
   setBanking: (fields: Partial<BankingData>) => void;
   setCredentials: (password: string, confirmPassword: string) => void;
   setBiometricOptIn: (optIn: boolean) => void;
-  setContract: (contractId: string, accepted: boolean) => void;
+  setContract: (contractId: string, accepted: boolean, lgpdAccepted: boolean) => void;
   setBillingPlan: (billingPlanId: string) => void;
   setReferralCode: (referralCode: string) => void;
   reset: () => void;
@@ -80,6 +82,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       biometricOptIn: false,
       contractId: null,
       contractAccepted: false,
+      lgpdAccepted: false,
       billingPlanId: null,
       referralCode: '',
 
@@ -103,13 +106,13 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       setBanking: (fields) => set((s) => ({ banking: { ...s.banking, ...fields } })),
       setCredentials: (password, confirmPassword) => set({ password, confirmPassword }),
       setBiometricOptIn: (biometricOptIn) => set({ biometricOptIn }),
-      setContract: (contractId, contractAccepted) => set({ contractId, contractAccepted }),
+      setContract: (contractId, contractAccepted, lgpdAccepted) => set({ contractId, contractAccepted, lgpdAccepted }),
       setBillingPlan: (billingPlanId) => set({ billingPlanId }),
       setReferralCode: (referralCode) => set({ referralCode }),
       reset: () => set({
         currentStep: 1, selfieUri: null, personal: emptyPersonal, address: emptyAddress, vehicle: emptyVehicle,
         documents: {}, selectedServiceOptions: [], banking: emptyBanking, password: '', confirmPassword: '',
-        biometricOptIn: false, contractId: null, contractAccepted: false, billingPlanId: null, referralCode: '',
+        biometricOptIn: false, contractId: null, contractAccepted: false, lgpdAccepted: false, billingPlanId: null, referralCode: '',
       }),
     }),
     {
@@ -118,7 +121,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       partialize: (s) => ({
         currentStep: s.currentStep, selfieUri: s.selfieUri, personal: { ...s.personal, cpf: '' }, address: s.address, vehicle: s.vehicle,
         documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, contractId: s.contractId,
-        contractAccepted: s.contractAccepted, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
+        contractAccepted: s.contractAccepted, lgpdAccepted: s.lgpdAccepted, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
         // banking fica de fora de propósito — ver comentário acima do store.
       }),
       onRehydrateStorage: () => (state) => state?.setHasHydrated(true),

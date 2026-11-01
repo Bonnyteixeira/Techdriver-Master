@@ -19,6 +19,7 @@ import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
+import { ConsentRecord } from '../lgpd/entities/consent-record.entity';
 import { RegisterDriverDto, Sexo, TipoChavePix, TipoContaBancaria } from './dto/register-driver.dto';
 
 // Etapa 05 do wizard (Serviços Personalizados) — cobre: (1) listagem filtrada
@@ -119,6 +120,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
       password: 'SenhaForte@123',
       contractId: 'contract-1',
       contractAccepted: true,
+      lgpdAccepted: true,
       billingPlanId: 'plan-1',
       ...overrides,
     } as RegisterDriverDto);
@@ -136,7 +138,8 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
         tipoDocumento: { find: jest.fn().mockResolvedValue([]) },
         categoria: { findOne: jest.fn().mockResolvedValue({ id: 'cat-1', vehicleType: VehicleType.CARRO }) },
         plano: { findOne: jest.fn().mockResolvedValue({ id: 'plan-1' }) },
-        contrato: { findOne: jest.fn().mockResolvedValue({ id: 'contract-1' }) },
+        contrato: { findOne: jest.fn().mockResolvedValue({ id: 'contract-1', version: 3 }) },
+        consent: { create: jest.fn((v: any) => v), save: jest.fn((v: any) => Promise.resolve(v)) },
         tenant: { findOne: jest.fn().mockResolvedValue({ id: 'tenant-A', city: 'Catanduva', state: 'SP', status: TenantStatus.ATIVO, tenantType: TenantType.FRANQUIA }) },
         customService: { find: jest.fn().mockResolvedValue([petFriendlyTenantA]) },
         driverServiceOption: driverServiceOptionRepo,
@@ -160,6 +163,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
             case DriverServiceOption: return repos.driverServiceOption;
             case DriverPixKey: return repos.pixKey;
             case DriverBankAccount: return repos.bankAccount;
+            case ConsentRecord: return repos.consent;
             default: throw new Error('entidade inesperada no mock de transação');
           }
         },
@@ -238,6 +242,39 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
 
       expect(repos.plano.findOne).toHaveBeenCalledWith({ where: { id: 'plan-diaria', tenantId: 'tenant-A' } });
       expect(repos.motorista.create).toHaveBeenCalledWith(expect.objectContaining({ billingPlanId: 'plan-1' }));
+    });
+
+    // P0-23 — o autocadastro gravava ZERO consentimentos (recordConsent só no
+    // cadastro pelo admin). Agora: aceite LGPD obrigatório e os registros
+    // nascem na mesma transação do usuário.
+    describe('P0-23 — consentimento LGPD no autocadastro', () => {
+      it('grava CONTRATO_PARCERIA (com a versão do contrato) e LGPD dentro da transação', async () => {
+        const { manager, repos } = buildManagerMock();
+        mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+
+        await service.register(baseDto(), '10.0.0.1');
+
+        expect(repos.consent.save).toHaveBeenCalledTimes(1);
+        const gravados = repos.consent.save.mock.calls[0][0];
+        expect(gravados).toEqual(expect.arrayContaining([
+          expect.objectContaining({ userId: 'user-1', tenantId: 'tenant-A', documentType: 'CONTRATO_PARCERIA', termVersion: 'contract-1@v3', ip: '10.0.0.1' }),
+          expect.objectContaining({ userId: 'user-1', tenantId: 'tenant-A', documentType: 'LGPD', termVersion: '1.0' }),
+        ]));
+      });
+
+      it('sem o aceite LGPD → 400 e nenhuma transação aberta', async () => {
+        mockDataSource.transaction.mockClear();
+        await expect(service.register(baseDto({ lgpdAccepted: false }))).rejects.toThrow(/LGPD/);
+        expect(mockDataSource.transaction).not.toHaveBeenCalled();
+      });
+
+      it('falha ao gravar o consentimento desfaz o cadastro (propaga o erro da transação)', async () => {
+        const { manager, repos } = buildManagerMock();
+        repos.consent.save.mockRejectedValue(new Error('falha no banco'));
+        mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+        await expect(service.register(baseDto())).rejects.toThrow('falha no banco');
+        expect(mockAuthService.issueTokensForUser).not.toHaveBeenCalled();
+      });
     });
   });
 

@@ -124,6 +124,12 @@ export class RegisterDriverDto {
 
   @ApiProperty() @IsBoolean() contractAccepted: boolean;
 
+  // P0-23 — "Autorizo o tratamento dos meus dados conforme a LGPD" (mesma
+  // tela do contrato). Antes o app coletava o aceite e nunca o enviava: o
+  // autocadastro do motorista criava a conta sem nenhum registro de
+  // consentimento (só o cadastro pelo admin gravava). Obrigatório e `true`.
+  @ApiProperty({ description: 'Aceite do tratamento de dados (LGPD) — obrigatório' }) @IsBoolean() lgpdAccepted: boolean;
+
   // ─── Etapa 09 — Modalidade operacional ───────────────────────────────────
   @ApiProperty({ description: 'DriverBillingPlan.id — uma das modalidades habilitadas retornadas por GET /drivers/registration/billing-modalities' })
   @IsUUID()

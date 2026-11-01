@@ -49,12 +49,13 @@ export default function ContractScreen() {
   const loading = contractLoading && !tenantError;
   const errorMessage = tenantError ?? contractError;
   const contractAcceptedStore = useDriverRegistrationStore((s) => s.contractAccepted);
+  const lgpdAcceptedStore = useDriverRegistrationStore((s) => s.lgpdAccepted);
   const setContract = useDriverRegistrationStore((s) => s.setContract);
   const setStep = useDriverRegistrationStore((s) => s.setStep);
 
   const [scrolledToEnd, setScrolledToEnd] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(contractAcceptedStore);
-  const [dataAccepted, setDataAccepted] = useState(contractAcceptedStore);
+  const [dataAccepted, setDataAccepted] = useState(lgpdAcceptedStore);
 
   const [scrollViewHeight, setScrollViewHeight] = useState(0);
   const [contractHeight, setContractHeight] = useState(0);
@@ -78,7 +79,7 @@ export default function ContractScreen() {
 
   const handleNext = () => {
     if (!contract || !canContinue) return;
-    setContract(contract.id, true);
+    setContract(contract.id, true, dataAccepted);
     setStep(STEP.MODALITY);
     navigation.navigate(Routes.DRIVER_REG_MODALITY);
   };
