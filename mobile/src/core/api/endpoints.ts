@@ -16,6 +16,11 @@ export const Endpoints = {
   AUTH_MFA_VERIFY_SETUP: '/auth/mfa/verify-setup',
   AUTH_MFA_DISABLE: '/auth/mfa/disable',
   AUTH_VERIFY_PASSWORD: '/auth/verify-password',
+  // P0-15 — etapas intermediárias do login (tempToken de login()).
+  AUTH_MFA_VALIDATE: '/auth/mfa/validate',
+  AUTH_MFA_SETUP_TOKEN: '/auth/mfa/setup-token',
+  AUTH_MFA_VERIFY_SETUP_TOKEN: '/auth/mfa/verify-setup-token',
+  AUTH_COMPLETE_PASSWORD_CHANGE: '/auth/complete-password-change',
 
   // Excluir Conta — App Motorista
   ACCOUNT_DELETION_REASONS: '/motoristas/me/account-deletion/reasons',

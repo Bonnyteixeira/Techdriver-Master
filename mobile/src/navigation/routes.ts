@@ -15,6 +15,9 @@ export const Routes = {
   LOGIN: 'Login',
   FORGOT_PASSWORD: 'ForgotPassword',
   BIOMETRIC_GATE: 'BiometricGate',
+  // P0-15 — etapas intermediárias do login (tempToken do backend).
+  MFA_VERIFY: 'MfaVerify',
+  PASSWORD_CHANGE_REQUIRED: 'PasswordChangeRequired',
 
   // Auth — Passenger Register (wizard dinâmico, 7 etapas + conclusão)
   PASSENGER_REG_SELFIE: 'PassengerRegSelfie',

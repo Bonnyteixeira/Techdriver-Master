@@ -15,6 +15,7 @@ import { secureStorage } from '@core/storage/secureStore';
 import { authService } from '@core/auth/auth.service';
 import { biometrics, BiometricIconType } from '@core/security/biometrics';
 import { Fingerprint, ScanFace } from 'lucide-react-native';
+import { rotaDaEtapa } from '@modules/auth/login-steps/loginSteps';
 
 type LoginForm = { email: string; password: string };
 
@@ -185,7 +186,11 @@ export default function LoginScreen() {
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setLoading(true);
     try {
-      await login(form);
+      // P0-15 — MFA/troca obrigatória de senha: segue para a etapa pedida pelo
+      // backend em vez de montar uma sessão com token indefinido.
+      const step = await login(form);
+      const next = rotaDaEtapa(step);
+      if (next) navigation.navigate(next.name, next.params);
     } catch (err: any) {
       // Um catch genérico aqui sempre mostrava "e-mail ou senha incorretos"
       // pra QUALQUER erro (rede fora do ar, timeout, bug de mapeamento de
