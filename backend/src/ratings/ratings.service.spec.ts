@@ -1,9 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { RatingsService } from './ratings.service';
 import { Rating, RatingTarget } from './entities/rating.entity';
-import { Corrida } from '../corridas/entities/corrida.entity';
+import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Role } from '../roles/roles.enum';
@@ -15,6 +15,8 @@ const mockCorrida: Partial<Corrida> = {
   tenantId: 'tenant-1',
   passageiroId: 'passenger-uuid-1',
   motoristaId: 'driver-uuid-1',
+  status: CorridaStatus.FINALIZADA,
+  finalizadoAt: new Date(Date.now() - 60 * 60 * 1000),
 };
 
 const mockPassageiro: Partial<Passageiro> = { id: 'passenger-uuid-1', userId: 'passenger-user-1' };
@@ -53,7 +55,7 @@ const mockRepo = {
   save: jest.fn(),
   createQueryBuilder: jest.fn().mockReturnValue(qbMock),
 };
-const mockCorridasRepo = { findOne: jest.fn() };
+const mockCorridasRepo = { findOne: jest.fn(), update: jest.fn() };
 const mockMotoristasRepo = { findOne: jest.fn(), manager: { query: jest.fn() } };
 const mockPassageirosRepo = { findOne: jest.fn(), manager: { query: jest.fn() } };
 
@@ -120,12 +122,12 @@ describe('RatingsService', () => {
       expect(result.tenantId).toBe('tenant-1');
     });
 
-    it('throws BadRequestException when rating already exists for this ride+user+target', async () => {
+    it('throws ConflictException when rating already exists for this ride+user+target', async () => {
       mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
       mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
       mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
       mockRepo.findOne.mockResolvedValue(mockRating);
-      await expect(service.create(dto, requester)).rejects.toThrow(BadRequestException);
+      await expect(service.create(dto, requester)).rejects.toThrow(ConflictException);
     });
 
     it('creates and returns rating when score is 1 (lower boundary)', async () => {
@@ -188,6 +190,48 @@ describe('RatingsService', () => {
         ['passenger-user-1'],
       );
       expect(mockMotoristasRepo.manager.query).not.toHaveBeenCalled();
+    });
+
+    describe('P1-07 — só FINALIZADA, prazo de 7 dias, unicidade, rating_motorista', () => {
+      const prepara = (corrida: Partial<Corrida>) => {
+        mockCorridasRepo.findOne.mockResolvedValue(corrida);
+        mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+        mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+        mockRepo.findOne.mockResolvedValue(null);
+        mockRepo.create.mockImplementation((v) => v);
+        mockRepo.save.mockImplementation((v) => Promise.resolve(v));
+      };
+
+      it.each([CorridaStatus.EM_ANDAMENTO, CorridaStatus.CANCELADA, CorridaStatus.MOTORISTA_CHEGOU])(
+        'recusa avaliar corrida em %s', async (status) => {
+          prepara({ ...mockCorrida, status, finalizadoAt: undefined });
+          await expect(service.create(dto, requester)).rejects.toThrow('Só é possível avaliar após a corrida ser finalizada');
+          expect(mockRepo.save).not.toHaveBeenCalled();
+        },
+      );
+
+      it('recusa depois de 7 dias da finalização', async () => {
+        prepara({ ...mockCorrida, finalizadoAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) });
+        await expect(service.create(dto, requester)).rejects.toThrow(/prazo de 7 dias/);
+        expect(mockRepo.save).not.toHaveBeenCalled();
+      });
+
+      it('aceita no 6º dia', async () => {
+        prepara({ ...mockCorrida, finalizadoAt: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000) });
+        await expect(service.create(dto, requester)).resolves.toBeDefined();
+      });
+
+      it('corrida concorrente: violação do índice único (23505) vira 409, não 500', async () => {
+        prepara(mockCorrida);
+        mockRepo.save.mockRejectedValue(Object.assign(new Error('duplicate key'), { code: '23505' }));
+        await expect(service.create(dto, requester)).rejects.toThrow(ConflictException);
+      });
+
+      it('grava corridas.rating_motorista quando o passageiro avalia o motorista', async () => {
+        prepara(mockCorrida);
+        await service.create({ ...dto, score: 4 }, requester);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('ride-uuid-1', { ratingMotorista: 4 });
+      });
     });
   });
 
