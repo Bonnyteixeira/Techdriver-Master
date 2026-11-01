@@ -417,3 +417,16 @@ Nenhuma funcionalidade poderá ser disponibilizada em produção sem:
 - Logs
 - Validações
 - Testes
+
+---
+
+## 31. ACESSO E CADASTRO DO APP (Etapa 1 — auditoria do fluxo de mobilidade)
+
+Regras novas numeradas pela auditoria (`docs/auditoria/AUDITORIA-FLUXO-MOBILIDADE.md`, seção 5). Consolidação final: DOC-01 (Etapa 8).
+
+- **RN-036 — Prontidão do tenant para produção.** O app só cadastra, autentica (DRIVER/PASSENGER) e cria corrida numa operação pronta: não é a Holding; status ATIVO; cidade e estado; ≥1 categoria ativa com tarifa configurada pelo franqueado; para passageiro, gateway de pagamento ativo **ou** dinheiro habilitado (`enabled_payment_methods` nulo = sem filtro); para motorista, contrato de parceria publicado, tipos de documento e ≥1 modalidade de cobrança. FCM é recomendado (sem ele o push usa o projeto da Matriz) e não bloqueia. Sem prontidão: **409 `TENANT_NOT_PRODUCTION_READY`** com `details.pendencias`; o app abre "serviço indisponível" com troca de cidade. Admin da franquia (painel) não passa por esta checagem. Nenhum item exige preço definido pela Matriz. Consulta: `GET /franchisees/:tenantId/production-readiness`.
+- **RN-037 — Bloqueio por status do motorista.** Só motorista ATIVO entra no modo operacional (Home com Online e ofertas); os demais veem a situação da conta (`GET /motoristas/me/account-status`: status, motivo e pendências reais). O estado online vem sempre do servidor; suspender, bloquear ou reprovar força OFFLINE e fecha a sessão online (o despacho deve ignorar OFFLINE — COMP-F4-01, Etapa 4).
+- **RN-038 — Telefone verificado por OTP (SMS) no cadastro.** Código de 6 dígitos, só o hash guardado, validade de 10 min, 5 tentativas, reenvio após 60 s e no máximo 3 envios por telefone em 15 min; o token de telefone verificado é de uso único e consumido na transação do cadastro. Telefone único por tenant. Envio por `SmsProvider`; sem provedor em produção responde 503 `SMS_PROVIDER_NOT_CONFIGURED` (provedor real pendente — B-03).
+- **RN-039 — CNH obrigatória no autocadastro.** Número (11 dígitos, único), categoria e validade (não vencida); categoria compatível com o tipo de veículo da categoria escolhida (moto: A/AB; carro, SUV, táxi, utilitário: B ou superior; van: D/E).
+- **RN-040 — Termos versionados.** Os documentos legais (Termos de Uso, Política de Privacidade, LGPD, Regras de Uso; LGPD do motorista) são servidos pelo backend com versão; a vigente é a publicada mais recente e uma versão publicada é imutável. Cadastro e reaceite só aceitam a versão vigente (defasada = 409 `TERMS_VERSION_OUTDATED`). Versão nova publicada pela Matriz exige novo aceite de todo o público antes de voltar a usar o app. Consentimento LGPD gravado na mesma transação em todos os cadastros (passageiro, motorista e criação de perfil).
+- **RN-075 — Alternância de perfil.** A mesma conta pode ser passageiro e motorista. `users.role` é o perfil ativo da sessão; `users.perfis_app` lista os perfis que a conta possui (cada um com sua entidade, no mesmo tenant). Trocar de perfil reemite a sessão (tokens do perfil anterior deixam de valer) e respeita RN-036 do perfil de destino. Motorista cria o perfil de passageiro aceitando os termos de passageiro; passageiro vira motorista pelo mesmo autocadastro, sem criar outra conta.

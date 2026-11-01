@@ -327,7 +327,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
       (manager as any).query = jest.fn();
       (mockDataSource.getRepository as jest.Mock).mockReturnValue({ findOne: jest.fn().mockResolvedValue(conta) });
       mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
-      const { email, password, tenantId, phoneVerificationToken, ...resto } = baseDto() as any;
+      const { email: _e, password: _p, tenantId: _t, phoneVerificationToken: _v, ...resto } = baseDto() as any;
       const r = await service.registerExistingAccount('pass-user', resto);
       expect(repos.user.save).not.toHaveBeenCalled();
       expect((manager as any).query).toHaveBeenCalledWith(expect.stringContaining('perfis_app'), ['pass-user']);
@@ -343,7 +343,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
       (manager as any).query = jest.fn();
       (mockDataSource.getRepository as jest.Mock).mockReturnValue({ findOne: jest.fn().mockResolvedValue(conta) });
       mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
-      const { email, password, tenantId, ...resto } = baseDto({ phone: '11988887777', phoneVerificationToken: 'tok' } as any) as any;
+      const { email: _e, password: _p, tenantId: _t, ...resto } = baseDto({ phone: '11988887777', phoneVerificationToken: 'tok' } as any) as any;
       await service.registerExistingAccount('pass-user', resto);
       expect(mockPhone.consumir).toHaveBeenCalledWith(manager, 'tok', expect.objectContaining({ phone: '11988887777' }));
     });
