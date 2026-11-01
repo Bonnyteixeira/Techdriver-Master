@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated, PanResponder,
+  View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated, PanResponder, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -587,12 +587,32 @@ export default function HomeScreen() {
   // silencioso já usado em outras chamadas do app. Sem isso, o toggle nunca
   // gravava nada (chamava um endpoint morto) e o card "Tempo Online" do
   // Histórico nunca teria sessão nenhuma pra somar.
-  const handleToggleOnline = useCallback((next: boolean) => {
-    setIsOnline(next);
-    if (driverProfile?.id) {
-      driverService.setOnlineStatus(driverProfile.id, next ? 'ONLINE' : 'OFFLINE').catch(() => {});
+  //
+  // P0-16 — não é mais otimista nem silencioso: o toggle só muda depois que
+  // o servidor confirma. 403 (conta deixou de ser ATIVA) leva à tela de
+  // situação da conta; outro erro volta o toggle e avisa o motorista.
+  const setDriverOperational = useAppStore((s) => s.setDriverOperational);
+  const [toggling, setToggling] = useState(false);
+  const handleToggleOnline = useCallback(async (next: boolean) => {
+    if (!driverProfile?.id || toggling) return;
+    setToggling(true);
+    try {
+      await driverService.setOnlineStatus(driverProfile.id, next ? 'ONLINE' : 'OFFLINE');
+      setIsOnline(next);
+    } catch (err: any) {
+      if (err?.response?.status === 403) {
+        setIsOnline(false);
+        setDriverOperational(false);
+        navigation.reset({ index: 0, routes: [{ name: Routes.DRIVER_ACCOUNT_STATUS }] });
+      } else {
+        Alert.alert('Não foi possível mudar seu status', err?.response?.data?.message ?? 'Verifique sua conexão e tente novamente.');
+      }
+    } finally {
+      setToggling(false);
     }
-  }, [driverProfile?.id, setIsOnline]);
+  }, [driverProfile?.id, setIsOnline, setDriverOperational, toggling, navigation]);
+  // (O estado online inicial vem do servidor: DriverNavigator lê
+  // /motoristas/me/account-status antes de abrir esta tela.)
 
   return (
     <View style={styles.container}>

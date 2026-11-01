@@ -117,6 +117,8 @@ export const Routes = {
 
   // Driver — Documents
   DRIVER_DOCUMENTS: 'DriverDocuments',
+  // P0-16 / TELA-05 — conta não ATIVA (em análise, pendente, reprovada, suspensa, bloqueada).
+  DRIVER_ACCOUNT_STATUS: 'DriverAccountStatus',
   DRIVER_UPLOAD_DOCUMENT: 'DriverUploadDocument',
   DRIVER_DOCUMENT_DETAILS: 'DriverDocumentDetails',
   DRIVER_DOCUMENT_STATUS: 'DriverDocumentStatus',

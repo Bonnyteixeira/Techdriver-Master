@@ -108,6 +108,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setBiometricUnlocked(false);
     setJustLoggedIn(false);
+    // P0-16 — a situação da conta de motorista é por sessão.
+    useAppStore.getState().setDriverOperational(null);
+    useAppStore.getState().setIsOnline(false);
     // Por padrão (bloqueio automático, limite de tentativas na tela
     // biométrica), a próxima abertura do app cai no Login tradicional — é
     // uma medida de segurança deliberada, não algo pra relaxar por engano.

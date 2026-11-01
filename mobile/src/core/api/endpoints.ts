@@ -97,6 +97,8 @@ export const Endpoints = {
   // prefixo /motoristas, distinto do bloco "Driver" acima que aponta pra
   // /drivers/me/* — scaffold antigo, sem rota real correspondente hoje).
   MOTORISTA_ME: '/motoristas/me',
+  // P0-16 / TELA-05 — situação da conta (só ATIVO opera).
+  MOTORISTA_ME_ACCOUNT_STATUS: '/motoristas/me/account-status',
   // Tela "Informações do Veículo" — Central de Consulta/Documentação real
   // (ver backend/src/veiculos/veiculos.controller.ts GET /veiculos/me e
   // backend/src/motoristas/driver-documents.controller.ts GET/POST

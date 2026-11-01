@@ -1,4 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { View, ActivityIndicator } from 'react-native';
+import { useAppStore } from '@store/app.store';
+import { fetchDriverAccountStatus } from '@modules/driver/account-status/driverAccountStatus';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Routes } from './routes';
 import { usePushNotifications } from '@modules/shared/notifications/usePushNotifications';
@@ -17,9 +20,37 @@ export default function DriverNavigator() {
   useSyncNotificationPreferences();
   useAutoLock();
 
+  // P0-16 / RN-037 — antes de abrir a Home, pergunta ao servidor se a conta
+  // está ATIVA. Não ATIVA (ou falha na consulta) abre DRIVER_ACCOUNT_STATUS:
+  // nunca cai no modo operacional por omissão.
+  const setDriverOperational = useAppStore((s) => s.setDriverOperational);
+  const setIsOnline = useAppStore((s) => s.setIsOnline);
+  const [initialRoute, setInitialRoute] = useState<string | null>(null);
+  useEffect(() => {
+    let ativo = true;
+    fetchDriverAccountStatus()
+      .then((st) => {
+        if (!ativo) return;
+        setDriverOperational(st.operacional);
+        setIsOnline(st.operacional && st.onlineStatus !== 'OFFLINE');
+        setInitialRoute(st.operacional ? Routes.DRIVER_HOME : Routes.DRIVER_ACCOUNT_STATUS);
+      })
+      .catch(() => {
+        if (!ativo) return;
+        setDriverOperational(null);
+        setInitialRoute(Routes.DRIVER_ACCOUNT_STATUS);
+      });
+    return () => { ativo = false; };
+  }, [setDriverOperational, setIsOnline]);
+
+  if (!initialRoute) {
+    return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View>;
+  }
+
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true }}>
+    <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true }} initialRouteName={initialRoute}>
       <Stack.Screen name={Routes.DRIVER_HOME} component={HomeScreen} />
+      <Stack.Screen name={Routes.DRIVER_ACCOUNT_STATUS} getComponent={() => require('@modules/driver/account-status/DriverAccountStatusScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RIDES} getComponent={() => require('@modules/driver/rides/RidesScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOUND_GALLERY} getComponent={() => require('@modules/driver/sounds/SomNotificacaoScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RIDE_ACTIVE} getComponent={() => require('@modules/driver/rides/RideActiveScreen').default} />

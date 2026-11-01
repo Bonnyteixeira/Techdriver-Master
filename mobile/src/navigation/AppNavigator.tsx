@@ -22,6 +22,7 @@ export default function AppNavigator() {
   const onboardingDone = useAppStore((s) => s.onboardingDone);
   const devHomeRole = useAppStore((s) => s.devHomeRole);
   const hasHydrated = useAppStore((s) => s.hasHydrated);
+  const driverOperational = useAppStore((s) => s.driverOperational);
 
   useEffect(() => {
     if (!isLoading && hasHydrated) {
@@ -41,7 +42,7 @@ export default function AppNavigator() {
   // da tela biométrica ser confirmada (senão o app tocaria som/mostraria
   // oferta de corrida por cima do gate, antes da identidade ser validada).
   const biometricPending = biometricEnabled && !biometricUnlocked;
-  const isDriverActive = (__DEV__ && devHomeRole === 'driver') || (onboardingDone && isAuthenticated && !biometricPending && user?.role === 'driver');
+  const isDriverActive = (__DEV__ && devHomeRole === 'driver') || (onboardingDone && isAuthenticated && !biometricPending && user?.role === 'driver' && driverOperational === true);
 
   const resolveScreen = () => {
     // Dev bypass: skip auth entirely to navigate directly to home modules

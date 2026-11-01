@@ -217,8 +217,16 @@ describe('MotoristasService', () => {
         tenantId: 'tenant-1',
         name: mockMotorista.name,
         status: mockMotorista.status,
+        onlineStatus: 'OFFLINE',
         profilePhotoUrl: mockMotorista.profilePhotoUrl ?? null,
       });
+    });
+
+    // P0-16 — o app inicializa o toggle pelo estado do servidor.
+    it('devolve o onlineStatus real do servidor', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, onlineStatus: 'ONLINE' });
+      const result = await service.getMe('user-1');
+      expect(result.onlineStatus).toBe('ONLINE');
     });
 
     // A foto é a selfie do autocadastro — quem ainda não tem uma gravada
@@ -517,6 +525,69 @@ describe('MotoristasService', () => {
     it('lança ForbiddenException quando o motorista pertence a outro tenant', async () => {
       mockRepo.findOne.mockResolvedValue(mockMotorista);
       await expect(service.suspend('motorista-uuid-1', 'x', otherTenantAdmin)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  // P0-16 / RN-037 — quem deixa de ser ATIVO sai do ar no servidor.
+  describe('P0-16 — saída forçada do ar ao suspender/bloquear/reprovar', () => {
+    it.each([
+      ['suspend', (s: MotoristasService) => s.suspend('motorista-uuid-1', 'x', tenantAdmin)],
+      ['block', (s: MotoristasService) => s.block('motorista-uuid-1', 'x', masterAdmin)],
+      ['reprovarCadastro', (s: MotoristasService) => s.reprovarCadastro('motorista-uuid-1', 'x', undefined, tenantAdmin)],
+    ])('%s com motorista ONLINE grava OFFLINE e fecha a sessão online', async (_n, acao) => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.ATIVO, onlineStatus: 'ONLINE' });
+      mockRepo.update.mockResolvedValue(undefined);
+      mockOnlineSessionRepo.findOne.mockResolvedValue({ id: 'sessao-1' });
+      await acao(service);
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', { onlineStatus: 'OFFLINE' });
+      expect(mockOnlineSessionRepo.update).toHaveBeenCalledWith('sessao-1', expect.objectContaining({ finalizadoAt: expect.any(Date) }));
+    });
+
+    it('motorista já OFFLINE não gera escrita extra', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, onlineStatus: 'OFFLINE' });
+      mockRepo.update.mockResolvedValue(undefined);
+      await service.suspend('motorista-uuid-1', 'x', tenantAdmin);
+      expect(mockRepo.update).not.toHaveBeenCalledWith('motorista-uuid-1', { onlineStatus: 'OFFLINE' });
+    });
+  });
+
+  describe('P0-16 / TELA-05 — getAccountStatus', () => {
+    it('motorista ATIVO é operacional e não tem pendências', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.ATIVO, cnhNumber: '123', onlineStatus: 'ONLINE' });
+      const r = await service.getAccountStatus('user-1');
+      expect(r).toEqual(expect.objectContaining({ operacional: true, pendencias: [], motivo: null, onlineStatus: 'ONLINE' }));
+    });
+
+    it('motorista SUSPENSO não é operacional e traz o motivo gravado pela franquia', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.SUSPENSO, suspensionReason: 'Documento vencido', cnhNumber: '1' });
+      const r = await service.getAccountStatus('user-1');
+      expect(r.operacional).toBe(false);
+      expect(r.motivo).toBe('Documento vencido');
+    });
+
+    it('PENDENTE lista CNH, documento reprovado (com motivo), não enviado e veículo inativo', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.PENDENTE, cnhNumber: null });
+      mockDriverDocumentTypeRepo.find.mockResolvedValue([
+        { id: 't-crlv', nome: 'CRLV', obrigatorio: true },
+        { id: 't-antec', nome: 'Antecedentes', obrigatorio: true },
+        { id: 't-opc', nome: 'Opcional', obrigatorio: false },
+      ]);
+      mockDriverDocumentRepo.find.mockResolvedValue([{ tipoDocumentoId: 't-crlv', status: 'REPROVADO', motivoReprovacao: 'Ilegível' }]);
+      mockVeiculoRepo.count.mockResolvedValue(0);
+      const r = await service.getAccountStatus('user-1');
+      expect(r.operacional).toBe(false);
+      expect(r.pendencias).toEqual([
+        'CNH não informada',
+        'CRLV: reprovado — Ilegível (reenvie)',
+        'Antecedentes: não enviado',
+        'Veículo aguardando liberação pela franquia',
+      ]);
+      expect(r.documentos.find((d) => d.tipoDocumentoId === 't-opc')?.status).toBe('NAO_ENVIADO');
+    });
+
+    it('usuário sem motorista → 404', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(service.getAccountStatus('x')).rejects.toThrow(NotFoundException);
     });
   });
 
