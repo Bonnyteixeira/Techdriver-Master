@@ -22,6 +22,8 @@ import { CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
 import { PaymentsService } from '../payments/payments.service';
 import { assertValidTenantIdParam } from '../common/utils/tenant-scope.util';
 import { HeatmapService } from '../heatmap/heatmap.service';
+import { RatingsService } from '../ratings/ratings.service';
+import { RatingTarget } from '../ratings/entities/rating.entity';
 
 class AceitarCorridaDto {
   @ApiProperty() @IsUUID() motoristaId: string;
@@ -150,6 +152,7 @@ export class CorridasController {
     private readonly corrService: CorridasService,
     private readonly paymentsService: PaymentsService,
     private readonly heatmapService: HeatmapService,
+    private readonly ratingsService: RatingsService,
   ) {}
 
   @Get()
@@ -672,7 +675,11 @@ export class CorridasController {
     @Body() dto: AvaliarPassageiroDto,
     @CurrentUser() user: RequestingUser & { sub: string },
   ) {
-    const data = await this.corrService.avaliarComoMotorista(id, user.sub, dto.score, dto.comentario);
+    // F7-05: mesma regra e mesma fonte do POST /ratings (target=PASSENGER) —
+    // antes esta rota gravava só na corrida e recalculava a nota por conta
+    // própria, sobrescrevendo a média calculada pela tabela ratings.
+    await this.ratingsService.create({ rideId: id, target: RatingTarget.PASSENGER, score: dto.score, comment: dto.comentario }, user);
+    const data = await this.corrService.findOne(id);
     return { success: true, message: 'Avaliação registrada', data };
   }
 

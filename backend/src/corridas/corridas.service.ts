@@ -3343,46 +3343,9 @@ export class CorridasService {
     return this.recusar(corridaId, motorista.id);
   }
 
-  // Estado 10 — Avaliação do Passageiro pelo motorista. Não usa o módulo
-  // genérico `ratings` (POST /ratings) porque este exige `toUserId` — um
-  // `users.id` real — e Passageiro ainda não tem conta de usuário vinculada
-  // (não existe app/login de passageiro; ver CLAUDE.md). Escreve direto nas
-  // colunas já existentes em Corrida (ratingPassageiro/comentarioPassageiro,
-  // criadas há tempos, nunca preenchidas por nenhum fluxo) e recalcula a
-  // média real do passageiro a partir do histórico de corridas — mesmo
-  // espírito de RatingsService.getAverageForUser(), sem inventar uma segunda
-  // tabela de avaliações pra um caso que a primeira não suporta ainda.
-  async avaliarComoMotorista(corridaId: string, userId: string, score: number, comentario?: string): Promise<Corrida> {
-    if (score < 1 || score > 5) throw new BadRequestException('Nota deve ser entre 1 e 5');
-    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
-    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
-
-    const corrida = await this.findOne(corridaId);
-    if (corrida.motoristaId !== motorista.id) {
-      throw new ForbiddenException('Apenas o motorista da corrida pode avaliar o passageiro');
-    }
-    if (corrida.status !== CorridaStatus.FINALIZADA) {
-      throw new BadRequestException('Só é possível avaliar após a corrida ser finalizada');
-    }
-    if (corrida.ratingPassageiro != null) {
-      throw new BadRequestException('Esta corrida já foi avaliada');
-    }
-
-    await this.corridasRepository.update(corridaId, {
-      ratingPassageiro: score,
-      comentarioPassageiro: comentario ?? null,
-    });
-
-    await this.passageirosRepository.manager.query(
-      `UPDATE passageiros SET rating = (
-         SELECT AVG(rating_passageiro) FROM corridas
-         WHERE passageiro_id = $1 AND rating_passageiro IS NOT NULL
-       ) WHERE id = $1`,
-      [corrida.passageiroId],
-    );
-
-    return this.findOne(corridaId);
-  }
+  // Estado 10 — Avaliação do Passageiro pelo motorista: F7-05 moveu para
+  // RatingsService.create (target=PASSENGER), fonte única da nota — o
+  // controller chama direto (PATCH /corridas/:id/avaliar).
 
   // Painel Master — timeline completa do ciclo operacional (Estado por
   // Estado), consumida por VisualizarCorridaModal (ver recomendação da

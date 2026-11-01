@@ -21,8 +21,9 @@ export class Rating {
   @Column({ name: 'from_user_id' })
   fromUserId: string;
 
-  @Column({ name: 'to_user_id' })
-  toUserId: string;
+  // F7-05: NULL quando o avaliado é passageiro avulso, sem conta (migration 1700000271000).
+  @Column({ name: 'to_user_id', type: 'uuid', nullable: true })
+  toUserId: string | null;
 
   @Column({ type: 'enum', enum: RatingTarget })
   target: RatingTarget;

@@ -48,7 +48,7 @@ export class RatingsService {
   // CorridasService.avaliarComoMotorista/getCorridaComoPassageiro. Sem isso,
   // qualquer usuário autenticado podia forjar uma avaliação em nome de
   // qualquer pessoa, contra qualquer alvo, pra qualquer corrida.
-  private async resolveParticipantes(rideId: string, target: RatingTarget, requester: RatingRequester): Promise<{ fromUserId: string; toUserId: string; tenantId: string; corrida: Corrida }> {
+  private async resolveParticipantes(rideId: string, target: RatingTarget, requester: RatingRequester): Promise<{ fromUserId: string; toUserId: string | null; tenantId: string; corrida: Corrida }> {
     const corrida = await this.corridasRepo.findOne({ where: { id: rideId } });
     if (!corrida) throw new NotFoundException('Corrida não encontrada');
 
@@ -69,7 +69,8 @@ export class RatingsService {
     }
     const passageiro = await this.passageirosRepo.findOne({ where: { id: corrida.passageiroId } });
     if (!passageiro) throw new NotFoundException('Passageiro da corrida não encontrado');
-    return { fromUserId: requester.sub, toUserId: passageiro.userId, tenantId: corrida.tenantId, corrida };
+    // F7-05: passageiro avulso (sem conta) também é avaliável — to_user_id NULL.
+    return { fromUserId: requester.sub, toUserId: passageiro.userId ?? null, tenantId: corrida.tenantId, corrida };
   }
 
   // P1-07: antes aceitava avaliação de corrida em andamento ou cancelada, sem
@@ -116,16 +117,18 @@ export class RatingsService {
     }
 
     // F7-02: corridas.rating_motorista existia desde a criação da tabela e
-    // nunca era gravado — o detalhe da corrida seguia "sem avaliação".
+    // nunca era gravado — o detalhe da corrida seguia "sem avaliação". As
+    // colunas da corrida são só espelho; a fonte da nota é a tabela ratings.
     if (dto.target === RatingTarget.DRIVER) {
       await this.corridasRepo.update(dto.rideId, { ratingMotorista: dto.score });
+    } else {
+      await this.corridasRepo.update(dto.rideId, { ratingPassageiro: dto.score, comentarioPassageiro: dto.comment ?? null } as Partial<Corrida>);
     }
 
     // Achado de auditoria operacional: motoristas.rating/passageiros.rating
     // nunca eram recalculados por este endpoint — o card de nota do motorista
     // ficava travado no default (5.00) pra sempre, mesmo com avaliações reais
-    // do passageiro chegando. Mesmo espírito de recálculo já usado em
-    // CorridasService.avaliarComoMotorista() para o fluxo legado equivalente.
+    // do passageiro chegando.
     if (dto.target === RatingTarget.DRIVER) {
       await this.motoristasRepo.manager.query(
         `UPDATE motoristas SET rating = (
@@ -134,11 +137,19 @@ export class RatingsService {
         [toUserId],
       );
     } else {
+      // F7-05: fonte única da nota do passageiro. Antes havia duas — PATCH
+      // /corridas/:id/avaliar gravava corridas.rating_passageiro e recalculava
+      // pela corrida; POST /ratings recalculava pela tabela ratings — e cada
+      // uma sobrescrevia passageiros.rating ignorando a outra. Agora as duas
+      // rotas passam por aqui e a média sai só de ratings, pela corrida (o
+      // passageiro avulso da Central de Atendimento não tem users.id).
       await this.passageirosRepo.manager.query(
         `UPDATE passageiros SET rating = (
-           SELECT AVG(score) FROM ratings WHERE to_user_id = $1 AND target = 'PASSENGER'
-         ) WHERE user_id = $1`,
-        [toUserId],
+           SELECT AVG(r.score) FROM ratings r
+           JOIN corridas c ON c.id = r.ride_id
+           WHERE c.passageiro_id = $1 AND r.target = 'PASSENGER'
+         ) WHERE id = $1`,
+        [corrida.passageiroId],
       );
     }
 
