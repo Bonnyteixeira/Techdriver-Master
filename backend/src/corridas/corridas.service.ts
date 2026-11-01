@@ -8,6 +8,7 @@ import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
+import { assertParadasDentroDoLimite } from './paradas.util';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { RideOfferDto } from './dto/ride-offer.dto';
 import { RideAcceptedDto } from './dto/ride-accepted.dto';
@@ -1061,6 +1062,10 @@ export class CorridasService {
     if (requester && tenantId && this.tenantReadiness) {
       await this.tenantReadiness.assertPronto(tenantId, 'PASSAGEIRO');
     }
+
+    // P0-14 — o teto de paradas vale também para quem chama create() por
+    // dentro (Central de Atendimento, agendadas), sem passar pelo DTO HTTP.
+    assertParadasDentroDoLimite(dto.paradas);
 
     // CAT-03 — a categoria precisa existir, pertencer ao tenant da corrida e
     // estar ativa (soft-deleted é automaticamente excluído pelo @DeleteDateColumn).
@@ -2942,6 +2947,7 @@ export class CorridasService {
     // passageiro) acontece de novo em create()/finalizar().
     cupomCodigo?: string; passageiroId?: string;
   }) {
+    assertParadasDentroDoLimite(params.paradas);
     const pontos = [
       { lat: params.origemLat, lng: params.origemLng },
       ...(params.paradas ?? []),

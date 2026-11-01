@@ -12,6 +12,7 @@ import { secureStorage } from '@core/storage/secureStore';
 import { usePassengerStore } from '../store/passenger.store';
 import { rideRequestService } from '../services/ride-request.service';
 import { RideEstimateDto, RidePaymentMethod, CustomServiceOptionDto } from '../types/rideRequest.types';
+import { paradasParaPayload } from './rideRoute';
 
 const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtDuration = (min: number) => {
@@ -145,7 +146,7 @@ export default function ConfirmPaymentScreen() {
         tenantId, passageiroId,
         origemEndereco: origin.address, origemLat: origin.lat, origemLng: origin.lng,
         destinoEndereco: destination.address, destinoLat: destination.lat, destinoLng: destination.lng,
-        paradas: stops.map((p) => ({ address: p.address, lat: p.lat, lng: p.lng })),
+        paradas: paradasParaPayload(stops),
         categoriaId, serviceOptionIds,
         pagamentoMetodo: selectedPayment,
         observacaoPassageiro: notes,

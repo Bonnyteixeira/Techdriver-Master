@@ -81,8 +81,9 @@ export interface RideEstimateDto {
   total: number;
 }
 
+// P0-14 — mesmo nome do ParadaDto do backend (`endereco`, não `address`).
 export interface RideStopPoint {
-  address: string;
+  endereco: string;
   lat: number;
   lng: number;
 }

@@ -84,7 +84,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-11 | C | Ajuste estimativa → final no gateway (pré-autorização/captura ou complemento/estorno parcial) (`pay:346-354`) | 3/6 | P0 | 6 | ⬜ (e2e ⏸ B-01) | RN-048, F3-07, F6-04 | | |
 | P0-12 | C | Cotação com `quote_id`, TTL e preço travado + rota real (Directions) no preço (`svc:2939-2944`, `svc:63-64`, `svc:2989-2994`) | 2 | P0 | 3 | ⬜ (B-07) | RN-041, RN-042, F2-01, F2-09, F3-01 | | |
 | P0-13 | C | Cobertura obrigatória já na estimativa + estado "fora da área" no app | 2 | P0 | 3 | ⬜ | RN-043, F2-10, F2-11 | | |
-| P0-14 | C | Contrato de paradas (`address` × `endereco`) + máximo de 3 paradas validado no backend + paradas na polyline | 1 | P0 | 3 | ⬜ | F1-01, DOC-23 | | |
+| P0-14 | C | Contrato de paradas (`address` × `endereco`) + máximo de 3 paradas validado no backend + paradas na polyline | 1 | P0 | 3 | ✅ | F1-01, DOC-23 | (este commit) | backend/src/corridas/dto/paradas-contrato.spec.ts › P0-14 (5); mobile/src/modules/passenger/rides/rideRoute.test.ts › P0-14 (6) |
 | P0-15 | C | Tratar `mfaRequired`, `mfaSetupRequired` e `passwordChangeRequired` no login do app (hoje grava `undefined` como token) | 0 | P0 | 1 | ✅ | F0-01, TELA-01, TELA-02 | f32e7b9 | mobile/src/core/auth/auth.service.test.ts › P0-15 — etapas do login (8) |
 | P0-16 | C | Bloqueio do app por status do motorista + estado online vindo do servidor (`app.store.ts:50`, `HomeScreen.tsx:590-595`) | 0/4 | P0 | 1 | ✅ | RN-037, F0-05, F4-07, TELA-05 | f33531f | backend/src/motoristas/motoristas.service.spec.ts › P0-16 (saída forçada do ar, getAccountStatus); mobile/src/modules/driver/account-status/driverAccountStatus.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › motorista não ATIVO não fica online |
 | P0-17 | C | GPS e alerta de oferta em segundo plano (TaskManager, foreground service, `ACCESS_BACKGROUND_LOCATION`, full-screen intent, som em loop) | 0/4 | P0 | 5 | ⬜ | RN-072, F0-09, F4-08, T-10, TELA-07 | | |
@@ -349,7 +349,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F1-01 | D | Paradas intermediárias (🟡 quebrado) | P0 | 3 | ⬜ | ↪ P0-14 | | |
+| F1-01 | D | Paradas intermediárias (🟡 quebrado) | P0 | 3 | ✅ | ↪ P0-14 | ↪ | ↪ |
 | F1-02 | D | Ajuste do embarque, pin arrastável (❌) | P1 | 3 | ⬜ | ↪ TELA-12 | | |
 | F1-03 | D | Agendamento, app (❌) | P1 | 3 | ⬜ | ↪ RN-078 | | |
 | F1-04 | D | Agendamento, backend (🟡): liberar PASSENGER, `allowsScheduling`, antecedência | P1 | 3 | ⬜ | ↪ RN-078 | | |
@@ -538,7 +538,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | DOC-20 | C | Premissa "RN-001 (modelo de cobrança)" inexistente no doc; código cita RN-MON-001/002 | P2 | 8 | ⬜ | DOC-01 | | |
 | DOC-21 | C | D9: documentar arquitetura oficial (TypeORM + `tenant_id` + RLS, dispatch PostGIS/fallback) em `doc/` e corrigir menções a Prisma / schema-per-tenant / Redis SETNX / raio 5→10→15 | P1 | 8 | ⬜ | D9, B-06 | | |
 | DOC-22 | C | Novos `FLOW`/`API`/`FINANCIAL`/`REALTIME`/`EVENTS` refletindo o estado pós-Etapas 1–7 | P1 | 8 | ⬜ | — | | |
-| DOC-23 | D | Comentário "Nenhum fluxo do passageiro envia paradas" (`create-corrida.dto.ts:6-8`) | P0 | 3 | ⬜ | ↪ P0-14 | | |
+| DOC-23 | D | Comentário "Nenhum fluxo do passageiro envia paradas" (`create-corrida.dto.ts:6-8`) | P0 | 3 | ✅ | ↪ P0-14 | ↪ | ↪ |
 
 ---
 

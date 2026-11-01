@@ -8,6 +8,7 @@ import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, IsBoolean, Min, Max, Ma
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { CorridasService, RequestingUser, scopedTenantId, readScopeOrDeny, MinhasFiltros } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
+import { EstimarCorridaDto } from './dto/estimar-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -85,29 +86,6 @@ class AvaliarPassageiroDto {
   @ApiPropertyOptional() @IsOptional() @IsString() comentario?: string;
 }
 
-class EstimarParadaDto {
-  @ApiProperty() @IsNumber() lat: number;
-  @ApiProperty() @IsNumber() lng: number;
-}
-
-// Tela de Solicitar Corrida (app passageiro) — estimativa ANTES de criar a
-// corrida. Só coordenadas: nenhum campo de identidade do passageiro
-// (tenantId/categoriaId/serviços já bastam pra calcular, sem precisar saber
-// QUEM está pedindo).
-class EstimarCorridaDto {
-  @ApiProperty() @IsUUID() tenantId: string;
-  @ApiProperty() @IsNumber() origemLat: number;
-  @ApiProperty() @IsNumber() origemLng: number;
-  @ApiProperty() @IsNumber() destinoLat: number;
-  @ApiProperty() @IsNumber() destinoLng: number;
-  @ApiPropertyOptional({ type: [EstimarParadaDto] }) @IsOptional() paradas?: EstimarParadaDto[];
-  @ApiPropertyOptional() @IsOptional() @IsUUID() categoriaId?: string;
-  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsUUID('4', { each: true }) serviceOptionIds?: string[];
-  // Aplica o desconto na pré-visualização (Solicitar Corrida). Código
-  // inválido/expirado aqui nunca bloqueia a estimativa — só cai pro valor
-  // cheio (ver CorridasService.estimarCorrida / cupomMensagem na resposta).
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(30) cupomCodigo?: string;
-}
 
 // Gate Mapa de Calor (auditoria ofensiva) — ver comentário em getHeatmap().
 // Isolado nesta função (em vez de ir para tenant-scope.util.ts) para não
