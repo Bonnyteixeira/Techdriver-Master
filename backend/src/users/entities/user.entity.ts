@@ -26,6 +26,10 @@ export class User {
   @Column({ nullable: true })
   phone: string;
 
+  // RN-038 — quando o telefone da conta foi provado por OTP (cadastro pelo app).
+  @Column({ name: 'phone_verified_at', type: 'timestamp', nullable: true })
+  phoneVerifiedAt: Date | null;
+
   @Column({ name: 'password_hash', select: false })
   passwordHash: string;
 

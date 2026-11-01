@@ -26,6 +26,8 @@ export interface RegisterDriverPayload {
   contractAccepted: boolean;
   lgpdAccepted: boolean;
   termos: Array<{ documentType: string; versao: string }>;
+  // RN-038 — token de telefone verificado (PhoneOtpScreen).
+  phoneVerificationToken: string;
   billingPlanId: string;
   referralCode?: string;
 }
@@ -112,6 +114,7 @@ export const driverRegistrationService = {
       contractAccepted: payload.contractAccepted,
       lgpdAccepted: payload.lgpdAccepted,
       termos: payload.termos,
+      phoneVerificationToken: payload.phoneVerificationToken,
       billingPlanId: payload.billingPlanId,
       referralCode: payload.referralCode?.trim() ? payload.referralCode.trim().toUpperCase() : undefined,
     };

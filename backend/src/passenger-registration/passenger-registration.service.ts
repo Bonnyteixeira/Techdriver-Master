@@ -15,6 +15,8 @@ import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
 import { LegalTermsService } from '../legal-terms/legal-terms.service';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
+import { PhoneVerificationPurpose } from '../phone-verification/entities/phone-verification.entity';
 import { PublicoTermo } from '../legal-terms/entities/legal-term.entity';
 
 // Marketing é opt-in avulso (não é documento legal versionado).
@@ -36,6 +38,7 @@ export class PassengerRegistrationService {
     private readonly referralsService: ReferralsService,
     private readonly usersService: UsersService,
     private readonly legalTermsService: LegalTermsService,
+    private readonly phoneVerificationService: PhoneVerificationService,
   ) {}
 
   async register(dto: RegisterPassengerDto, ip?: string): Promise<PassengerRegistrationResult> {
@@ -97,6 +100,13 @@ export class PassengerRegistrationService {
       // F0-06 — a Holding (Matriz) não é operação de cadastro.
       if (!tenant || tenant.slug === HOLDING_SLUG) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
 
+      // RN-038 / COMP-F0-02 — o passageiro nascia ATIVO sem verificação
+      // nenhuma. Agora o telefone precisa ter sido provado por OTP (token de
+      // uso único consumido nesta transação) e é único na operação.
+      await this.phoneVerificationService.consumir(manager, dto.phoneVerificationToken, {
+        tenantId: dto.tenantId, phone: dto.phone, purpose: PhoneVerificationPurpose.CADASTRO_PASSAGEIRO,
+      });
+
       const passwordHash = await hashPassword(dto.password);
       const savedUser = await userRepo.save(
         userRepo.create({
@@ -107,6 +117,7 @@ export class PassengerRegistrationService {
           passwordHash,
           role: Role.PASSENGER,
           status: UserStatus.ATIVO,
+          phoneVerifiedAt: new Date(),
           biometricEnabled: dto.biometricOptIn,
         }),
       );

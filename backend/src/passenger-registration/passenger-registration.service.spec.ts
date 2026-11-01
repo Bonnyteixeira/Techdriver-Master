@@ -10,6 +10,7 @@ import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { LegalTermsService } from '../legal-terms/legal-terms.service';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
@@ -25,6 +26,7 @@ const mockAuthService = { issueTokensForUser: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockLgpdService = { recordConsent: jest.fn() };
 const VIGENTES_PASSAGEIRO = ['TERMOS_USO', 'POLITICA_PRIVACIDADE', 'LGPD', 'REGRAS_USO'].map((documentType) => ({ documentType, versao: '1.0' }));
+const mockPhone = { consumir: jest.fn() };
 const mockLegalTerms = { validarAceites: jest.fn(), registrarAceites: jest.fn() };
 const mockReferralsService = { registrarIndicacaoPassageiro: jest.fn() };
 const mockUsersService = { findOne: jest.fn() };
@@ -41,6 +43,7 @@ describe('PassengerRegistrationService', () => {
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: LgpdService, useValue: mockLgpdService },
         { provide: LegalTermsService, useValue: mockLegalTerms },
+        { provide: PhoneVerificationService, useValue: mockPhone },
         { provide: ReferralsService, useValue: mockReferralsService },
         { provide: UsersService, useValue: mockUsersService },
       ],
@@ -52,6 +55,7 @@ describe('PassengerRegistrationService', () => {
     mockUsersService.findOne.mockResolvedValue({ id: 'user-1', email: 'maria@test.com' });
     mockLegalTerms.validarAceites.mockResolvedValue(VIGENTES_PASSAGEIRO);
     mockLegalTerms.registrarAceites.mockResolvedValue(undefined);
+    mockPhone.consumir.mockResolvedValue('+5511999999999');
   });
 
   const baseDto = (overrides: Partial<RegisterPassengerDto> = {}): RegisterPassengerDto => ({
@@ -186,6 +190,25 @@ describe('PassengerRegistrationService', () => {
 
     await expect(service.register(baseDto())).rejects.toThrow('Operação inválida ou indisponível para autocadastro');
     expect(repos.passageiro.save).not.toHaveBeenCalled();
+  });
+
+  // RN-038 / COMP-F0-02 — passageiro nascia ATIVO sem verificar o telefone.
+  describe('RN-038 — telefone verificado por OTP no cadastro do passageiro', () => {
+    it('consome a verificação do telefone na transação e marca phoneVerifiedAt', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await service.register(baseDto({ phoneVerificationToken: 'tok' } as any));
+      expect(mockPhone.consumir).toHaveBeenCalledWith(manager, 'tok', { tenantId: 'tenant-A', phone: '11999999999', purpose: 'CADASTRO_PASSAGEIRO' });
+      expect(repos.user.create).toHaveBeenCalledWith(expect.objectContaining({ phoneVerifiedAt: expect.any(Date) }));
+    });
+
+    it('sem telefone verificado o usuário não é criado', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockPhone.consumir.mockRejectedValue(new Error('PHONE_NOT_VERIFIED'));
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await expect(service.register(baseDto())).rejects.toThrow('PHONE_NOT_VERIFIED');
+      expect(repos.user.save).not.toHaveBeenCalled();
+    });
   });
 
   // RN-040 / F0-10 — versão dos termos vem do backend (antes '1.0' fixo,

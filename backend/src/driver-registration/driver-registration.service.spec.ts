@@ -21,6 +21,7 @@ import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { ConsentRecord } from '../lgpd/entities/consent-record.entity';
 import { LegalTermsService } from '../legal-terms/legal-terms.service';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { RegisterDriverDto, Sexo, TipoChavePix, TipoContaBancaria } from './dto/register-driver.dto';
 
 // Etapa 05 do wizard (Serviços Personalizados) — cobre: (1) listagem filtrada
@@ -47,6 +48,7 @@ const mockAuthService = { issueTokensForUser: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockReferralsService = { registrarIndicacao: jest.fn() };
 const mockUsersService = { findOne: jest.fn() };
+const mockPhone = { consumir: jest.fn().mockResolvedValue('+5511999999999') };
 const mockLegalTerms = {
   validarAceites: jest.fn().mockResolvedValue([{ documentType: 'LGPD', versao: '1.0' }]),
   registrarAceites: jest.fn().mockResolvedValue(undefined),
@@ -65,11 +67,13 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
         { provide: ReferralsService, useValue: mockReferralsService },
         { provide: UsersService, useValue: mockUsersService },
         { provide: LegalTermsService, useValue: mockLegalTerms },
+        { provide: PhoneVerificationService, useValue: mockPhone },
       ],
     }).compile();
 
     service = module.get(DriverRegistrationService);
     jest.clearAllMocks();
+    mockPhone.consumir.mockResolvedValue('+5511999999999');
     mockLegalTerms.validarAceites.mockResolvedValue([{ documentType: 'LGPD', versao: '1.0' }]);
     mockLegalTerms.registrarAceites.mockResolvedValue(undefined);
     mockDataSource.getRepository.mockImplementation((entity: any) => (entity === CustomService ? mockCustomServiceRepo : undefined));
@@ -255,6 +259,24 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
       expect(repos.plano.findOne).toHaveBeenCalledWith({ where: { id: 'plan-diaria', tenantId: 'tenant-A' } });
       expect(repos.motorista.create).toHaveBeenCalledWith(expect.objectContaining({ billingPlanId: 'plan-1' }));
     });
+
+  describe('RN-038 — telefone verificado por OTP no autocadastro do motorista', () => {
+    it('consome a verificação com purpose CADASTRO_MOTORISTA antes de criar o usuário', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await service.register({ ...baseDto(), phoneVerificationToken: 'tok' } as any);
+      expect(mockPhone.consumir).toHaveBeenCalledWith(manager, 'tok', expect.objectContaining({ tenantId: 'tenant-A', purpose: 'CADASTRO_MOTORISTA' }));
+      expect(repos.user.create).toHaveBeenCalledWith(expect.objectContaining({ phoneVerifiedAt: expect.any(Date) }));
+    });
+
+    it('verificação inválida aborta o cadastro', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockPhone.consumir.mockRejectedValue(new Error('PHONE_NOT_VERIFIED'));
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await expect(service.register(baseDto())).rejects.toThrow('PHONE_NOT_VERIFIED');
+      expect(repos.user.save).not.toHaveBeenCalled();
+    });
+  });
 
     // P0-23 — o autocadastro gravava ZERO consentimentos (recordConsent só no
     // cadastro pelo admin). Agora: aceite LGPD obrigatório e os registros

@@ -27,6 +27,10 @@ export const Endpoints = {
   LEGAL_TERMS_ME_PENDING: '/legal-terms/me/pending',
   LEGAL_TERMS_ME_ACCEPT: '/legal-terms/me/accept',
 
+  // RN-038 — OTP de telefone no cadastro.
+  PHONE_OTP_SEND: '/public/phone-verification/send',
+  PHONE_OTP_VERIFY: '/public/phone-verification/verify',
+
   // Excluir Conta — App Motorista
   ACCOUNT_DELETION_REASONS: '/motoristas/me/account-deletion/reasons',
   ACCOUNT_DELETION_CREATE: '/motoristas/me/account-deletion',

@@ -9,6 +9,7 @@ import { Routes } from '@navigation/routes';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { useOperationalModalities } from '../hooks/useOperationalModalities';
 import { useTenantId } from '../hooks/useTenantId';
+import { usePhoneVerificationStore } from '@modules/shared/phone-otp/phoneOtp';
 import { driverRegistrationService } from '../services/driverRegistration.service';
 import ModalityCard from '../components/ModalityCard';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
@@ -73,11 +74,13 @@ export default function OperationalModalityScreen() {
         contractAccepted: store.contractAccepted,
         lgpdAccepted: store.lgpdAccepted,
         termos: store.termos,
+        phoneVerificationToken: usePhoneVerificationStore.getState().token ?? '',
         billingPlanId: selectedPlanId,
         referralCode: store.referralCode,
       });
       const biometricOptIn = store.biometricOptIn;
       store.reset();
+      usePhoneVerificationStore.getState().clear();
       navigation.reset({
         index: 0,
         routes: [{

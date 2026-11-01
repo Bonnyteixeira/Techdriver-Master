@@ -7,6 +7,7 @@ import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { maskCPF, maskPhone, maskDate } from '@shared/utils/masks';
 import { Routes } from '@navigation/routes';
+import { telefoneJaVerificado } from '@modules/shared/phone-otp/phoneOtp';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { validatePersonalData } from '../validations/driverRegistration.schema';
 import { CnhCategoria, Sexo } from '../types/driverRegistration.types';
@@ -70,7 +71,9 @@ export default function PersonalDataScreen() {
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setPersonal(form);
     setStep(STEP.ADDRESS);
-    navigation.navigate(Routes.DRIVER_REG_ADDRESS);
+    // RN-038 — telefone precisa ser confirmado por SMS (uma vez por número).
+    if (telefoneJaVerificado(form.phone)) navigation.navigate(Routes.DRIVER_REG_ADDRESS);
+    else navigation.navigate(Routes.DRIVER_REG_PHONE_OTP, { phone: form.phone, purpose: 'CADASTRO_MOTORISTA', next: Routes.DRIVER_REG_ADDRESS });
   };
 
   return (

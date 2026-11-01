@@ -15,6 +15,7 @@ import { validateConsents } from '../validations/passengerRegistration.schema';
 import { passengerRegistrationService } from '../services/passengerRegistration.service';
 import { useTenantId } from '../hooks/useTenantId';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
+import { usePhoneVerificationStore } from '@modules/shared/phone-otp/phoneOtp';
 import { aceitesDe, isTermosDefasados, textoDosTermos, useTermosVigentes } from '@modules/shared/legal-terms/legalTerms.service';
 
 // F0-10 — o texto dos termos não é mais fixo aqui: vem do backend
@@ -95,6 +96,7 @@ export default function TermsScreen() {
         paymentPreferences: store.paymentPreferences,
         consents,
         termos: aceitesDe(termos),
+        phoneVerificationToken: usePhoneVerificationStore.getState().token ?? '',
         referralCode,
       });
 
@@ -128,6 +130,7 @@ export default function TermsScreen() {
       }
 
       store.reset();
+      usePhoneVerificationStore.getState().clear();
       // isAuthenticated vira true aqui — AppNavigator troca pra Home sozinho.
       await refreshUser();
     } catch (err: any) {

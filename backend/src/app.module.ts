@@ -52,6 +52,7 @@ import { SettingsModule } from './settings/settings.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { LgpdModule } from './lgpd/lgpd.module';
 import { LegalTermsModule } from './legal-terms/legal-terms.module';
+import { PhoneVerificationModule } from './phone-verification/phone-verification.module';
 import { LgpdSelfServiceModule } from './lgpd/lgpd-self-service.module';
 import { PricingRulesModule } from './pricing-rules/pricing-rules.module';
 import { BillingPlansModule } from './billing-plans/billing-plans.module';
@@ -166,6 +167,7 @@ import { QueueModule } from './queue/queue.module';
     AuditLogsModule,
     LgpdModule,
     LegalTermsModule,
+    PhoneVerificationModule,
     LgpdSelfServiceModule,
     CspReportModule,
     AccessControlModule,

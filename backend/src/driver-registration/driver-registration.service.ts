@@ -24,6 +24,8 @@ import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { ConsentRecord } from '../lgpd/entities/consent-record.entity';
 import { LegalTermsService } from '../legal-terms/legal-terms.service';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
+import { PhoneVerificationPurpose } from '../phone-verification/entities/phone-verification.entity';
 import { PublicoTermo } from '../legal-terms/entities/legal-term.entity';
 import { RegisterDriverDto } from './dto/register-driver.dto';
 
@@ -103,6 +105,7 @@ export class DriverRegistrationService {
     private readonly referralsService: ReferralsService,
     private readonly usersService: UsersService,
     private readonly legalTermsService: LegalTermsService,
+    private readonly phoneVerificationService: PhoneVerificationService,
   ) {}
 
   // F0-06 — a Holding (Matriz) nunca é operação de cadastro, mesmo ATIVA.
@@ -249,6 +252,11 @@ export class DriverRegistrationService {
       // F0-06 — a Holding não é operação de cadastro (payload manipulado).
       if (!tenant || tenant.slug === HOLDING_SLUG) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
 
+      // RN-038 — telefone provado por OTP (uso único) e único na operação.
+      await this.phoneVerificationService.consumir(manager, dto.phoneVerificationToken, {
+        tenantId: dto.tenantId, phone: dto.phone, purpose: PhoneVerificationPurpose.CADASTRO_MOTORISTA,
+      });
+
       const categoria = await categoriaRepo.findOne({ where: { id: dto.vehicle.serviceCategoryId, tenantId: dto.tenantId } });
       if (!categoria) throw new NotFoundException('Categoria de veículo inválida para esta operação');
       assertCnhAutocadastro(dto.cnhValidade, dto.cnhCategoria, categoria.vehicleType);
@@ -299,6 +307,7 @@ export class DriverRegistrationService {
           passwordHash,
           role: Role.DRIVER,
           status: UserStatus.ATIVO,
+          phoneVerifiedAt: new Date(),
         }),
       );
 

@@ -49,6 +49,11 @@ export class RegisterPassengerDto {
   @ApiProperty() @IsNotEmpty() @IsString() lastName: string;
   @ApiProperty() @IsEmail() email: string;
   @ApiProperty() @IsNotEmpty() @IsString() phone: string;
+
+  // RN-038 — token devolvido por POST /public/phone-verification/verify
+  // (telefone provado por OTP; uso único, consumido na transação do cadastro).
+  @ApiProperty({ description: 'Token de telefone verificado (POST /public/phone-verification/verify)' })
+  @IsNotEmpty() @IsString() phoneVerificationToken: string;
   // Checksum real validado em PassengerRegistrationService (isValidCpf) — aqui só a forma.
   @ApiProperty() @IsNotEmpty() @IsString() cpf: string;
   @ApiProperty() @IsDateString() birthDate: string;

@@ -22,6 +22,8 @@ export interface RegisterPassengerPayload {
   consents: ConsentsData;
   // RN-040 — versões dos documentos exibidos (GET /public/legal-terms).
   termos: Array<{ documentType: string; versao: string }>;
+  // RN-038 — token de telefone verificado (PhoneOtpScreen).
+  phoneVerificationToken: string;
   referralCode?: string;
 }
 
@@ -71,6 +73,7 @@ export const passengerRegistrationService = {
       },
       consents: payload.consents,
       termos: payload.termos,
+      phoneVerificationToken: payload.phoneVerificationToken,
       referralCode: payload.referralCode?.trim() ? payload.referralCode.trim().toUpperCase() : undefined,
     };
 
