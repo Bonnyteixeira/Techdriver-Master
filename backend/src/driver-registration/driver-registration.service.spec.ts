@@ -20,6 +20,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { ConsentRecord } from '../lgpd/entities/consent-record.entity';
+import { LegalTermsService } from '../legal-terms/legal-terms.service';
 import { RegisterDriverDto, Sexo, TipoChavePix, TipoContaBancaria } from './dto/register-driver.dto';
 
 // Etapa 05 do wizard (Serviços Personalizados) — cobre: (1) listagem filtrada
@@ -46,6 +47,10 @@ const mockAuthService = { issueTokensForUser: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockReferralsService = { registrarIndicacao: jest.fn() };
 const mockUsersService = { findOne: jest.fn() };
+const mockLegalTerms = {
+  validarAceites: jest.fn().mockResolvedValue([{ documentType: 'LGPD', versao: '1.0' }]),
+  registrarAceites: jest.fn().mockResolvedValue(undefined),
+};
 
 describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', () => {
   let service: DriverRegistrationService;
@@ -59,11 +64,14 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: ReferralsService, useValue: mockReferralsService },
         { provide: UsersService, useValue: mockUsersService },
+        { provide: LegalTermsService, useValue: mockLegalTerms },
       ],
     }).compile();
 
     service = module.get(DriverRegistrationService);
     jest.clearAllMocks();
+    mockLegalTerms.validarAceites.mockResolvedValue([{ documentType: 'LGPD', versao: '1.0' }]);
+    mockLegalTerms.registrarAceites.mockResolvedValue(undefined);
     mockDataSource.getRepository.mockImplementation((entity: any) => (entity === CustomService ? mockCustomServiceRepo : undefined));
   });
 
@@ -124,6 +132,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
       contractId: 'contract-1',
       contractAccepted: true,
       lgpdAccepted: true,
+      termos: [{ documentType: 'LGPD', versao: '1.0' }],
       billingPlanId: 'plan-1',
       ...overrides,
     } as RegisterDriverDto);
@@ -257,12 +266,10 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
 
         await service.register(baseDto(), '10.0.0.1');
 
-        expect(repos.consent.save).toHaveBeenCalledTimes(1);
-        const gravados = repos.consent.save.mock.calls[0][0];
-        expect(gravados).toEqual(expect.arrayContaining([
-          expect.objectContaining({ userId: 'user-1', tenantId: 'tenant-A', documentType: 'CONTRATO_PARCERIA', termVersion: 'contract-1@v3', ip: '10.0.0.1' }),
-          expect.objectContaining({ userId: 'user-1', tenantId: 'tenant-A', documentType: 'LGPD', termVersion: '1.0' }),
-        ]));
+        expect(repos.consent.save).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', tenantId: 'tenant-A', documentType: 'CONTRATO_PARCERIA', termVersion: 'contract-1@v3', ip: '10.0.0.1' }));
+        // RN-040 — LGPD na versão vigente, gravada com o mesmo manager da transação.
+        expect(mockLegalTerms.validarAceites).toHaveBeenCalledWith('MOTORISTA', [{ documentType: 'LGPD', versao: '1.0' }], manager);
+        expect(mockLegalTerms.registrarAceites).toHaveBeenCalledWith(manager, expect.objectContaining({ userId: 'user-1', tenantId: 'tenant-A', termos: [{ documentType: 'LGPD', versao: '1.0' }] }));
       });
 
       it('sem o aceite LGPD → 400 e nenhuma transação aberta', async () => {
@@ -303,7 +310,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
       cnhNumero: '12345678901', cnhCategoria: CnhCategoria.B, cnhValidade: '2099-12-31',
       vehicle: { marca: 'F', modelo: 'U', ano: 2020, cor: 'B', placa: 'ABC1D23', serviceCategoryId: 'cat-1' }, documents: [],
       banking: { bank: 'B', agency: '1', account: '2', accountType: TipoContaBancaria.CORRENTE, pixKeyType: TipoChavePix.CPF, pixKeyValue: '52998224725' },
-      password: 'SenhaForte@123', contractId: 'c', contractAccepted: true, lgpdAccepted: true, billingPlanId: 'p', ...over,
+      password: 'SenhaForte@123', contractId: 'c', contractAccepted: true, lgpdAccepted: true, termos: [{ documentType: 'LGPD', versao: '1.0' }], billingPlanId: 'p', ...over,
     } as RegisterDriverDto);
 
     beforeEach(() => mockAuthService.issueTokensForUser.mockResolvedValue({ access_token: 'a', refresh_token: 'r' }));

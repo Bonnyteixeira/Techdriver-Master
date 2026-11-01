@@ -22,6 +22,11 @@ export const Endpoints = {
   AUTH_MFA_VERIFY_SETUP_TOKEN: '/auth/mfa/verify-setup-token',
   AUTH_COMPLETE_PASSWORD_CHANGE: '/auth/complete-password-change',
 
+  // RN-040 — termos versionados (vigentes, pendências e reaceite).
+  LEGAL_TERMS_PUBLIC: '/public/legal-terms',
+  LEGAL_TERMS_ME_PENDING: '/legal-terms/me/pending',
+  LEGAL_TERMS_ME_ACCEPT: '/legal-terms/me/accept',
+
   // Excluir Conta — App Motorista
   ACCOUNT_DELETION_REASONS: '/motoristas/me/account-deletion/reasons',
   ACCOUNT_DELETION_CREATE: '/motoristas/me/account-deletion',

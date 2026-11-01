@@ -72,6 +72,7 @@ export default function OperationalModalityScreen() {
         contractId: store.contractId,
         contractAccepted: store.contractAccepted,
         lgpdAccepted: store.lgpdAccepted,
+        termos: store.termos,
         billingPlanId: selectedPlanId,
         referralCode: store.referralCode,
       });

@@ -18,6 +18,8 @@ export const Routes = {
   // P0-15 — etapas intermediárias do login (tempToken do backend).
   MFA_VERIFY: 'MfaVerify',
   PASSWORD_CHANGE_REQUIRED: 'PasswordChangeRequired',
+  // RN-040 / TELA-08 — reaceite de termos com versão nova.
+  TERMS_RECONSENT: 'TermsReconsent',
 
   // Auth — Passenger Register (wizard dinâmico, 7 etapas + conclusão)
   PASSENGER_REG_SELFIE: 'PassengerRegSelfie',

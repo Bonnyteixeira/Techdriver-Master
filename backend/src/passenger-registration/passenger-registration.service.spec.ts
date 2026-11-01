@@ -9,6 +9,7 @@ import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { LgpdService } from '../lgpd/lgpd.service';
+import { LegalTermsService } from '../legal-terms/legal-terms.service';
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
@@ -23,6 +24,8 @@ const mockDataSource = { getRepository: jest.fn(), transaction: jest.fn() };
 const mockAuthService = { issueTokensForUser: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockLgpdService = { recordConsent: jest.fn() };
+const VIGENTES_PASSAGEIRO = ['TERMOS_USO', 'POLITICA_PRIVACIDADE', 'LGPD', 'REGRAS_USO'].map((documentType) => ({ documentType, versao: '1.0' }));
+const mockLegalTerms = { validarAceites: jest.fn(), registrarAceites: jest.fn() };
 const mockReferralsService = { registrarIndicacaoPassageiro: jest.fn() };
 const mockUsersService = { findOne: jest.fn() };
 
@@ -37,6 +40,7 @@ describe('PassengerRegistrationService', () => {
         { provide: AuthService, useValue: mockAuthService },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: LgpdService, useValue: mockLgpdService },
+        { provide: LegalTermsService, useValue: mockLegalTerms },
         { provide: ReferralsService, useValue: mockReferralsService },
         { provide: UsersService, useValue: mockUsersService },
       ],
@@ -46,6 +50,8 @@ describe('PassengerRegistrationService', () => {
     jest.clearAllMocks();
     mockAuthService.issueTokensForUser.mockResolvedValue({ access_token: 'at', refresh_token: 'rt' });
     mockUsersService.findOne.mockResolvedValue({ id: 'user-1', email: 'maria@test.com' });
+    mockLegalTerms.validarAceites.mockResolvedValue(VIGENTES_PASSAGEIRO);
+    mockLegalTerms.registrarAceites.mockResolvedValue(undefined);
   });
 
   const baseDto = (overrides: Partial<RegisterPassengerDto> = {}): RegisterPassengerDto => ({
@@ -60,6 +66,7 @@ describe('PassengerRegistrationService', () => {
     biometricOptIn: false,
     paymentPreferences: { aceitaDinheiro: true },
     consents: { termosUso: true, politicaPrivacidade: true, lgpd: true, regrasUso: true, marketing: false },
+    termos: VIGENTES_PASSAGEIRO,
     ...overrides,
   } as RegisterPassengerDto);
 
@@ -179,6 +186,37 @@ describe('PassengerRegistrationService', () => {
 
     await expect(service.register(baseDto())).rejects.toThrow('Operação inválida ou indisponível para autocadastro');
     expect(repos.passageiro.save).not.toHaveBeenCalled();
+  });
+
+  // RN-040 / F0-10 — versão dos termos vem do backend (antes '1.0' fixo,
+  // gravado fora da transação com void).
+  describe('RN-040 — termos versionados no cadastro do passageiro', () => {
+    it('valida as versões vigentes e grava os aceites na mesma transação', async () => {
+      const { manager } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await service.register(baseDto(), '10.0.0.2');
+      expect(mockLegalTerms.validarAceites).toHaveBeenCalledWith('PASSAGEIRO', VIGENTES_PASSAGEIRO, manager);
+      expect(mockLegalTerms.registrarAceites).toHaveBeenCalledWith(manager, expect.objectContaining({
+        userId: 'user-1', tenantId: 'tenant-A', ip: '10.0.0.2', termos: VIGENTES_PASSAGEIRO,
+      }));
+      expect(mockLgpdService.recordConsent).not.toHaveBeenCalled();
+    });
+
+    it('marketing marcado entra como opt-in avulso', async () => {
+      const { manager } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await service.register(baseDto({ consents: { termosUso: true, politicaPrivacidade: true, lgpd: true, regrasUso: true, marketing: true } as any }));
+      const termos = mockLegalTerms.registrarAceites.mock.calls[0][1].termos;
+      expect(termos).toEqual(expect.arrayContaining([{ documentType: 'MARKETING', versao: 'opt-in' }]));
+    });
+
+    it('versão defasada (409 do LegalTermsService) aborta antes de criar o usuário', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockLegalTerms.validarAceites.mockRejectedValue(Object.assign(new Error('TERMS_VERSION_OUTDATED'), { status: 409 }));
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await expect(service.register(baseDto())).rejects.toThrow('TERMS_VERSION_OUTDATED');
+      expect(repos.user.save).not.toHaveBeenCalled();
+    });
   });
 
   it('consulta o tenant filtrando por status ATIVO (nunca aceita qualquer status)', async () => {

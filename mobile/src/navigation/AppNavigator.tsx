@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as SplashScreen from 'expo-splash-screen';
@@ -14,6 +14,8 @@ import { navigationRef } from './navigationRef';
 import GlobalDevNavBar from '@shared/components/DevNavBar/GlobalDevNavBar';
 import DriverRideOfferOverlay from '@modules/driver/home/DriverRideOfferOverlay';
 import BiometricGateScreen from '@modules/auth/biometric/BiometricGateScreen';
+import TermsReconsentScreen from '@modules/shared/legal-terms/TermsReconsentScreen';
+import { legalTermsService, TermoVigente } from '@modules/shared/legal-terms/legalTerms.service';
 
 const Stack = createNativeStackNavigator();
 
@@ -23,6 +25,18 @@ export default function AppNavigator() {
   const devHomeRole = useAppStore((s) => s.devHomeRole);
   const hasHydrated = useAppStore((s) => s.hasHydrated);
   const driverOperational = useAppStore((s) => s.driverOperational);
+
+  // RN-040 / TELA-08 — termos com versão nova ainda não aceita bloqueiam o
+  // app até o reaceite. Falha de rede não prende o usuário (re-checa na
+  // próxima abertura); o servidor continua sendo a fonte da versão vigente.
+  const [termosPendentes, setTermosPendentes] = useState<TermoVigente[] | null>(null);
+  const sessaoApp = isAuthenticated && (user?.role === 'driver' || user?.role === 'passenger') && !(biometricEnabled && !biometricUnlocked);
+  useEffect(() => {
+    if (!sessaoApp) { setTermosPendentes(null); return; }
+    let ativo = true;
+    legalTermsService.pendentes().then((p) => { if (ativo) setTermosPendentes(p); }).catch(() => { if (ativo) setTermosPendentes([]); });
+    return () => { ativo = false; };
+  }, [sessaoApp, user?.id]);
 
   useEffect(() => {
     if (!isLoading && hasHydrated) {
@@ -65,6 +79,13 @@ export default function AppNavigator() {
     // nunca aparece nesse caminho.
     if (biometricEnabled && !biometricUnlocked) {
       return <Stack.Screen name={Routes.BIOMETRIC_GATE} component={BiometricGateScreen} />;
+    }
+    if (termosPendentes && termosPendentes.length > 0) {
+      return (
+        <Stack.Screen name={Routes.TERMS_RECONSENT}>
+          {() => <TermsReconsentScreen pendentes={termosPendentes} onDone={() => setTermosPendentes([])} />}
+        </Stack.Screen>
+      );
     }
     if (user?.role === 'driver') {
       return <Stack.Screen name={Routes.DRIVER_ROOT} component={DriverNavigator} />;

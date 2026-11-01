@@ -23,6 +23,8 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { ConsentRecord } from '../lgpd/entities/consent-record.entity';
+import { LegalTermsService } from '../legal-terms/legal-terms.service';
+import { PublicoTermo } from '../legal-terms/entities/legal-term.entity';
 import { RegisterDriverDto } from './dto/register-driver.dto';
 
 // Mapeamento de compatibilidade: ServiceCategory.vehicleType (catálogo dinâmico
@@ -63,9 +65,6 @@ export function assertCnhAutocadastro(cnhValidade: string, cnhCategoria: CnhCate
     throw new BadRequestException(`A categoria ${cnhCategoria} da CNH não habilita o tipo de veículo escolhido (aceitas: ${aceitas.join(', ')})`);
   }
 }
-// Versão do termo de tratamento de dados aceito no autocadastro — mesma
-// versão já gravada pelo cadastro administrativo (motoristas.service.ts).
-const DRIVER_LGPD_TERMS_VERSION = '1.0';
 
 export interface DriverRegistrationResult {
   access_token: string;
@@ -103,6 +102,7 @@ export class DriverRegistrationService {
     private readonly auditLogsService: AuditLogsService,
     private readonly referralsService: ReferralsService,
     private readonly usersService: UsersService,
+    private readonly legalTermsService: LegalTermsService,
   ) {}
 
   // F0-06 — a Holding (Matriz) nunca é operação de cadastro, mesmo ATIVA.
@@ -203,6 +203,8 @@ export class DriverRegistrationService {
     }
 
     const { user, motorista } = await this.dataSource.transaction(async (manager: EntityManager) => {
+      // RN-040 — documentos legais do motorista na versão vigente.
+      const termosVigentes = await this.legalTermsService.validarAceites(PublicoTermo.MOTORISTA, dto.termos, manager);
       const userRepo = manager.getRepository(User);
       const veiculoRepo = manager.getRepository(Veiculo);
       const motoristaRepo = manager.getRepository(Motorista);
@@ -413,17 +415,15 @@ export class DriverRegistrationService {
       // era gravado). Um registro por documento aceito, como no passageiro
       // (BR-PASS-009); o contrato guarda a versão do próprio contrato aceito.
       const consentRepo = manager.getRepository(ConsentRecord);
-      const aceitoEm = new Date();
-      await consentRepo.save([
-        consentRepo.create({
-          userId: savedUser.id, tenantId: dto.tenantId, documentType: 'CONTRATO_PARCERIA',
-          termVersion: `${contrato.id}@v${contrato.version ?? 1}`, ip: ip ?? undefined, consentedAt: aceitoEm,
-        }),
-        consentRepo.create({
-          userId: savedUser.id, tenantId: dto.tenantId, documentType: 'LGPD',
-          termVersion: DRIVER_LGPD_TERMS_VERSION, ip: ip ?? undefined, consentedAt: aceitoEm,
-        }),
-      ]);
+      await consentRepo.save(consentRepo.create({
+        userId: savedUser.id, tenantId: dto.tenantId, documentType: 'CONTRATO_PARCERIA',
+        termVersion: `${contrato.id}@v${contrato.version ?? 1}`, ip: ip ?? undefined, consentedAt: new Date(),
+      }));
+      // RN-040 — LGPD e demais documentos do motorista, na versão vigente.
+      await this.legalTermsService.registrarAceites(manager, {
+        userId: savedUser.id, tenantId: dto.tenantId, ip,
+        termos: termosVigentes.map((t) => ({ documentType: t.documentType, versao: t.versao })),
+      });
 
       return { user: savedUser, motorista: savedMotorista };
     });

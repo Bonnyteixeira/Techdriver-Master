@@ -6,6 +6,7 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsSafeFileBase64 } from '../../common/validators/safe-file-base64.validator';
 import { CnhCategoria } from '../../motoristas/entities/motorista.entity';
+import { AceiteTermoDto } from '../../legal-terms/dto/legal-terms.dto';
 
 // Wizard de autocadastro do motorista (app mobile) — corpo único de
 // POST /drivers/register, submetido no fim da Etapa 09 (Modalidade
@@ -142,6 +143,12 @@ export class RegisterDriverDto {
   // autocadastro do motorista criava a conta sem nenhum registro de
   // consentimento (só o cadastro pelo admin gravava). Obrigatório e `true`.
   @ApiProperty({ description: 'Aceite do tratamento de dados (LGPD) — obrigatório' }) @IsBoolean() lgpdAccepted: boolean;
+
+  // RN-040 — versões dos documentos legais do motorista exibidos no app
+  // (GET /public/legal-terms?publico=MOTORISTA). Versão defasada → 409.
+  @ApiProperty({ type: [AceiteTermoDto] })
+  @IsArray() @ValidateNested({ each: true }) @Type(() => AceiteTermoDto)
+  termos: AceiteTermoDto[];
 
   // ─── Etapa 09 — Modalidade operacional ───────────────────────────────────
   @ApiProperty({ description: 'DriverBillingPlan.id — uma das modalidades habilitadas retornadas por GET /drivers/registration/billing-modalities' })

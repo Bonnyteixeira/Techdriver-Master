@@ -25,6 +25,7 @@ export interface RegisterDriverPayload {
   contractId: string;
   contractAccepted: boolean;
   lgpdAccepted: boolean;
+  termos: Array<{ documentType: string; versao: string }>;
   billingPlanId: string;
   referralCode?: string;
 }
@@ -110,6 +111,7 @@ export const driverRegistrationService = {
       contractId: payload.contractId,
       contractAccepted: payload.contractAccepted,
       lgpdAccepted: payload.lgpdAccepted,
+      termos: payload.termos,
       billingPlanId: payload.billingPlanId,
       referralCode: payload.referralCode?.trim() ? payload.referralCode.trim().toUpperCase() : undefined,
     };

@@ -20,6 +20,8 @@ export interface RegisterPassengerPayload {
   emergencyContact: EmergencyContactData | null;
   paymentPreferences: PaymentPreferencesData;
   consents: ConsentsData;
+  // RN-040 — versões dos documentos exibidos (GET /public/legal-terms).
+  termos: Array<{ documentType: string; versao: string }>;
   referralCode?: string;
 }
 
@@ -68,6 +70,7 @@ export const passengerRegistrationService = {
         pixKeyValue: payload.paymentPreferences.pixKeyValue || undefined,
       },
       consents: payload.consents,
+      termos: payload.termos,
       referralCode: payload.referralCode?.trim() ? payload.referralCode.trim().toUpperCase() : undefined,
     };
 
