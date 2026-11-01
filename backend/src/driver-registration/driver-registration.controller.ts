@@ -1,10 +1,15 @@
 import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
-import { Body, Controller, Get, NotFoundException, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { DriverRegistrationService } from './driver-registration.service';
-import { RegisterDriverDto } from './dto/register-driver.dto';
+import { RegisterDriverDto, RegisterDriverExistingAccountDto } from './dto/register-driver.dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Role } from '../roles/roles.enum';
 
 // Controller PÚBLICO (sem JwtAuthGuard/RolesGuard) — deliberado: um motorista
 // se autocadastrando ainda não tem conta, então tudo aqui roda sem sessão.
@@ -83,5 +88,23 @@ export class DriverRegistrationController {
   async register(@Body() dto: RegisterDriverDto, @Req() req: Request) {
     const data = await this.svc.register(dto, req.ip);
     return { success: true, message: 'Cadastro enviado com sucesso', data };
+  }
+}
+
+// RN-075 / D8 — passageiro autenticado vira motorista com a MESMA conta
+// (sem criar usuário novo). Sempre pelo `sub` do JWT; tenant da conta.
+@ApiTags('Autocadastro de Motorista (app mobile)')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Controller('drivers/register')
+export class DriverRegistrationExistingAccountController {
+  constructor(private readonly svc: DriverRegistrationService) {}
+
+  @Post('existing-account')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'RN-075 — cria o perfil de motorista na conta de passageiro autenticada' })
+  async registerExisting(@CurrentUser('sub') userId: string, @Body() dto: RegisterDriverExistingAccountDto, @Req() req: Request) {
+    const data = await this.svc.registerExistingAccount(userId, dto, req.ip);
+    return { success: true, message: 'Cadastro de motorista enviado para análise', data };
   }
 }

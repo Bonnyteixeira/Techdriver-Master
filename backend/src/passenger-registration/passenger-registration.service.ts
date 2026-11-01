@@ -121,6 +121,7 @@ export class PassengerRegistrationService {
           phone: dto.phone,
           passwordHash,
           role: Role.PASSENGER,
+          perfisApp: [Role.PASSENGER],
           status: UserStatus.ATIVO,
           phoneVerifiedAt: new Date(),
           biometricEnabled: dto.biometricOptIn,

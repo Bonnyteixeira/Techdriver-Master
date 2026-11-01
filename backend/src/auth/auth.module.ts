@@ -4,6 +4,8 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthService } from './auth.service';
+import { PerfisService } from './perfis.service';
+import { PerfisController } from './perfis.controller';
 import { AuthController } from './auth.controller';
 import { MfaService } from './mfa.service';
 import { LoginThrottleService } from './login-throttle.service';
@@ -33,8 +35,8 @@ import { SettingsModule } from '../settings/settings.module';
       inject: [ConfigService],
     }),
   ],
-  controllers: [AuthController, MfaController],
-  providers: [AuthService, MfaService, LoginThrottleService, JwtStrategy, JwtRefreshStrategy, LocalStrategy],
-  exports: [AuthService, MfaService, LoginThrottleService],
+  controllers: [AuthController, MfaController, PerfisController],
+  providers: [AuthService, MfaService, LoginThrottleService, JwtStrategy, JwtRefreshStrategy, LocalStrategy, PerfisService],
+  exports: [AuthService, MfaService, LoginThrottleService, PerfisService],
 })
 export class AuthModule {}

@@ -318,6 +318,42 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
     });
   });
 
+  // RN-075 / D8 — passageiro vira motorista com a mesma conta.
+  describe('RN-075 — registerExistingAccount', () => {
+    const conta = { id: 'pass-user', email: 'p@x.com', role: 'PASSENGER', tenantId: 'tenant-A', phone: '11999999999', phoneVerifiedAt: new Date() };
+
+    it('não cria usuário novo: usa a conta, adiciona DRIVER a perfis_app e cria o motorista dela', async () => {
+      const { manager, repos } = buildManagerMock();
+      (manager as any).query = jest.fn();
+      (mockDataSource.getRepository as jest.Mock).mockReturnValue({ findOne: jest.fn().mockResolvedValue(conta) });
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      const { email, password, tenantId, phoneVerificationToken, ...resto } = baseDto() as any;
+      const r = await service.registerExistingAccount('pass-user', resto);
+      expect(repos.user.save).not.toHaveBeenCalled();
+      expect((manager as any).query).toHaveBeenCalledWith(expect.stringContaining('perfis_app'), ['pass-user']);
+      expect(repos.motorista.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'pass-user', tenantId: 'tenant-A', email: 'p@x.com' }));
+      // mesmo telefone já verificado na conta: sem novo OTP
+      expect(mockPhone.consumir).not.toHaveBeenCalled();
+      expect(mockAuthService.issueTokensForUser).not.toHaveBeenCalled();
+      expect(r.motorista).toBeDefined();
+    });
+
+    it('telefone diferente do verificado exige o OTP do novo número', async () => {
+      const { manager } = buildManagerMock();
+      (manager as any).query = jest.fn();
+      (mockDataSource.getRepository as jest.Mock).mockReturnValue({ findOne: jest.fn().mockResolvedValue(conta) });
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      const { email, password, tenantId, ...resto } = baseDto({ phone: '11988887777', phoneVerificationToken: 'tok' } as any) as any;
+      await service.registerExistingAccount('pass-user', resto);
+      expect(mockPhone.consumir).toHaveBeenCalledWith(manager, 'tok', expect.objectContaining({ phone: '11988887777' }));
+    });
+
+    it('só conta de passageiro pode usar este caminho', async () => {
+      (mockDataSource.getRepository as jest.Mock).mockReturnValue({ findOne: jest.fn().mockResolvedValue({ ...conta, role: 'TENANT_ADMIN' }) });
+      await expect(service.registerExistingAccount('x', {} as any)).rejects.toThrow(/passageiro/);
+    });
+  });
+
   describe('RN-038 — telefone verificado por OTP no autocadastro do motorista', () => {
     it('consome a verificação com purpose CADASTRO_MOTORISTA antes de criar o usuário', async () => {
       const { manager, repos } = buildManagerMock();

@@ -3,7 +3,7 @@ import {
   ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty,
   IsOptional, IsString, IsUUID, Matches, MinLength, ValidateNested,
 } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { IsSafeFileBase64 } from '../../common/validators/safe-file-base64.validator';
 import { CnhCategoria } from '../../motoristas/entities/motorista.entity';
 import { AceiteTermoDto } from '../../legal-terms/dto/legal-terms.dto';
@@ -177,4 +177,11 @@ export class RegisterDriverDto {
   // cadastro (ver DriverRegistrationService.register).
   @ApiPropertyOptional({ description: 'Código de indicação de outro motorista (Centro de Indicações), se o cadastro veio de um convite' })
   @IsOptional() @IsString() referralCode?: string;
+}
+
+// RN-075 / D8 — mesmo corpo do autocadastro, sem e-mail/senha/tenant (vêm da
+// conta de passageiro autenticada). O token de OTP só é exigido se o
+// telefone informado for diferente do já verificado na conta.
+export class RegisterDriverExistingAccountDto extends OmitType(RegisterDriverDto, ['email', 'password', 'tenantId', 'phoneVerificationToken'] as const) {
+  @ApiPropertyOptional() @IsOptional() @IsString() phoneVerificationToken?: string;
 }

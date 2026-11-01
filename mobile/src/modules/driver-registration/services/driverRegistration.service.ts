@@ -63,7 +63,32 @@ export const driverRegistrationService = {
     return data.data;
   },
 
+  // RN-075 — mesma conta de passageiro (autenticada): sem e-mail/senha/tenant,
+  // que o backend tira da conta. Não troca a sessão.
+  async registerExistingAccount(payload: RegisterDriverPayload) {
+    const body = await montarCorpo(payload);
+    delete (body as any).email; delete (body as any).password; delete (body as any).tenantId;
+    if (!body.phoneVerificationToken) delete (body as any).phoneVerificationToken;
+    const { data } = await api.post(Endpoints.DRIVER_REGISTER_EXISTING, body);
+    return data.data as { motorista: { status: string } };
+  },
+
   async register(payload: RegisterDriverPayload) {
+    const body = await montarCorpo(payload);
+    const { data } = await api.post(Endpoints.DRIVER_REGISTER, body);
+    const result = data.data as { access_token: string; refresh_token: string; user: unknown; motorista: unknown };
+
+    // Login automático — o cadastro já retorna sessão válida, sem precisar
+    // passar pela tela de Login nem pelo hack devHomeRole.
+    await secureStorage.setToken(result.access_token);
+    await secureStorage.setRefreshToken(result.refresh_token);
+
+    return result;
+  },
+};
+
+async function montarCorpo(payload: RegisterDriverPayload) {
+  {
     const documents = await Promise.all(
       Object.entries(payload.documents).map(async ([tipoDocumentoId, doc]) => ({
         tipoDocumentoId,
@@ -124,14 +149,6 @@ export const driverRegistrationService = {
       referralCode: payload.referralCode?.trim() ? payload.referralCode.trim().toUpperCase() : undefined,
     };
 
-    const { data } = await api.post(Endpoints.DRIVER_REGISTER, body);
-    const result = data.data as { access_token: string; refresh_token: string; user: unknown; motorista: unknown };
-
-    // Login automático — o cadastro já retorna sessão válida, sem precisar
-    // passar pela tela de Login nem pelo hack devHomeRole.
-    await secureStorage.setToken(result.access_token);
-    await secureStorage.setRefreshToken(result.refresh_token);
-
-    return result;
-  },
-};
+    return body;
+  }
+}

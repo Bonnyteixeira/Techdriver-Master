@@ -7,7 +7,9 @@ import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { maskCPF, maskPhone, maskDate } from '@shared/utils/masks';
 import { Routes } from '@navigation/routes';
-import { telefoneJaVerificado } from '@modules/shared/phone-otp/phoneOtp';
+import { soDigitos, telefoneJaVerificado } from '@modules/shared/phone-otp/phoneOtp';
+import { useAuth } from '@core/auth/AuthContext';
+import { isContaExistente } from '@modules/shared/profiles/profiles.service';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { validatePersonalData } from '../validations/driverRegistration.schema';
 import { CnhCategoria, Sexo } from '../types/driverRegistration.types';
@@ -61,7 +63,9 @@ export default function PersonalDataScreen() {
   const setPersonal = useDriverRegistrationStore((s) => s.setPersonal);
   const setStep = useDriverRegistrationStore((s) => s.setStep);
 
-  const [form, setForm] = useState(personal);
+  const { user } = useAuth();
+  // RN-075 — cadastro de motorista da conta de passageiro: e-mail é o da conta.
+  const [form, setForm] = useState(isContaExistente(user) ? { ...personal, email: personal.email || user?.email || '', phone: personal.phone || user?.phone || '' } : personal);
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
 
   const update = (field: keyof typeof form, value: string) => setForm((f) => ({ ...f, [field]: value }));
@@ -72,7 +76,9 @@ export default function PersonalDataScreen() {
     setPersonal(form);
     setStep(STEP.ADDRESS);
     // RN-038 — telefone precisa ser confirmado por SMS (uma vez por número).
-    if (telefoneJaVerificado(form.phone)) navigation.navigate(Routes.DRIVER_REG_ADDRESS);
+    // RN-075 — conta existente com o mesmo telefone já verificado não refaz o OTP.
+    const mesmoTelefoneDaConta = isContaExistente(user) && soDigitos(user?.phone ?? '') === soDigitos(form.phone);
+    if (mesmoTelefoneDaConta || telefoneJaVerificado(form.phone)) navigation.navigate(Routes.DRIVER_REG_ADDRESS);
     else navigation.navigate(Routes.DRIVER_REG_PHONE_OTP, { phone: form.phone, purpose: 'CADASTRO_MOTORISTA', next: Routes.DRIVER_REG_ADDRESS });
   };
 

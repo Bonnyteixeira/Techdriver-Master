@@ -176,6 +176,7 @@ export default function ProfileScreen() {
         <View style={s.section}>
           <Text style={s.sectionTitle}>Minha conta</Text>
           <View style={s.card}>
+            <MenuItem label="Trocar perfil (passageiro/motorista)" onPress={() => navigation.navigate(Routes.SWITCH_PROFILE)} />
             <MenuItem label="Histórico de corridas" onPress={() => navigation.navigate(Routes.DRIVER_HISTORY)} />
             <MenuItem label="Ganhos" onPress={() => navigation.navigate(Routes.DRIVER_EARNINGS)} />
             <MenuItem label="Carteira" onPress={() => navigation.navigate(Routes.DRIVER_WALLET)} />

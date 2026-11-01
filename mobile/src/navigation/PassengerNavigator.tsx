@@ -15,6 +15,18 @@ export default function PassengerNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true }}>
       <Stack.Screen name={Routes.PASSENGER_HOME} component={HomeScreen} />
+      {/* RN-075 — troca de perfil e cadastro de motorista com a mesma conta. */}
+      <Stack.Screen name={Routes.SWITCH_PROFILE} getComponent={() => require('@modules/shared/profiles/SwitchProfileScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_PHOTO} getComponent={() => require('@modules/driver-registration/screens/ProfilePhotoScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_PERSONAL} getComponent={() => require('@modules/driver-registration/screens/PersonalDataScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_ADDRESS} getComponent={() => require('@modules/driver-registration/screens/AddressScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_VEHICLE} getComponent={() => require('@modules/driver-registration/screens/VehicleScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_DOCUMENTS} getComponent={() => require('@modules/driver-registration/screens/DocumentsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_SERVICES} getComponent={() => require('@modules/driver-registration/screens/ServicesScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_BANKING} getComponent={() => require('@modules/driver-registration/screens/BankingScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_CONTRACT} getComponent={() => require('@modules/driver-registration/screens/ContractScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_MODALITY} getComponent={() => require('@modules/driver-registration/screens/OperationalModalityScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_PHONE_OTP} getComponent={() => require('@modules/shared/phone-otp/PhoneOtpScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDES} getComponent={() => require('@modules/passenger/rides/RidesScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_REQUEST} getComponent={() => require('@modules/passenger/rides/RideRequestScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_CONFIRM_PAYMENT} getComponent={() => require('@modules/passenger/rides/ConfirmPaymentScreen').default} />

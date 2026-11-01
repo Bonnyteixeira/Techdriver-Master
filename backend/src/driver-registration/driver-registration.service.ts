@@ -209,7 +209,19 @@ export class DriverRegistrationService {
     };
   }
 
-  async register(dto: RegisterDriverDto, ip?: string): Promise<DriverRegistrationResult> {
+  // RN-075 / D8 — passageiro que vira motorista com a MESMA conta. Reaproveita
+  // todo o autocadastro (CNH, veículo, documentos, contrato, termos, prontidão);
+  // só não cria usuário novo: e-mail/tenant vêm da conta autenticada e o
+  // telefone já provado no cadastro de passageiro dispensa novo OTP.
+  async registerExistingAccount(userId: string, dto: Omit<RegisterDriverDto, 'email' | 'password' | 'tenantId' | 'phoneVerificationToken'> & { phoneVerificationToken?: string }, ip?: string): Promise<{ motorista: Motorista }> {
+    const conta = await this.dataSource.getRepository(User).findOne({ where: { id: userId } });
+    if (!conta || !conta.tenantId) throw new NotFoundException('Conta não encontrada');
+    if (conta.role !== Role.PASSENGER) throw new BadRequestException('Só uma conta de passageiro pode criar o perfil de motorista por aqui');
+    const { motorista } = await this.register({ ...dto, email: conta.email, password: '', tenantId: conta.tenantId } as RegisterDriverDto, ip, conta);
+    return { motorista };
+  }
+
+  async register(dto: RegisterDriverDto, ip?: string, contaExistente?: User): Promise<DriverRegistrationResult> {
     if (!isValidCpf(dto.cpf)) throw new BadRequestException('CPF inválido');
     if (!isAtLeast18(dto.birthDate)) throw new BadRequestException('É necessário ser maior de idade para se cadastrar como motorista');
     if (!dto.contractAccepted) throw new BadRequestException('É necessário aceitar o contrato de parceria');
@@ -271,8 +283,11 @@ export class DriverRegistrationService {
       const customServiceRepo = manager.getRepository(CustomService);
       const driverServiceOptionRepo = manager.getRepository(DriverServiceOption);
 
-      if (await userRepo.findOne({ where: { email: dto.email } })) {
+      if (!contaExistente && await userRepo.findOne({ where: { email: dto.email } })) {
         throw new ConflictException('E-mail já cadastrado');
+      }
+      if (contaExistente && await motoristaRepo.findOne({ where: { userId: contaExistente.id } })) {
+        throw new ConflictException('Esta conta já tem perfil de motorista');
       }
       if (await motoristaRepo.findOne({ where: { cpf: dto.cpf.replace(/\D/g, '') } })) {
         throw new ConflictException('CPF já cadastrado');
@@ -304,9 +319,14 @@ export class DriverRegistrationService {
       if (!tenant || tenant.slug === HOLDING_SLUG) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
 
       // RN-038 — telefone provado por OTP (uso único) e único na operação.
-      await this.phoneVerificationService.consumir(manager, dto.phoneVerificationToken, {
-        tenantId: dto.tenantId, phone: dto.phone, purpose: PhoneVerificationPurpose.CADASTRO_MOTORISTA,
-      });
+      // Conta existente (RN-075) com o MESMO telefone já verificado não refaz o OTP.
+      const mesmoTelefoneVerificado = !!contaExistente?.phoneVerifiedAt
+        && String(contaExistente.phone ?? '').replace(/\D/g, '') === String(dto.phone ?? '').replace(/\D/g, '');
+      if (!mesmoTelefoneVerificado) {
+        await this.phoneVerificationService.consumir(manager, dto.phoneVerificationToken, {
+          tenantId: dto.tenantId, phone: dto.phone, purpose: PhoneVerificationPurpose.CADASTRO_MOTORISTA,
+        });
+      }
 
       const categoria = await categoriaRepo.findOne({ where: { id: dto.vehicle.serviceCategoryId, tenantId: dto.tenantId } });
       if (!categoria) throw new NotFoundException('Categoria de veículo inválida para esta operação');
@@ -348,15 +368,24 @@ export class DriverRegistrationService {
         throw new BadRequestException(`Documentos obrigatórios pendentes: ${faltando.map((t) => t.nome).join(', ')}`);
       }
 
-      const passwordHash = await hashPassword(dto.password);
-      const savedUser = await userRepo.save(
+      const savedUser = contaExistente
+        ? await (async () => {
+          // RN-075 — mesma conta: só ganha o perfil DRIVER (papel ativo não muda).
+          await manager.query(
+            `UPDATE users SET perfis_app = (SELECT ARRAY(SELECT DISTINCT unnest(perfis_app || ARRAY['DRIVER', role::text]::varchar(20)[]))) WHERE id = $1`,
+            [contaExistente.id],
+          );
+          return contaExistente;
+        })()
+        : await userRepo.save(
         userRepo.create({
           tenantId: dto.tenantId,
           name: dto.name,
           email: dto.email,
           phone: dto.phone,
-          passwordHash,
+          passwordHash: await hashPassword(dto.password),
           role: Role.DRIVER,
+          perfisApp: [Role.DRIVER],
           status: UserStatus.ATIVO,
           phoneVerifiedAt: new Date(),
         }),
@@ -509,7 +538,9 @@ export class DriverRegistrationService {
     // Indicações) — só depois do commit, mesmo raciocínio de
     // MasterService.onboardFranchise(). Código inválido/de outro tenant é
     // ignorado silenciosamente por registrarIndicacao — nunca bloqueia o cadastro.
-    const tokens = await this.authService.issueTokensForUser(user);
+    // Conta existente (RN-075) continua com a sessão atual; o app troca de
+    // perfil depois (POST /auth/profiles/switch).
+    const tokens = contaExistente ? { access_token: '', refresh_token: '' } : await this.authService.issueTokensForUser(user);
     void this.referralsService.registrarIndicacao(dto.referralCode, dto.tenantId, motorista.id);
     void this.auditLogsService.log({
       tenantId: dto.tenantId,

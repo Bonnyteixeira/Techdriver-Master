@@ -50,6 +50,7 @@ export default function DriverNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true }} initialRouteName={initialRoute}>
       <Stack.Screen name={Routes.DRIVER_HOME} component={HomeScreen} />
+      <Stack.Screen name={Routes.SWITCH_PROFILE} getComponent={() => require('@modules/shared/profiles/SwitchProfileScreen').default} />
       <Stack.Screen name={Routes.DRIVER_ACCOUNT_STATUS} getComponent={() => require('@modules/driver/account-status/DriverAccountStatusScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RIDES} getComponent={() => require('@modules/driver/rides/RidesScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOUND_GALLERY} getComponent={() => require('@modules/driver/sounds/SomNotificacaoScreen').default} />

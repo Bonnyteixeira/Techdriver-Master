@@ -3,7 +3,7 @@ import { AuthModule } from '../auth/auth.module';
 import { ReferralsModule } from '../referrals/referrals.module';
 import { StorageModule } from '../storage/storage.module';
 import { DriverRegistrationService } from './driver-registration.service';
-import { DriverRegistrationController } from './driver-registration.controller';
+import { DriverRegistrationController, DriverRegistrationExistingAccountController } from './driver-registration.controller';
 
 // Sem TypeOrmModule.forFeature: DriverRegistrationService lê/escreve via
 // DataSource.getRepository()/dataSource.transaction() direto (mesmo padrão de
@@ -11,7 +11,7 @@ import { DriverRegistrationController } from './driver-registration.controller';
 // globalmente pelo glob em TypeOrmModule.forRootAsync (app.module.ts).
 @Module({
   imports: [AuthModule, ReferralsModule, StorageModule],
-  controllers: [DriverRegistrationController],
+  controllers: [DriverRegistrationController, DriverRegistrationExistingAccountController],
   providers: [DriverRegistrationService],
 })
 export class DriverRegistrationModule {}

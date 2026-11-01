@@ -27,6 +27,8 @@ export const Routes = {
   PERMISSIONS_PRIMER: 'PermissionsPrimer',
   // Espera curta das consultas de boot (termos/primer) antes da Home.
   APP_BOOT_GATE: 'AppBootGate',
+  // RN-075 / TELA-11 — troca de perfil na mesma conta.
+  SWITCH_PROFILE: 'SwitchProfile',
 
   // Auth — Passenger Register (wizard dinâmico, 7 etapas + conclusão)
   PASSENGER_REG_SELFIE: 'PassengerRegSelfie',

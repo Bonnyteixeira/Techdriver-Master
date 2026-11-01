@@ -31,6 +31,12 @@ export const Endpoints = {
   PHONE_OTP_SEND: '/public/phone-verification/send',
   PHONE_OTP_VERIFY: '/public/phone-verification/verify',
 
+  // RN-075 — perfis da mesma conta (passageiro ↔ motorista).
+  AUTH_PROFILES: '/auth/profiles',
+  AUTH_PROFILES_SWITCH: '/auth/profiles/switch',
+  AUTH_PROFILES_PASSENGER: '/auth/profiles/passenger',
+  DRIVER_REGISTER_EXISTING: '/drivers/register/existing-account',
+
   // Excluir Conta — App Motorista
   ACCOUNT_DELETION_REASONS: '/motoristas/me/account-deletion/reasons',
   ACCOUNT_DELETION_CREATE: '/motoristas/me/account-deletion',

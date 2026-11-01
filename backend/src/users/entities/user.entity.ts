@@ -36,6 +36,11 @@ export class User {
   @Column({ type: 'enum', enum: Role, default: Role.TENANT_ADMIN })
   role: Role;
 
+  // RN-075 / D8 — papéis de app que a conta possui (DRIVER/PASSENGER).
+  // `role` acima é o papel ATIVO da sessão; a troca só aceita um destes.
+  @Column({ name: 'perfis_app', type: 'varchar', length: 20, array: true, default: () => "'{}'" })
+  perfisApp: Role[];
+
   @Column({ type: 'enum', enum: UserStatus, default: UserStatus.ATIVO })
   status: UserStatus;
 

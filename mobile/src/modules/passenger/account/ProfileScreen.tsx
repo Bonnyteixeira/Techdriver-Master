@@ -297,6 +297,7 @@ export default function ProfileScreen() {
 
           {/* ── Segurança da Conta ───────────────────────────────────────── */}
           <SectionTitle icon={KeyRound} label="Segurança da Conta" />
+          <NavRow icon={KeyRound} title="Trocar perfil" description="Use a mesma conta como passageiro ou motorista." colors={colors} textColor={textColor} onPress={() => navigation.navigate(Routes.SWITCH_PROFILE)} />
           <NavRow icon={KeyRound} title="Alterar senha" description="Defina uma nova senha de acesso." colors={colors} textColor={textColor} onPress={() => navigation.navigate(Routes.CHANGE_PASSWORD)} />
           <NavRow icon={Fingerprint} title="Biometria e Face ID" description="Ative o login rápido pelo seu aparelho." colors={colors} textColor={textColor} onPress={() => navigation.navigate(Routes.SECURITY_SETTINGS)} />
 
